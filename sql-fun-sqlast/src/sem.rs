@@ -709,80 +709,34 @@ impl SemAst {
             Self::UpdateStatement(update) => update.visit(visitor),
             Self::DeleteStatement(delete) => delete.visit(visitor),
             Self::MergeStatement(merge) => merge.visit(visitor),
-            Self::CreateView(view) => view.query().visit(visitor),
-            Self::CreateTableAs(table) => table.query().visit(visitor),
+            Self::CreateView(view) => view.visit_references(visitor),
+            Self::CreateTableAs(table) => table.visit_references(visitor),
             Self::SqliteMaintenance(operation) => operation.visit_references(visitor),
             Self::AlterTable(table) => table.visit_references(visitor),
             Self::AlterView(view) => view.visit_references(visitor),
             Self::AlterOwner(owner) => owner.visit_references(visitor),
             Self::AlterFunction(statement) => statement.visit_references(visitor),
             Self::AlterProcedure(statement) => statement.visit_references(visitor),
-            Self::CreateSequence(sequence) => {
-                if let Some(id) = sequence.owning_view_id() {
-                    visitor.schema_view(id)?;
-                } else if let Some(id) = sequence.owning_table_id() {
-                    visitor.schema_table(id)?;
-                }
-                Ok(())
-            }
-            Self::AlterSequence(sequence) => {
-                if let Some(dependency) = sequence.owned_by() {
-                    if let Some(id) = dependency.view_id() {
-                        visitor.schema_view(id)?;
-                    } else if let Some(id) = dependency.table_id() {
-                        visitor.schema_table(id)?;
-                    }
-                }
-                Ok(())
-            }
-            Self::DropRule(rule) => {
-                if let Some(identity) = rule.identity() {
-                    if let Some(id) = identity.view_id() {
-                        visitor.schema_view(id)?;
-                    } else if let Some(id) = identity.table_id() {
-                        visitor.schema_table(id)?;
-                    } else if let Some(target) = identity.target() {
-                        visitor.schema_relation_identity(target)?;
-                    }
-                }
-                Ok(())
-            }
-            Self::DropTrigger(trigger) => {
-                if let Some(target) = trigger.target_binding() {
-                    target.visit(visitor)?;
-                }
-                Ok(())
-            }
+            Self::CreateSequence(sequence) => sequence.visit_references(visitor),
+            Self::AlterSequence(sequence) => sequence.visit_references(visitor),
+            Self::DropRule(rule) => rule.visit_references(visitor),
+            Self::DropTrigger(trigger) => trigger.visit_references(visitor),
             Self::CreateSchema(schema) => schema.visit_references(visitor),
             Self::CreateRule(rule) => rule.visit_references(visitor),
             Self::CreateTrigger(trigger) => trigger.visit_references(visitor),
             Self::CreateLanguage(language) => language.visit_references(visitor),
             Self::EventTriggerChange(_) => Ok(()),
-            Self::CreateEventTrigger(trigger) => {
-                if let Some(function) = trigger.function() {
-                    visitor.schema_function(function.name())?;
-                }
-                Ok(())
-            }
+            Self::CreateEventTrigger(trigger) => trigger.visit_references(visitor),
             Self::CreateForeignDataWrapper(wrapper) => wrapper.visit_references(visitor),
             Self::CreateTable(table) => table.visit_references(visitor),
             Self::CreateCompType(composite) => composite.visit_references(visitor),
             Self::CreateIndex(index) => index.visit_references(visitor),
             Self::CreateFunction(function) => function.visit_references(visitor),
             Self::CreateOperator(operator) => operator.visit_references(visitor),
-            Self::CreateTransform(transform) => visitor.schema_type(transform.data_type()),
-            Self::CreateCast(cast) => {
-                let (source, target, _) = cast.entry();
-                visitor.schema_type(source)?;
-                visitor.schema_type(target)
-            }
+            Self::CreateTransform(transform) => transform.visit_references(visitor),
+            Self::CreateCast(cast) => cast.visit_references(visitor),
             Self::AlterOperator(operator) => operator.visit_references(visitor),
-            Self::CreateDomain(domain) => {
-                if let Some(reference) = domain.base_type() {
-                    visitor.schema_type(reference)?;
-                }
-                Ok(())
-            }
+            Self::CreateDomain(domain) => domain.visit_references(visitor),
             _ => Ok(()),
         }
     }
@@ -1262,6 +1216,19 @@ pub struct DropRule {
     behavior: DropDependencyBehavior,
 }
 impl DropRule {
+    fn visit_references<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if let Some(identity) = self.identity() {
+            if let Some(id) = identity.view_id() {
+                visitor.schema_view(id)?;
+            } else if let Some(id) = identity.table_id() {
+                visitor.schema_table(id)?;
+            } else if let Some(target) = identity.target() {
+                visitor.schema_relation_identity(target)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn new(
         requested: &FullName,
         requested_target: &FullName,

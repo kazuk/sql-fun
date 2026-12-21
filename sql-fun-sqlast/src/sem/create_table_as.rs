@@ -1,3 +1,4 @@
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     CacheContext,
     ast::{CreateTableMode, TableAs},
@@ -34,6 +35,13 @@ pub struct CreateTableAs {
 }
 
 impl CreateTableAs {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        self.query().visit(visitor)
+    }
+
     pub(crate) fn renamed_cluster_index(&self, old: &FullName, new: &FullName) -> Option<Self> {
         if self.clustered_on() != Some(old.name().as_str()) || old.name() == new.name() {
             return None;

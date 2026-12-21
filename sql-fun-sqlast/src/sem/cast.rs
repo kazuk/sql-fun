@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     ast::{
         ObjectKind, ObjectTarget, TypeName,
@@ -375,6 +376,15 @@ pub struct CreateCast {
 }
 
 impl CreateCast {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        let (source, target, _) = self.entry();
+        visitor.schema_type(source)?;
+        visitor.schema_type(target)
+    }
+
     pub(crate) const fn new(
         source: TypeReference,
         target: TypeReference,

@@ -1,4 +1,5 @@
 mod ddl;
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -36,6 +37,13 @@ pub struct CreateView {
 }
 
 impl CreateView {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        self.query().visit(visitor)
+    }
+
     /// Source location of the CREATE statement that established the current definition.
     pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
         self.creation_location.as_ref()

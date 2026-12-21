@@ -1,6 +1,7 @@
 mod ddl;
 
 use crate::sem::ForeignTableId;
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
@@ -106,6 +107,18 @@ pub struct CreateSequence {
 }
 
 impl CreateSequence {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        if let Some(id) = self.owning_view_id() {
+            visitor.schema_view(id)?;
+        } else if let Some(id) = self.owning_table_id() {
+            visitor.schema_table(id)?;
+        }
+        Ok(())
+    }
+
     /// Source location of the SQL statement that established this definition.
     #[must_use]
     pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {

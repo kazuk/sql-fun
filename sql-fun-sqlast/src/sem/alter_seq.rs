@@ -1,4 +1,5 @@
 use crate::sem::TableId;
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     ast::{AlterSequence as AstAlterSequence, Name as AstName},
     names::{CatalogName, ColumnName, FullName, LocalName, SchemaName},
@@ -31,6 +32,20 @@ pub struct AlterSequence {
 }
 
 impl AlterSequence {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        if let Some(dependency) = self.owned_by() {
+            if let Some(id) = dependency.view_id() {
+                visitor.schema_view(id)?;
+            } else if let Some(id) = dependency.table_id() {
+                visitor.schema_table(id)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Source location of this ALTER SEQUENCE statement, when available.
     #[must_use]
     pub const fn source_location(&self) -> Option<&SourcePathWithSpan> {

@@ -35,42 +35,14 @@ impl ColumnRename {
         // each pass from the retained definitions preserves explicit SQL names.
         for _ in 0..=originals.len() {
             let mut validator = RenameNamespaces::new(context, self, outputs.clone(), true);
-            for (name, original) in &originals {
-                let mut view = original.clone();
-                let checkpoint = validator.problems.len();
-                validator.affected = false;
-                view.rename_column_with(self, &mut validator)?;
-                if !validator.affected {
-                    validator.problems.truncate(checkpoint);
-                }
-                outputs.insert(name.clone(), view.result_columns().names());
-            }
+            validator.validate_views(&originals, &mut outputs)?;
             problems = validator.problems;
             if validator.outputs == outputs {
                 break;
             }
         }
         let mut validator = RenameNamespaces::new(context, self, outputs.clone(), true);
-        for name in context.relation_names() {
-            let triggers = if let Some(table) = context.get_table_impl(&name) {
-                Some(table.triggers())
-            } else if let Some(view) = context.get_view_impl(&name) {
-                view.triggers()
-            } else {
-                None
-            };
-            if let Some(triggers) = triggers {
-                for trigger in triggers.resolve(context, &name) {
-                    let mut trigger = trigger.clone();
-                    let checkpoint = validator.problems.len();
-                    validator.affected = trigger.target(context) == Some(self.table().full_name());
-                    trigger.rename_column_with(self, &mut validator)?;
-                    if !validator.affected {
-                        validator.problems.truncate(checkpoint);
-                    }
-                }
-            }
-        }
+        validator.validate_triggers()?;
         problems.extend(validator.problems);
         outputs.retain(|name, columns| {
             context
@@ -180,6 +152,50 @@ impl NamespaceSource {
     }
 }
 impl<'a, C: ParseContext> RenameNamespaces<'a, C> {
+    fn validate_views(
+        &mut self,
+        originals: &[(FullName, ViewLike)],
+        outputs: &mut HashMap<FullName, Vec<ColumnName>>,
+    ) -> Result<(), AnalysisError> {
+        for (name, original) in originals {
+            let mut view = original.clone();
+            let checkpoint = self.problems.len();
+            self.affected = false;
+            view.rename_column_with(self.rename, self)?;
+            if !self.affected {
+                self.problems.truncate(checkpoint);
+            }
+            outputs.insert(name.clone(), view.result_columns().names());
+        }
+        Ok(())
+    }
+
+    fn validate_triggers(&mut self) -> Result<(), AnalysisError> {
+        let context = self.context;
+        for name in context.relation_names() {
+            let triggers = if let Some(table) = context.get_table_impl(&name) {
+                Some(table.triggers())
+            } else if let Some(view) = context.get_view_impl(&name) {
+                view.triggers()
+            } else {
+                None
+            };
+            if let Some(triggers) = triggers {
+                for trigger in triggers.resolve(context, &name) {
+                    let mut trigger = trigger.clone();
+                    let checkpoint = self.problems.len();
+                    self.affected =
+                        trigger.target(context) == Some(self.rename.table().full_name());
+                    trigger.rename_column_with(self.rename, self)?;
+                    if !self.affected {
+                        self.problems.truncate(checkpoint);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     const fn new(
         context: &'a C,
         rename: &'a ColumnRename,

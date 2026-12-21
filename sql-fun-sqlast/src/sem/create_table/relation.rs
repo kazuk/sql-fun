@@ -1888,14 +1888,6 @@ struct InheritedGenerations<'a> {
 }
 
 impl<'a> InheritedGenerations<'a> {
-    fn requires_not_null(column: &ColumnDefinition) -> bool {
-        column.is_not_null() == Some(true)
-            && !column
-                .constraints()
-                .iter()
-                .any(|c| matches!(c, ColumnConstraint::Nullability(n) if n.no_inherit()))
-    }
-
     fn compare_columns(
         &mut self,
         columns: &ColumnCollection,
@@ -1917,7 +1909,7 @@ impl<'a> InheritedGenerations<'a> {
             ) {
                 return Err(InheritanceProblem::incompatible(name));
             }
-            if Self::requires_not_null(parent) && !Self::requires_not_null(child) {
+            if parent.has_inheritable_not_null() && !child.has_inheritable_not_null() {
                 return Err(InheritanceProblem::required(name));
             }
             match (parent.generated_constraint(), child.generated_constraint()) {

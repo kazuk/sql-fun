@@ -217,6 +217,15 @@ impl ColumnDefinition {
             .find(|constraint| constraint.is_not_null() && constraint.name().is_some())
     }
 
+    pub(super) fn has_inheritable_not_null(&self) -> bool {
+        self.is_not_null() == Some(true)
+            && !self
+                .constraints
+                .iter()
+                .filter_map(ColumnConstraint::as_nullability)
+                .any(|constraint| constraint.no_inherit())
+    }
+
     pub(super) fn has_unnamed_not_null(&self) -> bool {
         self.constraints
             .iter()

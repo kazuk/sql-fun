@@ -1,9 +1,21 @@
 //! Basic generic collections for `sql-fun`
 //!
 
+// Keep IVec because it lets analyzers return fixed-length results without
+// retaining spare capacity. See https://github.com/kazuk/sql-fun/issues/1760.
+
+/// A fixed-length collection backed by a boxed slice.
 ///
-/// Fixed length immutable vector (Boxed slice)
+/// Build results in a [`Vec`] while the number of elements can still change.
+/// Once analysis is complete, prefer `IVec<T>` for returning and retaining
+/// results whose length is final.
 ///
+/// Converting a vector with [`Vec::into_boxed_slice`] discards unused capacity,
+/// so retained results do not hold on to spare space from construction.
+/// The conversion may reallocate and does not guarantee lower process RSS.
+///
+/// Elements can still be modified through [`Self::iter_mut`] or by iterating
+/// over `&mut IVec<T>` without changing the collection's length.
 #[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash, Debug)]
 #[repr(transparent)]
 #[serde(transparent)]
@@ -93,7 +105,7 @@ impl<T> IVec<T> {
         self.0.iter()
     }
 
-    /// get mutateble iterator
+    /// Returns an iterator over mutable references to the elements.
     pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
         self.0.iter_mut()
     }

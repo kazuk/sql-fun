@@ -446,8 +446,24 @@ pub(crate) struct InheritedRow {
 }
 
 impl ColumnCollection {
-    fn apply_inherited_declarations(
+    fn prepare_inherited_declaration(
         &mut self,
+        name: &ColumnName,
+        overrides: &[ColumnName],
+    ) -> Result<&mut ColumnDefinition, String> {
+        let column = self
+            .get_column_mut(name)
+            .ok_or_else(|| format!("unknown inherited column {name}"))?;
+        if overrides.contains(name) {
+            column.replace_default(None);
+        }
+        Ok(column)
+    }
+}
+
+impl InheritedRow {
+    fn apply_inherited_declarations(
+        columns: &mut ColumnCollection,
         ast: &Table,
         table: &TableName,
         overrides: &[ColumnName],
@@ -461,20 +477,18 @@ impl ColumnCollection {
                 continue;
             }
             let name = ColumnName::from(syntax.name().as_str());
-            if let Some(column) = self.get_column_mut(&name) {
-                if overrides.contains(&name) {
-                    column.replace_default(None);
+            match columns.prepare_inherited_declaration(&name, overrides) {
+                Ok(column) => {
+                    ColumnDefinition::resolve_ast_constraints(
+                        syntax, context, table, &name, column,
+                    )?;
                 }
-                ColumnDefinition::resolve_ast_constraints(syntax, context, table, &name, column)?;
-            } else {
-                failures.push(format!("unknown inherited column {name}"));
+                Err(problem) => failures.push(problem),
             }
         }
         Ok(())
     }
-}
 
-impl InheritedRow {
     fn default_overrides(ast: &Table) -> Vec<ColumnName> {
         ast.columns()
             .iter()
@@ -917,7 +931,8 @@ impl CreateTable {
             self.record_declared_constraint(&constraint)?;
         }
         if ast.is_partition() || ast.extras().of_type().is_some() {
-            columns.apply_inherited_declarations(
+            InheritedRow::apply_inherited_declarations(
+                &mut columns,
                 ast,
                 &self.name,
                 &overrides,

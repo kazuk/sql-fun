@@ -245,23 +245,7 @@ impl JsonColumn {
             None
         };
         let formatted = self.format.as_ref().is_some_and(JsonFormat::is_explicit);
-        let operation = if exists {
-            JsonExprOp::Exists
-        } else if formatted
-            || !matches!(self.quotes, JsonQuotes::Unspec)
-            || !matches!(self.wrapper, JsonWrapper::Unspec)
-            || target.as_ref().is_some_and(|target| {
-                let base = CommonType::base_type(context, target);
-                is_json_type(&base, context)
-                    || base
-                        .definition_from_catalog(context)
-                        .is_some_and(|definition| definition.is_composite_type())
-            })
-        {
-            JsonExprOp::Query
-        } else {
-            JsonExprOp::Value
-        };
+        let operation = self.output_operation(target.as_ref(), formatted, context);
         self.validate_format(options, target.as_ref(), formatted, context)?;
         for (on_empty, behavior) in [(true, &self.on_empty), (false, &self.on_error)] {
             if let Some(behavior) = behavior {
@@ -276,21 +260,54 @@ impl JsonColumn {
                 });
             }
         }
-        let not_null = ordinality
-            || (exists
+        self.output_definition(target.as_ref(), null_extended, context)
+    }
+
+    fn output_operation(
+        &self,
+        target: Option<&TypeReference>,
+        formatted: bool,
+        context: &impl ParseContext,
+    ) -> JsonExprOp {
+        if matches!(self.coltype, JsonTableColumnType::Exists) {
+            JsonExprOp::Exists
+        } else if formatted
+            || !matches!(self.quotes, JsonQuotes::Unspec)
+            || !matches!(self.wrapper, JsonWrapper::Unspec)
+            || target.is_some_and(|target| {
+                let base = CommonType::base_type(context, target);
+                is_json_type(&base, context)
+                    || base
+                        .definition_from_catalog(context)
+                        .is_some_and(|definition| definition.is_composite_type())
+            })
+        {
+            JsonExprOp::Query
+        } else {
+            JsonExprOp::Value
+        }
+    }
+
+    fn output_definition(
+        &self,
+        target: Option<&TypeReference>,
+        null_extended: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<ColumnDefinition, AnalysisError> {
+        let not_null = matches!(self.coltype, JsonTableColumnType::ForOrdinality)
+            || (matches!(self.coltype, JsonTableColumnType::Exists)
                 && self
                     .on_error
                     .as_ref()
                     .is_none_or(|behavior| !matches!(behavior.btype, JsonBehaviorType::Unknown)));
         let mut definition = ColumnDefinition::new(
             &Some(ColumnName::from(self.name.as_str())),
-            target.as_ref(),
+            target,
             Some(!null_extended && not_null),
             &[],
         );
         if let Some(type_name) = &self.type_name {
-            let declaration =
-                WithTypmod::from_ast_declaration(type_name, target.as_ref(), context)?;
+            let declaration = WithTypmod::from_ast_declaration(type_name, target, context)?;
             if let Some(message) = declaration.validation_error() {
                 context.report_analysis_problem(AnalysisProblem::parameter_constraint(message))?;
             }

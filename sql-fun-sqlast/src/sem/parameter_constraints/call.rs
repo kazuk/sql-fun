@@ -5,7 +5,6 @@ use crate::sem::parameter_constraints::environment::InferenceEnvironment;
 use crate::{
     CacheContext,
     ast::Dialect,
-    context::TypeInfoRead,
     sem::{
         CastContext, CommonType, ParseContext, TypeReference,
         overload_rank::OverloadRank,
@@ -590,32 +589,47 @@ impl CallFacts {
         })
     }
 
+    fn known_compatible_types(
+        &self,
+        context: &impl ParseContext,
+        inputs: &[InputTypeConstraint],
+    ) -> HashSet<TypeReference> {
+        self.compatible_functions
+            .iter()
+            .flat_map(|signature| signature.inputs().iter().zip(inputs))
+            .filter(|(declared, _)| declared.is_common_infer_arg())
+            .flat_map(|(declared, input)| {
+                input
+                    .admissible_types()
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(move |ty| Self::compatible_element(context, declared, ty))
+            })
+            .collect()
+    }
+
+    fn compatible_element(
+        context: &impl ParseContext,
+        declared: &TypeReference,
+        ty: &TypeReference,
+    ) -> Option<TypeReference> {
+        if *ty == CommonType::unknown() {
+            return None;
+        }
+        if declared.is_any_compatible_array() {
+            context.get_array_item_type(ty)
+        } else {
+            Some(ty.clone())
+        }
+    }
+
     fn compatible_candidates(&self, inputs: &[InputTypeConstraint]) -> HashSet<TypeReference> {
         let environment = self
             .environment
             .as_ref()
             .expect("compatible templates retain their analysis environment");
         let context = environment.context();
-        let mut known = HashSet::new();
-        for signature in &self.compatible_functions {
-            for (declared, input) in signature.inputs().iter().zip(inputs) {
-                if !declared.is_common_infer_arg() {
-                    continue;
-                }
-                for ty in input.admissible_types().unwrap_or(&[]) {
-                    if **ty == CommonType::unknown() {
-                        continue;
-                    }
-                    if declared.is_any_compatible_array() {
-                        if let Some(element) = context.get_array_item_type(ty) {
-                            known.insert(element);
-                        }
-                    } else {
-                        known.insert(ty.as_ref().clone());
-                    }
-                }
-            }
-        }
+        let known = self.known_compatible_types(&context, inputs);
         if known.is_empty() {
             return default_types().into_iter().collect();
         }

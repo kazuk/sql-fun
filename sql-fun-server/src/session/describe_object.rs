@@ -589,7 +589,9 @@ fn reference(
         DependencyIdentity::OperatorFamily(key) => {
             return Some(object_reference(&operator_family_member::family_id(key)));
         }
-        DependencyIdentity::ForeignTable(id) => ("table", catalog.foreign_table_by_id(*id)?.name()),
+        DependencyIdentity::ForeignTable(id) | DependencyIdentity::ForeignColumn(id, _) => {
+            ("table", catalog.foreign_table_by_id(*id)?.name())
+        }
         DependencyIdentity::TextSearchConfiguration(id) => (
             ListObjectKind::TextSearchConfiguration.resource_token(),
             catalog.text_search_configuration_by_id(*id)?.name(),

@@ -1,5 +1,6 @@
 mod ast;
 
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     context::trigger_relation_name,
     names::FullName,
@@ -22,6 +23,16 @@ pub struct DropTrigger {
     behavior: Option<DropDependencyBehavior>,
 }
 impl DropTrigger {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        if let Some(target) = self.target_binding() {
+            target.visit(visitor)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn new(
         requested: &FullName,
         requested_target: &FullName,

@@ -7,6 +7,7 @@ use crate::ast::event_trigger::Change;
 use crate::sem::{EventTriggerAction, EventTriggerMode, OwnerSpecification};
 use sql_fun_core::analysis_problem::{AnalysisProblem, TriggerProblem};
 
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     AstAndContextPair,
     ast::{ObjectKind, event_trigger::EventTrigger},
@@ -260,6 +261,16 @@ pub struct CreateEventTrigger {
 }
 
 impl CreateEventTrigger {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        if let Some(function) = self.function() {
+            visitor.schema_function(function.name())?;
+        }
+        Ok(())
+    }
+
     /// Database-wide identifier.
     #[must_use]
     pub fn name(&self) -> &str {

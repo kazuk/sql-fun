@@ -1,4 +1,5 @@
 mod ddl;
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     context::ParseContext,
     names::{FullName, TableName},
@@ -30,6 +31,16 @@ pub struct CreateDomain {
 }
 
 impl CreateDomain {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        if let Some(reference) = self.base_type() {
+            visitor.schema_type(reference)?;
+        }
+        Ok(())
+    }
+
     pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
         self.creation_location.as_ref()
     }

@@ -1,3 +1,4 @@
+use crate::sem::traversal::SemanticVisitor;
 use crate::{
     ast::{
         DeparseError, Dialect, ObjectKind, ObjectTarget, TypeName,
@@ -156,6 +157,13 @@ pub struct CreateTransform {
 }
 
 impl CreateTransform {
+    pub(super) fn visit_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        visitor.schema_type(self.data_type())
+    }
+
     /// Whether OR REPLACE was requested.
     pub const fn replace(&self) -> bool {
         self.replace

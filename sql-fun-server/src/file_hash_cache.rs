@@ -76,6 +76,7 @@ pub(crate) struct ReadToken {
     stamp: FileStamp,
 }
 
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct FileHashCache {
     state: Arc<Mutex<State>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
@@ -146,7 +147,69 @@ impl FileHashCache {
         }
         Ok(ReadToken { generation, stamp })
     }
+}
 
+#[cfg(test)]
+mod begin_tests {
+    use crate::{file_hash_cache::FileHashCache, test_helpers::hash_cache_file};
+
+    #[test]
+    fn rewrite_before_notification_expires_the_previous_hash() {
+        let (file, path) = hash_cache_file();
+        std::fs::write(&path, "SELECT 1").unwrap();
+        let cache = FileHashCache::default();
+        let first = cache.begin(&path).unwrap();
+        // Model a registered watch whose callback has not run.
+        {
+            let mut state = cache.state.lock().unwrap();
+            state.paths.get_mut(&path).unwrap().watched = Some(first.stamp.identity);
+        }
+        let old = ::sql_fun_sqlast::SqlFileSnapshot::read(&path).unwrap();
+        cache.populate(&path, first, old.content_hash()).unwrap();
+        assert_eq!(
+            cache.lookup(&path, first).as_deref(),
+            Some(old.content_hash())
+        );
+
+        std::fs::write(&path, "SELECT 22").unwrap();
+        let second = cache.begin(&path).unwrap();
+        assert_eq!(first.stamp.identity, second.stamp.identity);
+        assert_ne!(first.generation, second.generation);
+        assert!(cache.lookup(&path, second).is_none());
+        let current = ::sql_fun_sqlast::SqlFileSnapshot::read(&path).unwrap();
+        cache
+            .populate(&path, second, current.content_hash())
+            .unwrap();
+        assert_eq!(
+            cache.lookup(&path, second).as_deref(),
+            Some(current.content_hash())
+        );
+
+        std::fs::write(&path, "SELECT 33").unwrap();
+        file.as_file().set_modified(std::time::UNIX_EPOCH).unwrap();
+        let third = cache.begin(&path).unwrap();
+        assert!(cache.lookup(&path, third).is_none());
+        cache.populate(&path, third, "same-size rewrite").unwrap();
+        assert!(cache.lookup(&path, third).is_some());
+
+        let replacement = ::tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
+        replacement.persist(&path).unwrap();
+        let fourth = cache.begin(&path).unwrap();
+        assert_ne!(third.stamp.identity, fourth.stamp.identity);
+        assert!(cache.lookup(&path, fourth).is_none());
+    }
+
+    #[test]
+    fn missing_watcher_does_not_split_identical_inflight_loads() {
+        let (_file, path) = hash_cache_file();
+        let cache = FileHashCache::default();
+        let first = cache.begin(&path).unwrap();
+        let second = cache.begin(&path).unwrap();
+        assert_eq!(first.generation, second.generation);
+    }
+}
+
+impl FileHashCache {
     pub(crate) const fn generation(token: ReadToken) -> u64 {
         token.generation
     }
@@ -180,99 +243,45 @@ impl FileHashCache {
         }
         Ok(())
     }
-
-    #[cfg(test)]
-    pub(crate) fn invalidate(&self, path: &Path) {
-        self.state.lock().expect("file hash state").invalidate(path);
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::file_hash_cache::FileHashCache;
-    use std::sync::{Arc, Mutex};
+mod populate_tests {
+    use crate::{file_hash_cache::FileHashCache, test_helpers::hash_cache_file};
 
     #[test]
-    fn rewrite_before_notification_expires_the_previous_hash() {
-        let file = ::tempfile::NamedTempFile::new().unwrap();
-        let path = file.path().canonicalize().unwrap();
-        std::fs::write(&path, "SELECT 1").unwrap();
-        let cache = FileHashCache {
-            state: Arc::default(),
-            watcher: Mutex::default(),
-        };
+    fn rejects_late_reads_before_and_after_a_new_generation() {
+        let (_file, path) = hash_cache_file();
+        let cache = FileHashCache::default();
         let first = cache.begin(&path).unwrap();
-        // Model a registered watch whose callback has not run.
-        cache
-            .state
-            .lock()
-            .unwrap()
-            .paths
-            .get_mut(&path)
-            .unwrap()
-            .watched = Some(first.stamp.identity);
-        let old = ::sql_fun_sqlast::SqlFileSnapshot::read(&path).unwrap();
-        cache.populate(&path, first, old.content_hash()).unwrap();
-        assert_eq!(
-            cache.lookup(&path, first).as_deref(),
-            Some(old.content_hash())
-        );
+        {
+            let mut state = cache.state.lock().unwrap();
+            state.paths.get_mut(&path).unwrap().watched = Some(first.stamp.identity);
+        }
 
-        std::fs::write(&path, "SELECT 22").unwrap();
+        std::fs::write(&path, "SELECT 1").unwrap();
         cache.populate(&path, first, "late read").unwrap();
-        assert_eq!(
-            cache.lookup(&path, first).as_deref(),
-            Some(old.content_hash())
-        );
+        assert!(cache.lookup(&path, first).is_none());
+
         let second = cache.begin(&path).unwrap();
-        assert_eq!(first.stamp.identity, second.stamp.identity);
-        assert_ne!(first.generation, second.generation);
-        assert!(cache.lookup(&path, second).is_none());
-        let current = ::sql_fun_sqlast::SqlFileSnapshot::read(&path).unwrap();
-        cache
-            .populate(&path, second, current.content_hash())
-            .unwrap();
-        cache.populate(&path, first, old.content_hash()).unwrap();
-        assert_eq!(
-            cache.lookup(&path, second).as_deref(),
-            Some(current.content_hash())
-        );
-
-        std::fs::write(&path, "SELECT 33").unwrap();
-        file.as_file().set_modified(std::time::UNIX_EPOCH).unwrap();
+        cache.populate(&path, second, "current").unwrap();
+        cache.populate(&path, first, "late read").unwrap();
+        assert_eq!(cache.lookup(&path, second).as_deref(), Some("current"));
+        cache.invalidate(&path);
         let third = cache.begin(&path).unwrap();
-        assert!(cache.lookup(&path, third).is_none());
-        cache.populate(&path, third, "same-size rewrite").unwrap();
-        assert!(cache.lookup(&path, third).is_some());
-
-        let replacement = ::tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
-        replacement.persist(&path).unwrap();
-        let fourth = cache.begin(&path).unwrap();
-        assert_ne!(third.stamp.identity, fourth.stamp.identity);
-        assert!(cache.lookup(&path, fourth).is_none());
+        cache.populate(&path, third, "current").unwrap();
+        // Same metadata, but a notification retired the second token.
+        cache.populate(&path, second, "late read").unwrap();
+        assert_eq!(cache.lookup(&path, third).as_deref(), Some("current"));
     }
 
     #[test]
-    fn missing_watcher_does_not_split_identical_inflight_loads() {
-        let file = ::tempfile::NamedTempFile::new().unwrap();
-        let path = file.path().canonicalize().unwrap();
-        let cache = FileHashCache::new();
-        *cache.watcher.lock().unwrap() = None;
-        let first = cache.begin(&path).unwrap();
-        let second = cache.begin(&path).unwrap();
-        assert_eq!(first.generation, second.generation);
-        cache.populate(&path, first, "snapshot hash").unwrap();
-        assert!(
-            cache
-                .state
-                .lock()
-                .unwrap()
-                .paths
-                .get(&path)
-                .unwrap()
-                .hash
-                .is_none()
-        );
+    fn missing_watcher_prevents_retention() {
+        let (_file, path) = hash_cache_file();
+        let cache = FileHashCache::default();
+        let token = cache.begin(&path).unwrap();
+        cache.populate(&path, token, "snapshot hash").unwrap();
+        assert!(cache.lookup(&path, token).is_none());
     }
 
     // Removed invalidation_prevents_late_population after a CI timeout.
@@ -281,4 +290,11 @@ mod tests {
     // Removed native_notification_invalidates_in_place_change; restore from df446be6c1d950353fbd7f79916f79c68bfd396d.
     // Removed inode_replacement_invalidates_without_notification after a CI timeout.
     // Deletion commit: d4b1ac47e5969c4e639b7c181b561fe176085774; recover from its parent.
+}
+
+impl FileHashCache {
+    #[cfg(test)]
+    pub(crate) fn invalidate(&self, path: &Path) {
+        self.state.lock().expect("file hash state").invalidate(path);
+    }
 }

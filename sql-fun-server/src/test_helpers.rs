@@ -5,6 +5,13 @@ pub(crate) mod heavy;
 pub(crate) mod lint_expectations;
 pub(crate) mod pid_file;
 
+/// A canonical path and its owner for file hash cache reads.
+pub(crate) fn hash_cache_file() -> (::tempfile::NamedTempFile, std::path::PathBuf) {
+    let file = ::tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().canonicalize().unwrap();
+    (file, path)
+}
+
 /// Prepare parent and project layers with inherited and masked templates.
 pub(crate) fn text_search_template_request() -> (SchemaProject, ::serde_json::Value) {
     let project = SchemaProject::new();

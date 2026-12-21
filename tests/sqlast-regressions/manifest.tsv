@@ -209,7 +209,7 @@ sequence-view-ownership	project	sequence-view-ownership.sql	4	17,18,19
 type-drops	project	type-drops.sql	25	17,18,19
 oid-alias-literals	project	oid-alias-literals.sql	11	17,18,19
 event-trigger-membership	project	event-trigger-membership.sql	25	17,18,19
-foreign-table	project	foreign-table.sql	12	17,18,19
+foreign-table	project	foreign-table.sql	20	17,18,19
 foreign-table-like	project	foreign-table-like.sql	4	18,19
 procedure-call	project	procedure-call.sql	19	17,18,19
 table-relations	project	table-relations.sql	20	17,18,19

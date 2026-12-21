@@ -51,7 +51,7 @@ impl TriggerRelation {
         match self {
             Self::Named(name) => visitor.schema_column(name, false, column),
             Self::Table(id) => visitor.schema_table_column(*id, column),
-            Self::ForeignTable(id) => visitor.schema_foreign_table(*id),
+            Self::ForeignTable(id) => visitor.schema_foreign_column(*id, column),
             Self::View(id) => visitor.schema_view_column(*id, column),
         }
     }
@@ -715,6 +715,8 @@ impl CreateTrigger {
                 }
                 index += 1;
             }
+        } else if let Some(table) = context.foreign_table(target) {
+            return table.columns().get_column_def(column).cloned();
         } else if let Some(view) = context.get_view_impl(target) {
             let columns = view.result_columns();
             let mut index = 0;

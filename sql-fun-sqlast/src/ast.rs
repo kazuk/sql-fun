@@ -317,6 +317,13 @@ pub(crate) enum AlterCommand {
     Unsupported(String),
 }
 
+impl AlterCommand {
+    pub(crate) fn changes_owner(&self) -> bool {
+        matches!(self, Self::Owner(_))
+            || matches!(self, Self::Postgres(command) if matches!(command.operation(), ddl::AlterOperation::Owner))
+    }
+}
+
 /// A context-free top-level SQL statement.
 ///
 /// This is deliberately private while statement-family coverage is incomplete.

@@ -291,12 +291,14 @@ impl ColumnDefinition {
                 if let (Some(scope), AstColumnConstraint::Generated(expression, mode)) =
                     (scope, constraint.constraint())
                 {
-                    ColumnConstraint::generated(GeneratedColumnConstraint::new(
+                    ColumnConstraint::generated(GeneratedColumnConstraint::resolve_in(
+                        context,
                         table,
                         name,
-                        SemScalarExpr::from_ast_in(expression, context, scope)?,
+                        expression,
                         mode.clone(),
-                    ))
+                        scope,
+                    )?)
                 } else {
                     ColumnConstraint::from_ast(constraint.constraint(), context, table, name)?
                 };
@@ -570,6 +572,34 @@ impl<C: ParseContext> SemanticVisitor for DefaultValidation<'_, C> {
         self.valid &= expression.permits_schema_default(self.context);
         if let Some(collate) = expression.as_collate() {
             self.valid &= collate.can_apply(self.context);
+        }
+        Ok(())
+    }
+}
+impl ColumnDefinition {
+    pub(crate) fn resolve_foreign_constraints(
+        &mut self,
+        syntax: &AstColumn,
+        context: &mut impl ParseContext,
+        target: &TableName,
+        name: &ColumnName,
+        scope: &ScalarAnalysisContext<'_>,
+        failures: &mut Vec<String>,
+    ) -> Result<(), AnalysisError> {
+        let required = self.is_not_null() == Some(true);
+        let serial = GeneratedSequences::integer_for_ast_column(syntax, context).is_some();
+        if !serial {
+            Self::resolve_constraints_in(syntax, context, target, name, self, Some(scope))?;
+        }
+        if !self.permits_foreign_declaration() {
+            self.reject_declaration();
+            failures.push(format!("invalid constraint on {name}"));
+        }
+        if required || self.has_identity() {
+            self.set_not_null(Some(true));
+        }
+        if !serial {
+            self.validate_added_default(context, target)?;
         }
         Ok(())
     }

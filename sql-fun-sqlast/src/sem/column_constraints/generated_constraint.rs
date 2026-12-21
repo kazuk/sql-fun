@@ -116,12 +116,26 @@ impl GeneratedColumnConstraint {
         expression: &AstExpr,
         mode: &Option<GeneratedColumnMode>,
     ) -> Result<Self, AnalysisError> {
-        Ok(Self::new(
+        Self::resolve_in(
+            context,
             table,
             column,
-            SemScalarExpr::from_ast_in(expression, context, &ScalarAnalysisContext::default())?,
+            expression,
             mode.clone(),
-        ))
+            &ScalarAnalysisContext::default(),
+        )
+    }
+
+    pub(crate) fn resolve_in(
+        context: &mut impl ParseContext,
+        table: &TableName,
+        column: &ColumnName,
+        expression: &AstExpr,
+        mode: Option<GeneratedColumnMode>,
+        scope: &ScalarAnalysisContext<'_>,
+    ) -> Result<Self, AnalysisError> {
+        let value = SemScalarExpr::from_ast_in(expression, context, scope)?;
+        Ok(Self::new(table, column, value, mode))
     }
 }
 

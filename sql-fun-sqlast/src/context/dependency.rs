@@ -60,6 +60,8 @@ pub enum DependencyIdentity {
     View(ViewId),
     /// A bound foreign table.
     ForeignTable(ForeignTableId),
+    /// A column of a bound foreign table.
+    ForeignColumn(ForeignTableId, ColumnName),
     /// A bound sequence.
     Sequence(SequenceId),
     /// A column qualified by its relation, including a composite backing relation.
@@ -299,6 +301,7 @@ impl DependencyIdentity {
     #[must_use]
     pub fn object_identity(&self) -> Cow<'_, Self> {
         match self {
+            Self::ForeignColumn(id, _) => Cow::Owned(Self::ForeignTable(*id)),
             Self::ViewColumnDefault(id, _) | Self::ViewColumn(id, _) => Cow::Owned(Self::View(*id)),
             Self::TableColumn(id, _) | Self::ColumnDefault(id, _) => Cow::Owned(Self::Table(*id)),
             Self::Column(owner, _) => Cow::Owned(Self::Relation(owner.clone())),
@@ -412,7 +415,9 @@ impl DependencyIdentity {
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
             Self::Trigger(identity) => Some(identity.name()),
-            Self::ForeignTable(id) => Some(context.foreign_table_by_id(*id)?.name()),
+            Self::ForeignTable(id) | Self::ForeignColumn(id, _) => {
+                Some(context.foreign_table_by_id(*id)?.name())
+            }
             Self::View(id) | Self::ViewColumn(id, _) | Self::ViewColumnDefault(id, _) => {
                 Some(context.get_view_by_id(*id)?.0)
             }
@@ -473,6 +478,7 @@ impl DependencyIdentity {
             | Self::Type(_)
             | Self::Routine(_)
             | Self::ViewColumn(..)
+            | Self::ForeignColumn(..)
             | Self::ForeignTable(_)
             | Self::View(_)
             | Self::Rule(_)
@@ -559,6 +565,7 @@ pub struct DependencyRemovalSource<'a> {
 #[derive(Clone, Copy)]
 enum RemovalStatement<'a> {
     AlterTable(&'a AlterTable),
+    AlterForeignTable(Option<&'a SourcePathWithSpan>),
     DropView(&'a Arc<DropView>),
     DropSequence(&'a DropSequence),
     DropFunction(&'a Arc<DropFunction>),
@@ -583,6 +590,12 @@ impl<'a> RemovalStatement<'a> {
 }
 
 impl<'a> DependencyRemovalSource<'a> {
+    pub(crate) const fn alter_foreign_table(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::AlterForeignTable(source),
+            dependents: &[],
+        }
+    }
     /// Record the ALTER TABLE statement initiating removal.
     pub const fn from_alter_table(statement: &'a AlterTable) -> Self {
         Self {
@@ -737,7 +750,8 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropView(statement) => statement.source().as_ref(),
             RemovalStatement::DropSequence(statement) => statement.source(),
             RemovalStatement::DropFunction(statement) => statement.source(),
-            RemovalStatement::DropOperator(source)
+            RemovalStatement::AlterForeignTable(source)
+            | RemovalStatement::DropOperator(source)
             | RemovalStatement::DropType(source)
             | RemovalStatement::DropCollation(source)
             | RemovalStatement::DropOperatorClass(source)
@@ -794,6 +808,9 @@ impl<'a> DependencyRemovalSource<'a> {
     /// The provenance retained on a removed view.
     pub fn view_drop_cause(self) -> ViewDropCause {
         match self.statement {
+            RemovalStatement::AlterForeignTable(source) => {
+                ViewDropCause::AlterForeignTable(source.cloned())
+            }
             RemovalStatement::AlterTable(statement) => ViewDropCause::alter_table(statement),
             RemovalStatement::DropView(statement) => ViewDropCause::view(statement),
             RemovalStatement::DropFunction(statement) => {

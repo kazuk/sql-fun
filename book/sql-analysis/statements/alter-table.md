@@ -556,7 +556,17 @@ also changes its name in later option requests. Statistics targets and
 distinct-value estimates are tracked per column. For example,
 `ALTER FOREIGN TABLE remote_data OPTIONS (SET source 'archive')` requires an
 existing option named `source`. Use `ADD` to introduce one. The analyzer
-does not run wrapper-specific option validators.
+does not run wrapper-specific option validators. You can specify column
+options in `ADD COLUMN` and change them later with `ALTER COLUMN ... OPTIONS`.
+
+`SET STORAGE` records the column's storage strategy. PostgreSQL rejects
+`SET COMPRESSION` on foreign tables. A CHECK can reference a column added
+later in the same statement. Explicit CHECK names must be unique across
+column and table declarations.
+
+Dropping a column automatically removes CHECK constraints that reference
+it. A dependent generated column or view prevents the drop unless you
+specify `CASCADE`, which removes those objects too.
 
 A missing target with `IF EXISTS` leaves the schema unchanged. A local
 table with the same name still produces a diagnostic. If a command fails,

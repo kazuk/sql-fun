@@ -661,7 +661,9 @@ impl ColumnReferenceExpr {
         kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
         match self {
-            Self::ForeignColumn(id, _) => visitor.schema_foreign_table(*id)?,
+            Self::ForeignColumn(id, _) => {
+                visitor.schema_foreign_column(*id, self.get_column_name())?
+            }
             Self::TableColumn(value) => {
                 if let Some(column) = value.bound_column() {
                     visitor.bound_table_column(value.table_id(), column, kind)?;

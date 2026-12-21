@@ -156,5 +156,127 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "foreign-forward-check",
+    "sql": "SELECT a, b FROM foreign_checks",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "b",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "foreign-drop-local-checks",
+    "sql": "SELECT * FROM foreign_drop",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "title",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "foreign-generation-rename",
+    "sql": "SELECT * FROM foreign_generation",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "renamed",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "j",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "foreign-duplicate-named-check",
+    "sql": "ALTER FOREIGN TABLE foreign_checks ADD CONSTRAINT chk CHECK (base > 1)",
+    "expected": {
+      "diagnostics": [
+        "check_duplicate_name"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign-duplicate-inline-check",
+    "sql": "ALTER FOREIGN TABLE foreign_checks ADD COLUMN c integer CONSTRAINT forward_check CHECK (c > 0)",
+    "expected": {
+      "diagnostics": [
+        "check_duplicate_name"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign-compression",
+    "sql": "ALTER FOREIGN TABLE foreign_drop ALTER COLUMN title SET COMPRESSION pglz",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign-dependent-view",
+    "sql": "ALTER FOREIGN TABLE foreign_drop DROP COLUMN title RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign-dependent-generation",
+    "sql": "ALTER FOREIGN TABLE foreign_generation DROP COLUMN renamed RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

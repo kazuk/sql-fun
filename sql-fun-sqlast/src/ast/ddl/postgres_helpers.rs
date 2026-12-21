@@ -1,6 +1,6 @@
 use crate::{
     ast::{
-        Column as AstColumn, Expr, Relation as AstRelation, Role, SyntaxOption,
+        Column as AstColumn, Expr, FdwOption, Relation as AstRelation, Role, SyntaxOption,
         TableConstraint as AstTableConstraint, TryCollectFromWithTokens, TryFromWithTokens,
         TypeName,
         ddl::{
@@ -59,10 +59,13 @@ impl AlterOperation {
         use crate::ast::ddl::AlterDefinition;
         let definition = value.get_def();
         Ok(match self {
-            Self::AddColumn => AlterDefinition::column(AstColumn::try_from_with_tokens(
-                &required(definition.as_column_def().as_inner(), "added column")?,
-                tokens,
-            )?),
+            Self::AddColumn => {
+                let column = required(definition.as_column_def().as_inner(), "added column")?;
+                AlterDefinition::column(
+                    AstColumn::try_from_with_tokens(&column, tokens)?,
+                    FdwOption::collect(column.get_fdwoptions())?,
+                )
+            }
             Self::AlterColumnType => {
                 AlterDefinition::column_type(AlterColumnType::try_from_with_tokens(
                     &required(definition.as_column_def().as_inner(), "altered column type")?,

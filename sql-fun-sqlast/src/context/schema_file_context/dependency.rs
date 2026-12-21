@@ -258,6 +258,15 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
         Ok(())
     }
 
+    fn schema_foreign_column(
+        &mut self,
+        id: ForeignTableId,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        self.targets
+            .insert(DependencyIdentity::ForeignColumn(id, column.clone()));
+        self.schema_foreign_table(id)
+    }
     fn schema_foreign_table(&mut self, id: ForeignTableId) -> Result<(), AnalysisError> {
         self.targets.insert(DependencyIdentity::ForeignTable(id));
         Ok(())

@@ -605,8 +605,6 @@ impl<C: ParseContext> Declaration<'_, C> {
         implementation: Option<&ExactFunction>,
         has_join: bool,
     ) -> Result<OperatorLinks, AnalysisError> {
-        let commutator = option(ast, &["commutator"]);
-        let negator = option(ast, &["negator"]);
         let hashes = self.flag(ast, &["hashes"])?;
         let merges = self.flag(ast, &["merges", "sort1", "sort2", "ltcmp", "gtcmp"])?;
         let mut links = OperatorLinks {
@@ -617,55 +615,81 @@ impl<C: ParseContext> Declaration<'_, C> {
             ..Default::default()
         };
         if let Some(identity) = identity {
-            if identity.result_type(self.context).is_some() {
-                self.reject("this operator signature is already defined", None)?;
-            }
-            let result = if let Some(function) = implementation {
-                function.overload().ret_type().as_ref()
-            } else {
-                None
-            };
-            links.commutator = self.validated_link(identity, result, commutator, true)?;
-            links.negator = self.validated_link(identity, result, negator, false)?;
-            if !identity.binary() && (commutator.is_some() || has_join || hashes || merges) {
-                self.reject(
-                    "only binary operators may specify a commutator, JOIN, HASHES, or MERGES",
-                    None,
-                )?;
-            }
+            self.validate_links(ast, identity, implementation, has_join, &mut links)?;
         }
         if let Some(function) = implementation {
-            let result = function.overload().ret_type().as_ref();
-            if self
-                .context
-                .function_returns_set(function.name(), function.overload())
-                && let Some(option) = option(ast, &["function", "procedure"])
-            {
-                self.reject(
-                    "analysis of operators implemented by set-returning functions is unsupported",
-                    option.location(),
-                )?;
-            }
-            if result.is_none() {
-                self.reject(
-                    "the implementation function must have a resolved return type",
-                    None,
-                )?;
-            }
-            if result.is_none_or(|ty| !ty.same_catalog_type(&builtin("bool"), self.context))
-                && (links.negator.is_some()
-                    || option(ast, &["restrict"]).is_some()
-                    || has_join
-                    || hashes
-                    || merges)
-            {
-                self.reject(
-                    "only boolean operators may specify a negator, estimator, HASHES, or MERGES",
-                    None,
-                )?;
-            }
+            self.validate_implementation(ast, function, has_join, &links)?;
         }
         Ok(links)
+    }
+
+    fn validate_links(
+        &mut self,
+        ast: &ast::CreateOperator,
+        identity: &OperatorIdentity,
+        implementation: Option<&ExactFunction>,
+        has_join: bool,
+        links: &mut OperatorLinks,
+    ) -> Result<(), AnalysisError> {
+        let commutator = option(ast, &["commutator"]);
+        let negator = option(ast, &["negator"]);
+        if identity.result_type(self.context).is_some() {
+            self.reject("this operator signature is already defined", None)?;
+        }
+        let result = if let Some(function) = implementation {
+            function.overload().ret_type().as_ref()
+        } else {
+            None
+        };
+        links.commutator = self.validated_link(identity, result, commutator, true)?;
+        links.negator = self.validated_link(identity, result, negator, false)?;
+        if !identity.binary() && (commutator.is_some() || has_join || links.hashes || links.merges)
+        {
+            self.reject(
+                "only binary operators may specify a commutator, JOIN, HASHES, or MERGES",
+                None,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn validate_implementation(
+        &mut self,
+        ast: &ast::CreateOperator,
+        function: &ExactFunction,
+        has_join: bool,
+        links: &OperatorLinks,
+    ) -> Result<(), AnalysisError> {
+        let result = function.overload().ret_type().as_ref();
+        if self
+            .context
+            .function_returns_set(function.name(), function.overload())
+            && let Some(option) = option(ast, &["function", "procedure"])
+        {
+            self.reject(
+                "analysis of operators implemented by set-returning functions is unsupported",
+                option.location(),
+            )?;
+        }
+        if result.is_none() {
+            self.reject(
+                "the implementation function must have a resolved return type",
+                None,
+            )?;
+        }
+        if result.is_none_or(|ty| !ty.same_catalog_type(&builtin("bool"), self.context))
+            && (links.negator.is_some()
+                || option(ast, &["restrict"]).is_some()
+                || has_join
+                || links.hashes
+                || links.merges)
+        {
+            self.reject(
+                "only boolean operators may specify a negator, estimator, HASHES, or MERGES",
+                None,
+            )?;
+        }
+        Ok(())
     }
 
     fn creation_name(

@@ -40,6 +40,46 @@ struct PgFunctionProto {
 }
 
 impl PgFunctionProto {
+    fn bind_variant(
+        &self,
+        details: &[PgFunctionDetail],
+        types: &TypeDefinitionCollection,
+    ) -> OverloadVariant {
+        let detail = details
+            .iter()
+            .find(|detail| detail.matches_args(&self.args));
+        let (params, mut result) = if let Some(detail) = detail {
+            (
+                detail.parameters(types),
+                types.bind_signature_type(&self.ret),
+            )
+        } else {
+            let result = types.bind_signature_type(&self.ret);
+            let params = self
+                .args
+                .iter()
+                .map(|arg| {
+                    FunctionParam::new_input_param(
+                        &None,
+                        &Some(types.bind_signature_type(arg)),
+                        &None,
+                    )
+                })
+                .collect();
+            (params, result)
+        };
+        if detail.is_some_and(|detail| detail.out_args().next().is_some()) {
+            let mut fields = CompositeFieldCollection::default();
+            for field in params.iter().filter_map(FunctionParam::field_definition) {
+                fields.push(field);
+            }
+            result = TypeReference::dynamic(&TypeDefinition::CompositeType(
+                CreateCompositeType::from_fields(&fields),
+            ));
+        }
+        OverloadVariant::new(&Some(result), &params, self.is_strict, false)
+    }
+
     fn preserves_view_rows(&self) -> bool {
         let (Some(kind), Some(returns_set)) = (&self.kind, self.returns_set) else {
             todo!("builtin function kind/returns_set extraction metadata");
@@ -152,6 +192,32 @@ struct PgFunctionArgRef<'a> {
 }
 
 impl PgFunctionDetail {
+    fn parameters(&self, types: &TypeDefinitionCollection) -> Vec<FunctionParam> {
+        self.arg_iter()
+            .map(|arg| {
+                arg.arg_mode.function_param(
+                    &arg.arg_name.cloned(),
+                    &Some(types.bind_signature_type(arg.arg_type)),
+                )
+            })
+            .collect()
+    }
+
+    fn output_columns(&self, types: &TypeDefinitionCollection) -> ColumnCollection {
+        ColumnCollection::new(
+            self.out_args()
+                .map(|arg| {
+                    ColumnDefinition::new(
+                        &arg.arg_name.map(|v| ColumnName::from(v.clone())),
+                        Some(&types.bind_signature_type(arg.arg_type)),
+                        None,
+                        &[],
+                    )
+                })
+                .collect(),
+        )
+    }
+
     fn matches_args(&self, args: &[String]) -> bool {
         self.arg_iter()
             .filter(|arg| !arg.arg_mode.is_output())
@@ -326,79 +392,16 @@ impl PgBuiltInFunctions {
         let local_name = name.name().as_str();
         let func_def = self.function_by_name.get(local_name)?;
 
+        let details = self
+            .function_details
+            .get(local_name)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let mut variants = FunctionOverloadCollection::default();
         for overload in func_def {
-            if let Some(details) = self.function_details.get(local_name)
-                && let Some(details) = details
-                    .iter()
-                    .find(|detail| detail.matches_args(&overload.args))
-            {
-                let mut args = Vec::new();
-                for arg in details.arg_iter() {
-                    let arg_name = arg.arg_name.cloned();
-                    let arg_type = Some(types.bind_signature_type(arg.arg_type));
-                    args.push(arg.arg_mode.function_param(&arg_name, &arg_type));
-                }
-
-                let mut ret_type = types.bind_signature_type(&overload.ret);
-                if details.out_args().next().is_some() {
-                    let mut composite_fields = CompositeFieldCollection::default();
-                    for arg in &args {
-                        if let Some(field_def) = arg.field_definition() {
-                            composite_fields.push(field_def);
-                        }
-                    }
-                    let create_comp_type = CreateCompositeType::from_fields(&composite_fields);
-                    let type_def = TypeDefinition::CompositeType(create_comp_type);
-                    ret_type = TypeReference::dynamic(&type_def);
-                }
-                variants.push(&OverloadVariant::new(
-                    &Some(ret_type),
-                    &args,
-                    overload.is_strict,
-                    false,
-                ));
-            } else {
-                let ret_type = Some(types.bind_signature_type(&overload.ret));
-                let params = overload
-                    .args
-                    .iter()
-                    .map(|a| {
-                        FunctionParam::new_input_param(
-                            &None,
-                            &Some(types.bind_signature_type(a)),
-                            &None,
-                        )
-                    })
-                    .collect();
-                variants.push(&OverloadVariant::new(
-                    &ret_type,
-                    &params,
-                    overload.is_strict,
-                    false,
-                ));
-            }
+            variants.push(&overload.bind_variant(details, types));
         }
-        let col_defs = if let Some(details) = self.function_details.get(local_name)
-            && let Some(details) = details.first()
-        {
-            let mut columns = Vec::new();
-            for out_arg in details.out_args() {
-                let col_type = types.bind_signature_type(out_arg.arg_type);
-
-                columns.push(ColumnDefinition::new(
-                    &out_arg.arg_name.map(|v| ColumnName::from(v.clone())),
-                    Some(&col_type),
-                    None,
-                    &[],
-                ))
-            }
-
-            let column_definitions = ColumnCollection::new(columns);
-            Some(column_definitions)
-        } else {
-            None
-        };
+        let col_defs = details.first().map(|detail| detail.output_columns(types));
 
         let func = CreateFunction::new(
             &FullName::with_schema("pg_catalog", local_name),

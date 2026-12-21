@@ -584,16 +584,15 @@ impl ColumnDefinition {
         target: &TableName,
         name: &ColumnName,
         scope: &ScalarAnalysisContext<'_>,
-        failures: &mut Vec<String>,
-    ) -> Result<(), AnalysisError> {
+    ) -> Result<bool, AnalysisError> {
         let required = self.is_not_null() == Some(true);
         let serial = GeneratedSequences::integer_for_ast_column(syntax, context).is_some();
         if !serial {
             Self::resolve_constraints_in(syntax, context, target, name, self, Some(scope))?;
         }
-        if !self.permits_foreign_declaration() {
+        let permitted = self.permits_foreign_declaration();
+        if !permitted {
             self.reject_declaration();
-            failures.push(format!("invalid constraint on {name}"));
         }
         if required || self.has_identity() {
             self.set_not_null(Some(true));
@@ -601,6 +600,6 @@ impl ColumnDefinition {
         if !serial {
             self.validate_added_default(context, target)?;
         }
-        Ok(())
+        Ok(permitted)
     }
 }

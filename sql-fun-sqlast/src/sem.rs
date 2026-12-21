@@ -68,10 +68,11 @@ mod create_foreign_data_wrapper;
 pub use crate::ast::event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode};
 pub use create_event_trigger::EventTriggerChange;
 pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, EventTriggerEvent};
+pub use create_table::relation::InheritanceProblem;
 mod create_foreign_table;
 pub use create_foreign_table::{
-    AlterForeignTable, CreateForeignTable, ForeignAction, ForeignOptionChange,
-    ForeignTableDefinition, ForeignTableId,
+    AlterForeignTable, CreateForeignTable, ForeignAction, ForeignAlterProblem, ForeignOperation,
+    ForeignOptionChange, ForeignTableDefinition, ForeignTableId,
 };
 mod create_foreign_server;
 mod create_function;

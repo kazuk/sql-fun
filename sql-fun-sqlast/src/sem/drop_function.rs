@@ -252,6 +252,9 @@ pub enum ViewDropCause {
 }
 
 impl ViewDropCause {
+    pub(crate) fn alter_foreign_table(source: Option<&SourcePathWithSpan>) -> Self {
+        Self::AlterForeignTable(source.cloned())
+    }
     pub(crate) const fn procedure() -> Self {
         Self::Procedure
     }

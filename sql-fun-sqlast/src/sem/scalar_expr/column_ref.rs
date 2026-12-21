@@ -117,7 +117,9 @@ impl ColumnReferenceExpr {
     }
 
     pub(crate) fn matches_column(&self, rename: &ColumnRename) -> bool {
-        if let Self::TableColumn(value) = self {
+        if let Self::ForeignColumn(id, value) = self {
+            rename.matches_foreign_id(*id) && value.get_column_name() == rename.requested()
+        } else if let Self::TableColumn(value) = self {
             value.matches_column(rename)
         } else if let Self::ViewColumn(value) = self {
             value.matches_column(rename)
@@ -183,7 +185,12 @@ impl ColumnReferenceExpr {
         }
     }
     pub(in crate::sem) fn rename_column(&mut self, rename: &ColumnRename) {
-        if let Self::TableColumn(value) = self {
+        if let Self::ForeignColumn(id, value) = self
+            && rename.matches_foreign_id(*id)
+            && value.get_column_name() == rename.requested()
+        {
+            value.set_projection_name(rename.destination());
+        } else if let Self::TableColumn(value) = self {
             value.rename_column(rename);
         } else if let Self::ViewColumn(value) = self {
             value.rename_column(rename);
@@ -362,6 +369,7 @@ impl ColumnReferenceExpr {
     pub(crate) fn view_source_column(&self) -> Option<&ColumnName> {
         match self {
             Self::TableColumn(value) => value.get_column_def().as_ref()?.name().as_ref(),
+            Self::ForeignColumn(_, value) => value.get_column_def().as_ref()?.name().as_ref(),
             Self::ViewColumn(value) => value.get_column_def().as_ref()?.name().as_ref(),
             _ => None,
         }

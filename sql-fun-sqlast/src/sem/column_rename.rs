@@ -1,6 +1,6 @@
 //! Completed column-rename analysis and exact dependency matching.
 
-use crate::sem::CreateTable;
+use crate::sem::{ColumnCollection, CreateTable, ForeignTableId};
 mod sqlite;
 
 use crate::{
@@ -15,6 +15,7 @@ use crate::{
 pub struct ColumnRename {
     table: TableName,
     table_id: Option<TableId>,
+    foreign_id: Option<ForeignTableId>,
     view_id: Option<ViewId>,
     requested: ColumnName,
     source: Option<ColumnDefinition>,
@@ -45,16 +46,13 @@ impl ColumnRename {
             None
         };
         let sqlite = context.dialect() == Dialect::sqlite();
-        let (binding, duplicate) = if let Some(table) = &definition {
-            (
-                table.find_column(from, sqlite),
-                table.find_column(to, sqlite),
-            )
-        } else {
-            (None, None)
-        };
-        let permitted =
-            duplicate.is_none() || (sqlite && binding.is_some() && binding == duplicate);
+        let mut rename = Self::bind_columns(
+            table,
+            definition.as_ref().map(CreateTable::declared_columns),
+            from,
+            to,
+            sqlite,
+        );
         if target.is_none() {
             if !if_exists
                 || context
@@ -63,18 +61,41 @@ impl ColumnRename {
             {
                 context.report_analysis_problem(AnalysisProblem::relation_not_found(requested))?;
             }
-        } else if binding.is_none() {
+        } else if rename.source().is_none() {
             context
                 .report_analysis_problem(AnalysisProblem::column_not_found_in_table(table, from))?;
-        } else if !permitted {
+        } else if !rename.can_apply() {
             context.report_analysis_problem(AnalysisProblem::column_already_exists(table, to))?;
         }
-        let mut rename = Self::new(table, from, binding, to, permitted, sqlite);
+
         rename.table_id = definition.as_ref().map(CreateTable::id);
         rename.validate_dependencies(context)?;
         Ok((target, rename))
     }
 
+    pub(crate) fn bind_columns(
+        table: &TableName,
+        columns: Option<&ColumnCollection>,
+        from: &ColumnName,
+        to: &ColumnName,
+        sqlite: bool,
+    ) -> Self {
+        let Some(columns) = columns else {
+            return Self::new(table, from, None, to, false, sqlite);
+        };
+        let binding = columns.find_column(from, sqlite);
+        let duplicate = columns.find_column(to, sqlite);
+        let permitted =
+            duplicate.is_none() || (sqlite && binding.is_some() && binding == duplicate);
+        Self::new(table, from, binding, to, permitted, sqlite)
+    }
+    pub(crate) const fn for_foreign(mut self, id: ForeignTableId) -> Self {
+        self.foreign_id = Some(id);
+        self
+    }
+    pub(crate) fn matches_foreign_id(&self, id: ForeignTableId) -> bool {
+        self.foreign_id == Some(id)
+    }
     pub(crate) const fn for_view(mut self, id: ViewId) -> Self {
         self.view_id = Some(id);
         self
@@ -114,6 +135,7 @@ impl ColumnRename {
             table: table.clone(),
             table_id: None,
             view_id: None,
+            foreign_id: None,
             requested: requested.clone(),
             source: source.cloned(),
             destination: destination.clone(),

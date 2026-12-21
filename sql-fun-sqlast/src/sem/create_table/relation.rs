@@ -519,7 +519,7 @@ impl InheritedRow {
                 .push("incompatible parent persistence".into());
         }
         self.copy_source(
-            DependencyIdentity::Table(parent.id()),
+            DependencyIdentity::table(parent.id()),
             parent.declared_columns(),
             parent.checks(),
             &[],
@@ -554,7 +554,7 @@ impl InheritedRow {
                 return;
             }
             self.copy_source(
-                DependencyIdentity::Table(parent.id()),
+                DependencyIdentity::table(parent.id()),
                 parent.declared_columns(),
                 parent.checks(),
                 overrides,
@@ -1105,7 +1105,7 @@ impl PartitionChange {
         else {
             return Ok(Some("table is not partitioned".into()));
         };
-        let id = DependencyIdentity::Table(parent.id());
+        let id = DependencyIdentity::table(parent.id());
         if self.finalize {
             return Ok(None);
         }
@@ -1123,10 +1123,10 @@ impl PartitionChange {
         }
         if !child.parents().is_empty()
             || !context
-                .inheritance_children(&DependencyIdentity::Table(child.id()))
+                .inheritance_children(&DependencyIdentity::table(child.id()))
                 .is_empty()
             || child.of_type().is_some()
-            || InheritanceRow::would_cycle(DependencyIdentity::Table(child.id()), &id, context)
+            || InheritanceRow::would_cycle(DependencyIdentity::table(child.id()), &id, context)
         {
             return Ok(Some("invalid partition attachment".into()));
         }
@@ -1201,7 +1201,7 @@ impl CreateTable {
         context: &'a impl TableInfoRead,
     ) -> impl Iterator<Item = &'a Self> {
         context
-            .partition_children(&DependencyIdentity::Table(self.id()))
+            .partition_children(&DependencyIdentity::table(self.id()))
             .iter()
             .filter_map(|id| {
                 let DependencyIdentity::Table(id) = id else {
@@ -1795,7 +1795,7 @@ impl CreateTable {
                 }
             }
         }
-        if InheritanceRow::would_cycle(DependencyIdentity::Table(self.id()), id, context) {
+        if InheritanceRow::would_cycle(DependencyIdentity::table(self.id()), id, context) {
             return Ok(Some("circular inheritance not allowed".into()));
         }
         self.validate_parent_row(id, false, context)
@@ -1815,6 +1815,7 @@ impl CreateTable {
             checks: self.checks().collect(),
         }
         .validate(id, partition, context)
+        .map(|problem| problem.map(|p| p.to_string()))
     }
 }
 
@@ -1826,13 +1827,67 @@ struct InheritanceRow<'a> {
     checks: Vec<&'a CheckConstraint>,
 }
 
+/// Failure while comparing a proposed parent with the child row.
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum InheritanceProblem {
+    /// Circular inheritance not allowed.
+    #[error("circular inheritance not allowed")]
+    Cycle,
+    /// Invalid inheritance parent.
+    #[error("invalid inheritance parent")]
+    Parent,
+    /// Missing inherited column.
+    #[error("missing inherited column {0}")]
+    Missing(ColumnName),
+    /// Incompatible inherited column.
+    #[error("incompatible inherited column {0}")]
+    Incompatible(ColumnName),
+    /// Column must be marked not null.
+    #[error("column {0} must be marked NOT NULL")]
+    Required(ColumnName),
+    /// Incompatible generated column.
+    #[error("incompatible generated column {0}")]
+    Generated(ColumnName),
+    /// Conflicting generation expression.
+    #[error("conflicting generation expression")]
+    Expression,
+    /// Missing or incompatible inherited constraint.
+    #[error("missing or incompatible inherited constraint {0}")]
+    Constraint(String),
+}
+impl InheritanceProblem {
+    const fn cycle() -> Self {
+        Self::Cycle
+    }
+    const fn parent() -> Self {
+        Self::Parent
+    }
+    fn missing(name: &ColumnName) -> Self {
+        Self::Missing(name.clone())
+    }
+    fn incompatible(name: &ColumnName) -> Self {
+        Self::Incompatible(name.clone())
+    }
+    fn required(name: &ColumnName) -> Self {
+        Self::Required(name.clone())
+    }
+    fn generated(name: &ColumnName) -> Self {
+        Self::Generated(name.clone())
+    }
+    const fn expression() -> Self {
+        Self::Expression
+    }
+    fn constraint(name: &str) -> Self {
+        Self::Constraint(name.to_owned())
+    }
+}
 impl InheritanceRow<'_> {
     pub(crate) fn validate(
         &self,
         id: &DependencyIdentity,
         partition: bool,
         context: &mut impl ParseContext,
-    ) -> Result<Option<String>, AnalysisError> {
+    ) -> Result<Option<InheritanceProblem>, AnalysisError> {
         let (columns, mut checks): (_, Vec<_>) = match id {
             DependencyIdentity::Table(parent) => {
                 let (_, table) = context
@@ -1843,7 +1898,7 @@ impl InheritanceRow<'_> {
                         || table.is_partitioned()
                         || table.temporary() && !self.temporary)
                 {
-                    return Ok(Some("invalid inheritance parent".into()));
+                    return Ok(Some(InheritanceProblem::parent()));
                 }
                 (
                     table.effective_columns(context),
@@ -1876,7 +1931,7 @@ impl InheritanceRow<'_> {
         let mut generations = Vec::new();
         for (name, parent) in columns.named_columns() {
             let Some(child) = self.columns.get_column_def(name) else {
-                return Ok(Some(format!("missing inherited column {name}")));
+                return Ok(Some(InheritanceProblem::missing(name)));
             };
             if !same_attribute(
                 child,
@@ -1885,7 +1940,7 @@ impl InheritanceRow<'_> {
                 parent.declaration_collation(),
                 context,
             ) {
-                return Ok(Some(format!("incompatible inherited column {name}")));
+                return Ok(Some(InheritanceProblem::incompatible(name)));
             }
             if parent.is_not_null() == Some(true)
                 && (child.is_not_null() != Some(true)
@@ -1898,7 +1953,7 @@ impl InheritanceRow<'_> {
                     .iter()
                     .any(|c| matches!(c, ColumnConstraint::Nullability(n) if n.no_inherit()))
             {
-                return Ok(Some(format!("column {name} must be marked NOT NULL")));
+                return Ok(Some(InheritanceProblem::required(name)));
             }
             match (parent.generated_constraint(), child.generated_constraint()) {
                 (Some(a), Some(b)) if legacy_generation => {
@@ -1908,7 +1963,7 @@ impl InheritanceRow<'_> {
                     if parent.has_virtual_generation() == child.has_virtual_generation() => {}
                 (None, None) => (),
                 (None, Some(_)) if legacy_generation => (),
-                _ => return Ok(Some(format!("incompatible generated column {name}"))),
+                _ => return Ok(Some(InheritanceProblem::generated(name))),
             }
         }
         let scope = ScalarAnalysisContext::declared_columns(
@@ -1923,7 +1978,7 @@ impl InheritanceRow<'_> {
         for (mut expression, child) in generations {
             expression.walk(&mut row)?;
             if &expression != child {
-                return Ok(Some("conflicting generation expression".into()));
+                return Ok(Some(InheritanceProblem::expression()));
             }
         }
         let inline: Vec<_> = inline_checks(self.columns).collect();
@@ -1939,10 +1994,7 @@ impl InheritanceRow<'_> {
                     && (!check.validated() || c.validated())
                     && c.same_inherited_check(&check)
             }) {
-                return Ok(Some(format!(
-                    "missing or incompatible inherited constraint {}",
-                    check.name()
-                )));
+                return Ok(Some(InheritanceProblem::constraint(check.name())));
             }
         }
         Ok(None)
@@ -2167,11 +2219,11 @@ impl InheritanceChange {
     ) -> Option<DependencyIdentity> {
         if let Some(key) = context.resolve_relation_name(requested) {
             if let Some(parent) = context.get_table_impl(&key) {
-                Some(DependencyIdentity::Table(parent.id()))
+                Some(DependencyIdentity::table(parent.id()))
             } else {
                 context
                     .foreign_table(&key)
-                    .map(|t| DependencyIdentity::ForeignTable(t.id()))
+                    .map(|t| DependencyIdentity::foreign_table(t.id()))
             }
         } else {
             None
@@ -2181,13 +2233,13 @@ impl InheritanceChange {
         table: &ForeignTableDefinition,
         parent: &DependencyIdentity,
         context: &mut impl ParseContext,
-    ) -> Result<Option<String>, AnalysisError> {
+    ) -> Result<Option<InheritanceProblem>, AnalysisError> {
         if InheritanceRow::would_cycle(
-            DependencyIdentity::ForeignTable(table.id()),
+            DependencyIdentity::foreign_table(table.id()),
             parent,
             context,
         ) {
-            return Ok(Some("circular inheritance not allowed".into()));
+            return Ok(Some(InheritanceProblem::cycle()));
         }
         InheritanceRow {
             name: TableName::from(table.name().clone()),

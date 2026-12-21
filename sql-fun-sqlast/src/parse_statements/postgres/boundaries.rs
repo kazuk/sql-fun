@@ -11,29 +11,48 @@ pub(super) fn discover(sql: &str) -> Vec<Result<StringSpan, ParseStatementError>
     if let Ok(statements) = ::pg_query::split_with_parser(sql) {
         return parser_ranges(sql, statements);
     }
-    let candidates = match ::pg_query::split_with_scanner(sql) {
-        Ok(candidates) => candidates,
-        Err(error) => {
-            return vec![Err(ParseStatementError::boundary_discovery(
-                StringSpan::new(0, sql.len()),
-                &error.to_string(),
-            ))];
+    match scanner_ranges(sql) {
+        Ok(ranges) => ranges,
+        Err(error) => vec![Err(ParseStatementError::boundary_discovery(
+            StringSpan::new(0, sql.len()),
+            &error.to_string(),
+        ))],
+    }
+}
+
+#[derive(Default)]
+struct StatementRanges {
+    entries: Vec<Result<StringSpan, ParseStatementError>>,
+    start: usize,
+    substantive: bool,
+}
+
+impl StatementRanges {
+    fn finish(&mut self, end: usize) {
+        if self.substantive {
+            self.entries
+                .push(Ok(StringSpan::new(self.start, end - self.start)));
+            self.substantive = false;
         }
-    };
-    let scanned = match ::pg_query::scan(sql) {
-        Ok(scanned) => scanned,
-        Err(error) => {
-            return vec![Err(ParseStatementError::boundary_discovery(
-                StringSpan::new(0, sql.len()),
-                &error.to_string(),
-            ))];
-        }
-    };
+    }
+
+    fn fail(&mut self, end: usize, message: &str) {
+        self.entries
+            .push(Err(ParseStatementError::boundary_discovery(
+                StringSpan::new(self.start, end - self.start),
+                message,
+            )));
+    }
+}
+
+fn scanner_ranges(
+    sql: &str,
+) -> Result<Vec<Result<StringSpan, ParseStatementError>>, ::pg_query::Error> {
+    let candidates = ::pg_query::split_with_scanner(sql)?;
+    let scanned = ::pg_query::scan(sql)?;
     let mut candidates = CandidateCoverage::new(sql, &candidates);
     let mut state = BoundaryState::default();
-    let mut ranges = Vec::new();
-    let mut start = 0;
-    let mut substantive = false;
+    let mut ranges = StatementRanges::default();
     for scanned in scanned.tokens {
         let token = scanned.token();
         if token == Token::SqlComment || token == Token::CComment {
@@ -46,33 +65,30 @@ pub(super) fn discover(sql: &str) -> Vec<Result<StringSpan, ParseStatementError>
             let candidate = candidates.is_candidate(offset);
             state.separator();
             if candidate && state.is_outer_boundary() {
-                if substantive {
-                    ranges.push(Ok(StringSpan::new(start, offset - start)));
-                }
-                start = scanned.end as usize;
-                substantive = false;
+                ranges.finish(offset);
+                ranges.start = scanned.end as usize;
             }
         } else {
-            substantive = true;
+            ranges.substantive = true;
             state.observe(token);
         }
         if state.is_unknown() {
-            ranges.push(Err(ParseStatementError::boundary_discovery(
-                StringSpan::new(start, sql.len() - start),
+            ranges.fail(
+                sql.len(),
                 "PostgreSQL statement boundary cannot be established after unmatched nesting",
-            )));
-            return ranges;
+            );
+            return Ok(ranges.entries);
         }
     }
     if !state.is_outer_boundary() {
-        ranges.push(Err(ParseStatementError::boundary_discovery(
-            StringSpan::new(start, sql.len() - start),
+        ranges.fail(
+            sql.len(),
             "PostgreSQL statement boundary cannot be established with unclosed nesting",
-        )));
-    } else if substantive {
-        ranges.push(Ok(StringSpan::new(start, sql.len() - start)));
+        );
+    } else {
+        ranges.finish(sql.len());
     }
-    ranges
+    Ok(ranges.entries)
 }
 
 // PostgreSQL 18 starts raw ranges at the first substantive token. The public

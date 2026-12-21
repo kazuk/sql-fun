@@ -28,7 +28,7 @@ use crate::{
     sem::{
         AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop,
         ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable, CreateTableAs,
-        DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
+        DropDependency, DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
         RuleEvent, RuleIdentity, SequenceId, TableExpression, TypeDefinition, TypeReference,
         ViewId,
@@ -4686,109 +4686,108 @@ impl SchemaFileContext {
         let Some(change) = ColumnDrop::catalog_dependency_probe(context, *id, column)? else {
             return Ok(Vec::new());
         };
-        let mut edges = Vec::new();
-        for dependent in change.dependencies() {
-            let (identity, action): (_, Arc<dyn CatalogDependent>) = match dependent.kind() {
-                DropDependencyKind::View => {
-                    let Some(view) = context.get_view_impl(dependent.relation()) else {
-                        continue;
-                    };
-                    (
-                        DependencyIdentity::View(view.id()),
-                        Arc::new(DependentView::new(view.id())),
-                    )
+        Ok(change
+            .dependencies()
+            .iter()
+            .filter_map(|dependent| Self::column_registration(context, *id, dependent))
+            .collect())
+    }
+
+    fn column_registration(
+        context: &impl ParseContext,
+        id: TableId,
+        dependent: &DropDependency,
+    ) -> Option<DependencyRegistration> {
+        let (identity, action): (_, Arc<dyn CatalogDependent>) = match dependent.kind() {
+            DropDependencyKind::View => {
+                let view = context.get_view_impl(dependent.relation())?;
+                (
+                    DependencyIdentity::View(view.id()),
+                    Arc::new(DependentView::new(view.id())),
+                )
+            }
+            DropDependencyKind::Index => {
+                let index = dependent.index_id(context)?;
+                (
+                    DependencyIdentity::Index(index),
+                    Arc::new(OwnedIndex(index)),
+                )
+            }
+            DropDependencyKind::GeneratedColumn => {
+                let column = ColumnName::from(dependent.member());
+                (
+                    DependencyIdentity::TableColumn(id, column.clone()),
+                    Arc::new(DependentColumn::new(id, column)),
+                )
+            }
+            DropDependencyKind::Constraint => {
+                let table = context.get_table_impl(dependent.relation())?;
+                let identity = dependent.constraint_identity(table.id());
+                let action = Self::column_constraint_action(table, &identity)?;
+                (identity, action)
+            }
+            DropDependencyKind::Rule => {
+                let Some(DependencyIdentity::Rule(identity)) = dependent.bound_identity() else {
+                    return None;
+                };
+                (
+                    DependencyIdentity::Rule(identity.clone()),
+                    Arc::new(DependentRule::new(identity.clone())),
+                )
+            }
+            DropDependencyKind::Trigger => {
+                let Some(DependencyIdentity::Trigger(identity)) = dependent.bound_identity() else {
+                    return None;
+                };
+                (
+                    DependencyIdentity::Trigger(identity.clone()),
+                    Arc::new(DependentTrigger::new(identity.clone())),
+                )
+            }
+        };
+        Some(DependencyRegistration::new(
+            identity,
+            DependencyKind::Normal,
+            action,
+        ))
+    }
+
+    fn column_constraint_action(
+        table: &CreateTable,
+        identity: &DependencyIdentity,
+    ) -> Option<Arc<dyn CatalogDependent>> {
+        let action: Arc<dyn CatalogDependent> = match identity {
+            DependencyIdentity::InlineCheck(id, column, ordinal) => {
+                Arc::new(UnnamedCheck::new(*id, column.clone(), *ordinal))
+            }
+            DependencyIdentity::Constraint(id, member) => {
+                if table.catalog_constraint(member).is_some() {
+                    Arc::new(DependentTableConstraint(*id, member.clone()))
+                } else if table
+                    .named_inline_constraints(member)
+                    .any(|item| item.as_check().is_some())
+                {
+                    Arc::new(NamedCheck::new(*id, member.clone()))
+                } else if table
+                    .catalog_inline_foreign_keys()
+                    .any(|key| key.name() == Some(member))
+                {
+                    Arc::new(RegisteredForeignKey {
+                        table: *id,
+                        identity: ForeignKeyIdentity::Inline(member.clone()),
+                    })
+                } else {
+                    return None;
                 }
-                DropDependencyKind::Index => {
-                    let Some(index) = dependent.index_id(context) else {
-                        continue;
-                    };
-                    (
-                        DependencyIdentity::Index(index),
-                        Arc::new(OwnedIndex(index)),
-                    )
-                }
-                DropDependencyKind::GeneratedColumn => {
-                    let column = ColumnName::from(dependent.member());
-                    (
-                        DependencyIdentity::TableColumn(*id, column.clone()),
-                        Arc::new(DependentColumn::new(*id, column)),
-                    )
-                }
-                DropDependencyKind::Constraint => {
-                    let Some(table) = context.get_table_impl(dependent.relation()) else {
-                        continue;
-                    };
-                    if let DependencyIdentity::InlineCheck(id, column, ordinal) =
-                        dependent.constraint_identity(table.id())
-                    {
-                        edges.push(DependencyRegistration::new(
-                            DependencyIdentity::InlineCheck(id, column.clone(), ordinal),
-                            DependencyKind::Normal,
-                            Arc::new(UnnamedCheck::new(id, column, ordinal)),
-                        ));
-                        continue;
-                    }
-                    let identity = dependent.constraint_identity(table.id());
-                    let action: Arc<dyn CatalogDependent> = match &identity {
-                        DependencyIdentity::Constraint(id, member) => {
-                            if table.catalog_constraint(member).is_some() {
-                                Arc::new(DependentTableConstraint(*id, member.clone()))
-                            } else if table
-                                .named_inline_constraints(member)
-                                .any(|item| item.as_check().is_some())
-                            {
-                                Arc::new(NamedCheck::new(*id, member.clone()))
-                            } else if table
-                                .catalog_inline_foreign_keys()
-                                .any(|key| key.name() == Some(member))
-                            {
-                                Arc::new(RegisteredForeignKey {
-                                    table: *id,
-                                    identity: ForeignKeyIdentity::Inline(member.clone()),
-                                })
-                            } else {
-                                continue;
-                            }
-                        }
-                        DependencyIdentity::InlineForeignKey(id, slot) => {
-                            Arc::new(RegisteredForeignKey {
-                                table: *id,
-                                identity: ForeignKeyIdentity::UnnamedInline(*slot),
-                            })
-                        }
-                        // Inline keys disappear with the owning column itself.
-                        _ => continue,
-                    };
-                    (identity, action)
-                }
-                DropDependencyKind::Rule => {
-                    let Some(DependencyIdentity::Rule(identity)) = dependent.bound_identity()
-                    else {
-                        continue;
-                    };
-                    (
-                        DependencyIdentity::Rule(identity.clone()),
-                        Arc::new(DependentRule::new(identity.clone())),
-                    )
-                }
-                DropDependencyKind::Trigger => {
-                    let Some(DependencyIdentity::Trigger(identity)) = dependent.bound_identity()
-                    else {
-                        continue;
-                    };
-                    (
-                        DependencyIdentity::Trigger(identity.clone()),
-                        Arc::new(DependentTrigger::new(identity.clone())),
-                    )
-                }
-            };
-            edges.push(DependencyRegistration::new(
-                identity,
-                DependencyKind::Normal,
-                action,
-            ));
-        }
-        Ok(edges)
+            }
+            DependencyIdentity::InlineForeignKey(id, slot) => Arc::new(RegisteredForeignKey {
+                table: *id,
+                identity: ForeignKeyIdentity::UnnamedInline(*slot),
+            }),
+            // Inline keys disappear with the owning column itself.
+            _ => return None,
+        };
+        Some(action)
     }
 }
 

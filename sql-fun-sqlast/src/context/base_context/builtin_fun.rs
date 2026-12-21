@@ -79,7 +79,101 @@ impl PgFunctionProto {
         }
         OverloadVariant::new(&Some(result), &params, self.is_strict, false)
     }
+}
 
+#[cfg(test)]
+mod test_declared_builtin_results {
+    use crate::test_helpers::builtin_functions::functions_with_scalar_and_output_overloads;
+    use crate::{
+        names::{ColumnName, FullName},
+        sem::{ColumnCollection, ColumnDefinition, FunctionParam, TypeReference},
+    };
+
+    #[rstest::rstest]
+    #[case::input_only(0, "text", false, Some("value"))]
+    #[case::variadic_scalar(1, "text", true, Some("pattern"))]
+    #[case::no_details(2, "bool", false, None)]
+    fn preserves_scalar_result_and_input_metadata(
+        #[case] index: usize,
+        #[case] declared_type: &str,
+        #[case] variadic: bool,
+        #[case] input_name: Option<&str>,
+    ) {
+        let functions = functions_with_scalar_and_output_overloads();
+        let function = functions
+            .find_function_by_name(
+                &FullName::with_schema("pg_catalog", "probe"),
+                &Default::default(),
+            )
+            .unwrap();
+        let overload = function.overloads().get_at(index).unwrap();
+        assert_eq!(
+            overload.ret_type(),
+            &Some(TypeReference::from_master_type_name(declared_type))
+        );
+        let input_type =
+            TypeReference::from_master_type_name(if variadic { "text" } else { declared_type });
+        let mut expected = vec![FunctionParam::new_input_param(
+            &input_name.map(String::from),
+            &Some(input_type),
+            &None,
+        )];
+        if variadic {
+            expected.push(FunctionParam::new_variadig_param(
+                &Some(String::from("values")),
+                &Some(TypeReference::from_master_type_name("any")),
+            ));
+        }
+        assert_eq!(overload.params(), &expected);
+    }
+
+    #[rstest::rstest]
+    #[case::two_output_fields(3, "int4", &[ ("label", "text"), ("count", "int4") ])]
+    #[case::different_output_overload(4, "int8", &[ ("total", "int8") ])]
+    fn preserves_output_fields_per_overload(
+        #[case] index: usize,
+        #[case] input_type: &str,
+        #[case] output_fields: &[(&str, &str)],
+    ) {
+        let functions = functions_with_scalar_and_output_overloads();
+        let function = functions
+            .find_function_by_name(
+                &FullName::with_schema("pg_catalog", "probe"),
+                &Default::default(),
+            )
+            .unwrap();
+        let overload = function.overloads().get_at(index).unwrap();
+        let result = overload.ret_type().as_ref().unwrap();
+        assert!(result.is_dynamic());
+        let columns = result
+            .type_definition()
+            .unwrap()
+            .get_composite_type_columns();
+        let mut expected = vec![FunctionParam::new_input_param(
+            &Some(String::from("value")),
+            &Some(TypeReference::from_master_type_name(input_type)),
+            &None,
+        )];
+        let mut expected_columns = Vec::new();
+        for (name, ty) in output_fields {
+            let ty = TypeReference::from_master_type_name(ty);
+            expected_columns.push(ColumnDefinition::new(
+                &Some(ColumnName::from(*name)),
+                Some(&ty),
+                Some(false),
+                &[],
+            ));
+            expected.push(FunctionParam::new_output_param(
+                &Some(String::from(*name)),
+                &Some(ty),
+            ));
+        }
+        assert_eq!(columns, ColumnCollection::new(expected_columns));
+        assert_eq!(overload.params(), &expected);
+    }
+}
+
+impl PgFunctionProto {
     fn preserves_view_rows(&self) -> bool {
         let (Some(kind), Some(returns_set)) = (&self.kind, self.returns_set) else {
             todo!("builtin function kind/returns_set extraction metadata");
@@ -410,98 +504,6 @@ impl PgBuiltInFunctions {
         );
 
         Some(func)
-    }
-}
-
-#[cfg(test)]
-mod test_declared_builtin_results {
-    use crate::test_helpers::builtin_functions::functions_with_scalar_and_output_overloads;
-    use crate::{
-        names::{ColumnName, FullName},
-        sem::{ColumnCollection, ColumnDefinition, FunctionParam, TypeReference},
-    };
-
-    #[rstest::rstest]
-    #[case::input_only(0, "text", false, Some("value"))]
-    #[case::variadic_scalar(1, "text", true, Some("pattern"))]
-    #[case::no_details(2, "bool", false, None)]
-    fn preserves_scalar_result_and_input_metadata(
-        #[case] index: usize,
-        #[case] declared_type: &str,
-        #[case] variadic: bool,
-        #[case] input_name: Option<&str>,
-    ) {
-        let functions = functions_with_scalar_and_output_overloads();
-        let function = functions
-            .find_function_by_name(
-                &FullName::with_schema("pg_catalog", "probe"),
-                &Default::default(),
-            )
-            .unwrap();
-        let overload = function.overloads().get_at(index).unwrap();
-        assert_eq!(
-            overload.ret_type(),
-            &Some(TypeReference::from_master_type_name(declared_type))
-        );
-        let input_type =
-            TypeReference::from_master_type_name(if variadic { "text" } else { declared_type });
-        let mut expected = vec![FunctionParam::new_input_param(
-            &input_name.map(String::from),
-            &Some(input_type),
-            &None,
-        )];
-        if variadic {
-            expected.push(FunctionParam::new_variadig_param(
-                &Some(String::from("values")),
-                &Some(TypeReference::from_master_type_name("any")),
-            ));
-        }
-        assert_eq!(overload.params(), &expected);
-    }
-
-    #[rstest::rstest]
-    #[case::two_output_fields(3, "int4", &[ ("label", "text"), ("count", "int4") ])]
-    #[case::different_output_overload(4, "int8", &[ ("total", "int8") ])]
-    fn preserves_output_fields_per_overload(
-        #[case] index: usize,
-        #[case] input_type: &str,
-        #[case] output_fields: &[(&str, &str)],
-    ) {
-        let functions = functions_with_scalar_and_output_overloads();
-        let function = functions
-            .find_function_by_name(
-                &FullName::with_schema("pg_catalog", "probe"),
-                &Default::default(),
-            )
-            .unwrap();
-        let overload = function.overloads().get_at(index).unwrap();
-        let result = overload.ret_type().as_ref().unwrap();
-        assert!(result.is_dynamic());
-        let columns = result
-            .type_definition()
-            .unwrap()
-            .get_composite_type_columns();
-        let mut expected = vec![FunctionParam::new_input_param(
-            &Some(String::from("value")),
-            &Some(TypeReference::from_master_type_name(input_type)),
-            &None,
-        )];
-        let mut expected_columns = Vec::new();
-        for (name, ty) in output_fields {
-            let ty = TypeReference::from_master_type_name(ty);
-            expected_columns.push(ColumnDefinition::new(
-                &Some(ColumnName::from(*name)),
-                Some(&ty),
-                Some(false),
-                &[],
-            ));
-            expected.push(FunctionParam::new_output_param(
-                &Some(String::from(*name)),
-                &Some(ty),
-            ));
-        }
-        assert_eq!(columns, ColumnCollection::new(expected_columns));
-        assert_eq!(overload.params(), &expected);
     }
 }
 

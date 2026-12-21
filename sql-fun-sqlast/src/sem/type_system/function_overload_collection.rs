@@ -355,69 +355,61 @@ impl FunctionOverloadCollection {
         context: &impl ParseContext,
         arg_types: &ArgumentBindingCollection,
     ) -> Result<CallSelection, SelectionFailure> {
-        let mut candidates = Vec::new();
-
-        'overload: for (index, declaration) in self.overloads.iter().enumerate() {
-            let mut overload = declaration.clone();
-            if !arg_types.valid_explicit_arrays(context, &overload) {
-                continue;
-            }
-            let Ok(bind_result) = overload.bind_args(arg_types.clone()) else {
-                continue 'overload;
-            };
-
-            if self.shadows_expanded_variadic(&overload, &bind_result, arg_types) {
-                continue;
-            }
-            let declared_bindings = bind_result;
-            let Ok(()) = Self::infer_simple(&declared_bindings, &mut overload, context) else {
-                continue 'overload;
-            };
-
-            let Ok(common_bindings) = overload.bind_args(arg_types.common_literal_types()) else {
-                continue 'overload;
-            };
-            let Ok(()) = Self::infer_common(&common_bindings, &mut overload, context) else {
-                continue 'overload;
-            };
-
-            // re binding with inferred type
-            let Ok(bind_result) = overload.bind_args(arg_types.clone()) else {
-                continue 'overload;
-            };
-
-            let Ok(literal_bindings) = overload.bind_args(arg_types.common_literal_rank_types())
-            else {
-                continue 'overload;
-            };
-            let Some(score) =
-                Self::overload_rank(&bind_result, &literal_bindings, &declared_bindings, context)
-            else {
-                continue 'overload;
-            };
-            let common_inputs = ParameterBindResult::common_inputs(&declared_bindings);
-            candidates.push((overload, score, common_inputs, index));
-        }
-
-        let Some(best) = candidates.iter().map(|(_, rank, _, _)| *rank).max() else {
-            return Err(SelectionFailure::Missing);
-        };
-        let mut best_candidates = candidates
-            .into_iter()
-            .filter(|(_, rank, _, _)| *rank == best);
-        let Some((mut overload, _, common_inputs, index)) = best_candidates.next() else {
-            return Err(SelectionFailure::Missing);
-        };
-        if best_candidates.next().is_some() {
-            Err(SelectionFailure::Ambiguous)
-        } else {
-            overload.retain_declaration(&self.overloads[index]);
-            Ok(CallSelection {
-                index,
-                overload,
-                common_inputs,
+        let candidates: Vec<_> = self
+            .overloads
+            .iter()
+            .enumerate()
+            .filter_map(|(index, declaration)| {
+                self.rank_call(context, arg_types, index, declaration)
             })
+            .collect();
+        let best = candidates
+            .iter()
+            .map(|(_, rank)| *rank)
+            .max()
+            .ok_or(SelectionFailure::Missing)?;
+        let mut winners = candidates.into_iter().filter(|(_, rank)| *rank == best);
+        let (mut selected, _) = winners.next().ok_or(SelectionFailure::Missing)?;
+        if winners.next().is_some() {
+            return Err(SelectionFailure::Ambiguous);
         }
+        selected
+            .overload
+            .retain_declaration(&self.overloads[selected.index]);
+        Ok(selected)
+    }
+
+    fn rank_call(
+        &self,
+        context: &impl ParseContext,
+        arg_types: &ArgumentBindingCollection,
+        index: usize,
+        declaration: &OverloadVariant,
+    ) -> Option<(CallSelection, OverloadRank)> {
+        let mut overload = declaration.clone();
+        if !arg_types.valid_explicit_arrays(context, &overload) {
+            return None;
+        }
+        let declared = overload.bind_args(arg_types.clone()).ok()?;
+        if self.shadows_expanded_variadic(&overload, &declared, arg_types) {
+            return None;
+        }
+        Self::infer_simple(&declared, &mut overload, context).ok()?;
+        let common = overload.bind_args(arg_types.common_literal_types()).ok()?;
+        Self::infer_common(&common, &mut overload, context).ok()?;
+
+        // Rank the inferred signature against both supplied and literal types.
+        let bindings = overload.bind_args(arg_types.clone()).ok()?;
+        let literals = overload
+            .bind_args(arg_types.common_literal_rank_types())
+            .ok()?;
+        let rank = Self::overload_rank(&bindings, &literals, &declared, context)?;
+        let selection = CallSelection {
+            index,
+            overload,
+            common_inputs: ParameterBindResult::common_inputs(&declared),
+        };
+        Some((selection, rank))
     }
 }
 

@@ -37,6 +37,12 @@ mod column_def;
 pub struct ColumnCollection(Vec<ColumnDefinition>);
 
 impl ColumnCollection {
+    fn set_column_default(&mut self, name: &ColumnName, expression: &SemScalarExpr) {
+        if let Some(column) = self.get_column_mut(name) {
+            column.set_default(expression);
+        }
+    }
+
     pub(crate) fn remove_column(&mut self, name: &ColumnName) {
         self.0.retain(|c| c.name().as_ref() != Some(name));
     }
@@ -1223,99 +1229,110 @@ impl CreateTable {
             self.alter_statements.push(statement.clone());
         }
         for cmd in alter_table.commands() {
-            match cmd {
-                AlterObjSubCommand::ColumnStorage(..)
-                | AlterObjSubCommand::ColumnCompression(..)
-                | AlterObjSubCommand::DependsOnExtension(_)
-                | AlterObjSubCommand::NoDependsOnExtension(_) => {
-                    return AnalysisError::raise_unexpected_input("materialized view command");
-                }
-                AlterObjSubCommand::Activation(_) => {}
-                AlterObjSubCommand::Rejected(_) | AlterObjSubCommand::RejectedDefaultTarget(_) => {
-                    return AnalysisError::raise_unexpected_input("rejected ALTER TABLE command");
-                }
-                AlterObjSubCommand::ReplicaIdentity(change) => {
-                    self.replica_identity = change.identity().clone();
-                }
-                AlterObjSubCommand::RowSecurity(change) => change.action().apply(
-                    &mut self.row_security_enabled,
-                    &mut self.row_security_forced,
-                ),
-                AlterObjSubCommand::ChangeConstraint(change) => {
-                    self.apply_constraint_change(change)
-                }
-                AlterObjSubCommand::ColumnDefinition(_) | AlterObjSubCommand::ColumnType(_) => {
-                    todo!("ALTER COLUMN TYPE catalog application (#1057)")
-                }
-                AlterObjSubCommand::ColumnAttributes(_) => cmd.apply_column_attributes(self),
-                AlterObjSubCommand::ChangeOwner(new_owner) => {
-                    if new_owner.can_apply() {
-                        self.change_owner(new_owner);
-                    }
-                }
-                AlterObjSubCommand::SetColumnDefault(column_name, sem_scalar_expr) => {
-                    if let Some(column) = self.columns.get_column_mut(column_name) {
-                        column.set_default(sem_scalar_expr);
-                    }
-                }
-                AlterObjSubCommand::SetTableColumnDefault(default) => {
-                    self.apply_analyzed_default(default);
-                }
-                AlterObjSubCommand::DropColumnDefault(column) => self.clear_column_default(column),
-                AlterObjSubCommand::AddConstraint(constraint) => {
-                    if self.reuses_not_null(constraint)
-                        || alter_table.reuses_added_column_not_null(constraint)
-                    {
-                        continue;
-                    }
-                    if alter_table.addition_indexes().is_some() {
-                        self.apply_not_null_constraint(constraint);
-                        self.record_declared_constraint(constraint)?;
-                    } else {
-                        self.apply_added_constraint(constraint)?;
-                    }
-                }
-                AlterObjSubCommand::Partition(_) => (),
-                AlterObjSubCommand::Inheritance(change) => self.change_parent(change),
-                AlterObjSubCommand::TypedTable(change) => self.change_of_type(change),
-                AlterObjSubCommand::DropCluster => self.cluster_on = None,
-                AlterObjSubCommand::DropOids => (),
-                AlterObjSubCommand::SetUnlogged(value) => self.set_unlogged(*value),
-                AlterObjSubCommand::SetTablespace(name) => self.set_tablespace(name),
-                AlterObjSubCommand::SetAccessMethod(Ok(method)) => {
-                    self.retain_access_method(method.clone())
-                }
-                AlterObjSubCommand::SetAccessMethod(Err(_)) => {
-                    unreachable!("rejected access method")
-                }
-                AlterObjSubCommand::Storage(change) => self.change_storage(change),
-                AlterObjSubCommand::ClusterOn(index_name) => {
-                    self.cluster_on = Some(index_name.clone())
-                }
-                AlterObjSubCommand::RenameTo(name) => self.rename_identity(name),
-                AlterObjSubCommand::AddColumn(addition) => {
-                    addition.apply_to(self)?;
-                }
-                AlterObjSubCommand::AlterColumn(_, _) => {
-                    todo!()
-                }
-                AlterObjSubCommand::RenameColumn(rename) => {
-                    if rename.can_apply() {
-                        self.columns.rename_column(rename);
-                    }
-                }
-                AlterObjSubCommand::DropColumn(change)
-                    if change.outcome() == ColumnDropOutcome::Skipped => {}
-                AlterObjSubCommand::DropColumn(change) => {
-                    self.stage_column_removal(change.bound_column());
-                }
-            }
+            self.stage_alter_command(alter_table, cmd)?;
         }
 
         if alter_table.addition_indexes().is_some() {
             self.apply_primary_key_nullability();
         }
         Ok(())
+    }
+
+    fn stage_alter_command(
+        &mut self,
+        alter_table: &AlterTable,
+        cmd: &AlterObjSubCommand,
+    ) -> Result<(), AnalysisError> {
+        match cmd {
+            AlterObjSubCommand::ColumnStorage(..)
+            | AlterObjSubCommand::ColumnCompression(..)
+            | AlterObjSubCommand::DependsOnExtension(_)
+            | AlterObjSubCommand::NoDependsOnExtension(_) => {
+                return AnalysisError::raise_unexpected_input("materialized view command");
+            }
+            AlterObjSubCommand::Activation(_) => {}
+            AlterObjSubCommand::Rejected(_) | AlterObjSubCommand::RejectedDefaultTarget(_) => {
+                return AnalysisError::raise_unexpected_input("rejected ALTER TABLE command");
+            }
+            AlterObjSubCommand::ReplicaIdentity(change) => {
+                self.replica_identity = change.identity().clone();
+            }
+            AlterObjSubCommand::RowSecurity(change) => change.action().apply(
+                &mut self.row_security_enabled,
+                &mut self.row_security_forced,
+            ),
+            AlterObjSubCommand::ChangeConstraint(change) => self.apply_constraint_change(change),
+            AlterObjSubCommand::ColumnDefinition(_) | AlterObjSubCommand::ColumnType(_) => {
+                todo!("ALTER COLUMN TYPE catalog application (#1057)")
+            }
+            AlterObjSubCommand::ColumnAttributes(_) => cmd.apply_column_attributes(self),
+            AlterObjSubCommand::ChangeOwner(new_owner) => {
+                if new_owner.can_apply() {
+                    self.change_owner(new_owner);
+                }
+            }
+            AlterObjSubCommand::SetColumnDefault(column_name, sem_scalar_expr) => {
+                self.columns
+                    .set_column_default(column_name, sem_scalar_expr);
+            }
+            AlterObjSubCommand::SetTableColumnDefault(default) => {
+                self.apply_analyzed_default(default);
+            }
+            AlterObjSubCommand::DropColumnDefault(column) => self.clear_column_default(column),
+            AlterObjSubCommand::AddConstraint(constraint) => {
+                self.stage_added_constraint(alter_table, constraint)?;
+            }
+            AlterObjSubCommand::Partition(_) => (),
+            AlterObjSubCommand::Inheritance(change) => self.change_parent(change),
+            AlterObjSubCommand::TypedTable(change) => self.change_of_type(change),
+            AlterObjSubCommand::DropCluster => self.cluster_on = None,
+            AlterObjSubCommand::DropOids => (),
+            AlterObjSubCommand::SetUnlogged(value) => self.set_unlogged(*value),
+            AlterObjSubCommand::SetTablespace(name) => self.set_tablespace(name),
+            AlterObjSubCommand::SetAccessMethod(Ok(method)) => {
+                self.retain_access_method(method.clone())
+            }
+            AlterObjSubCommand::SetAccessMethod(Err(_)) => {
+                unreachable!("rejected access method")
+            }
+            AlterObjSubCommand::Storage(change) => self.change_storage(change),
+            AlterObjSubCommand::ClusterOn(index_name) => self.cluster_on = Some(index_name.clone()),
+            AlterObjSubCommand::RenameTo(name) => self.rename_identity(name),
+            AlterObjSubCommand::AddColumn(addition) => {
+                addition.apply_to(self)?;
+            }
+            AlterObjSubCommand::AlterColumn(_, _) => {
+                todo!()
+            }
+            AlterObjSubCommand::RenameColumn(rename) => {
+                if rename.can_apply() {
+                    self.columns.rename_column(rename);
+                }
+            }
+            AlterObjSubCommand::DropColumn(change)
+                if change.outcome() == ColumnDropOutcome::Skipped => {}
+            AlterObjSubCommand::DropColumn(change) => {
+                self.stage_column_removal(change.bound_column());
+            }
+        }
+        Ok(())
+    }
+
+    fn stage_added_constraint(
+        &mut self,
+        alter_table: &AlterTable,
+        constraint: &Constraint,
+    ) -> Result<(), AnalysisError> {
+        if self.reuses_not_null(constraint) || alter_table.reuses_added_column_not_null(constraint)
+        {
+            return Ok(());
+        }
+        if alter_table.addition_indexes().is_some() {
+            self.apply_not_null_constraint(constraint);
+            self.record_declared_constraint(constraint)
+        } else {
+            self.apply_added_constraint(constraint)
+        }
     }
 
     pub(crate) fn apply_constraint_change(&mut self, change: &AlterConstraint) {

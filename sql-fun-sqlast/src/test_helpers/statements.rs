@@ -78,6 +78,18 @@ pub(crate) fn layer(base: &FrozenBaseContext, path: &std::path::Path) -> SchemaF
     SchemaFileContext::new(path, base, base.get_args(), base.metadata())
 }
 
+pub(crate) fn foreign_schema(sql: &str) -> Result<SchemaFileContext, Box<dyn std::error::Error>> {
+    use crate::test_helpers::ownership::ownership_context;
+    schema_postgres(
+        &format!(
+            "CREATE FOREIGN DATA WRAPPER wrapper;
+        CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+        {sql}"
+        ),
+        ownership_context(),
+    )
+}
+
 pub(crate) fn schema_postgres(
     sql: &str,
     mut context: SchemaFileContext,

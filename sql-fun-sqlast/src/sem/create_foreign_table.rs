@@ -122,9 +122,9 @@ impl ForeignTableDefinition {
     pub fn options(&self) -> &[FdwOption] {
         &self.options
     }
-    /// Explicit column option lists in declaration order.
-    pub fn column_options(&self) -> impl Iterator<Item = (&ColumnName, &[FdwOption])> {
-        self.column_options.iter()
+    /// Options for one column, empty when no options are declared.
+    pub fn column_options(&self, name: &ColumnName) -> &[FdwOption] {
+        self.column_options.for_column(name)
     }
     pub(crate) fn visit_references(
         &self,
@@ -845,10 +845,8 @@ impl ForeignChecks {
 struct ForeignColumnOptions(IndexMap<ColumnName, Vec<FdwOption>>);
 
 impl ForeignColumnOptions {
-    fn iter(&self) -> impl Iterator<Item = (&ColumnName, &[FdwOption])> {
-        self.0
-            .iter()
-            .map(|(name, options)| (name, options.as_slice()))
+    fn for_column(&self, name: &ColumnName) -> &[FdwOption] {
+        self.0.get(name).map_or(&[], Vec::as_slice)
     }
     fn record(&mut self, name: &ColumnName, options: &[FdwOption]) {
         if !options.is_empty() {
@@ -874,5 +872,43 @@ impl ForeignColumnOptions {
         if self.0.get(column).is_some_and(Vec::is_empty) {
             self.0.shift_remove(column);
         }
+    }
+}
+
+#[cfg(test)]
+mod test_column_options_keep_order_across_rename_and_removal {
+    use crate::{
+        context::ForeignTableInfoRead,
+        names::{ColumnName, FullName},
+        test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn column_options_keep_order_across_rename_and_removal() -> testresult::TestResult {
+        let context = foreign_schema(
+            "CREATE FOREIGN TABLE f(i integer OPTIONS (field 'original'),
+                 k integer OPTIONS (field 'k'),
+                 z integer OPTIONS (field 'z'),
+                 retained text OPTIONS (field 'last')) SERVER srv;
+             ALTER FOREIGN TABLE f RENAME COLUMN i TO n;
+             ALTER FOREIGN TABLE f ALTER COLUMN n OPTIONS (SET field 'updated');
+             ALTER FOREIGN TABLE f ALTER COLUMN k OPTIONS (DROP field);
+             ALTER FOREIGN TABLE f DROP COLUMN z;",
+        )?;
+        let key = FullName::with_schema("public", "f");
+        let table = context.foreign_table(&key).unwrap();
+        assert_eq!(
+            table
+                .column_options
+                .0
+                .keys()
+                .map(ColumnName::as_str)
+                .collect::<Vec<_>>(),
+            ["n", "retained"]
+        );
+        assert_eq!(
+            table.column_options(&ColumnName::from("n"))[0].value(),
+            "updated"
+        );
+        Ok(())
     }
 }

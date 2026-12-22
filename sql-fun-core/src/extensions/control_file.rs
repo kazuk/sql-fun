@@ -379,38 +379,43 @@ impl<'a> ControlLine<'a> {
                     value.push(b'\'');
                 }
                 b'\\' => {
-                    let Some((&escaped, tail)) = self.rest.split_first() else {
-                        return Err("unfinished string escape");
-                    };
-                    self.rest = tail;
-                    if (b'0'..=b'7').contains(&escaped) {
-                        let mut octal = escaped - b'0';
-                        for _ in 0..2 {
-                            let Some((&digit, tail)) = self.rest.split_first() else {
-                                break;
-                            };
-                            if !(b'0'..=b'7').contains(&digit) {
-                                break;
-                            }
-                            octal = octal.wrapping_mul(8).wrapping_add(digit - b'0');
-                            self.rest = tail;
-                        }
-                        value.push(octal);
-                    } else {
-                        value.push(match escaped {
-                            b'b' => 8,
-                            b'f' => 12,
-                            b'n' => b'\n',
-                            b'r' => b'\r',
-                            b't' => b'\t',
-                            other => other,
-                        });
-                    }
+                    value.push(self.escape()?);
                 }
                 other => value.push(other),
             }
         }
         Err("unterminated quoted string")
+    }
+
+    fn escape(&mut self) -> Result<u8, &'static str> {
+        let Some((&escaped, tail)) = self.rest.split_first() else {
+            return Err("unfinished string escape");
+        };
+        self.rest = tail;
+        Ok(match escaped {
+            b'0'..=b'7' => self.octal_escape(escaped),
+            b'b' => 8,
+            b'f' => 12,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            other => other,
+        })
+    }
+
+    fn octal_escape(&mut self, escaped: u8) -> u8 {
+        let mut octal = escaped - b'0';
+        for _ in 0..2 {
+            let Some((&digit, tail)) = self.rest.split_first() else {
+                break;
+            };
+            if !(b'0'..=b'7').contains(&digit) {
+                break;
+            }
+            octal = octal.wrapping_mul(8).wrapping_add(digit - b'0');
+            self.rest = tail;
+        }
+        octal
     }
 
     const fn letter(byte: u8) -> bool {

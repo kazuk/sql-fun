@@ -28,7 +28,7 @@ struct StatementRanges {
 }
 
 impl StatementRanges {
-    fn mark_substantive(&mut self) {
+    const fn mark_substantive(&mut self) {
         self.substantive = true;
     }
 

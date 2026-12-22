@@ -28,67 +28,38 @@ pub(crate) fn assert_result(syntax: &Query, dialect: Dialect, scenario: &str) {
 pub(crate) fn query(scenario: &str) -> String {
     // Deep enough to require growth in debug builds, but below the parser's
     // own limits. Each scenario exercises a distinct semantic recursion edge.
-    let depth = if matches!(scenario, "left_joins" | "right_joins" | "set_operations") {
-        40
-    } else {
-        12
-    };
     match scenario {
-        "left_joins" | "right_joins" => {
-            let mut from = "(select 42 as n) a0".to_owned();
-            for index in 1..depth {
-                let next = format!("(select 42 as n) a{index}");
-                from = if scenario == "left_joins" {
-                    format!("({from} cross join {next})")
-                } else {
-                    format!("({next} cross join {from})")
-                };
-            }
-            format!("select a0.n as n from {from}")
-        }
-        "expressions" | "diagnostic" => {
-            let mut expression = if scenario == "diagnostic" {
-                "missing".to_owned()
-            } else {
-                "42".to_owned()
-            };
-            for _ in 0..depth {
-                expression = if scenario == "diagnostic" {
-                    format!("({expression})")
-                } else {
-                    format!("case when true then {expression} else 42 end")
-                };
-            }
+        "left_joins" => joined_query(|from, next| format!("({from} cross join {next})")),
+        "right_joins" => joined_query(|from, next| format!("({next} cross join {from})")),
+        "expressions" => {
+            let expression = nested("42", |expr| {
+                format!("case when true then {expr} else 42 end")
+            });
             format!("select {expression} as n")
         }
-        "scalar_subqueries" => {
-            let mut sql = "select 42 as n".to_owned();
-            for _ in 0..depth {
-                sql = format!("select ({sql}) as n");
-            }
-            sql
+        "diagnostic" => {
+            let expression = nested("missing", |expr| format!("({expr})"));
+            format!("select {expression} as n")
         }
-        "subqueries" => {
-            let mut sql = "select 42 as n".to_owned();
-            for _ in 0..depth {
-                sql = format!("select s.n as n from ({sql}) s");
-            }
-            sql
-        }
-        "ctes" => {
-            let mut sql = "select 42 as n".to_owned();
-            for _ in 0..depth {
-                sql = format!("with c as ({sql}) select n from c");
-            }
-            sql
-        }
-        "set_operations" => {
-            let mut sql = "select 42 as n".to_owned();
-            for _ in 0..depth {
-                sql.push_str(" union select 42 as n");
-            }
-            sql
-        }
+        "scalar_subqueries" => nested("select 42 as n", |sql| format!("select ({sql}) as n")),
+        "subqueries" => nested("select 42 as n", |sql| {
+            format!("select s.n as n from ({sql}) s")
+        }),
+        "ctes" => nested("select 42 as n", |sql| {
+            format!("with c as ({sql}) select n from c")
+        }),
+        "set_operations" => format!("select 42 as n{}", " union select 42 as n".repeat(40)),
         _ => panic!("unknown regression scenario"),
     }
+}
+
+fn nested(seed: &str, wrap: impl Fn(String) -> String) -> String {
+    (0..12).fold(seed.to_owned(), |sql, _| wrap(sql))
+}
+
+fn joined_query(join: impl Fn(String, String) -> String) -> String {
+    let from = (1..40).fold("(select 42 as n) a0".to_owned(), |from, index| {
+        join(from, format!("(select 42 as n) a{index}"))
+    });
+    format!("select a0.n as n from {from}")
 }

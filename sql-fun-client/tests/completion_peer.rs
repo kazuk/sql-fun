@@ -315,6 +315,119 @@ impl RequestLog {
     }
 }
 
+struct PeerSession {
+    scenario: Scenario,
+    read_sent: Option<::tokio::sync::oneshot::Sender<()>>,
+    originals: Vec<Value>,
+    collections: HashMap<String, Vec<Value>>,
+    released: HashSet<String>,
+}
+
+impl PeerSession {
+    async fn serve(mut self, listener: TcpListener) -> RequestLog {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut connection = BufReader::new(stream);
+        let mut log = RequestLog::default();
+        loop {
+            let mut frame = String::new();
+            if connection.read_line(&mut frame).await.unwrap() == 0 {
+                break;
+            }
+            let request: Value = ::serde_json::from_str(&frame).unwrap();
+            log.0.push(request.clone());
+            let result = match request["method"].as_str().unwrap() {
+                "probe" => {
+                    self.probe(&mut connection, request).await;
+                    continue;
+                }
+                "echo" => request["params"].clone(),
+                "read_collection" => {
+                    if let Some(sent) = self.read_sent.take() {
+                        let _ = sent.send(());
+                    }
+                    if self.scenario.fault == Fault::disconnect() {
+                        break;
+                    }
+                    let Some(value) = self.read(&mut connection, &request).await else {
+                        continue;
+                    };
+                    value
+                }
+                "release_collection" => {
+                    let Some(value) = self.release(&mut connection, &request).await else {
+                        continue;
+                    };
+                    value
+                }
+                _ => panic!("unexpected request"),
+            };
+            send(
+                &mut connection,
+                &::serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":result}),
+            )
+            .await;
+        }
+        log
+    }
+
+    async fn probe(&mut self, connection: &mut BufReader<TcpStream>, request: Value) {
+        self.originals.push(request);
+        // Fill all normal slots before sending responses in reverse order.
+        if self.originals.len() < self.scenario.requests {
+            return;
+        }
+        for (number, original) in self.originals.drain(..).enumerate().rev() {
+            if self.scenario.fault == Fault::initial_error() {
+                send_error(connection, &original).await;
+                continue;
+            }
+            let value = self.scenario.respond(number, &mut self.collections);
+            send(
+                connection,
+                &::serde_json::json!({"jsonrpc":"2.0","id":original["id"],"result":value}),
+            )
+            .await;
+        }
+    }
+
+    async fn read(&self, connection: &mut BufReader<TcpStream>, request: &Value) -> Option<Value> {
+        if self.scenario.fault == Fault::stall_read() {
+            return None;
+        }
+        if self.scenario.fault == Fault::malformed() {
+            connection.get_mut().write_all(b"not JSON\n").await.unwrap();
+            return None;
+        }
+        if self.scenario.fault == Fault::read_error()
+            || self.scenario.fault == Fault::cleanup_error()
+        {
+            send_error(connection, request).await;
+            return None;
+        }
+        Some(self.scenario.continuation(request, &self.collections))
+    }
+
+    async fn release(
+        &mut self,
+        connection: &mut BufReader<TcpStream>,
+        request: &Value,
+    ) -> Option<Value> {
+        let handle = request["params"]["collection_handle"].as_str().unwrap();
+        assert!(self.released.insert(handle.to_owned()), "double release");
+        if self.scenario.fault == Fault::release_error()
+            || self.scenario.fault == Fault::cleanup_error()
+        {
+            send_error(connection, request).await;
+            return None;
+        }
+        if self.scenario.fault == Fault::release_type() {
+            Some(::serde_json::json!("invalid release result"))
+        } else {
+            Some(Value::Null)
+        }
+    }
+}
+
 pub struct Peer {
     client: TcpJsonRpcClientAsync,
     task: ::tokio::task::JoinHandle<RequestLog>,
@@ -325,90 +438,14 @@ impl Peer {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let (read_sent, read_started) = ::tokio::sync::oneshot::channel();
-        let task = ::tokio::spawn(async move {
-            let mut read_sent = Some(read_sent);
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut connection = BufReader::new(stream);
-            let mut log = RequestLog::default();
-            let mut originals = Vec::new();
-            let mut collections = HashMap::new();
-            let mut released = HashSet::new();
-            loop {
-                let mut frame = String::new();
-                if connection.read_line(&mut frame).await.unwrap() == 0 {
-                    break;
-                }
-                let request: Value = ::serde_json::from_str(&frame).unwrap();
-                log.0.push(request.clone());
-                let result = match request["method"].as_str().unwrap() {
-                    "probe" => {
-                        originals.push(request.clone());
-                        // Barrier: all eight normal slots must be occupied before any response.
-                        if originals.len() < scenario.requests {
-                            continue;
-                        }
-                        for (number, original) in originals.drain(..).enumerate().rev() {
-                            if scenario.fault == Fault::initial_error() {
-                                send_error(&mut connection, &original).await;
-                                continue;
-                            }
-                            let value = scenario.respond(number, &mut collections);
-                            send(
-                                &mut connection,
-                                &::serde_json::json!({"jsonrpc":"2.0","id":original["id"],"result":value}),
-                            )
-                            .await;
-                        }
-                        continue;
-                    }
-                    "echo" => request["params"].clone(),
-                    "read_collection" => {
-                        if let Some(sent) = read_sent.take() {
-                            let _ = sent.send(());
-                        }
-                        if scenario.fault == Fault::stall_read() {
-                            continue;
-                        }
-                        if scenario.fault == Fault::disconnect() {
-                            break;
-                        }
-                        if scenario.fault == Fault::malformed() {
-                            connection.get_mut().write_all(b"not JSON\n").await.unwrap();
-                            continue;
-                        }
-                        if scenario.fault == Fault::read_error()
-                            || scenario.fault == Fault::cleanup_error()
-                        {
-                            send_error(&mut connection, &request).await;
-                            continue;
-                        }
-                        scenario.continuation(&request, &collections)
-                    }
-                    "release_collection" => {
-                        let handle = request["params"]["collection_handle"].as_str().unwrap();
-                        assert!(released.insert(handle.to_owned()), "double release");
-                        if scenario.fault == Fault::release_error()
-                            || scenario.fault == Fault::cleanup_error()
-                        {
-                            send_error(&mut connection, &request).await;
-                            continue;
-                        }
-                        if scenario.fault == Fault::release_type() {
-                            ::serde_json::json!("invalid release result")
-                        } else {
-                            Value::Null
-                        }
-                    }
-                    _ => panic!("unexpected request"),
-                };
-                send(
-                    &mut connection,
-                    &::serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":result}),
-                )
-                .await;
-            }
-            log
-        });
+        let session = PeerSession {
+            scenario,
+            read_sent: Some(read_sent),
+            originals: Vec::new(),
+            collections: HashMap::new(),
+            released: HashSet::new(),
+        };
+        let task = ::tokio::spawn(session.serve(listener));
         Ok(Self {
             client: TcpJsonRpcClientAsync::try_from(TcpStream::connect(address).await?)?,
             task,

@@ -339,9 +339,22 @@ impl ForeignKeyTarget {
 #[cfg(test)]
 mod test_foreign_key_bindings {
     use crate::{
-        context::{ParseContext, TableInfoRead},
+        AstAndContextPair,
+        ast::StatementNode,
+        context::{
+            AlterTableApplicationError, ParseContext, SchemaFileContext, TableInfoRead,
+            TableInfoWrite,
+        },
         names::{ColumnName, FullName},
+        sem::{
+            AlterObjSubCommand, AnalysisProblem, Constraint, CreateTable, SemAst,
+            relation_alteration::RelationAlteration,
+        },
         test_helpers::foreign_keys as fk,
+        test_helpers::{
+            ownership::{apply_ownership_sql, ownership_statement},
+            source_span,
+        },
     };
 
     #[rstest::rstest]
@@ -464,21 +477,34 @@ mod test_foreign_key_bindings {
         #[values("inline", "table", "alter", "add-column")] declaration: &str,
         #[values(false, true)] suppress: bool,
     ) -> testresult::TestResult {
-        use crate::{
-            AstAndContextPair,
-            ast::StatementNode,
-            context::TableInfoWrite,
-            sem::{
-                AlterObjSubCommand, Constraint, CreateTable, SemAst,
-                relation_alteration::RelationAlteration,
-            },
-            test_helpers::{
-                ownership::{apply_ownership_sql, ownership_statement},
-                source_span,
-            },
+        let (context, sql) = failed_reference_sql(declaration, reference);
+        let (result, suppressed) = if suppress {
+            analyze_suppressed(context, &sql)?
+        } else {
+            (apply_ownership_sql(context, &sql)?, Vec::new())
         };
+        assert_retained_reference(&result, declaration, resolved);
+        let context = result.into_context();
+        let expected = if declaration == "inline" {
+            inline_code
+        } else {
+            table_code
+        };
+        if suppress {
+            assert_eq!(suppressed.len(), 1, "{suppressed:?}");
+            assert_eq!(suppressed[0].code(), expected);
+            assert!(context.problems().is_empty());
+        } else {
+            assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
+            assert_eq!(context.problems()[0].code(), expected);
+        }
+        assert_unpublished_then_retry(context, declaration);
+        Ok(())
+    }
+
+    fn failed_reference_sql(declaration: &str, reference: &str) -> (SchemaFileContext, String) {
         let context = fk::apply(fk::parents(), "CREATE TABLE a.nonunique(id integer)");
-        let (mut context, sql) = match declaration {
+        match declaration {
             "inline" => (
                 context,
                 format!("CREATE TABLE a.child(id integer REFERENCES {reference})"),
@@ -501,39 +527,48 @@ mod test_foreign_key_bindings {
                     "ALTER TABLE a.child ADD COLUMN added integer CONSTRAINT fk REFERENCES {reference}"
                 ),
             ),
+        }
+    }
+
+    fn analyze_suppressed(
+        mut context: SchemaFileContext,
+        sql: &str,
+    ) -> testresult::TestResult<(AstAndContextPair<SchemaFileContext>, Vec<AnalysisProblem>)> {
+        let source = source_span();
+        context.begin_parameter_type_analysis();
+        let analyzed = match ownership_statement(sql)? {
+            StatementNode::Table(table) => {
+                let mut names = CreateTable::constraint_names_from_ast(&table, &context);
+                SemAst::create_table(&CreateTable::from_ast_inner(
+                    &table,
+                    &mut context,
+                    &source,
+                    &mut names,
+                )?)
+            }
+            StatementNode::AlterRelation(alteration) => {
+                RelationAlteration::from_ast_inner(&alteration, &mut context, Some(&source))?
+            }
+            _ => panic!("foreign key declaration"),
         };
-        let (result, suppressed) = if suppress {
-            let source = source_span();
-            context.begin_parameter_type_analysis();
-            let analyzed = match ownership_statement(&sql)? {
-                StatementNode::Table(table) => {
-                    let mut names = CreateTable::constraint_names_from_ast(&table, &context);
-                    SemAst::create_table(&CreateTable::from_ast_inner(
-                        &table,
-                        &mut context,
-                        &source,
-                        &mut names,
-                    )?)
-                }
-                StatementNode::AlterRelation(alteration) => {
-                    RelationAlteration::from_ast_inner(&alteration, &mut context, Some(&source))?
-                }
-                _ => panic!("foreign key declaration"),
-            };
-            let suppressed = context.analysis_state_mut().take_problems();
-            let context = if let Some(table) = analyzed.as_create_table() {
-                context.apply_create_table(table)?
-            } else {
-                assert!(matches!(
-                    context.apply_alter_table(analyzed.alter_table_statement().unwrap()),
-                    Err(crate::context::AlterTableApplicationError::Rejected)
-                ));
-                context
-            };
-            (AstAndContextPair::new(analyzed, context), suppressed)
+        let suppressed = context.analysis_state_mut().take_problems();
+        let context = if let Some(table) = analyzed.as_create_table() {
+            context.apply_create_table(table)?
         } else {
-            (apply_ownership_sql(context, &sql)?, Vec::new())
+            assert!(matches!(
+                context.apply_alter_table(analyzed.alter_table_statement().unwrap()),
+                Err(AlterTableApplicationError::Rejected)
+            ));
+            context
         };
+        Ok((AstAndContextPair::new(analyzed, context), suppressed))
+    }
+
+    fn assert_retained_reference(
+        result: &AstAndContextPair<SchemaFileContext>,
+        declaration: &str,
+        resolved: Option<&str>,
+    ) {
         let canonical = resolved.map(|name| fk::name("a", name));
         if let Some(table) = result.ast().as_create_table() {
             assert!(!table.declarations_can_apply());
@@ -570,20 +605,9 @@ mod test_foreign_key_bindings {
             assert_eq!(key.target_table(result.context()), canonical);
             assert!(!key.can_publish_to_postgres_catalog());
         }
-        let mut context = result.into_context();
-        let expected = if declaration == "inline" {
-            inline_code
-        } else {
-            table_code
-        };
-        if suppress {
-            assert_eq!(suppressed.len(), 1, "{suppressed:?}");
-            assert_eq!(suppressed[0].code(), expected);
-            assert!(context.problems().is_empty());
-        } else {
-            assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
-            assert_eq!(context.problems()[0].code(), expected);
-        }
+    }
+
+    fn assert_unpublished_then_retry(mut context: SchemaFileContext, declaration: &str) {
         let name = fk::name("a", "child");
         if declaration == "alter" || declaration == "add-column" {
             let table = context
@@ -612,7 +636,6 @@ mod test_foreign_key_bindings {
             Some(&FullName::with_schema("a", "parent_pk")),
         );
         assert!(key.can_publish_to_postgres_catalog());
-        Ok(())
     }
 
     #[rstest::rstest]

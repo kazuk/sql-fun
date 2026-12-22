@@ -417,7 +417,23 @@ impl<'a> ControlLine<'a> {
         }
         octal
     }
+}
 
+#[cfg(test)]
+mod test_quoted {
+    use crate::extensions::control_file::ControlLine;
+
+    #[test]
+    fn deescapes_postgres_strings() {
+        let input = r"default_version='a''b\'c\141\q\t\b\f\n\r\\'";
+        assert_eq!(
+            ControlLine::parse(input.as_bytes()).unwrap().unwrap().1,
+            "a'b'caq\t\u{8}\u{c}\n\r\\".as_bytes()
+        );
+    }
+}
+
+impl ControlLine<'_> {
     const fn letter(byte: u8) -> bool {
         byte.is_ascii_alphabetic() || byte == b'_' || byte >= 128
     }
@@ -512,16 +528,8 @@ impl<'a> ControlLine<'a> {
 }
 
 #[cfg(test)]
-mod test_control_line {
+mod test_unquoted {
     use crate::extensions::control_file::ControlLine;
-    #[test]
-    fn deescapes_postgres_strings() {
-        let input = r"default_version='a''b\'c\141\q\t\b\f\n\r\\'";
-        assert_eq!(
-            ControlLine::parse(input.as_bytes()).unwrap().unwrap().1,
-            "a'b'caq\t\u{8}\u{c}\n\r\\".as_bytes()
-        );
-    }
 
     #[test]
     fn accepts_postgres_unquoted_tokens() {

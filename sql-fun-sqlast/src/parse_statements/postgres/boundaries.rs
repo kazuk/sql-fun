@@ -28,6 +28,19 @@ struct StatementRanges {
 }
 
 impl StatementRanges {
+    fn mark_substantive(&mut self) {
+        self.substantive = true;
+    }
+
+    fn separator(&mut self, start: usize, end: usize) {
+        self.finish(start);
+        self.start = end;
+    }
+
+    fn into_entries(self) -> Vec<Result<StringSpan, ParseStatementError>> {
+        self.entries
+    }
+
     fn finish(&mut self, end: usize) {
         if self.substantive {
             self.entries
@@ -65,11 +78,10 @@ fn scanner_ranges(
             let candidate = candidates.is_candidate(offset);
             state.separator();
             if candidate && state.is_outer_boundary() {
-                ranges.finish(offset);
-                ranges.start = scanned.end as usize;
+                ranges.separator(offset, scanned.end as usize);
             }
         } else {
-            ranges.substantive = true;
+            ranges.mark_substantive();
             state.observe(token);
         }
         if state.is_unknown() {
@@ -77,7 +89,7 @@ fn scanner_ranges(
                 sql.len(),
                 "PostgreSQL statement boundary cannot be established after unmatched nesting",
             );
-            return Ok(ranges.entries);
+            return Ok(ranges.into_entries());
         }
     }
     if !state.is_outer_boundary() {
@@ -88,7 +100,7 @@ fn scanner_ranges(
     } else {
         ranges.finish(sql.len());
     }
-    Ok(ranges.entries)
+    Ok(ranges.into_entries())
 }
 
 // PostgreSQL 18 starts raw ranges at the first substantive token. The public

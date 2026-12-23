@@ -660,6 +660,10 @@ impl StatementNode {
         Self::DropIndex(value)
     }
 
+    const fn rename_schema(value: RenameSchema) -> Self {
+        Self::RenameSchema(value)
+    }
+
     const fn drop_schema(value: DropSchema) -> Self {
         Self::DropSchema(value)
     }

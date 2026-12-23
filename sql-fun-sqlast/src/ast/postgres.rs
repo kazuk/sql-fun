@@ -1297,10 +1297,9 @@ impl StatementNode {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match rename.get_rename_type().as_inner() {
-            Some(syn::ObjectType::ObjectSchema) => Ok(Self::RenameSchema(RenameSchema {
-                original: rename.get_subname(),
-                destination: rename.get_newname(),
-            })),
+            Some(syn::ObjectType::ObjectSchema) => {
+                Ok(Self::rename_schema(RenameSchema::from(rename)))
+            }
             Some(syn::ObjectType::ObjectProcedure) => {
                 AlterProcedure::try_from_with_tokens(rename, tokens).map(Self::alter_procedure)
             }
@@ -1857,6 +1856,15 @@ impl TryFrom<&syn::DropStmt> for DropExtension {
             if_exists: value.get_missing_ok(),
             behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
         })
+    }
+}
+
+impl From<&syn::RenameStmt> for RenameSchema {
+    fn from(rename: &syn::RenameStmt) -> Self {
+        Self {
+            original: rename.get_subname(),
+            destination: rename.get_newname(),
+        }
     }
 }
 

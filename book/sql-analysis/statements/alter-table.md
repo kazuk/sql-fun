@@ -22,9 +22,7 @@ move with it. A sequence used only in a column default stays in its original
 schema. Inheritance children and partitions also stay in place. A name
 conflict for any moving relation or type prevents the whole move.
 
-After a move, later catalog layers can miss an index
-([#1796](https://github.com/kazuk/sql-fun/issues/1796)). A second move can
-leave owned sequences behind
+Moving the same table a second time can leave owned sequences behind
 ([#1797](https://github.com/kazuk/sql-fun/issues/1797)).
 
 ### Inheritance and typed tables

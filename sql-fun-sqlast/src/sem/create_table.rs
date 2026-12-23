@@ -824,6 +824,13 @@ impl CreateTable {
 
     /// Retained named table constraints in name order.
     pub fn named_constraints(&self) -> Vec<(&str, &Constraint)> {
+        self.catalog_constraints()
+            .into_iter()
+            .filter(|(_, key)| !key.name().is_empty())
+            .collect()
+    }
+
+    fn catalog_constraints(&self) -> Vec<(&str, &Constraint)> {
         let mut constraints: Vec<_> = self
             .constraints
             .iter()
@@ -835,9 +842,12 @@ impl CreateTable {
 
     /// Catalog identities owned by this table and eligible for dependency lookup.
     pub fn dependency_identities(&self) -> impl Iterator<Item = DependencyIdentity> + '_ {
-        let table_constraints = self.named_constraints().into_iter().map(|(constraint, _)| {
-            DependencyIdentity::Constraint(self.id(), constraint.to_owned())
-        });
+        let table_constraints = self
+            .catalog_constraints()
+            .into_iter()
+            .map(|(constraint, _)| {
+                DependencyIdentity::Constraint(self.id(), constraint.to_owned())
+            });
         let inline_foreign_keys = self
             .columns()
             .flat_map(ColumnDefinition::constraints)
@@ -1384,10 +1394,21 @@ impl CreateTable {
     pub(crate) fn remove_constraint(&mut self, name: &str, target: &ConstraintTarget) {
         match target {
             ConstraintTarget::Table(_) => {
-                if let Some(Constraint::NotNull(value, _)) = self.constraints.remove(name)
+                let Some(removed) = self.constraints.remove(name) else {
+                    return;
+                };
+                if let Constraint::NotNull(value, _) = &removed
                     && let Some(column) = self.columns.get_column_mut(value.column_name())
                 {
                     column.set_not_null(Some(false));
+                } else if removed.is_inline_key()
+                    && let [key] = removed.unique_key_columns().as_slice()
+                    && let Some(column) = self.columns.get_column_mut(key)
+                {
+                    let remaining = self.constraints.values().filter(|other| {
+                        other.is_inline_key() && other.unique_key_columns().first() == Some(key)
+                    });
+                    column.retain_inline_keys(remaining);
                 }
             }
             ConstraintTarget::Inline(target) => {
@@ -1522,7 +1543,8 @@ impl CreateTable {
         unreachable!()
     }
 
-    pub(crate) fn has_stored_constraint_name(&self, name: &str) -> bool {
+    /// Whether a table or inline constraint has this SQL-visible name.
+    pub fn has_stored_constraint_name(&self, name: &str) -> bool {
         self.constraint(name).is_some() || self.named_inline_constraints(name).next().is_some()
     }
 

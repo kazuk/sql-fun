@@ -7,7 +7,7 @@ use crate::{
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, ColumnDrop,
-        ColumnNullabilityConstraint, ColumnRename, ConstraintAction, ConstraintNames,
+        ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction, ConstraintNames,
         DeclarationCollation, DefaultColumnConstraint, DropDependencyKind,
         GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr, TableId,
         TypeReference, WithTypmod,
@@ -653,6 +653,24 @@ impl ColumnDefinition {
         {
             self.set_not_null(Some(true));
         }
+    }
+
+    pub(super) fn retain_inline_keys<'a>(
+        &mut self,
+        remaining: impl Iterator<Item = &'a Constraint>,
+    ) {
+        // Multiple inline declarations may have shared the removed index.
+        let (mut primary, mut unique) = (false, false);
+        for key in remaining {
+            if key.is_primary_key_constraint() {
+                primary = true;
+            } else {
+                unique = true;
+            }
+        }
+        self.constraints.retain(|key| {
+            (primary || key.as_primary_key().is_none()) && (unique || key.as_unique().is_none())
+        });
     }
 
     pub(super) fn has_unique_key(&self) -> bool {

@@ -567,6 +567,21 @@ fn table_resource_id(catalog: &dyn BaseParseContext, id: TableId) -> Option<Stri
     Some(format!("table:{}", resource_name(name)))
 }
 
+fn constraint_reference(
+    catalog: &dyn BaseParseContext,
+    owner: TableId,
+    name: &str,
+) -> Option<DescribeConstraintReference> {
+    let (relation, table) = catalog.get_table_by_id(owner)?;
+    if !table.has_stored_constraint_name(name) {
+        return None;
+    }
+    Some(DescribeConstraintReference::new(
+        &format!("table:{}", resource_name(relation)),
+        name,
+    ))
+}
+
 fn reference(
     catalog: &dyn BaseParseContext,
     identity: &DependencyIdentity,
@@ -574,9 +589,7 @@ fn reference(
     let global_name;
     let (kind, name) = match identity {
         DependencyIdentity::Constraint(owner, name) => {
-            return Some(DescribeReference::Constraint(
-                DescribeConstraintReference::new(&table_resource_id(catalog, *owner)?, name),
-            ));
+            return constraint_reference(catalog, *owner, name).map(DescribeReference::Constraint);
         }
         DependencyIdentity::InlineForeignKey(owner, slot) => {
             return Some(DescribeReference::InlineForeignKey(
@@ -596,7 +609,7 @@ fn reference(
             ListObjectKind::TextSearchConfiguration.resource_token(),
             catalog.text_search_configuration_by_id(*id)?.name(),
         ),
-        DependencyIdentity::Index(id) => ("index", catalog.get_index_by_id(*id)?.name()),
+        DependencyIdentity::Index(id) => ("index", catalog.get_index_by_id(*id)?.sql_name()?),
         DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {
             ("table", catalog.get_table_by_id(*id)?.0)
         }

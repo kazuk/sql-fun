@@ -136,6 +136,8 @@ pub(crate) enum PartitionDatum {
 #[derive(Clone, Debug, Default, derive_getters::Getters)]
 pub(crate) struct ConstraintExtras {
     #[getter(copy)]
+    location: i32,
+    #[getter(copy)]
     enforced: Option<bool>,
 
     #[getter(copy)]
@@ -2526,6 +2528,15 @@ impl TableConstraint {
 }
 
 impl ConstraintExtras {
+    // Attributes compared by PostgreSQL transformIndexConstraints for ordinary
+    // PRIMARY KEY and UNIQUE declarations. Storage options do not distinguish them.
+    pub(crate) fn same_key_attributes(&self, other: &Self) -> bool {
+        self.include == other.include
+            && self.nulls_not_distinct == other.nulls_not_distinct
+            && self.access_method == other.access_method
+            && self.without_overlaps == other.without_overlaps
+    }
+
     pub(crate) fn identity_sequence_names(&self) -> impl Iterator<Item = &Name> {
         self.options.iter().filter_map(|option| match option {
             SyntaxOption {

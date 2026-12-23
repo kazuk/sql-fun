@@ -158,9 +158,10 @@ fn lookup<'a>(
         Key::Sequence(name) if visible_relation(catalog, name, RelationKind::Sequence) => {
             catalog.get_sequence_impl(name).map(Target::Sequence)
         }
-        Key::Index(name) if visible_relation(catalog, name, RelationKind::Index) => {
-            catalog.get_index_impl(name).map(Target::Index)
-        }
+        Key::Index(name) if visible_relation(catalog, name, RelationKind::Index) => catalog
+            .get_index_impl(name)
+            .filter(|index| index.sql_name().is_some())
+            .map(Target::Index),
         Key::Table(_)
         | Key::View(_)
         | Key::MaterializedView(_)

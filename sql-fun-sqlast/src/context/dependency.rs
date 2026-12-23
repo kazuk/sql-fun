@@ -400,7 +400,13 @@ impl DependencyIdentity {
             | Self::InlineCheck(id, _, _)
             | Self::Constraint(id, _)
             | Self::InlineForeignKey(id, _) => Some(context.get_table_by_id(*id)?.0),
-            Self::Index(id) => Some(context.get_index_by_id(*id)?.name()),
+            Self::Index(id) => {
+                let index = context.get_index_by_id(*id)?;
+                match index.sql_name() {
+                    Some(name) => Some(name),
+                    None => Some(context.get_table_by_id(index.target().table_id()?)?.0),
+                }
+            }
             Self::Sequence(id) => Some(context.get_sequence_by_id(*id)?.0),
             Self::Type(reference) => reference.effective_name(context),
             Self::Transform(identity) => identity.data_type().effective_name(context),

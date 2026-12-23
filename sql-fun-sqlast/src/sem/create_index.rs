@@ -554,6 +554,15 @@ impl CreateIndex {
         self.id
     }
 
+    /// SQL-visible name, absent when PostgreSQL would generate the name.
+    pub fn sql_name(&self) -> Option<&FullName> {
+        if self.is_unnamed_key() {
+            None
+        } else {
+            Some(self.name())
+        }
+    }
+
     pub(crate) fn is_unnamed_key(&self) -> bool {
         self.constraint_owned && self.name.name().as_str().starts_with('\0')
     }

@@ -5171,7 +5171,7 @@ mod test_index_operator_classes {
     };
 
     #[rstest::rstest]
-    #[case::btree("btree", "CREATE TABLE t(i integer CONSTRAINT pk PRIMARY KEY, j integer CONSTRAINT uq UNIQUE, label text);",
+    #[case::btree("btree", "CREATE TABLE t(i integer CONSTRAINT pk PRIMARY KEY, j integer CONSTRAINT uq UNIQUE, label text, u integer UNIQUE);",
         "ALTER TABLE t ADD COLUMN k integer CONSTRAINT added UNIQUE;
         ALTER TABLE t ADD CONSTRAINT composite_key UNIQUE(label, j);",
         &["pk", "uq", "added", "composite_key"])]
@@ -5186,6 +5186,7 @@ mod test_index_operator_classes {
         use crate::{
             ast::{StatementNode, TryFromWithTokens},
             context::TableInfoRead,
+            names::{ColumnName, TableName},
             sem::{CreateTable, PgBuiltInType, TypeCategory, TypeDefinition, TypeReference},
             test_helpers::{SynBuilder, conflict_masters::Masters, source_span},
         };
@@ -5233,9 +5234,29 @@ mod test_index_operator_classes {
         let blocked = apply(child(parent.clone()), &format!("{drop_family} RESTRICT"))?;
         assert!(!blocked.problems().is_empty());
         let edges = blocked.registered_dependents(&class);
-        assert_eq!(edges.len(), names.len());
+        assert_eq!(edges.len(), names.len() + usize::from(method == "btree"));
         let removed = apply(child(parent), &format!("{drop_family} CASCADE"))?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        if method == "btree" {
+            let columns = [ColumnName::from("u")];
+            let target = TableName::from(table.clone());
+            for (catalog, expected) in [(&blocked, 1), (&removed, 0)] {
+                let definition = catalog.get_table_impl(&table).unwrap();
+                assert_eq!(
+                    definition.infer_insert_arbiters(&target, &columns).len(),
+                    expected
+                );
+            }
+            let unnamed = blocked
+                .indexes_for_relation(&table)
+                .into_iter()
+                .find(|index| index.is_unnamed_key())
+                .unwrap();
+            let label = DependencyIdentity::Index(unnamed.id())
+                .diagnostic_name(&blocked)
+                .unwrap();
+            assert_eq!(label.to_string(), "public.t");
+        }
         for name in names {
             let index = FullName::with_schema("public", name);
             let retained = blocked.get_index_impl(&index).unwrap();
@@ -6111,6 +6132,65 @@ mod tests {
                 .count(),
             0
         );
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::inline_first(
+        "a integer UNIQUE, b integer, CONSTRAINT second_key UNIQUE(a) INCLUDE(b)",
+        None
+    )]
+    #[case::table_first(
+        "CONSTRAINT first_key UNIQUE(a) INCLUDE(b), a integer UNIQUE, b integer",
+        Some("first_key")
+    )]
+    #[case::nulls("a integer UNIQUE, UNIQUE NULLS NOT DISTINCT (a)", None)]
+    #[case::equivalent(
+        "a integer UNIQUE, b integer, UNIQUE(a) INCLUDE(b), CONSTRAINT chosen UNIQUE(a), CONSTRAINT redundant UNIQUE(a)",
+        Some("chosen")
+    )]
+    fn mixed_key_order_determines_the_warned_binding(
+        #[case] columns: &str,
+        #[case] first_name: Option<&str>,
+    ) -> testresult::TestResult {
+        let context = schema_creation::postgres(&format!(
+            "CREATE TABLE parent({columns}); CREATE TABLE child(id integer, CONSTRAINT fk FOREIGN KEY(id) REFERENCES parent(a));"
+        ))?;
+        let parent = FullName::with_schema("public", "parent");
+        let indexes = context.indexes_for_relation(&parent);
+        assert_eq!(indexes.len(), 2);
+        let first = indexes.iter().min_by_key(|index| index.id()).unwrap();
+        assert_eq!(
+            first.sql_name().map(|name| name.name().as_str()),
+            first_name
+        );
+        let child = context
+            .get_table_impl(&FullName::with_schema("public", "child"))
+            .unwrap();
+        assert_eq!(
+            context
+                .dependency_targets(&DependencyIdentity::Constraint(child.id(), "fk".to_owned())),
+            &[DependencyIdentity::Index(first.id())]
+        );
+        assert_eq!(
+            context
+                .problems()
+                .iter()
+                .map(|problem| problem.code())
+                .collect::<Vec<_>>(),
+            ["foreign_key_supporting_index_ambiguous"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn distinct_initial_timing_keeps_separate_indexes() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TABLE t(a integer UNIQUE DEFERRABLE INITIALLY DEFERRED, UNIQUE(a) DEFERRABLE INITIALLY IMMEDIATE);",
+        )?;
+        let indexes = context.indexes_for_relation(&FullName::with_schema("public", "t"));
+        assert_eq!(indexes.len(), 2);
+        assert!(indexes.iter().all(|index| !index.is_immediate()));
         Ok(())
     }
 

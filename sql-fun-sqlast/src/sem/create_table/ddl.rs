@@ -23,6 +23,84 @@ use crate::{
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
+struct DeclaredKey<'a> {
+    syntax: &'a AstTableConstraint,
+    column: Option<&'a str>,
+    following: &'a [AstTableConstraint],
+}
+
+impl<'a> DeclaredKey<'a> {
+    fn ordered(ast: &'a AstTable, postgres: bool) -> Vec<Self> {
+        let mut keys = Vec::new();
+        for constraint in ast
+            .constraints()
+            .iter()
+            .filter(|c| c.constraint().is_unique_key())
+        {
+            keys.push(Self {
+                syntax: constraint,
+                column: None,
+                following: &[],
+            });
+        }
+        for column in ast.columns() {
+            for (pos, syntax) in column.constraints().iter().enumerate() {
+                if syntax.constraint().is_unique_key() && (postgres || syntax.name().is_some()) {
+                    keys.push(Self {
+                        syntax,
+                        column: Some(column.name()),
+                        following: &column.constraints()[pos + 1..],
+                    });
+                }
+            }
+        }
+        if postgres {
+            // The common AST separates inline and table declarations. Restore their
+            // relative order, with PostgreSQL's primary index materialized first.
+            keys.sort_by_key(|key| {
+                (
+                    !matches!(key.syntax.constraint(), AstColumnConstraint::PrimaryKey(..)),
+                    key.syntax.extras().location(),
+                )
+            });
+        }
+        keys
+    }
+
+    fn resolve(
+        &self,
+        table: &CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<Constraint, AnalysisError> {
+        let Some(column) = self.column else {
+            return Constraint::from_ast_declared_key(self.syntax, context, table)?
+                .ok_or_else(|| AnalysisError::unexpected_input_error("declared key"));
+        };
+        let mut key = Constraint::from_ast_column_table(
+            self.syntax.constraint(),
+            context,
+            table.name(),
+            self.syntax.name().as_deref().unwrap_or_default(),
+            &[ColumnName::from(column)],
+        )?;
+        key.mark_inline_key();
+        key.bind_index(table, context);
+        key.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
+            self.syntax,
+            self.following,
+        ));
+        Ok(key)
+    }
+
+    fn matches(&self, other: &Self) -> bool {
+        self.syntax
+            .extras()
+            .same_key_attributes(other.syntax.extras())
+            && Constraint::inline_key_timing(self.syntax, self.following)
+                == Constraint::inline_key_timing(other.syntax, other.following)
+    }
+}
+
 struct InlineForeignKey<'a> {
     column: &'a str,
     reference: &'a AstForeignReference,
@@ -553,11 +631,7 @@ impl CreateTable {
         for check in table.checks() {
             names.reserve(check.name());
         }
-        // PostgreSQL materializes the primary index before other keys.
-        if context.dialect() == AstDialect::postgres() {
-            table.resolve_declared_keys(ast, context, true)?;
-        }
-        table.resolve_declared_keys(ast, context, false)?;
+        table.resolve_declared_keys(ast, context)?;
         Self::resolve_ast_foreign_keys(ast, context, &mut table)?;
         if context.dialect() == AstDialect::postgres() {
             table.resolve_postgres_foreign_key_indexes(ast, context)?;
@@ -574,25 +648,14 @@ impl CreateTable {
         &mut self,
         ast: &AstTable,
         context: &mut impl ParseContext,
-        primary: bool,
     ) -> Result<(), AnalysisError> {
-        let name = self.name().clone();
         let postgres = context.dialect() == AstDialect::postgres();
-        let in_pass = |key: &AstColumnConstraint| {
-            (postgres && matches!(key, AstColumnConstraint::PrimaryKey(..))) == primary
-        };
         for definition in ast.constraints() {
-            if !in_pass(definition.constraint()) {
-                continue;
-            }
             if let Some(name) = definition.name() {
                 LocalName::from(name.as_str()).lint_identifier_length(context)?;
             }
-            if let Some(constraint) = Constraint::from_ast_declared_key(definition, context, self)?
-            {
-                self.record_declared_key(context, &constraint)?;
-            } else if let Some(mut constraint) =
-                Constraint::from_ast_not_null(definition, context, &name, Some(self))?
+            if let Some(mut constraint) =
+                Constraint::from_ast_not_null(definition, context, self.name(), Some(self))?
             {
                 if let Constraint::NotNull(value, _) = &mut constraint {
                     value.mark_validated();
@@ -601,56 +664,29 @@ impl CreateTable {
                 self.record_declared_constraint(&constraint)?;
             }
         }
-        for column in ast.columns() {
-            for (position, definition) in column.constraints().iter().enumerate() {
-                if in_pass(definition.constraint())
-                    && definition.constraint().is_unique_key()
-                    && (context.dialect() == AstDialect::postgres() || definition.name().is_some())
-                {
-                    let keys = [ColumnName::from(column.name().as_str())];
-                    let mut constraint = Constraint::from_ast_column_table(
-                        definition.constraint(),
-                        context,
-                        &name,
-                        definition.name().as_deref().unwrap_or_default(),
-                        &keys,
-                    )?;
-                    constraint.mark_inline_key();
-                    constraint.bind_index(self, context);
-                    constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
-                        definition,
-                        &column.constraints()[position + 1..],
-                    ));
-                    self.record_declared_key(context, &constraint)?;
+        let mut effective: Vec<(DeclaredKey<'_>, Constraint)> = Vec::new();
+        for declaration in DeclaredKey::ordered(ast, postgres) {
+            let key = declaration.resolve(self, context)?;
+            if postgres
+                && let Some((_, prior)) = effective.iter_mut().find(|(candidate, prior)| {
+                    candidate.matches(&declaration)
+                        && prior.unique_key_columns() == key.unique_key_columns()
+                })
+            {
+                if prior.name().is_empty() && !key.name().is_empty() {
+                    prior.rename_index_backed_constraint(key.name());
                 }
+                if key.is_inline_key() {
+                    prior.mark_inline_key();
+                }
+            } else {
+                effective.push((declaration, key));
             }
+        }
+        for (_, key) in effective {
+            self.record_declared_constraint(&key)?;
         }
         Ok(())
-    }
-
-    fn record_declared_key(
-        &mut self,
-        context: &impl ParseContext,
-        key: &Constraint,
-    ) -> Result<(), AnalysisError> {
-        // Equivalent key declarations in a single CREATE share an index.
-        // Separate ALTER statements can create independent indexes.
-        if context.dialect() == AstDialect::postgres()
-            && let Some((slot, prior)) = self
-                .constraints
-                .iter()
-                .find(|(_, prior)| prior.shares_implicit_index(key))
-        {
-            if !prior.name().is_empty() || key.name().is_empty() {
-                return Ok(());
-            }
-            let mut named = prior.clone();
-            named.rename_index_backed_constraint(key.name());
-            let slot = slot.clone();
-            self.constraints.remove(&slot);
-            return self.record_declared_constraint(&named);
-        }
-        self.record_declared_constraint(key)
     }
 }
 

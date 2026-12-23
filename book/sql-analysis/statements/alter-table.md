@@ -521,8 +521,21 @@ clears the association and leaves the configured mode as USING INDEX. Changing
 a partitioned parent affects only that parent.
 
 Repeated replica-identity changes in one ALTER TABLE statement apply in order.
-Combining the action with other ALTER TABLE operations remains unsupported
-([#1382](https://github.com/kazuk/sql-fun/issues/1382)). For materialized-view
+PostgreSQL checks the identity index after adding constraints and applying
+`SET NOT NULL`, even when `REPLICA IDENTITY` appears first. For example, if
+`items_key` is a unique index on `items(id)`, you can write
+
+```sql
+ALTER TABLE items REPLICA IDENTITY USING INDEX items_key,
+    ALTER COLUMN id SET NOT NULL;
+```
+
+You can also name the index created by `ADD CONSTRAINT items_key UNIQUE (id)`
+in the same statement. Conversely, `DROP NOT NULL` runs before identity changes.
+Switching to `FULL` in the same statement cannot release a selected key for
+`DROP NOT NULL`. If either action fails, neither change takes effect.
+
+For materialized-view
 targets and their index diagnostics, see
 [ALTER VIEW](alter-view.md#postgresql-materialized-view-replica-identity).
 

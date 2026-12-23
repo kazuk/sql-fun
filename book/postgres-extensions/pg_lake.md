@@ -78,9 +78,7 @@ selection with one name at a time and repeat the commands above.
   ([#544](https://github.com/kazuk/sql-fun/issues/544)).
 - `pg_lake_engine` reported missing role `lake_write` in grants. The
   [DO block](../sql-analysis/statements/do.md) that creates it has no
-  effect on the offline catalog. The update from 3.0 to 3.1 also failed
-  to resolve `map_type.create('TEXT','TEXT')`
-  ([#1744](https://github.com/kazuk/sql-fun/issues/1744)).
+  effect on the offline catalog.
 - `pg_extension_base`, `pg_map` and `btree_gist` each passed the
   initialization check in isolation.
 
@@ -95,9 +93,9 @@ SELECT map_type.create('TEXT'::regtype, 'TEXT'::regtype);
 SELECT map_type.create(true, false);
 ```
 
-The first and third calls reported `function_overload_resolution_failed`.
-The second returned `pg_catalog.regtype`. The explicit casts show that
-sql-fun can resolve the declared function in isolation.
+The first two calls return `pg_catalog.regtype`. The function accepts
+the string literals without explicit casts. The boolean arguments in the
+third call still produce `function_overload_resolution_failed`.
 
 ## Limitations and validation evidence
 

@@ -211,9 +211,9 @@ impl ParameterBindResult {
         }
     }
 
-    pub(crate) fn is_common_argument(&self) -> bool {
+    pub(crate) fn uses_literal_type(&self) -> bool {
         self.call_argument_type()
-            .is_some_and(|ty| ty.is_common_infer_arg())
+            .is_some_and(|ty| !ty.is_simple_infer_arg())
     }
 
     fn call_argument_type(&self) -> Option<TypeReference> {

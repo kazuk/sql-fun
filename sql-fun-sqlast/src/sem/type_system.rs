@@ -56,8 +56,8 @@ impl ArgumentBindingCollection {
     pub(crate) fn common_literal_rank_types(&self) -> Self {
         let mut arguments = self.clone();
         for (ty, common) in arguments.types.iter_mut().zip(&self.common_types) {
-            if common.as_ref() == Some(&CommonType::unknown()) {
-                *ty = None;
+            if ty.is_some() && common.as_ref() == Some(&CommonType::unknown()) {
+                *ty = common.clone();
             }
         }
         arguments

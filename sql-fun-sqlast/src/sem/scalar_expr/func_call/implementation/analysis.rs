@@ -573,14 +573,15 @@ impl FuncCallExpr {
                     "type {arg_def_type} not found in context"
                 ))?
             };
-            let needs_cast =
-                if common_input && arg.common_type_input() == Some(CommonType::unknown()) {
-                    Some(true)
-                } else {
-                    arg_val_type
-                        .implicit_match_context(&arg_def_type, context)
-                        .map(|cast| !cast.is_no_conversion() && arg_val_type != arg_def_type)
-                };
+            let needs_cast = if (common_input || arg_val_type != arg_def_type)
+                && arg.common_type_input() == Some(CommonType::unknown())
+            {
+                Some(true)
+            } else {
+                arg_val_type
+                    .implicit_match_context(&arg_def_type, context)
+                    .map(|cast| !cast.is_no_conversion() && arg_val_type != arg_def_type)
+            };
             if needs_cast == Some(true) {
                 let named = arg.as_named_argument();
                 let operand = named.map_or(&arg, |named| named.value());

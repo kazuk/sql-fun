@@ -854,28 +854,34 @@ fn set_schema_uses_current_index_key_in_a_frozen_catalog() -> testresult::TestRe
         test_helpers::schema_creation::{apply, child, postgres},
     };
 
-    let mut context = postgres(
-        "CREATE SCHEMA dst; CREATE TABLE public.t(i integer); CREATE INDEX current_ix ON public.t(i);",
-    )?;
-    // Model an earlier catalog change that retained the original declaration.
-    let current = test_helpers::name("current_ix");
-    let declared = test_helpers::name("declared_ix");
-    let index = context
-        .get_index_impl(&current)
-        .unwrap()
-        .clone()
-        .with_name(&declared);
-    context.inner.catalog.store_index_at(&current, &index);
-    let parent = context.freeze();
-    let context = apply(child(parent.clone()), "ALTER TABLE public.t SET SCHEMA dst")?;
+    let parent = postgres(
+        "CREATE SCHEMA src; CREATE SCHEMA middle; CREATE SCHEMA dst;
+         CREATE TABLE src.t(i integer); CREATE INDEX ix ON src.t(i);
+         ALTER TABLE src.t SET SCHEMA middle;
+         CREATE TABLE src.replacement(i integer); CREATE INDEX ix ON src.replacement(i);",
+    )?
+    .freeze();
+    let declared = FullName::with_schema("src", "ix");
+    let current = FullName::with_schema("middle", "ix");
+    let destination = FullName::with_schema("dst", "ix");
+    let index = parent.get_index_impl(&current).unwrap().id();
+    let replacement = parent.get_index_impl(&declared).unwrap().id();
+    assert_ne!(index, replacement);
+    let context = apply(child(parent.clone()), "ALTER TABLE middle.t SET SCHEMA dst")?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
-    let destination = FullName::with_schema("dst", "current_ix");
-    assert_eq!(parent.index_name_by_id(index.id()), Some(&current));
-    assert_eq!(context.index_name_by_id(index.id()), Some(&destination));
+    assert_eq!(parent.index_name_by_id(index), Some(&current));
+    assert_eq!(context.index_name_by_id(index), Some(&destination));
     assert_eq!(
         context.get_index_impl(&destination).unwrap().name(),
         &declared
     );
+    assert_eq!(context.get_index_impl(&declared).unwrap().id(), replacement);
     assert!(context.get_index_impl(&current).is_none());
+    let table = context
+        .get_table_impl(&FullName::with_schema("dst", "t"))
+        .unwrap();
+    let indexes = context.indexes_for_table_id(table.id());
+    assert_eq!(indexes.len(), 1);
+    assert_eq!(indexes[0].id(), index);
     Ok(())
 }

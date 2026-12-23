@@ -32,6 +32,30 @@
     }
   },
   {
+    "name": "identity-before-set-not-null",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_nullable, ALTER COLUMN payload SET NOT NULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-not-null-before-identity",
+    "sql": "ALTER TABLE identity_items ALTER COLUMN payload SET NOT NULL, REPLICA IDENTITY USING INDEX identity_nullable",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "identity-before-unique",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX new_key, ADD CONSTRAINT new_key UNIQUE (id)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
     "name": "nullable-key",
     "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_nullable",
     "expected": {

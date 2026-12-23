@@ -1,11 +1,92 @@
 //! Replica identity contracts through the schema analysis and application path.
 
 use crate::{
-    context::{BaseParseContext, ParseContext, ViewInfoRead},
+    context::{BaseParseContext, IndexInfoRead, ParseContext, ViewInfoRead},
     names::FullName,
     sem::{ReplicaIdentity, ReplicaIdentityOutcome, problem::ReplicaIdentityProblem},
     test_helpers::column_attributes as catalog,
 };
+
+#[rstest::rstest]
+#[case::identity_first("REPLICA IDENTITY USING INDEX uk, ADD CONSTRAINT uk UNIQUE (id)")]
+#[case::constraint_first("ADD CONSTRAINT uk UNIQUE (id), REPLICA IDENTITY USING INDEX uk")]
+fn identity_binds_the_staged_constraint_index(#[case] actions: &str) -> testresult::TestResult {
+    use crate::{ast::Dialect, sem::AlterTable, test_helpers::public_analysis};
+
+    let context = catalog::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
+    let sql = format!("ALTER TABLE t {actions}");
+    let syntax = public_analysis::statement(&sql, Dialect::postgres());
+    let analyzed = AlterTable::analyze(&syntax, context)?;
+    let statement = analyzed.ast().alter_table_statement().unwrap();
+    let index = FullName::with_schema("public", "uk");
+    assert!(statement.commands()[0].added_constraint().is_some());
+    let change = statement.commands()[1].replica_identity_change().unwrap();
+    assert_eq!(change.resolved_index(), Some(&index));
+    assert_eq!(change.outcome(), ReplicaIdentityOutcome::applicable());
+    assert!(analyzed.context().get_index_impl(&index).is_none());
+
+    let applied = catalog::apply(analyzed.into_context(), &sql)?;
+    assert!(applied.context().get_index_impl(&index).is_some());
+    let table = applied.context().get_table(&catalog::table_name()).unwrap();
+    assert_eq!(
+        table.replica_identity(),
+        &ReplicaIdentity::using_index(Some(&index))
+    );
+
+    let rejected = catalog::apply(
+        applied.into_context(),
+        "ALTER TABLE t REPLICA IDENTITY FULL, ALTER COLUMN id DROP NOT NULL",
+    )?;
+    assert_eq!(
+        rejected.context().problems()[0].code(),
+        "alter_column_replica_identity"
+    );
+    let table = rejected
+        .context()
+        .get_table(&catalog::table_name())
+        .unwrap();
+    assert_eq!(
+        table.replica_identity(),
+        &ReplicaIdentity::using_index(Some(&index))
+    );
+    Ok(())
+}
+
+#[test]
+fn rejected_identity_discards_the_staged_constraint_index() -> testresult::TestResult {
+    let context = catalog::seed("CREATE TABLE t (id integer, payload integer)", "17")?;
+    let rejected = catalog::apply(
+        context,
+        "ALTER TABLE t ADD CONSTRAINT uk UNIQUE (id), ALTER COLUMN payload SET NOT NULL, \
+         REPLICA IDENTITY USING INDEX uk",
+    )?;
+    let statement = rejected.ast().alter_table_statement().unwrap();
+    assert!(statement.validate_analysis().is_err());
+    let change = statement.commands()[2].replica_identity_change().unwrap();
+    assert_eq!(
+        change.outcome(),
+        ReplicaIdentityOutcome::rejected(ReplicaIdentityProblem::nullable_key())
+    );
+    let index = FullName::with_schema("public", "uk");
+    assert_eq!(change.resolved_index(), Some(&index));
+    assert!(rejected.context().get_index_impl(&index).is_none());
+    assert_eq!(
+        catalog::column(rejected.context(), "payload").is_not_null(),
+        Some(false)
+    );
+    let table = rejected
+        .context()
+        .get_table(&catalog::table_name())
+        .unwrap();
+    assert!(table.alter_statements().is_empty());
+    assert_eq!(table.replica_identity(), &ReplicaIdentity::default());
+    let retry = catalog::apply(
+        rejected.into_context(),
+        "ALTER TABLE t ADD CONSTRAINT uk UNIQUE (id)",
+    )?;
+    assert!(retry.context().get_index_impl(&index).is_some());
+    Ok(())
+}
 
 #[test]
 fn replica_identity_replaces_and_clears_the_selected_index() -> testresult::TestResult {

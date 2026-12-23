@@ -376,6 +376,9 @@ macro_rules! forward_catalog_reads {
             ) -> Vec<&crate::sem::CreateIndex> {
                 crate::context::IndexInfoRead::indexes_for_relation(self.$catalog(), relation)
             }
+            fn index_name_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::names::FullName> {
+                self.$catalog().index_name_by_id(id)
+            }
             fn get_index_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::sem::CreateIndex> {
                 crate::context::IndexInfoRead::get_index_by_id(self.$catalog(), id)
             }
@@ -765,6 +768,9 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::BaseParseContext for $context {
+            fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {
+                self.$catalog().visit_schema_keys(visit);
+            }
             fn local_operators(&self, visit: &mut crate::context::OperatorSignatureVisitor<'_>) {
                 self.$catalog().local_operators(visit);
             }

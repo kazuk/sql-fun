@@ -35,6 +35,11 @@ pub trait IndexInfoRead {
             .find(|index| index.owning_constraint() == Some(constraint))
     }
 
+    /// Resolve an index ID to its visible qualified catalog key.
+    fn index_name_by_id(&self, _id: IndexId) -> Option<&FullName> {
+        None
+    }
+
     /// Find the effective definition of this exact declaration.
     fn get_index_by_id(&self, _id: IndexId) -> Option<&CreateIndex> {
         None

@@ -25,6 +25,11 @@ In either case, the catalog stays unchanged.
 
 ## Limitations
 
-After a rename, listings of sequences, foreign tables and indexes can omit
+After a rename, listings of sequences and foreign tables can omit
 objects or show their original names. See
 [#1796](https://github.com/kazuk/sql-fun/issues/1796).
+
+Dependency checks for routines, operators, operator classes and families,
+collations, conversions and text search objects can still use the original
+qualified name. See [#1721](https://github.com/kazuk/sql-fun/issues/1721)
+and [#1800](https://github.com/kazuk/sql-fun/issues/1800).

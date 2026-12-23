@@ -50,15 +50,11 @@ pub trait TableInfoWrite
 where
     Self: Sized,
 {
-    /// Run a table alteration with a writable child catalog when available.
-    /// Analysis-only contexts without catalog storage use the semantic handlers directly.
-    #[deprecated(note = "optional scheduling is being replaced by mandatory derived catalog execution")]
+    /// Analyze scheduled passes in a derived catalog, publishing only when requested.
     fn execute_table_alter(
         &mut self,
-        _request: TableAlterRequest<'_>,
-    ) -> Option<Result<SemAst, AnalysisError>> {
-        None
-    }
+        request: TableAlterRequest<'_>,
+    ) -> Result<SemAst, AnalysisError>;
 
     /// Apply an analyzed ALTER TABLE to the current catalog.
     ///

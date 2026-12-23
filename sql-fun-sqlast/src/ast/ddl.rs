@@ -33,16 +33,6 @@ impl From<&FullName> for Name {
 }
 
 impl super::AlterRelation {
-    pub(crate) fn single_column_addition(table: &FullName, column: &AstColumn) -> Self {
-        Self {
-            name: Name::from(table),
-            kind: AlterRelationKind::table(),
-            commands: vec![AlterCommand::AddColumn(column.clone())],
-            if_exists: false,
-            only: false,
-        }
-    }
-
     pub(crate) const fn with_view_kind(mut self, materialized: bool) -> Self {
         self.kind = AlterRelationKind::view(materialized);
         self
@@ -50,6 +40,7 @@ impl super::AlterRelation {
 }
 
 impl super::AlterRelationKind {
+    #[cfg(feature = "sqlite")]
     pub(crate) const fn table() -> Self {
         Self::Table
     }

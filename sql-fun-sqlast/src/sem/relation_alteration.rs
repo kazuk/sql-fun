@@ -84,20 +84,13 @@ impl<'a> TableAlterRequest<'a> {
         self.publish
     }
 
-    fn ordered(ast: &AstAlterRelation, dialect: AstDialect) -> Vec<AstAlterCommand> {
-        let mut ordered = ast.commands().clone();
-        if dialect == AstDialect::postgres() {
-            ordered.sort_by_key(AlterPass::postgres);
-        }
-        ordered
-    }
-
     // Keep coordinated declarations together so checks can bind forward references.
     fn schedule(&self, dialect: AstDialect) -> Vec<AstAlterRelation> {
         if dialect != AstDialect::postgres() {
             return vec![self.ast.clone()];
         }
-        let ordered = Self::ordered(self.ast, dialect);
+        let mut ordered = self.ast.commands().clone();
+        ordered.sort_by_key(AlterPass::postgres);
         if AlterColumnType::is_ast_relation(self.ast)
             && !AlterColumnType::supports_commands(&ordered)
         {
@@ -143,9 +136,9 @@ impl<'a> TableAlterRequest<'a> {
             // type pass together for duplicate detection and original-row USING.
             let types = AlterColumnType::is_ast_relation(ast);
             let result = if types {
-                AlterColumnType::analyze_relation(ast, context, self.source, Some(original))?
+                AlterColumnType::analyze_relation(ast, context, self.source, original)?
             } else {
-                RelationAlteration::from_ast_inner(ast, context, self.source)?
+                RelationAlteration::analyze_pass(ast, context, self.source)?
             };
             let SemAst::AlterTable(mut table) = result else {
                 return Ok(result);
@@ -484,16 +477,6 @@ impl RelationAlteration {
         Self::from_ast_and_apply_with_source(ast, context, source.as_ref())
     }
 
-    #[cfg(test)]
-    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
-    pub(crate) fn from_ast_and_apply_at<TContext: ParseContext>(
-        ast: &AstAlterRelation,
-        context: TContext,
-        source: &SourcePathWithSpan,
-    ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
-        Self::from_ast_and_apply_with_source(ast, context, Some(source))
-    }
-
     fn move_materialized_views(
         context: &mut impl ParseContext,
         ast: &AstAlterRelation,
@@ -757,7 +740,7 @@ impl RelationAlteration {
         None
     }
 
-    pub(crate) fn from_ast_and_apply_with_source<TContext: ParseContext>(
+    fn from_ast_and_apply_with_source<TContext: ParseContext>(
         ast: &AstAlterRelation,
         mut context: TContext,
         source: Option<&SourcePathWithSpan>,
@@ -799,11 +782,9 @@ impl RelationAlteration {
             let context = context.apply_alter_view(&change)?;
             return Ok(AstAndContextPair::new(SemAst::alter_view(&change), context));
         }
-        if ast.kind().supports_table_column_attributes()
-            && let Some(result) =
-                context.execute_table_alter(TableAlterRequest::new(ast, source, true))
-        {
-            let statement = result?;
+        if ast.kind().supports_table_column_attributes() {
+            let statement =
+                context.execute_table_alter(TableAlterRequest::new(ast, source, true))?;
             // PostgreSQL also accepts ALTER TABLE syntax for certain view actions.
             if !matches!(statement, SemAst::AlterTable(_)) {
                 context = statement.apply_relation_alter(context)?;
@@ -811,7 +792,7 @@ impl RelationAlteration {
             return Ok(AstAndContextPair::new(statement, context));
         }
         context.begin_parameter_type_analysis();
-        let result = Self::from_ast_inner(ast, &mut context, source);
+        let result = Self::analyze_non_table(ast, &mut context, source);
         let statement = context.finish_analysis(result)?;
         let context = statement.apply_relation_alter(context)?;
         Ok(AstAndContextPair::new(statement, context))
@@ -821,39 +802,49 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_analyze_alter_table_statement {
     use crate::{
-        sem::{RelationAlteration, SemAst, SourcePathWithSpan},
-        test_helpers::{TestParseContext, alter_syntax, source_span, test_context},
+        sem::{RelationAlteration, SemAst},
+        test_helpers::{alter_syntax, column_attributes},
     };
 
     use testresult::TestResult;
 
-    #[rstest::rstest]
-    fn missing_default_target_is_analyzed_without_application(
-        mut test_context: TestParseContext,
-        source_span: SourcePathWithSpan,
-    ) -> TestResult {
-        test_context.setup_table("table1", &[], &source_span);
-
+    #[test]
+    fn missing_default_target_is_analyzed_without_application() -> TestResult {
+        let context = column_attributes::seed("CREATE TABLE table1(a integer)", "17")?;
         let syntax = alter_syntax::default_statement()?;
-        let (res, ctx) =
-            RelationAlteration::from_ast_and_apply_at(&syntax, test_context, &source_span)?
-                .into_parts();
+        let (res, ctx) = RelationAlteration::from_ast_and_apply(&syntax, context)?.into_parts();
         let SemAst::AlterTable(at) = res else {
             panic!("unexpected type {res:?}")
         };
         assert_eq!(at.commands().len(), 1);
         assert!(at.validate_analysis().is_err());
-        assert_eq!(ctx.alter_tables_len(), 0);
-        assert_eq!(ctx.reported_problem_count(), 1);
+        use crate::{context::TableInfoRead, names::FullName};
+        assert!(
+            ctx.get_table_impl(&FullName::with_schema("public", "table1"))
+                .unwrap()
+                .alter_statements()
+                .is_empty()
+        );
+        assert_eq!(ctx.problems().len(), 1);
         Ok(())
     }
 }
 
 impl RelationAlteration {
-    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
-    pub(crate) fn from_ast_inner(
+    pub(crate) fn analyze_non_table(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<SemAst, AnalysisError> {
+        if ast.kind().supports_table_column_attributes() {
+            return AnalysisError::raise_unexpected_input("expected a non-table alteration");
+        }
+        Self::analyze_commands(ast, context, source)
+    }
+
+    fn analyze_pass(
+        ast: &AstAlterRelation,
+        context: &mut SchemaFileContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
         let mut statement = Self::analyze_commands(ast, context, source)?;
@@ -882,7 +873,7 @@ impl RelationAlteration {
             return Ok(rename);
         }
         if ast.kind().supports_table_column_attributes() && AlterConstraint::is_ast_relation(ast) {
-            return Self::analyze_constraint_commands(ast, context, source);
+            return AlterConstraint::analyze_relation(ast, context, source);
         }
         if RowSecurityChange::is_ast_relation(ast) {
             return RowSecurityChange::analyze_relation(ast, context, source);
@@ -891,22 +882,6 @@ impl RelationAlteration {
             return Self::analyze_table_commands(ast, context, source);
         }
         Self::analyze_relation_kind(ast, context, source)
-    }
-
-    fn analyze_constraint_commands(
-        ast: &AstAlterRelation,
-        context: &mut impl ParseContext,
-        source: Option<&SourcePathWithSpan>,
-    ) -> Result<SemAst, AnalysisError> {
-        if ColumnAddition::is_ast_relation(ast)
-            || ast
-                .commands()
-                .iter()
-                .any(|command| Constraint::added_ast_constraint(command).is_some())
-        {
-            return ColumnAddition::analyze_relation(ast, context, source);
-        }
-        AlterConstraint::analyze_relation(ast, context, source)
     }
 
     fn needs_column_addition(ast: &AstAlterRelation, dialect: AstDialect) -> bool {
@@ -934,15 +909,6 @@ impl RelationAlteration {
         }
         if AlterColumnDefinition::is_ast_relation(ast) {
             return AlterColumnDefinition::analyze_relation(ast, context, source);
-        }
-        if AlterColumnType::is_ast_relation(ast) {
-            let ordered = TableAlterRequest::ordered(ast, context.dialect());
-            return AlterColumnType::analyze_relation(
-                &ast.with_commands(ordered),
-                context,
-                source,
-                None,
-            );
         }
         if Self::has_ast_column_rename(ast) {
             return Self::from_ast_column_rename(ast, context, source);
@@ -1071,7 +1037,7 @@ mod test_analyze_type_introducing_rename {
             panic!("expected a type rename");
         };
         context.begin_parameter_type_analysis();
-        let analyzed = RelationAlteration::from_ast_inner(&statement, &mut context, None)?;
+        let analyzed = RelationAlteration::analyze_non_table(&statement, &mut context, None)?;
         assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
         context.finish_analysis(Ok(()))?;
         let SemAst::RenameType(rename) = analyzed else {
@@ -1128,7 +1094,7 @@ mod test_analyze_type_introducing_rename {
 }
 
 impl RelationAlteration {
-    pub(crate) fn from_ast_kind(
+    fn from_ast_kind(
         ast: &AstAlterRelationKind,
         context: &mut impl ParseContext,
         name: &FullName,
@@ -1231,7 +1197,7 @@ mod test_index_rename {
         };
         context.begin_parameter_type_analysis();
         let result =
-            RelationAlteration::from_ast_inner(&relation, &mut context, Some(&source_span()));
+            RelationAlteration::analyze_non_table(&relation, &mut context, Some(&source_span()));
         let discarded = context.analysis_state_mut().take_problems();
         assert_eq!(discarded.len(), 1);
         let statement = context.finish_analysis(result)?;
@@ -1283,7 +1249,7 @@ mod test_index_rename {
 }
 
 impl RelationAlteration {
-    pub(crate) fn table_from_ast_commands(
+    fn table_from_ast_commands(
         context: &mut impl ParseContext,
         name: &FullName,
         syntax_commands: &[AstAlterCommand],
@@ -1432,12 +1398,11 @@ mod sequence_owner_applicability {
 }
 
 impl RelationAlteration {
-    pub(crate) fn has_ast_table_rename(ast: &AstAlterRelation) -> bool {
+    fn has_ast_table_rename(ast: &AstAlterRelation) -> bool {
         ast.commands().iter().any(AlterTable::is_ast_table_rename)
     }
 
-    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
-    pub(crate) fn from_ast_table_rename(
+    fn from_ast_table_rename(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
@@ -1514,60 +1479,48 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_missing_relation {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        ast::Dialect,
-        sem::{RelationAlteration, SemAst, SourcePathWithSpan},
-        test_helpers::{
-            TestParseContext,
-            alter_table::{parse_sqlite_alter_table, sqlite_context},
-            source_span,
-        },
-    };
+    use crate::sem::SemAst;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::column_rename;
 
     #[cfg(feature = "sqlite")]
-    #[rstest::rstest]
-    fn test_analyze_sqlite_alter_table_reports_missing_relation(source_span: SourcePathWithSpan) {
-        let alter_table = parse_sqlite_alter_table("alter table users rename to members");
-        let context = TestParseContext::default().with_dialect(Dialect::sqlite());
-
-        let (res, context) =
-            RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze")
-                .into_parts();
+    #[test]
+    fn test_analyze_sqlite_alter_table_reports_missing_relation() {
+        let context = column_rename::sqlite_schema(&[]).unwrap();
+        let (res, context) = column_rename::sqlite(context, "alter table users rename to members")
+            .expect("sqlite alter table should analyze")
+            .into_parts();
         let SemAst::AlterTable(at) = res else {
             panic!("unexpected type {res:?}")
         };
         assert_eq!(at.commands().len(), 1);
-        assert_eq!(context.reported_problem_count(), 1);
+        assert_eq!(context.problems().len(), 1);
     }
 
     #[cfg(feature = "sqlite")]
-    #[rstest::rstest]
-    fn test_analyze_sqlite_alter_table_reports_existing_relation(source_span: SourcePathWithSpan) {
-        let alter_table = parse_sqlite_alter_table("alter table users rename to members");
-        let mut context = sqlite_context();
-        context.setup_table("users", &[], &source_span);
-        context.setup_table("members", &[], &source_span);
-
-        let (_, context) =
-            RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze")
-                .into_parts();
-        assert_eq!(context.reported_problem_count(), 1);
+    #[test]
+    fn test_analyze_sqlite_alter_table_reports_existing_relation() {
+        let context =
+            column_rename::sqlite_schema(&["CREATE TABLE users(name)", "CREATE TABLE members(id)"])
+                .unwrap();
+        let (_, context) = column_rename::sqlite(context, "alter table users rename to members")
+            .expect("sqlite alter table should analyze")
+            .into_parts();
+        assert_eq!(context.problems().len(), 1);
     }
 }
 
 #[cfg(test)]
 mod test_table_rename_applicability {
+    use crate::test_helpers::schema_creation;
     use crate::{
         ParseContext,
         ast::StatementNode,
         context::TableInfoRead,
         names::FullName,
-        sem::RelationAlteration,
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_context, ownership_statement},
-            schema_layer, source_span,
+            schema_layer,
         },
     };
 
@@ -1582,12 +1535,7 @@ mod test_table_rename_applicability {
         let StatementNode::AlterRelation(relation) = syntax else {
             panic!("ALTER TABLE syntax");
         };
-        context.begin_parameter_type_analysis();
-        let ast = RelationAlteration::from_ast_table_rename(
-            &relation,
-            &mut context,
-            Some(&source_span()),
-        )?;
+        let ast = schema_creation::analyze_alter(&mut context, &relation)?;
         assert_eq!(context.problems().len(), 1);
         // Diagnostic delivery is independent of the retained applicability decision.
         let context = schema_layer(std::path::Path::new("rename.sql"), &context.freeze());
@@ -1614,12 +1562,11 @@ mod test_table_rename_applicability {
 }
 
 impl RelationAlteration {
-    pub(crate) fn has_ast_column_rename(ast: &AstAlterRelation) -> bool {
+    fn has_ast_column_rename(ast: &AstAlterRelation) -> bool {
         ast.commands().iter().any(ColumnRename::is_ast_command)
     }
 
-    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
-    pub(crate) fn from_ast_column_rename(
+    fn from_ast_column_rename(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
@@ -1650,61 +1597,42 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_missing_column {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        sem::{RelationAlteration, SourcePathWithSpan},
-        test_helpers::{
-            alter_table::{make_column, parse_sqlite_alter_table, sqlite_context},
-            source_span,
-        },
-    };
+    use crate::test_helpers::column_rename;
 
     #[cfg(feature = "sqlite")]
-    #[rstest::rstest]
-    fn test_analyze_sqlite_alter_table_reports_missing_column(source_span: SourcePathWithSpan) {
-        let alter_table =
-            parse_sqlite_alter_table("alter table users rename column missing to renamed");
-        let mut context = sqlite_context();
-        context.setup_table("users", &[make_column("name")], &source_span);
-
-        let (_, context) =
-            RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze")
-                .into_parts();
-        assert_eq!(context.reported_problem_count(), 1);
+    #[test]
+    fn test_analyze_sqlite_alter_table_reports_missing_column() {
+        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
+        let (_, context) = column_rename::sqlite(
+            context,
+            "alter table users rename column missing to renamed",
+        )
+        .expect("sqlite alter table should analyze")
+        .into_parts();
+        assert_eq!(context.problems().len(), 1);
     }
 
     #[cfg(feature = "sqlite")]
-    #[rstest::rstest]
-    fn test_analyze_sqlite_alter_table_reports_rename_target_column_exists(
-        source_span: SourcePathWithSpan,
-    ) {
-        let alter_table = parse_sqlite_alter_table("alter table users rename column name to email");
-        let mut context = sqlite_context();
-        context.setup_table(
-            "users",
-            &[make_column("name"), make_column("email")],
-            &source_span,
-        );
-
+    #[test]
+    fn test_analyze_sqlite_alter_table_reports_rename_target_column_exists() {
+        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name,email)"]).unwrap();
         let (_, context) =
-            RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
+            column_rename::sqlite(context, "alter table users rename column name to email")
                 .expect("sqlite alter table should analyze")
                 .into_parts();
-        assert_eq!(context.reported_problem_count(), 1);
+        assert_eq!(context.problems().len(), 1);
     }
 }
 
 #[cfg(test)]
 mod test_column_rename_applicability {
+    use crate::test_helpers::schema_creation;
     use crate::{
-        ParseContext,
         ast::StatementNode,
         context::TableInfoRead,
-        sem::RelationAlteration,
         test_helpers::{
             column_rename::{name, schema},
             ownership::ownership_statement,
-            source_span,
         },
     };
 
@@ -1715,13 +1643,8 @@ mod test_column_rename_applicability {
         let StatementNode::AlterRelation(relation) = syntax else {
             panic!("ALTER TABLE");
         };
-        context.begin_parameter_type_analysis();
-        let statement = RelationAlteration::from_ast_column_rename(
-            &relation,
-            &mut context,
-            Some(&source_span()),
-        )?;
-        assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
+        let statement = schema_creation::analyze_alter(&mut context, &relation)?;
+        assert_eq!(context.discard_diagnostics().len(), 1);
         assert!(
             statement
                 .alter_table_statement()
@@ -1743,29 +1666,17 @@ mod test_column_rename_applicability {
 }
 
 impl RelationAlteration {
-    pub(crate) fn has_ast_column_attributes(ast: &AstAlterRelation) -> bool {
+    fn has_ast_column_attributes(ast: &AstAlterRelation) -> bool {
         ast.commands()
             .iter()
-            .any(|command| ColumnAttributeAction::phase_from_ast_command(command).is_some())
+            .any(ColumnAttributeAction::is_ast_command)
     }
 
-    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
-    pub(crate) fn from_ast_column_attributes(
+    fn from_ast_column_attributes(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
-        // Other relation kinds retain their own dispatch boundary.
-        if !ast.kind().supports_table_column_attributes() {
-            todo!("column attributes on non-table relations");
-        }
-        if !ast
-            .commands()
-            .iter()
-            .all(|command| ColumnAttributeAction::phase_from_ast_command(command).is_some())
-        {
-            todo!("column attributes mixed with other ALTER operations");
-        }
         let Some(source) = source else {
             return AnalysisError::raise_unexpected_none("ALTER COLUMN source");
         };
@@ -1777,10 +1688,6 @@ impl RelationAlteration {
             None
         };
         let table = target.as_ref().unwrap_or(&requested);
-        let mut ordered: Vec<_> = ast.commands().iter().collect();
-        // PostgreSQL AT_PASS_DROP, AT_PASS_COL_ATTRS, AT_PASS_MISC. Stable sort
-        // preserves the supplied order within a pass, including repeated changes.
-        ordered.sort_by_key(|command| ColumnAttributeAction::phase_from_ast_command(command));
         let existing_relation =
             expand_relation_search_path(context, requested.full_name(), |name| {
                 context.object_kind(name)
@@ -1792,7 +1699,7 @@ impl RelationAlteration {
         }
         let skip_missing = ast.if_exists() && existing_relation.is_none() && target.is_none();
         let mut commands = Vec::new();
-        for command in ordered {
+        for command in ast.commands() {
             commands.push(AlterObjSubCommand::from_ast_column_attribute(
                 command,
                 context,
@@ -1810,16 +1717,12 @@ impl RelationAlteration {
 
 #[cfg(test)]
 mod test_applicability {
+    use crate::test_helpers::schema_creation;
     use crate::{
-        ParseContext,
         ast::StatementNode,
         context::BaseParseContext,
         names::{ColumnName, FullName, TableName},
-        sem::RelationAlteration,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
-            source_span,
-        },
+        test_helpers::ownership::{apply_ownership_sql, ownership_context, ownership_statement},
     };
 
     #[test]
@@ -1832,14 +1735,9 @@ mod test_applicability {
             panic!("ALTER TABLE syntax");
         };
         let mut context = context;
-        context.begin_parameter_type_analysis();
-        let statement = RelationAlteration::from_ast_column_attributes(
-            &relation,
-            &mut context,
-            Some(&source_span()),
-        )?;
+        let statement = schema_creation::analyze_alter(&mut context, &relation)?;
         // Simulate a diagnostic policy that suppresses delivery after analysis.
-        let problems = context.analysis_state_mut().take_problems();
+        let problems = context.discard_diagnostics();
         assert_eq!(problems.len(), 1);
         let problem = problems[0]
             .alter_column_problem()

@@ -1,5 +1,13 @@
 [
   {
+    "name": "enable-with-set-not-null",
+    "sql": "ALTER TABLE rls_items ENABLE ROW LEVEL SECURITY, ALTER COLUMN a SET NOT NULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
     "name": "enable",
     "sql": "ALTER TABLE rls_items ENABLE ROW LEVEL SECURITY",
     "expected": {

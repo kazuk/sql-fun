@@ -10,9 +10,8 @@ use crate::{
     },
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnAttributeAction,
-        ColumnDefinition, CreateTable, IndexId, SemAst, SourcePathWithSpan, TableId,
-        problem::AlterColumnProblem,
+        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
+        CreateTable, IndexId, SemAst, SourcePathWithSpan, TableId, problem::AlterColumnProblem,
     },
 };
 
@@ -413,16 +412,7 @@ impl ColumnDrop {
         let mut commands = Vec::new();
         let mut retired = Vec::new();
         let mut drops = DependencyDropAnalysis::default();
-        // PostgreSQL executes column removals before column-attribute changes.
-        let mut ordered: Vec<_> = ast.commands().iter().collect();
-        ordered.sort_by_key(|command| {
-            if Self::syntax(command).is_some() {
-                0
-            } else {
-                ColumnAttributeAction::phase_from_ast_command(command).unwrap_or(3) + 1
-            }
-        });
-        for command in ordered {
+        for command in ast.commands() {
             if let Some((name, if_exists, cascade)) = Self::syntax(command) {
                 let mut change = Self::resolve(
                     context,
@@ -441,16 +431,8 @@ impl ColumnDrop {
                     change.stage(staged, &mut retired);
                 }
                 commands.push(AlterObjSubCommand::drop_column(&change));
-            } else if ColumnAttributeAction::phase_from_ast_command(command).is_some() {
-                commands.push(AlterObjSubCommand::from_ast_column_attribute(
-                    command,
-                    context,
-                    table,
-                    &mut staged,
-                    skipped,
-                )?);
             } else {
-                todo!("DROP COLUMN combined with other ALTER operations (#1077)");
+                return AnalysisError::raise_unexpected_input("expected a column removal");
             }
         }
         Ok(SemAst::alter_table(

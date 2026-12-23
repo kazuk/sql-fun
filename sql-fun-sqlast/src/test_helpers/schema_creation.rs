@@ -5,7 +5,7 @@ use crate::{
     test_helpers::{SqliteSynBuilder, TestParseContext},
 };
 use crate::{
-    ast::StatementNode,
+    ast::{AlterRelation, StatementNode},
     context::{
         FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _, SchemaFileContext,
     },
@@ -92,4 +92,17 @@ pub(crate) fn with_mapping_dictionaries(
             CREATE TEXT SEARCH DICTIONARY public.d (TEMPLATE = public.t);
             CREATE TEXT SEARCH DICTIONARY public.e (TEMPLATE = public.t);",
     )
+}
+
+/// Analyze without publication using the same derived catalog as schema loading.
+pub(crate) fn analyze_alter(
+    context: &mut SchemaFileContext,
+    relation: &AlterRelation,
+) -> Result<SemAst, AnalysisError> {
+    use crate::{context::TableInfoWrite, sem::TableAlterRequest};
+    context.execute_table_alter(TableAlterRequest::new(
+        relation,
+        Some(&source_span()),
+        false,
+    ))
 }

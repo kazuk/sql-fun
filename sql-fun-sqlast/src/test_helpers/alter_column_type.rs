@@ -2,16 +2,19 @@
 
 use crate::{
     ast::Dialect,
-    context::{MutSourcePathWithSpan, ParseContext},
+    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName},
     sem::{
-        AnalysisError, CastContext, CastDefinition, CatalogNameLookup, ColumnDefinition,
-        PgBuiltInType, TypeDefinition,
+        AnalysisError, CastContext, CastDefinition, ColumnDefinition, PgBuiltInType, TypeDefinition,
     },
-    test_helpers::{TestParseContext, source_span},
+    test_helpers::{TestParseContext, conflict_masters::Masters, schema_creation, source_span},
 };
 
-pub(crate) fn context() -> TestParseContext {
+pub(crate) fn context() -> SchemaFileContext {
+    schema_creation::child(base().freeze())
+}
+
+fn base() -> TestParseContext {
     let metadata = ::serde_json::from_value(::serde_json::json!({
         "engine": "PostgreSQL", "dialect": "postgres", "version": "17",
         "search_path": ["public", "pg_catalog"]
@@ -36,9 +39,7 @@ pub(crate) fn context() -> TestParseContext {
             &TypeDefinition::builtin(name, Some(ty == PgBuiltInType::text())),
         );
     }
-    let name = FullName::from_local_name("C");
-    let resolved = FullName::with_schema("pg_catalog", "C");
-    context.set_collation_lookup(&name, &CatalogNameLookup::found(&name, &resolved));
+    context.set_conflict_masters(&Masters::new().load().unwrap());
     context.set_get_implicit_cast_result(
         &PgBuiltInType::int4(),
         &PgBuiltInType::int8(),
@@ -66,7 +67,7 @@ pub(crate) fn context() -> TestParseContext {
 }
 
 #[cfg(feature = "sqlite")]
-pub(crate) fn sqlite_context() -> TestParseContext {
+pub(crate) fn sqlite_context() -> SchemaFileContext {
     use crate::sem::TypeReference;
 
     let metadata = ::serde_json::from_value(::serde_json::json!({
@@ -74,7 +75,7 @@ pub(crate) fn sqlite_context() -> TestParseContext {
         "search_path": ["public"]
     }))
     .unwrap();
-    let mut context = context()
+    let mut context = base()
         .with_metadata(&metadata)
         .with_dialect(Dialect::sqlite());
     for name in ["integer", "text"] {
@@ -83,16 +84,16 @@ pub(crate) fn sqlite_context() -> TestParseContext {
             false,
         ));
     }
-    context
+    schema_creation::child(context.freeze())
 }
 
-pub(crate) fn with_default() -> TestParseContext {
+pub(crate) fn with_default() -> SchemaFileContext {
     use crate::{
         names::TableName,
         sem::{ColumnConstraint, DefaultColumnConstraint, ScalarConstExpr, SemScalarExpr},
     };
 
-    let mut context = context();
+    let mut context = base();
     let column = ColumnName::from("a");
     let default = DefaultColumnConstraint::new(
         &TableName::from(FullName::with_schema("public", "t")),
@@ -117,10 +118,10 @@ pub(crate) fn with_default() -> TestParseContext {
         ],
         &source_span(),
     );
-    context
+    schema_creation::child(context.freeze())
 }
 
-pub(crate) fn declared_default(default: &str) -> Result<TestParseContext, AnalysisError> {
+pub(crate) fn declared_default(default: &str) -> Result<SchemaFileContext, AnalysisError> {
     use crate::{
         sem::SemAst,
         test_helpers::{create_cache_context, public_analysis},

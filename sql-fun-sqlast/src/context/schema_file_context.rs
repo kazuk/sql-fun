@@ -417,6 +417,12 @@ impl SchemaFileContext {
         &self.inner.problems
     }
 
+    #[cfg(test)]
+    pub(crate) fn discard_diagnostics(&mut self) -> Vec<AnalysisProblem> {
+        self.inner.presentations.clear();
+        std::mem::take(&mut self.inner.problems)
+    }
+
     pub(super) fn catalog(&self) -> &SchemaCatalog {
         &self.inner.catalog
     }

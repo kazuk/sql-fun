@@ -15,9 +15,9 @@ use crate::{
         ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome, ColumnRename,
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
         CreateTable, CreateView, DefaultColumnConstraint, IndexStorageChange, Kind,
-        OwnerSpecification, ParseContext, RelationAlteration, ReplicaIdentityChange,
-        ReplicaIdentityOutcome, RowSecurityChange, RowSecurityOutcome, SemScalarExpr,
-        SourcePathWithSpan, TableAlterRequest, ViewId,
+        OwnerSpecification, ParseContext, ReplicaIdentityChange, ReplicaIdentityOutcome,
+        RowSecurityChange, RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan,
+        TableAlterRequest, ViewId,
         problem::{CreationProblem, ViewProblem},
         traversal::SemanticVisitor,
     },
@@ -319,14 +319,11 @@ impl AlterTable {
             ));
         }
         let source = context.get_source_path_with_span().cloned();
-        if let Some(result) =
-            context.execute_table_alter(TableAlterRequest::new(relation, source.as_ref(), false))
-        {
-            return Ok(AstAndContextPair::new(result?, context));
-        }
-        context.begin_parameter_type_analysis();
-        let result = RelationAlteration::from_ast_inner(relation, &mut context, source.as_ref());
-        let analyzed = context.finish_analysis(result)?;
+        let analyzed = context.execute_table_alter(TableAlterRequest::new(
+            relation,
+            source.as_ref(),
+            false,
+        ))?;
         Ok(AstAndContextPair::new(analyzed, context))
     }
 }
@@ -693,14 +690,6 @@ impl AlterTable {
             .iter()
             .rev()
             .find_map(AlterObjSubCommand::applied_owner)
-    }
-
-    pub(crate) fn with_activation_commands(mut self, commands: Vec<AlterObjSubCommand>) -> Self {
-        self.analysis_rejected |= commands
-            .iter()
-            .any(|command| !command.declaration_can_apply());
-        self.commands.extend(commands);
-        self
     }
 
     pub(crate) fn resolved_commands(
@@ -1308,9 +1297,6 @@ impl AlterObjSubCommand {
         } else {
             None
         }
-    }
-    pub(crate) fn alter_column(name: &ColumnName, column: &ColumnDefinition) -> Self {
-        Self::AlterColumn(name.clone(), column.clone())
     }
     pub(crate) fn analyzed_column_rename(rename: &ColumnRename) -> Self {
         Self::RenameColumn(Box::new(rename.clone()))

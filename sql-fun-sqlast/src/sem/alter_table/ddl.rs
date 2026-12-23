@@ -5,8 +5,8 @@ use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::Actio
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation,
-        AlterRelationKind as AstAlterRelationKind, Column as AstColumn, Dialect as AstDialect,
-        Expr as AstExpr, Name as AstName, TableConstraint as AstTableConstraint,
+        AlterRelationKind as AstAlterRelationKind, Expr as AstExpr,
+        TableConstraint as AstTableConstraint,
         ddl::{
             AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation,
             PostgresAlterCommand as AstPostgresAlterCommand,
@@ -15,12 +15,12 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
-        AccessMethodDefinition, AlterColumnAttributes, AlterConstraint, AlterObjSubCommand,
-        AlterTable, AlterView, AnalysisError, AnalysisProblem, ColumnAddition,
-        ColumnAttributeAction, ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename,
-        Constraint, CreateTable, DefaultColumnConstraint, FromClause, IndexStorageChange,
-        IndexStorageParameter, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
-        SemScalarExpr, SourcePathWithSpan, ViewAlterRejection, ViewLike, WithClause,
+        AccessMethodDefinition, AlterColumnAttributes, AlterObjSubCommand, AlterTable, AlterView,
+        AnalysisError, AnalysisProblem, ColumnAttributeAction, ColumnAttributeBinding,
+        ColumnDefinition, Constraint, CreateTable, DefaultColumnConstraint, FromClause,
+        IndexStorageChange, IndexStorageParameter, OwnerSpecification, ResolutionFailure,
+        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, ViewAlterRejection, ViewLike,
+        WithClause,
         problem::{IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -83,18 +83,6 @@ impl AlterObjSubCommand {
         Ok(Self::Storage(IndexStorageChange::new(reset, &parameters)))
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_ast_and_report<TContext: ParseContext>(
-        ast: &AstAlterCommand,
-        mut context: TContext,
-        table: &TableName,
-    ) -> Result<(Self, TContext), AnalysisError> {
-        context.begin_parameter_type_analysis();
-        let result = Self::from_ast(ast, &mut context, table);
-        let command = context.finish_analysis(result)?;
-        Ok((command, context))
-    }
-
     pub(crate) fn from_ast_owner(
         ast: &AstAlterCommand,
         context: &mut impl ParseContext,
@@ -111,17 +99,26 @@ impl AlterObjSubCommand {
 
 #[cfg(test)]
 mod test_analyze_alter_obj_change_owner {
-    use crate::{
-        sem::AlterObjSubCommand,
-        test_helpers::{TestParseContext, alter_syntax, test_context},
+    use crate::test_helpers::{
+        alter_syntax,
+        ownership::{apply_ownership_sql, ownership_context},
+        schema_creation,
     };
 
-    use testresult::TestResult;
-
-    #[rstest::rstest]
-    fn test_analyze_alter_obj_change_owner(mut test_context: TestParseContext) -> TestResult {
-        let command = alter_syntax::owner()?;
-        let _result = AlterObjSubCommand::from_ast_owner(&command, &mut test_context)?;
+    #[test]
+    fn test_analyze_alter_obj_change_owner() -> testresult::TestResult {
+        let mut context =
+            apply_ownership_sql(ownership_context(), "CREATE TABLE table1(a integer)")?
+                .into_context();
+        let result = schema_creation::analyze_alter(&mut context, &alter_syntax::owner()?)?;
+        assert!(
+            result
+                .alter_table_statement()
+                .unwrap()
+                .applied_owner()
+                .is_some()
+        );
+        assert!(context.problems().is_empty());
         Ok(())
     }
 }
@@ -147,54 +144,32 @@ impl AlterObjSubCommand {
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_drop_missing_column {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        sem::{RelationAlteration, SourcePathWithSpan},
-        test_helpers::{
-            alter_table::{make_column, parse_sqlite_alter_table, sqlite_context},
-            source_span,
-        },
-    };
+    use crate::test_helpers::column_rename;
 
     #[cfg(feature = "sqlite")]
-    #[rstest::rstest]
-    fn test_analyze_sqlite_alter_table_reports_drop_missing_column(
-        source_span: SourcePathWithSpan,
-    ) {
-        let alter_table = parse_sqlite_alter_table("alter table users drop column missing");
-        let mut context = sqlite_context();
-        context.setup_table("users", &[make_column("name")], &source_span);
-
-        let (_, context) =
-            RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze")
-                .into_parts();
-        assert_eq!(context.reported_problem_count(), 1);
+    #[test]
+    fn test_analyze_sqlite_alter_table_reports_drop_missing_column() {
+        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
+        let (_, context) = column_rename::sqlite(context, "alter table users drop column missing")
+            .expect("sqlite alter table should analyze")
+            .into_parts();
+        assert_eq!(context.problems().len(), 1);
     }
 }
 
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_existing_column {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        sem::{RelationAlteration, SourcePathWithSpan},
-        test_helpers::{
-            alter_table::{make_column, parse_sqlite_alter_table, sqlite_context},
-            source_span,
-        },
-    };
+    use crate::test_helpers::column_rename;
 
     #[cfg(feature = "sqlite")]
-    #[rstest::rstest]
-    fn test_analyze_sqlite_alter_table_reports_existing_column(source_span: SourcePathWithSpan) {
-        let alter_table = parse_sqlite_alter_table("alter table users add column name text");
-        let mut context = sqlite_context();
-        context.setup_table("users", &[make_column("name")], &source_span);
-
-        let (_, context) =
-            RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze")
-                .into_parts();
-        assert_eq!(context.reported_problem_count(), 1);
+    #[test]
+    fn test_analyze_sqlite_alter_table_reports_existing_column() {
+        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
+        let (_, context) = column_rename::sqlite(context, "alter table users add column name text")
+            .expect("sqlite alter table should analyze")
+            .into_parts();
+        assert_eq!(context.problems().len(), 1);
     }
 }
 
@@ -214,19 +189,6 @@ impl AlterObjSubCommand {
                 Self::from_ast_constraint(context, table, constraint)
             }
             AstAlterCommand::Cluster(name) => Self::from_ast_cluster(context, table, name),
-            AstAlterCommand::Rename(name) => Self::from_ast_rename(context, name),
-            AstAlterCommand::AddColumn(column) => Self::from_ast_add_column(context, table, column),
-            AstAlterCommand::AlterColumn(name, column)
-                if context.dialect() == AstDialect::sqlite() =>
-            {
-                Self::from_ast_alter_column(context, table, name, column)
-            }
-            AstAlterCommand::RenameColumn(from, to) => {
-                Self::from_ast_rename_column(context, table, from, to)
-            }
-            AstAlterCommand::DropColumn(name) if context.dialect() == AstDialect::sqlite() => {
-                Self::from_ast_drop_column(context, table, name)
-            }
             _ => todo!(),
         }
     }
@@ -296,38 +258,22 @@ impl AlterObjSubCommand {
 #[cfg(test)]
 mod test_analyze_alter_obj_column_default {
     use crate::{
-        names::{ColumnName, FullName, TableName},
+        ast::Dialect,
         sem::{
-            ColumnConstraintTrait, ColumnDefinition, PgBuiltInType, ScalarConstExpr, SemScalarExpr,
-            SourcePathWithSpan, alter_table::AlterObjSubCommand,
+            AlterObjSubCommand, AlterTable, ColumnConstraintTrait, ScalarConstExpr, SemScalarExpr,
         },
-        test_helpers::{TestParseContext, alter_syntax, source_span, test_context},
+        test_helpers::{column_attributes, public_analysis},
     };
 
-    use testresult::TestResult;
-
-    #[rstest::rstest]
-    fn test_analyze_alter_obj_column_default(
-        mut test_context: TestParseContext,
-        source_span: SourcePathWithSpan,
-    ) -> TestResult {
-        // alter table ...
-        //   alter column value set default(0)
-        test_context.setup_table(
-            "table1",
-            &[ColumnDefinition::new(
-                &Some(ColumnName::from("value")),
-                Some(&PgBuiltInType::int4()),
-                None,
-                &[],
-            )],
-            &source_span,
+    #[test]
+    fn test_analyze_alter_obj_column_default() -> testresult::TestResult {
+        let context = column_attributes::seed("CREATE TABLE table1(value integer)", "17")?;
+        let syntax = public_analysis::statement(
+            "ALTER TABLE table1 ALTER COLUMN value SET DEFAULT 0",
+            Dialect::postgres(),
         );
-
-        let command = alter_syntax::default_command()?;
-        let table_name = TableName::from(FullName::with_schema("public", "table1"));
-        let (res, test_context) =
-            AlterObjSubCommand::from_ast_and_report(&command, test_context, &table_name)?;
+        let result = AlterTable::analyze(&syntax, context)?;
+        let res = &result.ast().alter_table_statement().unwrap().commands()[0];
         let AlterObjSubCommand::SetTableColumnDefault(default) = res else {
             panic!("unexpected response {res:#?}");
         };
@@ -336,7 +282,7 @@ mod test_analyze_alter_obj_column_default {
             panic!("unexpected default {default:#?}");
         };
         assert_eq!(*val, 0);
-        assert_eq!(test_context.reported_problem_count(), 0);
+        assert!(result.context().problems().is_empty());
 
         Ok(())
     }
@@ -381,85 +327,6 @@ impl AlterObjSubCommand {
         };
         context.report_analysis_problem(problem)?;
         Ok(Self::Rejected(Box::new(command)))
-    }
-
-    pub(crate) fn from_ast_rename(
-        context: &mut impl ParseContext,
-        name: &AstName,
-    ) -> Result<Self, AnalysisError> {
-        let name = TableName::from(FullName::from_ast_name(name)?);
-        if context.get_table(&name).is_some() {
-            context.report_analysis_problem(AnalysisProblem::relation_already_exists(&name))?;
-        }
-        Ok(Self::rename_to(&name))
-    }
-
-    pub(crate) fn from_ast_add_column(
-        context: &mut impl ParseContext,
-        table: &TableName,
-        column: &AstColumn,
-    ) -> Result<Self, AnalysisError> {
-        Ok(Self::add_column(&ColumnAddition::analyze_single(
-            context, table, column,
-        )?))
-    }
-
-    pub(crate) fn from_ast_alter_column(
-        context: &mut impl ParseContext,
-        table: &TableName,
-        name: &str,
-        column: &AstColumn,
-    ) -> Result<Self, AnalysisError> {
-        let name = ColumnName::from(name);
-        let target_exists = Self::check_ast_missing_column(context, table, &name)?;
-        let command =
-            Self::alter_column(&name, &ColumnDefinition::from_ast(column, context, table)?);
-        if !target_exists {
-            return Ok(Self::Rejected(Box::new(command)));
-        }
-        Ok(command)
-    }
-
-    pub(crate) fn from_ast_rename_column(
-        context: &mut impl ParseContext,
-        table: &TableName,
-        from: &str,
-        to: &str,
-    ) -> Result<Self, AnalysisError> {
-        let (_, rename) = ColumnRename::resolve(
-            context,
-            table,
-            &ColumnName::from(from),
-            &ColumnName::from(to),
-            false,
-        )?;
-        Ok(Self::analyzed_column_rename(&rename))
-    }
-
-    pub(crate) fn from_ast_drop_column(
-        context: &mut impl ParseContext,
-        table: &TableName,
-        name: &str,
-    ) -> Result<Self, AnalysisError> {
-        let name = ColumnName::from(name);
-        let target = context.resolve_table_name(table);
-        let table = target.as_ref().unwrap_or(table);
-        let definition = if let Some(name) = &target {
-            context.get_table_impl(name.full_name()).cloned()
-        } else {
-            None
-        };
-        let mut change = ColumnDrop::resolve(
-            context,
-            table,
-            definition.as_ref(),
-            &name,
-            false,
-            false,
-            false,
-        )?;
-        change.finish(context, &[])?;
-        Ok(Self::drop_column(&change))
     }
 
     pub(crate) fn from_ast_postgres_owner(
@@ -516,12 +383,6 @@ impl AlterObjSubCommand {
                 _ => return AnalysisError::raise_unexpected_input("column default"),
             };
             return Self::from_ast_default(context, table, ast.name().as_str(), expression);
-        }
-        if let Some(command) = AlterConstraint::from_ast_command(ast, context, table)? {
-            return Ok(command);
-        }
-        if ColumnAttributeAction::phase_from_ast_operation(&ast.operation()).is_some() {
-            return Self::from_ast_single_column_attribute(ast, context, table);
         }
         if let Some(legacy) = &ast.legacy() {
             Self::from_ast(legacy, context, table)
@@ -718,22 +579,7 @@ impl AlterObjSubCommand {
 }
 
 impl AlterObjSubCommand {
-    pub(crate) fn from_ast_single_column_attribute(
-        ast: &AstPostgresAlterCommand,
-        context: &mut impl ParseContext,
-        table: &TableName,
-    ) -> Result<Self, AnalysisError> {
-        let resolved = context.resolve_table_name(table);
-        let table = resolved.as_ref().unwrap_or(table);
-        let mut staged = if let Some(name) = &resolved {
-            context.get_table_impl(name.full_name()).cloned()
-        } else {
-            None
-        };
-        Self::from_ast_postgres_column_attribute(ast, context, table, &mut staged, false)
-    }
-
-    pub(crate) fn from_ast_postgres_column_attribute(
+    fn from_ast_postgres_column_attribute(
         ast: &AstPostgresAlterCommand,
         context: &mut impl ParseContext,
         table: &TableName,
@@ -766,18 +612,22 @@ impl AlterObjSubCommand {
 }
 
 #[cfg(test)]
-mod test_standalone_semantic_command_api_resolves_column_attributes {
+mod column_attribute_tests {
     use crate::{
-        sem::AlterObjSubCommand,
-        test_helpers::{alter_syntax, column_attributes as test_helpers},
+        ast::Dialect,
+        sem::AlterTable,
+        test_helpers::{column_attributes as test_helpers, public_analysis},
     };
 
     #[test]
-    fn standalone_semantic_command_api_resolves_column_attributes() -> testresult::TestResult {
+    fn scheduled_analysis_resolves_column_attributes() -> testresult::TestResult {
         let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
-        let syntax = alter_syntax::command("ALTER TABLE t ALTER a SET STATISTICS 42")?;
-        let (command, context) =
-            AlterObjSubCommand::from_ast_and_report(&syntax, context, &test_helpers::table_name())?;
+        let syntax = public_analysis::statement(
+            "ALTER TABLE t ALTER a SET STATISTICS 42",
+            Dialect::postgres(),
+        );
+        let (ast, context) = AlterTable::analyze(&syntax, context)?.into_parts();
+        let command = &ast.alter_table_statement().unwrap().commands()[0];
         let change = command.column_attribute_change().unwrap();
         assert!(change.can_apply());
         assert_eq!(
@@ -786,7 +636,6 @@ mod test_standalone_semantic_command_api_resolves_column_attributes {
         );
         assert!(change.binding().definition().is_some());
         assert!(context.problems().is_empty());
-        // Command analysis returns semantics without applying the enclosing DDL.
         assert_eq!(
             test_helpers::column(&context, "a").statistics_target(),
             None

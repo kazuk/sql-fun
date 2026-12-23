@@ -5,14 +5,14 @@ use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Column as AstColumn,
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
-        ddl::{AlterOperation, PostgresAlterCommand},
+        ddl::AlterOperation,
     },
-    context::{ParseContext, dependency::DependencyDropAnalysis},
+    context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterConstraint, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnAttributeAction, ColumnDefinition, Constraint, ConstraintNames, CreateIndex,
-        CreateTable, ForeignKeyIndexScope, Kind, SemAst, SourcePathWithSpan,
+        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
+        Constraint, ConstraintNames, CreateIndex, CreateTable, ForeignKeyIndexScope, Kind, SemAst,
+        SourcePathWithSpan,
         alter_table::IndexAdoptions,
         create_index::IndexAdoptionRejection,
         create_table::GeneratedSequences,
@@ -47,32 +47,10 @@ impl ColumnAddition {
             return AnalysisError::raise_unexpected_none("ADD COLUMN source");
         };
         let mut analysis = AdditionAnalysis::new(ast, context, source)?;
-        analysis.analyze_attributes(ast, context, true)?;
         analysis.declare_columns(ast, context)?;
         analysis.resolve_table_constraints(ast, context)?;
         analysis.resolve_column_constraints(context)?;
-        analysis.analyze_attributes(ast, context, false)?;
-        analysis.analyze_constraint_changes(ast, context)?;
         analysis.finish(context, source)
-    }
-
-    pub(crate) fn analyze_single(
-        context: &mut impl ParseContext,
-        table: &TableName,
-        syntax: &AstColumn,
-    ) -> Result<Self, AnalysisError> {
-        let ast = AstAlterRelation::single_column_addition(table.full_name(), syntax);
-        let Some(source) = context.get_source_path_with_span().cloned() else {
-            return AnalysisError::raise_unexpected_none("ADD COLUMN source");
-        };
-        let statement = Self::analyze_relation(&ast, context, Some(&source))?;
-        Ok(statement
-            .alter_table_statement()
-            .expect("analyzed ALTER")
-            .commands()[0]
-            .column_addition()
-            .expect("analyzed ADD")
-            .clone())
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -470,7 +448,6 @@ struct AdditionAnalysis {
     requested: TableName,
     target: Option<TableName>,
     staged: Option<CreateTable>,
-    constraint_drops: DependencyDropAnalysis,
     names: ConstraintNames,
     additions: ColumnAdditions,
     commands: Vec<AlterObjSubCommand>,
@@ -519,7 +496,6 @@ impl AdditionAnalysis {
             requested,
             target,
             staged,
-            constraint_drops: DependencyDropAnalysis::default(),
             names,
             additions: ColumnAdditions::default(),
             commands: Vec::new(),
@@ -535,88 +511,6 @@ impl AdditionAnalysis {
         self.target.as_ref().unwrap_or(&self.requested)
     }
 
-    fn analyze_constraint_changes(
-        &mut self,
-        ast: &AstAlterRelation,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
-        for command in ast
-            .commands()
-            .iter()
-            .filter_map(AlterConstraint::ast_command)
-        {
-            if !matches!(command.operation(), AlterOperation::DropConstraint) {
-                self.analyze_constraint_change(ast, context, command)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn analyze_constraint_change(
-        &mut self,
-        ast: &AstAlterRelation,
-        context: &mut impl ParseContext,
-        command: &PostgresAlterCommand,
-    ) -> Result<(), AnalysisError> {
-        let change = AlterConstraint::resolve_staged(
-            command,
-            context,
-            self.target.as_ref(),
-            &mut self.staged,
-            self.skip_missing,
-            &mut self.constraint_drops,
-        )?
-        .with_relation_options(ast);
-        self.commands
-            .push(AlterObjSubCommand::ChangeConstraint(Box::new(change)));
-        Ok(())
-    }
-
-    fn analyze_attributes(
-        &mut self,
-        ast: &AstAlterRelation,
-        context: &mut impl ParseContext,
-        before_addition: bool,
-    ) -> Result<(), AnalysisError> {
-        let mut ordered: Vec<_> = ast
-            .commands()
-            .iter()
-            .filter(|command| {
-                if let Some(command) = AlterConstraint::ast_command(command) {
-                    before_addition && matches!(command.operation(), AlterOperation::DropConstraint)
-                } else {
-                    ColumnAttributeAction::phase_from_ast_command(command)
-                        .is_some_and(|phase| (phase == 0) == before_addition)
-                }
-            })
-            .collect();
-        ordered.sort_by_key(|command| {
-            ColumnAttributeAction::phase_from_ast_command(command).unwrap_or(0)
-        });
-        let table = self.table().clone();
-        for command in ordered {
-            if let Some(command) = AlterConstraint::ast_command(command) {
-                self.analyze_constraint_change(ast, context, command)?;
-                continue;
-            }
-            self.commands
-                .push(AlterObjSubCommand::from_ast_column_attribute(
-                    command,
-                    context,
-                    &table,
-                    &mut self.staged,
-                    self.skip_missing,
-                )?);
-        }
-        if before_addition {
-            self.names = ConstraintNames::default();
-            if let Some(table) = &self.staged {
-                table.reserve_constraint_names(&mut self.names);
-            }
-        }
-        Ok(())
-    }
-
     fn declare_columns(
         &mut self,
         ast: &AstAlterRelation,
@@ -625,11 +519,7 @@ impl AdditionAnalysis {
         let table = self.table().clone();
         for command in ast.commands() {
             let Some((syntax, if_not_exists)) = ColumnAddition::ast_command(command) else {
-                if self.skip_missing
-                    || ColumnAttributeAction::phase_from_ast_command(command).is_some()
-                    || Constraint::added_ast_constraint(command).is_some()
-                    || AlterConstraint::ast_command(command).is_some()
-                {
+                if self.skip_missing || Constraint::added_ast_constraint(command).is_some() {
                     continue;
                 }
                 if IndexAdoptions::is_ast_relation(ast) {
@@ -841,11 +731,7 @@ impl AdditionAnalysis {
         source: &SourcePathWithSpan,
     ) -> Result<(), AnalysisError> {
         for (position, index) in self.indexes.iter().enumerate() {
-            if !self.adopted_indexes.reuses_index_name(index.name())
-                && !context
-                    .get_index_impl(index.name())
-                    .is_some_and(|existing| self.constraint_drops.removes_index(existing.id()))
-            {
+            if !self.adopted_indexes.reuses_index_name(index.name()) {
                 self.applicable &=
                     context.permits_relation_creation(index.name(), Kind::index(), false, false)?;
             }
@@ -868,13 +754,9 @@ impl AdditionAnalysis {
     ) -> Result<(), AnalysisError> {
         let table = self.target.as_ref().unwrap_or(&self.requested);
 
-        let scope = ForeignKeyIndexScope::new(
-            table.full_name(),
-            self.staged.as_ref(),
-            &self.indexes,
-            Some(&self.constraint_drops),
-        )
-        .with_adoptions(&self.adopted_indexes);
+        let scope =
+            ForeignKeyIndexScope::new(table.full_name(), self.staged.as_ref(), &self.indexes)
+                .with_adoptions(&self.adopted_indexes);
         for command in &mut self.commands {
             match command {
                 AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {

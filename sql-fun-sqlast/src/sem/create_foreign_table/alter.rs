@@ -703,7 +703,7 @@ impl ForeignTableOperation for AlterOperation {
             Self::DropColumn => table.drop_field(name, c, context),
             Self::SetStorage => table.set_storage(name, c, context),
             Self::SetCompression => Ok(Err(ForeignAlterProblem::compression())),
-            _ if ColumnAttributeAction::phase_from_ast_operation(&c.operation()).is_some() => {
+            _ if ColumnAttributeAction::is_ast_operation(&c.operation()) => {
                 AlterColumnAttributes::stage_foreign(
                     &mut table.columns,
                     &table.name,

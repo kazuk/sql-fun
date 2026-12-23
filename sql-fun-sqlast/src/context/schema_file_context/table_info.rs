@@ -1295,7 +1295,7 @@ impl TableInfoWrite for SchemaFileContext {
     fn execute_table_alter(
         &mut self,
         request: TableAlterRequest<'_>,
-    ) -> Option<Result<SemAst, AnalysisError>> {
+    ) -> Result<SemAst, AnalysisError> {
         let mut layer = self.alter_layer();
         layer.begin_parameter_type_analysis();
         let result = request.analyze(&mut layer, self);
@@ -1307,7 +1307,7 @@ impl TableInfoWrite for SchemaFileContext {
         {
             self.publish_alter(table);
         }
-        Some(result)
+        result
     }
 
     #[tracing::instrument(skip(self))]
@@ -1490,7 +1490,7 @@ mod alter_table_application_tests {
             RuleInfoRead, RuleInfoWrite, TableInfoRead, TableInfoWrite,
         },
         names::FullName,
-        sem::{ActivationMode, AlterTable, RelationAlteration, RuleIdentity},
+        sem::{ActivationMode, AlterTable, RuleIdentity},
         test_helpers::{public_analysis, schema_creation, source_span},
     };
 
@@ -1657,10 +1657,9 @@ mod alter_table_application_tests {
         let StatementNode::AlterRelation(syntax) = statement.node() else {
             panic!("ALTER TABLE");
         };
-        context.begin_parameter_type_analysis();
-        let ast = RelationAlteration::from_ast_inner(syntax, &mut context, Some(&source_span()))?;
-        assert!(!context.analysis_state_mut().take_problems().is_empty());
-        let ast = context.finish_analysis(Ok(ast))?;
+        let ast = schema_creation::analyze_alter(&mut context, syntax)?;
+        assert!(!context.discard_diagnostics().is_empty());
+
         assert!(matches!(
             context.apply_alter_table(ast.alter_table_statement().unwrap()),
             Err(AlterTableApplicationError::Rejected)
@@ -1708,12 +1707,10 @@ mod alter_table_application_tests {
             let StatementNode::AlterRelation(syntax) = statement.node() else {
                 panic!("ALTER TABLE");
             };
-            context.begin_parameter_type_analysis();
-            let ast =
-                RelationAlteration::from_ast_inner(syntax, &mut context, Some(&source_span()))?;
-            let problems = context.analysis_state_mut().take_problems();
+            let ast = schema_creation::analyze_alter(&mut context, syntax)?;
+            let problems = context.discard_diagnostics();
             assert_eq!(problems[0].code(), diagnostic);
-            (context.finish_analysis(Ok(ast))?, context)
+            (ast, context)
         } else {
             let (ast, context) = AlterTable::analyze(&statement, context)?.into_parts();
             assert_eq!(context.problems()[0].code(), diagnostic);

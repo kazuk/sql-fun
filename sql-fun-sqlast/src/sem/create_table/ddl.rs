@@ -657,7 +657,7 @@ impl CreateTable {
         let identity = context.creation_name(self.name().full_name(), self.temporary())?;
         let indexes = self.declared_indexes(&identity)?;
         let definition = self.clone();
-        let scope = ForeignKeyIndexScope::new(&identity, Some(&definition), &indexes, None);
+        let scope = ForeignKeyIndexScope::new(&identity, Some(&definition), &indexes);
         for constraint in self.constraints.values_mut() {
             if let Constraint::Foreign(key) = constraint {
                 key.resolve_supporting_index(context, &scope)?;

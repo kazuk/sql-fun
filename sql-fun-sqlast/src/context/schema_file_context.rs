@@ -488,11 +488,15 @@ impl SchemaCatalog {
                 && self.index_name_by_id(index.id()).is_some()
         });
         indexes.extend(self.indexes.iter().filter_map(|(key, index)| {
-            (matches(index)
+            if matches(index)
                 && self
                     .index_name_by_id(index.id())
-                    .is_some_and(|name| name.to_string() == key))
-            .then_some(index)
+                    .is_some_and(|name| name.to_string() == key)
+            {
+                Some(index)
+            } else {
+                None
+            }
         }));
         indexes
     }
@@ -528,10 +532,10 @@ impl IndexInfoRead for SchemaCatalog {
     }
 
     fn index_name_by_id(&self, id: IndexId) -> Option<&FullName> {
-        let name = self
-            .index_names
-            .get(&id)
-            .or_else(|| self.base.index_name_by_id(id))?;
+        let name = match self.index_names.get(&id) {
+            Some(name) => name,
+            None => self.base.index_name_by_id(id)?,
+        };
         self.get_index_impl(name)
             .filter(|index| index.id() == id)
             .map(|_| name)

@@ -8,17 +8,17 @@ pub struct ForeignTableBinding<'a>(&'a FullName, &'a ForeignTableDefinition);
 
 impl<'a> ForeignTableBinding<'a> {
     /// Pair a catalog key with the definition stored there.
-    pub fn new(name: &'a FullName, table: &'a ForeignTableDefinition) -> Self {
+    pub const fn new(name: &'a FullName, table: &'a ForeignTableDefinition) -> Self {
         Self(name, table)
     }
 
     /// Effective qualified name.
-    pub fn name(&self) -> &'a FullName {
+    pub const fn name(&self) -> &'a FullName {
         self.0
     }
 
     /// Stored SQL definition.
-    pub fn definition(&self) -> &'a ForeignTableDefinition {
+    pub const fn definition(&self) -> &'a ForeignTableDefinition {
         self.1
     }
 }

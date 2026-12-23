@@ -16,11 +16,13 @@ implicit argument conversions participate in determining the call's type.
 SELECT length('abc') AS characters
 ```
 
-PostgreSQL can resolve string literals as `regtype` arguments where sql-fun
-reports `function_overload_resolution_failed`. For example, with
-[pg_map from pg_lake](../../postgres-extensions/pg_lake.md),
-`map_type.create('TEXT', 'TEXT')` requires explicit `::regtype` casts in
-offline analysis ([#1744](https://github.com/kazuk/sql-fun/issues/1744)).
+A string literal can take its type from a function parameter. For example,
+with [pg_map from pg_lake](../../postgres-extensions/pg_lake.md),
+`map_type.create('TEXT', 'TEXT')` returns `regtype`. Casting the strings to
+`text` makes this call fail because PostgreSQL has no implicit conversion
+from `text` to `regtype`. If a function has both `text` and `regtype`
+overloads, a bare string selects `text`. Use `'TEXT'::regtype` to select
+the other overload.
 
 An unresolved parameter can defer overload selection until other occurrences,
 casts or explicit hints provide SQL type information. Several surviving input

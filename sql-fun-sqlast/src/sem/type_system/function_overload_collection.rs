@@ -308,7 +308,7 @@ impl FunctionOverloadCollection {
         for ((binding, literal), declaration) in
             std::iter::zip(bindings, literal_bindings).zip(declarations)
         {
-            let binding = if declaration.is_common_argument() {
+            let binding = if declaration.uses_literal_type() {
                 literal
             } else {
                 binding

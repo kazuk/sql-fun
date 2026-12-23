@@ -979,12 +979,15 @@ mod test_oid_alias_binding {
     #[case::postgres18("18")]
     #[case::postgres19("19")]
     fn regnamespace_uses_effective_catalog(#[case] version: &str) -> testresult::TestResult {
-        use crate::test_helpers::{heavy::selected_root::postgres_root, schema_creation};
+        use crate::{
+            context::SchemaFileContext,
+            test_helpers::{heavy::selected_root::postgres_root, schema_creation},
+        };
         let context = schema_creation::child(postgres_root(version)?);
         let context = apply_ownership_sql(context, r#"CREATE SCHEMA "App.Data""#)?.into_context();
         let context = schema_creation::child(context.freeze());
         let target = TypeReference::from_master_type_name("regnamespace");
-        let check = |context: &crate::context::SchemaFileContext,
+        let check = |context: &SchemaFileContext,
                      literal: &str,
                      expected: Option<&str>|
          -> Result<(), AnalysisError> {

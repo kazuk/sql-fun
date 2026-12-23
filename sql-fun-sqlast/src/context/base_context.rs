@@ -96,7 +96,7 @@ impl CatalogMetadata {
 
 #[cfg(test)]
 mod test_catalog_metadata {
-    use super::{CatalogMetadata, Dialect};
+    use crate::{ast::Dialect, context::base_context::CatalogMetadata};
 
     #[rstest::rstest]
     #[case::missing("{}")]

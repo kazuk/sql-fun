@@ -35,16 +35,15 @@ owning table also causes an error. Foreign keys and a table's selected
 `REPLICA IDENTITY` index remain associated with the renamed index. Rejected
 renames leave the catalog unchanged.
 
-When the name resolves to a table or sequence, PostgreSQL renames that
-object. sql-fun reports [index_rename_kind_mismatch](../../diagnostics/index_rename_kind_mismatch.md)
-and applies the same checks and catalog changes as a table or sequence rename.
-For example, after `ALTER INDEX items RENAME TO products` on a table named
-`items`, subsequent statements see the table as `products`. Use `ALTER TABLE`
-or `ALTER SEQUENCE` to make the intended kind explicit.
+PostgreSQL also accepts a table, sequence, view, materialized view or foreign
+table as the target of `ALTER INDEX ... RENAME TO`. sql-fun reports
+[index_rename_kind_mismatch](../../diagnostics/index_rename_kind_mismatch.md)
+and applies the rename rules for the resolved object. PostgreSQL rejects
+standalone composite types.
 
-PostgreSQL also permits this syntax for views, materialized views and foreign
-tables. Analysis currently stops at these unimplemented renames. [Issue #1387](https://github.com/kazuk/sql-fun/issues/1387)
-tracks the remaining cases. PostgreSQL rejects standalone composite types.
+For example, after `ALTER INDEX items RENAME TO products` on a view named
+`items`, subsequent statements see the view as `products`. Use
+`ALTER VIEW items RENAME TO products` to make the intended kind explicit.
 
 Other access-method storage parameters, `SET TABLESPACE`, extension
 dependencies, `ALL IN TABLESPACE`, and `ATTACH PARTITION` remain unimplemented.

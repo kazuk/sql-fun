@@ -314,7 +314,7 @@ impl AlterForeignTable {
             return Ok(None);
         }
         context.begin_parameter_type_analysis();
-        let result = Self::stage_statement(ast, context, requested, binding);
+        let result = Self::stage_statement(ast, context, requested, binding).map(Some);
         context.finish_analysis(result)
     }
 
@@ -323,10 +323,10 @@ impl AlterForeignTable {
         context: &mut impl ParseContext,
         requested: FullName,
         binding: Option<(FullName, Kind)>,
-    ) -> Result<Option<Self>, AnalysisError> {
+    ) -> Result<Self, AnalysisError> {
         let Some((name, kind)) = binding else {
             if ast.if_exists() {
-                return Ok(Some(Self::Skip(requested)));
+                return Ok(Self::Skip(requested));
             }
             return Self::reject(
                 context,
@@ -338,6 +338,14 @@ impl AlterForeignTable {
         if !matches!(kind, Kind::ForeignTable) {
             return Self::reject(context, name, None, ForeignAlterProblem::wrong_kind());
         }
+        Self::stage_bound(ast, context, name)
+    }
+
+    pub(crate) fn stage_bound(
+        ast: &AlterRelation,
+        context: &mut impl ParseContext,
+        name: FullName,
+    ) -> Result<Self, AnalysisError> {
         let Some(mut table) = context.foreign_table(&name).cloned() else {
             return AnalysisError::raise_unexpected_none("foreign table definition");
         };
@@ -351,13 +359,13 @@ impl AlterForeignTable {
             return Self::reject(context, name, Some(table.id()), problem);
         }
         if context.analysis_state().has_problems() || context.parameter_inference_needed() {
-            return Ok(Some(Self::Reject(
+            return Ok(Self::Reject(
                 name,
                 Some(table.id()),
                 ForeignAlterProblem::invalid_action(),
-            )));
+            ));
         }
-        Ok(Some(Self::Apply(Box::new(table), actions)))
+        Ok(Self::Apply(Box::new(table), actions))
     }
 }
 
@@ -411,12 +419,12 @@ impl AlterForeignTable {
         name: FullName,
         id: Option<ForeignTableId>,
         reason: ForeignAlterProblem,
-    ) -> Result<Option<Self>, AnalysisError> {
+    ) -> Result<Self, AnalysisError> {
         context.report_analysis_problem(AnalysisProblem::query_analysis(
             sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
             &format!("cannot alter foreign table {name}: {reason}"),
         ))?;
-        Ok(Some(Self::Reject(name, id, reason)))
+        Ok(Self::Reject(name, id, reason))
     }
 }
 

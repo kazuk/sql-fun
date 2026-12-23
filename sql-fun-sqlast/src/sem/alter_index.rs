@@ -351,9 +351,6 @@ impl AlterIndex {
             return Ok(statement);
         };
         let Some(index) = statement.target.index_name() else {
-            if statement.target.kind() != Some(Kind::CompositeType) {
-                todo!("ALTER INDEX RENAME for a non-index relation");
-            }
             let problem = IndexProblem::target(original, IndexProblemKind::wrong_kind());
             context.report_analysis_problem(AnalysisProblem::index(&problem))?;
             statement.problems.push(problem);
@@ -436,13 +433,6 @@ mod test_rename_scope {
             );
         }
         Ok(())
-    }
-
-    #[test]
-    #[should_panic(expected = "ALTER INDEX RENAME for a non-index relation")]
-    fn view_rename_is_explicitly_unimplemented() {
-        let context = test_helpers::seed("CREATE VIEW items AS SELECT 1 AS id").unwrap();
-        let _ = test_helpers::statement(context, "ALTER INDEX IF EXISTS items RENAME TO other");
     }
 }
 

@@ -97,7 +97,7 @@ column-defaults-18	project	column-defaults-18.sql	2	18,19
 table-additions	project	table-additions.sql	23	17,18,19
 index-adoption	project	index-adoption.sql	29	17,18,19
 drop-index	project	drop-index.sql	13	17,18,19
-index-rename	project	index-rename.sql	13	17,18,19
+index-rename	project	index-rename.sql	19	17,18,19
 replica-identity	project	replica-identity.sql	32	17,18,19
 row-security	project	row-security.sql	13	17,18,19
 recursive-ctes	builtin	-	18	17,18,19

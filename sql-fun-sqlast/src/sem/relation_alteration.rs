@@ -752,13 +752,9 @@ impl RelationAlteration {
             ));
         }
         if let Some(change) = AlterForeignTable::analyze(ast, &mut context)? {
-            if let AlterForeignTable::Apply(table, actions) = &change {
-                context.apply_foreign_table(table, actions)?;
-            }
-            return Ok(AstAndContextPair::new(
-                SemAst::AlterForeignTable(Box::new(change)),
-                context,
-            ));
+            let statement = SemAst::AlterForeignTable(Box::new(change));
+            let context = statement.apply_relation_alter(context)?;
+            return Ok(AstAndContextPair::new(statement, context));
         }
         if let Some(statement) = Self::view_statement(ast, &mut context, source)? {
             let context = statement.apply_relation_alter(context)?;
@@ -921,21 +917,6 @@ impl RelationAlteration {
         }
         Self::analyze_relation_kind(ast, context, source)
     }
-
-    fn analyze_relation_kind(
-        ast: &AstAlterRelation,
-        context: &mut impl ParseContext,
-        source: Option<&SourcePathWithSpan>,
-    ) -> Result<SemAst, AnalysisError> {
-        Self::from_ast_kind(
-            &ast.kind(),
-            context,
-            &FullName::from_ast_name(ast.name())?,
-            ast.commands(),
-            source,
-            ast.if_exists(),
-        )
-    }
 }
 
 impl RelationAlteration {
@@ -1094,15 +1075,15 @@ mod test_analyze_type_introducing_rename {
 }
 
 impl RelationAlteration {
-    fn from_ast_kind(
-        ast: &AstAlterRelationKind,
+    fn analyze_relation_kind(
+        ast: &AstAlterRelation,
         context: &mut impl ParseContext,
-        name: &FullName,
-        syntax_commands: &[AstAlterCommand],
         source: Option<&SourcePathWithSpan>,
-        if_exists: bool,
     ) -> Result<SemAst, AnalysisError> {
-        match ast {
+        let name = &FullName::from_ast_name(ast.name())?;
+        let syntax_commands = ast.commands();
+        let if_exists = ast.if_exists();
+        match ast.kind() {
             AstAlterRelationKind::Table => {
                 Self::table_from_ast_commands(context, name, syntax_commands, source, if_exists)
             }
@@ -1116,7 +1097,7 @@ impl RelationAlteration {
                 Self::sequence_from_ast_commands(context, name, syntax_commands, source, if_exists)
             }
             AstAlterRelationKind::Index => {
-                Self::index_from_ast_commands(context, name, syntax_commands, if_exists, source)
+                Self::index_from_ast_commands(context, name, ast, source)
             }
             AstAlterRelationKind::ForeignTable => AnalysisError::raise_unexpected_input(
                 "foreign table actions require whole-statement resolution",
@@ -1128,46 +1109,70 @@ impl RelationAlteration {
         }
     }
 
-    pub(crate) fn index_from_ast_commands(
+    fn index_from_ast_commands(
         context: &mut impl ParseContext,
         name: &FullName,
-        syntax_commands: &[AstAlterCommand],
-        if_exists: bool,
+        ast: &AstAlterRelation,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
+        let syntax_commands = ast.commands().as_slice();
         let target = IndexTarget::resolve(context, name);
-        if let (
-            [command @ AstAlterCommand::Rename(_)],
-            Some(actual @ (Kind::Table | Kind::Sequence)),
-            Some(original),
-        ) = (syntax_commands, target.kind(), target.relation_name())
+        if let ([command @ AstAlterCommand::Rename(_)], Some(actual), Some(original)) =
+            (syntax_commands, target.kind(), target.relation_name())
         {
-            let mismatch = IndexProblem::rename_kind_mismatch(original, &actual.to_string());
-            context.report_analysis_problem(AnalysisProblem::index(&mismatch))?;
-            if actual == Kind::Sequence {
-                return Self::sequence_from_ast_commands(
+            // Stage first. Foreign table validation rejects changes with pending problems.
+            let statement = match actual {
+                Kind::ForeignTable => {
+                    let change = AlterForeignTable::stage_bound(ast, context, original.clone())?;
+                    SemAst::AlterForeignTable(Box::new(change))
+                }
+                Kind::View | Kind::MaterializedView => {
+                    let Some(view) = context.get_view_impl(original).cloned() else {
+                        return AnalysisError::raise_unexpected_none("resolved view");
+                    };
+                    let Some(statement) =
+                        Self::bound_view_statement(ast, original, &view, context, source)?
+                    else {
+                        return AnalysisError::raise_unexpected_none("view rename");
+                    };
+                    statement
+                }
+                Kind::Sequence => Self::sequence_from_ast_commands(
                     context,
                     original,
                     syntax_commands,
                     source,
-                    if_exists,
-                );
-            }
-            let table = TableName::from(original.clone());
-            return Self::table_rename(
-                context,
-                &TableName::from(name.clone()),
-                Some(table),
-                false,
-                command,
-                source,
-            );
+                    ast.if_exists(),
+                )?,
+                Kind::Table => Self::table_rename(
+                    context,
+                    &TableName::from(name.clone()),
+                    Some(TableName::from(original.clone())),
+                    false,
+                    command,
+                    source,
+                )?,
+                Kind::Index | Kind::CompositeType => {
+                    return Self::index_operations(context, target, ast);
+                }
+            };
+            let mismatch = IndexProblem::rename_kind_mismatch(original, &actual.to_string());
+            context.report_analysis_problem(AnalysisProblem::index(&mismatch))?;
+            return Ok(statement);
         }
+        Self::index_operations(context, target, ast)
+    }
+
+    fn index_operations(
+        context: &mut impl ParseContext,
+        target: IndexTarget,
+        ast: &AstAlterRelation,
+    ) -> Result<SemAst, AnalysisError> {
         let mut operations = Vec::new();
-        for command in syntax_commands {
+        for command in ast.commands() {
             operations.push(IndexAlteration::from_ast_command(command, context)?);
         }
-        let statement = AlterIndex::resolve(context, target, if_exists, &operations)?;
+        let statement = AlterIndex::resolve(context, target, ast.if_exists(), &operations)?;
         Ok(SemAst::alter_index(&statement))
     }
 }
@@ -1176,7 +1181,7 @@ impl RelationAlteration {
 mod test_index_rename {
     use crate::{
         ast::StatementNode,
-        context::ObjectInfoRead as _,
+        context::{ForeignTableInfoRead as _, ObjectInfoRead as _, ViewInfoRead as _},
         names::FullName,
         sem::{Kind, ParseContext as _, RelationAlteration, problem::IndexProblemKind},
         test_helpers::{alter_index, ownership::ownership_statement, source_span},
@@ -1221,11 +1226,21 @@ mod test_index_rename {
     #[rstest::rstest]
     #[case::table("CREATE TABLE items (id integer)", Kind::Table)]
     #[case::sequence("CREATE SEQUENCE items", Kind::Sequence)]
+    #[case::view("CREATE VIEW items AS SELECT 1 AS id", Kind::View)]
+    #[case::materialized(
+        "CREATE MATERIALIZED VIEW items AS SELECT 1 AS id",
+        Kind::MaterializedView
+    )]
+    #[case::foreign(
+        "CREATE FOREIGN DATA WRAPPER w; CREATE SERVER srv FOREIGN DATA WRAPPER w; CREATE FOREIGN TABLE items(id integer) SERVER srv",
+        Kind::ForeignTable
+    )]
     fn applies_native_rename(
         #[case] declaration: &str,
         #[case] kind: Kind,
     ) -> testresult::TestResult {
-        let context = alter_index::seed(declaration)?;
+        let parent = alter_index::seed(declaration)?.freeze();
+        let context = alter_index::child(&parent);
         let context =
             alter_index::statement(context, "ALTER INDEX IF EXISTS items RENAME TO other")?
                 .into_context();
@@ -1236,14 +1251,24 @@ mod test_index_rename {
             problem.index_problem().unwrap().kind(),
             IndexProblemKind::RenameKindMismatch
         );
-        assert_eq!(
-            context.object_kind(&FullName::with_schema("public", "items")),
-            None
-        );
-        assert_eq!(
-            context.object_kind(&FullName::with_schema("public", "other")),
-            Some(kind)
-        );
+        let old = FullName::with_schema("public", "items");
+        let new = FullName::with_schema("public", "other");
+        assert_eq!(context.object_kind(&old), None);
+        assert_eq!(context.object_kind(&new), Some(kind));
+        assert_eq!(parent.object_kind(&old), Some(kind));
+        assert_eq!(parent.object_kind(&new), None);
+        if matches!(kind, Kind::View | Kind::MaterializedView) {
+            assert_eq!(
+                parent.get_view_impl(&old).unwrap().id(),
+                context.get_view_impl(&new).unwrap().id()
+            );
+        }
+        if kind == Kind::ForeignTable {
+            assert_eq!(
+                parent.foreign_table(&old).unwrap().id(),
+                context.foreign_table(&new).unwrap().id()
+            );
+        }
         Ok(())
     }
 }

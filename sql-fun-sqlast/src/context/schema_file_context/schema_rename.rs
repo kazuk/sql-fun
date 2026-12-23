@@ -88,6 +88,64 @@ mod tests {
     };
 
     #[test]
+    fn cascade_masks_moved_foreign_table_only_in_child() -> testresult::TestResult {
+        let parent = schema_postgres(
+            "CREATE SCHEMA src;
+             CREATE EXTENSION wrappers;
+             CREATE FOREIGN DATA WRAPPER wrapper;
+             ALTER EXTENSION wrappers ADD FOREIGN DATA WRAPPER wrapper;
+             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+             CREATE FOREIGN TABLE src.ft(i integer) SERVER srv;
+             ALTER SCHEMA src RENAME TO dst;",
+            ownership_context(),
+        )?
+        .freeze();
+        let current = FullName::with_schema("dst", "ft");
+        let id = parent.foreign_table(&current).unwrap().id();
+        let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", child(parent.clone()))?;
+        assert!(removed.foreign_table_by_id(id).is_none());
+        assert!(removed.foreign_table(&current).is_none());
+        assert!(!removed.relation_names().contains(&current));
+        assert_eq!(parent.foreign_table_binding(id).unwrap().name(), &current);
+        assert_eq!(parent.foreign_table(&current).unwrap().id(), id);
+        assert!(parent.relation_names().contains(&current));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::table("CREATE TABLE src.ft(i integer)")]
+    #[case::view("CREATE VIEW src.ft AS SELECT 1 AS i")]
+    fn vacated_foreign_table_name_accepts_other_relations(
+        #[case] replacement: &str,
+    ) -> testresult::TestResult {
+        let parent = schema_postgres(
+            "CREATE SCHEMA src;
+             CREATE FOREIGN DATA WRAPPER wrapper;
+             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+             CREATE FOREIGN TABLE src.ft(i integer) SERVER srv;",
+            ownership_context(),
+        )?
+        .freeze();
+        let old = FullName::with_schema("src", "ft");
+        let current = FullName::with_schema("dst", "ft");
+        let id = parent.foreign_table(&old).unwrap().id();
+        let moved = apply(
+            child(parent),
+            "ALTER SCHEMA src RENAME TO dst; CREATE SCHEMA src;",
+        )?;
+        let reused = schema_postgres(replacement, moved)?;
+        let names = reused.relation_names();
+        for key in [&old, &current] {
+            assert_eq!(names.iter().filter(|name| *name == key).count(), 1, "{key}");
+        }
+        assert!(reused.foreign_table(&old).is_none());
+        assert_eq!(reused.foreign_table(&current).unwrap().id(), id);
+        assert_eq!(reused.foreign_table_binding(id).unwrap().name(), &current);
+        assert_eq!(reused.foreign_table_by_id(id).unwrap().name(), &old);
+        Ok(())
+    }
+
+    #[test]
     fn enumeration_follows_schema_bindings_across_layers() -> testresult::TestResult {
         let parent = schema_postgres(
             "CREATE SCHEMA src;

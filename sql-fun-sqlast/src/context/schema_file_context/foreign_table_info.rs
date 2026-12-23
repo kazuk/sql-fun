@@ -258,11 +258,11 @@ impl CatalogDependent for ForeignTableId {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let catalog = &mut context.inner.catalog;
-        let Some(table) = catalog.foreign_table_by_id(*self) else {
+        let Some(binding) = catalog.foreign_table_binding(*self) else {
             return Ok(());
         };
-        let name = table.name().clone();
-        let parents = table.parents().to_vec();
+        let name = binding.name().clone();
+        let parents = binding.definition().parents().to_vec();
         catalog.sync_inheritance(&DependencyIdentity::ForeignTable(*self), &parents, &[]);
         let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
         if let Some(extension) = catalog.extension_membership(&member) {

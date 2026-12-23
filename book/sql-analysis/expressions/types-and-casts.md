@@ -85,9 +85,11 @@ quoted identifiers. Unqualified names use the selected search path.
   validated where supported and do not change the referenced type identity.
 - `regcollation` resolves a collation in the selected catalog.
   `regdictionary` resolves dictionaries recorded in the loaded schema.
-- `regnamespace` recognizes schemas with declarations in the selected catalog.
-  Builtin schema names remain unresolved when the catalog contains their
-  objects but lacks a schema declaration.
+- `regnamespace` resolves schema names in the selected catalog. The bundled
+  PostgreSQL catalogs include `pg_catalog`, `pg_toast`, and `information_schema`.
+  A search path entry alone leaves a name such as `public` unresolved.
+  For a schema declared with `CREATE SCHEMA "App.Data"`, use
+  `'"App.Data"'::regnamespace` to preserve the case and literal dot.
   `regrole` recognizes roles supplied by the selected analysis environment.
   With a PostgreSQL 19 catalog, `regdatabase` recognizes explicitly configured
   database names.

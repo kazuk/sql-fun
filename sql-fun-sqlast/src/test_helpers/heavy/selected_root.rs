@@ -21,3 +21,22 @@ pub(crate) fn selected_root() -> Result<FrozenBaseContext, Box<dyn std::error::E
     ])?;
     Ok(BaseContext::new(&args, &selected)?.into())
 }
+
+/// Load one shipped catalog to check version-specific builtin identities.
+/// Each nextest case pays for one full base initialization.
+pub(crate) fn postgres_root(
+    version: &str,
+) -> Result<FrozenBaseContext, Box<dyn std::error::Error>> {
+    let args = <SqlFunArgs as ::clap::Parser>::try_parse_from([
+        "sqlfun",
+        "--sql-fun-home",
+        env!("SQL_FUN_HOME"),
+        "--postgres-version",
+        version,
+    ])?;
+    let metadata = serde_json::from_value(serde_json::json!({
+        "engine": "PostgreSQL", "dialect": "postgres", "version": version,
+        "search_path": ["public", "pg_catalog"]
+    }))?;
+    Ok(BaseContext::new(&args, &metadata)?.into())
+}

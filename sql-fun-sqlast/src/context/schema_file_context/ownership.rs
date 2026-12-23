@@ -312,10 +312,12 @@ impl SchemaFileContext {
         owner: &OwnerSpecification,
     ) {
         for mut sequence in self.sequences_owned_by(relation) {
+            let (key, _) = self
+                .get_sequence_by_id(sequence.id())
+                .expect("owned sequence has a current catalog key");
+            let key = key.clone();
             sequence.change_owner(owner);
-            self.inner
-                .catalog
-                .store_sequence(sequence.name(), &sequence);
+            self.inner.catalog.store_sequence(&key, &sequence);
         }
     }
 }

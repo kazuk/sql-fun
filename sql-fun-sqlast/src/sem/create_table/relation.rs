@@ -1379,7 +1379,7 @@ impl CreateTable {
         context: &(impl TableInfoRead + ?Sized),
     ) -> Result<Vec<Constraint>, AnalysisError> {
         let mut result = self
-            .named_constraints()
+            .catalog_constraints()
             .into_iter()
             .map(|(_, c)| c.clone())
             .collect::<Vec<_>>();

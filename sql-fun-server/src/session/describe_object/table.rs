@@ -2,21 +2,20 @@ use crate::{
     json_rpc::JsonRpcError,
     session::{
         describe_object::{
-            DescribeTarget, location, privilege::declaration, reference, retained_locations,
-            retained_subset, type_reference,
+            DescribeTarget, constraint_reference, location, privilege::declaration, reference,
+            retained_locations, retained_subset, type_reference,
         },
         resource_id::{named_resource_id, resource_name},
     },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
-    DescribeConstraintReference, DescribeForeignKeyAction, DescribeForeignKeyActions,
-    DescribeForeignKeyConstraint, DescribeForeignKeyMatch, DescribeForeignKeyOptions,
-    DescribeGeneratedColumn, DescribeKeyConstraint, DescribeLocation, DescribeMetadata,
-    DescribeNullabilityConstraint, DescribeReference, DescribeReplicaIdentity,
-    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
-    DescribeTableConstraintKind, DescribeTableLinks, DescribeTablePartitioning,
-    DescribeTableRowSecurity, DescribeTableStorage,
+    DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
+    DescribeForeignKeyMatch, DescribeForeignKeyOptions, DescribeGeneratedColumn,
+    DescribeKeyConstraint, DescribeLocation, DescribeMetadata, DescribeNullabilityConstraint,
+    DescribeReference, DescribeReplicaIdentity, DescribeTableAttributes, DescribeTableChildren,
+    DescribeTableColumn, DescribeTableConstraint, DescribeTableConstraintKind, DescribeTableLinks,
+    DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
 };
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
@@ -450,9 +449,9 @@ impl TableTarget<'_> {
                 ),
                 foreign_options(key.match_type(), key.deferrability(), key.validated()),
                 if let Some(Some(constraint)) = key.temporal_key()
-                    && let Some(owner) = table_resource_id(self.catalog, key.target_table_id())
+                    && let Some(owner) = key.target_table_id()
                 {
-                    Some(DescribeConstraintReference::new(&owner, constraint))
+                    constraint_reference(self.catalog, owner, constraint)
                 } else {
                     None
                 },
@@ -479,7 +478,8 @@ impl TableTarget<'_> {
             .catalog
             .indexes_for_relation(self.name)
             .into_iter()
-            .map(|index| format!("index:{}", resource_name(index.name())))
+            .filter_map(|index| index.sql_name())
+            .map(|name| format!("index:{}", resource_name(name)))
             .collect();
         indexes.sort_unstable();
         let sequences = self

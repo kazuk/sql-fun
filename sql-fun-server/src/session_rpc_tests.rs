@@ -893,6 +893,50 @@ async fn describe_table_reports_retained_index_and_foreign_key_relationships() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn unnamed_keys_have_no_sql_index_resources() {
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        "CREATE TABLE public.parent(id int4 PRIMARY KEY, code int4 UNIQUE);
+         CREATE TABLE public.child(id int4 REFERENCES public.parent, code int4,
+             CONSTRAINT fk FOREIGN KEY(code) REFERENCES public.parent(code));",
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle":context,"object_kinds":["Index"]}),
+        )
+        .await;
+    assert_eq!(
+        listed["result"]["items"],
+        ::serde_json::json!([]),
+        "{listed}"
+    );
+    for id in ["table:public.parent", "table:public.child"] {
+        let result = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        assert!(
+            result["result"]["definition"]["children"]["value"]["columns"].is_array(),
+            "{result}"
+        );
+        let wire = result.to_string();
+        assert!(
+            !wire.contains("index:") && !wire.contains(r"\u0000") && !wire.contains("%00"),
+            "{wire}"
+        );
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_table_dependencies_follow_default_changes() {
     let project = sequence_default_project();
     let mut sql = String::from(

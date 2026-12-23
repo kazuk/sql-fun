@@ -189,18 +189,6 @@ impl Constraint {
         }
     }
 
-    pub(crate) fn shares_implicit_index(&self, other: &Self) -> bool {
-        let deferrable = |key: &Self| match key {
-            Self::PrimaryKey(key) => Some(key.is_deferrable()),
-            Self::Unique(key) => Some(key.is_deferrable()),
-            _ => None,
-        };
-        (self.name().is_empty() || other.name().is_empty())
-            && deferrable(self) == deferrable(other)
-            && self.period_column() == other.period_column()
-            && self.unique_key_columns() == other.unique_key_columns()
-    }
-
     pub(crate) fn key_identity(&self) -> Option<String> {
         match self {
             Self::PrimaryKey(key) => Some(key.catalog_identity()),

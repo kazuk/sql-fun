@@ -162,6 +162,13 @@ impl Constraint {
         key: &AstTableConstraint,
         following: &[AstTableConstraint],
     ) -> bool {
+        Self::inline_key_timing(key, following).0
+    }
+
+    pub(crate) fn inline_key_timing(
+        key: &AstTableConstraint,
+        following: &[AstTableConstraint],
+    ) -> (bool, bool) {
         let mut deferrable = None;
         let mut deferred = key.extras().initially_deferred();
         for attribute in following {
@@ -172,7 +179,10 @@ impl Constraint {
                 _ => break,
             }
         }
-        deferrable.unwrap_or(key.extras().deferrable() || deferred)
+        (
+            deferrable.unwrap_or(key.extras().deferrable() || deferred),
+            deferred,
+        )
     }
 
     pub(crate) fn from_ast_declared_key(

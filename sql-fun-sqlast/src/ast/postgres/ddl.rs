@@ -1047,6 +1047,7 @@ impl TryFromWithTokens<&syn::Constraint> for ConstraintExtras {
             exclusions.push(ExclusionElement::try_from_with_tokens(&node, tokens)?);
         }
         Ok(Self {
+            location: v.get_location(),
             enforced: Self::explicit_enforcement(v, tokens),
             without_overlaps: v.get_without_overlaps(),
             fk_with_period: v.get_fk_with_period(),

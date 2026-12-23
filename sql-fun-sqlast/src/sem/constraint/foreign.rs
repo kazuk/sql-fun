@@ -4,7 +4,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyIndexScope,
-        ForeignKeyTarget, ImplicitChange, SupportingIndex, TableId, traversal::SemanticVisitor,
+        ForeignKeyTarget, ImplicitChange, IndexId, SupportingIndex, TableId,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -179,6 +180,10 @@ impl ForeignKeyConstraint {
     /// Supporting index selected during semantic analysis.
     pub fn supporting_index(&self) -> Option<&FullName> {
         self.supporting_index.selected()
+    }
+
+    pub(crate) const fn supporting_index_id(&self) -> Option<IndexId> {
+        self.supporting_index.id()
     }
 
     pub(crate) fn rename_supporting_index(&mut self, old: &FullName, new: &FullName) {

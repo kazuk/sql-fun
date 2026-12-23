@@ -285,7 +285,9 @@ impl SchemaCatalog {
         self.view_tombstones.remove(name);
         self.index_names.insert(definition.id(), name.clone());
         self.indexes.insert(&name.to_string(), definition.clone());
-        self.objects.insert(&name.to_string(), Kind::index());
+        if !definition.is_unnamed_key() {
+            self.objects.insert(&name.to_string(), Kind::index());
+        }
     }
 }
 impl SchemaFileContext {

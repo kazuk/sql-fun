@@ -8,7 +8,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, CreateIndex, CreateTable, FromClause,
-        IndexElement, IndexElementCollection, IndexElementWithOrder, IndexStorageChange,
+        IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId, IndexStorageChange,
         IndexStorageParameter, IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst,
         SemScalarExpr, SortOrder, TypeDefinition, TypeReference, WithClause,
         conflict_masters::OperatorClasses, traversal::SemanticVisitor,
@@ -18,13 +18,34 @@ use crate::{
 use ::sql_fun_core::analysis_problem::{IndexProblem, IndexProblemKind};
 
 /// Defaults follow key positions so a column rename preserves its binding.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct ConstraintIndex {
+    id: IndexId,
     temporal: bool,
     classes: Vec<Option<FullName>>,
 }
 
+impl Default for ConstraintIndex {
+    fn default() -> Self {
+        Self {
+            id: IndexId::next(),
+            temporal: false,
+            classes: Vec::new(),
+        }
+    }
+}
+
 impl ConstraintIndex {
+    pub(crate) const fn id(&self) -> IndexId {
+        self.id
+    }
+    pub(crate) fn catalog_identity(&self, name: &str) -> String {
+        if name.is_empty() {
+            self.id.unnamed_slot()
+        } else {
+            name.to_owned()
+        }
+    }
     pub(crate) const fn mark_temporal(&mut self) {
         self.temporal = true;
     }

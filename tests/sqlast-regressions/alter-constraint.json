@@ -308,5 +308,41 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "unnamed-primary-explicit",
+    "sql": "CREATE TABLE child_primary_explicit (id integer REFERENCES unnamed_parent(id))",
+    "expected": {
+      "diagnostics": [
+        "foreign_key_supporting_index_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "unnamed-primary-omitted",
+    "sql": "CREATE TABLE child_primary_omitted (id integer REFERENCES unnamed_parent)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "unnamed-added-unique",
+    "sql": "CREATE TABLE child_added_unique (id integer REFERENCES added_parent(id))",
+    "expected": {
+      "diagnostics": [
+        "foreign_key_supporting_index_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "equivalent-keys-share-one-index",
+    "sql": "CREATE TABLE equivalent_child (id integer REFERENCES equivalent_keys(id))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

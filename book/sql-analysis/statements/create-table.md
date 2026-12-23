@@ -14,16 +14,18 @@ conflicts](../statements.md) explain namespaces and IF NOT EXISTS behavior.
 CREATE TABLE public.items (id integer PRIMARY KEY, label text);
 ```
 
-For named PRIMARY KEY and UNIQUE constraints added by CREATE TABLE or ALTER TABLE,
+For PRIMARY KEY and UNIQUE constraints added by CREATE TABLE or ALTER TABLE,
 sql-fun tracks the default operator class selected for each index key.
 Ordinary constraints use B-tree. Supported `WITHOUT OVERLAPS` constraints
 use GiST. See [Dropping an operator family](operator-families.md) for
 the effect on the constraint and its index.
 
-For unnamed PRIMARY KEY and UNIQUE constraints, sql-fun does not register
-the backing index ([#1375](https://github.com/kazuk/sql-fun/issues/1375)).
-As a result, DROP OPERATOR FAMILY can miss a blocker under RESTRICT or
-leave the constraint behind under CASCADE.
+sql-fun tracks backing indexes even when you omit constraint names. It does
+not infer PostgreSQL-generated index names. If several eligible indexes match
+an explicit list of referenced columns, sql-fun
+[warns about the ambiguity](../../diagnostics/foreign_key_supporting_index_ambiguous.md)
+and selects the earliest eligible index created by the supplied schema DDL.
+A different migration history can change which index PostgreSQL selects.
 
 For an ordinary PostgreSQL `CREATE TABLE` in a project schema dump, use a
 dump that matches the selected datasource. With `database-name = "db"`,
@@ -259,7 +261,7 @@ Analysis does not yet retain and validate all constraint modifiers
 ([#563](https://github.com/kazuk/sql-fun/issues/563)). Gaps include initial
 deferral, validation and NO INHERIT flags, NULLS NOT DISTINCT, included
 columns, and constraint index and storage options. For foreign-key
-eligibility, analysis retains whether named PostgreSQL primary and unique keys
+eligibility, analysis retains whether PostgreSQL primary and unique keys
 are deferrable. Retained foreign-key delete-column lists are supported
 metadata; that does not complete the other modifiers. Column declaration
 collations are analyzed as described above, but column compression and storage

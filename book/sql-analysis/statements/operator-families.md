@@ -80,7 +80,4 @@ CREATE TABLE or ALTER TABLE creates the index implicitly. If any key uses
 a default class in the family, RESTRICT blocks the drop and CASCADE removes
 both the constraint and its index, leaving the table in place.
 
-For [unnamed constraints](create-table.md), the backing index is absent
-from the catalog ([#1375](https://github.com/kazuk/sql-fun/issues/1375)).
-RESTRICT can miss this dependency and CASCADE can leave the constraint
-in place.
+This also applies to [unnamed constraints](create-table.md).

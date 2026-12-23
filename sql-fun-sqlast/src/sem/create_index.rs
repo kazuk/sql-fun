@@ -308,10 +308,16 @@ pub(crate) enum IndexAdoptionRejection {
 pub struct IndexId(u64);
 
 impl IndexId {
-    fn next() -> Self {
+    // PostgreSQL identifiers cannot contain NUL. This catalog slot therefore
+    // cannot collide with a declared name or resolve from SQL.
+    pub(crate) fn unnamed_slot(self) -> String {
+        format!("\0key{}", self.0)
+    }
+
+    pub(crate) fn next() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        // This counter allocates identities only. Checked increments prevent reuse.
+        // Relative allocation order selects the earliest eligible foreign-key index.
         let mut current = NEXT.load(Ordering::Relaxed);
         loop {
             let next = current
@@ -546,6 +552,10 @@ impl CreateIndex {
     /// Stable identity across renames and catalog layers.
     pub const fn id(&self) -> IndexId {
         self.id
+    }
+
+    pub(crate) fn is_unnamed_key(&self) -> bool {
+        self.constraint_owned && self.name.name().as_str().starts_with('\0')
     }
 
     pub(crate) fn set_access_method(&mut self, method: &str) {
@@ -840,10 +850,19 @@ impl CreateIndex {
     /// Create an index with its qualified catalog identity and resolved target table.
     #[must_use]
     pub fn new(name: &FullName, table: &TableName, key_columns: &IndexElementCollection) -> Self {
+        Self::with_id(name, table, key_columns, IndexId::next())
+    }
+
+    pub(super) fn with_id(
+        name: &FullName,
+        table: &TableName,
+        key_columns: &IndexElementCollection,
+        id: IndexId,
+    ) -> Self {
         Self {
             if_not_exists: false,
             partition_parent: None,
-            id: IndexId::next(),
+            id,
             access_method: "btree".to_owned(),
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),

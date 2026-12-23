@@ -957,7 +957,10 @@ impl CreateTable {
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
         let mut indexes = Vec::new();
         for constraint in self.constraints.values() {
-            if !constraint.name().is_empty() {
+            if matches!(
+                constraint,
+                Constraint::PrimaryKey(_) | Constraint::Unique(_)
+            ) {
                 for change in constraint.implicit_changes(&TableName::from(name.clone()))? {
                     indexes.push(
                         change
@@ -968,6 +971,8 @@ impl CreateTable {
                 }
             }
         }
+        // Constraint lookup uses a hash map. Publish in declaration order.
+        indexes.sort_unstable_by_key(CreateIndex::id);
         Ok(indexes)
     }
 
@@ -1580,7 +1585,10 @@ impl CreateTable {
 
     fn apply_added_constraint(&mut self, constraint: &Constraint) -> Result<(), AnalysisError> {
         self.apply_not_null_constraint(constraint);
-        if constraint.as_check().is_some() || matches!(constraint, Constraint::NotNull(..)) {
+        if constraint.name().is_empty()
+            || constraint.as_check().is_some()
+            || matches!(constraint, Constraint::NotNull(..))
+        {
             self.record_declared_constraint(constraint)?;
         } else {
             self.constraints
@@ -1593,7 +1601,9 @@ impl CreateTable {
         &mut self,
         constraint: &Constraint,
     ) -> Result<(), AnalysisError> {
-        let key = if constraint.name().is_empty() {
+        let key = if let Some(identity) = constraint.key_identity() {
+            identity
+        } else if constraint.name().is_empty() {
             // An internal map slot identifies an unnamed declaration; it is never
             // exposed as a fabricated SQL constraint/index name.
             let mut slot = self.constraints.len();
@@ -1670,7 +1680,14 @@ mod test_create_result_and_catalog_retain_composite_and_unnamed_foreign_keys {
         );
         assert!(child.foreign_keys().any(|key| key.target_columns()
             == Some([ColumnName::from("x"), ColumnName::from("y")].as_slice())));
-        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert_eq!(
+            context
+                .problems()
+                .iter()
+                .map(|problem| problem.code())
+                .collect::<Vec<_>>(),
+            ["foreign_key_supporting_index_ambiguous"; 2]
+        );
         Ok(())
     }
 }
@@ -1873,26 +1890,11 @@ impl CreateTable {
             .min()
     }
 
-    pub(crate) fn has_unnamed_foreign_key_target(
-        &self,
-        columns: &[ColumnName],
-        primary_only: bool,
-    ) -> bool {
-        !columns.is_empty()
-            && self.constraints.values().any(|constraint| {
-                constraint.name().is_empty()
-                    && (!primary_only || constraint.is_primary_key_constraint())
-                    && constraint.matches_unique_columns(columns)
-                    && constraint.is_immediate_key()
-            })
-    }
-
-    pub(crate) fn retained_primary_key_name(&self) -> Option<&str> {
+    pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
         self.constraints
-            .values()
-            .filter_map(Constraint::as_primary_key_constraint)
-            .map(|key| key.name())
-            .find(|name| !name.is_empty())
+            .iter()
+            .find(|(_, key)| key.is_primary_key_constraint())
+            .map(|(identity, _)| identity.as_str())
     }
 
     /// get primary key column names

@@ -495,7 +495,9 @@ impl SchemaCatalog {
         dropped.remove(new);
         self.renamed_relations.remove(new);
         self.view_tombstones.remove(new);
-        self.objects.insert(&new.to_string(), Kind::index());
+        if !index.is_unnamed_key() {
+            self.objects.insert(&new.to_string(), Kind::index());
+        }
         self.index_names.insert(index.id(), new.clone());
         self.indexes.insert(&new.to_string(), index);
     }

@@ -8,5 +8,5 @@ creation histories can bind the same declaration to different indexes. This
 can change whether a later RESTRICT drop fails or a CASCADE drop removes the
 foreign key.
 
-Analysis continues with one deterministically selected index and uses that
-binding for subsequent dependency propagation.
+sql-fun selects the earliest eligible index created by the supplied schema
+DDL and keeps that binding for subsequent dependency checks.

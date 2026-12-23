@@ -22,3 +22,10 @@ CREATE TRIGGER statement_capture AFTER INSERT ON statement_child
 CREATE DOMAIN collated_text AS text COLLATE pg_catalog."C";
 CREATE TABLE domain_parent(a collated_text);
 CREATE TABLE domain_child(a collated_text COLLATE pg_catalog."C");
+CREATE TYPE original_shape AS (a varchar(4) COLLATE "C");
+CREATE TABLE detached_row OF original_shape;
+ALTER TABLE detached_row NOT OF;
+DROP TYPE original_shape;
+CREATE TYPE matching_shape AS (a varchar(4) COLLATE "C");
+CREATE TYPE shorter_shape AS (a varchar(3) COLLATE "C");
+CREATE TYPE other_collation_shape AS (a varchar(4) COLLATE "POSIX");

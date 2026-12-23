@@ -395,10 +395,10 @@ impl Relation {
             self.of_type = context.resolve_bound_type(&TypeReference::from_ast(ty)?);
             if let Some(reference) = &self.of_type
                 && reference.is_array() != Some(true)
-                && let Some(def) = reference.definition_from_catalog(context)
-                && def.is_composite_type()
+                && let Some(TypeDefinition::CompositeType(def)) =
+                    reference.definition_from_catalog(context)
             {
-                return Ok(def.get_composite_type_columns());
+                return Ok(def.typed_table_columns());
             }
             self.failures.push("OF requires a composite type".into());
         }

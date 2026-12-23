@@ -184,6 +184,10 @@ impl ColumnDefinition {
         declaration.requested_type = Some(value.clone());
     }
 
+    pub(crate) fn retain_declaration_collation(&mut self, collation: &DeclarationCollation) {
+        self.declaration.get_or_insert_default().collation = collation.clone();
+    }
+
     /// Retained explicit declaration collation analysis.
     pub fn declaration_collation(&self) -> &DeclarationCollation {
         if let Some(declaration) = &self.declaration {

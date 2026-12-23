@@ -233,5 +233,33 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "reattach-matching",
+    "sql": "ALTER TABLE detached_row OF matching_shape",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "reattach-shorter",
+    "sql": "ALTER TABLE detached_row OF shorter_shape",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "reattach-other-collation",
+    "sql": "ALTER TABLE detached_row OF other_collation_shape",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -37,17 +37,12 @@ impl CompositeFieldCollection {
 
     /// get a table column collection
     pub fn get_column_collection(&self) -> ColumnCollection {
-        let mut columns = Vec::new();
-        for field in &self.0 {
-            let col_def = ColumnDefinition::new(
-                &Some(ColumnName::from(field.name.clone())),
-                field.field_type.as_ref(),
-                field.is_not_null,
-                &[],
-            );
-            columns.push(col_def);
-        }
-        ColumnCollection::new(columns)
+        ColumnCollection::new(
+            self.0
+                .iter()
+                .map(CompositeFieldDefinition::row_column)
+                .collect(),
+        )
     }
 
     /// find member field by name
@@ -150,6 +145,14 @@ impl CreateCompositeType {
         self.fields.0.iter()
     }
 
+    pub(crate) fn typed_table_columns(&self) -> ColumnCollection {
+        ColumnCollection::new(
+            self.fields()
+                .map(CompositeFieldDefinition::typed_table_column)
+                .collect(),
+        )
+    }
+
     /// name of composite type,
     ///
     /// When instance is dynamic type and no-name , returns None
@@ -216,6 +219,24 @@ pub struct CompositeFieldDefinition {
 }
 
 impl CompositeFieldDefinition {
+    fn row_column(&self) -> ColumnDefinition {
+        ColumnDefinition::new(
+            &Some(ColumnName::from(self.name.clone())),
+            self.field_type.as_ref(),
+            self.is_not_null,
+            &[],
+        )
+    }
+
+    fn typed_table_column(&self) -> ColumnDefinition {
+        let mut column = self.row_column();
+        if let Some(requested) = self.requested_type() {
+            column.retain_requested_type(requested);
+        }
+        column.retain_declaration_collation(self.declaration_collation());
+        column
+    }
+
     /// Requested declaration type and modifiers, separate from canonical identity.
     pub fn requested_type(&self) -> Option<&WithTypmod<TypeReference>> {
         self.requested_type.as_deref()

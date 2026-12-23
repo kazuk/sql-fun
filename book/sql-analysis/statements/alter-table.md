@@ -37,9 +37,10 @@ Both `INHERIT` and `OF` compare effective column collations. For example,
 a `text` column with no explicit collation matches `text COLLATE
 pg_catalog."default"` when that is the database default.
 
-For tables originally created with `CREATE TABLE OF`, missing field length
-or collation information can lead to incorrect compatibility results even
-after `NOT OF` ([#1740](https://github.com/kazuk/sql-fun/issues/1740)).
+After `NOT OF`, the columns retain their type modifiers and collations even
+if you drop the original composite type. For example, a column declared as
+`varchar(4) COLLATE "C"` matches the same declaration in a new composite
+type, but `OF` rejects `varchar(3) COLLATE "C"`.
 
 ### Column defaults
 

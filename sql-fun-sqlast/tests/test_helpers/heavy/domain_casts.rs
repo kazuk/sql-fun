@@ -34,7 +34,6 @@ pub(crate) fn analyze(
     // Minimal real DDL; do not parse the whole catalog for small cases.
     for statement in parse_statements(
         r"
-            CREATE SCHEMA information_schema;
             CREATE DOMAIN information_schema.cardinal_number AS integer;
             CREATE DOMAIN information_schema.character_data AS varchar;
             CREATE DOMAIN information_schema.sql_identifier AS name;

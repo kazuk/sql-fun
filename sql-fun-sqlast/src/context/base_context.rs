@@ -62,13 +62,52 @@ pub struct BaseContext {
     functions: PgBuiltInFunctions,
     masters: ConflictMasters,
     operator_families: std::collections::HashMap<OperatorFamilyKey, OperatorFamily>,
-    operator_capabilities: OperatorCapabilities,
+    catalog_metadata: CatalogMetadata,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
-struct OperatorCapabilities {
+struct CatalogMetadata {
+    #[serde(default)]
+    scope: serde_json::Value,
     #[serde(default)]
     exclusion_capabilities: std::collections::HashMap<String, Option<bool>>,
+}
+
+impl CatalogMetadata {
+    fn bootstrap_schemas(
+        &self,
+        dialect: Dialect,
+    ) -> std::collections::HashMap<String, CreateSchema> {
+        if dialect != Dialect::postgres() {
+            return Default::default();
+        }
+        let names: &[&str] = match self.scope.as_str() {
+            Some("bootstrap-pg_catalog-and-information_schema") => {
+                &["pg_catalog", "pg_toast", "information_schema"]
+            }
+            _ => &["pg_catalog", "pg_toast"],
+        };
+        names
+            .iter()
+            .map(|&name| (name.to_owned(), CreateSchema::new(name, &[])))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod test_catalog_metadata {
+    use super::{CatalogMetadata, Dialect};
+
+    #[rstest::rstest]
+    #[case::missing("{}")]
+    #[case::unknown(r#"{"scope":"custom"}"#)]
+    fn keeps_only_pinned_schemas_without_builtin_scope(#[case] json: &str) {
+        let metadata: CatalogMetadata = serde_json::from_str(json).unwrap();
+        let schemas = metadata.bootstrap_schemas(Dialect::postgres());
+        assert!(schemas.contains_key("pg_catalog"));
+        assert!(schemas.contains_key("pg_toast"));
+        assert!(!schemas.contains_key("information_schema"));
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -277,7 +316,7 @@ impl BaseContext {
         };
 
         let (casts, binary_ordered_types) = PgBuiltinCasts::load(paths.casts()?, &masters)?;
-        let operator_capabilities = paths
+        let catalog_metadata: CatalogMetadata = paths
             .catalog_metadata()
             .map(deserialize_from_path)
             .transpose()?
@@ -305,21 +344,14 @@ impl BaseContext {
             })
             .collect();
         Ok(Self {
-            bootstrap_schemas: if Dialect::from(metadata) == Dialect::postgres() {
-                ["pg_catalog", "pg_toast"]
-                    .into_iter()
-                    .map(|name| (name.to_owned(), CreateSchema::new(name, &[])))
-                    .collect()
-            } else {
-                Default::default()
-            },
+            bootstrap_schemas: catalog_metadata.bootstrap_schemas(Dialect::from(metadata)),
             configured_roles: metadata.into(),
             context_args: context_args.clone(),
             metadata: metadata.clone(),
             functions,
             masters,
             operator_families,
-            operator_capabilities,
+            catalog_metadata,
             types,
             array_names,
             binary_ordered_types,
@@ -669,7 +701,7 @@ impl crate::context::ForeignServerInfoRead for BaseContext {}
 
 impl crate::context::AccessMethodInfoRead for BaseContext {
     fn access_method_can_exclude(&self, name: &str) -> Option<bool> {
-        self.operator_capabilities
+        self.catalog_metadata
             .exclusion_capabilities
             .get(name)
             .copied()
@@ -687,7 +719,7 @@ mod test_access_method_capabilities {
     fn custom_method_shadows_inherited_capability_after_same_name_recreation()
     -> testresult::TestResult {
         let mut base = Masters::new().empty_postgres_base()?;
-        base.operator_capabilities
+        base.catalog_metadata
             .exclusion_capabilities
             .insert("method_probe".into(), Some(true));
         let base = FrozenBaseContext::from(base);

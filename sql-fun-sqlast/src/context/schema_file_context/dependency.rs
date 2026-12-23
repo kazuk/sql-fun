@@ -3405,7 +3405,7 @@ mod test_schema_removal {
         };
         let installed = apply(
             child(selected_root()?),
-            "CREATE SCHEMA information_schema; CREATE EXTENSION mixed;
+            "CREATE EXTENSION mixed;
             CREATE SCHEMA peer;
             ALTER EXTENSION mixed ADD SCHEMA peer;
             ALTER EXTENSION mixed ADD SCHEMA pg_catalog;",

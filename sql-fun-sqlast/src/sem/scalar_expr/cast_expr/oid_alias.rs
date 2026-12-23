@@ -974,6 +974,51 @@ mod test_oid_alias_binding {
         Ok(())
     }
 
+    #[rstest::rstest]
+    #[case::postgres17("17")]
+    #[case::postgres18("18")]
+    #[case::postgres19("19")]
+    fn regnamespace_uses_effective_catalog(#[case] version: &str) -> testresult::TestResult {
+        use crate::test_helpers::{heavy::selected_root::postgres_root, schema_creation};
+        let context = schema_creation::child(postgres_root(version)?);
+        let context = apply_ownership_sql(context, r#"CREATE SCHEMA "App.Data""#)?.into_context();
+        let context = schema_creation::child(context.freeze());
+        let target = TypeReference::from_master_type_name("regnamespace");
+        let check = |context: &crate::context::SchemaFileContext,
+                     literal: &str,
+                     expected: Option<&str>|
+         -> Result<(), AnalysisError> {
+            let operand = SemScalarExpr::Const(ScalarConstExpr::string(literal));
+            let binding = OidAliasBinding::resolve(context, &target, &operand)?;
+            let mut references = References::default();
+            binding.visit(&mut references)?;
+            if let Some(name) = expected {
+                let name = FullName::from_local_name(name);
+                assert_eq!(
+                    binding,
+                    OidAliasBinding::Bound(CatalogReference::Namespace(Arc::new(name.clone())))
+                );
+                assert_eq!(references.namespaces, [name]);
+            } else {
+                assert_eq!(binding, OidAliasBinding::Unresolved);
+                assert!(references.namespaces.is_empty());
+            }
+            Ok(())
+        };
+        check(&context, "pg_catalog", Some("pg_catalog"))?;
+        check(&context, "pg_toast", Some("pg_toast"))?;
+        check(&context, "public", None)?;
+        check(&context, r#""App.Data""#, Some("App.Data"))?;
+        check(&context, r#""app.data""#, None)?;
+        check(&context, "absent", None)?;
+        check(&context, "information_schema", Some("information_schema"))?;
+        let removed = apply_ownership_sql(context, r#"DROP SCHEMA "App.Data""#)?.into_context();
+        check(&removed, r#""App.Data""#, None)?;
+        let recreated = apply_ownership_sql(removed, r#"CREATE SCHEMA "App.Data""#)?.into_context();
+        check(&recreated, r#""App.Data""#, Some("App.Data"))?;
+        Ok(())
+    }
+
     #[test]
     fn visits_type_operator_routine_namespace_and_role_bindings() -> testresult::TestResult {
         let mut context = catalog();

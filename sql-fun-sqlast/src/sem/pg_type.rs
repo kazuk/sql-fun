@@ -980,6 +980,13 @@ impl TypeDefinition {
         matches!(&self, Self::CompositeType(_))
     }
 
+    pub(crate) fn typed_table_columns(&self) -> Option<ColumnCollection> {
+        match self {
+            Self::CompositeType(composite) => Some(composite.typed_table_columns()),
+            _ => None,
+        }
+    }
+
     /// enumelate members
     #[must_use]
     pub fn get_composite_type_columns(&self) -> ColumnCollection {

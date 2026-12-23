@@ -118,9 +118,13 @@ identities across supported renames. A stored `regclass` reference follows an
 index when it moves to another schema. Dropping the index and creating another
 with the same name does not redirect the reference to the new index.
 
-Composite backing relations are bound by qualified name. Routine references
-are bound by qualified name and input signature. After a rename, these
-name-based references can become stale.
+A stored `regclass` reference to the backing relation of a standalone composite
+type follows the type through `ALTER TYPE ... RENAME TO`. If you drop the type
+and create another with the same name, the reference still identifies the
+original relation. Use `regtype` to refer to the type itself.
+
+Routine references are bound by qualified name and input signature.
+After a rename, these name-based references can become stale.
 If a later catalog layer reuses the old name or signature, the retained
 identity can match the replacement. These limits and remaining OID alias
 coverage are tracked in [#1557](https://github.com/kazuk/sql-fun/issues/1557).

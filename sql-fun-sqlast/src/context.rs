@@ -14,7 +14,7 @@ mod event_trigger_info;
 mod foreign_data_wrapper_info;
 pub use event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite};
 mod foreign_table_info;
-pub use foreign_table_info::{ForeignTableInfoRead, ForeignTableInfoWrite};
+pub use foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite};
 mod foreign_server_info;
 mod frozen_base_context;
 mod function_info;

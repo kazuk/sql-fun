@@ -1,3 +1,4 @@
+use crate::context::ForeignTableBinding;
 use crate::sem::ForeignActions;
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
@@ -764,8 +765,12 @@ impl<Constraints> crate::context::ForeignTableInfoRead for TestContext<Constrain
     fn foreign_table(&self, key: &FullName) -> Option<&ForeignTableDefinition> {
         self.foreign_tables.get(key)
     }
-    fn foreign_table_by_id(&self, id: ForeignTableId) -> Option<&ForeignTableDefinition> {
-        self.foreign_tables.values().find(|table| table.id() == id)
+    fn foreign_table_binding(&self, id: ForeignTableId) -> Option<ForeignTableBinding<'_>> {
+        let (name, table) = self
+            .foreign_tables
+            .iter()
+            .find(|(_, table)| table.id() == id)?;
+        Some(ForeignTableBinding::new(name, table))
     }
 }
 impl crate::context::ForeignTableInfoWrite for TestParseContext {

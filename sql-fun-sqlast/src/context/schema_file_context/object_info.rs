@@ -42,14 +42,16 @@ use crate::{
 impl ObjectInfoRead for SchemaCatalog {
     fn relation_names(&self) -> Vec<FullName> {
         let mut names = self.base.relation_names();
-        names.retain(|name| !self.renamed_relations.contains(name));
+        names.retain(|name| {
+            !self.renamed_relations.contains(name) && !self.foreign_tables.contains_key(name)
+        });
         self.tables.append_names(&mut names);
         self.views.append_names(&mut names);
         names.extend(
             self.foreign_tables
-                .values()
-                .flatten()
-                .map(|table| table.name().clone()),
+                .iter()
+                .filter(|(_, table)| table.is_some())
+                .map(|(name, _)| name.clone()),
         );
         names.retain(|name| !self.renamed_relations.contains(name));
         names.retain(|name| !self.view_tombstones.contains_key(name));

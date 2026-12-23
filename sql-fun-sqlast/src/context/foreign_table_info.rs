@@ -3,15 +3,39 @@ use crate::{
     names::FullName,
     sem::{AnalysisError, ForeignTableDefinition, ForeignTableId},
 };
+/// Current catalog key and original definition of a visible foreign table.
+pub struct ForeignTableBinding<'a>(&'a FullName, &'a ForeignTableDefinition);
+
+impl<'a> ForeignTableBinding<'a> {
+    /// Pair a catalog key with the definition stored there.
+    pub fn new(name: &'a FullName, table: &'a ForeignTableDefinition) -> Self {
+        Self(name, table)
+    }
+
+    /// Effective qualified name.
+    pub fn name(&self) -> &'a FullName {
+        self.0
+    }
+
+    /// Stored SQL definition.
+    pub fn definition(&self) -> &'a ForeignTableDefinition {
+        self.1
+    }
+}
+
 /// Effective foreign relation lookup without search-path expansion.
 pub trait ForeignTableInfoRead {
     /// Visible definition at an exact catalog key.
     fn foreign_table(&self, _name: &FullName) -> Option<&ForeignTableDefinition> {
         None
     }
-    /// Visible definition of an already bound relation.
-    fn foreign_table_by_id(&self, _id: ForeignTableId) -> Option<&ForeignTableDefinition> {
+    /// Resolve a stable identity across catalog layers.
+    fn foreign_table_binding(&self, _id: ForeignTableId) -> Option<ForeignTableBinding<'_>> {
         None
+    }
+    /// Visible definition of an already bound relation.
+    fn foreign_table_by_id(&self, id: ForeignTableId) -> Option<&ForeignTableDefinition> {
+        Some(self.foreign_table_binding(id)?.definition())
     }
 }
 /// Publication of analyzed foreign relations.

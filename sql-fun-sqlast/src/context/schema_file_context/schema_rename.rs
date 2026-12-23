@@ -71,17 +71,114 @@ impl SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead, IndexInfoRead,
-            ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
-            ParseContext, SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-            TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-            TypeInfoRead, ViewInfoRead,
+            BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
+            IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead,
+            OwnershipInfoRead, ParseContext, SchemaFileContext, SequenceInfoRead, TableInfoRead,
+            TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
+            TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
+            dependency::DependencyIdentity,
         },
         names::{FullName, OperatorName},
         sem::OperatorFamilyKey,
         test_helpers::schema_creation::{apply, child, postgres},
-        test_helpers::{heavy::selected_root::selected_root, statements::schema_postgres},
+        test_helpers::{
+            heavy::selected_root::selected_root, ownership::ownership_context,
+            statements::schema_postgres,
+        },
     };
+
+    #[test]
+    fn enumeration_follows_schema_bindings_across_layers() -> testresult::TestResult {
+        let parent = schema_postgres(
+            "CREATE SCHEMA src;
+             CREATE FOREIGN DATA WRAPPER wrapper;
+             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+             CREATE FOREIGN TABLE src.ft(i integer) SERVER srv;
+             CREATE SEQUENCE src.seq;
+             CREATE TABLE src.t(i integer);
+             CREATE INDEX ix ON src.t(i);",
+            ownership_context(),
+        )?
+        .freeze();
+        let old_ft = FullName::with_schema("src", "ft");
+        let old_seq = FullName::with_schema("src", "seq");
+        let ft = FullName::with_schema("dst", "ft");
+        let seq = FullName::with_schema("dst", "seq");
+        let foreign = parent.foreign_table(&old_ft).unwrap().id();
+        let sequence = parent.get_sequence_impl(&old_seq).unwrap().id();
+        let table = parent
+            .get_table_impl(&FullName::with_schema("src", "t"))
+            .unwrap()
+            .id();
+        let index = parent
+            .get_index_impl(&FullName::with_schema("src", "ix"))
+            .unwrap()
+            .id();
+        let dependent = DependencyIdentity::foreign_table(foreign);
+        let server = DependencyIdentity::foreign_server("srv");
+        let assert_moved = |context: &SchemaFileContext| {
+            assert!(context.problems().is_empty(), "{:?}", context.problems());
+            let binding = context.foreign_table_binding(foreign).unwrap();
+            assert_eq!(binding.name(), &ft);
+            assert_eq!(binding.definition().name(), &old_ft);
+            assert_eq!(context.foreign_table(&ft).unwrap().id(), foreign);
+            assert!(context.dependency_targets(&dependent).contains(&server));
+            let (name, definition) = context.get_sequence_by_id(sequence).unwrap();
+            assert_eq!(name, &seq);
+            assert_eq!(definition.name(), &old_seq);
+            assert_eq!(context.get_sequence_impl(&seq).unwrap().id(), sequence);
+            let relations = context.relation_names();
+            let sequences = context.sequence_names();
+            assert_eq!(relations.iter().filter(|n| **n == ft).count(), 1);
+            assert_eq!(sequences.iter().filter(|n| **n == seq).count(), 1);
+            let indexes = context.indexes_for_table_id(table);
+            assert_eq!(indexes.len(), 1);
+            assert_eq!(indexes[0].id(), index);
+            assert_eq!(
+                context.index_name_by_id(index),
+                Some(&FullName::with_schema("dst", "ix"))
+            );
+        };
+        let moved = apply(child(parent.clone()), "ALTER SCHEMA src RENAME TO dst")?;
+        assert_moved(&moved);
+        assert!(!moved.relation_names().contains(&old_ft));
+        assert!(!moved.sequence_names().contains(&old_seq));
+        let inherited = child(moved.freeze());
+        assert_moved(&inherited);
+        assert!(inherited.foreign_table(&old_ft).is_none());
+        assert!(inherited.get_sequence_impl(&old_seq).is_none());
+        let reused = apply(
+            inherited,
+            "CREATE SCHEMA src; CREATE SEQUENCE src.seq;
+             CREATE FOREIGN TABLE src.ft(i integer) SERVER srv;",
+        )?;
+        assert_moved(&reused);
+        assert_ne!(reused.foreign_table(&old_ft).unwrap().id(), foreign);
+        assert_ne!(reused.get_sequence_impl(&old_seq).unwrap().id(), sequence);
+        assert_eq!(
+            reused
+                .relation_names()
+                .iter()
+                .filter(|n| **n == old_ft)
+                .count(),
+            1
+        );
+        assert_eq!(
+            reused
+                .sequence_names()
+                .iter()
+                .filter(|n| **n == old_seq)
+                .count(),
+            1
+        );
+        assert_eq!(
+            parent.foreign_table_binding(foreign).unwrap().name(),
+            &old_ft
+        );
+        assert_eq!(parent.get_sequence_by_id(sequence).unwrap().0, &old_seq);
+        assert!(parent.dependency_targets(&dependent).contains(&server));
+        Ok(())
+    }
 
     #[test]
     fn schema_rename_preserves_inherited_bindings() -> testresult::TestResult {

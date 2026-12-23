@@ -1,3 +1,4 @@
+use crate::context::ForeignTableBinding;
 use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
 use crate::context::{TypeInfoWrite, schema_file_context::table_rename::RenameUpdates};
 use crate::names::ColumnName;
@@ -31,18 +32,18 @@ impl ForeignTableInfoRead for SchemaCatalog {
             None => self.base.foreign_table(name),
         }
     }
-    fn foreign_table_by_id(&self, id: ForeignTableId) -> Option<&ForeignTableDefinition> {
-        if let Some(local) = self
-            .foreign_tables
-            .values()
-            .flatten()
-            .find(|table| table.id() == id)
-        {
-            return Some(local);
+    fn foreign_table_binding(&self, id: ForeignTableId) -> Option<ForeignTableBinding<'_>> {
+        for (name, entry) in &self.foreign_tables {
+            if let Some(table) = entry
+                && table.id() == id
+            {
+                return Some(ForeignTableBinding::new(name, table));
+            }
         }
-        let inherited = self.base.foreign_table_by_id(id)?;
-        self.foreign_table(inherited.name())
-            .filter(|table| table.id() == id)
+        let inherited = self.base.foreign_table_binding(id)?;
+        let name = inherited.name();
+        let table = self.foreign_table(name).filter(|table| table.id() == id)?;
+        Some(ForeignTableBinding::new(name, table))
     }
 }
 

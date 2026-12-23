@@ -44,6 +44,38 @@ pub(super) enum CatalogReference {
     TextSearchDictionary(Arc<FullName>),
 }
 
+impl CatalogReference {
+    const fn index(id: IndexId) -> Self {
+        Self::Index(id)
+    }
+
+    fn visit(&self, visitor: &mut impl SemanticVisitor) -> Result<(), AnalysisError> {
+        match self {
+            Self::Table(id) => visitor.schema_table(*id),
+            Self::ForeignTable(id) => visitor.schema_foreign_table(*id),
+            Self::View(id) => visitor.schema_view(*id),
+            Self::Index(id) => visitor.schema_index(*id),
+            Self::Sequence(id) => visitor.schema_sequence(*id),
+            Self::Relation(name) => visitor.schema_relation_identity(name),
+            Self::Routine(identity) => visitor.schema_routine(identity),
+            Self::Type(reference) => visitor.schema_type(reference),
+            Self::Operator(identity) => {
+                visitor.operator_overload(identity);
+                Ok(())
+            }
+            Self::Collation(name) => {
+                visitor.schema_collation(name);
+                Ok(())
+            }
+            Self::Namespace(name) => visitor.schema_namespace(name),
+            Self::Role(name) => visitor.catalog_role(name),
+            Self::Database(name) => visitor.catalog_database(name),
+            Self::TextSearchConfiguration(id) => visitor.schema_text_search_configuration(*id),
+            Self::TextSearchDictionary(name) => visitor.schema_text_search_dictionary(name),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum OidAliasKind {
     Relation,
@@ -440,7 +472,7 @@ impl OidAliasBinding {
             Kind::Sequence => Some(CatalogReference::Sequence(
                 context.get_sequence_impl(key)?.id(),
             )),
-            Kind::Index => Some(CatalogReference::Index(context.get_index_impl(key)?.id())),
+            Kind::Index => Some(CatalogReference::index(context.get_index_impl(key)?.id())),
             Kind::CompositeType => Some(CatalogReference::Relation(Arc::new(key.clone()))),
         })
         .map_or(Self::Unresolved, Self::Bound)
@@ -487,31 +519,7 @@ impl OidAliasBinding {
 
     pub(super) fn visit(&self, visitor: &mut impl SemanticVisitor) -> Result<(), AnalysisError> {
         match self {
-            Self::Bound(CatalogReference::Table(id)) => visitor.schema_table(*id),
-            Self::Bound(CatalogReference::ForeignTable(id)) => visitor.schema_foreign_table(*id),
-            Self::Bound(CatalogReference::View(id)) => visitor.schema_view(*id),
-            Self::Bound(CatalogReference::Index(id)) => visitor.schema_index(*id),
-            Self::Bound(CatalogReference::Sequence(id)) => visitor.schema_sequence(*id),
-            Self::Bound(CatalogReference::Relation(name)) => visitor.schema_relation_identity(name),
-            Self::Bound(CatalogReference::Routine(identity)) => visitor.schema_routine(identity),
-            Self::Bound(CatalogReference::Type(reference)) => visitor.schema_type(reference),
-            Self::Bound(CatalogReference::Operator(identity)) => {
-                visitor.operator_overload(identity);
-                Ok(())
-            }
-            Self::Bound(CatalogReference::Collation(name)) => {
-                visitor.schema_collation(name);
-                Ok(())
-            }
-            Self::Bound(CatalogReference::Namespace(name)) => visitor.schema_namespace(name),
-            Self::Bound(CatalogReference::Role(name)) => visitor.catalog_role(name),
-            Self::Bound(CatalogReference::Database(name)) => visitor.catalog_database(name),
-            Self::Bound(CatalogReference::TextSearchConfiguration(id)) => {
-                visitor.schema_text_search_configuration(*id)
-            }
-            Self::Bound(CatalogReference::TextSearchDictionary(name)) => {
-                visitor.schema_text_search_dictionary(name)
-            }
+            Self::Bound(reference) => reference.visit(visitor),
             Self::NotApplicable | Self::Unresolved | Self::InvalidLiteral => Ok(()),
         }
     }
@@ -759,7 +767,7 @@ mod test_oid_alias_binding {
             ("mv", CatalogReference::View(mv.id())),
             (
                 "ix",
-                CatalogReference::Index(
+                CatalogReference::index(
                     context
                         .get_index_impl(&FullName::with_schema("public", "ix"))
                         .unwrap()

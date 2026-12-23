@@ -114,6 +114,10 @@ can prevent a drop of the element type under `RESTRICT`.
 
 ## ALTER FUNCTION
 
+PostgreSQL accepts `ALTER FUNCTION f() RENAME TO g;`. sql-fun stops SQL
+conversion at this statement, so a schema script containing it can fail to
+initialize. See [#1799](https://github.com/kazuk/sql-fun/issues/1799).
+
 sql-fun can convert and render PostgreSQL `ALTER FUNCTION` statements with
 volatility (`VOLATILE`, `STABLE`, or `IMMUTABLE`) and parallel safety
 (`PARALLEL SAFE`, `PARALLEL RESTRICTED`, or `PARALLEL UNSAFE`). A statement

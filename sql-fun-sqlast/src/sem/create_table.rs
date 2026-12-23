@@ -1297,6 +1297,7 @@ impl CreateTable {
             }
             AlterObjSubCommand::Storage(change) => self.change_storage(change),
             AlterObjSubCommand::ClusterOn(index_name) => self.cluster_on = Some(index_name.clone()),
+            AlterObjSubCommand::RenameTo(_) if alter_table.schema_move().is_some() => {}
             AlterObjSubCommand::RenameTo(name) => self.rename_identity(name),
             AlterObjSubCommand::AddColumn(addition) => {
                 addition.apply_to(self)?;

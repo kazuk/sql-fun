@@ -556,3 +556,145 @@ fn ownership_follows_the_table_without_resurrecting_the_old_identity() -> testre
     );
     Ok(())
 }
+
+#[test]
+fn set_schema_preserves_table_identity_across_name_reuse() -> testresult::TestResult {
+    use crate::names::FullName;
+    let context = test_helpers::table_layer(true)?;
+    let old = test_helpers::name("before_name");
+    let new = FullName::with_schema("archive", "before_name");
+    let id = context.get_table_impl(&old).unwrap().id();
+    let row = context.type_id_impl(&old).unwrap();
+    let context = apply_ownership_sql(context, "CREATE SCHEMA archive")?.into_context();
+    let context =
+        apply_ownership_sql(context, "ALTER TABLE public.before_name SET SCHEMA archive")?
+            .into_context();
+    assert!(context.get_table_impl(&old).is_none());
+    assert_eq!(context.get_table_by_id(id).unwrap().0, &new);
+    assert_eq!(context.type_id_impl(&new), Some(row));
+    assert_eq!(context.type_id_impl(&old), None);
+    let context = apply_ownership_sql(context, "CREATE TABLE public.before_name(other integer)")?
+        .into_context();
+    assert_ne!(context.get_table_impl(&old).unwrap().id(), id);
+    assert_eq!(context.get_table_impl(&new).unwrap().id(), id);
+    test_helpers::assert_select(context, "SELECT id FROM archive.before_name")?;
+    Ok(())
+}
+
+#[test]
+fn set_schema_moves_owned_objects_and_keeps_default_references() -> testresult::TestResult {
+    use crate::{
+        context::{IndexInfoRead, SequenceInfoRead},
+        names::FullName,
+        test_helpers::serial,
+    };
+
+    let mut context = serial::context();
+    for sql in [
+        "CREATE SCHEMA archive",
+        "CREATE SEQUENCE public.free",
+        "CREATE TABLE public.t(i serial CONSTRAINT t_pkey PRIMARY KEY, j integer GENERATED ALWAYS AS IDENTITY,
+         k integer, l bigint DEFAULT nextval('public.free'))",
+        "CREATE SEQUENCE public.owned OWNED BY public.t.k",
+        "CREATE INDEX ix ON public.t(k)",
+    ] {
+        context = apply_ownership_sql(context, sql)?.into_context();
+    }
+    let parent = context.freeze();
+    let context = apply_ownership_sql(
+        test_helpers::child(&parent),
+        "ALTER TABLE t SET SCHEMA archive",
+    )?
+    .into_context();
+    for local in ["t_i_seq", "t_j_seq", "owned"] {
+        let old = test_helpers::name(local);
+        let new = FullName::with_schema("archive", local);
+        let id = parent.get_sequence_impl(&old).unwrap().id();
+        assert!(context.get_sequence_impl(&old).is_none());
+        assert_eq!(context.get_sequence_impl(&new).unwrap().id(), id);
+        assert_eq!(context.get_sequence_by_id(id).unwrap().0, &new);
+    }
+    for local in ["ix", "t_pkey"] {
+        let old = test_helpers::name(local);
+        let new = FullName::with_schema("archive", local);
+        let id = parent.get_index_impl(&old).unwrap().id();
+        assert!(context.get_index_impl(&old).is_none());
+        assert_eq!(context.get_index_impl(&new).unwrap().id(), id);
+        assert_eq!(context.get_index_by_id(id).unwrap().id(), id);
+    }
+    assert!(
+        context
+            .get_sequence_impl(&test_helpers::name("free"))
+            .is_some()
+    );
+    let row = parent.type_id_impl(&test_helpers::name("t")).unwrap();
+    assert_eq!(
+        context.generated_array_name_impl(row),
+        Some(&FullName::with_schema("archive", "_t"))
+    );
+    assert!(
+        context
+            .array_type_by_catalog_name(&test_helpers::name("_t"))
+            .is_none()
+    );
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::index("CREATE TABLE archive.t_pkey(a integer)")]
+#[case::sequence("CREATE TABLE archive.t_i_seq(a integer)")]
+#[case::array("CREATE TYPE archive._t AS ENUM ('x')")]
+#[case::row("CREATE TYPE archive.t AS ENUM ('x')")]
+fn set_schema_rejection_preserves_all_bindings(#[case] blocker: &str) -> testresult::TestResult {
+    use crate::{
+        context::{IndexInfoRead, SequenceInfoRead},
+        test_helpers::serial,
+    };
+
+    let mut context = serial::context();
+    for sql in [
+        "CREATE SCHEMA archive",
+        "CREATE TABLE t(i serial CONSTRAINT t_pkey PRIMARY KEY)",
+        blocker,
+    ] {
+        context = apply_ownership_sql(context, sql)?.into_context();
+    }
+    let old = test_helpers::name("t");
+    let table = context.get_table_impl(&old).unwrap().id();
+    let index = context
+        .get_index_impl(&test_helpers::name("t_pkey"))
+        .unwrap()
+        .id();
+    let sequence = context
+        .get_sequence_impl(&test_helpers::name("t_i_seq"))
+        .unwrap()
+        .id();
+    let count = context.problems().len();
+    let result = apply_ownership_sql(context, "ALTER TABLE t SET SCHEMA archive")?;
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
+    let context = result.into_context();
+    assert_eq!(context.problems().len(), count + 1);
+    let definition = context.get_table_impl(&old).unwrap();
+    assert_eq!(definition.id(), table);
+    assert!(definition.alter_statements().is_empty());
+    assert_eq!(
+        context
+            .get_index_impl(&test_helpers::name("t_pkey"))
+            .unwrap()
+            .id(),
+        index
+    );
+    assert_eq!(
+        context.get_sequence_by_id(sequence).unwrap().0,
+        &test_helpers::name("t_i_seq")
+    );
+    test_helpers::assert_select(context, "SELECT i FROM public.t")?;
+    Ok(())
+}

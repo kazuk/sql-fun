@@ -88,5 +88,41 @@
         }
       ]
     }
+  },
+  {
+    "name": "table_set_schema::destination",
+    "sql": "SELECT id FROM archive.moved",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "table_set_schema::source_reused",
+    "sql": "SELECT replacement FROM public.moved",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "replacement",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

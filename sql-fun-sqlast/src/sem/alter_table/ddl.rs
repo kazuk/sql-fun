@@ -13,7 +13,7 @@ use crate::{
         },
     },
     context::ParseContext,
-    names::{ColumnName, FullName, LocalName, TableName},
+    names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         AccessMethodDefinition, AlterColumnAttributes, AlterConstraint, AlterObjSubCommand,
         AlterTable, AlterView, AnalysisError, AnalysisProblem, ColumnAddition,
@@ -675,13 +675,21 @@ impl AlterObjSubCommand {
 
 impl AlterTable {
     pub(crate) const fn is_ast_table_rename(ast: &AstAlterCommand) -> bool {
-        matches!(ast, AstAlterCommand::Rename(_))
+        matches!(
+            ast,
+            AstAlterCommand::Rename(_) | AstAlterCommand::SetSchema(_)
+        )
     }
 
     pub(crate) fn rename_destination_from_ast(
         ast: &AstAlterCommand,
         original: &FullName,
     ) -> Result<TableName, AnalysisError> {
+        if let AstAlterCommand::SetSchema(name) = ast {
+            let target = FullName::from_ast_name(name)?;
+            let schema = SchemaName::from(target.name().as_str());
+            return Ok(TableName::from(original.replace_schema(&schema)));
+        }
         let AstAlterCommand::Rename(name) = ast else {
             return AnalysisError::raise_unexpected_input("table rename command");
         };

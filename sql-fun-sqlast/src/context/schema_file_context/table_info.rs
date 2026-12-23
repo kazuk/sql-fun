@@ -3,8 +3,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
-        GetSourcePathWithSpan, IndexInfoRead, ParseContext, TableInfoRead, TableInfoWrite,
-        TriggerInfoRead,
+        GetSourcePathWithSpan, IndexInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
+        TableInfoWrite, TriggerInfoRead, TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -806,12 +806,79 @@ impl SchemaFileContext {
         }
     }
 
+    fn apply_table_schema_move(
+        &mut self,
+        statement: &AlterTable,
+        destination: &FullName,
+    ) -> Result<(), AnalysisError> {
+        let plan = statement.schema_move().expect("validated schema move");
+        let id = statement.table_id().expect("bound table");
+        let (original, definition) = self.get_table_by_id(id).expect("validated table");
+        let original = original.clone();
+        let mut table = definition.clone();
+        table.stage_alter(statement)?;
+        let row = *plan.row();
+        let row_type = self
+            .type_definition_impl(row)
+            .expect("bound row type")
+            .clone();
+        let catalog = &mut self.inner.catalog;
+        let namespace = DependencyIdentity::Schema(
+            original
+                .schema()
+                .expect("qualified table")
+                .as_str()
+                .to_owned(),
+        );
+        catalog.unregister_dependency(&namespace, &DependencyIdentity::Table(id));
+        catalog.register_namespace(
+            destination,
+            DependentTable::registration(id, DependencyKind::Normal),
+        );
+        catalog.renamed_relations.insert(original.clone());
+        catalog.renamed_tables.insert(original.clone());
+        catalog.renamed_types.insert(original.clone());
+        catalog.store_table(destination, &table);
+        catalog
+            .types
+            .store_definition(destination, row_type, Some(row));
+        if let Some(array) = plan.array() {
+            catalog.generated_arrays.insert(row, array.clone());
+        }
+        for (id, old, new) in plan.indexes() {
+            let index = catalog.get_index_by_id(*id).expect("bound index").clone();
+            catalog.renamed_relations.insert(old.clone());
+            std::sync::Arc::make_mut(&mut catalog.dropped_indexes).insert(old.clone());
+            catalog.store_index_at(new, &index);
+        }
+        for (id, old, new) in plan.sequences() {
+            let sequence = catalog
+                .get_sequence_by_id(*id)
+                .expect("bound sequence")
+                .1
+                .clone();
+            catalog.unregister_dependency(&namespace, &DependencyIdentity::Sequence(*id));
+            catalog.mask_sequence(*id, old);
+            catalog.store_sequence(new, &sequence);
+            catalog.rename_extension_member(ObjectKind::SEQUENCE, old, new);
+        }
+        for kind in [ObjectKind::TABLE, ObjectKind::TYPE] {
+            catalog.rename_extension_member(kind, &original, destination);
+        }
+        Ok(())
+    }
+
     fn prepare_alter_table(
         &mut self,
         alter_table: &AlterTable,
         history: Option<&AlterTable>,
     ) -> Result<(), AlterTableApplicationError> {
         if let Some(destination) = alter_table.rename_destination() {
+            if alter_table.schema_move().is_some() {
+                return self
+                    .apply_table_schema_move(alter_table, destination.full_name())
+                    .map_err(Into::into);
+            }
             return self
                 .apply_table_rename(alter_table, destination)
                 .map_err(Into::into);

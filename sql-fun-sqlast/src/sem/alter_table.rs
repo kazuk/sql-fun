@@ -22,6 +22,91 @@ use crate::{
     },
 };
 
+use crate::{
+    context::TypeId,
+    sem::{IndexId, SequenceId, search_path::postgres_creation_schema},
+};
+use sql_fun_core::analysis_problem::QueryAnalysisStage;
+
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct TableSchemaMove {
+    row: TypeId,
+    array: Option<FullName>,
+    indexes: Vec<(IndexId, FullName, FullName)>,
+    sequences: Vec<(SequenceId, FullName, FullName)>,
+}
+
+impl TableSchemaMove {
+    fn resolve(
+        context: &mut impl ParseContext,
+        table: TableId,
+        original: &FullName,
+        destination: &FullName,
+    ) -> Result<Option<Self>, AnalysisError> {
+        let Some(schema) = postgres_creation_schema(context, destination.schema()) else {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                QueryAnalysisStage::Analysis,
+                &format!("schema {} does not exist", destination.schema().unwrap()),
+            ))?;
+            return Ok(None);
+        };
+        if !context.permits_relation_creation(destination, Kind::table(), false, false)? {
+            return Ok(None);
+        }
+        let Some(row) = context.type_id_impl(original) else {
+            return AnalysisError::raise_unexpected_none("table row type");
+        };
+        let array = context
+            .generated_array_name_impl(row)
+            .map(|name| name.replace_schema(&schema));
+        if let Some(name) = &array
+            && !context.permits_type_creation(name)?
+        {
+            return Ok(None);
+        }
+        let mut plan = Self {
+            row,
+            array,
+            indexes: Vec::new(),
+            sequences: Vec::new(),
+        };
+        for index in context.indexes_for_table_id(table) {
+            let old = index.name();
+            plan.indexes
+                .push((index.id(), old.clone(), old.replace_schema(&schema)));
+        }
+        for sequence in context.sequences_owned_by_table(table) {
+            let Some((old, _)) = context.get_sequence_by_id(sequence.id()) else {
+                return AnalysisError::raise_unexpected_none("owned sequence");
+            };
+            plan.sequences
+                .push((sequence.id(), old.clone(), old.replace_schema(&schema)));
+        }
+        if plan.destinations_available(context)? {
+            Ok(Some(plan))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn destinations_available(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<bool, AnalysisError> {
+        for (_, _, target) in &self.indexes {
+            if !context.permits_relation_creation(target, Kind::index(), false, false)? {
+                return Ok(false);
+            }
+        }
+        for (_, _, target) in &self.sequences {
+            if !context.permits_relation_creation(target, Kind::sequence(), false, false)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
 /// analyzed alter table statement
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub struct AlterTable {
@@ -31,7 +116,7 @@ pub struct AlterTable {
     #[getter(skip)]
     analysis_rejected: bool,
     #[getter(skip)]
-    skipped_missing_target: bool,
+    skipped: bool,
     #[getter(skip)]
     resolved_target: Option<AlterTableTarget>,
     #[getter(skip)]
@@ -44,6 +129,8 @@ pub struct AlterTable {
     passes: Vec<Self>,
     #[getter(skip)]
     implicit_indexes: Vec<CreateIndex>,
+    #[getter(skip)]
+    schema_move: Option<Box<TableSchemaMove>>,
 }
 
 #[derive(Debug, Clone)]
@@ -384,7 +471,7 @@ impl AlterTable {
         let mut result = Self::new(&first.table, &commands, &first.source_span);
         result.resolved_target.clone_from(&first.resolved_target);
         result.analysis_rejected = passes.iter().any(|pass| pass.validate_analysis().is_err());
-        result.skipped_missing_target = passes.iter().all(Self::is_no_op);
+        result.skipped = passes.iter().all(Self::is_no_op);
         result.passes = passes;
         result
     }
@@ -409,12 +496,12 @@ impl AlterTable {
     }
 
     pub(crate) const fn with_missing_target_skip(mut self, skipped: bool) -> Self {
-        self.skipped_missing_target = skipped;
+        self.skipped = skipped;
         self
     }
 
     pub(crate) fn is_no_op(&self) -> bool {
-        self.skipped_missing_target
+        self.skipped
             || (!self.commands.is_empty()
                 && self.commands.iter().all(AlterObjSubCommand::is_skipped))
     }
@@ -459,6 +546,31 @@ impl AlterTable {
                 .get_table_impl(name.full_name())
                 .map(|table| AlterTableTarget::Bound(table.id()));
         }
+    }
+
+    pub(crate) fn schema_move(&self) -> Option<&TableSchemaMove> {
+        self.schema_move.as_deref()
+    }
+
+    pub(super) fn plan_schema_move(
+        &mut self,
+        context: &mut impl ParseContext,
+        original: &TableName,
+        destination: &TableName,
+    ) -> Result<(), AnalysisError> {
+        self.bind_target(context);
+        if original == destination {
+            self.skipped = true;
+            return Ok(());
+        }
+        let Some(id) = self.table_id() else {
+            return AnalysisError::raise_unexpected_none("schema move table");
+        };
+        let plan =
+            TableSchemaMove::resolve(context, id, original.full_name(), destination.full_name())?;
+        self.analysis_rejected = plan.is_none();
+        self.schema_move = plan.map(Box::new);
+        Ok(())
     }
 
     pub(crate) fn table_rename(
@@ -589,13 +701,14 @@ impl AlterTable {
             analysis_rejected: commands
                 .iter()
                 .any(|command| !command.declaration_can_apply()),
-            skipped_missing_target: false,
+            skipped: false,
             resolved_target: None,
             addition_indexes: None,
             addition_sequences: Vec::new(),
             adopted_indexes: IndexAdoptions::default(),
             passes: Vec::new(),
             implicit_indexes: Vec::new(),
+            schema_move: None,
         }
     }
 }

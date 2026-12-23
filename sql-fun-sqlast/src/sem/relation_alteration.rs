@@ -485,6 +485,7 @@ impl RelationAlteration {
     }
 
     #[cfg(test)]
+    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
     pub(crate) fn from_ast_and_apply_at<TContext: ParseContext>(
         ast: &AstAlterRelation,
         context: TContext,
@@ -849,6 +850,7 @@ mod test_analyze_alter_table_statement {
 }
 
 impl RelationAlteration {
+    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
     pub(crate) fn from_ast_inner(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
@@ -1434,6 +1436,7 @@ impl RelationAlteration {
         ast.commands().iter().any(AlterTable::is_ast_table_rename)
     }
 
+    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
     pub(crate) fn from_ast_table_rename(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
@@ -1615,6 +1618,7 @@ impl RelationAlteration {
         ast.commands().iter().any(ColumnRename::is_ast_command)
     }
 
+    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
     pub(crate) fn from_ast_column_rename(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
@@ -1745,6 +1749,7 @@ impl RelationAlteration {
             .any(|command| ColumnAttributeAction::phase_from_ast_command(command).is_some())
     }
 
+    #[deprecated(note = "use scheduled ALTER TABLE analysis with a derived catalog")]
     pub(crate) fn from_ast_column_attributes(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,

@@ -4853,10 +4853,10 @@ impl CatalogDependent for OwnedIndex {
         context: &mut SchemaFileContext,
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some(index) = context.get_index_by_id(self.0) else {
+        let Some(index_name) = context.index_name_by_id(self.0).cloned() else {
             return Ok(());
         };
-        let index_name = index.name().clone();
+        let index = context.get_index_impl(&index_name).expect("visible index");
         if let Some(id) = index.target().table_id()
             && let Some((name, table)) = context.get_table_by_id(id)
         {

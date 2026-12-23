@@ -52,6 +52,7 @@ where
 {
     /// Run a table alteration with a writable child catalog when available.
     /// Analysis-only contexts without catalog storage use the semantic handlers directly.
+    #[deprecated(note = "optional scheduling is being replaced by mandatory derived catalog execution")]
     fn execute_table_alter(
         &mut self,
         _request: TableAlterRequest<'_>,

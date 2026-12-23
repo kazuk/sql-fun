@@ -1,5 +1,20 @@
 [
   {
+    "name": "index_inference_after_two_renames",
+    "sql": "INSERT INTO columnar_internal.items(id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "referenced_unique_index_after_two_renames",
+    "sql": "CREATE TABLE public.detail(item_id integer REFERENCES columnar_internal.items(id))",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "collation_after_two_renames",
+    "sql": "CREATE TABLE public.labels(label text COLLATE columnar_internal.c)",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
     "name": "qualified_lookup_after_rename",
     "sql": "SELECT id FROM columnar_internal.items",
     "expected": {"diagnostics": [], "columns": [{"name": "id", "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false}, "nullability": "not_null"}]}

@@ -2,14 +2,21 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead, OwnershipInfoRead,
-        SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
-        dependency::DependencyIdentity,
+        BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
+        IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
+        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+        TypeInfoRead, ViewInfoRead,
+        dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    names::{FullName, SchemaName},
-    sem::{AnalysisError, Kind, RenameSchema},
+    names::{FullName, OperatorName, SchemaName},
+    sem::{
+        AnalysisError, Kind, OperatorDefinition, OperatorFamilyKey, OwnershipIdentity,
+        RenameSchema, TypeDefinition,
+    },
 };
+use std::collections::{HashMap, HashSet};
 
 impl SchemaFileContext {
     pub(super) fn rename_schema(mut self, statement: &RenameSchema) -> Result<Self, AnalysisError> {
@@ -34,14 +41,23 @@ impl SchemaFileContext {
         let source = DependencyIdentity::Schema(old.to_owned());
         let target = DependencyIdentity::Schema(new.to_owned());
         let namespace = SchemaName::from(new);
-        let names = catalog.schema_member_names(&source);
-        let catalog = &mut self.inner.catalog;
-        for name in names {
+        let mut keys = HashSet::new();
+        catalog.visit_schema_keys(&mut |name, method| {
             if name.schema().is_some_and(|schema| schema.as_str() == old) {
-                catalog.move_schema_entry(&name, &name.replace_schema(&namespace));
+                keys.insert((name.clone(), method.map(str::to_owned)));
+            }
+        });
+        let catalog = &mut self.inner.catalog;
+        for (name, method) in keys {
+            let replacement = name.replace_schema(&namespace);
+            if let Some(method) = method {
+                catalog.move_access_method_keys(&name, &replacement, &method);
+            } else {
+                catalog.move_schema_entry(&name, &replacement);
+                catalog.move_named_bindings(&name, &replacement);
             }
         }
-        catalog.rekey_dependency_target(&source, &target);
+        catalog.move_schema_dependencies(&source, &target, new);
         catalog.rename_extension_member(ObjectKind::SCHEMA, &original, &destination);
         catalog.schemas.insert(old, None);
         catalog.schemas.insert(new, Some(schema));
@@ -55,11 +71,16 @@ impl SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            IndexInfoRead, OwnershipInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
+            ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead, IndexInfoRead,
+            ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
+            ParseContext, SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
+            TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
             TypeInfoRead, ViewInfoRead,
         },
-        names::FullName,
+        names::{FullName, OperatorName},
+        sem::OperatorFamilyKey,
         test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{heavy::selected_root::selected_root, statements::schema_postgres},
     };
 
     #[test]
@@ -122,22 +143,287 @@ mod tests {
         assert!(removed.get_view_by_id(view).is_none());
         Ok(())
     }
+    #[test]
+    fn repeated_rename_preserves_index_lookup_after_reuse() -> testresult::TestResult {
+        let parent = postgres(
+            "CREATE SCHEMA a; CREATE TABLE a.t(i integer); CREATE UNIQUE INDEX ix ON a.t(i);",
+        )?
+        .freeze();
+        let table = parent
+            .get_table_impl(&FullName::with_schema("a", "t"))
+            .unwrap()
+            .id();
+        let original = FullName::with_schema("a", "ix");
+        let index = parent.get_index_impl(&original).unwrap().id();
+        let first=apply(child(parent.clone()),"ALTER SCHEMA a RENAME TO b; CREATE SCHEMA a; CREATE TABLE a.t(i integer); CREATE INDEX ix ON a.t(i);")?.freeze();
+        let second = apply(child(first.clone()), "ALTER SCHEMA b RENAME TO c;")?;
+        assert!(second.problems().is_empty());
+        assert_eq!(parent.index_name_by_id(index), Some(&original));
+        assert_eq!(
+            first.index_name_by_id(index),
+            Some(&FullName::with_schema("b", "ix"))
+        );
+        assert_eq!(
+            second.index_name_by_id(index),
+            Some(&FullName::with_schema("c", "ix"))
+        );
+        assert!(
+            second
+                .get_index_impl(&FullName::with_schema("b", "ix"))
+                .is_none()
+        );
+        assert_ne!(second.get_index_impl(&original).unwrap().id(), index);
+        assert_eq!(
+            second
+                .indexes_for_table_id(table)
+                .iter()
+                .map(|item| item.id())
+                .collect::<Vec<_>>(),
+            [index]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn extension_removes_only_renamed_schema() -> testresult::TestResult {
+        let parent = postgres(
+            "CREATE EXTENSION bundle; CREATE SCHEMA src; ALTER EXTENSION bundle ADD SCHEMA src;",
+        )?
+        .freeze();
+        let context = apply(
+            child(parent),
+            "ALTER SCHEMA src RENAME TO dst; CREATE SCHEMA src; DROP EXTENSION bundle CASCADE;",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert!(context.schema_definition("src").is_some());
+        assert!(context.schema_definition("dst").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn named_bindings_follow_the_effective_layer() -> testresult::TestResult {
+        let parent = schema_postgres(
+            "CREATE SCHEMA src;
+            CREATE TYPE src.record_type AS (i integer);
+            CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
+            CREATE FOREIGN DATA WRAPPER schema_wrapper;
+            CREATE SERVER schema_server FOREIGN DATA WRAPPER schema_wrapper;
+            CREATE FOREIGN TABLE src.remote_data (id integer) SERVER schema_server;
+            CREATE FUNCTION public.schema_lexize(internal, internal, internal, internal)
+              RETURNS internal AS 'dsimple_lexize' LANGUAGE internal;
+            CREATE FUNCTION public.schema_start(internal, int4)
+              RETURNS internal AS 'prsd_start' LANGUAGE internal;
+            CREATE FUNCTION public.schema_token(internal, internal, internal)
+              RETURNS internal AS 'prsd_nexttoken' LANGUAGE internal;
+            CREATE FUNCTION public.schema_end(internal)
+              RETURNS void AS 'prsd_end' LANGUAGE internal;
+            CREATE FUNCTION public.schema_types(internal)
+              RETURNS internal AS 'prsd_lextype' LANGUAGE internal;
+            CREATE TEXT SEARCH TEMPLATE src.simple (LEXIZE = public.schema_lexize);
+            CREATE TEXT SEARCH DICTIONARY src.words (TEMPLATE = src.simple);
+            CREATE TEXT SEARCH PARSER src.tokens (
+              START = public.schema_start, GETTOKEN = public.schema_token,
+              END = public.schema_end, LEXTYPES = public.schema_types
+            );
+            CREATE TEXT SEARCH CONFIGURATION src.config (PARSER = src.tokens);
+            CREATE COLLATION src.c (locale = 'C');
+            CREATE OPERATOR FAMILY src.fam USING btree;
+            CREATE OPERATOR CLASS src.ops FOR TYPE integer USING btree FAMILY src.fam AS OPERATOR 3 =, FUNCTION 1 pg_catalog.btint4cmp(integer,integer);
+            CREATE FUNCTION src.f(integer) RETURNS integer LANGUAGE SQL AS 'SELECT $1';
+            CREATE PROCEDURE src.p() LANGUAGE SQL AS 'SELECT 1';
+            CREATE AGGREGATE src.total(integer) (SFUNC=pg_catalog.int4pl, STYPE=integer, INITCOND='0');
+            CREATE OPERATOR src.%% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=pg_catalog.int4pl);
+            CREATE FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean) RETURNS integer AS 'callback_fixture' LANGUAGE C;
+            CREATE DEFAULT CONVERSION src.conv FOR 'KOI8R' TO 'WIN1251' FROM public.callback;",
+            child(selected_root()?),
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let record = parent
+            .type_id_impl(&FullName::with_schema("src", "record_type"))
+            .unwrap();
+        let config = parent
+            .text_search_configuration(&FullName::with_schema("src", "config"))
+            .unwrap()
+            .id();
+        let foreign = parent
+            .foreign_table(&FullName::with_schema("src", "remote_data"))
+            .unwrap()
+            .id();
+        let first = apply(
+            child(parent.freeze()),
+            "ALTER SCHEMA src RENAME TO middle; CREATE SCHEMA src;",
+        )?;
+        let context = apply(child(first.freeze()), "ALTER SCHEMA middle RENAME TO dst;")?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        for (schema, visible) in [("src", false), ("middle", false), ("dst", true)] {
+            let name = |local: &str| FullName::with_schema(schema, local);
+            assert_eq!(
+                context.type_id_impl(&name("record_type")),
+                visible.then_some(record)
+            );
+            assert_eq!(context.object_kind(&name("record_type")).is_some(), visible);
+            assert_eq!(
+                context
+                    .foreign_table(&name("remote_data"))
+                    .map(|table| table.id()),
+                visible.then_some(foreign)
+            );
+            assert_eq!(
+                context
+                    .text_search_configuration(&name("config"))
+                    .map(|entry| entry.id()),
+                visible.then_some(config)
+            );
+            assert_eq!(
+                context.text_search_parser(&name("tokens")).is_some(),
+                visible
+            );
+            assert_eq!(
+                context.text_search_template(&name("simple")).is_some(),
+                visible
+            );
+            assert_eq!(
+                context.text_search_dictionary(&name("words")).is_some(),
+                visible
+            );
+            assert_eq!(context.collation_definition(&name("c")).is_some(), visible);
+            assert_eq!(context.conversion(&name("conv")).is_some(), visible);
+            assert_eq!(
+                context
+                    .operator_class_definition(&name("ops"), "btree")
+                    .is_some(),
+                visible
+            );
+            assert_eq!(
+                context
+                    .operator_family(&OperatorFamilyKey::new(name("fam"), "btree"))
+                    .is_some(),
+                visible
+            );
+            assert_eq!(
+                context
+                    .get_operator_op(&OperatorName::from_full_name(&name("%%")), true, true)
+                    .is_some(),
+                visible
+            );
+            for routine in ["p", "total", "f"] {
+                assert_eq!(
+                    !context.routine_definitions(&name(routine)).is_empty(),
+                    visible,
+                    "{schema}.{routine}"
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 impl SchemaCatalog {
-    fn schema_member_names(&self, source: &DependencyIdentity) -> Vec<FullName> {
-        self.registered_dependents(source)
-            .iter()
-            .filter_map(|edge| match edge.dependent() {
-                DependencyIdentity::Table(id) => Some(self.get_table_by_id(*id)?.0),
-                DependencyIdentity::View(id) => Some(self.get_view_by_id(*id)?.0),
-                DependencyIdentity::Sequence(id) => Some(self.get_sequence_by_id(*id)?.0),
-                DependencyIdentity::ForeignTable(id) => Some(self.foreign_table_by_id(*id)?.name()),
-                DependencyIdentity::Type(reference) => reference.name_in_catalog(self),
-                _ => None,
-            })
-            .cloned()
-            .collect()
+    fn move_schema_dependencies(
+        &mut self,
+        source: &DependencyIdentity,
+        target: &DependencyIdentity,
+        new: &str,
+    ) {
+        for owner in self.dependency_targets(source).to_vec() {
+            if matches!(owner, DependencyIdentity::Extension(_)) {
+                self.unregister_dependency(&owner, source);
+                self.register_dependency(
+                    owner,
+                    DependencyRegistration::schema_removal(new, DependencyKind::ExtensionMember),
+                );
+            }
+        }
+        self.rekey_dependency_target(source, target);
+    }
+
+    fn move_access_method_keys(&mut self, old: &FullName, new: &FullName, method: &str) {
+        if let Some(class) = self.operator_class_definition(old, method).cloned() {
+            self.operator_classes
+                .retain(|(name, item)| name != old || item.access_method() != method);
+            self.removed_operator_classes
+                .insert((old.clone(), method.to_owned()));
+            self.removed_operator_classes
+                .remove(&(new.clone(), method.to_owned()));
+            self.operator_classes.push((new.clone(), class));
+            let member =
+                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, old, method);
+            self.move_extension_member(member.clone(), member.with_name(new));
+        }
+        let key = OperatorFamilyKey::new(old.clone(), method);
+        if let Some(family) = self.operator_family(&key).cloned() {
+            self.operator_families.insert(key, None);
+            self.operator_families
+                .insert(OperatorFamilyKey::new(new.clone(), method), Some(family));
+            let member =
+                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
+            self.move_extension_member(member.clone(), member.with_name(new));
+        }
+    }
+
+    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) {
+        let routines = self.routine_definitions(old);
+        if !routines.is_empty() {
+            for routine in &routines {
+                let from = routine.ownership_identity(old);
+                let to = routine.ownership_identity(new);
+                self.function_tombstones.insert(from.clone(), None);
+                self.function_tombstones.remove(&to);
+                self.move_extension_member(from, to);
+            }
+            self.functions.replace(old, &[]);
+            self.functions.replace(new, &routines);
+        }
+        if let Some(definition) = self.conversion(old).cloned() {
+            self.conversions.move_binding(old, new, definition);
+            self.rename_extension_member(ObjectKind::CONVERSION, old, new);
+        }
+        self.move_operator_bindings(old, new);
+        if let Some(value) = self.collation_definition(old).cloned() {
+            move_binding(&mut self.collations.entries, old, new, value);
+            self.rename_extension_member(ObjectKind::COLLATION, old, new);
+        }
+        if let Some(value) = self.text_search_parser(old).cloned() {
+            move_binding(&mut self.text_search_parsers, old, new, value);
+            self.rename_extension_member(ObjectKind::TEXT_SEARCH_PARSER, old, new);
+        }
+        if let Some(value) = self.text_search_template(old).cloned() {
+            move_binding(&mut self.text_search_templates, old, new, value);
+            self.rename_extension_member(ObjectKind::TEXT_SEARCH_TEMPLATE, old, new);
+        }
+        if let Some(value) = self.text_search_configuration(old).cloned() {
+            move_binding(&mut self.text_search_configurations, old, new, value);
+            self.rename_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, old, new);
+        }
+        if let Some(value) = self.text_search_dictionary(old).cloned() {
+            move_binding(&mut self.text_search_dictionaries, old, new, value);
+            self.rename_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, old, new);
+        }
+    }
+
+    fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {
+        let operator = OperatorName::from_full_name(old);
+        let key = operator.to_name_string();
+        let destination = OperatorName::from_full_name(new).to_name_string();
+        for (left, right) in [(true, true), (true, false), (false, true)] {
+            if let Some(definition) = self.get_operator_op(&operator, left, right).cloned() {
+                let (map, empty) = if !left {
+                    (
+                        &mut self.right_unary_operators,
+                        OperatorDefinition::right_unary(&[]),
+                    )
+                } else if !right {
+                    (
+                        &mut self.left_unary_operators,
+                        OperatorDefinition::left_unary(&[]),
+                    )
+                } else {
+                    (&mut self.binary_operators, OperatorDefinition::binary(&[]))
+                };
+                map.insert(&key, empty);
+                map.insert(&destination, definition);
+            }
+        }
     }
 
     fn move_schema_entry(&mut self, old: &FullName, new: &FullName) {
@@ -146,14 +432,28 @@ impl SchemaCatalog {
         {
             self.renamed_types.insert(old.clone());
             self.renamed_types.remove(new);
+            let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+                ObjectKind::DOMAIN
+            } else {
+                ObjectKind::TYPE
+            };
             self.types.store_definition(new, definition, Some(id));
             self.rename_generated_array(new);
-            self.rename_extension_member(ObjectKind::TYPE, old, new);
+            self.rename_extension_member(kind, old, new);
         }
         let Some(kind) = self.object_kind(old) else {
             return;
         };
-        self.move_schema_indexes(old, new);
+        if kind == Kind::composite_type() {
+            self.renamed_relations.insert(old.clone());
+            self.renamed_relations.remove(new);
+            self.objects.insert(&new.to_string(), kind);
+            return;
+        }
+        if kind == Kind::index() {
+            self.move_schema_index(old, new);
+            return;
+        }
         let object = if let Some(table) = self.get_table_impl(old).cloned() {
             self.renamed_tables.insert(old.clone());
             self.renamed_tables.remove(new);
@@ -183,26 +483,30 @@ impl SchemaCatalog {
         self.objects.insert(&new.to_string(), kind);
     }
 
-    fn move_schema_indexes(&mut self, old: &FullName, new: &FullName) {
-        let (Some(source), Some(destination)) = (old.schema(), new.schema()) else {
+    fn move_schema_index(&mut self, old: &FullName, new: &FullName) {
+        let Some(index) = self.get_index_impl(old).cloned() else {
             return;
         };
-        let indexes = self
-            .indexes_for_relation(old)
-            .into_iter()
-            .cloned()
-            .collect::<Vec<_>>();
-        for index in indexes {
-            let original = index.name().replace_schema(source);
-            let name = original.replace_schema(destination);
-            let dropped = std::sync::Arc::make_mut(&mut self.dropped_indexes);
-            dropped.insert(original);
-            dropped.remove(&name);
-            self.renamed_relations.remove(&name);
-            self.view_tombstones.remove(&name);
-            self.objects.insert(&name.to_string(), Kind::index());
-            self.index_names.insert(index.id(), name.clone());
-            self.indexes.insert(&name.to_string(), index);
+        if self.index_name_by_id(index.id()) != Some(old) {
+            return;
         }
+        let dropped = std::sync::Arc::make_mut(&mut self.dropped_indexes);
+        dropped.insert(old.clone());
+        dropped.remove(new);
+        self.renamed_relations.remove(new);
+        self.view_tombstones.remove(new);
+        self.objects.insert(&new.to_string(), Kind::index());
+        self.index_names.insert(index.id(), new.clone());
+        self.indexes.insert(&new.to_string(), index);
     }
+}
+
+fn move_binding<T>(
+    entries: &mut HashMap<FullName, Option<T>>,
+    old: &FullName,
+    new: &FullName,
+    value: T,
+) {
+    entries.insert(old.clone(), None);
+    entries.insert(new.clone(), Some(value));
 }

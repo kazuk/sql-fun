@@ -221,7 +221,7 @@ pub(super) struct SchemaCatalog {
         std::collections::HashMap<FullName, Option<TextSearchConfigurationDefinition>>,
     text_search_dictionaries:
         std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
-    operator_classes: Vec<OperatorClassDefinition>,
+    operator_classes: Vec<(FullName, OperatorClassDefinition)>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
     triggers: std::collections::HashMap<TriggerIdentity, Option<CreateTrigger>>,
@@ -484,15 +484,16 @@ impl SchemaCatalog {
     ) -> Vec<&'a CreateIndex> {
         indexes.retain(|index| {
             matches(index)
-                && !self.dropped_indexes.contains(index.name())
-                && !self.indexes.contains(&index.name().to_string())
+                && !self.index_names.contains_key(&index.id())
+                && self.index_name_by_id(index.id()).is_some()
         });
-        indexes.extend(
-            self.indexes
-                .iter()
-                .map(|(_, index)| index)
-                .filter(|index| matches(index) && !self.dropped_indexes.contains(index.name())),
-        );
+        indexes.extend(self.indexes.iter().filter_map(|(key, index)| {
+            (matches(index)
+                && self
+                    .index_name_by_id(index.id())
+                    .is_some_and(|name| name.to_string() == key))
+            .then_some(index)
+        }));
         indexes
     }
 }
@@ -526,12 +527,18 @@ impl IndexInfoRead for SchemaCatalog {
         })
     }
 
+    fn index_name_by_id(&self, id: IndexId) -> Option<&FullName> {
+        let name = self
+            .index_names
+            .get(&id)
+            .or_else(|| self.base.index_name_by_id(id))?;
+        self.get_index_impl(name)
+            .filter(|index| index.id() == id)
+            .map(|_| name)
+    }
+
     fn get_index_by_id(&self, id: IndexId) -> Option<&CreateIndex> {
-        let name = match self.index_names.get(&id) {
-            Some(name) => name,
-            None => self.base.get_index_by_id(id)?.name(),
-        };
-        self.get_index_impl(name).filter(|index| index.id() == id)
+        self.get_index_impl(self.index_name_by_id(id)?)
     }
 
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
@@ -1032,6 +1039,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     fn operator_classes(&self) -> Vec<&OperatorClassDefinition> {
         self.operator_classes
             .iter()
+            .map(|(_, class)| class)
             .chain(self.base.operator_classes().into_iter().filter(|class| {
                 !self
                     .removed_operator_classes
@@ -1073,7 +1081,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
 impl SchemaCatalog {
     fn remove_operator_class(&mut self, name: &FullName, method: &str) {
         self.operator_classes
-            .retain(|class| class.access_method() != method || !class.matches_name(name));
+            .retain(|(key, class)| class.access_method() != method || key != name);
         self.removed_operator_classes
             .insert((name.clone(), method.to_owned()));
         self.clear_dependency_sources(&DependencyIdentity::OperatorClass(
@@ -1162,7 +1170,10 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
             &class.qualified_name(),
             class.access_method(),
         ));
-        self.inner.catalog.operator_classes.push(class.clone());
+        self.inner
+            .catalog
+            .operator_classes
+            .push((class.qualified_name(), class.clone()));
         self.publish_operator_family(family)
     }
 
@@ -1387,6 +1398,21 @@ impl SchemaCatalog {
 }
 
 impl BaseParseContext for SchemaCatalog {
+    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
+        self.base.visit_schema_keys(visit);
+        self.local_named_objects(&mut |kind, name| match kind {
+            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
+                visit(name, Some(method))
+            }
+            _ => visit(name, None),
+        });
+        self.local_routines(&mut |name, _| visit(name, None));
+        self.local_operators(&mut |name, _, _| visit(name, None));
+        for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
+            visit(name, None);
+        }
+    }
+
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         // A layer can retain inherited siblings beside its own declarations.
         // Comparing signatures with the parent would also drop a local recreation.
@@ -1417,15 +1443,10 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        for schema in self
-            .schemas
-            .iter()
-            .filter_map(|(_, schema)| schema.as_ref())
-        {
-            visit(
-                NamedCatalogKind::Schema,
-                &FullName::from_local_name(schema.name()),
-            );
+        for (key, schema) in self.schemas.iter() {
+            if schema.is_some() {
+                visit(NamedCatalogKind::Schema, &FullName::from_local_name(&key));
+            }
         }
         for name in defined_keys(&self.languages) {
             visit(NamedCatalogKind::Language, name);
@@ -1473,11 +1494,8 @@ impl BaseParseContext for SchemaCatalog {
                 identity.name(),
             );
         }
-        for class in &self.operator_classes {
-            visit(
-                NamedCatalogKind::OperatorClass(class.access_method()),
-                &class.qualified_name(),
-            );
+        for (name, class) in &self.operator_classes {
+            visit(NamedCatalogKind::OperatorClass(class.access_method()), name);
         }
         for key in defined_keys(&self.operator_families) {
             visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
@@ -2783,10 +2801,10 @@ impl ConflictInfoRead for SchemaCatalog {
         name: &FullName,
         method: &str,
     ) -> Option<&OperatorClassDefinition> {
-        if let Some(class) = self
+        if let Some((_, class)) = self
             .operator_classes
             .iter()
-            .find(|class| class.matches_name(name) && class.access_method() == method)
+            .find(|(key, class)| key == name && class.access_method() == method)
         {
             Some(class)
         } else {

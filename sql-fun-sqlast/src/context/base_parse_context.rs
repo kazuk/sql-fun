@@ -124,6 +124,10 @@ pub trait BaseParseContext:
     /// Enumerate objects identified by name that belong to this catalog layer.
     fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {}
 
+    /// Visit candidate schema keys across layers, including the method for access-method objects.
+    /// Callers check visibility against the effective catalog.
+    fn visit_schema_keys(&self, _visit: &mut dyn FnMut(&FullName, Option<&str>)) {}
+
     /// Return the validated declaration for a visible procedural language.
     fn language_definition(&self, _name: &FullName) -> Option<&LanguageDefinition> {
         None

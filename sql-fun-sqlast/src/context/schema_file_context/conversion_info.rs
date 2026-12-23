@@ -24,6 +24,30 @@ pub(super) struct ConversionLayer {
 }
 
 impl ConversionLayer {
+    pub(super) fn names(&self) -> impl Iterator<Item = &FullName> {
+        self.definitions.keys()
+    }
+
+    pub(super) fn move_binding(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        definition: ConversionDefinition,
+    ) {
+        if let Some(key) = definition.default_key()
+            && let (Some(source), Some(destination)) = (old.schema(), new.schema())
+        {
+            self.defaults
+                .insert(DefaultConversionKey::new(source, key.encodings()), None);
+            self.defaults.insert(
+                DefaultConversionKey::new(destination, key.encodings()),
+                Some(new.clone()),
+            );
+        }
+        self.definitions.insert(old.clone(), None);
+        self.definitions.insert(new.clone(), Some(definition));
+    }
+
     fn insert(&mut self, definition: &ConversionDefinition) {
         if let Some(key) = definition.default_key() {
             self.defaults.insert(key, Some(definition.name().clone()));

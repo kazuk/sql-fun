@@ -109,10 +109,12 @@ mod drop_index;
 mod drop_schema;
 mod drop_sequence;
 mod drop_type;
+mod rename_schema;
 pub use self::drop_extension::DropExtension;
 pub use self::drop_index::{DropIndex, DropIndexTarget};
 pub use self::drop_schema::{DropSchema, SchemaTarget};
 pub use self::drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget};
+pub use self::rename_schema::RenameSchema;
 pub use drop_cast::DropCast;
 pub use drop_type::DropType;
 mod drop_view;
@@ -630,6 +632,8 @@ pub enum SemAst {
     DropExtension(DropExtension),
     /// Analyzed PostgreSQL index removal.
     DropIndex(DropIndex),
+    /// PostgreSQL schema rename.
+    RenameSchema(RenameSchema),
     /// Analyzed PostgreSQL schema removal.
     DropSchema(DropSchema),
     /// A PostgreSQL DROP TYPE or DROP DOMAIN statement.
@@ -721,6 +725,7 @@ impl SemAst {
             Self::AlterSequence(sequence) => sequence.visit_references(visitor),
             Self::DropRule(rule) => rule.visit_references(visitor),
             Self::DropTrigger(trigger) => trigger.visit_references(visitor),
+            Self::RenameSchema(schema) => schema.visit_references(visitor),
             Self::CreateSchema(schema) => schema.visit_references(visitor),
             Self::CreateRule(rule) => rule.visit_references(visitor),
             Self::CreateTrigger(trigger) => trigger.visit_references(visitor),

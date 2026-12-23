@@ -29,6 +29,7 @@ SQL parser can be analyzed or executed.
 - Other schema statements: [sequences](statements/sequences.md),
   [CREATE and DROP COLLATION](statements/collation.md),
   [CREATE SCHEMA](statements/create-schema.md),
+  [ALTER SCHEMA](statements/alter-schema.md),
   [DROP SCHEMA](statements/drop-schema.md),
   [ALTER ... OWNER TO](statements/alter-owner.md),
   [CREATE EXTENSION](statements/create-extension.md),

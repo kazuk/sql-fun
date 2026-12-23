@@ -332,6 +332,7 @@ impl RetainSqliteTypes for StatementNode {
             | Self::AlterSequence(_)
             | Self::DropExtension(_)
             | Self::DropIndex(_)
+            | Self::RenameSchema(_)
             | Self::DropSchema(_)
             | Self::DropSequence(_)
             | Self::DropType(_)

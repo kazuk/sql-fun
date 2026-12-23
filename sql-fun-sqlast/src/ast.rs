@@ -393,6 +393,7 @@ pub(crate) enum StatementNode {
     DropSequence(DropSequence),
     DropExtension(DropExtension),
     DropIndex(DropIndex),
+    RenameSchema(RenameSchema),
     DropSchema(DropSchema),
     DropType(DropType),
     #[allow(
@@ -882,6 +883,12 @@ pub(crate) struct DropExtension {
     if_exists: bool,
     #[getter(copy)]
     behavior: DropBehavior,
+}
+
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct RenameSchema {
+    original: String,
+    destination: String,
 }
 
 #[derive(Debug, Clone, derive_getters::Getters)]

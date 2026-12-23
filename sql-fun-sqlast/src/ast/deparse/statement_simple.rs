@@ -2,8 +2,8 @@ use crate::ast::{
     AlterFunction, AlterOwner, AlterProcedure, AlterSequence, CastTarget, Comment, Dialect,
     DropBehavior, DropExtension, DropFunction, DropIndex, DropProcedure, DropSchema, DropSequence,
     DropTable, DropType, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind,
-    ObjectTarget, ProcedureChange, Role, Sequence, SyntaxOption, SyntaxValue, VariableSet,
-    VariableSetKind, View, ViewCheckOption,
+    ObjectTarget, ProcedureChange, RenameSchema, Role, Sequence, SyntaxOption, SyntaxValue,
+    VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     create_transform::CreateTransform,
     ddl::FunctionOption,
@@ -720,6 +720,16 @@ mod drop_index_tests {
     #[case::multiple("DROP INDEX a, s.b CASCADE")]
     fn preserves_postgres_structure(#[case] sql: &str) {
         assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for RenameSchema {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("ALTER SCHEMA")?;
+        writer.sql("ALTER SCHEMA ");
+        writer.ident(self.original())?;
+        writer.sql(" RENAME TO ");
+        writer.ident(self.destination())
     }
 }
 

@@ -861,3 +861,36 @@ fn absent_index_traverses_schema_layers_to_builtin_root() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+#[test]
+fn typed_columns_keep_their_declarations_after_dropping_the_source_type()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = heavy::builtin_root()?;
+    let create = r#"CREATE TYPE public.shape AS (a varchar(4) COLLATE "C", b integer);
+                    CREATE TABLE public.items OF public.shape;"#;
+    for changes in [
+        "",
+        "ALTER TABLE public.items NOT OF; DROP TYPE public.shape;",
+    ] {
+        let dump = load_schema(&root, &format!("{create}{changes}"))?;
+        assert!(dump.problems().is_empty(), "{:?}", dump.problems());
+        let table = dump
+            .get_table(&TableName::from(FullName::with_schema("public", "items")))
+            .unwrap();
+        assert_eq!(table.of_type().is_some(), changes.is_empty());
+        let a = table.get_column_def(&ColumnName::from("a")).unwrap();
+        assert!(dump.same_catalog_type(
+            a.get_type().unwrap(),
+            &TypeReference::from_master_type_name("varchar")
+        ));
+        assert_eq!(a.requested_type().unwrap().typmod(), Some(8));
+        assert_eq!(
+            a.declaration_collation().lookup().unwrap().resolved_name(),
+            Some(&FullName::with_schema("pg_catalog", "C"))
+        );
+        let b = table.get_column_def(&ColumnName::from("b")).unwrap();
+        assert!(b.requested_type().unwrap().typmod().is_none());
+        assert!(b.declaration_collation().lookup().is_none());
+    }
+    Ok(())
+}

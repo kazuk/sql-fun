@@ -198,9 +198,9 @@ columns. Compatible same-name columns share a position. Incompatible types
 or conflicting defaults without an explicit override can prevent creation.
 `CREATE TABLE name OF composite_type` takes its column names, order and types
 from the selected composite type. Column options can refine those declarations.
-Analysis currently loses field type modifiers such as the length in
-`varchar(4)` and explicit field collations when creating the table
-([#1740](https://github.com/kazuk/sql-fun/issues/1740)).
+The table also retains type modifiers and explicit collations. For example,
+a field declared as `varchar(4) COLLATE "C"` keeps both its length limit and
+its collation.
 
 ```sql
 CREATE TABLE events (id integer NOT NULL, label text) PARTITION BY RANGE (id);

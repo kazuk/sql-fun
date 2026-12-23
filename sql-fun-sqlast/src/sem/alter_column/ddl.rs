@@ -23,16 +23,10 @@ use crate::{
 };
 
 impl ColumnAttributeAction {
-    pub(crate) fn phase_from_ast_command(ast: &AstAlterCommand) -> Option<u8> {
-        if let AstAlterCommand::Postgres(command) = ast {
-            Self::phase_from_ast_operation(&command.operation())
-        } else {
-            None
-        }
+    pub(crate) fn is_ast_command(ast: &AstAlterCommand) -> bool {
+        matches!(ast, AstAlterCommand::Postgres(command) if Self::is_ast_operation(&command.operation()))
     }
-}
 
-impl ColumnAttributeAction {
     pub(crate) const fn ast_operation_drops_not_null(ast: &AstAlterOperation) -> bool {
         matches!(ast, AstAlterOperation::DropNotNull)
     }
@@ -69,15 +63,16 @@ impl ColumnAttributeAction {
         }
     }
 
-    pub(crate) const fn phase_from_ast_operation(ast: &AstAlterOperation) -> Option<u8> {
-        match ast {
-            AstAlterOperation::DropNotNull | AstAlterOperation::DropExpression => Some(0),
-            AstAlterOperation::SetNotNull => Some(1),
-            AstAlterOperation::SetStatistics
-            | AstAlterOperation::SetOptions
-            | AstAlterOperation::ResetOptions => Some(2),
-            _ => None,
-        }
+    pub(crate) const fn is_ast_operation(ast: &AstAlterOperation) -> bool {
+        matches!(
+            ast,
+            AstAlterOperation::DropNotNull
+                | AstAlterOperation::DropExpression
+                | AstAlterOperation::SetNotNull
+                | AstAlterOperation::SetStatistics
+                | AstAlterOperation::SetOptions
+                | AstAlterOperation::ResetOptions
+        )
     }
 }
 

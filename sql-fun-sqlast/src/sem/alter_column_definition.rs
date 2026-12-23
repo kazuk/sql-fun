@@ -146,7 +146,9 @@ mod tests {
         assert!(
             result
                 .context()
-                .has_reported_problem("alter_column_definition_syntax")
+                .problems()
+                .iter()
+                .any(|problem| problem.code() == "alter_column_definition_syntax")
         );
         Ok(())
     }

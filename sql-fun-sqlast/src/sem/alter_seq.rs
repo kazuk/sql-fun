@@ -427,7 +427,7 @@ mod rename_analysis_tests {
         };
         context.begin_parameter_type_analysis();
         let statement =
-            RelationAlteration::from_ast_inner(&syntax, &mut context, Some(&source_span()))?;
+            RelationAlteration::analyze_non_table(&syntax, &mut context, Some(&source_span()))?;
         let SemAst::AlterSequence(alter) = statement else {
             panic!("expected analyzed ALTER SEQUENCE");
         };

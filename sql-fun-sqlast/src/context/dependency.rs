@@ -1193,10 +1193,6 @@ pub(crate) struct DependencyDropAnalysis {
 }
 
 impl DependencyDropAnalysis {
-    pub(crate) fn removes_index(&self, index: IndexId) -> bool {
-        self.removed.contains(&DependencyIdentity::Index(index))
-    }
-
     pub(crate) fn resolve(
         &mut self,
         context: &impl ParseContext,

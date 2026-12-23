@@ -474,9 +474,12 @@ mod analysis_tests {
         );
         if let Some(code) = code {
             assert!(
-                pair.context().has_reported_problem(code),
+                pair.context()
+                    .problems()
+                    .iter()
+                    .any(|problem| problem.code() == code),
                 "{:?}",
-                pair.context().reported_problems()
+                pair.context().problems()
             );
         }
         let table = pair
@@ -509,7 +512,7 @@ mod analysis_tests {
                 .is_skipped()
         );
         assert!(alter.is_no_op());
-        assert!(result.context().reported_problems().is_empty());
+        assert!(result.context().problems().is_empty());
         Ok(())
     }
 
@@ -531,7 +534,9 @@ mod analysis_tests {
         assert_eq!(
             result
                 .context()
-                .has_reported_problem("alter_column_default_conversion"),
+                .problems()
+                .iter()
+                .any(|problem| problem.code() == "alter_column_default_conversion"),
             !valid
         );
         Ok(())
@@ -590,7 +595,9 @@ mod using_expression_tests {
         assert_eq!(
             result
                 .context()
-                .has_reported_problem("alter_column_using_expression"),
+                .problems()
+                .iter()
+                .any(|problem| problem.code() == "alter_column_using_expression"),
             !valid
         );
         Ok(())
@@ -606,7 +613,7 @@ impl AlterColumnType {
     pub(crate) fn supports_commands(commands: &[AstAlterCommand]) -> bool {
         commands.iter().all(|command| {
             Self::ast_definition(command).is_some()
-                || ColumnAttributeAction::phase_from_ast_command(command).is_some()
+                || ColumnAttributeAction::is_ast_command(command)
                 || ActivationChange::from_ast(command).is_some()
         })
     }
@@ -623,7 +630,7 @@ impl AlterColumnType {
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
-        original: Option<&dyn TableInfoRead>,
+        original: &dyn TableInfoRead,
     ) -> Result<SemAst, AnalysisError> {
         let source = source.ok_or_else(|| {
             AnalysisError::unexpected_input_error("ALTER COLUMN source association")
@@ -632,8 +639,7 @@ impl AlterColumnType {
         let target = context.resolve_table_name(&requested);
         let table = target.as_ref().unwrap_or(&requested);
         let definition = if let Some(name) = &target {
-            let row: &dyn TableInfoRead = original.unwrap_or(context);
-            row.get_table_impl(name.full_name()).cloned()
+            original.get_table_impl(name.full_name()).cloned()
         } else {
             None
         };
@@ -643,7 +649,6 @@ impl AlterColumnType {
                 .is_none();
         let mut names = Vec::new();
         let mut commands = Vec::new();
-        let mut staged = definition.clone();
         for command in ast.commands() {
             if let Some((name, syntax)) = Self::ast_definition(command) {
                 let column = ColumnName::from(name);
@@ -661,16 +666,8 @@ impl AlterColumnType {
                     skipped,
                 )?;
                 commands.push(AlterObjSubCommand::column_type(&change));
-            } else if ColumnAttributeAction::phase_from_ast_command(command).is_some() {
-                commands.push(AlterObjSubCommand::from_ast_column_attribute(
-                    command,
-                    context,
-                    table,
-                    &mut staged,
-                    skipped,
-                )?);
             } else {
-                todo!("type changes mixed with other unimplemented ALTER operations");
+                return AnalysisError::raise_unexpected_input("expected a column type pass");
             }
         }
         let mut statement =

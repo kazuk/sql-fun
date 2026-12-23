@@ -189,7 +189,7 @@ impl RowSecurityChange {
         let mut commands = Vec::new();
         for command in ast.commands() {
             let Some(action) = RowSecurityAction::from_ast(command) else {
-                todo!("row security combined with other ALTER operations (#1104)");
+                return AnalysisError::raise_unexpected_input("expected a row-security pass");
             };
             commands.push(AlterObjSubCommand::row_security(&Self::new(
                 action, outcome,

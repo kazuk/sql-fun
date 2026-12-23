@@ -2,7 +2,9 @@ use crate::sem::ForeignActions;
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
 use crate::sem::IndexId;
-use crate::sem::{SequenceId, TableId, TransformDefinition, TransformIdentity};
+use crate::sem::{
+    SemAst, SequenceId, TableAlterRequest, TableId, TransformDefinition, TransformIdentity,
+};
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -396,11 +398,6 @@ impl TestParseContext {
         self.set_get_table_impl_result(&table_full_name, &Some(table_definition));
     }
 
-    /// get alter table command length
-    pub fn alter_tables_len(&self) -> usize {
-        self.alter_tables.len()
-    }
-
     /// get applied create index length
     pub fn create_indexes_len(&self) -> usize {
         self.create_indexes.len()
@@ -436,6 +433,10 @@ impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
 }
 
 impl TableInfoWrite for TestParseContext {
+    fn execute_table_alter(&mut self, _: TableAlterRequest<'_>) -> Result<SemAst, AnalysisError> {
+        AnalysisError::raise_unexpected_input("ALTER TABLE requires a SchemaFileContext fixture")
+    }
+
     fn apply_alter_table(
         &mut self,
         alter_table: &AlterTable,

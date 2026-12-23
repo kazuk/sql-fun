@@ -13,8 +13,8 @@ use crate::{
     },
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnAttributeAction,
-        ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, Constraint, CreateTable, SemAst,
+        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnConstraint,
+        ColumnConstraintTrait, ColumnDefinition, Constraint, CreateTable, SemAst,
         SourcePathWithSpan, problem::AlterColumnProblem, traversal::SemanticVisitor,
     },
 };
@@ -270,32 +270,6 @@ impl AlterConstraint {
             .any(|command| Self::ast_command(command).is_some())
     }
 
-    pub(crate) fn from_ast_command(
-        command: &PostgresAlterCommand,
-        context: &mut impl ParseContext,
-        requested: &TableName,
-    ) -> Result<Option<AlterObjSubCommand>, AnalysisError> {
-        if !Self::is_operation(command.operation()) {
-            return Ok(None);
-        }
-        let table = context.resolve_table_name(requested);
-        let mut definition = if let Some(table) = &table {
-            context.get_table_impl(table.full_name()).cloned()
-        } else {
-            context.report_analysis_problem(AnalysisProblem::relation_not_found(requested))?;
-            None
-        };
-        let change = Self::resolve_staged(
-            command,
-            context,
-            table.as_ref(),
-            &mut definition,
-            false,
-            &mut DependencyDropAnalysis::default(),
-        )?;
-        Ok(Some(AlterObjSubCommand::ChangeConstraint(Box::new(change))))
-    }
-
     const fn is_operation(operation: AlterOperation) -> bool {
         matches!(
             operation,
@@ -305,7 +279,7 @@ impl AlterConstraint {
         )
     }
 
-    pub(crate) fn ast_command(ast: &AstAlterCommand) -> Option<&PostgresAlterCommand> {
+    fn ast_command(ast: &AstAlterCommand) -> Option<&PostgresAlterCommand> {
         if let AstAlterCommand::Postgres(command) = ast
             && Self::is_operation(command.operation())
         {
@@ -340,18 +314,7 @@ impl AlterConstraint {
         }
         let mut commands = Vec::new();
         let mut drops = DependencyDropAnalysis::default();
-        let mut ordered: Vec<_> = ast.commands().iter().collect();
-        ordered.sort_by_key(|command| {
-            Self::ast_command(command).map_or_else(
-                || ColumnAttributeAction::phase_from_ast_command(command).unwrap_or(2),
-                |command| match command.operation() {
-                    AlterOperation::DropConstraint => 0,
-                    AlterOperation::ValidateConstraint => 3,
-                    _ => 2,
-                },
-            )
-        });
-        for command in ordered {
+        for command in ast.commands() {
             if let Some(command) = Self::ast_command(command) {
                 let change = Self::resolve_staged(
                     command,
@@ -363,20 +326,8 @@ impl AlterConstraint {
                 )?
                 .with_relation_options(ast);
                 commands.push(AlterObjSubCommand::ChangeConstraint(Box::new(change)));
-            } else if ColumnAttributeAction::phase_from_ast_command(command).is_some() {
-                commands.push(AlterObjSubCommand::from_ast_column_attribute(
-                    command,
-                    context,
-                    table.as_ref().unwrap_or(&requested),
-                    &mut definition,
-                    skipped,
-                )?);
             } else {
-                commands.push(AlterObjSubCommand::from_ast(
-                    command,
-                    context,
-                    table.as_ref().unwrap_or(&requested),
-                )?);
+                return AnalysisError::raise_unexpected_input("expected a constraint change");
             }
         }
         Ok(SemAst::alter_table(&AlterTable::resolved_commands(
@@ -387,7 +338,7 @@ impl AlterConstraint {
         )))
     }
 
-    pub(crate) fn with_relation_options(mut self, ast: &AstAlterRelation) -> Self {
+    fn with_relation_options(mut self, ast: &AstAlterRelation) -> Self {
         self.only = ast.only();
         self.relation_if_exists = ast.if_exists();
         self
@@ -397,7 +348,7 @@ impl AlterConstraint {
         &self.dependency_removals
     }
 
-    pub(crate) fn resolve_staged(
+    fn resolve_staged(
         command: &PostgresAlterCommand,
         context: &mut impl ParseContext,
         table: Option<&TableName>,

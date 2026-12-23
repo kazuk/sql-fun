@@ -99,7 +99,7 @@ index-adoption	project	index-adoption.sql	29	17,18,19
 drop-index	project	drop-index.sql	13	17,18,19
 index-rename	project	index-rename.sql	13	17,18,19
 replica-identity	project	replica-identity.sql	32	17,18,19
-row-security	project	row-security.sql	12	17,18,19
+row-security	project	row-security.sql	13	17,18,19
 recursive-ctes	builtin	-	18	17,18,19
 recursive-search-cycle	project	recursive-search-cycle.sql	13	17,18,19
 recursive-search-cycle-lint	project	recursive-search-cycle.sql	5	17,18,19

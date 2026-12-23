@@ -495,8 +495,19 @@ table does not propagate these flags to inherited tables or partitions.
 A missing table produces `table_not_found`, unless `IF EXISTS` skips it. An
 existing relation of another kind, such as a view, also produces
 `table_not_found`, including with `IF EXISTS`. Rejected or skipped alterations
-do not change the catalog. Row-security actions combined with other ALTER
-operation families remain unimplemented ([#1104](https://github.com/kazuk/sql-fun/issues/1104)).
+do not change the catalog.
+
+You can combine row-security actions with other supported changes in one
+statement. For example, this statement enables row security and makes
+column `a` required. If either change fails, neither takes effect.
+
+```sql
+ALTER TABLE t ENABLE ROW LEVEL SECURITY, ALTER COLUMN a SET NOT NULL;
+```
+
+The limits on other actions still apply. In particular, you cannot combine
+row-security actions with a column type change
+([#1057](https://github.com/kazuk/sql-fun/issues/1057)).
 
 These flags are schema metadata. Analysis does not evaluate policies or runtime
 permissions, filter result rows, or change result-column types and nullability.

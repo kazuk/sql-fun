@@ -168,3 +168,63 @@ fn non_table_alter_cannot_change_a_table(#[case] kind: &str) -> testresult::Test
     assert!(!table.row_security_forced());
     Ok(())
 }
+
+#[test]
+fn mixed_passes_publish_together_after_analysis() -> testresult::TestResult {
+    use crate::context::TableInfoWrite;
+
+    let context = catalog::seed("CREATE TABLE t(a integer)", "17")?;
+    let sql = public_analysis::statement(
+        "ALTER TABLE t ENABLE ROW LEVEL SECURITY, ALTER a SET NOT NULL,
+         FORCE ROW LEVEL SECURITY, ALTER a DROP NOT NULL, DISABLE ROW LEVEL SECURITY",
+        Dialect::postgres(),
+    );
+    let (ast, mut context) = AlterTable::analyze(&sql, context)?.into_parts();
+    let statement = ast.alter_table_statement().unwrap();
+    assert_eq!(
+        statement.resolved_target(&context),
+        Some(catalog::table_name())
+    );
+    assert_eq!(statement.commands().len(), 5);
+    assert_eq!(catalog::column(&context, "a").is_not_null(), Some(false));
+    let before = context.get_table(&catalog::table_name()).unwrap();
+    assert!(!before.row_security_forced());
+    assert!(before.alter_statements().is_empty());
+
+    context.apply_alter_table(statement)?;
+    let after = context.get_table(&catalog::table_name()).unwrap();
+    assert_eq!(after.alter_statements().len(), 1);
+    assert!(!after.row_security_enabled());
+    assert!(after.row_security_forced());
+    assert_eq!(catalog::column(&context, "a").is_not_null(), Some(true));
+    Ok(())
+}
+
+#[test]
+fn rejected_companion_retains_security_outcome_without_publication() -> testresult::TestResult {
+    let context = catalog::seed("CREATE TABLE t(a integer)", "17")?;
+    let result = catalog::apply(
+        context,
+        "ALTER TABLE t ALTER a SET NOT NULL, ENABLE ROW LEVEL SECURITY, ALTER missing SET NOT NULL",
+    )?;
+    let statement = result.ast().alter_table_statement().unwrap();
+    assert!(statement.validate_analysis().is_err());
+    assert_eq!(
+        statement
+            .commands()
+            .last()
+            .unwrap()
+            .row_security_change()
+            .unwrap()
+            .outcome(),
+        RowSecurityOutcome::applicable()
+    );
+    let table = result.context().get_table(&catalog::table_name()).unwrap();
+    assert!(table.alter_statements().is_empty());
+    assert!(!table.row_security_enabled());
+    assert_eq!(
+        catalog::column(result.context(), "a").is_not_null(),
+        Some(false)
+    );
+    Ok(())
+}

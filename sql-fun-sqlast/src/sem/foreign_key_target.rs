@@ -2,7 +2,7 @@
 
 use crate::{
     ast::Dialect,
-    context::{ParseContext, dependency::DependencyDropAnalysis},
+    context::ParseContext,
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateIndex, CreateTable, TableId, TypeReference,
@@ -73,7 +73,6 @@ pub(crate) struct ForeignKeyIndexScope<'a> {
     table: &'a NamesFullName,
     definition: Option<&'a CreateTable>,
     indexes: &'a [CreateIndex],
-    drops: Option<&'a DependencyDropAnalysis>,
     adoptions: Option<&'a IndexAdoptions>,
 }
 
@@ -82,13 +81,11 @@ impl<'a> ForeignKeyIndexScope<'a> {
         table: &'a NamesFullName,
         definition: Option<&'a CreateTable>,
         indexes: &'a [CreateIndex],
-        drops: Option<&'a DependencyDropAnalysis>,
     ) -> Self {
         Self {
             table,
             definition,
             indexes,
-            drops,
             adoptions: None,
         }
     }
@@ -285,12 +282,7 @@ impl ForeignKeyTarget {
         let existing = context.indexes_for_table_id(id);
         let candidates = existing
             .into_iter()
-            .filter(|index| {
-                !scope
-                    .drops
-                    .is_some_and(|drops| drops.removes_index(index.id()))
-                    && (!local || !scope.replaces_index(index.name()))
-            })
+            .filter(|index| !local || !scope.replaces_index(index.name()))
             .chain(scope.indexes.iter().filter(|_| local))
             .filter(|index| {
                 index.can_support_foreign_key(columns)
@@ -346,11 +338,9 @@ mod test_foreign_key_bindings {
             TableInfoWrite,
         },
         names::{ColumnName, FullName},
-        sem::{
-            AlterObjSubCommand, AnalysisProblem, Constraint, CreateTable, SemAst,
-            relation_alteration::RelationAlteration,
-        },
+        sem::{AlterObjSubCommand, AnalysisProblem, Constraint, CreateTable, SemAst},
         test_helpers::foreign_keys as fk,
+        test_helpers::schema_creation,
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_statement},
             source_span,
@@ -535,9 +525,9 @@ mod test_foreign_key_bindings {
         sql: &str,
     ) -> testresult::TestResult<(AstAndContextPair<SchemaFileContext>, Vec<AnalysisProblem>)> {
         let source = source_span();
-        context.begin_parameter_type_analysis();
         let analyzed = match ownership_statement(sql)? {
             StatementNode::Table(table) => {
+                context.begin_parameter_type_analysis();
                 let mut names = CreateTable::constraint_names_from_ast(&table, &context);
                 SemAst::create_table(&CreateTable::from_ast_inner(
                     &table,
@@ -547,11 +537,15 @@ mod test_foreign_key_bindings {
                 )?)
             }
             StatementNode::AlterRelation(alteration) => {
-                RelationAlteration::from_ast_inner(&alteration, &mut context, Some(&source))?
+                schema_creation::analyze_alter(&mut context, &alteration)?
             }
             _ => panic!("foreign key declaration"),
         };
-        let suppressed = context.analysis_state_mut().take_problems();
+        let suppressed = if analyzed.as_create_table().is_some() {
+            context.analysis_state_mut().take_problems()
+        } else {
+            context.discard_diagnostics()
+        };
         let context = if let Some(table) = analyzed.as_create_table() {
             context.apply_create_table(table)?
         } else {

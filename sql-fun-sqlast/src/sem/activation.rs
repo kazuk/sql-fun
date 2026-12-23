@@ -6,7 +6,7 @@ use crate::{
     names::{FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateTable, Kind,
-        RelationAlteration, RuleIdentity, SemAst, SourcePathWithSpan, TriggerIdentity,
+        RuleIdentity, SemAst, SourcePathWithSpan, TriggerIdentity,
         problem::{RuleProblem, TriggerProblem, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -452,35 +452,22 @@ impl ActivationChange {
             }
         };
         let mut commands = Vec::new();
-        let mut companion_commands = Vec::new();
-        for (command, change) in ast.commands().iter().zip(changes) {
-            if let Some(mut change) = change {
-                change.outcome = match &target {
-                    Some(target) => {
-                        let recurse = !ast.only()
-                            && context
-                                .get_table_impl(target.full_name())
-                                .is_some_and(CreateTable::is_partitioned);
-                        change.resolve(context, target.full_name(), recurse)?
-                    }
-                    None if binding.is_none() && ast.if_exists() => ActivationOutcome::skipped(),
-                    None => ActivationOutcome::rejected(),
-                };
-                commands.push(AlterObjSubCommand::activation(change));
-            } else {
-                companion_commands.push(command.clone());
-            }
-        }
-        if target.is_some() && !companion_commands.is_empty() {
-            // Analyze the other ALTER passes through their normal staging path.
-            let companion = ast.with_commands(companion_commands);
-            let statement = RelationAlteration::from_ast_inner(&companion, context, Some(source))?;
-            return match statement {
-                SemAst::AlterTable(table) => Ok(Some(SemAst::AlterTable(
-                    table.with_activation_commands(commands),
-                ))),
-                rejected => Ok(Some(rejected)),
+        for change in changes {
+            let Some(mut change) = change else {
+                return AnalysisError::raise_unexpected_input("expected an activation pass");
             };
+            change.outcome = match &target {
+                Some(target) => {
+                    let recurse = !ast.only()
+                        && context
+                            .get_table_impl(target.full_name())
+                            .is_some_and(CreateTable::is_partitioned);
+                    change.resolve(context, target.full_name(), recurse)?
+                }
+                None if binding.is_none() && ast.if_exists() => ActivationOutcome::skipped(),
+                None => ActivationOutcome::rejected(),
+            };
+            commands.push(AlterObjSubCommand::activation(change));
         }
         Ok(Some(SemAst::alter_table(&AlterTable::resolved_commands(
             &table,
@@ -497,8 +484,8 @@ mod test_activation {
         ast::{Dialect, StatementNode},
         context::{ParseContext, RuleInfoRead, TableInfoRead, TriggerInfoRead},
         names::{ColumnName, FullName},
-        sem::{ActivationMode, RelationAlteration, RuleIdentity, TriggerIdentity},
-        test_helpers::{ownership::ownership_statement, schema_creation, source_span, trigger},
+        sem::{ActivationMode, RuleIdentity, TriggerIdentity},
+        test_helpers::{ownership::ownership_statement, schema_creation, trigger},
     };
 
     #[test]
@@ -560,10 +547,8 @@ mod test_activation {
         else {
             panic!("expected ALTER TABLE");
         };
-        context.begin_parameter_type_analysis();
-        let statement =
-            RelationAlteration::from_ast_inner(&syntax, &mut context, Some(&source_span()))?;
-        assert!(!context.analysis_state_mut().take_problems().is_empty());
+        let statement = schema_creation::analyze_alter(&mut context, &syntax)?;
+        assert!(!context.discard_diagnostics().is_empty());
         assert!(context.problems().is_empty());
         assert!(
             statement

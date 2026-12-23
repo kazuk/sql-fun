@@ -65,8 +65,8 @@ To check Columnar separately, change the extension name to
   Line 116 of `citus_columnar--11.1-1.sql` uses
   [RESET search_path](../sql-analysis/statements/set.md)
   ([#1748](https://github.com/kazuk/sql-fun/issues/1748)). Current versions
-  analyze this reset. Initialization still fails at the [schema rename](../sql-analysis/statements/create-schema.md)
-  on line 256 ([#1757](https://github.com/kazuk/sql-fun/issues/1757)).
+  analyze this reset and the [schema rename](../sql-analysis/statements/alter-schema.md)
+  on line 256.
 
 To reproduce each failure at the installation version, add
 `version = "8.0-1"` for `citus` or `version = "11.1-1"` for

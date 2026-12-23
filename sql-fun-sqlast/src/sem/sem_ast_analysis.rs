@@ -19,8 +19,8 @@ use crate::{
         DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView,
         EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange, InsertStatement,
         MergeStatement, ObjectPrivilegeChange, ParameterConstraints, ProcedureCall,
-        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
-        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
+        RelationAlteration, RenameSchema, RoleMembershipDeclaration, SelectStatement, SemAst,
+        SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -65,6 +65,9 @@ impl SemAst {
             }
             AstStatementNode::DropIndex(ast) => {
                 DropIndex::analyze(ast, context).map(Self::drop_index)
+            }
+            AstStatementNode::RenameSchema(ast) => {
+                RenameSchema::analyze(ast, context).map(Self::RenameSchema)
             }
             AstStatementNode::DropSchema(ast) => {
                 DropSchema::analyze(ast, context).map(Self::drop_schema)
@@ -398,6 +401,7 @@ impl SemAst {
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
             AstStatementNode::DropExtension(ast) => DropExtension::analyze_and_apply(ast, context),
             AstStatementNode::DropIndex(ast) => DropIndex::analyze_and_apply(ast, context),
+            AstStatementNode::RenameSchema(ast) => RenameSchema::analyze_and_apply(ast, context),
             AstStatementNode::DropSchema(ast) => DropSchema::analyze_and_apply(ast, context),
             AstStatementNode::DropType(ast) => DropType::analyze_and_apply(ast, context),
             AstStatementNode::DropCast(ast) => DropCast::analyze_and_apply(ast, context),

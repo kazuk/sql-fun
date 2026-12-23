@@ -122,6 +122,7 @@ drop-table	project	drop-table.sql	19	17,18,19
 drop-table-extension	project	drop-table-extension.sql	8	17,18,19
 drop-table-extension-families	project	drop-table-extension-families.sql	4	17,18,19
 drop-type-extension	project	drop-type-extension.sql	5	17,18,19
+alter-schema	project	alter-schema.sql	4	17,18,19
 drop-schema	project	drop-schema.sql	6	17,18,19
 drop-extension	project	drop-extension.sql	10	17,18,19
 conversions	project	conversions.sql	10	17,18,19

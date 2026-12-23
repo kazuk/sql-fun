@@ -25,9 +25,7 @@ utility grammar inside CREATE SCHEMA supported. SQLite's attached-database
 namespaces do not implement PostgreSQL CREATE SCHEMA semantics.
 
 See [DROP SCHEMA](drop-schema.md) for removal and same-name recreation.
-PostgreSQL accepts `ALTER SCHEMA name RENAME TO new_name`, but sql-fun reports
-`unsupported_statement` and cannot apply the rename during schema loading.
-See [#1757](https://github.com/kazuk/sql-fun/issues/1757).
+See [ALTER SCHEMA](alter-schema.md) for renaming an existing schema.
 
 ## Diagnostics
 

@@ -9,6 +9,7 @@ Code: `conflicting_creation`. Severity: Error.
 A schema creation conflicts with an existing identity in the applicable
 namespace, including relations, named objects, routine signatures or
 relation-scoped constraints.
+A schema rename also reports this error when the new name is in use.
 
 ## What analysis knows and does not know
 

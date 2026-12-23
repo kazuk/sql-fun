@@ -28,12 +28,12 @@ use crate::{
         ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
         FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
         OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
-        OwnershipIdentity, ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup,
-        SourcePathWithSpan, TextSearchConfigurationDefinition, TextSearchConfigurationId,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeDefinition, TypeReference, UserMappingIdentity, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport, WithClause,
+        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
+        SamplingMethodLookup, SourcePathWithSpan, TextSearchConfigurationDefinition,
+        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchParserDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
+        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike,
+        ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -1307,6 +1307,9 @@ impl ParseContext for TestParseContext {
     }
     fn apply_drop_index(self, _statement: &DropIndex) -> Result<Self, AnalysisError> {
         todo!()
+    }
+    fn apply_rename_schema(self, _statement: &RenameSchema) -> Result<Self, AnalysisError> {
+        Ok(self)
     }
     fn apply_drop_schema(self, _statement: &DropSchema) -> Result<Self, AnalysisError> {
         todo!()

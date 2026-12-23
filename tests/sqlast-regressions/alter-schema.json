@@ -1,0 +1,22 @@
+[
+  {
+    "name": "qualified_lookup_after_rename",
+    "sql": "SELECT id FROM columnar_internal.items",
+    "expected": {"diagnostics": [], "columns": [{"name": "id", "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false}, "nullability": "not_null"}]}
+  },
+  {
+    "name": "old_name_starts_empty",
+    "sql": "SELECT * FROM columnar.items",
+    "expected": {"diagnostics": ["table_not_found"], "columns": []}
+  },
+  {
+    "name": "missing_source",
+    "sql": "ALTER SCHEMA absent RENAME TO renamed",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "occupied_destination",
+    "sql": "ALTER SCHEMA columnar_internal RENAME TO columnar",
+    "expected": {"diagnostics": ["conflicting_creation"], "columns": []}
+  }
+]

@@ -99,6 +99,7 @@
     - [CREATE, ALTER and DROP OPERATOR FAMILY](./sql-analysis/statements/operator-families.md)
     - [CREATE SEQUENCE / ALTER SEQUENCE / DROP SEQUENCE](./sql-analysis/statements/sequences.md)
     - [CREATE SCHEMA](./sql-analysis/statements/create-schema.md)
+    - [ALTER SCHEMA](./sql-analysis/statements/alter-schema.md)
     - [DROP SCHEMA](./sql-analysis/statements/drop-schema.md)
     - [ALTER ... OWNER TO](./sql-analysis/statements/alter-owner.md)
     - [DROP TABLE](./sql-analysis/statements/drop-table.md)

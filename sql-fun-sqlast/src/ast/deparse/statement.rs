@@ -91,6 +91,7 @@ impl SqlEmit for StatementNode {
             Self::DropSequence(v) => v.emit(writer),
             Self::DropExtension(v) => v.emit(writer),
             Self::DropIndex(v) => v.emit(writer),
+            Self::RenameSchema(v) => v.emit(writer),
             Self::DropSchema(v) => v.emit(writer),
             Self::DropType(v) => v.emit(writer),
             Self::DropTable(v) => v.emit(writer),

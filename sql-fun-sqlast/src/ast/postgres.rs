@@ -10,11 +10,12 @@ use crate::{
         DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
         ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name,
         NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges,
-        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, ProcedureChange, Query, Role,
-        RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind,
-        SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens,
-        TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
-        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
+        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, ProcedureChange, Query,
+        RenameSchema, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery,
+        SubqueryKind, SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest,
+        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
+        UserMapping, VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption,
+        Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
@@ -1296,6 +1297,10 @@ impl StatementNode {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match rename.get_rename_type().as_inner() {
+            Some(syn::ObjectType::ObjectSchema) => Ok(Self::RenameSchema(RenameSchema {
+                original: rename.get_subname(),
+                destination: rename.get_newname(),
+            })),
             Some(syn::ObjectType::ObjectProcedure) => {
                 AlterProcedure::try_from_with_tokens(rename, tokens).map(Self::alter_procedure)
             }

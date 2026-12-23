@@ -36,8 +36,8 @@ use crate::{
         LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
-        SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
+        ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration, RuleIdentity, SemAst,
+        SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
         TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
         TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
         ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
@@ -84,6 +84,7 @@ mod ownership;
 mod replica_identity_tests;
 #[cfg(test)]
 mod row_security_tests;
+mod schema_rename;
 mod sequence_info;
 mod table_info;
 mod table_rename;
@@ -1958,6 +1959,9 @@ impl ParseContext for SchemaFileContext {
         Ok(self)
     }
 
+    fn apply_rename_schema(self, statement: &RenameSchema) -> Result<Self, AnalysisError> {
+        self.rename_schema(statement)
+    }
     fn apply_drop_schema(mut self, statement: &DropSchema) -> Result<Self, AnalysisError> {
         if let Some(removals) = statement.removals() {
             removals.apply(

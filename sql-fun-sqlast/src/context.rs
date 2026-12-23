@@ -111,8 +111,9 @@ use crate::{
         DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
         DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
         LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
-        Role, RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
-        VariableSet, parameter_resolution::ParameterResolution, problem::CreationProblem,
+        RenameSchema, Role, RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement,
+        SemScalarExpr, VariableSet, parameter_resolution::ParameterResolution,
+        problem::CreationProblem,
     },
 };
 
@@ -745,6 +746,8 @@ where
     /// Apply a validated PostgreSQL DROP INDEX statement.
     fn apply_drop_index(self, statement: &DropIndex) -> Result<Self, AnalysisError>;
 
+    /// Apply a validated PostgreSQL schema rename.
+    fn apply_rename_schema(self, statement: &RenameSchema) -> Result<Self, AnalysisError>;
     /// Apply a validated PostgreSQL DROP SCHEMA statement.
     fn apply_drop_schema(self, statement: &DropSchema) -> Result<Self, AnalysisError>;
 

@@ -395,15 +395,65 @@ impl Relation {
             self.of_type = context.resolve_bound_type(&TypeReference::from_ast(ty)?);
             if let Some(reference) = &self.of_type
                 && reference.is_array() != Some(true)
-                && let Some(TypeDefinition::CompositeType(def)) =
-                    reference.definition_from_catalog(context)
+                && let Some(definition) = reference.definition_from_catalog(context)
+                && let Some(columns) = definition.typed_table_columns()
             {
-                return Ok(def.typed_table_columns());
+                return Ok(columns);
             }
             self.failures.push("OF requires a composite type".into());
         }
         Ok(ColumnCollection::default())
     }
+}
+
+#[cfg(test)]
+mod typed_column_tests {
+    use crate::{
+        context::BaseParseContext,
+        names::{ColumnName, FullName, TableName},
+        sem::TypeReference,
+        test_helpers::{declaration_collation, ownership::apply_ownership_sql},
+    };
+
+    #[test]
+    fn typed_columns_keep_their_declarations_after_dropping_the_source_type()
+    -> testresult::TestResult {
+        let mut dump = declaration_collation::context(Some(true));
+        for sql in [
+            r#"CREATE TYPE public.shape AS (a varchar(4) COLLATE "collation.schema"."Mixed.Name", b integer)"#,
+            "CREATE TABLE public.items OF public.shape",
+        ] {
+            dump = apply_ownership_sql(dump, sql)?.into_context();
+        }
+        for attached in [true, false] {
+            if !attached {
+                dump = apply_ownership_sql(dump, "ALTER TABLE public.items NOT OF")?.into_context();
+                dump = apply_ownership_sql(dump, "DROP TYPE public.shape")?.into_context();
+            }
+            assert!(dump.problems().is_empty(), "{:?}", dump.problems());
+            let table = dump
+                .get_table(&TableName::from(FullName::with_schema("public", "items")))
+                .unwrap();
+            assert_eq!(table.of_type().is_some(), attached);
+            let a = table.get_column_def(&ColumnName::from("a")).unwrap();
+            assert!(dump.same_catalog_type(
+                a.get_type().unwrap(),
+                &TypeReference::from_master_type_name("varchar")
+            ));
+            assert_eq!(a.requested_type().unwrap().typmod(), Some(8));
+            assert_eq!(
+                a.declaration_collation().lookup().unwrap().resolved_name(),
+                Some(&FullName::with_schema("collation.schema", "Mixed.Name"))
+            );
+            let b = table.get_column_def(&ColumnName::from("b")).unwrap();
+            assert!(b.requested_type().unwrap().typmod().is_none());
+            assert!(b.declaration_collation().lookup().is_none());
+        }
+        Ok(())
+    }
+}
+
+impl Relation {
     fn resolve_bounds(
         &mut self,
         strategy: Strategy,

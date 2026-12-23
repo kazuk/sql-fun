@@ -224,6 +224,9 @@ SOURCE_WITNESS = {
     "sql-fun-core/src/analysis_problem/values.rs": {
         "OwnershipLookup": 3
     },
+    "sql-fun-sqlast/src/sem/rename_schema.rs": {
+        "ownership_target": 1
+    },
     "sql-fun-sqlast/src/sem/alter_owner/ddl.rs": {
         "ownership_target": 1
     },

@@ -2,7 +2,7 @@ use crate::{
     context::{BaseParseContext, ParseContext},
     names::{ColumnName, FullName},
     sem::{
-        ColumnCollection, ExactFunction, OverloadVariant, TypeReference,
+        ColumnCollection, CommonType, ExactFunction, OverloadVariant, PgBuiltInType, TypeReference,
         overload_rank::OverloadRank,
         parameter_resolution::Signature,
         problem::CallArgumentProblem,
@@ -368,15 +368,91 @@ impl FunctionOverloadCollection {
             .map(|(_, rank)| *rank)
             .max()
             .ok_or(SelectionFailure::Missing)?;
-        let mut winners = candidates.into_iter().filter(|(_, rank)| *rank == best);
-        let (mut selected, _) = winners.next().ok_or(SelectionFailure::Missing)?;
-        if winners.next().is_some() {
-            return Err(SelectionFailure::Ambiguous);
-        }
+        let winners: Vec<_> = candidates
+            .into_iter()
+            .filter(|(_, rank)| *rank == best)
+            .map(|(candidate, _)| candidate)
+            .collect();
+        let mut selected = self.select_unknown_strings(context, arg_types, winners)?;
         selected
             .overload
             .retain_declaration(&self.overloads[selected.index]);
         Ok(selected)
+    }
+
+    fn select_unknown_strings(
+        &self,
+        context: &impl ParseContext,
+        arguments: &ArgumentBindingCollection,
+        mut candidates: Vec<CallSelection>,
+    ) -> Result<CallSelection, SelectionFailure> {
+        if candidates.len() == 1 {
+            return candidates.pop().ok_or(SelectionFailure::Missing);
+        }
+        let positions: Vec<_> = arguments.unknown_string_positions().collect();
+        if positions.is_empty() {
+            return Err(SelectionFailure::Ambiguous);
+        }
+        let mut categories = vec![Vec::new(); positions.len()];
+        for candidate in &candidates {
+            let bindings = self.overloads[candidate.index]
+                .bind_args(arguments.clone())
+                .map_err(|_| SelectionFailure::Ambiguous)?;
+            let inputs = ParameterBindResult::constraint_inputs(&bindings)
+                .ok_or(SelectionFailure::Ambiguous)?;
+            for (&position, facts) in positions.iter().zip(&mut categories) {
+                let target = inputs.get(position).ok_or(SelectionFailure::Ambiguous)?;
+                facts.push(Self::declared_category(context, target));
+            }
+        }
+        // Determine every position from the same tied set. Filtering early
+        // would let one argument hide a conflicting preference at another.
+        let mut keep = vec![true; candidates.len()];
+        for facts in &categories {
+            Self::filter_unknown_position(facts, &mut keep)?;
+        }
+        let mut winners = candidates.into_iter().zip(keep).filter(|(_, keep)| *keep);
+        let (winner, _) = winners.next().ok_or(SelectionFailure::Ambiguous)?;
+        if winners.next().is_some() {
+            return Err(SelectionFailure::Ambiguous);
+        }
+        Ok(winner)
+    }
+
+    fn declared_category(
+        context: &impl ParseContext,
+        target: &TypeReference,
+    ) -> Option<(char, bool)> {
+        if target.same_catalog_type(&PgBuiltInType::text(), context) {
+            Some(('S', true))
+        } else {
+            CommonType::category(context, target).ok()
+        }
+    }
+
+    fn filter_unknown_position(
+        facts: &[Option<(char, bool)>],
+        keep: &mut [bool],
+    ) -> Result<(), SelectionFailure> {
+        let category = if facts.iter().flatten().any(|(category, _)| *category == 'S') {
+            'S'
+        } else {
+            let (first, _) = facts[0].ok_or(SelectionFailure::Ambiguous)?;
+            if facts
+                .iter()
+                .any(|fact| fact.is_none_or(|(category, _)| category != first))
+            {
+                return Err(SelectionFailure::Ambiguous);
+            }
+            first
+        };
+        let preferred = facts.contains(&Some((category, true)));
+        for (keep, fact) in keep.iter_mut().zip(facts) {
+            *keep &= fact.is_some_and(|(actual, is_preferred)| {
+                actual == category && (!preferred || is_preferred)
+            });
+        }
+        Ok(())
     }
 
     fn rank_call(

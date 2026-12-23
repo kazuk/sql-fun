@@ -586,11 +586,11 @@ macro_rules! forward_catalog_reads {
             ) -> Option<&crate::sem::ForeignTableDefinition> {
                 crate::context::ForeignTableInfoRead::foreign_table(self.$catalog(), key)
             }
-            fn foreign_table_by_id(
+            fn foreign_table_binding(
                 &self,
                 id: crate::sem::ForeignTableId,
-            ) -> Option<&crate::sem::ForeignTableDefinition> {
-                crate::context::ForeignTableInfoRead::foreign_table_by_id(self.$catalog(), id)
+            ) -> Option<crate::context::ForeignTableBinding<'_>> {
+                crate::context::ForeignTableInfoRead::foreign_table_binding(self.$catalog(), id)
             }
         }
         impl crate::context::ForeignServerInfoRead for $context {

@@ -857,17 +857,37 @@ fn set_schema_uses_current_index_key_in_a_frozen_catalog() -> testresult::TestRe
     let parent = postgres(
         "CREATE SCHEMA src; CREATE SCHEMA middle; CREATE SCHEMA dst;
          CREATE TABLE src.t(i integer); CREATE INDEX ix ON src.t(i);
-         ALTER TABLE src.t SET SCHEMA middle;
-         CREATE TABLE src.replacement(i integer); CREATE INDEX ix ON src.replacement(i);",
+         ALTER TABLE src.t SET SCHEMA middle;",
     )?
     .freeze();
     let declared = FullName::with_schema("src", "ix");
     let current = FullName::with_schema("middle", "ix");
     let destination = FullName::with_schema("dst", "ix");
     let index = parent.get_index_impl(&current).unwrap().id();
-    let replacement = parent.get_index_impl(&declared).unwrap().id();
+    let table_id = parent
+        .get_table_impl(&FullName::with_schema("middle", "t"))
+        .unwrap()
+        .id();
+    let inherited = child(parent.clone());
+    assert!(inherited.get_index_impl(&declared).is_none());
+    let reused = apply(
+        child(parent.clone()),
+        "CREATE TABLE src.replacement(i integer); CREATE INDEX ix ON src.replacement(i);",
+    )?;
+    assert!(reused.problems().is_empty());
+    let replacement = reused.get_index_impl(&declared).unwrap().id();
     assert_ne!(index, replacement);
-    let context = apply(child(parent.clone()), "ALTER TABLE middle.t SET SCHEMA dst")?;
+    for layer in [&inherited, &reused] {
+        assert_eq!(layer.index_name_by_id(index), Some(&current));
+        assert_eq!(layer.get_index_by_id(index).unwrap().name(), &declared);
+        let indexes = layer.indexes_for_table_id(table_id);
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(indexes[0].id(), index);
+    }
+    let context = apply(
+        child(reused.freeze()),
+        "ALTER TABLE middle.t SET SCHEMA dst",
+    )?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
     assert_eq!(parent.index_name_by_id(index), Some(&current));
     assert_eq!(context.index_name_by_id(index), Some(&destination));

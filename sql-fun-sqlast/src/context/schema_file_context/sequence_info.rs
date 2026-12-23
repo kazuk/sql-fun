@@ -68,10 +68,10 @@ impl SequenceInfoRead for SchemaCatalog {
     fn sequence_names(&self) -> Vec<FullName> {
         let mut names = self.base.sequence_names();
         for (_, definition) in self.sequences.definitions.iter() {
-            if self.get_sequence_impl(definition.name()).is_some()
-                && !names.contains(definition.name())
+            if let Some((name, _)) = self.get_sequence_by_id(definition.id())
+                && !names.contains(name)
             {
-                names.push(definition.name().clone());
+                names.push(name.clone());
             }
         }
         names.retain(|name| self.get_sequence_impl(name).is_some());

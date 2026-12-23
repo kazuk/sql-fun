@@ -17,7 +17,8 @@ use crate::{
         CreateTable, CreateView, DefaultColumnConstraint, IndexStorageChange, Kind,
         OwnerSpecification, ParseContext, RelationAlteration, ReplicaIdentityChange,
         ReplicaIdentityOutcome, RowSecurityChange, RowSecurityOutcome, SemScalarExpr,
-        SourcePathWithSpan, TableAlterRequest, ViewId, problem::ViewProblem,
+        SourcePathWithSpan, TableAlterRequest, ViewId,
+        problem::{CreationProblem, ViewProblem},
         traversal::SemanticVisitor,
     },
 };
@@ -64,6 +65,9 @@ impl TableSchemaMove {
         {
             return Ok(None);
         }
+        if !Self::array_names_available(context, destination, array.as_ref())? {
+            return Ok(None);
+        }
         let mut plan = Self {
             row,
             array,
@@ -71,7 +75,9 @@ impl TableSchemaMove {
             sequences: Vec::new(),
         };
         for index in context.indexes_for_table_id(table) {
-            let old = index.name();
+            let Some(old) = context.index_name_by_id(index.id()) else {
+                return AnalysisError::raise_unexpected_none("table index");
+            };
             plan.indexes
                 .push((index.id(), old.clone(), old.replace_schema(&schema)));
         }
@@ -87,6 +93,26 @@ impl TableSchemaMove {
         } else {
             Ok(None)
         }
+    }
+
+    // CREATE can displace a generated array alias. SET SCHEMA must preserve it.
+    fn array_names_available(
+        context: &mut impl ParseContext,
+        destination: &FullName,
+        array: Option<&FullName>,
+    ) -> Result<bool, AnalysisError> {
+        for name in std::iter::once(destination).chain(array) {
+            if context.array_type_by_catalog_name(name).is_some() {
+                let span = context
+                    .get_source_path_with_span()
+                    .map_or_else(StringSpan::default, |source| *source.span());
+                context.report_problem(AnalysisProblem::creation(CreationProblem::named(
+                    name, "type", &span,
+                )))?;
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn destinations_available(

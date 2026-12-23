@@ -698,3 +698,184 @@ fn set_schema_rejection_preserves_all_bindings(#[case] blocker: &str) -> testres
     test_helpers::assert_select(context, "SELECT i FROM public.t")?;
     Ok(())
 }
+
+#[rstest::rstest]
+#[case::row("_t", "t")]
+// PostgreSQL truncates both generated names to an underscore and the first 62 bytes.
+#[case::array(
+    "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz0123456789a",
+    "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz0123456789b"
+)]
+fn set_schema_preserves_occupied_array_alias(
+    #[case] moving: &str,
+    #[case] existing: &str,
+) -> testresult::TestResult {
+    use crate::{names::FullName, test_helpers::schema_creation::postgres};
+
+    let context = postgres(&format!(
+        "CREATE SCHEMA archive; CREATE TABLE archive.{existing}(i integer);
+         CREATE TABLE public.{moving}(i integer);"
+    ))?;
+    let original = test_helpers::name(moving);
+    let destination = FullName::with_schema("archive", moving);
+    let table = context.get_table_impl(&original).unwrap().id();
+    let element = context
+        .type_id_impl(&FullName::with_schema("archive", existing))
+        .unwrap();
+    let occupied = context.generated_array_name_impl(element).unwrap().clone();
+    let binding = context.array_type_by_catalog_name(&occupied).unwrap();
+    let result = apply_ownership_sql(
+        context,
+        &format!("ALTER TABLE public.{moving} SET SCHEMA archive"),
+    )?;
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
+    let context = result.into_context();
+    assert_eq!(context.problems().len(), 1);
+    assert_eq!(context.get_table_by_id(table).unwrap().0, &original);
+    assert!(context.get_table_impl(&destination).is_none());
+    assert_eq!(context.array_type_by_catalog_name(&occupied), Some(binding));
+    Ok(())
+}
+
+#[test]
+fn set_schema_transfers_namespace_dependencies() -> testresult::TestResult {
+    use crate::{
+        context::{
+            BaseParseContext, IndexInfoRead, OwnershipInfoRead, SequenceInfoRead,
+            dependency::DependencyIdentity,
+        },
+        names::{ColumnName, FullName},
+        test_helpers::schema_creation::{apply, postgres},
+    };
+
+    let context = postgres(
+        "CREATE SCHEMA src; CREATE SCHEMA dst;
+         CREATE TABLE src.t(i integer);
+         CREATE INDEX ix ON src.t(i);
+         CREATE SEQUENCE src.s OWNED BY src.t.i;
+         ALTER TABLE src.t SET SCHEMA dst;",
+    )?;
+    let table = FullName::with_schema("dst", "t");
+    let index = FullName::with_schema("dst", "ix");
+    let sequence = FullName::with_schema("dst", "s");
+    let id = context.get_table_impl(&table).unwrap().id();
+    let ix = context.get_index_impl(&index).unwrap().id();
+    let seq = context.get_sequence_impl(&sequence).unwrap().id();
+    let row = context.type_id_impl(&table).unwrap();
+    let array = context.generated_array_name_impl(row).unwrap().clone();
+    let owned = DependencyIdentity::Sequence(seq);
+    let owner = DependencyIdentity::TableColumn(id, ColumnName::from("i"));
+    assert!(context.dependency_targets(&owned).contains(&owner));
+    for object in [DependencyIdentity::Table(id), owned] {
+        let targets = context.dependency_targets(&object);
+        assert!(targets.contains(&DependencyIdentity::Schema("dst".into())));
+        assert!(!targets.contains(&DependencyIdentity::Schema("src".into())));
+    }
+    let context = apply(context, "DROP SCHEMA src CASCADE")?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    assert!(context.schema_definition("src").is_none());
+    assert_eq!(context.get_table_by_id(id).unwrap().0, &table);
+    assert_eq!(context.index_name_by_id(ix), Some(&index));
+    assert_eq!(context.get_sequence_by_id(seq).unwrap().0, &sequence);
+    assert_eq!(context.type_id_impl(&table), Some(row));
+    assert!(context.array_type_by_catalog_name(&array).is_some());
+    let context = apply(context, "DROP SCHEMA dst CASCADE")?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    assert!(context.schema_definition("dst").is_none());
+    assert!(context.get_table_by_id(id).is_none());
+    assert!(context.get_sequence_by_id(seq).is_none());
+    assert!(context.type_id_impl(&table).is_none());
+    assert!(context.array_type_by_catalog_name(&array).is_none());
+    assert!(context.get_index_impl(&index).is_none());
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::inheritance(
+    "CREATE TABLE src.p(i integer); CREATE TABLE src.c() INHERITS (src.p);",
+    false
+)]
+#[case::partition(
+    "CREATE TABLE src.p(i integer) PARTITION BY RANGE(i); CREATE TABLE src.c PARTITION OF src.p DEFAULT;",
+    true
+)]
+fn set_schema_preserves_children(
+    #[case] ddl: &str,
+    #[case] partition: bool,
+) -> testresult::TestResult {
+    use crate::{
+        context::dependency::DependencyIdentity,
+        names::FullName,
+        test_helpers::schema_creation::{apply, postgres},
+    };
+
+    let context = postgres(&format!("CREATE SCHEMA src; CREATE SCHEMA dst; {ddl}"))?;
+    let old = FullName::with_schema("src", "p");
+    let new = FullName::with_schema("dst", "p");
+    let child = FullName::with_schema("src", "c");
+    let parent_id = context.get_table_impl(&old).unwrap().id();
+    let child_id = context.get_table_impl(&child).unwrap().id();
+    let context = apply(context, "ALTER TABLE src.p SET SCHEMA dst")?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    assert!(context.get_table_impl(&old).is_none());
+    assert_eq!(context.get_table_impl(&new).unwrap().id(), parent_id);
+    assert_eq!(context.get_table_by_id(child_id).unwrap().0, &child);
+    assert!(
+        context
+            .get_table_impl(&FullName::with_schema("dst", "c"))
+            .is_none()
+    );
+    let parent = DependencyIdentity::Table(parent_id);
+    let definition = context.get_table_impl(&child).unwrap();
+    assert_eq!(definition.id(), child_id);
+    assert_eq!(definition.parents(), std::slice::from_ref(&parent));
+    let children = if partition {
+        assert_eq!(definition.partition_parent(), Some(&parent));
+        context.partition_children(&parent)
+    } else {
+        context.inheritance_children(&parent)
+    };
+    assert_eq!(children, [DependencyIdentity::Table(child_id)]);
+    Ok(())
+}
+
+#[test]
+fn set_schema_uses_current_index_key_in_a_frozen_catalog() -> testresult::TestResult {
+    use crate::{
+        context::IndexInfoRead,
+        names::FullName,
+        test_helpers::schema_creation::{apply, child, postgres},
+    };
+
+    let mut context = postgres(
+        "CREATE SCHEMA dst; CREATE TABLE public.t(i integer); CREATE INDEX current_ix ON public.t(i);",
+    )?;
+    // Model an earlier catalog change that retained the original declaration.
+    let current = test_helpers::name("current_ix");
+    let declared = test_helpers::name("declared_ix");
+    let index = context
+        .get_index_impl(&current)
+        .unwrap()
+        .clone()
+        .with_name(&declared);
+    context.inner.catalog.store_index_at(&current, &index);
+    let parent = context.freeze();
+    let context = apply(child(parent.clone()), "ALTER TABLE public.t SET SCHEMA dst")?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    let destination = FullName::with_schema("dst", "current_ix");
+    assert_eq!(parent.index_name_by_id(index.id()), Some(&current));
+    assert_eq!(context.index_name_by_id(index.id()), Some(&destination));
+    assert_eq!(
+        context.get_index_impl(&destination).unwrap().name(),
+        &declared
+    );
+    assert!(context.get_index_impl(&current).is_none());
+    Ok(())
+}

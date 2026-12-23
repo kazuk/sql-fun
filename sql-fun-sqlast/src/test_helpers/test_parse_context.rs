@@ -611,6 +611,10 @@ impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
             })
             .collect()
     }
+    fn index_name_by_id(&self, id: IndexId) -> Option<&FullName> {
+        self.get_index_by_id(id).map(CreateIndex::name)
+    }
+
     fn get_index_by_id(&self, id: IndexId) -> Option<&CreateIndex> {
         let index = self.create_indexes.iter().find(|index| index.id() == id)?;
         self.get_index_impl(index.name())

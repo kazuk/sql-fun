@@ -259,20 +259,20 @@ mod tests {
             let name = |local: &str| FullName::with_schema(schema, local);
             assert_eq!(
                 context.type_id_impl(&name("record_type")),
-                visible.then_some(record)
+                if visible { Some(record) } else { None }
             );
             assert_eq!(context.object_kind(&name("record_type")).is_some(), visible);
             assert_eq!(
                 context
                     .foreign_table(&name("remote_data"))
                     .map(|table| table.id()),
-                visible.then_some(foreign)
+                if visible { Some(foreign) } else { None }
             );
             assert_eq!(
                 context
                     .text_search_configuration(&name("config"))
                     .map(|entry| entry.id()),
-                visible.then_some(config)
+                if visible { Some(config) } else { None }
             );
             assert_eq!(
                 context.text_search_parser(&name("tokens")).is_some(),

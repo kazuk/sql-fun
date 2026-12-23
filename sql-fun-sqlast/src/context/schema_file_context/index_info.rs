@@ -9,7 +9,7 @@ use crate::{
     },
     names::ColumnName,
     sem::{
-        AnalysisError, CreateIndex, IndexElement, MembershipExpr, OperatorIdentity,
+        AnalysisError, CreateIndex, IndexElement, IndexId, MembershipExpr, OperatorIdentity,
         OwnershipIdentity, SemScalarExpr, SequenceId, TableId, TypeCastExpr, TypeReference, ViewId,
         cast_resolution::CastResolution, traversal::SemanticVisitor,
     },
@@ -209,6 +209,11 @@ impl SemanticVisitor for IndexReferences<'_> {
         Ok(())
     }
 
+    fn schema_index(&mut self, id: IndexId) -> Result<(), AnalysisError> {
+        self.external.push(DependencyIdentity::Index(id));
+        Ok(())
+    }
+
     fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
         self.external.push(DependencyIdentity::Sequence(id));
         Ok(())
@@ -373,6 +378,54 @@ mod test_index_dependencies {
         assert!(parent.get_index_impl(&index).is_some());
         Ok(())
     }
+    #[test]
+    fn regclass_dependencies_follow_the_original_index() -> testresult::TestResult {
+        use crate::context::ViewInfoRead;
+        use crate::test_helpers::{schema_creation, serial};
+
+        let parent = schema_creation::apply(
+            serial::context(),
+            "CREATE TABLE public.items (id integer);
+             CREATE INDEX ix ON public.items (id);
+             CREATE VIEW public.v AS SELECT 'public.ix'::regclass AS target;
+             CREATE INDEX expr ON public.items (('public.ix'::regclass));",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "ix");
+        let original = parent.get_index_impl(&name).unwrap().id();
+        let view = parent
+            .get_view_impl(&FullName::with_schema("public", "v"))
+            .unwrap();
+        let expr = parent
+            .get_index_impl(&FullName::with_schema("public", "expr"))
+            .unwrap();
+        let mut child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER INDEX public.ix RENAME TO renamed;
+             CREATE INDEX ix ON public.items (id);",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let replacement = child.get_index_impl(&name).unwrap().id();
+        assert_ne!(replacement, original);
+        let renamed = FullName::with_schema("public", "renamed");
+        let moved = FullName::with_schema("archive", "renamed");
+        let index = child.get_index_by_id(original).unwrap();
+        assert_eq!(index.name(), &renamed);
+        let updated = index.clone().with_name(&moved);
+        child.apply_index_rename(&renamed, &updated)?;
+        assert_eq!(child.get_index_by_id(original).unwrap().name(), &moved);
+        assert_eq!(parent.get_index_by_id(original).unwrap().name(), &name);
+        for owner in [
+            DependencyIdentity::View(view.id()),
+            DependencyIdentity::Index(expr.id()),
+        ] {
+            let targets = child.dependency_targets(&owner);
+            assert!(targets.contains(&DependencyIdentity::Index(original)));
+            assert!(!targets.contains(&DependencyIdentity::Index(replacement)));
+        }
+        Ok(())
+    }
+
     #[test]
     fn sequence_reference_survives_rename_and_name_reuse() -> testresult::TestResult {
         use crate::test_helpers::{schema_creation, serial};

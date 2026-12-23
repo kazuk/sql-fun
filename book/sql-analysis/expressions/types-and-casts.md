@@ -111,10 +111,14 @@ text search configuration. A stored view retains that dependency. Numeric
 input is checked for syntax and range only. It never establishes a dependency,
 even if the number happens to identify a configuration in PostgreSQL.
 
-Table, view, materialized view, and sequence bindings retain catalog identities
-that survive supported renames. Indexes and composite backing relations are
-bound by qualified name. Routine references are bound by qualified name and
-input signature. After a rename, these name-based references can become stale.
+Table, view, materialized view, sequence, and index bindings retain catalog
+identities across supported renames. A stored `regclass` reference follows an
+index when it moves to another schema. Dropping the index and creating another
+with the same name does not redirect the reference to the new index.
+
+Composite backing relations are bound by qualified name. Routine references
+are bound by qualified name and input signature. After a rename, these
+name-based references can become stale.
 If a later catalog layer reuses the old name or signature, the retained
 identity can match the replacement. These limits and remaining OID alias
 coverage are tracked in [#1557](https://github.com/kazuk/sql-fun/issues/1557).

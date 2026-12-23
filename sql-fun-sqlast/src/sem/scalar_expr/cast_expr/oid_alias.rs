@@ -1,4 +1,4 @@
-use crate::sem::{ForeignTableId, TextSearchConfigurationId};
+use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use std::sync::Arc;
 
 use crate::{
@@ -30,6 +30,7 @@ pub(super) enum CatalogReference {
     Table(TableId),
     View(ViewId),
     ForeignTable(ForeignTableId),
+    Index(IndexId),
     Sequence(SequenceId),
     Relation(Arc<FullName>),
     Routine(Arc<OwnershipIdentity>),
@@ -439,9 +440,8 @@ impl OidAliasBinding {
             Kind::Sequence => Some(CatalogReference::Sequence(
                 context.get_sequence_impl(key)?.id(),
             )),
-            Kind::Index | Kind::CompositeType => {
-                Some(CatalogReference::Relation(Arc::new(key.clone())))
-            }
+            Kind::Index => Some(CatalogReference::Index(context.get_index_impl(key)?.id())),
+            Kind::CompositeType => Some(CatalogReference::Relation(Arc::new(key.clone()))),
         })
         .map_or(Self::Unresolved, Self::Bound)
     }
@@ -490,6 +490,7 @@ impl OidAliasBinding {
             Self::Bound(CatalogReference::Table(id)) => visitor.schema_table(*id),
             Self::Bound(CatalogReference::ForeignTable(id)) => visitor.schema_foreign_table(*id),
             Self::Bound(CatalogReference::View(id)) => visitor.schema_view(*id),
+            Self::Bound(CatalogReference::Index(id)) => visitor.schema_index(*id),
             Self::Bound(CatalogReference::Sequence(id)) => visitor.schema_sequence(*id),
             Self::Bound(CatalogReference::Relation(name)) => visitor.schema_relation_identity(name),
             Self::Bound(CatalogReference::Routine(identity)) => visitor.schema_routine(identity),
@@ -528,9 +529,9 @@ mod test_oid_alias_binding {
         },
         names::{FullName, SchemaName},
         sem::{
-            AnalysisError, AnalysisProblem, CatalogNameLookup, OperatorIdentity, OwnershipIdentity,
-            PgBuiltInType, ScalarConstExpr, SemScalarExpr, SequenceId, TableId, TypeReference,
-            traversal::SemanticVisitor,
+            AnalysisError, AnalysisProblem, CatalogNameLookup, IndexId, OperatorIdentity,
+            OwnershipIdentity, PgBuiltInType, ScalarConstExpr, SemScalarExpr, SequenceId, TableId,
+            TypeReference, traversal::SemanticVisitor,
         },
         test_helpers::{
             oid_alias::catalog, ownership::apply_ownership_sql, schema_layer, source_span,
@@ -758,7 +759,12 @@ mod test_oid_alias_binding {
             ("mv", CatalogReference::View(mv.id())),
             (
                 "ix",
-                CatalogReference::Relation(Arc::new(FullName::with_schema("public", "ix"))),
+                CatalogReference::Index(
+                    context
+                        .get_index_impl(&FullName::with_schema("public", "ix"))
+                        .unwrap()
+                        .id(),
+                ),
             ),
             (
                 "c",
@@ -772,6 +778,44 @@ mod test_oid_alias_binding {
                 OidAliasBinding::Bound(reference)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn retained_index_does_not_follow_name_reuse() -> testresult::TestResult {
+        let mut context = catalog();
+        for sql in [
+            "CREATE SCHEMA app",
+            "CREATE TABLE app.items (id integer)",
+            "CREATE TABLE public.items (id integer)",
+            "CREATE INDEX ix ON app.items (id)",
+            "CREATE INDEX ix ON public.items (id)",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        context.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        let name = FullName::with_schema("app", "ix");
+        let original = context.get_index_impl(&name).unwrap().id();
+        let query = "SELECT 'ix'::regclass";
+        let (retained, context) = apply_ownership_sql(context, query)?.into_parts();
+        let parent = context.freeze();
+        let mut child = schema_layer(Path::new("index.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+        child.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        for sql in ["DROP INDEX app.ix", "CREATE INDEX ix ON app.items (id)"] {
+            child = apply_ownership_sql(child, sql)?.into_context();
+            assert!(child.get_index_by_id(original).is_none());
+        }
+        assert_eq!(parent.get_index_by_id(original).unwrap().name(), &name);
+        let replacement = child.get_index_impl(&name).unwrap().id();
+        assert_ne!(replacement, original);
+        let mut references = References::default();
+        retained.visit_references(&mut references)?;
+        assert_eq!(references.indexes, [original]);
+        apply_ownership_sql(child, query)?
+            .ast()
+            .visit_references(&mut references)?;
+        assert_eq!(references.indexes, [original, replacement]);
         Ok(())
     }
 
@@ -861,6 +905,7 @@ mod test_oid_alias_binding {
             result.context().problems()
         );
         assert!(references.routines.is_empty());
+        assert!(references.indexes.is_empty());
         assert!(references.sequences.is_empty());
         Ok(())
     }
@@ -881,6 +926,7 @@ mod test_oid_alias_binding {
         );
         let mut references = References::default();
         result.ast().visit_references(&mut references)?;
+        assert!(references.indexes.is_empty());
         assert!(references.sequences.is_empty());
         Ok(())
     }
@@ -1102,6 +1148,7 @@ mod test_oid_alias_binding {
         dictionaries: Vec<FullName>,
         collations: Vec<FullName>,
         routines: Vec<OwnershipIdentity>,
+        indexes: Vec<IndexId>,
         sequences: Vec<SequenceId>,
     }
 
@@ -1141,6 +1188,11 @@ mod test_oid_alias_binding {
 
         fn schema_table(&mut self, id: TableId) -> Result<(), AnalysisError> {
             self.tables.push(id);
+            Ok(())
+        }
+
+        fn schema_index(&mut self, id: IndexId) -> Result<(), AnalysisError> {
+            self.indexes.push(id);
             Ok(())
         }
 

@@ -1,6 +1,6 @@
 //! Shared-reference and mutable semantic-tree traversal without name resolution.
 
-use crate::sem::{ForeignTableId, TextSearchConfigurationId};
+use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -79,6 +79,11 @@ pub(crate) trait SemanticVisitor {
 
     /// Text search dictionary bound by a catalog-object reference.
     fn schema_text_search_dictionary(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    /// Index declaration bound by an expression.
+    fn schema_index(&mut self, _id: IndexId) -> Result<(), AnalysisError> {
         Ok(())
     }
 

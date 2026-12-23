@@ -47,9 +47,7 @@ impl SchemaFileContext {
                 rename.rename_name(&mut column);
                 if sequence.owning_column() != Some(&column) {
                     sequence.rename_owning_column(&column);
-                    self.inner
-                        .catalog
-                        .store_sequence(sequence.name(), &sequence);
+                    self.store_owned_sequence_update(&sequence);
                 }
             }
         }

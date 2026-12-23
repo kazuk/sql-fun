@@ -607,6 +607,14 @@ impl CatalogDependent for ColumnDefault {
 }
 
 impl SchemaFileContext {
+    pub(super) fn store_owned_sequence_update(&mut self, sequence: &CreateSequence) {
+        let (key, _) = self
+            .get_sequence_by_id(sequence.id())
+            .expect("owned sequence has a current catalog key");
+        let key = key.clone();
+        self.inner.catalog.store_sequence(&key, sequence);
+    }
+
     pub(super) fn store_altered_sequence(
         &mut self,
         name: &FullName,
@@ -741,6 +749,8 @@ mod sequence_dependency_lifecycle_tests {
             &TableName::from(FullName::with_schema("b", "t")),
             &owner,
         );
+        context = apply(context, "ALTER TABLE b.t RENAME COLUMN i TO renamed")?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
         for schema in ["b", "c"] {
             if schema == "c" {
                 context = apply(context, "ALTER TABLE b.t SET SCHEMA c")?;
@@ -755,7 +765,11 @@ mod sequence_dependency_lifecycle_tests {
                     &original.name().replace_schema(&SchemaName::from(schema))
                 );
                 assert_eq!(current.name(), original.name());
-                assert_eq!(current.owning_column(), original.owning_column());
+                if original.name() == &names[0] {
+                    assert_eq!(current.owning_column(), Some(&ColumnName::from("renamed")));
+                } else {
+                    assert_eq!(current.owning_column(), original.owning_column());
+                }
                 assert_eq!(current.owner(), Some(&owner));
                 let listed = owned.iter().find(|s| s.id() == original.id()).unwrap();
                 assert_eq!(listed.owner(), current.owner());

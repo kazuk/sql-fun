@@ -11,10 +11,21 @@ validation. A rejected statement leaves the previous schema visible to later
 statements, including dependent objects. An alteration skipped by a supported
 existence clause leaves the catalog and history unchanged.
 
-PostgreSQL allows `ALTER TABLE items SET SCHEMA archive;`. sql-fun reports
-`unsupported_statement` for this form. A schema or extension script that
-moves a table this way can fail to initialize. See
-[#1747](https://github.com/kazuk/sql-fun/issues/1747).
+### Moving a PostgreSQL table
+
+After `ALTER TABLE public.items SET SCHEMA archive;`, use `archive.items`
+in later statements. The schema must already exist. The name `public.items`
+becomes available for a different table.
+
+The table's indexes, constraints, row type, array type and owned sequences
+move with it. A sequence used only in a column default stays in its original
+schema. Inheritance children and partitions also stay in place. A name
+conflict for any moving relation or type prevents the whole move.
+
+After a move, later catalog layers can miss an index
+([#1796](https://github.com/kazuk/sql-fun/issues/1796)). A second move can
+leave owned sequences behind
+([#1797](https://github.com/kazuk/sql-fun/issues/1797)).
 
 ### Inheritance and typed tables
 

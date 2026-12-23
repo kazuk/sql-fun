@@ -5,3 +5,7 @@ CREATE TABLE public.rename_before (replacement integer);
 CREATE TABLE public.rename_repeated (id integer NOT NULL);
 ALTER TABLE public.rename_repeated RENAME TO rename_middle;
 ALTER TABLE public.rename_middle RENAME TO rename_final;
+CREATE SCHEMA archive;
+CREATE TABLE public.moved (id integer NOT NULL);
+ALTER TABLE public.moved SET SCHEMA archive;
+CREATE TABLE public.moved (replacement integer);

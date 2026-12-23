@@ -1483,6 +1483,14 @@ impl RelationAlteration {
         } else {
             destination
         };
+        if matches!(command, AstAlterCommand::SetSchema(_))
+            && let Some(original) = &target
+        {
+            let mut statement =
+                AlterTable::table_rename(requested, Some(original), &destination, true, source);
+            statement.plan_schema_move(context, original, &destination)?;
+            return Ok(SemAst::alter_table(&statement));
+        }
         let permitted = if target.is_some() {
             context.permits_relation_creation(
                 destination.full_name(),

@@ -276,15 +276,16 @@ impl SchemaCatalog {
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
     pub(super) fn store_index(&mut self, definition: &CreateIndex) {
-        std::sync::Arc::make_mut(&mut self.dropped_indexes).remove(definition.name());
-        self.renamed_relations.remove(definition.name());
-        self.view_tombstones.remove(definition.name());
-        self.index_names
-            .insert(definition.id(), definition.name().clone());
-        self.indexes
-            .insert(&definition.name().to_string(), definition.clone());
-        self.objects
-            .insert(&definition.name().to_string(), Kind::index());
+        self.store_index_at(definition.name(), definition);
+    }
+
+    pub(super) fn store_index_at(&mut self, name: &FullName, definition: &CreateIndex) {
+        std::sync::Arc::make_mut(&mut self.dropped_indexes).remove(name);
+        self.renamed_relations.remove(name);
+        self.view_tombstones.remove(name);
+        self.index_names.insert(definition.id(), name.clone());
+        self.indexes.insert(&name.to_string(), definition.clone());
+        self.objects.insert(&name.to_string(), Kind::index());
     }
 }
 impl SchemaFileContext {

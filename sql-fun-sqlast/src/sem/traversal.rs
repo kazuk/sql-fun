@@ -2,6 +2,7 @@
 
 use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
+    context::TypeId,
     names::{ColumnName, FullName, TableName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
@@ -79,6 +80,11 @@ pub(crate) trait SemanticVisitor {
 
     /// Text search dictionary bound by a catalog-object reference.
     fn schema_text_search_dictionary(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    /// Backing relation of a standalone composite, keyed by its owning declaration.
+    fn schema_composite_relation(&mut self, _id: TypeId) -> Result<(), AnalysisError> {
         Ok(())
     }
 

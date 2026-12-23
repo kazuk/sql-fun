@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::{
     PostgresDialect,
     ast::{Dialect, ObjectKind, StatementNode, TryFromWithTokens, TypeName},
+    context::TypeId,
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, AnalysisProblem, Kind, OperatorIdentity, OperatorLookupService,
@@ -32,7 +33,7 @@ pub(super) enum CatalogReference {
     ForeignTable(ForeignTableId),
     Index(IndexId),
     Sequence(SequenceId),
-    Relation(Arc<FullName>),
+    CompositeRelation(TypeId),
     Routine(Arc<OwnershipIdentity>),
     Type(TypeReference),
     Operator(Arc<OperatorIdentity>),
@@ -45,6 +46,10 @@ pub(super) enum CatalogReference {
 }
 
 impl CatalogReference {
+    const fn composite_relation(id: TypeId) -> Self {
+        Self::CompositeRelation(id)
+    }
+
     const fn index(id: IndexId) -> Self {
         Self::Index(id)
     }
@@ -56,7 +61,7 @@ impl CatalogReference {
             Self::View(id) => visitor.schema_view(*id),
             Self::Index(id) => visitor.schema_index(*id),
             Self::Sequence(id) => visitor.schema_sequence(*id),
-            Self::Relation(name) => visitor.schema_relation_identity(name),
+            Self::CompositeRelation(id) => visitor.schema_composite_relation(*id),
             Self::Routine(identity) => visitor.schema_routine(identity),
             Self::Type(reference) => visitor.schema_type(reference),
             Self::Operator(identity) => {
@@ -473,7 +478,9 @@ impl OidAliasBinding {
                 context.get_sequence_impl(key)?.id(),
             )),
             Kind::Index => Some(CatalogReference::index(context.get_index_impl(key)?.id())),
-            Kind::CompositeType => Some(CatalogReference::Relation(Arc::new(key.clone()))),
+            Kind::CompositeType => context
+                .type_id_impl(key)
+                .map(CatalogReference::composite_relation),
         })
         .map_or(Self::Unresolved, Self::Bound)
     }
@@ -533,7 +540,7 @@ mod test_oid_alias_binding {
         ast::ObjectKind,
         context::{
             IndexInfoRead, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, TableInfoRead,
-            ViewInfoRead,
+            TypeId, TypeInfoRead, ViewInfoRead,
         },
         names::{FullName, SchemaName},
         sem::{
@@ -776,7 +783,11 @@ mod test_oid_alias_binding {
             ),
             (
                 "c",
-                CatalogReference::Relation(Arc::new(FullName::with_schema("public", "c"))),
+                CatalogReference::composite_relation(
+                    context
+                        .type_id_impl(&FullName::with_schema("public", "c"))
+                        .unwrap(),
+                ),
             ),
             ("s", CatalogReference::Sequence(sequence.id())),
         ] {
@@ -786,6 +797,58 @@ mod test_oid_alias_binding {
                 OidAliasBinding::Bound(reference)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn retained_composite_relation_survives_name_reuse_in_sibling_layers() -> testresult::TestResult
+    {
+        let create = "CREATE TYPE public.c AS (id integer)";
+        let context = apply_ownership_sql(catalog(), create)?.into_context();
+        let name = FullName::with_schema("public", "c");
+        let original = context.type_id_impl(&name).unwrap();
+        let query = "SELECT 'c'::regclass, 'public.c'::regclass, 'c'::regtype";
+        let (retained, context) = apply_ownership_sql(context, query)?.into_parts();
+        let parent = context.freeze();
+        let renamed = FullName::with_schema("public", "renamed");
+        let mut siblings = Vec::new();
+        for (sql, expected) in [
+            ("ALTER TYPE public.c RENAME TO renamed", Some(&renamed)),
+            ("DROP TYPE public.c", None),
+        ] {
+            let mut child = schema_layer(Path::new("child.sql"), &parent);
+            child.set_source_path_with_span(&source_span());
+            child.set_search_path(&[SchemaName::from("public")]);
+            let child = apply_ownership_sql(child, sql)?.into_context();
+            let child = apply_ownership_sql(child, create)?.into_context();
+            assert_eq!(
+                child.type_declaration_impl(original).map(|(name, _)| name),
+                expected
+            );
+            let replacement = child.type_id_impl(&name).unwrap();
+            assert_ne!(replacement, original);
+            let mut references = References::default();
+            retained.visit_references(&mut references)?;
+            assert_eq!(references.composites, [original, original]);
+            let ty = TypeReference::bound(original, false);
+            assert_eq!(references.types.iter().filter(|r| **r == ty).count(), 1);
+            let (fresh, child) = apply_ownership_sql(child, query)?.into_parts();
+            let mut references = References::default();
+            fresh.visit_references(&mut references)?;
+            assert_eq!(references.composites, [replacement, replacement]);
+            assert!(
+                references
+                    .types
+                    .contains(&TypeReference::bound(replacement, false))
+            );
+            assert_eq!(parent.type_id_impl(&name), Some(original));
+            siblings.push(child);
+        }
+        assert_eq!(siblings[0].type_id_impl(&renamed), Some(original));
+        assert_ne!(
+            siblings[0].type_id_impl(&name),
+            siblings[1].type_id_impl(&name)
+        );
         Ok(())
     }
 
@@ -1204,6 +1267,7 @@ mod test_oid_alias_binding {
         dictionaries: Vec<FullName>,
         collations: Vec<FullName>,
         routines: Vec<OwnershipIdentity>,
+        composites: Vec<TypeId>,
         indexes: Vec<IndexId>,
         sequences: Vec<SequenceId>,
     }
@@ -1244,6 +1308,11 @@ mod test_oid_alias_binding {
 
         fn schema_table(&mut self, id: TableId) -> Result<(), AnalysisError> {
             self.tables.push(id);
+            Ok(())
+        }
+
+        fn schema_composite_relation(&mut self, id: TypeId) -> Result<(), AnalysisError> {
+            self.composites.push(id);
             Ok(())
         }
 

@@ -83,9 +83,6 @@ impl Constraint {
         &self,
         target: &TableName,
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
-        if self.name().is_empty() {
-            return Ok(Vec::new());
-        }
         Ok(self
             .implicit_changes(target)?
             .into_iter()
@@ -192,11 +189,23 @@ impl Constraint {
         }
     }
 
-    pub(crate) const fn is_immediate_key(&self) -> bool {
+    pub(crate) fn shares_implicit_index(&self, other: &Self) -> bool {
+        let deferrable = |key: &Self| match key {
+            Self::PrimaryKey(key) => Some(key.is_deferrable()),
+            Self::Unique(key) => Some(key.is_deferrable()),
+            _ => None,
+        };
+        (self.name().is_empty() || other.name().is_empty())
+            && deferrable(self) == deferrable(other)
+            && self.period_column() == other.period_column()
+            && self.unique_key_columns() == other.unique_key_columns()
+    }
+
+    pub(crate) fn key_identity(&self) -> Option<String> {
         match self {
-            Self::PrimaryKey(key) => key.is_immediate(),
-            Self::Unique(key) => key.is_immediate(),
-            _ => false,
+            Self::PrimaryKey(key) => Some(key.catalog_identity()),
+            Self::Unique(key) => Some(key.catalog_identity()),
+            _ => None,
         }
     }
 

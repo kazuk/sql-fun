@@ -113,7 +113,7 @@ when executing the statement.
 Ordinary `ADD [COLUMN]` appends columns to an existing table in the analysis
 catalog. Subsequent queries see their declared types, order, defaults,
 nullability and supported inline constraints. PostgreSQL serial declarations
-also create the modeled sequence and dependency; explicitly named keys create
+also create the modeled sequence and dependency. Named and unnamed keys create
 modeled indexes. Database-generated index names are not inferred.
 
 ```sql
@@ -161,7 +161,7 @@ This increment does not implement all ADD COLUMN definitions:
 - IDENTITY declarations remain explicitly unimplemented and can terminate
   analysis ([#1061](https://github.com/kazuk/sql-fun/issues/1061)); their sequence
   options and dependent objects are not supplied by ordinary-column analysis.
-- Constraint modifiers beyond the retained deferrability of named primary and
+- Constraint modifiers beyond the retained deferrability of primary and
   unique keys remain [#563](https://github.com/kazuk/sql-fun/issues/563). The existing CREATE
   [declaration limitations](create-table.md#remaining-declaration-limitations)
   also apply to the corresponding added-column definitions.
@@ -229,16 +229,13 @@ An explicit list can use an eligible immediate unique index even if a
 deferrable key covers the same columns. When multiple
 eligible catalog indexes match an explicit list, analysis reports
 [foreign_key_supporting_index_ambiguous](../../diagnostics/foreign_key_supporting_index_ambiguous.md)
-and continues with one deterministic binding. Migration or index creation
-history can lead PostgreSQL instances to choose different indexes, so their
-RESTRICT and CASCADE outcomes may differ.
+and selects the earliest eligible index created by the supplied schema DDL.
+Eligible indexes include those backing unnamed primary key and unique
+constraints. PostgreSQL instances with different migration or index creation
+histories can select different indexes, which can change the outcome of
+RESTRICT and CASCADE.
 
-The catalog currently omits backing indexes for unnamed primary key and unique
-constraints ([#1375](https://github.com/kazuk/sql-fun/issues/1375)). An omitted
-column list referencing such a primary key has no registered index dependency.
-An explicit list can miss an ambiguity diagnostic or bind to another catalog
-index because the unnamed index is absent from the candidates. PostgreSQL
-`PERIOD` foreign keys do not contribute index dependencies to these drops
+PostgreSQL `PERIOD` foreign keys do not contribute index dependencies to these drops
 ([#887](https://github.com/kazuk/sql-fun/issues/887)). Inheritance and
 partition propagation remain [#546](https://github.com/kazuk/sql-fun/issues/546).
 PostgreSQL 18 ALTER CONSTRAINT enforcement and inheritance attribute changes

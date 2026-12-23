@@ -5,7 +5,7 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, CreateTable, TableId, TypeReference,
+        AnalysisError, AnalysisProblem, CreateIndex, CreateTable, IndexId, TableId, TypeReference,
         alter_table::IndexAdoptions, search_path::expand_relation_search_path,
     },
 };
@@ -14,29 +14,38 @@ use crate::{
 pub(crate) enum SupportingIndex {
     #[default]
     Unresolved,
-    UnmodeledUnnamedKey,
     UnmodeledTemporalKey,
     Rejected,
-    Bound(Box<NamesFullName>),
-    Ambiguous(Box<NamesFullName>),
+    Bound(Box<NamesFullName>, IndexId),
+    Ambiguous(Box<NamesFullName>, IndexId),
 }
 
 impl SupportingIndex {
     pub(crate) fn rename(&mut self, old: &NamesFullName, new: &NamesFullName) {
-        if let Self::Bound(index) | Self::Ambiguous(index) = self
+        if let Self::Bound(index, _) | Self::Ambiguous(index, _) = self
             && index.as_ref() == old
         {
             **index = new.clone();
         }
     }
 
+    pub(crate) const fn id(&self) -> Option<IndexId> {
+        match self {
+            Self::Bound(_, id) | Self::Ambiguous(_, id) => Some(*id),
+            _ => None,
+        }
+    }
+
     pub(crate) fn selected(&self) -> Option<&NamesFullName> {
         match self {
-            Self::Bound(index) | Self::Ambiguous(index) => Some(index.as_ref()),
-            Self::Unresolved
-            | Self::UnmodeledUnnamedKey
-            | Self::UnmodeledTemporalKey
-            | Self::Rejected => None,
+            Self::Bound(index, _) | Self::Ambiguous(index, _) => {
+                if index.name().as_str().starts_with('\0') {
+                    None
+                } else {
+                    Some(index.as_ref())
+                }
+            }
+            Self::Unresolved | Self::UnmodeledTemporalKey | Self::Rejected => None,
         }
     }
 
@@ -48,14 +57,16 @@ impl SupportingIndex {
 #[cfg(test)]
 mod test_rename_supporting_index {
     use crate::names::FullName;
-    use crate::sem::foreign_key_target::SupportingIndex;
+    use crate::sem::{IndexId, foreign_key_target::SupportingIndex};
 
     #[rstest::rstest]
     #[case::bound(SupportingIndex::Bound)]
     #[case::ambiguous(SupportingIndex::Ambiguous)]
     fn preserves_the_state_of_matching_and_nonmatching_bindings(
-        #[case] state: fn(Box<FullName>) -> SupportingIndex,
+        #[case] state: fn(Box<FullName>, IndexId) -> SupportingIndex,
     ) {
+        let id = IndexId::next();
+        let state = |name| state(name, id);
         let old = FullName::with_schema("public", "key");
         let new = FullName::with_schema("public", "renamed");
         let other = FullName::with_schema("other", "key");
@@ -264,12 +275,8 @@ impl ForeignKeyTarget {
             return Ok(SupportingIndex::Rejected);
         };
         let table = TableName::from(name.clone());
-        let unnamed = definition.has_unnamed_foreign_key_target(columns, omitted);
         let primary = if omitted {
-            let Some(name) = definition.retained_primary_key_name() else {
-                if unnamed {
-                    return Ok(SupportingIndex::UnmodeledUnnamedKey);
-                }
+            let Some(name) = definition.retained_primary_key_identity() else {
                 context.report_analysis_problem(AnalysisProblem::foreign_key_target_not_unique(
                     &table,
                 ))?;
@@ -301,11 +308,8 @@ impl ForeignKeyTarget {
             .into_iter()
             .chain(second)
             .chain(eligible)
-            .min_by_key(|index| index.name().to_string());
+            .min_by_key(|index| index.id());
         let Some(selected) = selected else {
-            if unnamed {
-                return Ok(SupportingIndex::UnmodeledUnnamedKey);
-            }
             if non_immediate {
                 context.report_analysis_problem(
                     AnalysisProblem::foreign_key_target_not_immediate(&table),
@@ -317,13 +321,14 @@ impl ForeignKeyTarget {
             return Ok(SupportingIndex::Rejected);
         };
         let name = Box::new(selected.name().clone());
+        let selected_id = selected.id();
         if !omitted && second.is_some() {
             context.report_analysis_problem(
                 AnalysisProblem::foreign_key_supporting_index_ambiguous(&table),
             )?;
-            Ok(SupportingIndex::Ambiguous(name))
+            Ok(SupportingIndex::Ambiguous(name, selected_id))
         } else {
-            Ok(SupportingIndex::Bound(name))
+            Ok(SupportingIndex::Bound(name, selected_id))
         }
     }
 }
@@ -637,7 +642,7 @@ mod test_foreign_key_bindings {
     #[case::table_primary("id integer, PRIMARY KEY(id)", "parent")]
     #[case::inline_unique("id integer UNIQUE", "parent(id)")]
     #[case::table_unique("id integer, UNIQUE(id)", "parent(id)")]
-    fn accepts_unnamed_keys_without_inventing_a_supporting_index(
+    fn binds_unnamed_keys_without_exposing_a_sql_name(
         #[case] declaration: &str,
         #[case] reference: &str,
     ) {
@@ -652,6 +657,7 @@ mod test_foreign_key_bindings {
         let key = fk::inline(&context, &FullName::with_schema("a", "child"));
         assert!(key.references_can_apply());
         assert!(key.supporting_index().is_none());
+        assert!(key.supporting_index_id().is_some());
         assert!(context.problems().is_empty(), "{:?}", context.problems());
     }
 

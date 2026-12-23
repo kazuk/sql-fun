@@ -94,9 +94,7 @@ independently depends on the dropped objects.
 If [CREATE INDEX](create-index.md) selected a removed operator class,
 `CASCADE` also removes the index and leaves its table in place. If the
 index backs a PRIMARY KEY or UNIQUE constraint, the constraint is removed
-as well. For unnamed constraints, CASCADE can leave the constraint in
-place because the backing index is absent from the catalog
-([#1375](https://github.com/kazuk/sql-fun/issues/1375)).
+as well, even when the constraint has no explicit name.
 
 Rendering a parsed `DROP OPERATOR` statement to PostgreSQL preserves the target
 order, operator names, operand types, `NONE`, and `IF EXISTS`. An omitted drop

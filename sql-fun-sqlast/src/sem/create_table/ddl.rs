@@ -553,47 +553,11 @@ impl CreateTable {
         for check in table.checks() {
             names.reserve(check.name());
         }
-        for definition in ast.constraints() {
-            if let Some(name) = definition.name() {
-                LocalName::from(name.as_str()).lint_identifier_length(context)?;
-            }
-            if let Some(constraint) =
-                Constraint::from_ast_declared_key(definition, context, &table)?
-            {
-                table.record_declared_constraint(&constraint)?;
-            } else if let Some(mut constraint) =
-                Constraint::from_ast_not_null(definition, context, name, Some(&table))?
-            {
-                if let Constraint::NotNull(value, _) = &mut constraint {
-                    value.mark_validated();
-                }
-                table.apply_not_null_constraint(&constraint);
-                table.record_declared_constraint(&constraint)?;
-            }
+        // PostgreSQL materializes the primary index before other keys.
+        if context.dialect() == AstDialect::postgres() {
+            table.resolve_declared_keys(ast, context, true)?;
         }
-        for column in ast.columns() {
-            for (position, definition) in column.constraints().iter().enumerate() {
-                if definition.constraint().is_unique_key()
-                    && (context.dialect() == AstDialect::postgres() || definition.name().is_some())
-                {
-                    let keys = [ColumnName::from(column.name().as_str())];
-                    let mut constraint = Constraint::from_ast_column_table(
-                        definition.constraint(),
-                        context,
-                        name,
-                        definition.name().as_deref().unwrap_or_default(),
-                        &keys,
-                    )?;
-                    constraint.mark_inline_key();
-                    constraint.bind_index(&table, context);
-                    constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
-                        definition,
-                        &column.constraints()[position + 1..],
-                    ));
-                    table.record_declared_constraint(&constraint)?;
-                }
-            }
-        }
+        table.resolve_declared_keys(ast, context, false)?;
         Self::resolve_ast_foreign_keys(ast, context, &mut table)?;
         if context.dialect() == AstDialect::postgres() {
             table.resolve_postgres_foreign_key_indexes(ast, context)?;
@@ -604,6 +568,89 @@ impl CreateTable {
         table.validate_partition_constraints(context)?;
         table.validate_generated_sequences(context)?;
         Ok(table)
+    }
+
+    fn resolve_declared_keys(
+        &mut self,
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+        primary: bool,
+    ) -> Result<(), AnalysisError> {
+        let name = self.name().clone();
+        let postgres = context.dialect() == AstDialect::postgres();
+        let in_pass = |key: &AstColumnConstraint| {
+            (postgres && matches!(key, AstColumnConstraint::PrimaryKey(..))) == primary
+        };
+        for definition in ast.constraints() {
+            if !in_pass(definition.constraint()) {
+                continue;
+            }
+            if let Some(name) = definition.name() {
+                LocalName::from(name.as_str()).lint_identifier_length(context)?;
+            }
+            if let Some(constraint) = Constraint::from_ast_declared_key(definition, context, self)?
+            {
+                self.record_declared_key(context, &constraint)?;
+            } else if let Some(mut constraint) =
+                Constraint::from_ast_not_null(definition, context, &name, Some(self))?
+            {
+                if let Constraint::NotNull(value, _) = &mut constraint {
+                    value.mark_validated();
+                }
+                self.apply_not_null_constraint(&constraint);
+                self.record_declared_constraint(&constraint)?;
+            }
+        }
+        for column in ast.columns() {
+            for (position, definition) in column.constraints().iter().enumerate() {
+                if in_pass(definition.constraint())
+                    && definition.constraint().is_unique_key()
+                    && (context.dialect() == AstDialect::postgres() || definition.name().is_some())
+                {
+                    let keys = [ColumnName::from(column.name().as_str())];
+                    let mut constraint = Constraint::from_ast_column_table(
+                        definition.constraint(),
+                        context,
+                        &name,
+                        definition.name().as_deref().unwrap_or_default(),
+                        &keys,
+                    )?;
+                    constraint.mark_inline_key();
+                    constraint.bind_index(self, context);
+                    constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
+                        definition,
+                        &column.constraints()[position + 1..],
+                    ));
+                    self.record_declared_key(context, &constraint)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn record_declared_key(
+        &mut self,
+        context: &impl ParseContext,
+        key: &Constraint,
+    ) -> Result<(), AnalysisError> {
+        // Equivalent key declarations in a single CREATE share an index.
+        // Separate ALTER statements can create independent indexes.
+        if context.dialect() == AstDialect::postgres()
+            && let Some((slot, prior)) = self
+                .constraints
+                .iter()
+                .find(|(_, prior)| prior.shares_implicit_index(key))
+        {
+            if !prior.name().is_empty() || key.name().is_empty() {
+                return Ok(());
+            }
+            let mut named = prior.clone();
+            named.rename_index_backed_constraint(key.name());
+            let slot = slot.clone();
+            self.constraints.remove(&slot);
+            return self.record_declared_constraint(&named);
+        }
+        self.record_declared_constraint(key)
     }
 }
 

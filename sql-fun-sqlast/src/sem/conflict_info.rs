@@ -139,6 +139,10 @@ pub(crate) fn infer_from_catalog(
     };
     let mut needs_implication = false;
     for index in context.indexes_for_table(table) {
+        // Unnamed keys are already represented by their column or table constraint.
+        if index.is_unnamed_key() {
+            continue;
+        }
         if let Some(eligible) = index.matches_inference(conflict)? {
             if eligible && !InsertArbiter::contains_backing_index(&arbiters, index.name()) {
                 arbiters.push(InsertArbiter::index(index.name()));

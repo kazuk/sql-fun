@@ -69,8 +69,8 @@ impl UniqueConstraint {
         self.deferrable
     }
 
-    pub(super) const fn is_immediate(&self) -> bool {
-        !self.deferrable
+    pub(crate) fn catalog_identity(&self) -> String {
+        self.index.catalog_identity(&self.name)
     }
 
     pub(super) const fn retain_deferrability(&mut self, deferrable: bool) {
@@ -101,14 +101,15 @@ impl UniqueConstraint {
     ) -> Result<Vec<ImplicitChange>, AnalysisError> {
         let key_columns = IndexElementCollection::from_column_names(&self.keys);
 
-        let mut index = CreateIndex::new(
+        let mut index = CreateIndex::with_id(
             &FullName::new(
                 &table.full_name().catalog().cloned(),
                 &table.full_name().schema().cloned(),
-                &LocalName::from(self.name.as_str()),
+                &LocalName::from(self.catalog_identity().as_str()),
             ),
             table,
             &key_columns,
+            self.index.id(),
         );
         index.mark_constraint_owned();
         index.retain_deferrability(self.deferrable);

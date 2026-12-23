@@ -62,3 +62,10 @@ CREATE UNIQUE INDEX fk_review_expr ON fk_review_parent ((id IS NULL));
 CREATE UNIQUE INDEX fk_review_include ON fk_review_parent (id) INCLUDE (payload);
 
 CREATE TABLE fk_nonunique_parent (id integer);
+
+CREATE TABLE unnamed_parent (id integer PRIMARY KEY);
+CREATE UNIQUE INDEX independent_key ON unnamed_parent (id);
+CREATE TABLE equivalent_keys (id integer UNIQUE, CONSTRAINT same_key UNIQUE (id));
+CREATE TABLE added_parent (id integer);
+ALTER TABLE added_parent ADD UNIQUE (id);
+CREATE UNIQUE INDEX independent_added ON added_parent (id);

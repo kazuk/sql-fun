@@ -1,6 +1,5 @@
-use crate::sem::IndexId;
 use crate::sem::TableId;
-use crate::sem::{ForeignTableId, TextSearchConfigurationId};
+use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -318,6 +317,11 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
     ) -> Result<(), AnalysisError> {
         self.targets
             .insert(DependencyIdentity::TextSearchConfiguration(id));
+        Ok(())
+    }
+
+    fn schema_index(&mut self, id: IndexId) -> Result<(), AnalysisError> {
+        self.targets.insert(DependencyIdentity::Index(id));
         Ok(())
     }
 

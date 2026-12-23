@@ -121,7 +121,8 @@ builtin schemas and extension scripts do not emit these warnings.
 
 ## PostgreSQL ALTER INDEX rename
 
-When `ALTER INDEX ... RENAME TO` resolves to a table or sequence, sql-fun
+When `ALTER INDEX ... RENAME TO` resolves to a table, sequence, view,
+materialized view or foreign table, sql-fun
 reports [index_rename_kind_mismatch](diagnostics/index_rename_kind_mismatch.md)
 as a warning by default. To treat this diagnostic as an error, add the
 following to the selected lint file.

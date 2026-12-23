@@ -911,6 +911,12 @@ impl SemAst {
                 Ok(_) | Err(AlterTableApplicationError::Rejected) => Ok(context),
                 Err(AlterTableApplicationError::Fatal(error)) => Err(error),
             },
+            Self::AlterForeignTable(change) => {
+                if let AlterForeignTable::Apply(table, actions) = change.as_ref() {
+                    context.apply_foreign_table(table, actions)?;
+                }
+                Ok(context)
+            }
             Self::AlterView(view) => view.apply(context),
             Self::AlterSequence(sequence) => context.apply_alter_sequence(sequence),
             Self::AlterIndex(index) => context.apply_alter_index(index),

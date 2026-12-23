@@ -121,5 +121,68 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "cross-kind-view",
+    "sql": "ALTER INDEX rename_view RENAME TO moved_view",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross-kind-view-conflict",
+    "sql": "ALTER INDEX rename_view RENAME TO rename_occupied",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch",
+        "view_invalid_target"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross-kind-materialized",
+    "sql": "ALTER INDEX rename_materialized RENAME TO moved_materialized",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross-kind-materialized-conflict",
+    "sql": "ALTER INDEX rename_materialized RENAME TO rename_occupied",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch",
+        "view_invalid_target"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross-kind-foreign",
+    "sql": "ALTER INDEX rename_foreign RENAME TO moved_foreign",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross-kind-foreign-conflict",
+    "sql": "ALTER INDEX rename_foreign RENAME TO rename_occupied",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch",
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

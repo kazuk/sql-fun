@@ -1184,7 +1184,12 @@ mod test_index_rename {
         context::{ForeignTableInfoRead as _, ObjectInfoRead as _, ViewInfoRead as _},
         names::FullName,
         sem::{Kind, ParseContext as _, RelationAlteration, problem::IndexProblemKind},
-        test_helpers::{alter_index, ownership::ownership_statement, source_span},
+        test_helpers::{
+            alter_index,
+            ownership::{ownership_context, ownership_statement},
+            source_span,
+            statements::schema_postgres,
+        },
     };
 
     #[rstest::rstest]
@@ -1239,7 +1244,7 @@ mod test_index_rename {
         #[case] declaration: &str,
         #[case] kind: Kind,
     ) -> testresult::TestResult {
-        let parent = alter_index::seed(declaration)?.freeze();
+        let parent = schema_postgres(declaration, ownership_context())?.freeze();
         let context = alter_index::child(&parent);
         let context =
             alter_index::statement(context, "ALTER INDEX IF EXISTS items RENAME TO other")?

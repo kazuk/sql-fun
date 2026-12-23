@@ -9,3 +9,15 @@ CREATE FUNCTION choose_type(regtype) RETURNS regtype LANGUAGE sql AS 'SELECT $1'
 CREATE FUNCTION choose_type(text) RETURNS text LANGUAGE sql AS 'SELECT $1';
 CREATE FUNCTION choose_type(regtype, integer) RETURNS regtype LANGUAGE sql AS 'SELECT $1';
 CREATE FUNCTION choose_type(text, bigint) RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION crossed(text,integer,integer) RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION crossed(integer,text,text) RETURNS integer LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION mirrored(text,text,integer) RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION mirrored(integer,integer,text) RETURNS integer LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION both_strings(text,integer) RETURNS integer LANGUAGE sql AS 'SELECT $2';
+CREATE FUNCTION both_strings(integer,text) RETURNS integer LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION both_strings(text,text) RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION poly_choice(anycompatible) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION poly_choice(text) RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION poly_only(anycompatible, anycompatible) RETURNS anycompatible LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION preferred_split(text,text,varchar) RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION preferred_split(varchar,varchar,text) RETURNS integer LANGUAGE sql AS 'SELECT 1';

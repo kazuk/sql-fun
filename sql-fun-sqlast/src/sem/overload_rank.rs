@@ -1,17 +1,15 @@
 use crate::{
     context::ParseContext,
-    sem::{CastContext, CommonType, PgBuiltInType, TypeReference},
+    sem::{CastContext, TypeReference},
 };
 
 /// Compare exact-match counts before considering preferred conversions.
-/// Unknown string preferences break ties after known arguments are ranked.
+/// This uses existing cast preferences; category/unknown resolution is separate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct OverloadRank {
     original_exact: bool,
     exact: usize,
     preferred: usize,
-    string_category: usize,
-    preferred_string: usize,
 }
 
 impl Default for OverloadRank {
@@ -20,8 +18,6 @@ impl Default for OverloadRank {
             original_exact: true,
             exact: 0,
             preferred: 0,
-            string_category: 0,
-            preferred_string: 0,
         }
     }
 }
@@ -73,24 +69,6 @@ impl OverloadRank {
         Some(Self::from(source.implicit_match_context(target, catalog)?))
     }
 
-    fn unknown_string(catalog: &impl ParseContext, target: Option<&TypeReference>) -> Self {
-        let Some(target) = target else {
-            return Self::default();
-        };
-        let preferred = if target.same_catalog_type(&PgBuiltInType::text(), catalog) {
-            true
-        } else if let Ok(('S', preferred)) = CommonType::category(catalog, target) {
-            preferred
-        } else {
-            return Self::default();
-        };
-        Self {
-            string_category: 1,
-            preferred_string: usize::from(preferred),
-            ..Self::default()
-        }
-    }
-
     // Instantiated inputs decide applicability; only the declaration can earn
     // exact/preferred credit. A substituted polymorphic placeholder earns none.
     pub(crate) fn function_argument(
@@ -99,9 +77,6 @@ impl OverloadRank {
         target: Option<&TypeReference>,
         declared_target: Option<&TypeReference>,
     ) -> Option<Self> {
-        if source == Some(&CommonType::unknown()) {
-            return Some(Self::unknown_string(catalog, declared_target));
-        }
         let rank = Self::argument(catalog, source, target)?;
         if declared_target.is_some_and(|ty| {
             !ty.is_dynamic() && (ty.is_simple_infer_arg() || ty.is_common_infer_arg())
@@ -119,7 +94,6 @@ impl From<CastContext> for OverloadRank {
             original_exact: true,
             exact: usize::from(context.is_no_conversion()),
             preferred: usize::from(context.is_implicit_preferred()),
-            ..Self::default()
         }
     }
 }
@@ -132,8 +106,6 @@ impl std::ops::Add for OverloadRank {
             original_exact: self.original_exact && right.original_exact,
             exact: self.exact + right.exact,
             preferred: self.preferred + right.preferred,
-            string_category: self.string_category + right.string_category,
-            preferred_string: self.preferred_string + right.preferred_string,
         }
     }
 }

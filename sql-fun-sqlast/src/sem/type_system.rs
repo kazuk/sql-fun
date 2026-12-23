@@ -53,11 +53,25 @@ impl ArgumentBindingCollection {
         arguments
     }
 
+    fn unknown_string_positions(&self) -> impl Iterator<Item = usize> {
+        self.types
+            .iter()
+            .zip(&self.common_types)
+            .enumerate()
+            .filter_map(|(index, (ty, common))| {
+                if ty.is_some() && common.as_ref() == Some(&CommonType::unknown()) {
+                    Some(index)
+                } else {
+                    None
+                }
+            })
+    }
+
     pub(crate) fn common_literal_rank_types(&self) -> Self {
         let mut arguments = self.clone();
         for (ty, common) in arguments.types.iter_mut().zip(&self.common_types) {
-            if ty.is_some() && common.as_ref() == Some(&CommonType::unknown()) {
-                *ty = common.clone();
+            if common.as_ref() == Some(&CommonType::unknown()) {
+                *ty = None;
             }
         }
         arguments

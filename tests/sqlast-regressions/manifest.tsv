@@ -40,7 +40,7 @@ schema-expressions-array-catalog-shape	project	schema-expressions-array-catalog-
 schema-expressions-composite-array	project	schema-expressions-composite-array.sql	1	17,18,19
 schema-expressions-record-ambiguity	project	schema-expressions-record-ambiguity.sql	2	17,18,19
 schema-expressions-record-array	project	schema-expressions-record-array.sql	1	17,18,19
-function-literals	project	function-literals.sql	14	17,18,19
+function-literals	project	function-literals.sql	22	17,18,19
 schema-expressions-record-overloads	project	schema-expressions-record-overloads.sql	6	17,18,19
 schema-expressions-record-scalar	project	schema-expressions-record-scalar.sql	1	17,18,19
 schema-expressions	project	schema-expressions.sql	72	17,18,19

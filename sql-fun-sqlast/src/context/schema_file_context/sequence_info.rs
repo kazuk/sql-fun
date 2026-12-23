@@ -1,5 +1,5 @@
 use crate::sem::{SequenceId, TableId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     TrieMap,
@@ -27,12 +27,11 @@ pub struct SequenceInfoCollection {
 }
 
 impl SequenceInfoCollection {
-    fn owned_by(&self, id: TableId) -> Vec<CreateSequence> {
+    fn owned_ids(&self, id: TableId) -> impl Iterator<Item = SequenceId> + '_ {
         self.definitions
             .iter()
-            .filter(|(_, definition)| definition.owning_table_id() == Some(id))
-            .map(|(_, definition)| definition.clone())
-            .collect()
+            .filter(move |(_, definition)| definition.owning_table_id() == Some(id))
+            .map(|(_, definition)| definition.id())
     }
 
     fn get(&self, key: &FullName) -> Option<&CreateSequence> {
@@ -108,17 +107,16 @@ impl SequenceInfoRead for SchemaCatalog {
         if self.get_table_by_id(id).is_none() {
             return Vec::new();
         }
-        let mut sequences = self.sequences.owned_by(id);
-        for inherited in self.base.sequences_owned_by_table(id) {
-            if self.sequences.get(inherited.name()).is_none() {
-                sequences.push(inherited);
-            }
-        }
-        sequences.retain(|definition| {
-            self.get_sequence_by_id(definition.id())
-                .is_some_and(|(name, _)| name == definition.name())
-        });
-        sequences
+        let inherited = self.base.sequences_owned_by_table(id);
+        let mut seen = HashSet::new();
+        self.sequences
+            .owned_ids(id)
+            .chain(inherited.iter().map(CreateSequence::id))
+            .filter(|candidate| seen.insert(*candidate))
+            .filter_map(|candidate| self.get_sequence_by_id(candidate))
+            .filter(|(_, definition)| definition.owning_table_id() == Some(id))
+            .map(|(_, definition)| definition.clone())
+            .collect()
     }
 
     fn get_sequence_impl(&self, key: &FullName) -> Option<&CreateSequence> {
@@ -690,6 +688,91 @@ mod sequence_dependency_lifecycle_tests {
             TestParseContext, ownership::apply_ownership_sql, schema_layer, serial, source_span,
         },
     };
+
+    #[rstest::rstest]
+    #[case::local(false)]
+    #[case::frozen(true)]
+    fn moved_sequence_ownership(#[case] frozen: bool) -> testresult::TestResult {
+        use crate::{
+            sem::OwnerSpecification,
+            test_helpers::schema_creation::{apply, child},
+        };
+        let mut context = apply(
+            serial::context(),
+            "CREATE SCHEMA a; CREATE SCHEMA b; CREATE SCHEMA c;
+             CREATE SEQUENCE a.ext;
+             CREATE TABLE a.t (i serial, j integer GENERATED ALWAYS AS IDENTITY,
+                 k integer, l bigint DEFAULT nextval('a.ext'));
+             CREATE SEQUENCE a.owned OWNED BY a.t.k;",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let table = context
+            .get_table_impl(&FullName::with_schema("a", "t"))
+            .unwrap()
+            .id();
+        let names = ["t_i_seq", "t_j_seq", "owned"].map(|name| FullName::with_schema("a", name));
+        let originals = names
+            .each_ref()
+            .map(|name| context.get_sequence_impl(name).unwrap().clone());
+        let external = context
+            .get_sequence_impl(&FullName::with_schema("a", "ext"))
+            .unwrap()
+            .clone();
+        context = apply(context, "ALTER TABLE a.t SET SCHEMA b")?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert_eq!(context.sequences_owned_by_table(table).len(), 3);
+        let parent = if frozen {
+            let parent = context.freeze();
+            context = child(parent.clone());
+            Some(parent)
+        } else {
+            None
+        };
+        context = apply(
+            context,
+            "CREATE SEQUENCE a.t_i_seq; CREATE SEQUENCE a.t_j_seq; CREATE SEQUENCE a.owned;",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let replacements = names
+            .each_ref()
+            .map(|name| context.get_sequence_impl(name).unwrap().clone());
+        let owner = OwnerSpecification::session_user();
+        context.change_dependent_sequence_owners(
+            &TableName::from(FullName::with_schema("b", "t")),
+            &owner,
+        );
+        for schema in ["b", "c"] {
+            if schema == "c" {
+                context = apply(context, "ALTER TABLE b.t SET SCHEMA c")?;
+                assert!(context.problems().is_empty(), "{:?}", context.problems());
+            }
+            let owned = context.sequences_owned_by_table(table);
+            assert_eq!(owned.len(), originals.len());
+            for original in &originals {
+                let (key, current) = context.get_sequence_by_id(original.id()).unwrap();
+                assert_eq!(
+                    key,
+                    &original.name().replace_schema(&SchemaName::from(schema))
+                );
+                assert_eq!(current.name(), original.name());
+                assert_eq!(current.owning_column(), original.owning_column());
+                assert_eq!(current.owner(), Some(&owner));
+                let listed = owned.iter().find(|s| s.id() == original.id()).unwrap();
+                assert_eq!(listed.owner(), current.owner());
+                if let Some(parent) = &parent {
+                    let (key, previous) = parent.get_sequence_by_id(original.id()).unwrap();
+                    assert_eq!(key.schema(), Some(&SchemaName::from("b")));
+                    assert_eq!(previous.owner(), original.owner());
+                }
+            }
+            for untouched in replacements.iter().chain([&external]) {
+                let current = context.get_sequence_impl(untouched.name()).unwrap();
+                assert_eq!(current.id(), untouched.id());
+                assert_eq!(current.owner(), untouched.owner());
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn moving_a_sequence_replaces_only_its_namespace() -> testresult::TestResult {

@@ -64,7 +64,11 @@ impl SchemaCatalog {
 impl SequenceInfoRead for SchemaCatalog {
     fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
         let (key, definition) = self.sequences.by_id(id)?;
-        self.sequence_visible(key).then_some((key, definition))
+        if self.sequence_visible(key) {
+            Some((key, definition))
+        } else {
+            None
+        }
     }
 
     fn sequences_owned_by(&self, table: &TableName) -> Vec<CreateSequence> {

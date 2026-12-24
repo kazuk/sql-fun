@@ -180,9 +180,10 @@ impl DescribeTarget for ForeignTableTarget<'_> {
             None,
         )
         .with_partitions(
-            self.table.partition_parent().and_then(|parent| {
-                inheritance_ids(self.catalog, std::slice::from_ref(parent)).pop()
-            }),
+            match self.table.partition_parent() {
+                Some(parent) => inheritance_ids(self.catalog, std::slice::from_ref(parent)).pop(),
+                None => None,
+            },
             vec![],
         );
         let columns = self

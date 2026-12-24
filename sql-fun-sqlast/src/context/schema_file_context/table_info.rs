@@ -31,14 +31,14 @@ enum PartitionTarget<'a> {
     Foreign(&'a mut ForeignTableDefinition),
 }
 impl<'a> PartitionTarget<'a> {
-    fn table(child: &'a mut CreateTable) -> Self {
+    const fn table(child: &'a mut CreateTable) -> Self {
         Self::Table(child)
     }
-    fn foreign(child: &'a mut ForeignTableDefinition) -> Self {
+    const fn foreign(child: &'a mut ForeignTableDefinition) -> Self {
         Self::Foreign(child)
     }
 
-    fn id(&self) -> PartitionChild {
+    const fn id(&self) -> PartitionChild {
         match self {
             Self::Table(t) => PartitionChild::table(t.id()),
             Self::Foreign(t) => PartitionChild::foreign_table(t.id()),

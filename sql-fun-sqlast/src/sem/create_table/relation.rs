@@ -2097,7 +2097,7 @@ impl CreateTable {
             id: Some(self.id()),
             checks: self.checks().collect(),
         }
-        .validate(id, partition, context)
+        .validate(id, partition, None, context)
         .map(|problem| problem.map(|p| p.to_string()))
     }
 }
@@ -2209,10 +2209,7 @@ impl<'a> InheritedGenerations<'a> {
         Ok(())
     }
 
-    fn matches_child(
-        self,
-        row: &mut ChildRow<'_, impl ParseContext>,
-    ) -> Result<bool, AnalysisError> {
+    fn matches_child(self, row: &mut impl SemanticVisitorMut) -> Result<bool, AnalysisError> {
         for (mut expression, child) in self.pairs {
             expression.walk(row)?;
             if &expression != child {
@@ -2228,6 +2225,7 @@ impl InheritanceRow<'_> {
         &self,
         id: &DependencyIdentity,
         partition: bool,
+        foreign_partition: Option<&ForeignTableDefinition>,
         context: &mut impl ParseContext,
     ) -> Result<Option<InheritanceProblem>, AnalysisError> {
         let (columns, mut checks): (_, Vec<_>) = match id {
@@ -2273,6 +2271,13 @@ impl InheritanceRow<'_> {
         if let Err(problem) = generations.compare_columns(&columns, self.columns, context) {
             return Ok(Some(problem));
         }
+        if let Some(table) = foreign_partition {
+            return self.validate_expressions(
+                generations,
+                checks,
+                &mut table.destination_row(None),
+            );
+        }
         let scope = ScalarAnalysisContext::declared_columns(
             std::borrow::Cow::Owned(self.columns.check_scope_columns()),
             &self.name,
@@ -2282,17 +2287,18 @@ impl InheritanceRow<'_> {
             scope: &scope,
             context,
         };
-        if !generations.matches_child(&mut row)? {
-            return Ok(Some(InheritanceProblem::expression()));
-        }
-        self.validate_checks(checks, &mut row)
+        self.validate_expressions(generations, checks, &mut row)
     }
 
-    fn validate_checks(
+    fn validate_expressions(
         &self,
+        generations: InheritedGenerations<'_>,
         checks: Vec<CheckConstraint>,
-        row: &mut ChildRow<'_, impl ParseContext>,
+        row: &mut impl SemanticVisitorMut,
     ) -> Result<Option<InheritanceProblem>, AnalysisError> {
+        if !generations.matches_child(row)? {
+            return Ok(Some(InheritanceProblem::expression()));
+        }
         let inline: Vec<_> = inline_checks(self.columns).collect();
         for mut check in checks.into_iter().filter(|c| !c.no_inherit()) {
             if let Some(id) = self.id {
@@ -2561,6 +2567,11 @@ impl InheritanceChange {
             id: None,
             checks: table.checks().iter().collect(),
         }
-        .validate(parent, partition, context)
+        .validate(
+            parent,
+            partition,
+            if partition { Some(table) } else { None },
+            context,
+        )
     }
 }

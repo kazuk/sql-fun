@@ -1,11 +1,13 @@
-use crate::context::ForeignTableBinding;
+use super::layered_map::Definition;
 use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
+use crate::context::{ForeignTableBinding, FrozenBaseContext};
 use crate::context::{TypeInfoWrite, schema_file_context::table_rename::RenameUpdates};
 use crate::names::ColumnName;
 use crate::sem::ForeignActions;
 use crate::sem::Kind;
 use crate::sem::TypeReference;
 use crate::sem::{ActivationChange, ActivationOutcome, ColumnRename};
+use crate::sem::{SourcePathWithSpan, ViewDropCause};
 use crate::{
     ast::ObjectKind,
     context::{
@@ -25,24 +27,31 @@ use crate::{
 };
 use std::sync::Arc;
 
+impl Definition<FullName> for ForeignTableDefinition {
+    type Id = ForeignTableId;
+    // Some cause variants carry only the statement kind.
+    type Deletion = (ViewDropCause, Option<SourcePathWithSpan>);
+
+    fn identity(&self) -> ForeignTableId {
+        self.id()
+    }
+
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
+        base.foreign_table(key)
+    }
+
+    fn inherited_key(base: &FrozenBaseContext, id: ForeignTableId) -> Option<&FullName> {
+        Some(base.foreign_table_binding(id)?.name())
+    }
+}
+
 impl ForeignTableInfoRead for SchemaCatalog {
     fn foreign_table(&self, name: &FullName) -> Option<&ForeignTableDefinition> {
-        match self.foreign_tables.get(name) {
-            Some(entry) => entry.as_ref(),
-            None => self.base.foreign_table(name),
-        }
+        self.foreign_tables.get(name)
     }
+
     fn foreign_table_binding(&self, id: ForeignTableId) -> Option<ForeignTableBinding<'_>> {
-        for (name, entry) in &self.foreign_tables {
-            if let Some(table) = entry
-                && table.id() == id
-            {
-                return Some(ForeignTableBinding::new(name, table));
-            }
-        }
-        let inherited = self.base.foreign_table_binding(id)?;
-        let name = inherited.name();
-        let table = self.foreign_table(name).filter(|table| table.id() == id)?;
+        let (name, table) = self.foreign_tables.by_id(id)?;
         Some(ForeignTableBinding::new(name, table))
     }
 }
@@ -116,9 +125,6 @@ impl SchemaFileContext {
             .rename_extension_member(ObjectKind::FOREIGN_TABLE, old, new);
         Ok(())
     }
-    pub(crate) fn hide_foreign_table(&mut self, old: &FullName) {
-        self.inner.catalog.foreign_tables.insert(old.clone(), None);
-    }
     pub(crate) fn remove_foreign_dependencies(
         &mut self,
         id: ForeignTableId,
@@ -166,9 +172,16 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         let catalog = &mut self.inner.catalog;
         let targets =
             catalog.semantic_dependency_targets(|visitor| table.visit_references(visitor))?;
-        let previous = catalog
-            .foreign_table_by_id(table.id())
-            .map(|old| old.parents().to_vec());
+        let previous = if let Some(binding) = catalog.foreign_table_binding(table.id()) {
+            let parents = binding.definition().parents().to_vec();
+            if binding.name() != table.name() {
+                let old = binding.name().clone();
+                catalog.foreign_tables.rekey(&old, table.name())?;
+            }
+            Some(parents)
+        } else {
+            None
+        };
         if previous.is_some() {
             catalog.clear_dependency_sources_matching(
                 &DependencyIdentity::foreign_table(table.id()),
@@ -211,9 +224,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
                 ),
             );
         }
-        catalog
-            .foreign_tables
-            .insert(table.name().clone(), Some(table.clone()));
+        catalog.foreign_tables.insert(table.name(), table.clone());
         catalog.sync_inheritance(
             &DependencyIdentity::foreign_table(table.id()),
             previous.as_deref().unwrap_or_default(),
@@ -247,6 +258,73 @@ impl ForeignTableInfoWrite for SchemaFileContext {
     }
 }
 
+#[cfg(test)]
+mod relocation_tests {
+    use crate::{
+        context::{ForeignTableInfoRead, ParseContext},
+        names::FullName,
+        test_helpers::{
+            ownership::apply_ownership_sql,
+            schema_creation::child,
+            statements::{foreign_schema, schema_postgres},
+        },
+    };
+
+    #[test]
+    fn inherited_relocations_keep_the_effective_binding() -> testresult::TestResult {
+        let parent = foreign_schema(
+            "CREATE SCHEMA dst;
+             CREATE FOREIGN TABLE f(i integer) SERVER srv OPTIONS (remote 'r');
+             CREATE FOREIGN TABLE g(i integer) SERVER srv;",
+        )?
+        .freeze();
+        let f = FullName::with_schema("public", "f");
+        let g = FullName::with_schema("public", "g");
+        let id = parent.foreign_table(&f).unwrap().id();
+        let other = parent.foreign_table(&g).unwrap().id();
+        let rejected =
+            apply_ownership_sql(child(parent.clone()), "ALTER FOREIGN TABLE f RENAME TO g")?
+                .into_context();
+        assert_eq!(rejected.problems().len(), 1);
+        for (key, expected) in [(&f, id), (&g, other)] {
+            assert_eq!(rejected.foreign_table(key).unwrap().id(), expected);
+            assert_eq!(
+                rejected.foreign_table_binding(expected).unwrap().name(),
+                key
+            );
+        }
+        let mut context = child(parent.clone());
+        let mut old = f.clone();
+        for (sql, new) in [
+            (
+                "ALTER FOREIGN TABLE f RENAME TO h",
+                FullName::with_schema("public", "h"),
+            ),
+            (
+                "ALTER FOREIGN TABLE h SET SCHEMA dst",
+                FullName::with_schema("dst", "h"),
+            ),
+            (
+                "ALTER SCHEMA dst RENAME TO moved",
+                FullName::with_schema("moved", "h"),
+            ),
+        ] {
+            context = schema_postgres(sql, context)?;
+            assert!(context.foreign_table(&old).is_none());
+            assert!(context.catalog().foreign_tables.deleted(&old).is_none());
+            assert_eq!(context.foreign_table(&new).unwrap().id(), id);
+            let binding = context.foreign_table_binding(id).unwrap();
+            assert_eq!(binding.name(), &new);
+            assert_eq!(binding.definition().options().len(), 1);
+            assert_eq!(binding.definition().server().unwrap().name(), "srv");
+            old = new;
+        }
+        assert_eq!(parent.foreign_table_binding(id).unwrap().name(), &f);
+        assert!(parent.foreign_table(&old).is_none());
+        Ok(())
+    }
+}
+
 impl CatalogDependent for ForeignTableId {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
@@ -261,8 +339,12 @@ impl CatalogDependent for ForeignTableId {
             return Ok(());
         };
         let name = binding.name().clone();
-        let parents = binding.definition().parents().to_vec();
-        catalog.sync_inheritance(&DependencyIdentity::ForeignTable(*self), &parents, &[]);
+        let table = binding.definition().clone();
+        catalog.sync_inheritance(
+            &DependencyIdentity::ForeignTable(*self),
+            table.parents(),
+            &[],
+        );
         let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
         if let Some(extension) = catalog.extension_membership(&member) {
             let change =
@@ -273,7 +355,11 @@ impl CatalogDependent for ForeignTableId {
             catalog.remove_named_type(id)?;
         }
         catalog.renamed_relations.insert(name.clone());
-        catalog.foreign_tables.insert(name, None);
+        catalog.foreign_tables.remove(
+            &name,
+            table,
+            (source.view_drop_cause(), source.source_span().cloned()),
+        );
         context.clear_dependencies(&DependencyIdentity::ForeignTable(*self));
         Ok(())
     }
@@ -288,7 +374,7 @@ mod tests {
             ObjectInfoRead, ParseContext, TypeInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, SchemaName},
-        sem::OwnershipIdentity,
+        sem::{OwnershipIdentity, ViewDropCause},
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_context},
             schema_creation::child,
@@ -331,6 +417,13 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
         assert!(restricted.foreign_server("srv").is_some());
         assert!(restricted.dependency_targets(&dependent).contains(&target));
         let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", child(parent.clone()))?;
+        let (definition, (cause, span)) = removed.catalog().foreign_tables.deleted(&name).unwrap();
+        assert!(matches!(cause, ViewDropCause::Extension(_)));
+        assert!(span.is_some());
+        assert_eq!(
+            DependencyIdentity::foreign_table(definition.id()),
+            dependent
+        );
         assert!(!removed.extension_exists("tables"));
         assert_eq!(removed.extension_membership(&member), None);
         assert!(removed.foreign_table_by_id(id).is_none());
@@ -344,7 +437,12 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
             "CREATE FOREIGN DATA WRAPPER wrapper; CREATE SERVER srv FOREIGN DATA WRAPPER wrapper; CREATE FOREIGN TABLE remote_data(i text) SERVER srv;",
             removed,
         )?;
-        assert_ne!(recreated.foreign_table(&name).unwrap().id(), id);
+        let fresh = recreated.foreign_table(&name).unwrap().id();
+        assert_ne!(fresh, id);
+        assert_eq!(
+            recreated.foreign_table_binding(fresh).unwrap().name(),
+            &name
+        );
         assert!(recreated.foreign_table_by_id(id).is_none());
         Ok(())
     }
@@ -391,6 +489,10 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
         assert_eq!(rejected.problems().len(), 1);
         assert_eq!(rejected.extension_membership(&member), Some("tables"));
         let removed = schema_postgres("DROP EXTENSION tables CASCADE", child(attached))?;
+        let (definition, (cause, span)) = removed.catalog().foreign_tables.deleted(&name).unwrap();
+        assert!(matches!(cause, ViewDropCause::Extension(_)));
+        assert!(span.is_some());
+        assert_eq!(DependencyIdentity::foreign_table(definition.id()), table);
         assert!(removed.foreign_server("srv").is_some());
         assert!(removed.array_type_by_catalog_name(&array).is_none());
         assert!(removed.foreign_table(&name).is_none());

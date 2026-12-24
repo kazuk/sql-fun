@@ -271,9 +271,6 @@ impl ForeignActions {
             if let Some((names, removals)) = action.dropped_columns() {
                 catalog.remove_foreign_dependencies(table.id(), names, removals)?;
             }
-            if let Some((old, _)) = action.relocation() {
-                catalog.hide_foreign_table(old);
-            }
             if let Some(change) = action.activation() {
                 catalog.activate_foreign_triggers(change)?;
             }

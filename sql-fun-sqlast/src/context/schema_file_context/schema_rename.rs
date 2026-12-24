@@ -625,9 +625,8 @@ impl SchemaCatalog {
         } else if let Some(sequence) = self.get_sequence_impl(old).cloned() {
             self.sequences.insert(new, &sequence);
             ObjectKind::SEQUENCE
-        } else if let Some(table) = self.foreign_table(old).cloned() {
-            self.foreign_tables.insert(old.clone(), None);
-            self.foreign_tables.insert(new.clone(), Some(table));
+        } else if self.foreign_table(old).is_some() {
+            self.foreign_tables.rekey(old, new)?;
             ObjectKind::FOREIGN_TABLE
         } else {
             return Ok(());

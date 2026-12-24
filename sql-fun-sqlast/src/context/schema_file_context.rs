@@ -3,7 +3,8 @@ use self::{
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
 use crate::context::{
-    InternalTriggerIdentity, InternalTriggerRole, trigger_info::DependentTrigger,
+    InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
+    trigger_info::DependentTrigger,
 };
 use crate::sem::ForeignTableDefinition;
 use crate::sem::IndexId;
@@ -224,7 +225,7 @@ pub(super) struct SchemaCatalog {
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
     internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
-    removed_generators: std::collections::HashSet<DependencyIdentity>,
+    removed_generators: std::collections::HashSet<InternalTriggerGenerator>,
     triggers: std::collections::HashMap<TriggerIdentity, Option<CreateTrigger>>,
     args: SqlFunArgs,
     metadata: ::sql_fun_core::SqlFunMetadata,
@@ -1340,29 +1341,30 @@ impl SchemaCatalog {
     fn generated_inventory(&self, table: &CreateTable, members: &mut Vec<TriggerInventoryMember>) {
         use InternalTriggerRole::{ActionDelete, ActionUpdate, CheckInsert, CheckUpdate, Recheck};
         let owner = table.id();
-        let mut add = |generator: &DependencyIdentity, role| {
+        let mut add = |generator: &InternalTriggerGenerator, role| {
             let id = InternalTriggerIdentity::new(owner, generator, role);
             let mode = self.internal_trigger_mode(&id);
             members.push(TriggerInventoryMember::Generated(id, mode));
         };
         let constraints = table
             .catalog_foreign_keys()
-            .map(|(name, _)| DependencyIdentity::Constraint(owner, name.to_owned()));
+            .map(|(name, _)| InternalTriggerGenerator::Constraint(owner, name.to_owned()));
         let inline = table
             .catalog_inline_foreign_keys()
-            .filter_map(|key| key.dependency_identity(owner));
+            .filter_map(|key| key.dependency_identity(owner))
+            .filter_map(|id| InternalTriggerGenerator::foreign_key(&id));
         for generator in constraints.chain(inline) {
             add(&generator, CheckInsert);
             add(&generator, CheckUpdate);
         }
         let indexes = self.indexes_for_table_id(owner);
         for generator in self.incoming_foreign_keys(owner, &indexes) {
-            add(generator, ActionDelete);
-            add(generator, ActionUpdate);
+            add(&generator, ActionDelete);
+            add(&generator, ActionUpdate);
         }
         for index in indexes {
             if index.is_deferrable() {
-                add(&DependencyIdentity::Index(index.id()), Recheck);
+                add(&InternalTriggerGenerator::Index(index.id()), Recheck);
             }
         }
     }
@@ -1371,7 +1373,7 @@ impl SchemaCatalog {
         &self,
         owner: TableId,
         indexes: &[&CreateIndex],
-    ) -> Vec<&DependencyIdentity> {
+    ) -> Vec<InternalTriggerGenerator> {
         // Foreign keys depend on their supporting index, or directly on
         // the referenced table when there is no supporting index.
         let mut keys = Vec::new();
@@ -1382,13 +1384,9 @@ impl SchemaCatalog {
         for target in targets {
             for edge in self.registered_dependents(&target) {
                 if edge.kind() == DependencyKind::Normal
-                    && matches!(
-                        edge.dependent(),
-                        DependencyIdentity::Constraint(..)
-                            | DependencyIdentity::InlineForeignKey(..)
-                    )
+                    && let Some(key) = InternalTriggerGenerator::foreign_key(edge.dependent())
                 {
-                    keys.push(edge.dependent());
+                    keys.push(key);
                 }
             }
         }
@@ -1398,13 +1396,9 @@ impl SchemaCatalog {
     // A new constraint may reuse the same table and local name in a
     // later layer. Mask the previous modes even after a freeze.
     fn forget_internal_modes(&mut self, generator: &DependencyIdentity) {
-        if matches!(
-            generator,
-            DependencyIdentity::Constraint(..) | DependencyIdentity::InlineForeignKey(..)
-        ) {
-            self.internal_modes
-                .retain(|id, _| id.generator() != generator);
-            self.removed_generators.insert(generator.clone());
+        if let Some(key) = InternalTriggerGenerator::foreign_key(generator) {
+            self.internal_modes.retain(|id, _| id.generator() != &key);
+            self.removed_generators.insert(key);
         }
     }
 }

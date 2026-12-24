@@ -9,7 +9,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        ActivationMode, AnalysisError, CreateTrigger, TableId, TriggerIdentity, TriggerReferences,
+        ActivationMode, AnalysisError, CreateTrigger, IndexId, TableId, TriggerIdentity,
+        TriggerReferences,
     },
 };
 
@@ -77,23 +78,48 @@ pub enum InternalTriggerRole {
     Recheck,
 }
 
+/// Catalog key for a constraint that generates internal triggers.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum InternalTriggerGenerator {
+    /// Table and catalog constraint name.
+    Constraint(TableId, String),
+    /// Table and stable slot of an unnamed inline foreign key.
+    InlineForeignKey(TableId, usize),
+    /// Backing index of a deferrable key.
+    Index(IndexId),
+}
+
+impl InternalTriggerGenerator {
+    pub(super) fn foreign_key(identity: &DependencyIdentity) -> Option<Self> {
+        match identity {
+            DependencyIdentity::Constraint(table, name) => {
+                Some(Self::Constraint(*table, name.clone()))
+            }
+            DependencyIdentity::InlineForeignKey(table, slot) => {
+                Some(Self::InlineForeignKey(*table, *slot))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Logical identity independent of the server-assigned trigger name.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct InternalTriggerIdentity {
     owner: TableId,
-    generator: Arc<DependencyIdentity>,
+    generator: InternalTriggerGenerator,
     role: InternalTriggerRole,
 }
 
 impl InternalTriggerIdentity {
     pub(super) fn new(
         owner: TableId,
-        generator: &DependencyIdentity,
+        generator: &InternalTriggerGenerator,
         role: InternalTriggerRole,
     ) -> Self {
         Self {
             owner,
-            generator: Arc::new(generator.clone()),
+            generator: generator.clone(),
             role,
         }
     }
@@ -104,7 +130,7 @@ impl InternalTriggerIdentity {
     }
 
     /// Foreign key or backing index responsible for the trigger.
-    pub fn generator(&self) -> &DependencyIdentity {
+    pub const fn generator(&self) -> &InternalTriggerGenerator {
         &self.generator
     }
 

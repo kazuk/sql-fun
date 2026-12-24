@@ -146,6 +146,11 @@ mod test_foreign_key_binding {
 }
 
 impl ForeignKeyColumnConstraint {
+    pub(crate) fn retain_sqlite_binding(&mut self, slot: usize) {
+        self.catalog_slot = Some(slot);
+        self.supporting_index = SupportingIndex::TableOnly;
+    }
+
     pub(crate) const fn retain_catalog_binding(&mut self, slot: usize, omitted: bool) {
         self.catalog_slot = Some(slot);
         self.target_columns_omitted = omitted;

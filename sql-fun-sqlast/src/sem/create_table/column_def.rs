@@ -9,8 +9,8 @@ use crate::{
         AnalysisError, CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction, ConstraintNames,
         DeclarationCollation, DefaultColumnConstraint, DropDependencyKind,
-        GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr, TableId,
-        TypeReference, WithTypmod,
+        ForeignKeyColumnConstraint, GeneratedColumnConstraint, IdentityColumnConstraint,
+        ParseContext, SemScalarExpr, TableId, TypeReference, WithTypmod,
         traversal::{ColumnRenamer, SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -607,11 +607,20 @@ impl ColumnDefinition {
         self.is_not_null = not_null;
     }
 
+    pub(super) fn inline_foreign_keys_mut(
+        &mut self,
+    ) -> impl Iterator<Item = &mut ForeignKeyColumnConstraint> {
+        self.constraints
+            .iter_mut()
+            .filter_map(|constraint| match constraint {
+                ColumnConstraint::ForeignKey(key) => Some(key),
+                _ => None,
+            })
+    }
+
     pub(super) fn rename_supporting_index(&mut self, old: &NamesFullName, new: &NamesFullName) {
-        for constraint in &mut self.constraints {
-            if let ColumnConstraint::ForeignKey(key) = constraint {
-                key.rename_supporting_index(old, new);
-            }
+        for key in self.inline_foreign_keys_mut() {
+            key.rename_supporting_index(old, new);
         }
     }
 

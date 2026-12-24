@@ -5477,9 +5477,6 @@ impl SchemaFileContext {
         table: &CreateTable,
         previous: Option<&CreateTable>,
     ) {
-        if self.dialect() != Dialect::postgres() {
-            return;
-        }
         for (identity, key) in table.catalog_foreign_keys() {
             if previous.is_some_and(|previous| {
                 previous
@@ -5539,7 +5536,98 @@ impl SchemaFileContext {
             ),
         );
     }
+}
 
+#[cfg(all(test, feature = "sqlite"))]
+mod sqlite_fk_registration {
+    use crate::{
+        ast::Dialect,
+        context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
+        names::{ColumnName, FullName},
+        sem::ColumnConstraintTrait,
+        test_helpers::checks,
+    };
+
+    #[test]
+    fn unnamed_references_survive_successive_parent_column_renames() -> testresult::TestResult {
+        let mut context = checks::context(Dialect::sqlite());
+        for sql in [
+            "CREATE TABLE parent(id integer PRIMARY KEY)",
+            "CREATE TABLE other_parent(id integer PRIMARY KEY)",
+            "CREATE TABLE child(a integer REFERENCES parent(id),
+                                b integer REFERENCES parent(id),
+                                c integer REFERENCES other_parent(id),
+                                d integer, FOREIGN KEY(d) REFERENCES parent(id))",
+        ] {
+            context = checks::apply(context, sql)?.into_context();
+            assert!(context.problems().is_empty(), "{:?}", context.problems());
+        }
+        let parent = FullName::with_schema("public", "parent");
+        let other = FullName::with_schema("public", "other_parent");
+        let child = FullName::with_schema("public", "child");
+        let mut original = None;
+        for (sql, expected) in [
+            (None, "id"),
+            (
+                Some("ALTER TABLE parent RENAME COLUMN id TO new_id"),
+                "new_id",
+            ),
+            (
+                Some("ALTER TABLE parent RENAME COLUMN new_id TO final_id"),
+                "final_id",
+            ),
+        ] {
+            if let Some(sql) = sql {
+                context = checks::apply(context, sql)?.into_context();
+                assert!(context.problems().is_empty(), "{:?}", context.problems());
+            }
+            let table = context.get_table_impl(&child).unwrap();
+            let mut identities = Vec::new();
+            for key in table.catalog_inline_foreign_keys() {
+                let identity = key.dependency_identity(table.id()).unwrap();
+                assert!(!identities.contains(&identity));
+                identities.push(identity);
+            }
+            assert_eq!(identities.len(), 3);
+            assert_eq!(
+                original.get_or_insert_with(|| identities.clone()),
+                &identities
+            );
+            for (name, positions) in [(&parent, &[0, 1][..]), (&other, &[2][..])] {
+                let target = DependencyIdentity::Table(context.get_table_impl(name).unwrap().id());
+                let edges = context.registered_dependents(&target);
+                for (position, identity) in identities.iter().enumerate() {
+                    assert_eq!(
+                        edges.iter().any(|edge| edge.dependent() == identity),
+                        positions.contains(&position)
+                    );
+                }
+                assert!(DependencyIdentity::affected_relations(&context, name).contains(&child));
+            }
+            for (key, (local, target)) in table.catalog_inline_foreign_keys().zip([
+                ("a", expected),
+                ("b", expected),
+                ("c", "id"),
+            ]) {
+                assert_eq!(key.column_name(), &ColumnName::from(local));
+                assert_eq!(key.primary_key_column(), Some(&ColumnName::from(target)));
+            }
+            let (name, key) = table.catalog_foreign_keys().next().unwrap();
+            let target = DependencyIdentity::Table(context.get_table_impl(&parent).unwrap().id());
+            let constraint = DependencyIdentity::Constraint(table.id(), name.to_owned());
+            assert!(
+                context
+                    .registered_dependents(&target)
+                    .iter()
+                    .any(|edge| edge.dependent() == &constraint)
+            );
+            assert_eq!(key.target_columns().unwrap(), &[ColumnName::from(expected)]);
+        }
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     /// Register an edge on a dependency target resolved by the dependent's creator.
     pub fn register_dependency(
         &mut self,

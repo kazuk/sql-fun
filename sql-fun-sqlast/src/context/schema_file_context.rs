@@ -206,7 +206,7 @@ pub(super) struct SchemaCatalog {
     languages: std::collections::HashMap<FullName, Option<LanguageDefinition>>,
     event_triggers: std::collections::HashMap<String, Option<EventTriggerDefinition>>,
     foreign_data_wrappers: std::collections::HashMap<String, Option<CreateForeignDataWrapper>>,
-    foreign_tables: std::collections::HashMap<FullName, Option<ForeignTableDefinition>>,
+    foreign_tables: LayeredCatalogMap<FullName, ForeignTableDefinition>,
     foreign_servers: std::collections::HashMap<String, Option<ForeignServerDefinition>>,
     user_mappings: foreign_data_info::UserMappings,
     configured_roles: ConfiguredRoles,
@@ -343,7 +343,7 @@ impl SchemaCatalog {
             languages: Default::default(),
             event_triggers: Default::default(),
             foreign_data_wrappers: Default::default(),
-            foreign_tables: Default::default(),
+            foreign_tables: LayeredCatalogMap::new(base),
             foreign_servers: Default::default(),
             user_mappings: Default::default(),
             configured_roles: metadata.into(),
@@ -1637,10 +1637,7 @@ impl SchemaFileContext {
             self.inner.catalog.tables.insert_create_table(target, table);
         } else if let Some(mut table) = self.foreign_table(target).cloned() {
             table.dissociate_trigger(name);
-            self.inner
-                .catalog
-                .foreign_tables
-                .insert(target.clone(), Some(table));
+            self.inner.catalog.foreign_tables.insert(target, table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.dissociate_trigger(name);
             self.inner.catalog.insert_view(target, &view);
@@ -1836,10 +1833,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
             self.inner.catalog.tables.insert_create_table(target, table);
         } else if let Some(mut table) = self.foreign_table(target).cloned() {
             table.associate_trigger(name);
-            self.inner
-                .catalog
-                .foreign_tables
-                .insert(target.clone(), Some(table));
+            self.inner.catalog.foreign_tables.insert(target, table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.associate_trigger(name);
             self.inner.catalog.insert_view(target, &view);

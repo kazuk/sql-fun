@@ -1,6 +1,7 @@
 mod ast;
 
 use crate::{
+    context::dependency::DependencyIdentity,
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
@@ -49,6 +50,14 @@ impl RuleIdentity {
     pub(crate) fn with_bound_table(mut self, id: TableId) -> Self {
         self.target = RuleTarget::Table(id);
         self
+    }
+
+    pub(crate) const fn dependency_owner(&self) -> Option<DependencyIdentity> {
+        match self.target {
+            RuleTarget::Table(id) => Some(DependencyIdentity::table(id)),
+            RuleTarget::View(id) => Some(DependencyIdentity::view(id)),
+            RuleTarget::Named(_) => None,
+        }
     }
 
     pub(crate) const fn view_id(&self) -> Option<ViewId> {

@@ -1,4 +1,4 @@
-use super::layered_map::Definition;
+use crate::context::schema_file_context::layered_map::Definition;
 use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
 use crate::context::{ForeignTableBinding, FrozenBaseContext};
 use crate::context::{TypeInfoWrite, schema_file_context::table_rename::RenameUpdates};

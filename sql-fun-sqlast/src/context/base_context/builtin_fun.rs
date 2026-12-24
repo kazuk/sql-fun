@@ -2,9 +2,7 @@ mod parse_util;
 
 use self::parse_util::{deserialize_braced_list, deserialize_braced_list_opt};
 use crate::{
-    context::{
-        base_context::aggregate_info::builtin_aggregate, type_info::TypeDefinitionCollection,
-    },
+    context::{base_context::aggregate_info::builtin_aggregate, type_info::TypeMap},
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, ColumnCollection, ColumnDefinition, CompositeFieldCollection,
@@ -40,11 +38,7 @@ struct PgFunctionProto {
 }
 
 impl PgFunctionProto {
-    fn bind_variant(
-        &self,
-        details: &[PgFunctionDetail],
-        types: &TypeDefinitionCollection,
-    ) -> OverloadVariant {
+    fn bind_variant(&self, details: &[PgFunctionDetail], types: &TypeMap) -> OverloadVariant {
         let detail = details
             .iter()
             .find(|detail| detail.matches_args(&self.args));
@@ -213,11 +207,7 @@ impl PgFunctionProto {
         self.returns_set
             .expect("builtin function returns_set metadata")
     }
-    fn matches_input_signature(
-        &self,
-        overload: &OverloadVariant,
-        types: &TypeDefinitionCollection,
-    ) -> bool {
+    fn matches_input_signature(&self, overload: &OverloadVariant, types: &TypeMap) -> bool {
         let input: Vec<_> = overload
             .params()
             .iter()
@@ -286,7 +276,7 @@ struct PgFunctionArgRef<'a> {
 }
 
 impl PgFunctionDetail {
-    fn parameters(&self, types: &TypeDefinitionCollection) -> Vec<FunctionParam> {
+    fn parameters(&self, types: &TypeMap) -> Vec<FunctionParam> {
         self.arg_iter()
             .map(|arg| {
                 arg.arg_mode.function_param(
@@ -297,7 +287,7 @@ impl PgFunctionDetail {
             .collect()
     }
 
-    fn output_columns(&self, types: &TypeDefinitionCollection) -> ColumnCollection {
+    fn output_columns(&self, types: &TypeMap) -> ColumnCollection {
         ColumnCollection::new(
             self.out_args()
                 .map(|arg| {
@@ -394,7 +384,7 @@ impl PgBuiltInFunctions {
         &self,
         name: &FullName,
         overload: &OverloadVariant,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
     ) -> bool {
         self.property(name, overload, types, PgFunctionProto::preserves_view_rows)
     }
@@ -402,7 +392,7 @@ impl PgBuiltInFunctions {
         &self,
         name: &FullName,
         overload: &OverloadVariant,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
     ) -> bool {
         self.property(name, overload, types, PgFunctionProto::returns_set)
     }
@@ -410,7 +400,7 @@ impl PgBuiltInFunctions {
         &self,
         name: &FullName,
         overload: &OverloadVariant,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
     ) -> bool {
         self.property(name, overload, types, |definition| {
             definition
@@ -423,7 +413,7 @@ impl PgBuiltInFunctions {
         &self,
         name: &FullName,
         overload: &OverloadVariant,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
         property: impl Fn(&PgFunctionProto) -> bool,
     ) -> bool {
         let definitions = self
@@ -481,7 +471,7 @@ impl PgBuiltInFunctions {
     pub(super) fn find_function_by_name(
         &self,
         name: &FullName,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
     ) -> Option<CreateFunction> {
         let local_name = name.name().as_str();
         let func_def = self.function_by_name.get(local_name)?;

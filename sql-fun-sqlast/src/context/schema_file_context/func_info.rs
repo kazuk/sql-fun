@@ -448,7 +448,6 @@ impl FunctionInfoWrite for SchemaFileContext {
             definition.set_shell_or_base_creation_location(create_function.source());
             let catalog = &mut self.inner.catalog;
             catalog.vacate_generated_array_name(name);
-            catalog.renamed_types.remove(name);
             catalog
                 .types
                 .store_definition(name, definition, create_function.implicit_shell_id());

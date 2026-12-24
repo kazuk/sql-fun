@@ -30,6 +30,11 @@ impl TypeId {
 
 /// get type definition
 pub trait TypeInfoRead {
+    /// Effective declaration for frozen catalog inheritance.
+    #[doc(hidden)]
+    fn type_entry(&self, _name: &FullName) -> Option<&TypeEntry> {
+        None
+    }
     /// Identity of the nominal declaration visible under this catalog name.
     #[doc(hidden)]
     fn type_id_impl(&self, _name: &FullName) -> Option<TypeId> {
@@ -133,54 +138,65 @@ where
     fn insert_create_enum(&mut self, name: &FullName, create_enum_type: &CreateEnum);
 }
 
-#[derive(Clone, Debug, Default)]
-pub(in crate::context) struct TypeDefinitionCollection {
-    names: std::collections::HashMap<FullName, TypeId>,
-    declarations: std::collections::HashMap<TypeId, (FullName, TypeDefinition)>,
+use crate::context::{
+    FrozenBaseContext,
+    schema_file_context::TypeDeletion,
+    schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+};
+/// A catalog declaration shared by frozen and writable type layers.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct TypeEntry {
+    id: TypeId,
+    definition: TypeDefinition,
 }
-
-impl TypeDefinitionCollection {
-    pub(in crate::context) fn remove_definition(&mut self, name: &FullName) {
-        if let Some(id) = self.names.remove(name) {
-            self.declarations.remove(&id);
-        }
+impl TypeEntry {
+    pub(super) const fn definition(&self) -> &TypeDefinition {
+        &self.definition
     }
+}
+pub(super) type TypeMap = LayeredCatalogMap<FullName, TypeEntry>;
 
-    pub(in crate::context) fn local_id(&self, name: &FullName) -> Option<TypeId> {
-        self.names.get(name).copied()
+impl Definition<FullName> for TypeEntry {
+    type Id = TypeId;
+    type Deletion = TypeDeletion;
+    fn identity(&self) -> TypeId {
+        self.id
     }
-
-    pub(in crate::context) fn declaration(
-        &self,
-        id: TypeId,
-    ) -> Option<(&FullName, &TypeDefinition)> {
-        self.declarations
-            .get(&id)
-            .map(|(name, definition)| (name, definition))
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
+        base.type_entry(key)
     }
-
-    pub(in crate::context) fn store_definition(
+    fn inherited_key(base: &FrozenBaseContext, id: TypeId) -> Option<&FullName> {
+        base.type_name_impl(id)
+    }
+}
+impl TypeMap {
+    pub(super) fn effective_id(&self, name: &FullName) -> Option<TypeId> {
+        Some(self.get(name)?.id)
+    }
+    pub(super) fn declaration(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+        self.by_id(id)
+            .map(|(name, entry)| (name, &entry.definition))
+    }
+    pub(super) fn store_definition(
         &mut self,
         name: &FullName,
         definition: TypeDefinition,
         id: Option<TypeId>,
     ) {
-        let id = id.unwrap_or_else(TypeId::allocate);
-        if let Some((previous, _)) = self.declarations.get(&id) {
-            self.names.remove(previous);
-        }
-        if let Some(previous) = self.local_id(name) {
-            self.declarations.remove(&previous);
-        }
-        self.names.insert(name.clone(), id);
-        self.declarations.insert(id, (name.clone(), definition));
+        self.insert(
+            name,
+            TypeEntry {
+                id: id.unwrap_or_else(TypeId::allocate),
+                definition,
+            },
+        );
     }
-
     pub(in crate::context) fn bind(&self, reference: TypeReference) -> TypeReference {
         let TypeReference::Unresolved(name) = &reference else {
             return reference;
         };
-        let id = self.local_id(name.full_name());
+        let id = self.effective_id(name.full_name());
         if let Some(id) = id {
             TypeReference::bound(id, reference.is_array() == Some(true))
         } else {
@@ -204,24 +220,45 @@ impl TypeDefinitionCollection {
         }
     }
 
-    pub(in crate::context) fn visit_names(&self, mut visit: impl FnMut(&FullName)) {
-        for (name, _) in self.declarations.values() {
-            visit(name);
-        }
-    }
-
-    pub(in crate::context) fn iter(&self) -> impl Iterator<Item = (&FullName, &TypeDefinition)> {
-        self.declarations
-            .values()
-            .map(|(name, definition)| (name, definition))
-    }
-
-    pub(in crate::context) fn definition(&self, id: TypeId) -> Option<&TypeDefinition> {
-        self.declarations.get(&id).map(|(_, definition)| definition)
-    }
-
     pub(in crate::context) fn definition_named(&self, name: &FullName) -> Option<&TypeDefinition> {
-        self.definition(self.local_id(name)?)
+        self.get_with(
+            name,
+            |entry| &entry.definition,
+            |base, name| base.get_type_impl(name),
+        )
+    }
+}
+
+#[cfg(test)]
+mod test_type_signatures {
+    use crate::context::type_info::TypeMap;
+    use crate::{
+        names::FullName,
+        sem::{TypeDefinition, TypeReference},
+    };
+
+    #[test]
+    fn bootstrap_binds_scalar_and_array_signatures_but_keeps_placeholders() {
+        let mut types = TypeMap::default();
+        for local in ["int4", "anyelement"] {
+            let name = FullName::with_schema("pg_catalog", local);
+            types.store_definition(&name, TypeDefinition::builtin(&name, None), None);
+        }
+        let scalar = FullName::with_schema("pg_catalog", "int4");
+        let id = types.effective_id(&scalar).unwrap();
+        assert_eq!(types.declaration(id).unwrap().0, &scalar);
+        assert_eq!(
+            types.bind_signature_type("int4"),
+            TypeReference::bound(id, false)
+        );
+        assert_eq!(
+            types.bind_signature_type("_int4"),
+            TypeReference::bound(id, true)
+        );
+        assert_eq!(
+            types.bind_signature_type("anyelement"),
+            TypeReference::from_master_type_name("anyelement")
+        );
     }
 }
 

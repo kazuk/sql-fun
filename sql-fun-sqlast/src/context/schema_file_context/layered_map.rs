@@ -1,7 +1,14 @@
-use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
+#[cfg(not(test))]
+use crate::context::NamedCatalogKind;
+use crate::{
+    TrieMap,
+    context::{FrozenBaseContext, type_info::TypeMap},
+    names::FullName,
+    sem::{AnalysisError, TypeReference},
+};
 use std::{collections::HashMap, hash::Hash};
 
-pub(super) trait Definition<K>: Clone {
+pub(in crate::context) trait Definition<K>: Clone {
     type Deletion: Clone + std::fmt::Debug;
     type Id: Copy + Eq + Hash;
     fn identity(&self) -> Self::Id;
@@ -26,7 +33,7 @@ impl<V, D> Slot<V, D> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub(super) enum RekeyError {
+pub(in crate::context) enum RekeyError {
     #[error("missing source for catalog key change")]
     MissingSource,
     #[error("occupied destination for catalog key change")]
@@ -42,32 +49,42 @@ impl From<RekeyError> for AnalysisError {
 /// Only local bindings are mutable. A parent ID is a candidate until its
 /// effective key resolves back to the requested identity.
 #[derive(Clone, Debug)]
-pub(super) struct LayeredCatalogMap<K, V: Definition<K>> {
-    base: FrozenBaseContext,
+pub(in crate::context) struct LayeredCatalogMap<K, V: Definition<K>> {
+    base: Option<FrozenBaseContext>,
     slots: TrieMap<Slot<V, V::Deletion>>,
     keys: HashMap<V::Id, K>,
 }
 
 impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
-    pub(super) fn new(base: &FrozenBaseContext) -> Self {
+    pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self {
-            base: base.clone(),
+            base: Some(base.clone()),
             slots: TrieMap::new(),
             keys: HashMap::new(),
         }
     }
 
-    pub(super) fn get(&self, key: &K) -> Option<&V> {
+    pub(in crate::context) fn get(&self, key: &K) -> Option<&V> {
+        self.get_with(key, std::convert::identity, V::inherited)
+    }
+
+    // A definition-only context can supply type facts without a nominal ID.
+    pub(in crate::context) fn get_with<'a, T>(
+        &'a self,
+        key: &K,
+        local: impl FnOnce(&'a V) -> &'a T,
+        inherited: impl FnOnce(&'a FrozenBaseContext, &K) -> Option<&'a T>,
+    ) -> Option<&'a T> {
         match self.slots.get(&key.to_string()) {
-            Some(slot) => slot.live(),
-            None => V::inherited(&self.base, key),
+            Some(slot) => slot.live().map(local),
+            None => inherited(self.base.as_ref()?, key),
         }
     }
 
-    pub(super) fn by_id(&self, id: V::Id) -> Option<(&K, &V)> {
+    pub(in crate::context) fn by_id(&self, id: V::Id) -> Option<(&K, &V)> {
         let key = match self.keys.get(&id) {
             Some(key) => key,
-            None => V::inherited_key(&self.base, id)?,
+            None => V::inherited_key(self.base.as_ref()?, id)?,
         };
         let value = self.get(key)?;
         if value.identity() == id {
@@ -85,7 +102,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         }
     }
 
-    pub(super) fn insert(&mut self, key: &K, value: V) {
+    pub(in crate::context) fn insert(&mut self, key: &K, value: V) {
         let id = value.identity();
         assert!(
             self.by_id(id).is_none_or(|(current, _)| current == key),
@@ -95,7 +112,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         self.keys.insert(id, key.clone());
     }
 
-    pub(super) fn remove(
+    pub(in crate::context) fn remove(
         &mut self,
         key: &K,
         definition: V,
@@ -109,7 +126,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         self.deleted(key)
     }
 
-    pub(super) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {
+    pub(in crate::context) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {
         if let Slot::Dropped(value, source) = self.slots.get(&key.to_string())? {
             Some((value, source))
         } else {
@@ -117,7 +134,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         }
     }
 
-    pub(super) fn rekey(&mut self, old: &K, new: &K) -> Result<(), RekeyError> {
+    pub(in crate::context) fn rekey(&mut self, old: &K, new: &K) -> Result<(), RekeyError> {
         let Some(value) = self.get(old) else {
             return Err(RekeyError::MissingSource);
         };
@@ -178,5 +195,43 @@ mod tests {
         assert_eq!(moved.alter_statements().len(), 1);
         assert_eq!(parent.get_table_impl(&source).unwrap().id(), id);
         Ok(())
+    }
+}
+
+impl Default for TypeMap {
+    fn default() -> Self {
+        Self {
+            base: None,
+            slots: Default::default(),
+            keys: Default::default(),
+        }
+    }
+}
+impl TypeMap {
+    pub(in crate::context) fn masks_type(&self, name: &FullName) -> bool {
+        matches!(
+            self.slots.get(&name.to_string()),
+            Some(Slot::Moved | Slot::Dropped(..))
+        )
+    }
+    #[cfg(not(test))]
+    pub(in crate::context) fn visit_listed_types(
+        &self,
+        visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName),
+    ) {
+        for name in self.keys.values() {
+            visit(NamedCatalogKind::Type, name);
+        }
+    }
+    pub(in crate::context) fn cast_candidates(&self) -> impl Iterator<Item = TypeReference> + '_ {
+        self.slots.iter().filter_map(|(_, slot)| {
+            let entry = slot.live()?;
+            let name = self.keys.get(&entry.identity())?;
+            if entry.definition().is_shell() {
+                None
+            } else {
+                Some(TypeReference::concrete_type_ref(name, false))
+            }
+        })
     }
 }

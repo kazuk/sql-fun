@@ -1,3 +1,4 @@
+use crate::context::TypeEntry;
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -11,13 +12,13 @@ use crate::{
             SchemaCatalog, SchemaFileContext, dependency::DependentNamedType,
             table_rename::RenameUpdates,
         },
-        type_info::TypeDefinitionCollection,
+        type_info::TypeMap,
     },
     error::AnalysisError,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         CreateCompositeType, CreateDomain, CreateEnum, DropType, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, TypeDefinition, TypeReference,
+        OwnershipIdentity, RemovalCause, SourcePathWithSpan, TypeDefinition, TypeReference,
     },
 };
 
@@ -54,12 +55,38 @@ impl CatalogDependent for CompositeAttribute {
     }
 }
 
+#[derive(Clone)]
+pub(in crate::context) struct TypeDeletion {
+    cause: RemovalCause,
+    source: Option<SourcePathWithSpan>,
+}
+impl std::fmt::Debug for TypeDeletion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypeDeletion")
+            .field("cause", &self.cause)
+            .field("source", &self.source)
+            .finish()
+    }
+}
+impl From<DependencyRemovalSource<'_>> for TypeDeletion {
+    fn from(source: DependencyRemovalSource<'_>) -> Self {
+        Self {
+            cause: source.removal_cause(),
+            source: source.source_span().cloned(),
+        }
+    }
+}
+
 impl SchemaCatalog {
     pub(super) fn type_name_is_masked(&self, name: &FullName) -> bool {
-        self.renamed_types.contains(name)
+        self.types.masks_type(name)
     }
 
-    pub(super) fn remove_named_type(&mut self, id: TypeId) -> Result<(), AnalysisError> {
+    pub(super) fn remove_named_type(
+        &mut self,
+        id: TypeId,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
         let Some((name, definition)) = self.type_declaration_impl(id) else {
             return AnalysisError::raise_unexpected_input("DROP TYPE definition missing");
         };
@@ -77,11 +104,85 @@ impl SchemaCatalog {
         }
         let identity = DependencyIdentity::Type(TypeReference::bound(id, false));
         self.clear_dependencies(&identity);
-        self.types.remove_definition(&name);
-        self.renamed_types.insert(name);
+        self.drop_type_entry(&name, source)
+    }
+    pub(super) fn drop_type_entry(
+        &mut self,
+        name: &FullName,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let Some(entry) = self.types.get(name).cloned() else {
+            return AnalysisError::raise_unexpected_input("missing type during removal");
+        };
+        if self.types.remove(name, entry, source.into()).is_none() {
+            return AnalysisError::raise_unexpected_input("failed type removal");
+        }
         Ok(())
     }
+}
+#[cfg(test)]
+mod test_type_deletion {
+    use crate::context::schema_file_context::layered_map::Definition;
+    use crate::{
+        context::{ParseContext, TypeInfoRead},
+        names::FullName,
+        sem::RemovalCause,
+        test_helpers::{
+            ownership::apply_located_ownership_sql,
+            schema_creation::{apply, child, postgres},
+        },
+    };
+    use std::path::Path;
 
+    #[rstest::rstest]
+    #[case::direct(
+        "CREATE TYPE public.original AS ENUM ('ok'); ALTER TYPE public.original RENAME TO item;",
+        "DROP TYPE public.item",
+        true
+    )]
+    #[case::row(
+        "CREATE TABLE public.item(i integer);",
+        "DROP TABLE public.item",
+        false
+    )]
+    fn retains_source_and_retires_identity(
+        #[case] setup: &str,
+        #[case] statement: &str,
+        #[case] direct: bool,
+    ) -> testresult::TestResult {
+        let parent = postgres(setup)?.freeze();
+        let name = FullName::with_schema("public", "item");
+        let id = parent.type_id_impl(&name).unwrap();
+        let array = parent.generated_array_name_impl(id).unwrap();
+        let dropped = apply_located_ownership_sql(
+            child(parent.clone()),
+            &format!("-- drop\n{statement};"),
+            statement,
+        )?;
+        let (entry, deletion) = dropped.inner.catalog.types.deleted(&name).unwrap();
+        assert_eq!(entry.identity(), id);
+        if direct {
+            assert_eq!(entry.definition().applied_alter_locations().len(), 1);
+            assert!(entry.definition().creation_location(&parent).is_some());
+        }
+        assert!(matches!(
+            (&deletion.cause, direct),
+            (RemovalCause::Type, true) | (RemovalCause::Table(_), false)
+        ));
+        let location = deletion.source.as_ref().unwrap();
+        assert_eq!(location.source_path(), Path::new("creation.sql"));
+        assert_eq!(location.span().offset(), "-- drop\n".len());
+        assert_eq!(location.span().len(), statement.len());
+        assert!(dropped.type_name_impl(id).is_none());
+        assert!(dropped.array_type_by_catalog_name(array).is_none());
+        let recreated = apply(dropped, "CREATE TYPE public.item AS ENUM ('new');")?;
+        assert_ne!(recreated.type_id_impl(&name).unwrap(), id);
+        assert!(recreated.type_definition_impl(id).is_none());
+        assert_eq!(parent.type_id_impl(&name), Some(id));
+        Ok(())
+    }
+}
+impl SchemaCatalog {
     pub(super) fn register_type_namespace(&mut self, name: &FullName) {
         if let Some(id) = self.type_id_impl(name) {
             self.register_namespace(
@@ -159,50 +260,30 @@ impl SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaCatalog {
+    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+        self.types.get(name)
+    }
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
-        if self.type_name_is_masked(name) {
-            return None;
-        }
-        match self.types.local_id(name) {
-            Some(id) => Some(id),
-            None => self.base.type_id_impl(name),
-        }
+        self.types.effective_id(name)
     }
-
     fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
-        let (name, definition) = if let Some(local) = self.types.declaration(id) {
-            local
-        } else {
-            self.base.type_declaration_impl(id)?
-        };
-        if self.type_name_is_masked(name)
-            || self.types.local_id(name).is_some_and(|local| local != id)
-        {
-            None
-        } else {
-            Some((name, definition))
-        }
+        self.types.declaration(id)
     }
-
     fn local_type_references(&self) -> Vec<TypeReference> {
-        self.types
-            .defined_type_references()
-            .filter(|reference| {
-                reference
-                    .full_name()
-                    .is_none_or(|name| !self.renamed_types.contains(name))
-            })
-            .collect()
+        self.types.cast_candidates().collect()
     }
-
     fn type_references(&self) -> Vec<TypeReference> {
         let mut types = self.base.type_references();
-        types.extend(self.types.cast_source_types());
+        types.extend(
+            self.types
+                .cast_candidates()
+                .flat_map(|source| [source.clone(), source.array_type()]),
+        );
         types.retain(|ty| {
             ty.type_definition().is_some()
                 || ty
                     .full_name()
-                    .is_none_or(|name| !self.renamed_types.contains(name))
+                    .is_none_or(|name| !self.types.masks_type(name))
         });
         types.sort_by_cached_key(|ty| format!("{ty:?}"));
         types.dedup();
@@ -214,10 +295,7 @@ impl TypeInfoRead for SchemaCatalog {
     }
 
     fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
-        if self.type_name_is_masked(key) {
-            return None;
-        }
-        self.types.get_type_impl(key, &self.base)
+        self.types.definition_named(key)
     }
 
     fn generated_array_name_impl(&self, element: TypeId) -> Option<&FullName> {
@@ -262,6 +340,9 @@ impl TypeInfoRead for SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaFileContext {
+    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+        self.inner.catalog.type_entry(name)
+    }
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.inner.catalog.type_id_impl(name)
     }
@@ -443,7 +524,7 @@ impl TypeInfoWrite for SchemaFileContext {
         let source = DependencyRemovalSource::from_type_drop(drop.source());
         self.apply_dependency_removals(drop.dependency_removals(), source)?;
         for id in drop.roots() {
-            self.inner.catalog.remove_named_type(*id)?;
+            self.inner.catalog.remove_named_type(*id, source)?;
         }
         Ok(self)
     }
@@ -452,7 +533,6 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .vacate_generated_array_name(name.full_name());
-        self.inner.catalog.renamed_types.remove(name.full_name());
         self.inner.catalog.types.insert_table_ref(name, id);
         self.inner
             .catalog
@@ -466,7 +546,6 @@ impl TypeInfoWrite for SchemaFileContext {
     ) {
         self.inner.catalog.vacate_generated_array_name(name);
         self.inner.catalog.renamed_relations.remove(name);
-        self.inner.catalog.renamed_types.remove(name);
         self.inner
             .catalog
             .types
@@ -489,7 +568,6 @@ impl TypeInfoWrite for SchemaFileContext {
 
     fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner.catalog.renamed_types.remove(name);
         self.inner
             .catalog
             .types
@@ -515,7 +593,6 @@ impl TypeInfoWrite for SchemaFileContext {
         let id = self.type_id_impl(name);
         let catalog = &mut self.inner.catalog;
         catalog.vacate_generated_array_name(name);
-        catalog.renamed_types.remove(name);
         catalog.types.store_definition(name, definition.clone(), id);
         if let Some(options) = definition.base_type_options()
             && let Some(Some(reference)) = options.element()
@@ -543,16 +620,15 @@ impl TypeInfoWrite for SchemaFileContext {
         let original = TableName::from(old.clone());
         let destination = TableName::from(new.clone());
         let updates = RenameUpdates::prepare_type(self, &original, &destination)?;
-        definition.rename_relation(&original, &destination);
+
         definition.extend_applied_alter_locations(
             self.get_source_path_with_span()
                 .map_or(&[], std::slice::from_ref),
         );
         let id = self.type_id_impl(old);
         let catalog = &mut self.inner.catalog;
-        catalog.renamed_types.insert(old.clone());
-        catalog.renamed_types.remove(new);
         catalog.vacate_generated_array_name(new);
+        catalog.types.rekey(old, new)?;
         catalog.types.store_definition(new, definition.clone(), id);
         catalog.rename_generated_array(new);
         if is_composite {
@@ -576,7 +652,6 @@ impl TypeInfoWrite for SchemaFileContext {
 
     fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner.catalog.renamed_types.remove(name);
         self.inner
             .catalog
             .types
@@ -743,6 +818,10 @@ mod type_rename_tests {
             apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
         assert_eq!(child.type_id_impl(&state), Some(original));
         assert_eq!(reference.effective_name(&child), Some(&state));
+        assert_eq!(
+            child.get_type_impl(&state).unwrap().full_name(),
+            Some(&mood)
+        );
         assert_eq!(
             reference.bound_definition(&child),
             child.get_type_impl(&state)
@@ -1012,7 +1091,7 @@ mod type_rename_tests {
 mod shell_membership_tests {
     use crate::{
         ast::ObjectKind,
-        context::{ExtensionInfoRead, TypeInfoWrite},
+        context::{ExtensionInfoRead, TypeInfoRead, TypeInfoWrite},
         names::FullName,
         sem::{OwnershipIdentity, TypeDefinition, pg_type::TypeCategory},
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
@@ -1030,6 +1109,7 @@ mod shell_membership_tests {
             Some("original_ext")
         );
 
+        let shell_id = context.type_id_impl(&name).unwrap();
         context.enter_extension_script("other_ext", Some("public"));
         let category = TypeCategory::try_from('U').expect("valid category");
         context.insert_shell_or_base_type(&name, &TypeDefinition::base(&name, category, false));
@@ -1037,38 +1117,13 @@ mod shell_membership_tests {
             context.extension_membership(&identity),
             Some("original_ext")
         );
+        assert_eq!(context.type_id_impl(&name), Some(shell_id));
         assert_eq!(context.extension_membership_history(&identity).len(), 1);
         Ok(())
     }
 }
 
-impl TypeDefinitionCollection {
-    fn defined_type_references(&self) -> impl Iterator<Item = TypeReference> + '_ {
-        self.iter()
-            .filter(|(_, definition)| !definition.is_shell())
-            .map(|(name, _)| TypeReference::concrete_type_ref(name, false))
-    }
-
-    fn cast_source_types(&self) -> Vec<TypeReference> {
-        self.defined_type_references()
-            .flat_map(|source| [source.clone(), source.array_type()])
-            .collect()
-    }
-
-    pub(super) fn get_type_impl<'a, TBaseContext>(
-        &'a self,
-        key: &FullName,
-        base: &'a TBaseContext,
-    ) -> Option<&'a TypeDefinition>
-    where
-        TBaseContext: BaseParseContext + std::fmt::Debug,
-    {
-        match self.definition_named(key) {
-            Some(definition) => Some(definition),
-            None => base.get_type_impl(key),
-        }
-    }
-
+impl TypeMap {
     pub(super) fn insert_table_ref(&mut self, table_name: &TableName, id: TableId) {
         let table_ref = TypeDefinition::table_ref(table_name, id);
         self.store_definition(table_name.full_name(), table_ref, None);

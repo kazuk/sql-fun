@@ -1,3 +1,4 @@
+use crate::context::TypeEntry;
 use crate::{
     context::{FrozenBaseContext, TypeId, TypeInfoRead},
     names::FullName,
@@ -142,6 +143,9 @@ mod test_extension_catalog {
 }
 
 impl TypeInfoRead for ParsedSchemaDump {
+    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+        self.base_context().type_entry(name)
+    }
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.base_context().type_id_impl(name)
     }

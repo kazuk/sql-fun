@@ -3,7 +3,7 @@ use crate::{
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         GetSourcePathWithSpan, IndexInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
-        TableInfoWrite, TriggerInfoRead, TypeInfoRead,
+        TableInfoWrite, TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -284,9 +284,7 @@ impl ConstraintIndex {
 
 impl SchemaCatalog {
     pub(super) fn rekey_table(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
-        self.tables.rekey(old, new)?;
-        self.renamed_types.remove(new);
-        Ok(())
+        self.tables.rekey(old, new)
     }
 
     pub(super) fn sync_inheritance(
@@ -878,10 +876,6 @@ impl SchemaFileContext {
         let mut table = definition.clone();
         table.stage_alter(statement)?;
         let row = *plan.row();
-        let row_type = self
-            .type_definition_impl(row)
-            .expect("bound row type")
-            .clone();
         let catalog = &mut self.inner.catalog;
         catalog.rekey_table(&original, destination)?;
         let namespace = DependencyIdentity::Schema(
@@ -898,11 +892,8 @@ impl SchemaFileContext {
         );
         catalog.renamed_relations.insert(original.clone());
 
-        catalog.renamed_types.insert(original.clone());
         catalog.store_table(destination, &table);
-        catalog
-            .types
-            .store_definition(destination, row_type, Some(row));
+        catalog.types.rekey(&original, destination)?;
         if let Some(array) = plan.array() {
             catalog.generated_arrays.insert(row, array.clone());
         }

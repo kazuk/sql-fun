@@ -4,15 +4,13 @@ use crate::context::dependency::DependencyIdentity;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, TypeInfoRead,
-        ViewInfoRead,
+        ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
         AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTable,
-        CreateTrigger, RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences,
-        TypeDefinition, ViewLike,
+        CreateTrigger, RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences, ViewLike,
     },
 };
 
@@ -52,16 +50,14 @@ impl SchemaFileContext {
                     .catalog
                     .rename_extension_member(kind, &key, destination.full_name());
             }
-            let id = self.inner.catalog.type_id_impl(&key);
-            self.inner.catalog.renamed_types.insert(key.clone());
+
             self.inner
                 .catalog
                 .vacate_generated_array_name(destination.full_name());
-            self.inner.catalog.types.store_definition(
-                destination.full_name(),
-                TypeDefinition::table_ref(destination, definition.id()),
-                id,
-            );
+            self.inner
+                .catalog
+                .types
+                .rekey(&key, destination.full_name())?;
             self.inner
                 .catalog
                 .rename_generated_array(destination.full_name());

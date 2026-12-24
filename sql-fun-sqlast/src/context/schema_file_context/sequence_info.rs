@@ -21,7 +21,7 @@ use crate::{
 };
 
 #[derive(Clone)]
-pub(super) struct SequenceDeletion {
+pub(in crate::context) struct SequenceDeletion {
     cause: RemovalCause,
     // Some causes carry only the statement kind.
     source: Option<SourcePathWithSpan>,

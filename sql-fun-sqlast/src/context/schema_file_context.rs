@@ -79,7 +79,7 @@ mod foreign_table_info;
 mod func_info;
 mod index_info;
 mod language_info;
-mod layered_map;
+pub(super) mod layered_map;
 #[cfg(test)]
 mod name_identity_tests;
 mod object_info;
@@ -98,6 +98,7 @@ mod text_search_configuration_info;
 mod text_search_dictionary_info;
 mod text_search_template_info;
 mod type_info;
+pub(super) use type_info::TypeDeletion;
 mod view_info;
 
 pub(crate) use self::dependency::{IndexRenameTargetUpdate, table_dependency_targets};
@@ -106,7 +107,7 @@ use self::{
     func_info::FunctionDefinitionCollection, layered_map::LayeredCatalogMap,
     ownership::LargeObjectDeclarations, table_info::TableDefinitionCollection,
 };
-use crate::context::type_info::{GeneratedArrayNames, TypeDefinitionCollection};
+use crate::context::type_info::{GeneratedArrayNames, TypeMap};
 use ::sql_fun_core::SqlFunArgs;
 use std::{path::Path, sync::Arc};
 
@@ -200,7 +201,6 @@ pub(super) struct SchemaCatalog {
     // Cascades from other statements mask the overload without DROP FUNCTION provenance.
     function_tombstones: std::collections::HashMap<OwnershipIdentity, Option<FunctionTombstone>>,
     renamed_relations: std::collections::HashSet<FullName>,
-    renamed_types: std::collections::HashSet<FullName>,
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
@@ -230,7 +230,7 @@ pub(super) struct SchemaCatalog {
     args: SqlFunArgs,
     metadata: ::sql_fun_core::SqlFunMetadata,
     search_path: Vec<SchemaName>,
-    types: TypeDefinitionCollection,
+    types: TypeMap,
     generated_arrays: GeneratedArrayNames,
     tables: TableDefinitionCollection,
     functions: FunctionDefinitionCollection,
@@ -337,7 +337,6 @@ impl SchemaCatalog {
             dependencies: Default::default(),
             function_tombstones: std::collections::HashMap::new(),
             renamed_relations: std::collections::HashSet::new(),
-            renamed_types: std::collections::HashSet::new(),
             rules: std::collections::HashMap::new(),
             ownership: Default::default(),
             large_objects: Default::default(),
@@ -365,7 +364,7 @@ impl SchemaCatalog {
             metadata: metadata.clone(),
             search_path: base.get_search_path().to_vec(),
             sql_source_file,
-            types: TypeDefinitionCollection::default(),
+            types: TypeMap::new(base),
             generated_arrays: Default::default(),
             tables: TableDefinitionCollection::new(base),
             functions: FunctionDefinitionCollection::default(),
@@ -1683,11 +1682,6 @@ impl SchemaCatalog {
         for key in defined_keys(&self.operator_families) {
             visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
-        self.types.visit_names(|name| {
-            if !self.renamed_types.contains(name) {
-                visit(NamedCatalogKind::Type, name);
-            }
-        });
     }
 
     fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
@@ -1771,6 +1765,7 @@ impl BaseParseContext for SchemaCatalog {
     #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);
+        self.types.visit_listed_types(visit);
     }
 
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {

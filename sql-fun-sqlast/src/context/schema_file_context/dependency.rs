@@ -50,7 +50,7 @@ impl CatalogDependent for GeneratedTableType {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         if source.removes_table(self.0) {
-            return context.inner.catalog.remove_named_type(self.1);
+            return context.inner.catalog.remove_named_type(self.1, source);
         }
         todo!(
             "remove generated type through its owning table when the owner must also be removed (#1506)"
@@ -148,9 +148,9 @@ impl CatalogDependent for DependentNamedType {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.inner.catalog.remove_named_type(self.0)
+        context.inner.catalog.remove_named_type(self.0, source)
     }
 }
 
@@ -908,9 +908,13 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn clear_relation_types(&mut self, name: &FullName) {
+    pub(super) fn clear_relation_types(
+        &mut self,
+        name: &FullName,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
         let Some(id) = self.type_id_impl(name) else {
-            return;
+            return Ok(());
         };
         let row = DependencyIdentity::Type(TypeReference::bound(id, false));
         let array = DependencyIdentity::Type(TypeReference::bound(id, true));
@@ -924,7 +928,7 @@ impl SchemaCatalog {
         }
         self.clear_dependencies(&array);
         self.clear_dependencies(&row);
-        self.renamed_types.insert(name.clone());
+        self.drop_type_entry(name, source)
     }
 
     pub(super) fn register_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {

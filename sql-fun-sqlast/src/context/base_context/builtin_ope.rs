@@ -1,4 +1,4 @@
-use crate::context::type_info::TypeDefinitionCollection;
+use crate::context::type_info::TypeMap;
 use crate::{
     TrieMap,
     context::base_context::deserialize_from_path,
@@ -98,7 +98,7 @@ pub struct PgBuiltinOperators {}
 impl PgBuiltinOperators {
     pub(super) fn load_binary<P>(
         path: P,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
     ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
     where
         P: AsRef<Path>,
@@ -134,7 +134,7 @@ impl PgBuiltinOperators {
 
     pub(super) fn load_left_unary<P>(
         path: P,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
     ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
     where
         P: AsRef<Path>,
@@ -160,7 +160,7 @@ impl PgBuiltinOperators {
 
     pub(super) fn load_right_unary<P>(
         path: P,
-        types: &TypeDefinitionCollection,
+        types: &TypeMap,
     ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
     where
         P: AsRef<Path>,

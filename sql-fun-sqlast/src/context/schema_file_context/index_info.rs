@@ -21,7 +21,7 @@ use crate::{
 use std::{collections::HashSet, sync::Arc};
 
 #[derive(Clone)]
-pub(super) struct IndexDeletion {
+pub(in crate::context) struct IndexDeletion {
     cause: RemovalCause,
     // Some causes carry only the statement kind.
     source: Option<SourcePathWithSpan>,

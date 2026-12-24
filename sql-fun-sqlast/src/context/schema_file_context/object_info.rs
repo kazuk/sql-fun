@@ -7,7 +7,7 @@ use crate::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
         SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeId,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
         TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
@@ -195,9 +195,6 @@ impl SchemaCatalog {
     }
     pub(super) fn store_table(&mut self, name: &FullName, definition: &CreateTable) {
         let name = self.relation_identity(name);
-        if self.get_table_impl(&name).is_none() {
-            self.renamed_types.remove(&name);
-        }
         self.renamed_relations.remove(&name);
 
         if Dialect::from(self.metadata()) == Dialect::postgres() {
@@ -217,20 +214,14 @@ impl SchemaCatalog {
         name: &FullName,
         definition: &ViewLike,
     ) -> Result<(), AnalysisError> {
-        self.store_view_with_type(name, definition, self.type_id_impl(name))
-    }
-
-    pub(super) fn store_view_with_type(
-        &mut self,
-        name: &FullName,
-        definition: &ViewLike,
-        row_type_id: Option<TypeId>,
-    ) -> Result<(), AnalysisError> {
         let name = self.relation_identity(name);
         let row_type = if Dialect::from(self.metadata()) == Dialect::postgres() {
             Some(
                 CreateCompositeType::new(
-                    &name,
+                    match self.get_type_impl(&name) {
+                        Some(previous) => previous.full_name().unwrap_or(&name),
+                        None => &name,
+                    },
                     &definition.result_columns().composite_field_collection()?,
                 )
                 .with_creation_location(definition.creation_location()),
@@ -246,11 +237,9 @@ impl SchemaCatalog {
             self.clear_view_column_types(columns);
         }
         self.renamed_relations.remove(&name);
-        self.renamed_types.remove(&name);
         self.insert_view(&name, definition);
         if let Some(row_type) = row_type {
-            self.types
-                .store_definition(&name, TypeDefinition::from(&row_type), row_type_id);
+            self.store_type_definition(&name, TypeDefinition::from(&row_type));
             self.register_view_types(&name, definition.id(), &row_type.get_column_collection());
         }
         let kind = if definition.is_materialized() {

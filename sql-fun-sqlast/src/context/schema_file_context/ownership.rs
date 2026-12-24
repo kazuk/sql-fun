@@ -116,7 +116,7 @@ impl OwnershipInfoRead for SchemaCatalog {
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
         if (kind == ObjectKind::TABLE && self.get_table_impl(name).is_none())
-            || (kind == ObjectKind::TYPE && self.renamed_types.contains(name))
+            || (kind == ObjectKind::TYPE && self.types.masks_type(name))
         {
             return Vec::new();
         }

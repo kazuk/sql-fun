@@ -1,15 +1,16 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    context::FrozenBaseContext,
-    context::schema_file_context::layered_map::Definition,
     context::{
-        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ParseContext, SequenceInfoRead,
-        TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
+        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, ParseContext,
+        SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents,
+        ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
         },
-        schema_file_context::{SchemaCatalog, SchemaFileContext, table_rename::RenameUpdates},
+        schema_file_context::{
+            SchemaCatalog, SchemaFileContext, layered_map::Definition, table_rename::RenameUpdates,
+        },
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -140,10 +141,8 @@ impl SchemaCatalog {
     ) -> Result<(), AnalysisError> {
         self.views.rekey(old, new)?;
         self.materialized_spaces.shift_remove(old);
-        if let Some(view) = self
-            .views
-            .get(new)
-            .and_then(ViewLike::materialized_definition)
+        if let Some(binding) = self.views.get(new)
+            && let Some(view) = binding.materialized_definition()
         {
             self.materialized_spaces
                 .insert(new.clone(), view.tablespace().map(str::to_owned));

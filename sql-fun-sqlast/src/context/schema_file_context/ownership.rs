@@ -68,7 +68,14 @@ impl OwnershipInfoRead for SchemaCatalog {
     }
 
     fn schema_routine_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
-        self.functions.schema_targets(schema)
+        let mut targets = self.functions.builtin_targets(schema);
+        let builtin_count = targets.len();
+        for identity in self.registered_schema_routines(schema) {
+            if !targets[..builtin_count].contains(&identity) {
+                targets.push(identity.as_ref().clone());
+            }
+        }
+        targets
     }
     fn schema_is_system_required(&self, name: &str) -> bool {
         self.base.schema_is_system_required(name)

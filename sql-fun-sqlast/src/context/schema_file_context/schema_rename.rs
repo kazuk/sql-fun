@@ -59,13 +59,17 @@ impl SchemaFileContext {
         }
         let catalog = &mut self.inner.catalog;
         catalog.move_schema_types(&source, old, &namespace)?;
+        for identity in catalog.registered_schema_routines(old) {
+            let destination = identity.with_name(&identity.name().replace_schema(&namespace));
+            catalog.move_schema_routine(identity, destination)?;
+        }
         for (name, method) in keys {
             let replacement = name.replace_schema(&namespace);
             if let Some(method) = method {
                 catalog.move_access_method_keys(&name, &replacement, &method);
             } else {
                 catalog.move_schema_entry(&name, &replacement)?;
-                catalog.move_named_bindings(&name, &replacement)?;
+                catalog.move_named_bindings(&name, &replacement);
             }
         }
         catalog.move_schema_dependencies(&source, &target, new);
@@ -578,16 +582,7 @@ impl SchemaCatalog {
         }
     }
 
-    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
-        let routines = self.routine_definitions(old);
-        if !routines.is_empty() {
-            for routine in &routines {
-                let from = routine.ownership_identity(old);
-                let to = routine.ownership_identity(new);
-                self.functions.move_binding(&from, &to)?;
-                self.move_extension_member(from, to);
-            }
-        }
+    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) {
         if let Some(definition) = self.conversion(old).cloned() {
             self.conversions.move_binding(old, new, definition);
             self.rename_extension_member(ObjectKind::CONVERSION, old, new);
@@ -613,7 +608,6 @@ impl SchemaCatalog {
             move_binding(&mut self.text_search_dictionaries, old, new, value);
             self.rename_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, old, new);
         }
-        Ok(())
     }
 
     fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {

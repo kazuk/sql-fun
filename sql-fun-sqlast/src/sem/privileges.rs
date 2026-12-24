@@ -719,6 +719,64 @@ impl ResolvedTargets {
 }
 
 #[cfg(test)]
+mod routine_privileges {
+    use crate::{
+        context::{OwnershipInfoRead, ParseContext},
+        names::FullName,
+        test_helpers::schema_creation::{apply, child, postgres},
+    };
+
+    #[test]
+    fn grants_reach_only_live_overloads_of_the_requested_kind_and_schema() -> testresult::TestResult
+    {
+        let parent = postgres(
+            "CREATE SCHEMA app;
+            CREATE FUNCTION app.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+            CREATE FUNCTION app.f(text) RETURNS integer LANGUAGE sql AS 'SELECT 2';
+            CREATE FUNCTION app.f() RETURNS integer LANGUAGE sql AS 'SELECT 3';
+            CREATE FUNCTION app.g() RETURNS integer LANGUAGE sql AS 'SELECT 4';
+            CREATE PROCEDURE app.p() LANGUAGE sql AS 'SELECT 1';
+            CREATE FUNCTION public.f() RETURNS integer LANGUAGE sql AS 'SELECT 5';",
+        )?
+        .freeze();
+        let granted = apply(
+            child(parent.clone()),
+            "CREATE OR REPLACE FUNCTION app.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 6';
+            DROP FUNCTION app.f(text), app.f();
+            CREATE FUNCTION app.f(text) RETURNS integer LANGUAGE sql AS 'SELECT 7';
+            GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA app TO PUBLIC;",
+        )?;
+        assert!(granted.problems().is_empty(), "{:?}", granted.problems());
+        for (schema, name, count, grants) in [
+            ("app", "f", 2, 1),
+            ("app", "g", 1, 1),
+            ("app", "p", 1, 0),
+            ("public", "f", 1, 0),
+        ] {
+            let key = FullName::with_schema(schema, name);
+            let definitions = granted.routine_definitions(&key);
+            assert_eq!(definitions.len(), count);
+            for definition in definitions {
+                assert_eq!(definition.privilege_declarations().len(), grants);
+            }
+            assert!(
+                parent
+                    .routine_definitions(&key)
+                    .iter()
+                    .all(|definition| definition.privilege_declarations().is_empty())
+            );
+        }
+        assert_eq!(
+            parent
+                .routine_definitions(&FullName::with_schema("app", "f"))
+                .len(),
+            3
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 mod sequence_privileges {
     use crate::context::ParseContext;
     use crate::sem::privileges::ResolvedTargets;

@@ -364,8 +364,8 @@ a table-rebuild migration.
 PostgreSQL accepts `ALTER TABLE … RENAME CONSTRAINT … TO …`, but
 [schema analysis stops at this statement](https://github.com/kazuk/sql-fun/issues/1861).
 When you [rename the backing index](alter-index.md) of a primary key or
-unique constraint, analysis tracks the new constraint name and preserves
-the activation mode of its internal recheck trigger, if present.
+unique constraint, analysis tracks the new constraint name. For deferrable
+keys, the internal recheck trigger keeps its activation mode.
 
 ### Rename table
 

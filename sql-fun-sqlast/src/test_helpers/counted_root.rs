@@ -20,6 +20,8 @@ impl CountingRoot {
 
 crate::context::forward_catalog_reads!(CountingRoot, base);
 
+impl crate::context::FrozenCatalog for CountingRoot {}
+
 impl TypeInfoRead for CountingRoot {
     fn type_references(&self) -> Vec<TypeReference> {
         self.base.type_references()

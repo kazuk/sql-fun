@@ -1,11 +1,5 @@
-#[cfg(not(test))]
-use crate::context::NamedCatalogKind;
-use crate::{
-    TrieMap,
-    context::{FrozenBaseContext, type_info::TypeMap},
-    names::FullName,
-    sem::{AnalysisError, TypeReference},
-};
+pub(in crate::context) mod type_catalog;
+use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
 
 pub(in crate::context) trait Definition<K>: Clone {
@@ -55,6 +49,16 @@ pub(in crate::context) struct LayeredCatalogMap<K, V: Definition<K>> {
     keys: HashMap<V::Id, K>,
 }
 
+impl<K, V: Definition<K>> Default for LayeredCatalogMap<K, V> {
+    fn default() -> Self {
+        Self {
+            base: None,
+            slots: Default::default(),
+            keys: Default::default(),
+        }
+    }
+}
+
 impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self {
@@ -68,8 +72,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         self.get_with(key, std::convert::identity, V::inherited)
     }
 
-    // A definition-only context can supply type facts without a nominal ID.
-    pub(in crate::context) fn get_with<'a, T>(
+    fn get_with<'a, T>(
         &'a self,
         key: &K,
         local: impl FnOnce(&'a V) -> &'a T,
@@ -195,43 +198,5 @@ mod tests {
         assert_eq!(moved.alter_statements().len(), 1);
         assert_eq!(parent.get_table_impl(&source).unwrap().id(), id);
         Ok(())
-    }
-}
-
-impl Default for TypeMap {
-    fn default() -> Self {
-        Self {
-            base: None,
-            slots: Default::default(),
-            keys: Default::default(),
-        }
-    }
-}
-impl TypeMap {
-    pub(in crate::context) fn masks_type(&self, name: &FullName) -> bool {
-        matches!(
-            self.slots.get(&name.to_string()),
-            Some(Slot::Moved | Slot::Dropped(..))
-        )
-    }
-    #[cfg(not(test))]
-    pub(in crate::context) fn visit_listed_types(
-        &self,
-        visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName),
-    ) {
-        for name in self.keys.values() {
-            visit(NamedCatalogKind::Type, name);
-        }
-    }
-    pub(in crate::context) fn cast_candidates(&self) -> impl Iterator<Item = TypeReference> + '_ {
-        self.slots.iter().filter_map(|(_, slot)| {
-            let entry = slot.live()?;
-            let name = self.keys.get(&entry.identity())?;
-            if entry.definition().is_shell() {
-                None
-            } else {
-                Some(TypeReference::concrete_type_ref(name, false))
-            }
-        })
     }
 }

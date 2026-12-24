@@ -1,6 +1,6 @@
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
-use crate::context::TypeEntry;
+use crate::context::{FrozenCatalog, type_info::TypeEntry};
 mod aggregate_info;
 mod builtin_casts;
 mod builtin_fun;
@@ -501,10 +501,13 @@ impl BaseContext {
 #[cfg(test)]
 mod test_metadata;
 
-impl TypeInfoRead for BaseContext {
+impl FrozenCatalog for BaseContext {
     fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
         self.types.get(name)
     }
+}
+
+impl TypeInfoRead for BaseContext {
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.types.effective_id(name)
     }

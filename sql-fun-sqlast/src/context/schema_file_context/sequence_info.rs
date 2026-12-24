@@ -20,9 +20,34 @@ use crate::{
     },
 };
 
+#[derive(Clone)]
+pub(super) struct SequenceDeletion {
+    cause: RemovalCause,
+    // Some causes carry only the statement kind.
+    source: Option<SourcePathWithSpan>,
+}
+
+impl From<DependencyRemovalSource<'_>> for SequenceDeletion {
+    fn from(source: DependencyRemovalSource<'_>) -> Self {
+        Self {
+            cause: source.removal_cause(),
+            source: source.source_span().cloned(),
+        }
+    }
+}
+
+impl std::fmt::Debug for SequenceDeletion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SequenceDeletion")
+            .field("cause", &self.cause)
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
 impl Definition<FullName> for CreateSequence {
     type Id = SequenceId;
-    type Deletion = (RemovalCause, Option<SourcePathWithSpan>);
+    type Deletion = SequenceDeletion;
 
     fn identity(&self) -> SequenceId {
         self.id()
@@ -38,26 +63,107 @@ impl Definition<FullName> for CreateSequence {
 }
 
 impl SchemaCatalog {
+    fn sequence_owner(definition: &CreateSequence) -> Option<DependencyIdentity> {
+        let column = definition.owning_column()?;
+        if let Some(id) = definition.foreign_owner() {
+            return Some(DependencyIdentity::ForeignTable(id));
+        }
+        if let Some(view) = definition.owning_view_id() {
+            return Some(DependencyIdentity::ViewColumn(view, column.clone()));
+        }
+        Some(DependencyIdentity::TableColumn(
+            definition.owning_table_id()?,
+            column.clone(),
+        ))
+    }
+
     fn owned_sequences(
         &self,
         columns: impl Iterator<Item = DependencyIdentity>,
     ) -> Vec<CreateSequence> {
         let mut seen = HashSet::new();
-        columns
-            .flat_map(|column| self.registered_dependents(&column))
-            .filter_map(|edge| match edge.dependent() {
-                DependencyIdentity::Sequence(id)
-                    if matches!(
+        let mut sequences = Vec::new();
+        for column in columns {
+            for edge in self.registered_dependents(&column) {
+                if let DependencyIdentity::Sequence(id) = edge.dependent()
+                    && matches!(
                         edge.kind(),
                         DependencyKind::Owned | DependencyKind::Internal
-                    ) && seen.insert(*id) =>
+                    )
+                    && let Some((_, definition)) = self.get_sequence_by_id(*id)
+                    && Self::sequence_owner(definition).as_ref() == Some(&column)
+                    && seen.insert(*id)
                 {
-                    self.get_sequence_by_id(*id)
-                        .map(|(_, sequence)| sequence.clone())
+                    sequences.push(definition.clone());
                 }
-                _ => None,
-            })
-            .collect()
+            }
+        }
+        sequences
+    }
+}
+
+#[cfg(test)]
+mod effective_sequence_ownership {
+    use crate::{
+        context::{ParseContext, SequenceInfoRead, TableInfoRead},
+        names::{ColumnName, FullName},
+        test_helpers::{
+            schema_creation::{apply, child},
+            serial,
+        },
+    };
+
+    #[test]
+    fn inherited_sequence_follows_transfer_rename_and_detachment() -> testresult::TestResult {
+        let parent = apply(
+            serial::context(),
+            "CREATE TABLE public.a (id serial);
+             CREATE TABLE public.b (id integer);",
+        )?
+        .freeze();
+        let a = parent
+            .get_table_impl(&FullName::with_schema("public", "a"))
+            .unwrap()
+            .id();
+        let b = parent
+            .get_table_impl(&FullName::with_schema("public", "b"))
+            .unwrap()
+            .id();
+        let id = parent
+            .get_sequence_impl(&FullName::with_schema("public", "a_id_seq"))
+            .unwrap()
+            .id();
+        let moved = apply(
+            child(parent.clone()),
+            "ALTER SEQUENCE public.a_id_seq OWNED BY public.b.id;
+             ALTER TABLE public.b RENAME COLUMN id TO renamed;",
+        )?
+        .freeze();
+        assert!(moved.sequences_owned_by_table(a).is_empty());
+        let owned = moved.sequences_owned_by_table(b);
+        let [sequence] = owned.as_slice() else {
+            panic!("expected one transferred sequence")
+        };
+        assert_eq!(sequence.id(), id);
+        assert_eq!(sequence.owning_column(), Some(&ColumnName::from("renamed")));
+        let detached = apply(
+            child(moved.clone()),
+            "ALTER SEQUENCE public.a_id_seq OWNED BY NONE",
+        )?;
+        assert!(detached.sequences_owned_by_table(a).is_empty());
+        assert!(detached.sequences_owned_by_table(b).is_empty());
+        assert!(
+            detached
+                .get_sequence_by_id(id)
+                .unwrap()
+                .1
+                .owning_column()
+                .is_none()
+        );
+        assert_eq!(moved.sequences_owned_by_table(b)[0].id(), id);
+        assert_eq!(parent.sequences_owned_by_table(a)[0].id(), id);
+        assert!(parent.sequences_owned_by_table(b).is_empty());
+        Ok(())
     }
 }
 
@@ -148,7 +254,7 @@ impl SequenceInfoWrite for SchemaFileContext {
         let source = DependencyRemovalSource::from_sequence_drop(statement);
         self.apply_dependency_removals(statement.dependency_removals(), source)?;
         for &id in statement.removals() {
-            self.remove_sequence(id, source);
+            self.remove_sequence(id, source)?;
             self.clear_dependencies(&DependencyIdentity::Sequence(id));
         }
         Ok(self)
@@ -287,6 +393,7 @@ mod test_sequence_provenance {
 
 #[cfg(test)]
 mod drop_sequence_tests {
+    use crate::test_helpers::ownership::apply_located_ownership_sql;
     use crate::{
         context::{
             BaseParseContext, ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
@@ -299,6 +406,7 @@ mod drop_sequence_tests {
             serial,
         },
     };
+    use std::path::Path;
 
     #[test]
     fn drops_inherited_sequences_and_bound_defaults_atomically() -> testresult::TestResult {
@@ -325,20 +433,30 @@ mod drop_sequence_tests {
         assert!(rejected.get_sequence_impl(&unused).is_some());
         assert_eq!(rejected.get_sequence_by_id(id).unwrap().0, &serial);
 
-        let dropped = apply(
-            rejected,
-            "DROP SEQUENCE public.owned;
-             DROP SEQUENCE IF EXISTS public.missing, public.unused, public.items_id_seq CASCADE;",
-        )?;
+        let first = "DROP SEQUENCE public.owned";
+        let second =
+            "DROP SEQUENCE IF EXISTS public.missing, public.unused, public.items_id_seq CASCADE";
+        let sql = format!("{first};\n{second};");
+        let dropped = apply_located_ownership_sql(rejected, &sql, first)?;
+        let dropped = apply_located_ownership_sql(dropped, &sql, second)?;
         assert_eq!(dropped.problems().len(), 2);
-        for name in [&serial, &unused, &owned] {
+        for (name, statement, offset) in [
+            (&serial, second, first.len() + 2),
+            (&unused, second, first.len() + 2),
+            (&owned, first, 0),
+        ] {
             assert!(dropped.get_sequence_impl(name).is_none());
             assert_eq!(dropped.object_kind(name), None);
-            let (removed, (cause, location)) =
-                dropped.inner.catalog.sequences.deleted(name).unwrap();
+            let (removed, deletion) = dropped.inner.catalog.sequences.deleted(name).unwrap();
             assert_eq!(removed.id(), initial.get_sequence_impl(name).unwrap().id());
-            assert!(matches!(cause, RemovalCause::Sequence(_)));
-            assert!(location.is_some());
+            let RemovalCause::Sequence(cause) = &deletion.cause else {
+                panic!("expected DROP SEQUENCE")
+            };
+            for location in [cause.source().unwrap(), deletion.source.as_ref().unwrap()] {
+                assert_eq!(location.source_path(), Path::new("creation.sql"));
+                assert_eq!(location.span().offset(), offset);
+                assert_eq!(location.span().len(), statement.len());
+            }
             assert!(dropped.get_sequence_by_id(removed.id()).is_none());
             assert!(initial.get_sequence_impl(name).is_some());
         }
@@ -475,19 +593,7 @@ mod drop_sequence_tests {
 impl SchemaCatalog {
     pub(super) fn register_sequence_owner(&mut self, definition: &CreateSequence) {
         let sequence = DependencyIdentity::Sequence(definition.id());
-        let next = if let Some(column) = definition.owning_column() {
-            if let Some(id) = definition.foreign_owner() {
-                Some(DependencyIdentity::ForeignTable(id))
-            } else if let Some(view) = definition.owning_view_id() {
-                Some(DependencyIdentity::ViewColumn(view, column.clone()))
-            } else {
-                definition
-                    .owning_table_id()
-                    .map(|id| DependencyIdentity::TableColumn(id, column.clone()))
-            }
-        } else {
-            None
-        };
+        let next = Self::sequence_owner(definition);
         let current = self.dependency_targets(&sequence).iter().find(|target| {
             matches!(
                 target,
@@ -542,8 +648,7 @@ impl CatalogDependent for OwnedSequence {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.remove_sequence(self.0, source);
-        Ok(())
+        context.remove_sequence(self.0, source)
     }
 }
 
@@ -602,9 +707,13 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    fn remove_sequence(&mut self, id: SequenceId, source: DependencyRemovalSource<'_>) {
+    fn remove_sequence(
+        &mut self,
+        id: SequenceId,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
         let Some((name, definition)) = self.get_sequence_by_id(id) else {
-            return;
+            return Ok(());
         };
         let definition = definition.clone();
         let name = name.clone();
@@ -615,15 +724,15 @@ impl SchemaFileContext {
             self.inner.catalog.apply_extension_membership(&change);
         }
         let catalog = &mut self.inner.catalog;
-        catalog
+        if catalog
             .sequences
-            .remove(
-                &name,
-                definition,
-                (source.removal_cause(), source.source_span().cloned()),
-            )
-            .expect("resolved sequence");
+            .remove(&name, definition, source.into())
+            .is_none()
+        {
+            return AnalysisError::raise_unexpected_input("missing sequence during removal");
+        }
         catalog.renamed_relations.insert(name);
+        Ok(())
     }
 }
 
@@ -1230,7 +1339,7 @@ mod sequence_dependency_lifecycle_tests {
             DependencyRemovalSource::from_alter_table(&source),
         )?;
         child.inner.catalog.clear_dependencies(&target);
-        child.remove_sequence(id, DependencyRemovalSource::from_alter_table(&source));
+        child.remove_sequence(id, DependencyRemovalSource::from_alter_table(&source))?;
         assert!(child.get_sequence_impl(&replacement).is_none());
         assert!(child.get_sequence_by_id(id).is_none());
         assert!(child.dependency_targets(&default).is_empty());

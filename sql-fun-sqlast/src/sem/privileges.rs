@@ -720,8 +720,8 @@ impl ResolvedTargets {
 
 #[cfg(test)]
 mod sequence_privileges {
-    use super::ResolvedTargets;
     use crate::context::ParseContext;
+    use crate::sem::privileges::ResolvedTargets;
     use crate::{
         ast::ObjectKind,
         names::FullName,

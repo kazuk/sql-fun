@@ -1,4 +1,4 @@
-use crate::sem::{SequenceId, TableId};
+use crate::sem::{RemovalCause, SequenceId, SourcePathWithSpan, TableId};
 use std::collections::HashSet;
 
 use crate::{
@@ -22,10 +22,7 @@ use crate::{
 
 impl Definition<FullName> for CreateSequence {
     type Id = SequenceId;
-    type Deletion = (
-        crate::sem::RemovalCause,
-        Option<crate::sem::SourcePathWithSpan>,
-    );
+    type Deletion = (RemovalCause, Option<SourcePathWithSpan>);
 
     fn identity(&self) -> SequenceId {
         self.id()
@@ -292,7 +289,7 @@ mod drop_sequence_tests {
             dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName, TableName},
-        sem::Kind,
+        sem::{Kind, RemovalCause},
         test_helpers::{
             schema_creation::{apply, child},
             serial,
@@ -336,7 +333,7 @@ mod drop_sequence_tests {
             let (removed, (cause, location)) =
                 dropped.inner.catalog.sequences.deleted(name).unwrap();
             assert_eq!(removed.id(), initial.get_sequence_impl(name).unwrap().id());
-            assert!(matches!(cause, crate::sem::RemovalCause::Sequence(_)));
+            assert!(matches!(cause, RemovalCause::Sequence(_)));
             assert!(location.is_some());
             assert!(dropped.get_sequence_by_id(removed.id()).is_none());
             assert!(initial.get_sequence_impl(name).is_some());

@@ -634,6 +634,15 @@ impl CreateTable {
         if context.dialect() == AstDialect::postgres() {
             table.resolve_postgres_foreign_key_indexes(ast, context)?;
             table.apply_primary_key_nullability();
+        } else if context.dialect() == AstDialect::sqlite() {
+            let keys = table
+                .columns
+                .0
+                .iter_mut()
+                .flat_map(ColumnDefinition::inline_foreign_keys_mut);
+            for (slot, key) in keys.enumerate() {
+                key.retain_sqlite_binding(slot);
+            }
         }
         Self::resolve_ast_inline_checks(ast, context, &mut table, names)?;
         Self::resolve_ast_checks(ast, context, &mut table, names)?;

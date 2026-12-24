@@ -379,11 +379,15 @@ remain unmodeled for rename propagation
 ([#811](https://github.com/kazuk/sql-fun/issues/811)).
 
 In SQLite, renaming a table or column can leave references unchanged in
-[views](https://github.com/kazuk/sql-fun/issues/1814),
-[triggers on other tables](https://github.com/kazuk/sql-fun/issues/1815) and
-[foreign keys](https://github.com/kazuk/sql-fun/issues/1816).
+[views](https://github.com/kazuk/sql-fun/issues/1814) and
+[triggers on other tables](https://github.com/kazuk/sql-fun/issues/1815).
 
 ### Rename column
+
+In SQLite, renaming a parent column updates foreign keys that explicitly
+reference that column in the analyzed schema. For example, renaming
+`parent.id` to `new_id` changes `REFERENCES parent(id)` to
+`REFERENCES parent(new_id)`. The child column keeps its name.
 
 `ALTER TABLE … RENAME [COLUMN] old_name TO new_name` changes the column name for
 later statements in explicitly supplied schema files. The column keeps its

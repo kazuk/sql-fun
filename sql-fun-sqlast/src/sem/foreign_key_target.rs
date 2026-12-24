@@ -14,6 +14,8 @@ use crate::{
 pub(crate) enum SupportingIndex {
     #[default]
     Unresolved,
+    // SQLite tracks the parent table without PostgreSQL index selection.
+    TableOnly,
     UnmodeledTemporalKey,
     Rejected,
     Bound(Box<NamesFullName>, IndexId),
@@ -45,7 +47,9 @@ impl SupportingIndex {
                     Some(index.as_ref())
                 }
             }
-            Self::Unresolved | Self::UnmodeledTemporalKey | Self::Rejected => None,
+            Self::Unresolved | Self::TableOnly | Self::UnmodeledTemporalKey | Self::Rejected => {
+                None
+            }
         }
     }
 

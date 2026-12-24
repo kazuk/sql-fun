@@ -61,6 +61,9 @@ pub enum ForeignAlterProblem {
     /// Unknown parent.
     #[error("missing parent {0}")]
     MissingParent(FullName),
+    /// A partition cannot independently change its inherited row or parents.
+    #[error("cannot change inherited columns or parents of a foreign partition")]
+    Partition,
     /// Invalid inheritance link.
     #[error("invalid inheritance change for {0}")]
     Inheritance(FullName),
@@ -122,6 +125,9 @@ impl ForeignAlterProblem {
     }
     pub(super) const fn wrong_kind() -> Self {
         Self::WrongKind
+    }
+    pub(super) const fn partition() -> Self {
+        Self::Partition
     }
     pub(super) const fn invalid_action() -> Self {
         Self::InvalidAction

@@ -600,6 +600,11 @@ Nonunique parent indexes do not create indexes on the foreign table.
 Parent row triggers are cloned on attachment. A local trigger with the
 same name prevents attachment. Other local triggers survive detachment.
 
+While the foreign table is attached, you cannot add, drop, rename or
+change the type of a column directly on it. You cannot add an inheritance
+parent or remove a CHECK or NOT NULL requirement inherited from the
+partitioned table. You can still change foreign table options.
+
 `DETACH PARTITION` removes the link and bound. The child keeps its indexes
 and retained constraints. Row triggers cloned from the parent are removed.
 A successful `CONCURRENTLY` operation completes the detach. A default

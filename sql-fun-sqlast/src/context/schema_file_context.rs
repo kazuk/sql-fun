@@ -1584,9 +1584,9 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         for child in self.partition_children(&DependencyIdentity::Table(id)) {
             let key = match child {
                 DependencyIdentity::Table(id) => self.get_table_by_id(*id).map(|(key, _)| key),
-                DependencyIdentity::ForeignTable(id) => {
-                    self.foreign_table_by_id(*id).map(|t| t.name())
-                }
+                DependencyIdentity::ForeignTable(id) => self
+                    .foreign_table_binding(*id)
+                    .map(|binding| binding.name()),
                 _ => None,
             };
             if let Some(key) = key

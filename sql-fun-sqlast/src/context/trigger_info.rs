@@ -351,7 +351,7 @@ pub(crate) fn trigger_relation_name<'a>(
     match relation {
         TriggerRelation::Named(name) => Some(name),
         TriggerRelation::Table(id) => Some(context.get_table_by_id(*id)?.0),
-        TriggerRelation::ForeignTable(id) => Some(context.foreign_table_by_id(*id)?.name()),
+        TriggerRelation::ForeignTable(id) => Some(context.foreign_table_binding(*id)?.name()),
         TriggerRelation::View(id) => Some(context.get_view_by_id(*id)?.0),
     }
 }

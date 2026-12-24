@@ -104,9 +104,9 @@ fn describe(
                 &cast::CastTarget::new(catalog, source, target, definition),
             ))
         }
-        (ResourceKey::Table(_), ResolvedTarget::ForeignTable(definition)) => Some(assemble(
+        (ResourceKey::Table(name), ResolvedTarget::ForeignTable(definition)) => Some(assemble(
             wire,
-            &table::ForeignTableTarget::new(catalog, definition),
+            &table::ForeignTableTarget::new(catalog, name, definition),
         )),
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
             Some(assemble(wire, &TableTarget::new(catalog, name, table)))
@@ -611,7 +611,7 @@ fn reference(
             return Some(object_reference(&operator_family_member::family_id(key)));
         }
         DependencyIdentity::ForeignTable(id) | DependencyIdentity::ForeignColumn(id, _) => {
-            ("table", catalog.foreign_table_by_id(*id)?.name())
+            ("table", catalog.foreign_table_binding(*id)?.name())
         }
         DependencyIdentity::TextSearchConfiguration(id) => (
             ListObjectKind::TextSearchConfiguration.resource_token(),
@@ -900,19 +900,20 @@ mod tests {
             CREATE FOREIGN DATA WRAPPER wrapper;
             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
             CREATE TABLE public.p(i int4) PARTITION BY LIST(i);
-            CREATE FOREIGN TABLE public.f(i int4) SERVER srv;
+            CREATE SCHEMA original;
+            CREATE FOREIGN TABLE original.f(i int4) SERVER srv;
+            ALTER SCHEMA original RENAME TO moved;
+            CREATE SCHEMA original;
+            CREATE FOREIGN TABLE original.f(i int4) SERVER srv;
             CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
             CREATE TRIGGER audit BEFORE INSERT ON public.p FOR EACH ROW EXECUTE FUNCTION public.audit();
-            CREATE TRIGGER local_row BEFORE INSERT ON public.f FOR EACH ROW EXECUTE FUNCTION public.audit();
-            ALTER TABLE public.p ATTACH PARTITION public.f FOR VALUES IN (1);
+            CREATE TRIGGER local_row BEFORE INSERT ON moved.f FOR EACH ROW EXECUTE FUNCTION public.audit();
+            ALTER TABLE public.p ATTACH PARTITION moved.f FOR VALUES IN (1);
         ").unwrap();
         let service = project.service();
         let before = project.initialized_schema(&service).await;
         let after = project
-            .initialized_schema_with_sql(
-                &service,
-                "ALTER TABLE public.p DETACH PARTITION public.f;",
-            )
+            .initialized_schema_with_sql(&service, "ALTER TABLE public.p DETACH PARTITION moved.f;")
             .await;
         for (catalog, attached) in [(after.base_context(), false), (before.base_context(), true)] {
             let read = |id: &str| {
@@ -922,7 +923,7 @@ mod tests {
                 .unwrap()
             };
             let parent = read("table:public.p");
-            let child = read("table:public.f");
+            let child = read("table:moved.f");
             let links = |object: &::serde_json::Value| {
                 object["definition"]["children"]["value"]["links"].clone()
             };
@@ -937,14 +938,14 @@ mod tests {
             assert_eq!(
                 links(&parent)["partition_children"],
                 if attached {
-                    ::serde_json::json!(["table:public.f"])
+                    ::serde_json::json!(["table:moved.f"])
                 } else {
                     ::serde_json::json!([])
                 }
             );
             for (object, category, target) in [
                 (&child, "dependencies", "table:public.p"),
-                (&parent, "dependents", "table:public.f"),
+                (&parent, "dependents", "table:moved.f"),
             ] {
                 assert_eq!(
                     object[category]["value"]
@@ -953,7 +954,7 @@ mod tests {
                     attached
                 );
             }
-            let clone = "trigger:public.f:public.audit";
+            let clone = "trigger:moved.f:public.audit";
             assert_eq!(
                 links(&child)["triggers"]
                     .as_array()
@@ -970,7 +971,7 @@ mod tests {
             } else {
                 assert!(describe(catalog, clone).is_err());
             }
-            assert!(read("trigger:public.f:public.local_row")["definition"]["attributes"]["value"]["partition_parent"].is_null());
+            assert!(read("trigger:moved.f:moved.local_row")["definition"]["attributes"]["value"]["partition_parent"].is_null());
         }
     }
 

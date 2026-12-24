@@ -257,7 +257,15 @@ mod test_sqlite_description {
         let columns = &children["events"][0]["columns"];
         assert_eq!(columns[0]["resolved"], false);
         assert_eq!(columns[1]["resolved"], true);
-        assert_eq!(reply["dependencies"]["status"], "not_retained");
+        let dependencies = &reply["dependencies"];
+        assert_eq!(dependencies["status"], "partial");
+        assert!(
+            dependencies["value"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|reference| reference["resource_id"] == "table:main.sink")
+        );
     }
 
     #[test]

@@ -1,5 +1,4 @@
 use crate::{
-    TrieMap,
     ast::ObjectKind,
     context::{
         ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext,
@@ -12,8 +11,8 @@ use crate::{
     names::FullName,
     sem::{
         AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction, DropProcedure,
-        ExtensionMembershipChange, FunctionOverloadCollection, FunctionTombstone, OverloadVariant,
-        OwnershipIdentity, traversal::TypeReferences,
+        ExtensionMembershipChange, FunctionOverloadCollection, OverloadVariant, OwnershipIdentity,
+        traversal::TypeReferences,
     },
 };
 
@@ -64,63 +63,13 @@ impl CatalogDependent for DependentRoutine {
                 ExtensionMembershipChange::removed(extension, &self.0, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        context
-            .inner
-            .catalog
-            .function_tombstones
-            .insert(self.0.as_ref().clone(), None);
-        Ok(())
+        context.inner.catalog.functions.remove(&self.0, source)
     }
 }
-
-#[derive(Clone, Debug, Default)]
-pub struct FunctionDefinitionCollection(TrieMap<Vec<CreateFunction>>, Vec<FullName>);
-
-impl FunctionDefinitionCollection {
-    pub(super) fn visit_definitions(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
-        for name in &self.1 {
-            if let Some(definitions) = self.0.get(&name.to_string()) {
-                for definition in definitions {
-                    visit(name, definition);
-                }
-            }
-        }
-    }
-
-    pub(super) fn append_names(&self, names: &mut Vec<FullName>) {
-        for name in &self.1 {
-            if !names.contains(name) {
-                names.push(name.clone());
-            }
-        }
-    }
-    pub(super) fn replace(&mut self, name: &FullName, definitions: &[CreateFunction]) {
-        self.0.insert(&name.to_string(), definitions.to_vec());
-        if !self.1.contains(name) {
-            self.1.push(name.clone());
-        }
-    }
-
-    pub(super) fn definitions(&self, name: &FullName) -> Vec<CreateFunction> {
-        self.0.get(&name.to_string()).cloned().unwrap_or_default()
-    }
-    pub(super) fn insert(&mut self, name: &FullName, create_function: &CreateFunction) {
-        let mut definitions = self.definitions(name);
-        for definition in create_function.split_definitions() {
-            let identity = definition.ownership_identity(name);
-            definitions.retain(|existing| existing.ownership_identity(name) != identity);
-            definitions.push(definition);
-        }
-        self.replace(name, &definitions);
-    }
-}
-
 impl SchemaFileContext {
     fn move_procedure_identity(&mut self, from: &OwnershipIdentity, to: &OwnershipIdentity) {
         let catalog = &mut self.inner.catalog;
         catalog.clear_dependencies(&DependencyIdentity::routine(&from.clone().into()));
-        catalog.function_tombstones.insert(from.clone(), None);
-        catalog.function_tombstones.remove(to);
         catalog.move_extension_member(from.clone(), to.clone());
         if let Some(extension) = self.extension_membership(to) {
             let change = ExtensionMembershipChange::created(
@@ -134,39 +83,10 @@ impl SchemaFileContext {
 }
 
 impl FunctionInfoRead for SchemaCatalog {
-    fn function_tombstone(&self, identity: &OwnershipIdentity) -> Option<&FunctionTombstone> {
-        if let Some(tombstone) = self.function_tombstones.get(identity) {
-            return tombstone.as_ref();
-        }
-        if CreateFunction::contains_identity(
-            &self.functions.definitions(identity.name()),
-            identity.name(),
-            identity,
-        ) {
-            return None;
-        }
-        self.base.function_tombstone(identity)
-    }
-
-    fn declared_routine_names(&self) -> Vec<FullName> {
-        let mut names = self.base.declared_routine_names();
-        self.functions.append_names(&mut names);
-        names
-    }
-
     fn is_aggregate_impl(&self, name: &FullName) -> bool {
-        if self.functions.definitions(name).is_empty()
-            && !self
-                .function_tombstones
-                .keys()
-                .any(|identity| identity.name() == name)
-        {
-            self.base.is_aggregate_impl(name)
-        } else {
-            self.routine_definitions(name)
-                .iter()
-                .any(CreateFunction::catalog_aggregate)
-        }
+        self.routine_definitions(name)
+            .iter()
+            .any(CreateFunction::catalog_aggregate)
     }
     fn function_returns_set(&self, name: &FullName, overload: &OverloadVariant) -> bool {
         if self.masks_overload(name, overload) {
@@ -227,12 +147,9 @@ impl FunctionInfoRead for SchemaCatalog {
 
 impl SchemaCatalog {
     fn masks_overload(&self, name: &FullName, overload: &OverloadVariant) -> bool {
-        if self.function_tombstones.is_empty() {
-            return false;
-        }
         let arguments = overload.declaration_arguments();
         let identity = OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, name, &arguments);
-        self.function_tombstones.contains_key(&identity)
+        self.functions.masks(&identity)
     }
 }
 
@@ -338,6 +255,10 @@ impl FunctionInfoWrite for SchemaFileContext {
                 return Ok(self);
             }
             target = identity.with_name(destination);
+            self.inner
+                .catalog
+                .functions
+                .move_binding(identity, &target)?;
             self.move_procedure_identity(identity, &target);
         }
         statement.apply_to(&mut definition);
@@ -380,26 +301,17 @@ impl FunctionInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         let cause = std::sync::Arc::new(statement.clone());
-        let mut removals = Vec::new();
-        for identity in statement.targets() {
-            let Some(definition) = self.exact_routine_definition(identity) else {
-                return AnalysisError::raise_unexpected_input(
-                    "DROP FUNCTION definition missing from catalog",
-                );
-            };
-            removals.push((
-                identity.clone(),
-                Some(FunctionTombstone::new(definition, &cause)),
-            ));
-        }
         self.apply_dependency_removals(
             statement.dependency_removals(),
             DependencyRemovalSource::from_function_drop(&cause),
         )?;
-        for (identity, _) in &removals {
+        for identity in statement.targets() {
             self.clear_dependencies(&DependencyIdentity::Routine(identity.clone().into()));
+            self.inner.catalog.functions.remove(
+                identity,
+                DependencyRemovalSource::from_function_drop(&cause),
+            )?;
         }
-        self.inner.catalog.function_tombstones.extend(removals);
         Ok(self)
     }
 
@@ -456,7 +368,6 @@ impl FunctionInfoWrite for SchemaFileContext {
         }
         for candidate in candidates {
             let identity = candidate.ownership_identity(name);
-            self.inner.catalog.function_tombstones.remove(&identity);
             self.inner
                 .catalog
                 .register_routine_dependencies(identity, &candidate)?;
@@ -954,7 +865,14 @@ mod test_drop_function {
             statement.dependent_views(),
             &[parent.get_view_impl(&view).unwrap().id()]
         );
-        assert!(restricted.context().function_tombstone(&identity).is_none());
+        assert!(
+            restricted
+                .context()
+                .catalog()
+                .functions
+                .deleted(&identity)
+                .is_none()
+        );
         assert!(restricted.context().get_view_impl(&view).is_some());
 
         let cascade_path = Path::new("cascade.sql");
@@ -964,21 +882,25 @@ mod test_drop_function {
         let result = apply_ownership_sql(context, "DROP FUNCTION public.f(integer) CASCADE")?;
         assert!(result.context().problems().is_empty());
         let child = result.into_context().freeze();
-        let function_tombstone = child.function_tombstone(&identity).unwrap();
+        let (definition, ViewDropCause::Function(initiator), source) =
+            child.routines().unwrap().deleted(&identity).unwrap()
+        else {
+            panic!("expected function deletion")
+        };
+        assert_eq!(source.unwrap().source_path(), cascade_path);
+        let grandchild = schema_layer(Path::new("next.sql"), &child);
+        assert!(grandchild.catalog().functions.deleted(&identity).is_some());
         let (_, view_cause) = child.deleted_view(&view).unwrap();
-        assert!(function_tombstone.definition().source().is_some());
-        assert_eq!(
-            function_tombstone.cause().source().unwrap().source_path(),
-            cascade_path
-        );
+        assert!(definition.source().is_some());
+        assert_eq!(initiator.source().unwrap().source_path(), cascade_path);
         let ViewDropCause::Function(cause) = view_cause else {
             panic!("expected DROP FUNCTION provenance");
         };
-        assert!(std::ptr::eq(function_tombstone.cause(), cause.as_ref()));
+        assert!(std::sync::Arc::ptr_eq(initiator, cause));
         assert!(child.get_view_impl(&view).is_none());
         serial::assert_view_sequence_cascade(&parent, &child, &view);
         assert!(parent.get_view_impl(&view).is_some());
-        assert!(parent.function_tombstone(&identity).is_none());
+        assert!(parent.routines().unwrap().deleted(&identity).is_none());
         assert!(
             child
                 .get_function_impl(&function)
@@ -992,7 +914,14 @@ mod test_drop_function {
             "CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
         )?;
         assert!(recreated.context().problems().is_empty());
-        assert!(recreated.context().function_tombstone(&identity).is_none());
+        assert!(
+            recreated
+                .context()
+                .catalog()
+                .functions
+                .deleted(&identity)
+                .is_none()
+        );
         assert!(
             recreated
                 .context()

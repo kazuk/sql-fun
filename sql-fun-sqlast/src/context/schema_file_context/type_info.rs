@@ -1,3 +1,4 @@
+use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
 use crate::sem::TableId;
 use crate::{
@@ -259,6 +260,9 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn routines(&self) -> Option<&RoutineCatalog> {
+        Some(&self.functions)
+    }
     fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
         self.types.get(name)
     }

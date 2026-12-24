@@ -316,18 +316,6 @@ impl CreateFunction {
             && self.overloads.get_at(0).map(OverloadVariant::ret_type)
                 == other.overloads.get_at(0).map(OverloadVariant::ret_type)
     }
-    pub(crate) fn contains_identity(
-        definitions: &[Self],
-        name: &FullName,
-        identity: &OwnershipIdentity,
-    ) -> bool {
-        for definition in definitions {
-            if definition.ownership_identity(name) == *identity {
-                return true;
-            }
-        }
-        false
-    }
     pub(crate) fn with_procedure_kind(mut self, procedure: bool) -> Self {
         if procedure {
             self.object_kind = ObjectKind::PROCEDURE;

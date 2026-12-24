@@ -123,7 +123,7 @@ mod extension_membership;
 pub use extension_membership::{ExtensionMembershipChange, ExtensionMembershipRejection};
 
 pub(crate) use drop_function::RemovalCause;
-pub use drop_function::{DropFunction, FunctionTombstone, RemovalCause as ViewDropCause};
+pub use drop_function::{DropFunction, RemovalCause as ViewDropCause};
 mod drop_rule_ast;
 mod drop_trigger;
 mod engine_features;

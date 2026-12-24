@@ -65,7 +65,7 @@ impl SchemaFileContext {
                 catalog.move_access_method_keys(&name, &replacement, &method);
             } else {
                 catalog.move_schema_entry(&name, &replacement)?;
-                catalog.move_named_bindings(&name, &replacement);
+                catalog.move_named_bindings(&name, &replacement)?;
             }
         }
         catalog.move_schema_dependencies(&source, &target, new);
@@ -578,18 +578,15 @@ impl SchemaCatalog {
         }
     }
 
-    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) {
+    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
         let routines = self.routine_definitions(old);
         if !routines.is_empty() {
             for routine in &routines {
                 let from = routine.ownership_identity(old);
                 let to = routine.ownership_identity(new);
-                self.function_tombstones.insert(from.clone(), None);
-                self.function_tombstones.remove(&to);
+                self.functions.move_binding(&from, &to)?;
                 self.move_extension_member(from, to);
             }
-            self.functions.replace(old, &[]);
-            self.functions.replace(new, &routines);
         }
         if let Some(definition) = self.conversion(old).cloned() {
             self.conversions.move_binding(old, new, definition);
@@ -616,6 +613,7 @@ impl SchemaCatalog {
             move_binding(&mut self.text_search_dictionaries, old, new, value);
             self.rename_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, old, new);
         }
+        Ok(())
     }
 
     fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {

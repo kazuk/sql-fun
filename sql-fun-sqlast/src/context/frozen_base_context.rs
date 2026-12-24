@@ -1,6 +1,7 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::context::TypeId;
+use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,
@@ -12,6 +13,9 @@ use crate::context::type_info::TypeEntry;
 
 /// Only internal catalog providers can be frozen.
 pub(crate) trait FrozenCatalog: BaseParseContext {
+    fn routines(&self) -> Option<&RoutineCatalog> {
+        None
+    }
     fn type_entry(&self, _name: &FullName) -> Option<&TypeEntry> {
         None
     }
@@ -75,6 +79,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
 pub struct FrozenBaseContext(Arc<dyn FrozenCatalog + Send + Sync>);
 
 impl FrozenBaseContext {
+    pub(super) fn routines(&self) -> Option<&RoutineCatalog> {
+        self.0.routines()
+    }
     pub(super) fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
         self.0.type_entry(name)
     }
@@ -230,8 +237,15 @@ macro_rules! forward_catalog_reads {
                     name,
                 )
             }
-            fn routine_names(&self) -> Vec<crate::names::FullName> {
-                self.$catalog().routine_names()
+            fn schema_routine_targets(&self, schema: &str) -> Vec<crate::sem::OwnershipIdentity> {
+                self.$catalog().schema_routine_targets(schema)
+            }
+
+            fn exact_routine_definition(
+                &self,
+                identity: &crate::sem::OwnershipIdentity,
+            ) -> Option<crate::sem::CreateFunction> {
+                self.$catalog().exact_routine_definition(identity)
             }
 
             fn routine_definitions(
@@ -272,17 +286,6 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::FunctionInfoRead for $context {
-            fn function_tombstone(
-                &self,
-                identity: &$crate::sem::OwnershipIdentity,
-            ) -> Option<&$crate::sem::FunctionTombstone> {
-                self.$catalog().function_tombstone(identity)
-            }
-
-            fn declared_routine_names(&self) -> Vec<crate::names::FullName> {
-                self.$catalog().declared_routine_names()
-            }
-
             fn is_aggregate_impl(&self, name: &crate::names::FullName) -> bool {
                 crate::context::FunctionInfoRead::is_aggregate_impl(self.$catalog(), name)
             }

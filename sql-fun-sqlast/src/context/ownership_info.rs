@@ -31,8 +31,8 @@ pub trait OwnershipInfoRead {
         &[]
     }
 
-    /// Exact names available for schema-wide routine declarations.
-    fn routine_names(&self) -> Vec<FullName> {
+    /// Effective routine identities available for schema-wide routine declarations.
+    fn schema_routine_targets(&self, _schema: &str) -> Vec<OwnershipIdentity> {
         Vec::new()
     }
 

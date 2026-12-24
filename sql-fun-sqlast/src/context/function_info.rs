@@ -2,23 +2,12 @@ use crate::{
     names::FullName,
     sem::{
         AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction, DropProcedure,
-        FunctionOverloadCollection, FunctionTombstone, OverloadVariant, OwnershipIdentity,
+        FunctionOverloadCollection, OverloadVariant,
     },
 };
 
 /// get function definition
 pub trait FunctionInfoRead {
-    /// Inspect the active tombstone for an exact qualified function identity.
-    fn function_tombstone(&self, _identity: &OwnershipIdentity) -> Option<&FunctionTombstone> {
-        None
-    }
-
-    /// Declared routine identities that can depend on schema-defined row types.
-    /// Immutable builtin-only catalogs have no such declarations.
-    fn declared_routine_names(&self) -> Vec<FullName> {
-        Vec::new()
-    }
-
     /// Whether an exactly qualified routine is an aggregate. Ordinary routines
     /// are the default; catalogs retaining aggregates must override this method.
     /// Callers must first resolve the routine through the selected catalog.

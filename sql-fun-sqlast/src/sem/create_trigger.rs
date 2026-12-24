@@ -2,7 +2,10 @@ mod ast;
 
 use crate::{
     ast::Dialect,
-    context::{BaseParseContext, bind_trigger_relation, trigger_relation_name},
+    context::{
+        BaseParseContext, bind_trigger_relation, dependency::DependencyIdentity,
+        trigger_relation_name,
+    },
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
@@ -30,6 +33,15 @@ pub(crate) enum TriggerRelation {
 }
 
 impl TriggerRelation {
+    const fn dependency_identity(&self) -> Option<DependencyIdentity> {
+        match self {
+            Self::Table(id) => Some(DependencyIdentity::table(*id)),
+            Self::View(id) => Some(DependencyIdentity::view(*id)),
+            Self::ForeignTable(id) => Some(DependencyIdentity::foreign_table(*id)),
+            Self::Named(_) => None,
+        }
+    }
+
     fn matches_rename(&self, rename: &ColumnRename) -> bool {
         match self {
             Self::Table(id) => rename.matches_table_id(*id),
@@ -133,6 +145,20 @@ impl TriggerIdentity {
         } else {
             None
         }
+    }
+
+    pub(crate) fn dependency_owner(
+        &self,
+        context: &impl BaseParseContext,
+    ) -> Option<DependencyIdentity> {
+        if let Some(relation) = self.bound_relation() {
+            return relation.dependency_identity();
+        }
+        // SQLite identities are schema-scoped. Only the definition holds the attachment.
+        context
+            .trigger(self)?
+            .target_binding()?
+            .dependency_identity()
     }
 
     pub(crate) const fn bound_relation(&self) -> Option<&TriggerRelation> {

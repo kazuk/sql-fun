@@ -1,7 +1,7 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::sem::IndexId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
-use crate::sem::{IndexId, create_trigger::TriggerRelation};
 use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
@@ -548,23 +548,8 @@ impl DependencyIdentity {
 
     pub(super) fn rule_or_trigger_owner(&self, context: &impl BaseParseContext) -> Option<Self> {
         match self {
-            Self::Rule(identity) => match identity.table_id() {
-                Some(id) => Some(Self::Table(id)),
-                None => identity.view_id().map(Self::View),
-            },
-            Self::Trigger(identity) => {
-                // SQLite identities are schema-scoped. Only the definition holds the attachment.
-                let relation = match identity.bound_relation() {
-                    Some(relation) => relation,
-                    None => context.trigger(identity)?.target_binding()?,
-                };
-                match relation {
-                    TriggerRelation::Table(id) => Some(Self::Table(*id)),
-                    TriggerRelation::View(id) => Some(Self::View(*id)),
-                    TriggerRelation::ForeignTable(id) => Some(Self::ForeignTable(*id)),
-                    TriggerRelation::Named(_) => None,
-                }
-            }
+            Self::Rule(identity) => identity.dependency_owner(),
+            Self::Trigger(identity) => identity.dependency_owner(context),
             _ => None,
         }
     }

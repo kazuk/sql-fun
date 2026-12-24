@@ -548,10 +548,10 @@ impl DependencyIdentity {
 
     pub(super) fn rule_or_trigger_owner(&self, context: &impl BaseParseContext) -> Option<Self> {
         match self {
-            Self::Rule(identity) => identity
-                .table_id()
-                .map(Self::Table)
-                .or_else(|| identity.view_id().map(Self::View)),
+            Self::Rule(identity) => match identity.table_id() {
+                Some(id) => Some(Self::Table(id)),
+                None => identity.view_id().map(Self::View),
+            },
             Self::Trigger(identity) => {
                 // SQLite identities are schema-scoped. Only the definition holds the attachment.
                 let relation = match identity.bound_relation() {

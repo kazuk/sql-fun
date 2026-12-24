@@ -1344,11 +1344,11 @@ impl SchemaCatalog {
         let mut add = |generator: &InternalTriggerGenerator, role| {
             let id = InternalTriggerIdentity::new(owner, generator, role);
             let mode = self.internal_trigger_mode(&id);
-            members.push(TriggerInventoryMember::Generated(id, mode));
+            members.push(TriggerInventoryMember::generated(id, mode));
         };
         let constraints = table
             .catalog_foreign_keys()
-            .map(|(name, _)| InternalTriggerGenerator::Constraint(owner, name.to_owned()));
+            .map(|(name, _)| InternalTriggerGenerator::constraint(owner, name));
         let inline = table
             .catalog_inline_foreign_keys()
             .filter_map(|key| key.dependency_identity(owner))
@@ -1364,7 +1364,7 @@ impl SchemaCatalog {
         }
         for index in indexes {
             if index.is_deferrable() {
-                add(&InternalTriggerGenerator::Index(index.id()), Recheck);
+                add(&InternalTriggerGenerator::index(index.id()), Recheck);
             }
         }
     }
@@ -1424,11 +1424,11 @@ mod generated_inventory {
         assert_eq!(members.len(), count, "{members:?}");
         let mut ids = std::collections::HashSet::new();
         for member in members {
-            let TriggerInventoryMember::Generated(identity, mode) = member else {
+            let TriggerInventoryMember::Generated(generated) = member else {
                 panic!("expected a generated trigger");
             };
-            assert!(ids.insert(identity));
-            assert_eq!(mode, expected);
+            assert!(ids.insert(generated.identity().clone()));
+            assert_eq!(generated.mode(), expected);
         }
         assert!(
             context
@@ -1438,9 +1438,50 @@ mod generated_inventory {
     }
 
     #[test]
+    fn index_rename_preserves_the_recheck_and_reuse_starts_fresh() -> testresult::TestResult {
+        let base = schema_creation::postgres(
+            "CREATE TABLE t(a integer, b integer, CONSTRAINT original UNIQUE(a) DEFERRABLE);
+             ALTER TABLE t DISABLE TRIGGER ALL",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "t");
+        let inventory = |context: &dyn TriggerInfoRead| {
+            context.relation_activation_triggers(&name, TriggerInventoryScope::complete())
+        };
+        let original = inventory(&base);
+        let [TriggerInventoryMember::Generated(recheck)] = original.as_slice() else {
+            panic!("expected one recheck");
+        };
+        let renamed = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER INDEX original RENAME TO renamed;
+             ALTER TABLE t ADD CONSTRAINT original UNIQUE(b) DEFERRABLE",
+        )?;
+        let members = inventory(&renamed);
+        assert_eq!(members.len(), 2);
+        let mut retained = 0;
+        for member in members {
+            let TriggerInventoryMember::Generated(member) = member else {
+                panic!("expected recheck")
+            };
+            if member.identity() == recheck.identity() {
+                retained += 1;
+                assert_eq!(member.mode(), ActivationMode::Disabled);
+            } else {
+                assert_eq!(member.mode(), ActivationMode::Ordinary);
+            }
+        }
+        assert_eq!(retained, 1);
+        let enabled = schema_creation::apply(renamed, "ALTER TABLE t ENABLE TRIGGER ALL")?;
+        assert_modes(&enabled, "t", 2, ActivationMode::Ordinary);
+        assert_modes(&base, "t", 1, ActivationMode::Disabled);
+        Ok(())
+    }
+
+    #[test]
     fn foreign_key_modes_follow_the_owner_and_constraint_lifetime() -> testresult::TestResult {
         let base = schema_creation::postgres(
-            "CREATE TABLE p(id integer PRIMARY KEY);
+            "CREATE TABLE p(id integer CONSTRAINT p_key PRIMARY KEY);
              CREATE TABLE c(id integer);
              ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES p(id);
              ALTER TABLE p DISABLE TRIGGER ALL;
@@ -1449,6 +1490,16 @@ mod generated_inventory {
         .freeze();
         assert_modes(&base, "p", 2, ActivationMode::Disabled);
         assert_modes(&base, "c", 2, ActivationMode::Ordinary);
+        let renamed = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER TABLE c DISABLE TRIGGER ALL;
+             ALTER INDEX p_key RENAME TO renamed_key",
+        )?;
+        assert_modes(&renamed, "p", 2, ActivationMode::Disabled);
+        assert_modes(&renamed, "c", 2, ActivationMode::Disabled);
+        let enabled = schema_creation::apply(renamed, "ALTER TABLE c ENABLE TRIGGER ALL")?;
+        assert_modes(&enabled, "p", 2, ActivationMode::Disabled);
+        assert_modes(&enabled, "c", 2, ActivationMode::Ordinary);
         let rejected = schema_creation::apply(
             schema_creation::child(base.clone()),
             "ALTER TABLE p ENABLE TRIGGER ALL, DISABLE TRIGGER missing",
@@ -1520,7 +1571,7 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
                 .iter()
                 .map(|name| TriggerIdentity::postgres(relation, name))
                 .filter(|identity| self.trigger(identity).is_some())
-                .map(|identity| TriggerInventoryMember::new(&identity, false)),
+                .map(|identity| TriggerInventoryMember::user_defined(&identity)),
         );
         members
     }
@@ -1822,7 +1873,64 @@ impl SchemaFileContext {
         }
         Ok(())
     }
+}
 
+#[cfg(test)]
+mod test_internal_activation {
+    use crate::{
+        context::{ParseContext, TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope},
+        names::FullName,
+        sem::{ActivationIdentity, ActivationMode},
+        test_helpers::schema_creation,
+    };
+
+    #[test]
+    fn generated_modes_are_independent_across_layers() -> testresult::TestResult {
+        let mut first = schema_creation::postgres(
+            "CREATE TABLE p(id integer PRIMARY KEY);
+             CREATE TABLE c(id integer REFERENCES p(id))",
+        )?;
+        let name = FullName::with_schema("public", "c");
+        let members = first.relation_activation_triggers(&name, TriggerInventoryScope::complete());
+        let [
+            TriggerInventoryMember::Generated(a),
+            TriggerInventoryMember::Generated(b),
+        ] = members.as_slice()
+        else {
+            panic!("expected both foreign key checks");
+        };
+        first.update_activation(
+            &ActivationIdentity::internal_trigger(a.identity()),
+            ActivationMode::Replica,
+        )?;
+        let parent = first.freeze();
+        let mut child = schema_creation::child(parent.clone());
+        child.update_activation(
+            &ActivationIdentity::internal_trigger(b.identity()),
+            ActivationMode::Always,
+        )?;
+        let frozen = child.freeze();
+        assert_eq!(
+            parent.internal_trigger_mode(a.identity()),
+            ActivationMode::Replica
+        );
+        assert_eq!(
+            parent.internal_trigger_mode(b.identity()),
+            ActivationMode::Ordinary
+        );
+        assert_eq!(
+            frozen.internal_trigger_mode(a.identity()),
+            ActivationMode::Replica
+        );
+        assert_eq!(
+            frozen.internal_trigger_mode(b.identity()),
+            ActivationMode::Always
+        );
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     pub(super) fn remove_dependent_trigger(
         &mut self,
         identity: &TriggerIdentity,

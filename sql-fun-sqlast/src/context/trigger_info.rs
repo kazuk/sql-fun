@@ -78,25 +78,74 @@ pub enum InternalTriggerRole {
     Recheck,
 }
 
+/// A foreign key identified by its table and catalog name.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct NamedTriggerConstraint {
+    table: TableId,
+    name: String,
+}
+
+impl NamedTriggerConstraint {
+    /// Table declaring the foreign key.
+    pub const fn table(&self) -> TableId {
+        self.table
+    }
+    /// Local catalog name of the constraint.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// An unnamed inline foreign key identified by its catalog slot.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct InlineTriggerConstraint {
+    table: TableId,
+    slot: usize,
+}
+
+impl InlineTriggerConstraint {
+    /// Table declaring the foreign key.
+    pub const fn table(&self) -> TableId {
+        self.table
+    }
+    /// Stable declaration slot on the table.
+    pub const fn slot(&self) -> usize {
+        self.slot
+    }
+}
+
 /// Catalog key for a constraint that generates internal triggers.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum InternalTriggerGenerator {
     /// Table and catalog constraint name.
-    Constraint(TableId, String),
+    Constraint(NamedTriggerConstraint),
     /// Table and stable slot of an unnamed inline foreign key.
-    InlineForeignKey(TableId, usize),
+    InlineForeignKey(InlineTriggerConstraint),
     /// Backing index of a deferrable key.
     Index(IndexId),
 }
 
 impl InternalTriggerGenerator {
+    pub(super) fn constraint(table: TableId, name: &str) -> Self {
+        Self::Constraint(NamedTriggerConstraint {
+            table,
+            name: name.to_owned(),
+        })
+    }
+
+    const fn inline_foreign_key(table: TableId, slot: usize) -> Self {
+        Self::InlineForeignKey(InlineTriggerConstraint { table, slot })
+    }
+
+    pub(super) const fn index(id: IndexId) -> Self {
+        Self::Index(id)
+    }
+
     pub(super) fn foreign_key(identity: &DependencyIdentity) -> Option<Self> {
         match identity {
-            DependencyIdentity::Constraint(table, name) => {
-                Some(Self::Constraint(*table, name.clone()))
-            }
+            DependencyIdentity::Constraint(table, name) => Some(Self::constraint(*table, name)),
             DependencyIdentity::InlineForeignKey(table, slot) => {
-                Some(Self::InlineForeignKey(*table, *slot))
+                Some(Self::inline_foreign_key(*table, *slot))
             }
             _ => None,
         }
@@ -140,24 +189,83 @@ impl InternalTriggerIdentity {
     }
 }
 
+/// A trigger with a known catalog name.
+#[derive(Clone, Debug)]
+pub struct NamedTriggerMember {
+    identity: TriggerIdentity,
+    internal: bool,
+}
+
+impl NamedTriggerMember {
+    /// Identity used for exact lookup and partition traversal.
+    pub const fn identity(&self) -> &TriggerIdentity {
+        &self.identity
+    }
+}
+
+/// A logical member with its effective activation mode.
+#[derive(Clone, Debug)]
+pub struct GeneratedTriggerMember {
+    identity: InternalTriggerIdentity,
+    mode: ActivationMode,
+}
+
+impl GeneratedTriggerMember {
+    /// Constraint-generated identity.
+    pub const fn identity(&self) -> &InternalTriggerIdentity {
+        &self.identity
+    }
+    /// Activation in the current catalog layer.
+    pub const fn mode(&self) -> ActivationMode {
+        self.mode
+    }
+}
+
 /// One member of a relation's trigger inventory.
 #[derive(Clone, Debug)]
 pub enum TriggerInventoryMember {
     /// A named trigger and its catalog classification.
-    Named(TriggerIdentity, bool),
+    Named(NamedTriggerMember),
     /// A constraint-generated member and its effective mode.
-    Generated(InternalTriggerIdentity, ActivationMode),
+    Generated(GeneratedTriggerMember),
 }
 
 impl TriggerInventoryMember {
-    /// Bind an identity to its catalog classification.
-    pub fn new(identity: &TriggerIdentity, internal: bool) -> Self {
-        Self::Named(identity.clone(), internal)
+    /// A user declaration, including a user-defined constraint trigger.
+    pub fn user_defined(identity: &TriggerIdentity) -> Self {
+        Self::Named(NamedTriggerMember {
+            identity: identity.clone(),
+            internal: false,
+        })
+    }
+
+    /// An internal trigger with a known physical name.
+    pub fn named_internal(identity: &TriggerIdentity) -> Self {
+        Self::Named(NamedTriggerMember {
+            identity: identity.clone(),
+            internal: true,
+        })
+    }
+
+    /// A logical trigger derived from a constraint.
+    pub const fn generated(identity: InternalTriggerIdentity, mode: ActivationMode) -> Self {
+        Self::Generated(GeneratedTriggerMember { identity, mode })
+    }
+
+    /// Exact identity when the trigger has a known name.
+    pub const fn named_identity(&self) -> Option<&TriggerIdentity> {
+        match self {
+            Self::Named(member) => Some(&member.identity),
+            Self::Generated(_) => None,
+        }
     }
 
     /// Whether PostgreSQL classifies this trigger as internal.
     pub const fn is_internal(&self) -> bool {
-        matches!(self, Self::Generated(..) | Self::Named(_, true))
+        match self {
+            Self::Named(member) => member.internal,
+            Self::Generated(_) => true,
+        }
     }
 }
 

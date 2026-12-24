@@ -359,6 +359,14 @@ column-definition` extension retains its source binding and requested definition
 but is rejected as unsupported SQLite engine syntax. Analysis does not synthesize
 a table-rebuild migration.
 
+### Rename a constraint
+
+PostgreSQL accepts `ALTER TABLE … RENAME CONSTRAINT … TO …`, but
+[schema analysis stops at this statement](https://github.com/kazuk/sql-fun/issues/1861).
+When you [rename the backing index](alter-index.md) of a primary key or
+unique constraint, analysis tracks the new constraint name and preserves
+the activation mode of its internal recheck trigger, if present.
+
 ### Rename table
 
 `ALTER TABLE … RENAME TO …` updates the analysis catalog for later statements in

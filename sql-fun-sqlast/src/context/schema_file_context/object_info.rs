@@ -286,6 +286,13 @@ mod test_sqlite_view_storage {
                 "{target:?}"
             );
         }
+        let unused = DependencyIdentity::TableColumn(table, "b".into());
+        assert!(
+            context
+                .direct_dependents(&unused)
+                .iter()
+                .all(|edge| edge.dependent() != &DependencyIdentity::view(view))
+        );
         Ok(())
     }
 

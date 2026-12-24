@@ -3,7 +3,7 @@ use crate::{
     names::FullName,
     sem::{
         AlterView, AnalysisError, CreateTableAs, CreateView, DropView, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
     },
 };
 
@@ -57,8 +57,9 @@ impl ViewDependents {
 
 /// get view definition
 pub trait ViewInfoRead {
-    /// Inspect a view removed by a catalog cascade.
-    fn view_tombstone(&self, _name: &FullName) -> Option<ViewTombstone<'_>> {
+    /// Inspect retained deletion evidence in catalog tests.
+    #[cfg(test)]
+    fn deleted_view(&self, _name: &FullName) -> Option<(&ViewLike, &crate::sem::ViewDropCause)> {
         None
     }
 

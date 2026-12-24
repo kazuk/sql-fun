@@ -16,7 +16,7 @@ use crate::{
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, CascadeRemoval,
         CascadeTarget, CreateTableAs, CreateView, DropView, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, TypeReference, ViewDropCause, ViewId, ViewLike, ViewTombstone,
+        OwnershipIdentity, TypeReference, ViewDropCause, ViewId, ViewLike,
         problem::CreationProblem,
     },
 };
@@ -148,14 +148,6 @@ impl SchemaCatalog {
                 .insert(new.clone(), view.tablespace().map(str::to_owned));
         }
         Ok(())
-    }
-
-    pub(super) fn dropped_view_masks_relation(&self, name: &FullName) -> bool {
-        self.views.deleted(name).is_some()
-            && self
-                .objects
-                .get(&name.to_string())
-                .is_none_or(|kind| *kind == Kind::view() || *kind == Kind::materialized_view())
     }
 }
 
@@ -396,6 +388,64 @@ impl SchemaCatalog {
             return AnalysisError::raise_unexpected_input("missing view during removal");
         }
         self.materialized_spaces.shift_remove(&name);
+        self.renamed_relations.insert(name);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod view_removal_tests {
+    use crate::{
+        context::{ObjectInfoRead, ParseContext, TableInfoRead, ViewInfoRead},
+        names::FullName,
+        sem::{Kind, ViewDropCause},
+        test_helpers::{
+            ownership::{apply_located_ownership_sql, ownership_context},
+            schema_layer,
+        },
+    };
+    use std::path::Path;
+
+    #[rstest::rstest]
+    #[case::local(false)]
+    #[case::inherited(true)]
+    fn table_reuse_preserves_view_deletion(#[case] inherited: bool) -> testresult::TestResult {
+        let name = FullName::with_schema("public", "v");
+        let create = "CREATE VIEW public.v AS SELECT 1 AS id";
+        let layer = apply_located_ownership_sql(ownership_context(), create, create)?;
+        let id = layer.get_view_impl(&name).unwrap().id();
+        let layer = if inherited {
+            schema_layer(Path::new("child.sql"), &layer.freeze())
+        } else {
+            layer
+        };
+        let drop = "DROP VIEW public.v";
+        let dropped = apply_located_ownership_sql(layer, drop, drop)?;
+        assert!(dropped.object_kind(&name).is_none());
+        assert!(dropped.get_view_impl(&name).is_none());
+        assert!(dropped.get_view_by_id(id).is_none());
+        let table = "CREATE TABLE public.v (id integer)";
+        let reused = apply_located_ownership_sql(dropped, table, table)?;
+        assert!(reused.problems().is_empty(), "{:?}", reused.problems());
+        let table_id = reused.get_table_impl(&name).unwrap().id();
+        let reused = reused.freeze();
+        let child = schema_layer(Path::new("next.sql"), &reused).freeze();
+        for catalog in [&reused, &child] {
+            assert_eq!(catalog.object_kind(&name), Some(Kind::table()));
+            assert_eq!(catalog.get_table_impl(&name).unwrap().id(), table_id);
+            assert!(catalog.get_view_impl(&name).is_none());
+            assert!(catalog.get_view_by_id(id).is_none());
+            let (deleted, cause) = catalog.deleted_view(&name).unwrap();
+            assert_eq!(deleted.id(), id);
+            let ViewDropCause::View(statement) = cause else {
+                panic!("expected DROP VIEW provenance");
+            };
+            assert_eq!(statement.removals(), &[id]);
+            assert_eq!(
+                statement.source().as_ref().unwrap().span().len(),
+                drop.len()
+            );
+        }
         Ok(())
     }
 }
@@ -496,15 +546,16 @@ mod test_query_type_dependencies {
 }
 
 impl ViewInfoRead for SchemaCatalog {
-    fn view_tombstone(&self, key: &FullName) -> Option<ViewTombstone<'_>> {
+    #[cfg(test)]
+    fn deleted_view(&self, key: &FullName) -> Option<(&ViewLike, &ViewDropCause)> {
         let key = self.relation_identity(key);
-        if let Some((view, cause)) = self.views.deleted(&key) {
-            return Some(ViewTombstone::new(view, cause));
+        if let Some(deletion) = self.views.deleted(&key) {
+            return Some(deletion);
         }
         if self.views.get(&key).is_some() {
             return None;
         }
-        self.base.view_tombstone(&key)
+        self.base.deleted_view(&key)
     }
 
     fn view_dependents(&self, name: &FullName) -> ViewDependents {
@@ -1609,9 +1660,9 @@ mod registered_view_drop_tests {
         assert!(applied.get_view_impl(&dependent_view).is_none());
         assert!(
             applied
-                .view_tombstone(&dependent_view)
+                .deleted_view(&dependent_view)
                 .unwrap()
-                .cause()
+                .1
                 .as_alter_table()
                 .is_some()
         );
@@ -2156,13 +2207,13 @@ mod drop_view_tests {
             assert_eq!(child.get_view_impl(&name).is_none(), applicable);
             assert_eq!(child.get_type_impl(&name).is_none(), applicable);
             if applicable {
-                let tombstone = child.view_tombstone(&name).unwrap();
-                let ViewDropCause::View(cause) = tombstone.cause() else {
+                let (_, cause) = child.deleted_view(&name).unwrap();
+                let ViewDropCause::View(cause) = cause else {
                     panic!("expected DROP VIEW provenance");
                 };
                 assert_eq!(cause.source().as_ref().unwrap().source_path(), path);
             } else {
-                assert!(child.view_tombstone(&name).is_none());
+                assert!(child.deleted_view(&name).is_none());
             }
         }
         Ok(())
@@ -2199,7 +2250,7 @@ mod drop_view_tests {
         let recreated = apply_ownership_sql(dropped, "CREATE VIEW public.member AS SELECT 2 AS n")?
             .into_context();
         assert!(recreated.problems().is_empty());
-        assert!(recreated.view_tombstone(&name).is_none());
+        assert!(recreated.deleted_view(&name).is_none());
         assert_eq!(
             recreated.extension_membership(&identity),
             Some("extension_one")

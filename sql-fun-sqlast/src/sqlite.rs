@@ -397,7 +397,7 @@ mod test_schema_snapshot {
         assert_eq!(result.problems()[0].code(), "view_not_found");
         let name = FullName::with_schema("main", "v");
         assert!(result.base_context().get_view_impl(&name).is_some());
-        assert!(result.base_context().view_tombstone(&name).is_none());
+        assert!(result.base_context().deleted_view(&name).is_none());
         Ok(())
     }
 

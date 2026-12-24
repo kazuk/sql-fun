@@ -122,7 +122,7 @@ pub use self::drop_view::{DropView, DropViewLookup, DropViewTarget};
 mod extension_membership;
 pub use extension_membership::{ExtensionMembershipChange, ExtensionMembershipRejection};
 
-pub use drop_function::{DropFunction, FunctionTombstone, ViewDropCause, ViewTombstone};
+pub use drop_function::{DropFunction, FunctionTombstone, ViewDropCause};
 mod drop_rule_ast;
 mod drop_trigger;
 mod engine_features;

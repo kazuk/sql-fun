@@ -121,7 +121,7 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         if matches!(kind, ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW)
-            && self.views.deleted(name).is_some()
+            && self.get_view_impl(name).is_none()
         {
             return Vec::new();
         }

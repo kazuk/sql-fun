@@ -10,7 +10,10 @@ use crate::{
             PrivilegeTargets, RoleMembership,
         },
     },
-    context::ParseContext,
+    context::{
+        ParseContext,
+        dependency::{DependencyIdentity, DependencyKind},
+    },
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, AnalysisProblem, OwnerSpecification, OwnershipIdentity,
@@ -676,7 +679,7 @@ impl ResolvedTargets {
     fn expand_schema(&mut self, schema: &str, kind: ObjectKind, context: &impl ParseContext) {
         let names = match kind {
             ObjectKind::TABLE => context.schema_privilege_targets(schema),
-            ObjectKind::SEQUENCE => context.sequence_names(),
+            ObjectKind::SEQUENCE => return self.expand_sequences(schema, context),
             _ => context.routine_names(),
         };
         for name in names {
@@ -698,6 +701,63 @@ impl ResolvedTargets {
                 self.insert(definition.identity().clone());
             }
         }
+    }
+
+    fn expand_sequences(&mut self, schema: &str, context: &impl ParseContext) {
+        for edge in context.registered_dependents(&DependencyIdentity::Schema(schema.to_owned())) {
+            if let DependencyIdentity::Sequence(id) = edge.dependent()
+                && edge.kind() == DependencyKind::Normal
+                && let Some((key, _)) = context.get_sequence_by_id(*id)
+                && key
+                    .schema()
+                    .is_some_and(|part| part.canonical().as_str() == schema)
+            {
+                self.insert(OwnershipIdentity::named(ObjectKind::SEQUENCE, key));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod sequence_privileges {
+    use super::ResolvedTargets;
+    use crate::context::ParseContext;
+    use crate::{
+        ast::ObjectKind,
+        names::FullName,
+        sem::OwnershipIdentity,
+        test_helpers::{
+            schema_creation::{apply, child},
+            serial,
+        },
+    };
+    #[test]
+    fn schema_targets_follow_generated_sequence_moves_and_name_reuse() -> testresult::TestResult {
+        let parent = apply(
+            serial::context(),
+            "CREATE SCHEMA dst; CREATE TABLE public.items(id serial);",
+        )?
+        .freeze();
+        let moved = apply(
+            child(parent.clone()),
+            "ALTER TABLE public.items SET SCHEMA dst; CREATE SEQUENCE public.items_id_seq;",
+        )?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        for schema in ["dst", "public"] {
+            let mut targets = ResolvedTargets::default();
+            targets.expand_schema(schema, ObjectKind::SEQUENCE, &moved);
+            assert_eq!(
+                targets.0,
+                vec![OwnershipIdentity::named(
+                    ObjectKind::SEQUENCE,
+                    &FullName::with_schema(schema, "items_id_seq")
+                )]
+            );
+        }
+        let mut targets = ResolvedTargets::default();
+        targets.expand_schema("dst", ObjectKind::SEQUENCE, &child(parent));
+        assert!(targets.0.is_empty());
+        Ok(())
     }
 }
 

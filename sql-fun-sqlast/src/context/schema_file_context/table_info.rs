@@ -918,10 +918,7 @@ impl SchemaFileContext {
                 .expect("bound sequence")
                 .1
                 .clone();
-            catalog.unregister_dependency(&namespace, &DependencyIdentity::Sequence(*id));
-            catalog.mask_sequence(*id, old);
-            catalog.store_sequence(new, &sequence);
-            catalog.rename_extension_member(ObjectKind::SEQUENCE, old, new);
+            catalog.relocate_sequence(old, new, &sequence)?;
         }
         for kind in [ObjectKind::TABLE, ObjectKind::TYPE] {
             catalog.rename_extension_member(kind, &original, destination);

@@ -11,11 +11,6 @@ pub trait SequenceInfoRead {
         None
     }
 
-    /// Exact names of sequences in the selected catalog.
-    fn sequence_names(&self) -> Vec<FullName> {
-        Vec::new()
-    }
-
     /// Enumerate sequences owned by the bound table.
     fn sequences_owned_by_table(&self, _id: TableId) -> Vec<CreateSequence> {
         Vec::new()

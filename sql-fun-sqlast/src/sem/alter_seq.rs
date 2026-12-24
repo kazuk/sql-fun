@@ -525,7 +525,7 @@ mod rename_tests {
         assert!(child.problems().is_empty());
         assert_eq!(child.object_kind(&old), None);
         assert_eq!(child.object_kind(&new), Some(Kind::sequence()));
-        assert_eq!(child.sequence_names(), vec![new.clone()]);
+        assert!(child.get_sequence_impl(&old).is_none());
         let before = parent.get_sequence_impl(&old).unwrap();
         let after = child.get_sequence_impl(&new).unwrap();
         let before_location = before.creation_location().unwrap();
@@ -616,8 +616,8 @@ mod rename_tests {
         assert_eq!(next.get_sequence_by_id(id).unwrap().0, &final_name);
         assert_eq!(next.get_sequence_by_id(replacement).unwrap().0, &old);
         let sibling = schema_layer(Path::new("sibling.sql"), &parent);
-        assert_eq!(sibling.sequence_names(), vec![old]);
-        assert_eq!(renamed.sequence_names(), vec![new]);
+        assert_eq!(sibling.get_sequence_by_id(id).unwrap().0, &old);
+        assert_eq!(renamed.get_sequence_by_id(id).unwrap().0, &new);
         Ok(())
     }
 
@@ -721,9 +721,10 @@ mod rename_tests {
                 .collect::<Vec<_>>(),
             diagnostic.into_iter().collect::<Vec<_>>()
         );
-        assert_eq!(
-            context.sequence_names(),
-            vec![FullName::with_schema("public", "s")]
+        assert!(
+            context
+                .get_sequence_impl(&FullName::with_schema("public", "s"))
+                .is_some()
         );
         assert_eq!(
             context.object_kind(&FullName::with_schema("earlier", "s")),

@@ -431,9 +431,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().get_sequence_by_id(id)
             }
 
-            fn sequence_names(&self) -> Vec<crate::names::FullName> {
-                self.$catalog().sequence_names()
-            }
 
             fn sequences_owned_by_table(
                 &self,

@@ -497,7 +497,7 @@ impl RelationAlteration {
             owners.push(owner);
         }
         let mut targets = Vec::new();
-        for name in context.relation_names() {
+        for name in context.tablespace_candidates(tablespace) {
             let Some(view) = context.get_view_impl(&name) else {
                 continue;
             };

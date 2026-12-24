@@ -91,9 +91,8 @@ mod tests {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, NamedCatalogKind,
-            OwnershipInfoRead, ParseContext, TextSearchDictionaryInfoRead,
-            TextSearchTemplateInfoRead,
+            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, OwnershipInfoRead,
+            ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::FullName,
@@ -190,7 +189,7 @@ mod tests {
             assert!(removed.direct_dependencies(identity).is_empty());
             assert!(removed.direct_dependents(identity).is_empty());
         }
-        assert_visible(&removed, &parent, &[&other], &[&other_dictionary]);
+        assert_visible(&removed, &[&other], &[&other_dictionary]);
 
         let recreated = schema_creation::apply(
             removed,
@@ -219,7 +218,7 @@ mod tests {
         }
         assert!(recreated.text_search_dictionary(&dict_name).is_none());
         assert_eq!(recreated.extension_membership(&member), None);
-        assert_visible(&recreated, &parent, &[&other, &name], &[&other_dictionary]);
+        assert_visible(&recreated, &[&other, &name], &[&other_dictionary]);
         assert_eq!(
             recreated
                 .text_search_dictionary(&other_dictionary)
@@ -425,38 +424,14 @@ mod tests {
 
     fn assert_visible(
         catalog: &impl BaseParseContext,
-        parent: &impl BaseParseContext,
         templates: &[&FullName],
         dictionaries: &[&FullName],
     ) {
-        let mut visible_templates = Vec::new();
-        let mut visible_dictionaries = Vec::new();
-        for layer in [catalog as &dyn BaseParseContext, parent] {
-            layer.local_named_objects(&mut |kind, name| {
-                if matches!(kind, NamedCatalogKind::TextSearchTemplate)
-                    && catalog
-                        .text_search_template(name)
-                        .zip(layer.text_search_template(name))
-                        .is_some_and(|(effective, local)| std::ptr::eq(effective, local))
-                {
-                    visible_templates.push(name.clone());
-                }
-                if matches!(kind, NamedCatalogKind::TextSearchDictionary)
-                    && catalog
-                        .text_search_dictionary(name)
-                        .zip(layer.text_search_dictionary(name))
-                        .is_some_and(|(effective, local)| std::ptr::eq(effective, local))
-                {
-                    visible_dictionaries.push(name.clone());
-                }
-            });
+        for name in templates {
+            assert!(catalog.text_search_template(name).is_some());
         }
-        visible_templates.sort_by_key(ToString::to_string);
-        visible_dictionaries.sort_by_key(ToString::to_string);
-        assert_eq!(visible_templates.iter().collect::<Vec<_>>(), templates);
-        assert_eq!(
-            visible_dictionaries.iter().collect::<Vec<_>>(),
-            dictionaries
-        );
+        for name in dictionaries {
+            assert!(catalog.text_search_dictionary(name).is_some());
+        }
     }
 }

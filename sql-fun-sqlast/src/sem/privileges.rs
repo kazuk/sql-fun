@@ -675,7 +675,7 @@ impl ResolvedTargets {
 
     fn expand_schema(&mut self, schema: &str, kind: ObjectKind, context: &impl ParseContext) {
         let names = match kind {
-            ObjectKind::TABLE => context.relation_names(),
+            ObjectKind::TABLE => context.schema_privilege_targets(schema),
             ObjectKind::SEQUENCE => context.sequence_names(),
             _ => context.routine_names(),
         };

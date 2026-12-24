@@ -1,5 +1,6 @@
 //! SQLite validates the rewritten namespaces before committing a schema rename.
 
+use crate::context::dependency::DependencyIdentity;
 use crate::sem::TableId;
 use crate::{
     ast::Dialect,
@@ -17,15 +18,15 @@ impl ColumnRename {
         &mut self,
         context: &impl ParseContext,
     ) -> Result<Vec<AnalysisProblem>, AnalysisError> {
-        let originals: Vec<_> = context
-            .relation_names()
-            .into_iter()
-            .filter_map(|name| {
-                context
-                    .get_view_impl(&name)
-                    .map(|view| (name, view.clone()))
-            })
-            .collect();
+        let originals: Vec<_> =
+            DependencyIdentity::affected_relations(context, self.table().full_name())
+                .into_iter()
+                .filter_map(|name| {
+                    context
+                        .get_view_impl(&name)
+                        .map(|view| (name, view.clone()))
+                })
+                .collect();
         let mut outputs: HashMap<_, _> = originals
             .iter()
             .map(|(name, view)| (name.clone(), view.result_columns().names()))
@@ -172,7 +173,8 @@ impl<'a, C: ParseContext> RenameNamespaces<'a, C> {
 
     fn validate_triggers(&mut self) -> Result<(), AnalysisError> {
         let context = self.context;
-        for name in context.relation_names() {
+        for name in DependencyIdentity::affected_relations(context, self.rename.table().full_name())
+        {
             let triggers = if let Some(table) = context.get_table_impl(&name) {
                 Some(table.triggers())
             } else if let Some(view) = context.get_view_impl(&name) {

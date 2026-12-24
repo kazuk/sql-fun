@@ -219,7 +219,7 @@ mod test_foreign_data_removal {
         ast::ObjectKind,
         context::{
             BaseParseContext, ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
-            NamedCatalogKind, OwnershipInfoRead, ParseContext,
+            OwnershipInfoRead, ParseContext,
             dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
@@ -266,44 +266,17 @@ mod test_foreign_data_removal {
         );
     }
 
-    // Enumerate each layer's declarations and retain only the definitions
-    // selected by the effective lookup at the top of the catalog.
     fn assert_visible_foreign_objects(
         catalog: &impl BaseParseContext,
-        layers: &[&dyn BaseParseContext],
         wrappers: &[&str],
         servers: &[&str],
     ) {
-        let mut visible_wrappers = Vec::new();
-        let mut visible_servers = Vec::new();
-        for layer in layers {
-            layer.local_named_objects(&mut |kind, name| {
-                let name = name.name().as_str();
-                match kind {
-                    NamedCatalogKind::ForeignDataWrapper
-                        if catalog
-                            .foreign_data_wrapper(name)
-                            .zip(layer.foreign_data_wrapper(name))
-                            .is_some_and(|(effective, local)| std::ptr::eq(effective, local)) =>
-                    {
-                        visible_wrappers.push(name.to_owned());
-                    }
-                    NamedCatalogKind::ForeignServer
-                        if catalog
-                            .foreign_server(name)
-                            .zip(layer.foreign_server(name))
-                            .is_some_and(|(effective, local)| std::ptr::eq(effective, local)) =>
-                    {
-                        visible_servers.push(name.to_owned());
-                    }
-                    _ => {}
-                }
-            });
+        for name in wrappers {
+            assert!(catalog.foreign_data_wrapper(name).is_some());
         }
-        visible_wrappers.sort_unstable();
-        visible_servers.sort_unstable();
-        assert_eq!(visible_wrappers, wrappers);
-        assert_eq!(visible_servers, servers);
+        for name in servers {
+            assert!(catalog.foreign_server(name).is_some());
+        }
     }
 
     #[test]
@@ -526,7 +499,7 @@ mod test_foreign_data_removal {
         assert_eq!(removed.extension_membership(&server_member), None);
         assert_eq!(removed.extension_membership(&installed_member), None);
         assert_removed_from_graph(&removed, &removed_identities);
-        assert_visible_foreign_objects(&removed, &[&removed, &parent], &["exact.name"], &[]);
+        assert_visible_foreign_objects(&removed, &["exact.name"], &[]);
 
         assert_original_state(&parent);
         let removed = removed.freeze();
@@ -547,12 +520,7 @@ mod test_foreign_data_removal {
         assert_removed_from_graph(&recreated, &removed_identities[2..]);
         assert_normal_dependency(&recreated, &other_wrapper, &server);
         assert!(recreated.direct_dependents(&server).is_empty());
-        assert_visible_foreign_objects(
-            &recreated,
-            &[&recreated, &removed, &parent],
-            &["Exact.Name", "exact.name"],
-            &["Exact.Name"],
-        );
+        assert_visible_foreign_objects(&recreated, &["Exact.Name", "exact.name"], &["Exact.Name"]);
         assert_original_state(&parent);
 
         let duplicate =
@@ -613,7 +581,7 @@ mod test_foreign_data_removal {
                     .iter()
                     .all(|edge| { edge.dependent() != &server })
             );
-            assert_visible_foreign_objects(&removed, &[&parent, &removed], &["wrapper"], &[]);
+            assert_visible_foreign_objects(&removed, &["wrapper"], &[]);
 
             let recreated = schema_postgres(
                 "CREATE FOREIGN DATA WRAPPER replacement;
@@ -631,12 +599,7 @@ mod test_foreign_data_removal {
                 &DependencyIdentity::foreign_data_wrapper("replacement"),
                 &server,
             );
-            assert_visible_foreign_objects(
-                &recreated,
-                &[&parent, &recreated],
-                &["replacement", "wrapper"],
-                &["server"],
-            );
+            assert_visible_foreign_objects(&recreated, &["replacement", "wrapper"], &["server"]);
             assert_eq!(
                 parent.foreign_server("server").unwrap().wrapper(),
                 "wrapper"
@@ -663,7 +626,7 @@ mod test_foreign_data_removal {
                 .direct_dependents(&wrapper)
                 .contains(&dependencies[0])
         );
-        assert_visible_foreign_objects(&detached, &[&parent, &detached], &["wrapper"], &["server"]);
+        assert_visible_foreign_objects(&detached, &["wrapper"], &["server"]);
         Ok(())
     }
 

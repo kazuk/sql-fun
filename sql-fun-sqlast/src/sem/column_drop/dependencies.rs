@@ -90,7 +90,7 @@ impl ColumnDrop {
                 );
             }
         }
-        for name in context.relation_names() {
+        for name in DependencyIdentity::affected_relations(context, self.table.full_name()) {
             self.analyze_relation_dependencies(context, &name)?;
         }
         Ok(())

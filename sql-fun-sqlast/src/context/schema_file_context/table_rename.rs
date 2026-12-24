@@ -1,10 +1,11 @@
 //! Stage dependent metadata before committing one catalog identity transition.
 
+use crate::context::dependency::DependencyIdentity;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext, TableInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, TypeInfoRead,
+        ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -36,8 +37,15 @@ impl SchemaFileContext {
         let updates = RenameUpdates::prepare(self, &original, destination)?;
         // All fallible work precedes the commit. A frozen parent is never changed.
         let key = self.inner.catalog.relation_identity(original.full_name());
+        let new = self
+            .inner
+            .catalog
+            .relation_identity(destination.full_name());
+        if key != new && !self.inner.catalog.tables.rekey(&key, &new) {
+            return AnalysisError::raise_unexpected_input("invalid table rename");
+        }
         self.inner.catalog.renamed_relations.insert(key.clone());
-        self.inner.catalog.renamed_tables.insert(key.clone());
+
         if self.dialect() == Dialect::postgres() {
             for kind in [ObjectKind::TABLE, ObjectKind::TYPE] {
                 self.inner
@@ -132,7 +140,7 @@ impl RenameUpdates {
         context: &SchemaFileContext,
         change: &RenameChange<'_>,
     ) -> Result<(), AnalysisError> {
-        for name in context.relation_names() {
+        for name in DependencyIdentity::affected_relations(context, change.original().full_name()) {
             if let Some(table) = context.get_table_impl(&name) {
                 self.collect_links(context, &name, table.triggers(), table.rules(), change)?;
                 if &name != change.original().full_name() {

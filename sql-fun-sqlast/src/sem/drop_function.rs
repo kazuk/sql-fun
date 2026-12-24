@@ -7,11 +7,10 @@ use crate::{
             DependencyRemovalSource,
         },
     },
-    names::FullName,
     sem::{
         AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropSequence, DropView,
-        OverloadVariant, OwnershipIdentity, OwnershipLookup, SemScalarExpr, SourcePathWithSpan,
-        TypeReference, ViewId, ViewLike, ownership::RequestedIdentity, traversal::SemanticVisitor,
+        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan, ViewId, ViewLike,
+        ownership::RequestedIdentity,
     },
 };
 use std::sync::Arc;
@@ -311,80 +310,5 @@ fn dependent_views(
     context: &impl ParseContext,
     targets: &[OwnershipIdentity],
 ) -> Result<Vec<ViewId>, AnalysisError> {
-    // TODO(#1185): Extend dependency traversal and removal to non-view objects.
-    let names = context.relation_names();
-    let mut removed = std::collections::HashSet::new();
-    let mut views = Vec::new();
-    loop {
-        let previous_count = removed.len();
-        for name in &names {
-            let Some(view) = context.get_view_impl(name) else {
-                continue;
-            };
-            if removed.contains(&view.id()) {
-                continue;
-            }
-            let mut probe = ViewDependencyProbe {
-                context,
-                targets,
-                removed: &removed,
-                found: false,
-            };
-            view.query().visit(&mut probe)?;
-            if probe.found {
-                removed.insert(view.id());
-                views.push(view.id());
-            }
-        }
-        if previous_count == removed.len() {
-            break;
-        }
-    }
-    Ok(views)
-}
-
-struct ViewDependencyProbe<'a, C> {
-    context: &'a C,
-    targets: &'a [OwnershipIdentity],
-    removed: &'a std::collections::HashSet<ViewId>,
-    found: bool,
-}
-
-impl<C: ParseContext> SemanticVisitor for ViewDependencyProbe<'_, C> {
-    fn view_identity(&mut self, id: ViewId) {
-        self.found |= self.removed.contains(&id);
-    }
-
-    fn relation_identity(&mut self, name: &FullName) {
-        if let Some(view) = self.context.get_view_impl(name) {
-            self.found |= self.removed.contains(&view.id());
-        }
-    }
-
-    fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
-        if let Some(name) = reference.effective_name(self.context) {
-            self.relation_identity(name);
-        }
-        Ok(())
-    }
-
-    fn expression(&mut self, expression: &SemScalarExpr) -> Result<(), AnalysisError> {
-        if let Some(name) = expression.function_dependency()
-            && let Some(call) = expression.as_function_call()
-            && let Some(overload) = call.overload()
-        {
-            self.function_overload(name, overload);
-        }
-        Ok(())
-    }
-
-    fn function_overload(&mut self, name: &FullName, overload: &OverloadVariant) {
-        let arguments = overload.declaration_arguments();
-        self.found |= self.targets.iter().any(|identity| {
-            identity.name() == name
-                && identity.arguments().is_some_and(|declared| {
-                    self.context.same_catalog_signature(declared, &arguments)
-                })
-        });
-    }
+    Ok(DependencyIdentity::routine_views(context, targets))
 }

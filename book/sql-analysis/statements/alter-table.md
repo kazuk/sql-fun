@@ -378,6 +378,11 @@ that binding. Explicit SQLite `legacy_alter_table`/`foreign_keys` PRAGMA changes
 remain unmodeled for rename propagation
 ([#811](https://github.com/kazuk/sql-fun/issues/811)).
 
+In SQLite, renaming a table or column can leave references unchanged in
+[views](https://github.com/kazuk/sql-fun/issues/1814),
+[triggers on other tables](https://github.com/kazuk/sql-fun/issues/1815) and
+[foreign keys](https://github.com/kazuk/sql-fun/issues/1816).
+
 ### Rename column
 
 `ALTER TABLE … RENAME [COLUMN] old_name TO new_name` changes the column name for
@@ -390,16 +395,14 @@ names. PostgreSQL view output names remain fixed.
 An absent source column or occupied destination produces a diagnostic and leaves
 the catalog unchanged. PostgreSQL rejects renaming a column to itself and
 supports `IF EXISTS` for an absent table. SQLite accepts same-name renames and
-uses case-insensitive identifier lookup. With the `sqlite` feature, unaliased
-outputs that directly reference the renamed source column follow it; a rename
-that makes retained view or trigger references ambiguous or invalid is rejected
-atomically. Analysis of SQLite renames fails in two unresolved cases. One
-requires updating
-expression-derived implicit output names, such as `a+1`
-([#867](https://github.com/kazuk/sql-fun/issues/867)). The other requires
-reconstructing wildcard outputs after `NATURAL JOIN` column matching changes
-([#868](https://github.com/kazuk/sql-fun/issues/868)). These SQLite-only paths do not affect
-PostgreSQL column renames.
+uses case-insensitive identifier lookup. A SQLite view can keep its old output
+name after a source column is renamed. Analysis can also miss ambiguous
+references in the view ([#1814](https://github.com/kazuk/sql-fun/issues/1814)).
+SQLite rename analysis also has limitations for implicit output names
+derived from expressions such as `a+1`
+([#867](https://github.com/kazuk/sql-fun/issues/867)) and wildcard outputs
+when a rename changes which columns match in a `NATURAL JOIN`
+([#868](https://github.com/kazuk/sql-fun/issues/868)).
 
 Propagation covers dependencies already retained by semantic analysis. This
 includes table-level CREATE TABLE foreign keys: both named and unnamed composite
@@ -450,9 +453,12 @@ Standalone analysis of PostgreSQL and SQLite `ALTER TABLE ... DROP COLUMN`
 resolves the table and column and distinguishes locally applicable, skipped
 and rejected operations. PostgreSQL supports table/column IF EXISTS,
 RESTRICT/CASCADE, repeated removals and combinations with supported column
-attributes. SQLite uses case-insensitive column lookup and rejects removal of
+attributes. SQLite uses case-insensitive column lookup. It rejects removal of
 its final non-generated column or a column required by a retained key, index,
-CHECK, view or trigger. An inline CHECK on the removed SQLite column is
+CHECK or trigger on the same table. Analysis can miss references in
+[views](https://github.com/kazuk/sql-fun/issues/1814) or
+[triggers on other tables](https://github.com/kazuk/sql-fun/issues/1815).
+An inline CHECK on the removed SQLite column is
 removed with that column. A view's `SELECT *` requires later output
 reconstruction rather than rejection merely because its expansion contains the
 removed column.

@@ -45,8 +45,9 @@ columns that use extension-member types while preserving their tables.
 
 ## SQLite and Turso
 
-Schema analysis records DROP TABLE as metadata. The table and its name remain
-visible. An absent target produces a diagnostic even with IF EXISTS.
+After a successful DROP TABLE, later statements can no longer resolve the
+table, even when an earlier schema file defined it. CREATE TABLE can reuse
+the name. IF EXISTS skips a missing table without a diagnostic.
 
 ## Diagnostics
 

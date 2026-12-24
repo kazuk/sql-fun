@@ -222,6 +222,101 @@ impl DependencyTargets {
 }
 
 impl DependencyIdentity {
+    pub(crate) fn affected_relations(
+        context: &impl ParseContext,
+        name: &FullName,
+    ) -> Vec<FullName> {
+        let mut roots = vec![Self::Relation(name.clone())];
+        if let Some(table) = context.get_table_impl(name) {
+            roots.push(Self::Table(table.id()));
+            // Foreign keys can bind to a supporting index instead of the table.
+            for index in context.indexes_for_table_id(table.id()) {
+                roots.push(Self::Index(index.id()));
+            }
+        } else if let Some(view) = context.get_view_impl(name) {
+            roots.push(Self::View(view.id()));
+        } else if let Some(table) = context.foreign_table(name) {
+            roots.push(Self::ForeignTable(table.id()));
+        }
+        let mut names = vec![name.clone()];
+        for owner in Self::reachable_owners(context, roots, true) {
+            let key = match owner {
+                Self::View(id) => context.get_view_by_id(id).map(|(key, _)| key),
+                Self::Table(id) => context.get_table_by_id(id).map(|(key, _)| key),
+                _ => None,
+            };
+            if let Some(key) = key
+                && !names.contains(key)
+            {
+                names.push(key.clone());
+            }
+        }
+        names
+    }
+
+    pub(crate) fn routine_views(
+        context: &impl ParseContext,
+        targets: &[OwnershipIdentity],
+    ) -> Vec<ViewId> {
+        let roots = targets
+            .iter()
+            .map(|target| Self::Routine(Arc::new(target.clone())))
+            .collect();
+        Self::reachable_owners(context, roots, false)
+            .into_iter()
+            .filter_map(|owner| {
+                if let Self::View(id) = owner {
+                    Some(id)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn reachable_owners(
+        context: &impl ParseContext,
+        mut pending: Vec<Self>,
+        include_link_owners: bool,
+    ) -> Vec<Self> {
+        let mut visited = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut owners = Vec::new();
+        while let Some(target) = pending.pop() {
+            if !visited.insert(target.clone()) {
+                continue;
+            }
+            for edge in DependencyDropAnalysis::removal_edges(context, &target) {
+                let dependent = edge.dependent();
+                if let Self::View(_) = dependent {
+                    pending.push(dependent.clone());
+                } else if !include_link_owners {
+                    continue;
+                }
+                let owner = match dependent {
+                    Self::Constraint(id, _)
+                    | Self::InlineForeignKey(id, _)
+                    | Self::GeneratedColumn(id, _)
+                    | Self::InlineCheck(id, _, _) => Self::Table(*id),
+                    Self::View(id) => Self::View(*id),
+                    Self::Table(id) => Self::Table(*id),
+                    _ => {
+                        let Some(owner) = dependent.rule_or_trigger_owner() else {
+                            continue;
+                        };
+                        owner
+                    }
+                };
+                if seen.insert(owner.clone()) {
+                    owners.push(owner);
+                }
+            }
+        }
+        owners
+    }
+}
+
+impl DependencyIdentity {
     pub(crate) const fn table(id: TableId) -> Self {
         Self::Table(id)
     }

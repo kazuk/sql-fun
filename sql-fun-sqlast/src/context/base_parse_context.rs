@@ -122,7 +122,10 @@ pub trait BaseParseContext:
     fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &CreateFunction)) {}
 
     /// Enumerate objects identified by name that belong to this catalog layer.
-    fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {}
+    fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        #[cfg(test)]
+        panic!("This API is for external use only")
+    }
 
     /// Visit candidate schema keys across layers, including the method for access-method objects.
     /// Callers check visibility against the effective catalog.
@@ -209,14 +212,7 @@ pub trait BaseParseContext:
 
     /// Whether another relation in the same namespace has this constraint name.
     fn constraint_name_exists_in_namespace(&self, target: &FullName, name: &str) -> bool {
-        self.relation_names().into_iter().any(|relation| {
-            &relation != target
-                && relation.schema() == target.schema()
-                && relation.catalog() == target.catalog()
-                && self
-                    .get_table_impl(&relation)
-                    .is_some_and(|table| table.has_stored_constraint_name(name))
-        })
+        !self.constraint_owners(target, name).is_empty()
     }
 
     /// get SQL file path

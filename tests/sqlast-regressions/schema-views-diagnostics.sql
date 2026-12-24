@@ -4,3 +4,4 @@ CREATE VIEW public.nested (renamed, value) AS SELECT key, value FROM public.item
 CREATE TABLE public.diagnostic_items (id integer);
 CREATE VIEW public.writable AS SELECT id FROM public.diagnostic_items;
 CREATE VIEW public.read_only AS SELECT DISTINCT id FROM public.diagnostic_items;
+CREATE TABLE public.trigger_child (id integer REFERENCES public.items(id));

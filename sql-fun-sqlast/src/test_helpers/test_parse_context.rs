@@ -872,8 +872,10 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
         let relation = identity.relation()?;
         self.activation_triggers[relation]
             .iter()
-            .find(|member| member.identity() == identity)
-            .map(|member| member.identity().clone())
+            .find_map(|member| match member {
+                TriggerInventoryMember::Named(id, _) if id == identity => Some(id.clone()),
+                _ => None,
+            })
     }
 
     fn partition_trigger_clones(&self, identity: &TriggerIdentity) -> Vec<TriggerIdentity> {

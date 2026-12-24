@@ -5750,6 +5750,7 @@ impl SchemaCatalog {
     }
 
     pub(super) fn clear_dependencies(&mut self, identity: &DependencyIdentity) {
+        self.forget_internal_modes(identity);
         self.clear_dependency_sources(identity);
         for edge in self.registered_dependents(identity).to_vec() {
             self.unregister_dependency(identity, edge.dependent());

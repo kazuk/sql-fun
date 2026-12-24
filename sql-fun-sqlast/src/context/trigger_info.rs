@@ -5,10 +5,12 @@ use crate::{
     ast::Dialect,
     context::{
         BaseParseContext, SchemaFileContext,
-        dependency::{CatalogDependent, DependencyRemovalSource},
+        dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
     },
     names::FullName,
-    sem::{AnalysisError, CreateTrigger, TriggerIdentity, TriggerReferences},
+    sem::{
+        ActivationMode, AnalysisError, CreateTrigger, TableId, TriggerIdentity, TriggerReferences,
+    },
 };
 
 #[derive(Debug)]
@@ -60,30 +62,76 @@ impl TriggerInventoryScope {
     }
 }
 
+/// Function of a constraint-generated PostgreSQL trigger.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum InternalTriggerRole {
+    /// Check an inserted referencing row.
+    CheckInsert,
+    /// Check an updated referencing row.
+    CheckUpdate,
+    /// Apply the referenced row deletion action.
+    ActionDelete,
+    /// Apply the referenced row update action.
+    ActionUpdate,
+    /// Recheck a deferrable key.
+    Recheck,
+}
+
+/// Logical identity independent of the server-assigned trigger name.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct InternalTriggerIdentity {
+    owner: TableId,
+    generator: Arc<DependencyIdentity>,
+    role: InternalTriggerRole,
+}
+
+impl InternalTriggerIdentity {
+    pub(super) fn new(
+        owner: TableId,
+        generator: &DependencyIdentity,
+        role: InternalTriggerRole,
+    ) -> Self {
+        Self {
+            owner,
+            generator: Arc::new(generator.clone()),
+            role,
+        }
+    }
+
+    /// Table on which this trigger fires.
+    pub const fn owner(&self) -> TableId {
+        self.owner
+    }
+
+    /// Foreign key or backing index responsible for the trigger.
+    pub fn generator(&self) -> &DependencyIdentity {
+        &self.generator
+    }
+
+    /// Distinguishes members even for a self-referencing foreign key.
+    pub const fn role(&self) -> InternalTriggerRole {
+        self.role
+    }
+}
+
 /// One member of a relation's trigger inventory.
 #[derive(Clone, Debug)]
-pub struct TriggerInventoryMember {
-    identity: TriggerIdentity,
-    internal: bool,
+pub enum TriggerInventoryMember {
+    /// A named trigger and its catalog classification.
+    Named(TriggerIdentity, bool),
+    /// A constraint-generated member and its effective mode.
+    Generated(InternalTriggerIdentity, ActivationMode),
 }
 
 impl TriggerInventoryMember {
     /// Bind an identity to its catalog classification.
     pub fn new(identity: &TriggerIdentity, internal: bool) -> Self {
-        Self {
-            identity: identity.clone(),
-            internal,
-        }
-    }
-
-    /// Exact trigger identity.
-    pub const fn identity(&self) -> &TriggerIdentity {
-        &self.identity
+        Self::Named(identity.clone(), internal)
     }
 
     /// Whether PostgreSQL classifies this trigger as internal.
     pub const fn is_internal(&self) -> bool {
-        self.internal
+        matches!(self, Self::Generated(..) | Self::Named(_, true))
     }
 }
 
@@ -96,18 +144,17 @@ pub trait TriggerInfoRead {
         _relation: &FullName,
         _scope: TriggerInventoryScope,
     ) -> Vec<TriggerInventoryMember> {
-        todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)")
+        Vec::new()
     }
 
-    /// Resolve an exact name for activation. None requires definitive absence.
+    /// Effective activation of a generated member in this layer.
+    fn internal_trigger_mode(&self, _identity: &InternalTriggerIdentity) -> ActivationMode {
+        ActivationMode::Ordinary
+    }
+
+    /// Resolve a name retained in the static catalog.
     fn named_activation_trigger(&self, identity: &TriggerIdentity) -> Option<TriggerIdentity> {
-        if self.trigger(identity).is_some() {
-            Some(identity.clone())
-        } else if self.trigger_is_cancelled(identity) {
-            None
-        } else {
-            todo!("complete named PostgreSQL trigger lookup (#1350, #546)")
-        }
+        self.trigger(identity).map(|_| identity.clone())
     }
 
     /// Trigger clones affected by recursive activation.

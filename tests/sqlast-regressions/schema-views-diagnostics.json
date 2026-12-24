@@ -1,5 +1,15 @@
 [
   {
+    "name": "activation::unresolved_internal_trigger_name",
+    "sql": "ALTER TABLE public.trigger_child DISABLE TRIGGER \"RI_ConstraintTrigger_c_1\"",
+    "expected": {
+      "diagnostics": [
+        "trigger_invalid_definition"
+      ],
+      "columns": []
+    }
+  },
+  {
     "name": "invalid_view_declarations_are_structured::missing_alter",
     "sql": "ALTER VIEW public.absent ALTER COLUMN id SET DEFAULT 2",
     "expected": {

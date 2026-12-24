@@ -436,12 +436,28 @@ PostgreSQL accepts trigger activation changes on foreign tables. Use either
 `ALTER FOREIGN TABLE` or `ALTER TABLE` to change a named trigger or the
 user-defined triggers on a foreign table. Rule activation is invalid on
 foreign tables.
-`USER` selects user-defined triggers. `ALL` also includes PostgreSQL-generated
-internal triggers, whose activation requires superuser privileges. Schema
-analysis of internal trigger identities, complete named-trigger lookup, and
-`ALL` is tracked in
-[#1350](https://github.com/kazuk/sql-fun/issues/1350). Schema analysis of
-partition trigger clones is tracked in
+
+`TRIGGER USER` selects user-defined triggers, including constraint triggers.
+`TRIGGER ALL` also selects internal triggers on the target table. Changing
+internal triggers in PostgreSQL requires superuser privileges.
+
+Schema analysis derives internal triggers from the constraints in your DDL.
+For example, disabling all triggers on the referencing table disables its
+foreign key checks. The actions on the referenced table remain enabled
+unless you disable them there too. A self-referencing foreign key has both
+sets of triggers on the same table. Deferrable primary and unique keys also
+have internal triggers that recheck uniqueness.
+
+PostgreSQL assigns physical names to internal triggers when it creates them.
+Schema analysis cannot recover these names from DDL. If you specify a name
+that does not match a declared trigger, analysis reports that the trigger
+was not found, even if that name exists on your server.
+
+Analysis of internal triggers depends on support for the generating
+constraint. Analysis can stop at an
+[`EXCLUDE` constraint](https://github.com/kazuk/sql-fun/issues/526) or a
+[foreign key declared `NOT ENFORCED`](https://github.com/kazuk/sql-fun/issues/887).
+Schema analysis of partition trigger clones is tracked in
 [#546](https://github.com/kazuk/sql-fun/issues/546).
 
 ## Dialect and engine-specific behavior

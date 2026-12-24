@@ -216,9 +216,7 @@ impl SchemaCatalog {
         } else {
             None
         };
-        if row_type.is_some() {
-            self.register_view_dependencies(&name, definition)?;
-        }
+        self.register_view_dependencies(&name, definition)?;
         if row_type.is_some()
             && let Some(previous) = self.get_view_impl(&name)
         {
@@ -242,6 +240,95 @@ impl SchemaCatalog {
         self.objects.insert(&name.to_string(), kind);
         Ok(())
     }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod test_sqlite_view_storage {
+    use crate::{
+        context::{BaseParseContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity},
+        names::FullName,
+        sem::ViewLike,
+        test_helpers::column_rename::{sqlite, sqlite_schema},
+    };
+
+    #[test]
+    fn records_each_link_in_a_view_chain() -> testresult::TestResult {
+        let context = sqlite_schema(&[
+            "CREATE TABLE t(a, b)",
+            "CREATE VIEW v AS SELECT a, a AS fixed FROM t",
+            "CREATE VIEW w AS SELECT a FROM v",
+            "CREATE VIEW rows_only AS SELECT 1 AS x FROM t",
+        ])?;
+        let table = context
+            .get_table_impl(&FullName::with_schema("main", "t"))
+            .unwrap()
+            .id();
+        let view = context
+            .get_view_impl(&FullName::with_schema("main", "v"))
+            .unwrap()
+            .id();
+        let downstream = FullName::with_schema("main", "w");
+        let rows = context
+            .get_view_impl(&FullName::with_schema("main", "rows_only"))
+            .unwrap()
+            .id();
+        let w = context.get_view_impl(&downstream).unwrap().id();
+        for (target, dependent) in [
+            (DependencyIdentity::Table(table), rows),
+            (DependencyIdentity::TableColumn(table, "a".into()), view),
+            (DependencyIdentity::ViewColumn(view, "a".into()), w),
+        ] {
+            assert!(
+                context
+                    .direct_dependents(&target)
+                    .iter()
+                    .any(|edge| edge.dependent() == &DependencyIdentity::view(dependent)),
+                "{target:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn replacement_and_drop_remove_obsolete_sources() -> testresult::TestResult {
+        let mut context = sqlite_schema(&[
+            "CREATE TABLE t(a, b)",
+            "CREATE VIEW v AS SELECT a AS x FROM t",
+            "CREATE VIEW source AS SELECT b AS x FROM t",
+        ])?;
+        let name = FullName::with_schema("main", "v");
+        let view = context.get_view_impl(&name).unwrap();
+        let id = DependencyIdentity::view(view.id());
+        let source = context
+            .get_view_impl(&FullName::with_schema("main", "source"))
+            .unwrap();
+        let replacement =
+            ViewLike::replacement(&view.with_rule_query(source.query()).unwrap(), view);
+        let table = context
+            .get_table_impl(&FullName::with_schema("main", "t"))
+            .unwrap()
+            .id();
+        let a = DependencyIdentity::TableColumn(table, "a".into());
+        let b = DependencyIdentity::TableColumn(table, "b".into());
+        assert!(!context.dependency_targets(&id).contains(&b));
+        context.inner.catalog.store_view(&name, &replacement)?;
+        assert!(!context.dependency_targets(&id).contains(&a));
+        assert!(context.dependency_targets(&id).contains(&b));
+        let dropped = sqlite(context, "DROP VIEW v")?.into_context();
+        assert!(dropped.get_view_impl(&name).is_none());
+        assert!(dropped.dependency_targets(&id).is_empty());
+        let recreated = sqlite(dropped, "CREATE VIEW v AS SELECT a FROM t")?;
+        let new_id =
+            DependencyIdentity::view(recreated.context().get_view_impl(&name).unwrap().id());
+        assert_ne!(new_id, id);
+        let targets = recreated.context().dependency_targets(&new_id);
+        assert!(targets.contains(&a));
+        assert!(!targets.contains(&b));
+        Ok(())
+    }
+}
+
+impl SchemaCatalog {
     pub(super) fn register_namespace(
         &mut self,
         name: &FullName,

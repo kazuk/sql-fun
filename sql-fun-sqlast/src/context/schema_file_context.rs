@@ -1710,11 +1710,117 @@ impl SchemaFileContext {
             for reference in references.into_types() {
                 catalog.register_type_action(&reference, normal.clone());
             }
+        } else if self.dialect() == Dialect::sqlite() {
+            // Attachment is tracked separately on the owning table or view.
+            let identity = Arc::new(trigger.identity().clone());
+            let registration = DependencyRegistration::new(
+                DependencyIdentity::Trigger(identity.clone()),
+                DependencyKind::Normal,
+                Arc::new(DependentTrigger::new(identity)),
+            );
+            self.inner
+                .catalog
+                .refresh_semantic_dependencies(registration, |visitor| {
+                    trigger.visit_program_references(visitor)
+                })?;
         }
         self.store_trigger(trigger);
         Ok(())
     }
 }
+
+#[cfg(all(test, feature = "sqlite"))]
+mod test_sqlite_trigger_registration {
+    use crate::{
+        context::{
+            BaseParseContext, TableInfoRead, TriggerInfoRead,
+            dependency::{DependencyIdentity, DependencyKind},
+        },
+        names::FullName,
+        sem::TriggerIdentity,
+        test_helpers::column_rename::{sqlite, sqlite_schema},
+    };
+    use std::sync::Arc;
+
+    #[rstest::rstest]
+    #[case::assignment("BEGIN UPDATE t SET a = NEW.id; END")]
+    #[case::read("BEGIN SELECT a FROM t; END")]
+    #[case::predicate("WHEN EXISTS (SELECT 1 FROM t WHERE t.a = NEW.id) BEGIN SELECT 1; END")]
+    fn tracks_references_across_rename_and_drop(#[case] program: &str) -> testresult::TestResult {
+        let context = sqlite_schema(&[
+            "CREATE TABLE t(a, b)",
+            "CREATE TABLE events(id)",
+            &format!("CREATE TRIGGER audit AFTER INSERT ON events {program}"),
+        ])?;
+        let table = context
+            .get_table_impl(&FullName::with_schema("main", "t"))
+            .unwrap()
+            .id();
+        let identity = Arc::new(TriggerIdentity::sqlite(&FullName::with_schema(
+            "main", "audit",
+        )));
+        let dependent = DependencyIdentity::Trigger(identity);
+        let a = DependencyIdentity::TableColumn(table, "a".into());
+        let b = DependencyIdentity::TableColumn(table, "b".into());
+        let c = DependencyIdentity::TableColumn(table, "c".into());
+        assert!(context.dependency_targets(&dependent).contains(&a));
+        assert!(!context.dependency_targets(&dependent).contains(&b));
+        assert!(
+            context
+                .direct_dependents(&a)
+                .iter()
+                .any(|edge| edge.dependent() == &dependent)
+        );
+        let renamed = sqlite(context, "ALTER TABLE t RENAME a TO c")?.into_context();
+        assert!(renamed.problems().is_empty());
+        assert!(!renamed.dependency_targets(&dependent).contains(&a));
+        assert!(
+            renamed
+                .direct_dependents(&c)
+                .iter()
+                .any(|edge| edge.dependent() == &dependent)
+        );
+        assert!(renamed.dependency_targets(&dependent).contains(&c));
+        assert!(
+            !renamed
+                .direct_dependents(&a)
+                .iter()
+                .any(|edge| edge.dependent() == &dependent)
+        );
+        let dropped = sqlite(renamed, "DROP TRIGGER audit")?.into_context();
+        assert!(dropped.dependency_targets(&dependent).is_empty());
+        assert!(dropped.direct_dependents(&c).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn relation_reference_is_separate_from_attachment() -> testresult::TestResult {
+        let context = sqlite_schema(&[
+            "CREATE TABLE t(a)",
+            "CREATE TABLE events(id)",
+            "CREATE TRIGGER audit AFTER INSERT ON events BEGIN DELETE FROM t; END",
+        ])?;
+        let table = context
+            .get_table_impl(&FullName::with_schema("main", "t"))
+            .unwrap()
+            .id();
+        let identity = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+        let dependent = DependencyIdentity::Trigger(Arc::new(identity.clone()));
+        let edges = context.direct_dependencies(&dependent);
+        let reference = edges
+            .iter()
+            .find(|edge| edge.target() == &DependencyIdentity::Table(table))
+            .unwrap();
+        assert_eq!(reference.kind(), DependencyKind::Normal);
+        let remaining = sqlite(context, "DROP TABLE t")?.into_context();
+        assert_eq!(
+            remaining.trigger(&identity).unwrap().target(&remaining),
+            Some(&FullName::with_schema("main", "events"))
+        );
+        Ok(())
+    }
+}
+
 impl crate::context::TriggerInfoWrite for SchemaFileContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
         self.register_trigger_definition(trigger)?;

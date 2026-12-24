@@ -18,6 +18,23 @@ SQLite trigger is registered in `temp`, even when its target is in `main`. `IF
 NOT EXISTS` preserves the existing definition; PostgreSQL `OR REPLACE` replaces
 an eligible existing definition.
 
+For SQLite triggers, sql-fun tracks references to other tables in both the
+`WHEN` condition and the trigger body. When you rename a column in another
+table, the analyzed trigger can still refer to the old name
+([#1850](https://github.com/kazuk/sql-fun/issues/1850)). In this example,
+SQLite rewrites the assignment to `SET c = NEW.id`, but sql-fun retains
+`SET a = NEW.id` in the trigger on `events`.
+
+```sql
+CREATE TABLE t(a, b);
+CREATE TABLE events(id);
+CREATE TRIGGER audit AFTER INSERT ON events
+BEGIN
+  UPDATE t SET a = NEW.id;
+END;
+ALTER TABLE t RENAME a TO c;
+```
+
 SQLite accepts unknown `UPDATE OF` column names. Analysis determines a column's
 type only when it exists in the target relation. Trigger expressions and SQLite
 body commands share the existing expression/DML support limits.

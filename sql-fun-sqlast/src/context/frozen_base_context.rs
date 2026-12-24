@@ -731,6 +731,10 @@ macro_rules! forward_catalog_reads {
                     .relation_activation_triggers(relation, scope)
             }
 
+            fn internal_trigger_mode(&self, identity: &$crate::context::InternalTriggerIdentity) -> $crate::sem::ActivationMode {
+                self.$catalog().internal_trigger_mode(identity)
+            }
+
             fn named_activation_trigger(
                 &self,
                 identity: &$crate::sem::TriggerIdentity,

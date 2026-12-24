@@ -2,7 +2,9 @@
 
 use crate::{
     ast::{AlterCommand, AlterRelation, AlterRelationKind, ddl::AlterOperation},
-    context::{ParseContext, TriggerInventoryScope},
+    context::{
+        InternalTriggerIdentity, ParseContext, TriggerInventoryMember, TriggerInventoryScope,
+    },
     names::{FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateTable, Kind,
@@ -44,6 +46,8 @@ pub enum ActivationSelector {
 pub enum ActivationIdentity {
     /// A resolved trigger.
     Trigger(TriggerIdentity),
+    /// A generated member bound through its constraint.
+    InternalTrigger(InternalTriggerIdentity),
     /// A resolved rewrite rule.
     Rule(RuleIdentity),
 }
@@ -295,7 +299,13 @@ impl ActivationChange {
                     if user_only && member.is_internal() {
                         continue;
                     }
-                    let identity = member.identity();
+                    let identity = match &member {
+                        TriggerInventoryMember::Generated(id, _) => {
+                            selected.push(ActivationIdentity::InternalTrigger(id.clone()));
+                            continue;
+                        }
+                        TriggerInventoryMember::Named(identity, _) => identity,
+                    };
                     if recurse {
                         selected.extend(
                             context
@@ -371,7 +381,9 @@ mod test_resolve {
             .into_iter()
             .map(|identity| match identity {
                 ActivationIdentity::Trigger(identity) => identity,
-                ActivationIdentity::Rule(_) => panic!("expected a trigger"),
+                ActivationIdentity::InternalTrigger(_) | ActivationIdentity::Rule(_) => {
+                    panic!("expected a trigger")
+                }
             })
             .collect();
         assert!(identities.contains(&user));
@@ -590,6 +602,38 @@ mod test_activation {
         assert_eq!(
             recreated.rule(&identity).unwrap().activation(),
             ActivationMode::Ordinary
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn generated_looking_constraint_trigger_is_user_defined() -> testresult::TestResult {
+        let root = trigger::catalog(Dialect::postgres()).freeze();
+        let context = trigger::apply(
+            r#"CREATE CONSTRAINT TRIGGER "RI_ConstraintTrigger_c_1" AFTER UPDATE ON items
+               FOR EACH ROW EXECUTE FUNCTION audit_fn()"#,
+            trigger::layer(&root),
+        )?
+        .into_context();
+        let id = TriggerIdentity::postgres(
+            &FullName::with_schema("public", "items"),
+            &FullName::with_schema("public", "RI_ConstraintTrigger_c_1"),
+        );
+        let context = schema_creation::apply(
+            schema_creation::child(context.freeze()),
+            "ALTER TABLE items DISABLE TRIGGER USER",
+        )?;
+        assert_eq!(
+            context.trigger(&id).unwrap().activation(),
+            ActivationMode::Disabled
+        );
+        let context = schema_creation::apply(
+            context,
+            r#"ALTER TABLE items ENABLE ALWAYS TRIGGER "RI_ConstraintTrigger_c_1""#,
+        )?;
+        assert_eq!(
+            context.trigger(&id).unwrap().activation(),
+            ActivationMode::Always
         );
         Ok(())
     }

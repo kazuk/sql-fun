@@ -2,7 +2,9 @@ use self::{
     cast_info::DependentCast,
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
-use crate::context::trigger_info::DependentTrigger;
+use crate::context::{
+    InternalTriggerIdentity, InternalTriggerRole, trigger_info::DependentTrigger,
+};
 use crate::sem::ForeignTableDefinition;
 use crate::sem::IndexId;
 use crate::sem::TableId;
@@ -29,12 +31,12 @@ use crate::{
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
-        CreateRule, CreateSchema, CreateSequence, CreateTrigger, CursorInfo, DatabaseCollation,
-        DropCast, DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
-        DropOperatorFamily, DropSchema, EventTriggerDefinition, ExtensionMembershipChange,
-        ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
-        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTrigger, CursorInfo,
+        DatabaseCollation, DropCast, DropCollation, DropExtension, DropIndex, DropOperator,
+        DropOperatorClass, DropOperatorFamily, DropSchema, EventTriggerDefinition,
+        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
+        InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration, RuleIdentity, SemAst,
         SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
@@ -221,6 +223,8 @@ pub(super) struct SchemaCatalog {
     operator_classes: Vec<(FullName, OperatorClassDefinition)>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
+    internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
+    removed_generators: std::collections::HashSet<DependencyIdentity>,
     triggers: std::collections::HashMap<TriggerIdentity, Option<CreateTrigger>>,
     args: SqlFunArgs,
     metadata: ::sql_fun_core::SqlFunMetadata,
@@ -353,6 +357,8 @@ impl SchemaCatalog {
             operator_classes: Default::default(),
             removed_operator_classes: Default::default(),
             operator_families: Default::default(),
+            internal_modes: Default::default(),
+            removed_generators: Default::default(),
             triggers: std::collections::HashMap::new(),
             args: args.clone(),
             metadata: metadata.clone(),
@@ -1330,28 +1336,199 @@ mod test_handler_dependency {
     }
 }
 
+impl SchemaCatalog {
+    fn generated_inventory(&self, table: &CreateTable, members: &mut Vec<TriggerInventoryMember>) {
+        use InternalTriggerRole::{ActionDelete, ActionUpdate, CheckInsert, CheckUpdate, Recheck};
+        let owner = table.id();
+        let mut add = |generator: &DependencyIdentity, role| {
+            let id = InternalTriggerIdentity::new(owner, generator, role);
+            let mode = self.internal_trigger_mode(&id);
+            members.push(TriggerInventoryMember::Generated(id, mode));
+        };
+        let constraints = table
+            .catalog_foreign_keys()
+            .map(|(name, _)| DependencyIdentity::Constraint(owner, name.to_owned()));
+        let inline = table
+            .catalog_inline_foreign_keys()
+            .filter_map(|key| key.dependency_identity(owner));
+        for generator in constraints.chain(inline) {
+            add(&generator, CheckInsert);
+            add(&generator, CheckUpdate);
+        }
+        let indexes = self.indexes_for_table_id(owner);
+        for generator in self.incoming_foreign_keys(owner, &indexes) {
+            add(generator, ActionDelete);
+            add(generator, ActionUpdate);
+        }
+        for index in indexes {
+            if index.is_deferrable() {
+                add(&DependencyIdentity::Index(index.id()), Recheck);
+            }
+        }
+    }
+
+    fn incoming_foreign_keys(
+        &self,
+        owner: TableId,
+        indexes: &[&CreateIndex],
+    ) -> Vec<&DependencyIdentity> {
+        // Foreign keys depend on their supporting index, or directly on
+        // the referenced table when there is no supporting index.
+        let mut keys = Vec::new();
+        let targets = indexes
+            .iter()
+            .map(|index| DependencyIdentity::Index(index.id()))
+            .chain(std::iter::once(DependencyIdentity::Table(owner)));
+        for target in targets {
+            for edge in self.registered_dependents(&target) {
+                if edge.kind() == DependencyKind::Normal
+                    && matches!(
+                        edge.dependent(),
+                        DependencyIdentity::Constraint(..)
+                            | DependencyIdentity::InlineForeignKey(..)
+                    )
+                {
+                    keys.push(edge.dependent());
+                }
+            }
+        }
+        keys
+    }
+
+    // A new constraint may reuse the same table and local name in a
+    // later layer. Mask the previous modes even after a freeze.
+    fn forget_internal_modes(&mut self, generator: &DependencyIdentity) {
+        if matches!(
+            generator,
+            DependencyIdentity::Constraint(..) | DependencyIdentity::InlineForeignKey(..)
+        ) {
+            self.internal_modes
+                .retain(|id, _| id.generator() != generator);
+            self.removed_generators.insert(generator.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod generated_inventory {
+    use crate::{
+        context::{ParseContext, TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope},
+        names::FullName,
+        sem::ActivationMode,
+        test_helpers::schema_creation,
+    };
+
+    fn assert_modes(
+        context: &impl TriggerInfoRead,
+        table: &str,
+        count: usize,
+        expected: ActivationMode,
+    ) {
+        let name = FullName::with_schema("public", table);
+        let members =
+            context.relation_activation_triggers(&name, TriggerInventoryScope::complete());
+        assert_eq!(members.len(), count, "{members:?}");
+        let mut ids = std::collections::HashSet::new();
+        for member in members {
+            let TriggerInventoryMember::Generated(identity, mode) = member else {
+                panic!("expected a generated trigger");
+            };
+            assert!(ids.insert(identity));
+            assert_eq!(mode, expected);
+        }
+        assert!(
+            context
+                .relation_activation_triggers(&name, TriggerInventoryScope::non_internal())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn foreign_key_modes_follow_the_owner_and_constraint_lifetime() -> testresult::TestResult {
+        let base = schema_creation::postgres(
+            "CREATE TABLE p(id integer PRIMARY KEY);
+             CREATE TABLE c(id integer);
+             ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES p(id);
+             ALTER TABLE p DISABLE TRIGGER ALL;
+             ALTER TABLE p ENABLE TRIGGER USER",
+        )?
+        .freeze();
+        assert_modes(&base, "p", 2, ActivationMode::Disabled);
+        assert_modes(&base, "c", 2, ActivationMode::Ordinary);
+        let rejected = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER TABLE p ENABLE TRIGGER ALL, DISABLE TRIGGER missing",
+        )?;
+        assert_modes(&rejected, "p", 2, ActivationMode::Disabled);
+        let dropped = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER TABLE c DROP CONSTRAINT fk",
+        )?;
+        assert_modes(&dropped, "p", 0, ActivationMode::Ordinary);
+        assert_modes(&dropped, "c", 0, ActivationMode::Ordinary);
+        assert_modes(&base, "p", 2, ActivationMode::Disabled);
+        let recreated = schema_creation::apply(
+            schema_creation::child(dropped.freeze()),
+            "ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES p(id)",
+        )?;
+        assert_modes(&recreated, "p", 2, ActivationMode::Ordinary);
+        let removed = schema_creation::apply(recreated, "DROP TABLE p CASCADE")?;
+        assert_modes(&removed, "c", 0, ActivationMode::Ordinary);
+        Ok(())
+    }
+
+    #[test]
+    fn self_references_and_deferred_keys_have_distinct_roles() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TABLE t(id integer PRIMARY KEY, a integer REFERENCES t(id),
+              b integer REFERENCES t(id), UNIQUE(a) DEFERRABLE);
+             ALTER TABLE t DISABLE TRIGGER ALL",
+        )?;
+        assert_modes(&context, "t", 9, ActivationMode::Disabled);
+        let enabled = schema_creation::apply(
+            schema_creation::child(context.freeze()),
+            "ALTER TABLE t ENABLE TRIGGER ALL",
+        )?;
+        assert_modes(&enabled, "t", 9, ActivationMode::Ordinary);
+        Ok(())
+    }
+}
+
 impl crate::context::TriggerInfoRead for SchemaCatalog {
+    fn internal_trigger_mode(&self, identity: &InternalTriggerIdentity) -> ActivationMode {
+        if let Some(mode) = self.internal_modes.get(identity) {
+            *mode
+        } else if self.removed_generators.contains(identity.generator()) {
+            ActivationMode::Ordinary
+        } else {
+            self.base.internal_trigger_mode(identity)
+        }
+    }
+
     fn relation_activation_triggers(
         &self,
         relation: &FullName,
         scope: TriggerInventoryScope,
     ) -> Vec<TriggerInventoryMember> {
-        if scope.includes_internal() {
-            todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)");
-        }
+        let mut members = Vec::new();
         let refs = if let Some(table) = self.get_table_impl(relation) {
+            if scope.includes_internal() {
+                self.generated_inventory(table, &mut members);
+            }
             table.triggers()
         } else {
             self.foreign_table(relation)
                 .expect("resolved activation relation")
                 .triggers()
         };
-        refs.names()
-            .iter()
-            .map(|name| TriggerIdentity::postgres(relation, name))
-            .filter(|identity| self.trigger(identity).is_some())
-            .map(|identity| TriggerInventoryMember::new(&identity, false))
-            .collect()
+        members.extend(
+            refs.names()
+                .iter()
+                .map(|name| TriggerIdentity::postgres(relation, name))
+                .filter(|identity| self.trigger(identity).is_some())
+                .map(|identity| TriggerInventoryMember::new(&identity, false)),
+        );
+        members
     }
 
     fn partition_trigger_clones(&self, identity: &TriggerIdentity) -> Vec<TriggerIdentity> {
@@ -1628,6 +1805,12 @@ impl SchemaFileContext {
         mode: ActivationMode,
     ) -> Result<(), AnalysisError> {
         match identity {
+            ActivationIdentity::InternalTrigger(identity) => {
+                self.inner
+                    .catalog
+                    .internal_modes
+                    .insert(identity.clone(), mode);
+            }
             ActivationIdentity::Trigger(identity) => {
                 let mut trigger = self.trigger(identity).cloned().ok_or_else(|| {
                     AnalysisError::unexpected_input_error("resolved activation trigger is absent")

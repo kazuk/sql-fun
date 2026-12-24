@@ -85,7 +85,8 @@ pub use self::{
     text_search_template_info::{TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite},
     transformation_info::{TransformationInfoRead, TransformationInfoWrite},
     trigger_info::{
-        TriggerInfoRead, TriggerInfoWrite, TriggerInventoryMember, TriggerInventoryScope,
+        InternalTriggerIdentity, InternalTriggerRole, TriggerInfoRead, TriggerInfoWrite,
+        TriggerInventoryMember, TriggerInventoryScope,
     },
     type_hint::{ParameterTypeHintRead, ParameterTypeHintWrite},
     type_info::{TypeId, TypeInfoRead, TypeInfoWrite},

@@ -58,7 +58,7 @@ impl ViewDependents {
 /// get view definition
 pub trait ViewInfoRead {
     /// Inspect a view removed by a catalog cascade.
-    fn view_tombstone(&self, _name: &FullName) -> Option<&ViewTombstone> {
+    fn view_tombstone(&self, _name: &FullName) -> Option<ViewTombstone<'_>> {
         None
     }
 

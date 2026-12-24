@@ -532,7 +532,7 @@ macro_rules! forward_catalog_reads {
             fn view_tombstone(
                 &self,
                 name: &$crate::names::FullName,
-            ) -> Option<&$crate::sem::ViewTombstone> {
+            ) -> Option<$crate::sem::ViewTombstone<'_>> {
                 self.$catalog().view_tombstone(name)
             }
 

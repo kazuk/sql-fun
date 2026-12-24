@@ -212,7 +212,7 @@ impl RenameUpdates {
             catalog.store_table(&name, &table);
         }
         for (name, view) in self.views {
-            catalog.views.insert(&name, &view);
+            catalog.insert_view(&name, &view);
         }
         for index in self.indexes {
             catalog.store_index(&index);

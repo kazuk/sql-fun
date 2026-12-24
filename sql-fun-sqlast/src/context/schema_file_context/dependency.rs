@@ -4950,7 +4950,7 @@ impl IndexRenameTargetUpdate for CreateTableAs {
             return AnalysisError::raise_unexpected_none("renamed index materialized view");
         };
         let updated = view.updated_materialized(self);
-        context.inner.catalog.views.insert(name, &updated);
+        context.inner.catalog.insert_view(name, &updated);
         Ok(())
     }
 }

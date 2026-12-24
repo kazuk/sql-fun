@@ -278,31 +278,24 @@ impl ViewDropCause {
 
 /// A deleted view definition and its deletion provenance.
 #[derive(Debug, Clone)]
-pub struct ViewTombstone {
-    definition: ViewLike,
-    cause: ViewDropCause,
+pub struct ViewTombstone<'a> {
+    definition: &'a ViewLike,
+    cause: &'a ViewDropCause,
 }
 
-impl ViewTombstone {
-    pub(crate) const fn for_operator_drop(definition: ViewLike) -> Self {
-        Self {
-            definition,
-            cause: ViewDropCause::Operator,
-        }
-    }
-
-    pub(crate) const fn for_registered_drop(definition: ViewLike, cause: ViewDropCause) -> Self {
+impl<'a> ViewTombstone<'a> {
+    pub(crate) const fn new(definition: &'a ViewLike, cause: &'a ViewDropCause) -> Self {
         Self { definition, cause }
     }
 
     /// The former effective view declaration.
-    pub const fn definition(&self) -> &ViewLike {
-        &self.definition
+    pub const fn definition(&self) -> &'a ViewLike {
+        self.definition
     }
 
     /// The semantic DROP statement that removed the view.
-    pub const fn cause(&self) -> &ViewDropCause {
-        &self.cause
+    pub const fn cause(&self) -> &'a ViewDropCause {
+        self.cause
     }
 }
 

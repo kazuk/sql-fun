@@ -616,8 +616,7 @@ impl SchemaCatalog {
             self.rekey_table(old, new)?;
             ObjectKind::TABLE
         } else if let Some(view) = self.get_view_impl(old).cloned() {
-            self.views.insert(new, &view);
-            self.view_tombstones.remove(new);
+            self.rekey_view(old, new)?;
             if view.is_materialized() {
                 ObjectKind::MATERIALIZED_VIEW
             } else {
@@ -651,7 +650,6 @@ impl SchemaCatalog {
         dropped.insert(old.clone());
         dropped.remove(new);
         self.renamed_relations.remove(new);
-        self.view_tombstones.remove(new);
         if !index.is_unnamed_key() {
             self.objects.insert(&new.to_string(), Kind::index());
         }

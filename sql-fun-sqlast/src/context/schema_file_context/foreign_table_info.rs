@@ -185,7 +185,6 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         }
         let row = CreateCompositeType::new(table.name(), &fields);
         catalog.renamed_relations.remove(table.name());
-        catalog.view_tombstones.remove(table.name());
         catalog
             .objects
             .insert(&table.name().to_string(), Kind::ForeignTable);

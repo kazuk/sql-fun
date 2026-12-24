@@ -40,7 +40,7 @@ use crate::{
         SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
         TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
         TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
         ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
@@ -100,9 +100,9 @@ mod view_info;
 pub(crate) use self::dependency::{IndexRenameTargetUpdate, table_dependency_targets};
 
 use self::{
-    func_info::FunctionDefinitionCollection, ownership::LargeObjectDeclarations,
-    sequence_info::SequenceInfoCollection, table_info::TableDefinitionCollection,
-    view_info::ViewInformationCollection,
+    func_info::FunctionDefinitionCollection, layered_map::LayeredCatalogMap,
+    ownership::LargeObjectDeclarations, sequence_info::SequenceInfoCollection,
+    table_info::TableDefinitionCollection,
 };
 use crate::context::type_info::{GeneratedArrayNames, TypeDefinitionCollection};
 use ::sql_fun_core::SqlFunArgs;
@@ -197,7 +197,6 @@ pub(super) struct SchemaCatalog {
     dependencies: std::sync::Arc<DependencyLayer>,
     // Cascades from other statements mask the overload without DROP FUNCTION provenance.
     function_tombstones: std::collections::HashMap<OwnershipIdentity, Option<FunctionTombstone>>,
-    view_tombstones: std::collections::HashMap<FullName, ViewTombstone>,
     renamed_relations: std::collections::HashSet<FullName>,
     dropped_indexes: std::sync::Arc<std::collections::HashSet<FullName>>,
     renamed_types: std::collections::HashSet<FullName>,
@@ -245,7 +244,8 @@ pub(super) struct SchemaCatalog {
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     schema_comments: TrieMap<Option<String>>,
     comments: TrieMap<(ObjectKind, String)>,
-    views: ViewInformationCollection,
+    views: LayeredCatalogMap<FullName, ViewLike>,
+    materialized_spaces: indexmap::IndexMap<FullName, Option<String>>,
     // None masks an inherited transform. A missing key falls back to the parent catalog.
     transforms: std::collections::HashMap<TransformIdentity, Option<TransformDefinition>>,
     casts: std::collections::HashMap<
@@ -334,7 +334,6 @@ impl SchemaCatalog {
         Self {
             dependencies: Default::default(),
             function_tombstones: std::collections::HashMap::new(),
-            view_tombstones: std::collections::HashMap::new(),
             renamed_relations: std::collections::HashSet::new(),
             dropped_indexes: Default::default(),
             renamed_types: std::collections::HashSet::new(),
@@ -378,7 +377,8 @@ impl SchemaCatalog {
             sequences: SequenceInfoCollection::default(),
             schema_comments: TrieMap::default(),
             comments: TrieMap::default(),
-            views: ViewInformationCollection::default(),
+            views: LayeredCatalogMap::new(base),
+            materialized_spaces: Default::default(),
             transforms: Default::default(),
             casts: Default::default(),
             binary_operators: TrieMap::default(),
@@ -1027,7 +1027,7 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
     }
 
     fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
-        self.inner.catalog.views.insert(target, view);
+        self.inner.catalog.insert_view(target, view);
     }
 }
 
@@ -1441,7 +1441,7 @@ impl SchemaCatalog {
         for (key, kind) in self.objects.iter() {
             let name: FullName = key.parse().expect("canonical relation key");
             if self.renamed_relations.contains(&name)
-                || self.view_tombstones.contains_key(&name)
+                || self.dropped_view_masks_relation(&name)
                 || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
             {
                 continue;
@@ -1558,15 +1558,14 @@ impl BaseParseContext for SchemaCatalog {
 
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
         let identity = name.sqlite_identity();
-        if self.renamed_relations.contains(&identity)
-            || self.view_tombstones.contains_key(&identity)
+        if self.renamed_relations.contains(&identity) || self.dropped_view_masks_relation(&identity)
         {
             return None;
         }
         if let Some(name) = self.tables.sqlite_name(&identity) {
             Some(name)
-        } else if let Some(name) = self.views.sqlite_name(name) {
-            Some(name)
+        } else if self.views.get(&identity).is_some() {
+            Some(identity)
         } else {
             self.base.sqlite_relation_identity(name)
         }
@@ -1646,7 +1645,7 @@ impl SchemaFileContext {
                 .insert(target.clone(), Some(table));
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.dissociate_trigger(name);
-            self.inner.catalog.views.insert(target, &view);
+            self.inner.catalog.insert_view(target, &view);
         } else {
             self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
                 target,
@@ -1739,7 +1738,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
                 .insert(target.clone(), Some(table));
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.associate_trigger(name);
-            self.inner.catalog.views.insert(target, &view);
+            self.inner.catalog.insert_view(target, &view);
         } else {
             self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
                 target,

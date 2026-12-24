@@ -966,13 +966,13 @@ mod test_drop_function {
         assert!(result.context().problems().is_empty());
         let child = result.into_context().freeze();
         let function_tombstone = child.function_tombstone(&identity).unwrap();
-        let view_tombstone = child.view_tombstone(&view).unwrap();
+        let (_, view_cause) = child.deleted_view(&view).unwrap();
         assert!(function_tombstone.definition().source().is_some());
         assert_eq!(
             function_tombstone.cause().source().unwrap().source_path(),
             cascade_path
         );
-        let ViewDropCause::Function(cause) = view_tombstone.cause() else {
+        let ViewDropCause::Function(cause) = view_cause else {
             panic!("expected DROP FUNCTION provenance");
         };
         assert!(std::ptr::eq(function_tombstone.cause(), cause.as_ref()));

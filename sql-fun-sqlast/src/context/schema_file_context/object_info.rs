@@ -43,9 +43,7 @@ impl ObjectInfoRead for SchemaCatalog {
     fn schema_privilege_targets(&self, schema: &str) -> Vec<FullName> {
         let mut targets = self.base.schema_privilege_targets(schema);
         targets.retain(|key| {
-            !self.renamed_relations.contains(key)
-                && self.views.deleted(key).is_none()
-                && !self.objects.contains(&key.to_string())
+            !self.renamed_relations.contains(key) && !self.objects.contains(&key.to_string())
         });
         for (key, kind) in self.objects.iter() {
             if *kind != Kind::table()
@@ -71,7 +69,6 @@ impl ObjectInfoRead for SchemaCatalog {
         let mut targets = self.base.tablespace_candidates(space);
         targets.retain(|key| {
             !self.renamed_relations.contains(key)
-                && self.views.deleted(key).is_none()
                 && !self.objects.contains(&key.to_string())
                 && !self.materialized_spaces.contains_key(key)
         });
@@ -87,7 +84,7 @@ impl ObjectInfoRead for SchemaCatalog {
 
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
         let name = self.relation_identity(name);
-        if self.renamed_relations.contains(&name) || self.dropped_view_masks_relation(&name) {
+        if self.renamed_relations.contains(&name) {
             return None;
         }
         let kind = if let Some(kind) = self.objects.get(&name.to_string()) {

@@ -1441,7 +1441,6 @@ impl SchemaCatalog {
         for (key, kind) in self.objects.iter() {
             let name: FullName = key.parse().expect("canonical relation key");
             if self.renamed_relations.contains(&name)
-                || self.dropped_view_masks_relation(&name)
                 || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
             {
                 continue;
@@ -1558,8 +1557,7 @@ impl BaseParseContext for SchemaCatalog {
 
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
         let identity = name.sqlite_identity();
-        if self.renamed_relations.contains(&identity) || self.dropped_view_masks_relation(&identity)
-        {
+        if self.renamed_relations.contains(&identity) {
             return None;
         }
         if let Some(name) = self.tables.sqlite_name(&identity) {

@@ -529,11 +529,12 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().view_dependents(name)
             }
 
-            fn view_tombstone(
+            #[cfg(test)]
+            fn deleted_view(
                 &self,
                 name: &$crate::names::FullName,
-            ) -> Option<$crate::sem::ViewTombstone<'_>> {
-                self.$catalog().view_tombstone(name)
+            ) -> Option<(&$crate::sem::ViewLike, &$crate::sem::ViewDropCause)> {
+                self.$catalog().deleted_view(name)
             }
 
             fn get_view_by_id(

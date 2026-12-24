@@ -9,7 +9,7 @@ use crate::{
     },
     sem::{
         AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropSequence, DropView,
-        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan, ViewId, ViewLike,
+        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan, ViewId,
         ownership::RequestedIdentity,
     },
 };
@@ -273,29 +273,6 @@ impl ViewDropCause {
         } else {
             None
         }
-    }
-}
-
-/// A deleted view definition and its deletion provenance.
-#[derive(Debug, Clone)]
-pub struct ViewTombstone<'a> {
-    definition: &'a ViewLike,
-    cause: &'a ViewDropCause,
-}
-
-impl<'a> ViewTombstone<'a> {
-    pub(crate) const fn new(definition: &'a ViewLike, cause: &'a ViewDropCause) -> Self {
-        Self { definition, cause }
-    }
-
-    /// The former effective view declaration.
-    pub const fn definition(&self) -> &'a ViewLike {
-        self.definition
-    }
-
-    /// The semantic DROP statement that removed the view.
-    pub const fn cause(&self) -> &'a ViewDropCause {
-        self.cause
     }
 }
 

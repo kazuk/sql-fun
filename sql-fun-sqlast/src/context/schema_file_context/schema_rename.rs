@@ -41,27 +41,6 @@ impl SchemaFileContext {
         let source = DependencyIdentity::Schema(old.to_owned());
         let target = DependencyIdentity::Schema(new.to_owned());
         let namespace = SchemaName::from(new);
-        let mut types = HashSet::new();
-        for edge in catalog.registered_dependents(&source) {
-            match edge.dependent() {
-                DependencyIdentity::Type(TypeReference::Bound(reference)) => {
-                    types.insert(reference.id());
-                }
-                owner @ (DependencyIdentity::Table(_)
-                | DependencyIdentity::View(_)
-                | DependencyIdentity::ForeignTable(_)) => {
-                    for row in catalog.registered_dependents(owner) {
-                        if let DependencyIdentity::Type(TypeReference::Bound(reference)) =
-                            row.dependent()
-                            && !reference.is_array()
-                        {
-                            types.insert(reference.id());
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
         let mut keys = HashSet::new();
         catalog.visit_schema_keys(&mut |name, method| {
             if name.schema().is_some_and(|schema| schema.as_str() == old) {
@@ -79,24 +58,7 @@ impl SchemaFileContext {
             }
         }
         let catalog = &mut self.inner.catalog;
-        for id in types {
-            let Some((name, definition)) = catalog.type_declaration_impl(id) else {
-                continue;
-            };
-            if name.schema().is_none_or(|schema| schema.as_str() != old) {
-                continue;
-            }
-            let kind = if matches!(definition, TypeDefinition::Domain(_)) {
-                ObjectKind::DOMAIN
-            } else {
-                ObjectKind::TYPE
-            };
-            let name = name.clone();
-            let replacement = name.replace_schema(&namespace);
-            catalog.types.rekey(&name, &replacement)?;
-            catalog.rename_generated_array(&replacement);
-            catalog.rename_extension_member(kind, &name, &replacement);
-        }
+        catalog.move_schema_types(&source, old, &namespace)?;
         for (name, method) in keys {
             let replacement = name.replace_schema(&namespace);
             if let Some(method) = method {
@@ -525,6 +487,55 @@ mod tests {
 }
 
 impl SchemaCatalog {
+    fn move_schema_types(
+        &mut self,
+        source: &DependencyIdentity,
+        old: &str,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        // Named types depend directly on the schema. Row types depend on their relation.
+        let mut types = HashSet::new();
+        for edge in self.registered_dependents(source) {
+            match edge.dependent() {
+                DependencyIdentity::Type(TypeReference::Bound(reference)) => {
+                    types.insert(reference.id());
+                }
+                owner @ (DependencyIdentity::Table(_)
+                | DependencyIdentity::View(_)
+                | DependencyIdentity::ForeignTable(_)) => {
+                    for row in self.registered_dependents(owner) {
+                        if let DependencyIdentity::Type(TypeReference::Bound(reference)) =
+                            row.dependent()
+                            && !reference.is_array()
+                        {
+                            types.insert(reference.id());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for id in types {
+            let Some((name, definition)) = self.type_declaration_impl(id) else {
+                continue;
+            };
+            if name.schema().is_none_or(|schema| schema.as_str() != old) {
+                continue;
+            }
+            let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+                ObjectKind::DOMAIN
+            } else {
+                ObjectKind::TYPE
+            };
+            let name = name.clone();
+            let replacement = name.replace_schema(namespace);
+            self.types.rekey(&name, &replacement)?;
+            self.rename_generated_array(&replacement);
+            self.rename_extension_member(kind, &name, &replacement);
+        }
+        Ok(())
+    }
+
     fn move_schema_dependencies(
         &mut self,
         source: &DependencyIdentity,

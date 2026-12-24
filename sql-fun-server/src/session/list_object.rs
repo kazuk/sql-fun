@@ -81,6 +81,97 @@ fn named_summaries(
     });
 }
 
+#[cfg(test)]
+mod test_named_summaries {
+    use crate::{schema_cache::test_helpers::SchemaProject, session::list_object::named_summaries};
+    use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind};
+    use ::sql_fun_sqlast::{
+        PostgresDialect,
+        ast::Dialect,
+        context::{BaseContext, TypeInfoRead},
+        names::FullName,
+    };
+
+    #[test]
+    fn type_listing_uses_current_local_bindings_before_pagination() {
+        let project = SchemaProject::new();
+        let (args, metadata) = project.schema_environment();
+        let base = BaseContext::new(&args, &metadata).unwrap().into();
+        let parent = project.schema(
+            "parent.sql",
+            "
+            CREATE SCHEMA src;
+            CREATE TYPE src.mood AS ENUM ('ok');
+            CREATE TYPE public.retired AS ENUM ('old');
+            CREATE TYPE public.shared AS ENUM ('old');
+            CREATE TYPE public.untouched AS ENUM ('parent');",
+        );
+        let parent =
+            PostgresDialect::parse_schema_file(&parent, &base, &mut None, &args, &metadata)
+                .unwrap();
+        let parent = parent.base_context();
+        let child = project.schema(
+            "child.sql",
+            "
+            ALTER SCHEMA src RENAME TO dst;
+            ALTER TYPE public.shared ADD VALUE 'new';
+            DROP TYPE public.retired;
+            CREATE TYPE public.retired AS ENUM ('new');
+            CREATE TYPE public.transient AS ENUM ('temporary');
+            DROP TYPE public.transient;",
+        );
+        let child = PostgresDialect::parse_schema_file(&child, parent, &mut None, &args, &metadata)
+            .unwrap();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let child = child.base_context();
+        let shared = FullName::with_schema("public", "shared");
+        assert_eq!(
+            child.type_id_impl(&shared).unwrap(),
+            parent.type_id_impl(&shared).unwrap()
+        );
+        assert_ne!(child.get_type_impl(&shared), parent.get_type_impl(&shared));
+        let moved = FullName::with_schema("dst", "mood");
+        let original = FullName::with_schema("src", "mood");
+        let reused = FullName::with_schema("public", "retired");
+        let old = parent.type_id_impl(&reused).unwrap();
+        assert_eq!(
+            child.type_id_impl(&moved).unwrap(),
+            parent.type_id_impl(&original).unwrap()
+        );
+        assert_ne!(child.type_id_impl(&reused).unwrap(), old);
+        assert!(child.type_name_impl(old).is_none());
+        let filter = ListObjectArgs::new(
+            String::from("fixture").into(),
+            vec![ListObjectKind::Type],
+            None,
+            None,
+            None,
+        );
+        for (catalog, expected) in [
+            (child, vec!["dst.mood", "public.retired", "public.shared"]),
+            (
+                parent,
+                vec![
+                    "public.retired",
+                    "public.shared",
+                    "public.untouched",
+                    "src.mood",
+                ],
+            ),
+        ] {
+            let mut listed = Vec::new();
+            named_summaries(catalog, &filter, Dialect::postgres(), &mut listed);
+            listed.sort_by(|(_, a), (_, b)| a.qualified_name().cmp(b.qualified_name()));
+            assert_eq!(listed.len(), expected.len());
+            for ((_, summary), name) in listed.iter().zip(expected) {
+                let (schema, local) = name.split_once('.').unwrap();
+                assert_eq!(summary.qualified_name(), format!(r#""{schema}"."{local}""#));
+                assert_eq!(summary.resource_id(), format!("type:{name}"));
+            }
+        }
+    }
+}
+
 fn routine_summaries(
     catalog: &FrozenBaseContext,
     args: &ListObjectArgs,

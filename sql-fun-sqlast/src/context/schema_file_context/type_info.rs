@@ -1,4 +1,4 @@
-use crate::context::TypeEntry;
+use crate::context::{FrozenCatalog, type_info::TypeEntry};
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -12,7 +12,6 @@ use crate::{
             SchemaCatalog, SchemaFileContext, dependency::DependentNamedType,
             table_rename::RenameUpdates,
         },
-        type_info::TypeMap,
     },
     error::AnalysisError,
     names::{ColumnName, FullName, LocalName, TableName},
@@ -259,10 +258,13 @@ impl SchemaCatalog {
     }
 }
 
-impl TypeInfoRead for SchemaCatalog {
+impl FrozenCatalog for SchemaCatalog {
     fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
         self.types.get(name)
     }
+}
+
+impl TypeInfoRead for SchemaCatalog {
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.types.effective_id(name)
     }
@@ -340,9 +342,6 @@ impl TypeInfoRead for SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaFileContext {
-    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
-        self.inner.catalog.type_entry(name)
-    }
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.inner.catalog.type_id_impl(name)
     }
@@ -1120,32 +1119,5 @@ mod shell_membership_tests {
         assert_eq!(context.type_id_impl(&name), Some(shell_id));
         assert_eq!(context.extension_membership_history(&identity).len(), 1);
         Ok(())
-    }
-}
-
-impl TypeMap {
-    pub(super) fn insert_table_ref(&mut self, table_name: &TableName, id: TableId) {
-        let table_ref = TypeDefinition::table_ref(table_name, id);
-        self.store_definition(table_name.full_name(), table_ref, None);
-    }
-
-    pub(super) fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
-        self.store_definition(
-            name,
-            TypeDefinition::from(&create_enum.with_name(name)),
-            None,
-        );
-    }
-
-    pub(super) fn insert_create_composite_type(
-        &mut self,
-        name: &FullName,
-        create_comp_type: &CreateCompositeType,
-    ) {
-        self.store_definition(name, TypeDefinition::from(create_comp_type), None);
-    }
-
-    pub(super) fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
-        self.store_definition(name, TypeDefinition::from(create_domain), None);
     }
 }

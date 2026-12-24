@@ -1,6 +1,5 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
-use crate::context::TypeEntry;
 use crate::context::TypeId;
 use crate::{
     context::{BaseContext, BaseParseContext},
@@ -8,6 +7,15 @@ use crate::{
     sem::{CreateSequence, SequenceId, TypeDefinition, TypeReference},
 };
 use std::sync::Arc;
+
+use crate::context::type_info::TypeEntry;
+
+/// Only internal catalog providers can be frozen.
+pub(crate) trait FrozenCatalog: BaseParseContext {
+    fn type_entry(&self, _name: &FullName) -> Option<&TypeEntry> {
+        None
+    }
+}
 
 /// An owned, immutable schema context that can be shared across threads.
 ///
@@ -64,9 +72,13 @@ use std::sync::Arc;
 /// Metadata and arguments are immutable evidence of the parameters used to
 /// analyze the retained schema objects. Consumers must preserve this evidence.
 #[derive(Clone, Debug)]
-pub struct FrozenBaseContext(Arc<dyn BaseParseContext + Send + Sync>);
+pub struct FrozenBaseContext(Arc<dyn FrozenCatalog + Send + Sync>);
 
 impl FrozenBaseContext {
+    pub(super) fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+        self.0.type_entry(name)
+    }
+
     /// Project a type reference to its nominal name in this frozen catalog.
     pub fn type_reference_name<'a>(&'a self, reference: &'a TypeReference) -> Option<&'a FullName> {
         reference.name_in_catalog(self)
@@ -83,12 +95,12 @@ impl FrozenBaseContext {
     // substituted metadata or arguments, breaking that sealed evidence.
     pub(crate) fn new<T>(context: T) -> Self
     where
-        T: BaseParseContext + Send + Sync + 'static,
+        T: FrozenCatalog + Send + Sync + 'static,
     {
         Self(Arc::new(context))
     }
 
-    pub(crate) fn from_shared(context: Arc<dyn BaseParseContext + Send + Sync>) -> Self {
+    pub(crate) fn from_shared(context: Arc<dyn FrozenCatalog + Send + Sync>) -> Self {
         Self(context)
     }
 
@@ -853,9 +865,6 @@ forward_catalog_reads!(crate::context::SchemaFileContext, catalog, project_metad
 forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
-    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
-        self.catalog().type_entry(name)
-    }
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.catalog().type_id_impl(name)
     }

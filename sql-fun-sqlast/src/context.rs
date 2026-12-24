@@ -17,6 +17,7 @@ mod foreign_table_info;
 pub use foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite};
 mod foreign_server_info;
 mod frozen_base_context;
+pub(crate) use frozen_base_context::FrozenCatalog;
 mod function_info;
 mod index_info;
 mod object_info;
@@ -90,7 +91,7 @@ pub use self::{
         TriggerInfoRead, TriggerInfoWrite, TriggerInventoryMember, TriggerInventoryScope,
     },
     type_hint::{ParameterTypeHintRead, ParameterTypeHintWrite},
-    type_info::{TypeEntry, TypeId, TypeInfoRead, TypeInfoWrite},
+    type_info::{TypeId, TypeInfoRead, TypeInfoWrite},
     view_info::{
         ViewDeleteInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite, ViewInsertInfoRead,
         ViewMergeInfoRead, ViewUpdateInfoRead,

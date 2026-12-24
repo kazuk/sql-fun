@@ -30,11 +30,6 @@ impl TypeId {
 
 /// get type definition
 pub trait TypeInfoRead {
-    /// Effective declaration for frozen catalog inheritance.
-    #[doc(hidden)]
-    fn type_entry(&self, _name: &FullName) -> Option<&TypeEntry> {
-        None
-    }
     /// Identity of the nominal declaration visible under this catalog name.
     #[doc(hidden)]
     fn type_id_impl(&self, _name: &FullName) -> Option<TypeId> {
@@ -138,129 +133,9 @@ where
     fn insert_create_enum(&mut self, name: &FullName, create_enum_type: &CreateEnum);
 }
 
-use crate::context::{
-    FrozenBaseContext,
-    schema_file_context::TypeDeletion,
-    schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+pub(in crate::context) use crate::context::schema_file_context::layered_map::type_catalog::{
+    TypeEntry, TypeMap,
 };
-/// A catalog declaration shared by frozen and writable type layers.
-#[doc(hidden)]
-#[derive(Clone, Debug)]
-pub struct TypeEntry {
-    id: TypeId,
-    definition: TypeDefinition,
-}
-impl TypeEntry {
-    pub(super) const fn definition(&self) -> &TypeDefinition {
-        &self.definition
-    }
-}
-pub(super) type TypeMap = LayeredCatalogMap<FullName, TypeEntry>;
-
-impl Definition<FullName> for TypeEntry {
-    type Id = TypeId;
-    type Deletion = TypeDeletion;
-    fn identity(&self) -> TypeId {
-        self.id
-    }
-    fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.type_entry(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: TypeId) -> Option<&FullName> {
-        base.type_name_impl(id)
-    }
-}
-impl TypeMap {
-    pub(super) fn effective_id(&self, name: &FullName) -> Option<TypeId> {
-        Some(self.get(name)?.id)
-    }
-    pub(super) fn declaration(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
-        self.by_id(id)
-            .map(|(name, entry)| (name, &entry.definition))
-    }
-    pub(super) fn store_definition(
-        &mut self,
-        name: &FullName,
-        definition: TypeDefinition,
-        id: Option<TypeId>,
-    ) {
-        self.insert(
-            name,
-            TypeEntry {
-                id: id.unwrap_or_else(TypeId::allocate),
-                definition,
-            },
-        );
-    }
-    pub(in crate::context) fn bind(&self, reference: TypeReference) -> TypeReference {
-        let TypeReference::Unresolved(name) = &reference else {
-            return reference;
-        };
-        let id = self.effective_id(name.full_name());
-        if let Some(id) = id {
-            TypeReference::bound(id, reference.is_array() == Some(true))
-        } else {
-            reference
-        }
-    }
-
-    pub(in crate::context) fn bind_signature_type(&self, name: &str) -> TypeReference {
-        let reference = TypeReference::from_master_type_name(name);
-        self.bind_signature_reference(reference)
-    }
-
-    pub(in crate::context) fn bind_signature_reference(
-        &self,
-        reference: TypeReference,
-    ) -> TypeReference {
-        if reference.is_signature_placeholder() {
-            reference
-        } else {
-            self.bind(reference)
-        }
-    }
-
-    pub(in crate::context) fn definition_named(&self, name: &FullName) -> Option<&TypeDefinition> {
-        self.get_with(
-            name,
-            |entry| &entry.definition,
-            |base, name| base.get_type_impl(name),
-        )
-    }
-}
-
-#[cfg(test)]
-mod test_type_signatures {
-    use crate::context::type_info::TypeMap;
-    use crate::{
-        names::FullName,
-        sem::{TypeDefinition, TypeReference},
-    };
-
-    #[test]
-    fn bootstrap_binds_scalar_and_array_signatures_but_keeps_placeholders() {
-        let mut types = TypeMap::default();
-        for local in ["int4", "anyelement"] {
-            let name = FullName::with_schema("pg_catalog", local);
-            types.store_definition(&name, TypeDefinition::builtin(&name, None), None);
-        }
-        let scalar = FullName::with_schema("pg_catalog", "int4");
-        let id = types.effective_id(&scalar).unwrap();
-        assert_eq!(types.declaration(id).unwrap().0, &scalar);
-        assert_eq!(
-            types.bind_signature_type("int4"),
-            TypeReference::bound(id, false)
-        );
-        assert_eq!(
-            types.bind_signature_type("_int4"),
-            TypeReference::bound(id, true)
-        );
-        assert_eq!(
-            types.bind_signature_type("anyelement"),
-            TypeReference::from_master_type_name("anyelement")
-        );
-    }
-}
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::context) struct GeneratedArrayNames {

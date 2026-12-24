@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::sem::ViewDropCause;
 use crate::{
     context::dependency::{DependencyIdentity, DependencyRegistration},
     names::FullName,
@@ -59,7 +61,7 @@ impl ViewDependents {
 pub trait ViewInfoRead {
     /// Inspect retained deletion evidence in catalog tests.
     #[cfg(test)]
-    fn deleted_view(&self, _name: &FullName) -> Option<(&ViewLike, &crate::sem::ViewDropCause)> {
+    fn deleted_view(&self, _name: &FullName) -> Option<(&ViewLike, &ViewDropCause)> {
         None
     }
 

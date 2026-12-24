@@ -19,6 +19,8 @@ impl SchemaFileContext {
         let Some(mut table) = self.get_table_impl(target.full_name()).cloned() else {
             return AnalysisError::raise_unexpected_none("bound column rename table");
         };
+        // Capture owners before the dependency target and the stored column name diverge.
+        let sequences = self.sequences_owned_by(&target);
         let previous = table.clone();
         table.stage_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
@@ -42,7 +44,7 @@ impl SchemaFileContext {
                 .catalog
                 .rekey_dependency_target(&original, &renamed);
         }
-        for mut sequence in self.sequences_owned_by(&target) {
+        for mut sequence in sequences {
             if let Some(mut column) = sequence.owning_column().cloned() {
                 rename.rename_name(&mut column);
                 if sequence.owning_column() != Some(&column) {

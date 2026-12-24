@@ -188,8 +188,11 @@ impl SchemaFileContext {
                 indexes.push((index.name().clone(), index.clone().with_name(&target)));
             }
             for sequence in self.sequences_owned_by(&old) {
-                let target = sequence.name().replace_schema(schema);
-                moves.push((sequence, target));
+                let (original, _) = self
+                    .get_sequence_by_id(sequence.id())
+                    .expect("owned sequence");
+                let target = original.replace_schema(schema);
+                moves.push((original.clone(), sequence, target));
             }
         }
         for (original, replacement) in indexes {
@@ -197,16 +200,8 @@ impl SchemaFileContext {
         }
         let catalog = &mut self.inner.catalog;
         updates.commit(catalog);
-        for (sequence, target) in moves {
-            if let Some(schema) = key.schema() {
-                catalog.unregister_dependency(
-                    &DependencyIdentity::Schema(schema.as_str().to_owned()),
-                    &DependencyIdentity::Sequence(sequence.id()),
-                );
-            }
-            catalog.mask_sequence(sequence.id(), sequence.name());
-            catalog.store_sequence(&target, &sequence.with_catalog_name(&target));
-            catalog.rename_extension_member(ObjectKind::SEQUENCE, sequence.name(), &target);
+        for (original, sequence, target) in moves {
+            catalog.relocate_sequence(&original, &target, &sequence.with_catalog_name(&target))?;
         }
         let kind = if view.is_materialized() {
             ObjectKind::MATERIALIZED_VIEW
@@ -685,9 +680,7 @@ impl ViewInfoWrite for SchemaFileContext {
                 for mut sequence in sequences {
                     if sequence.owning_column() == Some(rename.requested()) {
                         sequence.rename_owning_column(rename.destination());
-                        self.inner
-                            .catalog
-                            .store_sequence(sequence.name(), &sequence);
+                        self.store_owned_sequence_update(&sequence);
                     }
                 }
             }

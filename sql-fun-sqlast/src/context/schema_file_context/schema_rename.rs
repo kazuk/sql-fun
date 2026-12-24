@@ -196,9 +196,8 @@ mod tests {
             assert_eq!(definition.name(), &old_seq);
             assert_eq!(context.get_sequence_impl(&seq).unwrap().id(), sequence);
 
-            let sequences = context.sequence_names();
             assert!(context.object_kind(&ft).is_some());
-            assert_eq!(sequences.iter().filter(|n| **n == seq).count(), 1);
+
             let indexes = context.indexes_for_table_id(table);
             assert_eq!(indexes.len(), 1);
             assert_eq!(indexes[0].id(), index);
@@ -210,7 +209,7 @@ mod tests {
         let moved = apply(child(parent.clone()), "ALTER SCHEMA src RENAME TO dst")?;
         assert_moved(&moved);
         assert!(moved.object_kind(&old_ft).is_none());
-        assert!(!moved.sequence_names().contains(&old_seq));
+        assert!(moved.get_sequence_impl(&old_seq).is_none());
         let inherited = child(moved.freeze());
         assert_moved(&inherited);
         assert!(inherited.foreign_table(&old_ft).is_none());
@@ -224,14 +223,7 @@ mod tests {
         assert_ne!(reused.foreign_table(&old_ft).unwrap().id(), foreign);
         assert_ne!(reused.get_sequence_impl(&old_seq).unwrap().id(), sequence);
         assert!(reused.object_kind(&old_ft).is_some());
-        assert_eq!(
-            reused
-                .sequence_names()
-                .iter()
-                .filter(|n| **n == old_seq)
-                .count(),
-            1
-        );
+        assert_eq!(reused.get_sequence_by_id(sequence).unwrap().0, &seq);
         assert_eq!(
             parent.foreign_table_binding(foreign).unwrap().name(),
             &old_ft
@@ -622,8 +614,8 @@ impl SchemaCatalog {
             } else {
                 ObjectKind::VIEW
             }
-        } else if let Some(sequence) = self.get_sequence_impl(old).cloned() {
-            self.sequences.insert(new, &sequence);
+        } else if self.get_sequence_impl(old).is_some() {
+            self.sequences.rekey(old, new)?;
             ObjectKind::SEQUENCE
         } else if self.foreign_table(old).is_some() {
             self.foreign_tables.rekey(old, new)?;

@@ -29,8 +29,8 @@ use crate::{
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
-        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
+        CreateRule, CreateSchema, CreateSequence, CreateTrigger, CursorInfo, DatabaseCollation,
+        DropCast, DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
         DropOperatorFamily, DropSchema, EventTriggerDefinition, ExtensionMembershipChange,
         ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
         LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
@@ -101,8 +101,7 @@ pub(crate) use self::dependency::{IndexRenameTargetUpdate, table_dependency_targ
 
 use self::{
     func_info::FunctionDefinitionCollection, layered_map::LayeredCatalogMap,
-    ownership::LargeObjectDeclarations, sequence_info::SequenceInfoCollection,
-    table_info::TableDefinitionCollection,
+    ownership::LargeObjectDeclarations, table_info::TableDefinitionCollection,
 };
 use crate::context::type_info::{GeneratedArrayNames, TypeDefinitionCollection};
 use ::sql_fun_core::SqlFunArgs;
@@ -240,7 +239,7 @@ pub(super) struct SchemaCatalog {
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     variables: TrieMap<SemScalarExpr>,
     schemas: TrieMap<Option<CreateSchema>>,
-    sequences: SequenceInfoCollection,
+    sequences: LayeredCatalogMap<FullName, CreateSequence>,
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     schema_comments: TrieMap<Option<String>>,
     comments: TrieMap<(ObjectKind, String)>,
@@ -374,7 +373,7 @@ impl SchemaCatalog {
             extension_memberships: std::collections::HashMap::new(),
             variables: TrieMap::default(),
             schemas: TrieMap::default(),
-            sequences: SequenceInfoCollection::default(),
+            sequences: LayeredCatalogMap::new(base),
             schema_comments: TrieMap::default(),
             comments: TrieMap::default(),
             views: LayeredCatalogMap::new(base),

@@ -383,7 +383,7 @@ impl SchemaCatalog {
 
     pub(super) fn store_sequence(&mut self, name: &FullName, definition: &CreateSequence) {
         self.renamed_relations.remove(name);
-        self.sequences.insert(name, definition);
+        self.sequences.insert(name, definition.clone());
         self.register_namespace(
             name,
             OwnedSequence::registration(definition.id(), DependencyKind::Normal),

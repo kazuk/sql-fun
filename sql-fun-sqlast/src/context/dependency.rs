@@ -227,6 +227,11 @@ impl DependencyIdentity {
         name: &FullName,
     ) -> Vec<FullName> {
         let mut roots = vec![Self::Relation(name.clone())];
+        if let Some(id) = context.type_id_impl(name) {
+            for array in [false, true] {
+                roots.push(Self::Type(TypeReference::bound(id, array)));
+            }
+        }
         if let Some(table) = context.get_table_impl(name) {
             roots.push(Self::Table(table.id()));
             // Foreign keys can bind to a supporting index instead of the table.
@@ -295,10 +300,14 @@ impl DependencyIdentity {
                 }
                 let owner = match dependent {
                     Self::Constraint(id, _)
+                    | Self::TableColumn(id, _)
+                    | Self::ColumnDefault(id, _)
                     | Self::InlineForeignKey(id, _)
                     | Self::GeneratedColumn(id, _)
                     | Self::InlineCheck(id, _, _) => Self::Table(*id),
-                    Self::View(id) => Self::View(*id),
+                    Self::View(id) | Self::ViewColumn(id, _) | Self::ViewColumnDefault(id, _) => {
+                        Self::View(*id)
+                    }
                     Self::Table(id) => Self::Table(*id),
                     _ => {
                         let Some(owner) = dependent.rule_or_trigger_owner() else {

@@ -12,15 +12,15 @@ use crate::{
     },
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
     },
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
         CreateTable, CreateTrigger, DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity,
-        SemAst, TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
-        problem::CreationProblem, search_path::expand_relation_search_path,
+        SemAst, SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity,
+        TriggerIdentity, problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -178,6 +178,7 @@ impl CatalogDependent for NamedCheck {
 
 impl Definition<FullName> for CreateTable {
     type Id = TableId;
+    type Deletion = SourcePathWithSpan;
     fn identity(&self) -> TableId {
         self.id()
     }
@@ -194,6 +195,7 @@ pub struct TableDefinitionCollection {
     children: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
     partitions: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
     definitions: LayeredCatalogMap<FullName, CreateTable>,
+    constraints: ConstraintIndex,
 }
 
 impl TableDefinitionCollection {
@@ -202,11 +204,8 @@ impl TableDefinitionCollection {
             children: Default::default(),
             partitions: Default::default(),
             definitions: LayeredCatalogMap::new(base),
+            constraints: ConstraintIndex::new(base),
         }
-    }
-
-    pub(super) fn local_keys(&self) -> impl Iterator<Item = &FullName> {
-        self.definitions.local_keys()
     }
 
     pub(super) fn sqlite_name(&self, name: &FullName) -> Option<FullName> {
@@ -216,15 +215,80 @@ impl TableDefinitionCollection {
 
     pub(super) fn insert_create_table(&mut self, name: &FullName, mut definition: CreateTable) {
         definition.publish_generated_sequences();
+        if let Some(old) = self.definitions.get(name) {
+            self.constraints.update(name, old, false);
+        }
+        self.constraints.update(name, &definition, true);
         self.definitions.insert(name, definition);
     }
 
-    pub(super) fn rekey(&mut self, old: &FullName, new: &FullName) -> bool {
-        self.definitions.rekey(old, new)
+    fn remove(&mut self, key: &FullName, table: CreateTable, source: SourcePathWithSpan) {
+        let (removed, _) = self
+            .definitions
+            .remove(key, table, source)
+            .expect("resolved table");
+        self.constraints.update(key, removed, false);
+    }
+
+    pub(super) fn rekey(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
+        self.definitions.rekey(old, new)?;
+        let table = self.definitions.get(new).expect("moved table");
+        self.constraints.update(old, table, false);
+        self.constraints.update(new, table, true);
+        Ok(())
+    }
+}
+
+use std::collections::{HashMap, HashSet};
+
+/// Copy only the affected name's owner set on first write in a layer.
+/// An empty set masks every inherited owner of that name.
+#[derive(Clone, Debug)]
+struct ConstraintIndex {
+    base: FrozenBaseContext,
+    bindings: HashMap<FullName, HashSet<TableId>>,
+}
+
+impl ConstraintIndex {
+    fn new(base: &FrozenBaseContext) -> Self {
+        Self {
+            base: base.clone(),
+            bindings: HashMap::new(),
+        }
+    }
+
+    fn get(&self, key: &FullName) -> Option<&HashSet<TableId>> {
+        match self.bindings.get(key) {
+            Some(ids) => Some(ids),
+            None => self.base.constraint_bindings(key),
+        }
+    }
+
+    fn update(&mut self, key: &FullName, table: &CreateTable, add: bool) {
+        for name in table.stored_constraint_names() {
+            let qualified = key.replace_local_name(name);
+            let ids = self.bindings.entry(qualified).or_insert_with_key(|key| {
+                self.base
+                    .constraint_bindings(key)
+                    .cloned()
+                    .unwrap_or_default()
+            });
+            if add {
+                ids.insert(table.id());
+            } else {
+                ids.remove(&table.id());
+            }
+        }
     }
 }
 
 impl SchemaCatalog {
+    pub(super) fn rekey_table(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
+        self.tables.rekey(old, new)?;
+        self.renamed_types.remove(new);
+        Ok(())
+    }
+
     pub(super) fn sync_inheritance(
         &mut self,
         child: &DependencyIdentity,
@@ -274,6 +338,9 @@ impl SchemaCatalog {
 }
 
 impl TableInfoRead for SchemaCatalog {
+    fn constraint_bindings(&self, key: &FullName) -> Option<&HashSet<TableId>> {
+        self.tables.constraints.get(key)
+    }
     fn inheritance_children(&self, parent: &DependencyIdentity) -> &[DependencyIdentity] {
         self.tables
             .children
@@ -323,6 +390,9 @@ impl SchemaFileContext {
             return AnalysisError::raise_unexpected_input("table scheduled for removal is missing");
         };
         let (name, table) = (name.clone(), table.clone());
+        let Some(deletion) = source.source_span() else {
+            return AnalysisError::raise_unexpected_none("table deletion source");
+        };
         let member = OwnershipIdentity::named(ObjectKind::TABLE, &name);
         if let Some(extension) = self.extension_membership(&member) {
             let change =
@@ -346,9 +416,7 @@ impl SchemaFileContext {
         self.inner
             .catalog
             .tables
-            .definitions
-            .remove(&name, table)
-            .expect("resolved table");
+            .remove(&name, table, deletion.clone());
         self.inner.catalog.renamed_relations.insert(name);
         Ok(())
     }
@@ -815,9 +883,7 @@ impl SchemaFileContext {
             .expect("bound row type")
             .clone();
         let catalog = &mut self.inner.catalog;
-        if !catalog.tables.rekey(&original, destination) {
-            return AnalysisError::raise_unexpected_input("invalid table move");
-        }
+        catalog.rekey_table(&original, destination)?;
         let namespace = DependencyIdentity::Schema(
             original
                 .schema()
@@ -1345,12 +1411,10 @@ impl TableInfoWrite for SchemaFileContext {
             let mut table = table;
             table.push_drop_statement(drop_table);
             let key = self.inner.catalog.relation_identity(&key);
-            self.inner
-                .catalog
-                .tables
-                .definitions
-                .remove(&key, table)
-                .expect("resolved table");
+            let Some(deletion) = self.inner.catalog.source.clone() else {
+                return AnalysisError::raise_unexpected_none("table deletion source");
+            };
+            self.inner.catalog.tables.remove(&key, table, deletion);
             self.inner.catalog.renamed_relations.insert(key);
         }
         Ok(self)

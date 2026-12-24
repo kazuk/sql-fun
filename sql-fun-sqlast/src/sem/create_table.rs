@@ -1837,25 +1837,41 @@ impl CreateTable {
         self.alter_statements.push(source.clone());
     }
 
-    pub(crate) fn named_inline_constraints(
-        &self,
-        name: &str,
-    ) -> impl Iterator<Item = &ColumnConstraint> {
+    pub(crate) fn stored_constraint_names(&self) -> impl Iterator<Item = &str> {
+        self.constraints
+            .values()
+            .map(Constraint::name)
+            .filter(|name| !name.is_empty())
+            .chain(self.inline_constraint_names().map(|(name, _)| name))
+    }
+
+    fn inline_constraint_names(&self) -> impl Iterator<Item = (&str, &ColumnConstraint)> {
         self.columns
             .0
             .iter()
             .flat_map(ColumnDefinition::constraints)
-            .filter(move |constraint| {
-                constraint
-                    .as_check()
-                    .is_some_and(|check| check.name() == Some(name))
-                    || constraint
-                        .as_foreign_key()
-                        .is_some_and(|key| key.name() == Some(name))
-                    || constraint
-                        .as_nullability()
-                        .is_some_and(|value| value.is_not_null() && value.name() == Some(name))
+            .filter_map(|constraint| {
+                let name = if let Some(check) = constraint.as_check() {
+                    check.name()
+                } else if let Some(key) = constraint.as_foreign_key() {
+                    key.name()
+                } else if let Some(value) = constraint.as_nullability()
+                    && value.is_not_null()
+                {
+                    value.name()
+                } else {
+                    None
+                };
+                Some((name?, constraint))
             })
+    }
+
+    pub(crate) fn named_inline_constraints(
+        &self,
+        name: &str,
+    ) -> impl Iterator<Item = &ColumnConstraint> {
+        self.inline_constraint_names()
+            .filter_map(move |(key, constraint)| if key == name { Some(constraint) } else { None })
     }
 
     /// Look up an explicitly named table constraint.

@@ -44,7 +44,10 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
     assert!(parent.dependency_targets(&array_type).contains(&row_type));
     assert!(parent.dependency_targets(&sequence).contains(&column));
 
+    use crate::{StringSpan, context::MutSourcePathWithSpan, sem::SourcePathWithSpan};
     let mut context = child(parent.clone());
+    let deletion = SourcePathWithSpan::new("drop.sql", &StringSpan::new(23, 31));
+    context.set_source_path_with_span(&deletion);
     let statement =
         public_analysis::statement("DROP TABLE public.items CASCADE", Dialect::postgres());
     let StatementNode::DropTable(ast) = statement.node() else {
@@ -80,6 +83,16 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
             .is_none()
     );
     let dropped = context.apply_drop_table(&drop)?;
+    let (removed, location) = dropped
+        .inner
+        .catalog
+        .tables
+        .definitions
+        .deleted(&name)
+        .unwrap();
+    assert_eq!(removed.id(), id);
+    assert_eq!(location.source_path(), deletion.source_path());
+    assert_eq!(location.span(), deletion.span());
     assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
     assert!(dropped.object_kind(&name).is_none());
     assert!(dropped.get_table_impl(&name).is_none());

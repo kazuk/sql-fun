@@ -121,7 +121,8 @@ pub trait BaseParseContext:
     /// Enumerate retained routine definitions supplied by this layer.
     fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &CreateFunction)) {}
 
-    /// Enumerate objects identified by name that belong to this catalog layer.
+    /// Scan this layer's named objects for external listing and inspection.
+    /// Cost grows with the layer size. Internal analysis must use targeted lookups.
     fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         #[cfg(test)]
         panic!("This API is for external use only");
@@ -212,7 +213,14 @@ pub trait BaseParseContext:
 
     /// Whether another relation in the same namespace has this constraint name.
     fn constraint_name_exists_in_namespace(&self, target: &FullName, name: &str) -> bool {
-        !self.constraint_owners(target, name).is_empty()
+        let Some(ids) = self.constraint_bindings(&target.replace_local_name(name)) else {
+            return false;
+        };
+        ids.len() > 1
+            || ids.iter().any(|id| {
+                self.get_table_by_id(*id)
+                    .is_some_and(|(key, _)| key != target)
+            })
     }
 
     /// get SQL file path

@@ -813,6 +813,33 @@ impl TryFrom<&syn::NullTest> for NullTest {
     }
     ```
 
+### Guard external-only expensive APIs
+
+Some public APIs perform expensive operations required by external consumers,
+for example, enumerating a catalog for a server's listing API. Do not call
+these APIs from internal processing merely because they are available.
+
+- Document the operation's cost and its external-only contract in rustdoc.
+- Guard the public entry point with a test-only panic to detect internal calls
+  during the defining crate's unit tests:
+
+  ```rust
+  #[cfg(test)]
+  panic!("This is an external-facing API. Internal use is prohibited.");
+  ```
+
+  Use `#[cfg(not(test))]` for the normal implementation where needed to avoid
+  unreachable-code warnings.
+- Keep normal internal operations separate and expose intent-specific methods
+  rather than making callers enumerate and filter entire collections.
+- Verify legitimate external use in the consuming crate's existing tests.
+  Cargo compiles the dependency without `cfg(test)` for those tests. The guard
+  detects calls exercised by the defining crate's unit tests; it does not
+  statically prohibit calls or cover every execution path.
+
+Apply this pattern only to APIs intentionally reserved for external use, not to
+all public functions or all expensive operations.
+
 ### Grow shared operations
 
 The collection traversal rule keeps syntax-specific interpretation small and

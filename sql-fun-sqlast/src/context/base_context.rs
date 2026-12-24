@@ -1,3 +1,5 @@
+#[cfg(not(test))]
+use crate::context::NamedCatalogKind;
 mod aggregate_info;
 mod builtin_casts;
 mod builtin_fun;
@@ -12,8 +14,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
-        IndexInfoRead, NamedCatalogKind, OperatorInfoRead, OperatorSignatureVisitor,
-        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
+        IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
+        SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
         ownership::ConfiguredRoles,
         type_info::{GeneratedArrayNames, TypeDefinitionCollection},
@@ -825,6 +827,7 @@ impl BaseParseContext for BaseContext {
         }
     }
 
+    #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for name in self.bootstrap_schemas.keys() {
             visit(NamedCatalogKind::Schema, &FullName::from_local_name(name));

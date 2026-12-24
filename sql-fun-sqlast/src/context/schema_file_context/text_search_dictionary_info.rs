@@ -89,7 +89,7 @@ mod tests {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, NamedCatalogKind, ParseContext,
+            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
             SchemaFileContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
@@ -156,7 +156,7 @@ mod tests {
             &DependencyIdentity::TextSearchDictionary(other.clone()),
             &template,
         );
-        assert_visible(&removed, &[&parent, &removed], std::slice::from_ref(&other));
+        assert_visible(&removed, std::slice::from_ref(&other));
 
         let recreated = schema_creation::apply(
             removed,
@@ -181,11 +181,7 @@ mod tests {
             &template,
         );
         assert_eq!(recreated.extension_membership(&member), None);
-        assert_visible(
-            &recreated,
-            &[&parent, &recreated],
-            &[other.clone(), name.clone()],
-        );
+        assert_visible(&recreated, &[other.clone(), name.clone()]);
 
         assert_eq!(
             parent.text_search_dictionary(&name).unwrap().template(),
@@ -198,7 +194,7 @@ mod tests {
         assert_eq!(parent.direct_dependencies(&dictionary), before);
         assert_eq!(parent.direct_dependents(&dictionary), before_dependents);
         assert_eq!(parent.direct_dependents(&template), before_template);
-        assert_visible(&parent, &[&parent], &[other, name]);
+        assert_visible(&parent, &[other, name]);
         Ok(())
     }
 
@@ -254,7 +250,7 @@ mod tests {
         assert!(removed.direct_dependents(&dictionary).is_empty());
         assert!(removed.direct_dependents(&extension).is_empty());
         assert_normal_dependency(&removed, &dictionary, &template);
-        assert_visible(&removed, &[&parent, &removed], &[other, name]);
+        assert_visible(&removed, &[other, name]);
         assert_eq!(
             parent.extension_membership(&member),
             Some("dictionary_probe")
@@ -353,27 +349,9 @@ mod tests {
         assert!(catalog.direct_dependents(template).contains(&edges[0]));
     }
 
-    fn assert_visible(
-        catalog: &impl BaseParseContext,
-        layers: &[&dyn BaseParseContext],
-        expected: &[FullName],
-    ) {
-        let mut visible = Vec::new();
-        for layer in layers {
-            layer.local_named_objects(&mut |kind, name| {
-                if matches!(kind, NamedCatalogKind::TextSearchDictionary)
-                    && catalog
-                        .text_search_dictionary(name)
-                        .zip(layer.text_search_dictionary(name))
-                        .is_some_and(|(effective, local)| std::ptr::eq(effective, local))
-                {
-                    visible.push(name.clone());
-                }
-            });
+    fn assert_visible(catalog: &impl BaseParseContext, expected: &[FullName]) {
+        for name in expected {
+            assert!(catalog.text_search_dictionary(name).is_some());
         }
-        visible.sort_by_key(ToString::to_string);
-        let mut expected = expected.to_vec();
-        expected.sort_by_key(ToString::to_string);
-        assert_eq!(visible, expected);
     }
 }

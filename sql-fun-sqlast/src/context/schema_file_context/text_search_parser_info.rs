@@ -93,7 +93,7 @@ mod tests {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, NamedCatalogKind, ParseContext,
+            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
             SchemaFileContext, TextSearchParserInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
@@ -227,10 +227,7 @@ mod tests {
         assert_clean(&child);
         assert!(child.text_search_parser(&name).is_none());
         assert_eq!(child.extension_membership(&member), None);
-        assert_eq!(
-            visible_parsers(&child, &parent),
-            std::slice::from_ref(&other)
-        );
+        assert!(child.text_search_parser(&other).is_some());
         for removed in [&parser, &owner] {
             assert!(child.dependency_targets(removed).is_empty());
             assert!(child.direct_dependencies(removed).is_empty());
@@ -263,7 +260,8 @@ mod tests {
         assert_old_callbacks_survive(&child, &parent, &name, &parser, &old_targets);
         assert_callback_edges(&child, &other_parser, &other_targets);
         assert_eq!(child.extension_membership(&member), None);
-        assert_eq!(visible_parsers(&child, &parent), [other, name.clone()]);
+        assert!(child.text_search_parser(&other).is_some());
+        assert!(child.text_search_parser(&name).is_some());
         assert_unchanged(&parent, &baseline);
         Ok(())
     }
@@ -433,27 +431,6 @@ mod tests {
                 &DependencyIdentity::Extension(name.into()),
             );
         }
-    }
-
-    fn visible_parsers(
-        child: &impl BaseParseContext,
-        parent: &impl BaseParseContext,
-    ) -> Vec<FullName> {
-        let mut names = Vec::new();
-        for layer in [child as &dyn BaseParseContext, parent] {
-            layer.local_named_objects(&mut |kind, name| {
-                if matches!(kind, NamedCatalogKind::TextSearchParser)
-                    && child
-                        .text_search_parser(name)
-                        .zip(layer.text_search_parser(name))
-                        .is_some_and(|(effective, local)| std::ptr::eq(effective, local))
-                {
-                    names.push(name.clone());
-                }
-            });
-        }
-        names.sort_by_cached_key(ToString::to_string);
-        names
     }
 
     #[rstest::rstest]

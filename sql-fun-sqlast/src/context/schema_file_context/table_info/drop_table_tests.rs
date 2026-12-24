@@ -82,7 +82,7 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
     let dropped = context.apply_drop_table(&drop)?;
     assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
     assert!(dropped.object_kind(&name).is_none());
-    assert!(!dropped.relation_names().contains(&name));
+    assert!(dropped.get_table_impl(&name).is_none());
     assert!(dropped.get_table_by_id(id).is_none());
     assert!(dropped.type_declaration_impl(row).is_none());
     assert!(dropped.array_type_by_catalog_name(&array_name).is_none());
@@ -279,5 +279,30 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
     assert!(recreated.extension_exists("ext"));
     assert_eq!(recreated.extension_membership(&sequence_member), None);
     assert!(recreated.get_table_impl(&table).is_some());
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
+fn sqlite_drop_masks_inherited_identity_and_allows_recreation() -> testresult::TestResult {
+    use crate::test_helpers::schema_creation::{apply_sqlite, sqlite_context};
+    let parent = apply_sqlite(sqlite_context(), "CREATE TABLE main.t(id)")?.freeze();
+    let name = FullName::with_schema("main", "t");
+    let id = parent.get_table_impl(&name).unwrap().id();
+    let dropped = apply_sqlite(child(parent.clone()), "DROP TABLE main.T")?;
+    assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+    assert!(dropped.get_table_impl(&name).is_none());
+    assert!(dropped.get_table_by_id(id).is_none());
+    assert!(dropped.object_kind(&name).is_none());
+    let skipped = apply_sqlite(dropped, "DROP TABLE IF EXISTS main.t")?;
+    let recreated = apply_sqlite(skipped, "CREATE TABLE main.t(other)")?;
+    assert!(
+        recreated.problems().is_empty(),
+        "{:?}",
+        recreated.problems()
+    );
+    assert_ne!(recreated.get_table_impl(&name).unwrap().id(), id);
+    assert!(recreated.get_table_by_id(id).is_none());
+    assert_eq!(parent.get_table_impl(&name).unwrap().id(), id);
     Ok(())
 }

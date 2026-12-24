@@ -47,6 +47,18 @@ impl SchemaFileContext {
                 keys.insert((name.clone(), method.map(str::to_owned)));
             }
         });
+        for (name, method) in &keys {
+            if method.is_none()
+                && catalog.get_table_impl(name).is_some()
+                && catalog
+                    .get_table_impl(&name.replace_schema(&namespace))
+                    .is_some()
+            {
+                return AnalysisError::raise_unexpected_input(
+                    "schema rename would overwrite a table",
+                );
+            }
+        }
         let catalog = &mut self.inner.catalog;
         for (name, method) in keys {
             let replacement = name.replace_schema(&namespace);
@@ -105,10 +117,10 @@ mod tests {
         let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", child(parent.clone()))?;
         assert!(removed.foreign_table_by_id(id).is_none());
         assert!(removed.foreign_table(&current).is_none());
-        assert!(!removed.relation_names().contains(&current));
+        assert!(removed.object_kind(&current).is_none());
         assert_eq!(parent.foreign_table_binding(id).unwrap().name(), &current);
         assert_eq!(parent.foreign_table(&current).unwrap().id(), id);
-        assert!(parent.relation_names().contains(&current));
+        assert!(parent.object_kind(&current).is_some());
         Ok(())
     }
 
@@ -134,9 +146,9 @@ mod tests {
             "ALTER SCHEMA src RENAME TO dst; CREATE SCHEMA src;",
         )?;
         let reused = schema_postgres(replacement, moved)?;
-        let names = reused.relation_names();
+
         for key in [&old, &current] {
-            assert_eq!(names.iter().filter(|name| *name == key).count(), 1, "{key}");
+            assert!(reused.object_kind(key).is_some(), "{key}");
         }
         assert!(reused.foreign_table(&old).is_none());
         assert_eq!(reused.foreign_table(&current).unwrap().id(), id);
@@ -185,9 +197,9 @@ mod tests {
             assert_eq!(name, &seq);
             assert_eq!(definition.name(), &old_seq);
             assert_eq!(context.get_sequence_impl(&seq).unwrap().id(), sequence);
-            let relations = context.relation_names();
+
             let sequences = context.sequence_names();
-            assert_eq!(relations.iter().filter(|n| **n == ft).count(), 1);
+            assert!(context.object_kind(&ft).is_some());
             assert_eq!(sequences.iter().filter(|n| **n == seq).count(), 1);
             let indexes = context.indexes_for_table_id(table);
             assert_eq!(indexes.len(), 1);
@@ -199,7 +211,7 @@ mod tests {
         };
         let moved = apply(child(parent.clone()), "ALTER SCHEMA src RENAME TO dst")?;
         assert_moved(&moved);
-        assert!(!moved.relation_names().contains(&old_ft));
+        assert!(moved.object_kind(&old_ft).is_none());
         assert!(!moved.sequence_names().contains(&old_seq));
         let inherited = child(moved.freeze());
         assert_moved(&inherited);
@@ -213,14 +225,7 @@ mod tests {
         assert_moved(&reused);
         assert_ne!(reused.foreign_table(&old_ft).unwrap().id(), foreign);
         assert_ne!(reused.get_sequence_impl(&old_seq).unwrap().id(), sequence);
-        assert_eq!(
-            reused
-                .relation_names()
-                .iter()
-                .filter(|n| **n == old_ft)
-                .count(),
-            1
-        );
+        assert!(reused.object_kind(&old_ft).is_some());
         assert_eq!(
             reused
                 .sequence_names()
@@ -609,10 +614,8 @@ impl SchemaCatalog {
             self.move_schema_index(old, new);
             return;
         }
-        let object = if let Some(table) = self.get_table_impl(old).cloned() {
-            self.renamed_tables.insert(old.clone());
-            self.renamed_tables.remove(new);
-            self.tables.insert_create_table(new, table);
+        let object = if self.get_table_impl(old).is_some() {
+            assert!(self.tables.rekey(old, new), "validated schema rename");
             ObjectKind::TABLE
         } else if let Some(view) = self.get_view_impl(old).cloned() {
             self.views.insert(new, &view);

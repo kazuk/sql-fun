@@ -6,8 +6,16 @@ use crate::{
 /// Read the kind at an exact qualified identity, without search-path expansion.
 /// Mutation belongs exclusively to definition write/update operations.
 pub trait ObjectInfoRead {
-    /// Effective table and view catalog identities available for dependency updates.
-    fn relation_names(&self) -> Vec<FullName> {
+    /// Eligible relation names for ALL TABLES IN SCHEMA.
+    fn schema_privilege_targets(&self, _schema: &str) -> Vec<FullName> {
+        Vec::new()
+    }
+    /// Materialized views requiring owner checks for a tablespace move.
+    fn tablespace_candidates(&self, _space: &str) -> Vec<FullName> {
+        Vec::new()
+    }
+    /// Other tables in the namespace that already use a constraint name.
+    fn constraint_owners(&self, _target: &FullName, _name: &str) -> Vec<FullName> {
         Vec::new()
     }
 

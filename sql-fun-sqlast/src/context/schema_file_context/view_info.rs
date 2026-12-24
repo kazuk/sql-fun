@@ -114,12 +114,8 @@ impl CatalogDependent for DependentViewColumnDefault {
 }
 
 impl ViewInformationCollection {
-    pub(super) fn append_names(&self, names: &mut Vec<FullName>) {
-        for name in &self.names {
-            if !names.contains(name) {
-                names.push(name.clone());
-            }
-        }
+    pub(super) fn local_keys(&self) -> impl Iterator<Item = &FullName> {
+        self.names.iter()
     }
 
     pub(super) fn sqlite_name(&self, name: &FullName) -> Option<FullName> {
@@ -129,7 +125,7 @@ impl ViewInformationCollection {
             .cloned()
     }
 
-    fn get(&self, key: &FullName) -> Option<&ViewLike> {
+    pub(super) fn get(&self, key: &FullName) -> Option<&ViewLike> {
         self.definitions.get(&key.to_string())
     }
 

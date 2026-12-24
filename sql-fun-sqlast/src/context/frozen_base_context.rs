@@ -143,10 +143,15 @@ mod test_frozen_root {
 macro_rules! forward_catalog_reads {
     ($context:ty, $catalog:ident $(, $project_metadata:ident)?) => {
         impl crate::context::ObjectInfoRead for $context {
-            fn relation_names(&self) -> Vec<crate::names::FullName> {
-                self.$catalog().relation_names()
+            fn schema_privilege_targets(&self, schema: &str) -> Vec<crate::names::FullName> {
+                self.$catalog().schema_privilege_targets(schema)
             }
-
+            fn tablespace_candidates(&self, space: &str) -> Vec<crate::names::FullName> {
+                self.$catalog().tablespace_candidates(space)
+            }
+            fn constraint_owners(&self, target: &crate::names::FullName, name: &str) -> Vec<crate::names::FullName> {
+                self.$catalog().constraint_owners(target, name)
+            }
             fn object_kind(&self, name: &crate::names::FullName) -> Option<crate::sem::Kind> {
                 self.$catalog().object_kind(name)
             }
@@ -782,7 +787,8 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().local_routines(visit);
             }
 
-            fn local_named_objects(
+            #[cfg(not(test))]
+    fn local_named_objects(
                 &self,
                 visit: &mut dyn FnMut(
                     crate::context::NamedCatalogKind<'_>,

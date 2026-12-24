@@ -1,5 +1,4 @@
 use crate::{
-    TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
@@ -10,6 +9,10 @@ use crate::{
             DependencyRemovalSource,
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
+    },
+    context::{
+        FrozenBaseContext,
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
     },
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
@@ -173,48 +176,51 @@ impl CatalogDependent for NamedCheck {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+impl Definition<FullName> for CreateTable {
+    type Id = TableId;
+    fn identity(&self) -> TableId {
+        self.id()
+    }
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
+        base.get_table_impl(key)
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: TableId) -> Option<&FullName> {
+        Some(base.get_table_by_id(id)?.0)
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct TableDefinitionCollection {
     children: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
     partitions: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
-    definitions: TrieMap<CreateTable>,
-    names: Vec<FullName>,
-    names_by_id: std::collections::HashMap<TableId, FullName>,
+    definitions: LayeredCatalogMap<FullName, CreateTable>,
 }
 
 impl TableDefinitionCollection {
-    pub(super) fn append_names(&self, names: &mut Vec<FullName>) {
-        for name in &self.names {
-            if !names.contains(name) {
-                names.push(name.clone());
-            }
+    pub(super) fn new(base: &FrozenBaseContext) -> Self {
+        Self {
+            children: Default::default(),
+            partitions: Default::default(),
+            definitions: LayeredCatalogMap::new(base),
         }
+    }
+
+    pub(super) fn local_keys(&self) -> impl Iterator<Item = &FullName> {
+        self.definitions.local_keys()
     }
 
     pub(super) fn sqlite_name(&self, name: &FullName) -> Option<FullName> {
-        self.names
-            .iter()
-            .find(|candidate| candidate.sqlite_eq(name))
-            .cloned()
+        let table = self.definitions.get(name)?;
+        Some(self.definitions.by_id(table.id())?.0.clone())
     }
 
     pub(super) fn insert_create_table(&mut self, name: &FullName, mut definition: CreateTable) {
-        if let Some(previous) = self.get(name) {
-            let previous_id = previous.id();
-            if self.names_by_id.get(&previous_id) == Some(name) {
-                self.names_by_id.remove(&previous_id);
-            }
-        }
-        self.names_by_id.insert(definition.id(), name.clone());
         definition.publish_generated_sequences();
-        self.definitions.insert(&name.to_string(), definition);
-        if !self.names.contains(name) {
-            self.names.push(name.clone());
-        }
+        self.definitions.insert(name, definition);
     }
 
-    fn get(&self, name: &FullName) -> Option<&CreateTable> {
-        self.definitions.get(&name.to_string())
+    pub(super) fn rekey(&mut self, old: &FullName, new: &FullName) -> bool {
+        self.definitions.rekey(old, new)
     }
 }
 
@@ -284,29 +290,11 @@ impl TableInfoRead for SchemaCatalog {
     }
 
     fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &CreateTable)> {
-        let name = match self.tables.names_by_id.get(&id) {
-            Some(name) => name,
-            None => self.base.get_table_by_id(id)?.0,
-        };
-        let definition = self.get_table_impl(name)?;
-        if definition.id() == id {
-            Some((name, definition))
-        } else {
-            None
-        }
+        self.tables.definitions.by_id(id)
     }
 
     fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable> {
-        let identity = self.relation_identity(key);
-        let key = &identity;
-        if self.renamed_tables.contains(key) {
-            return None;
-        }
-        if let Some(v) = self.tables.get(key) {
-            Some(v)
-        } else {
-            self.base.get_table_impl(key)
-        }
+        self.tables.definitions.get(&self.relation_identity(key))
     }
 }
 
@@ -355,8 +343,12 @@ impl SchemaFileContext {
             );
         }
         self.inner.catalog.clear_dropped_table_dependencies(&table);
-        self.inner.catalog.tables.names_by_id.remove(&id);
-        self.inner.catalog.renamed_tables.insert(name.clone());
+        self.inner
+            .catalog
+            .tables
+            .definitions
+            .remove(&name, table)
+            .expect("resolved table");
         self.inner.catalog.renamed_relations.insert(name);
         Ok(())
     }
@@ -823,6 +815,9 @@ impl SchemaFileContext {
             .expect("bound row type")
             .clone();
         let catalog = &mut self.inner.catalog;
+        if !catalog.tables.rekey(&original, destination) {
+            return AnalysisError::raise_unexpected_input("invalid table move");
+        }
         let namespace = DependencyIdentity::Schema(
             original
                 .schema()
@@ -836,7 +831,7 @@ impl SchemaFileContext {
             DependentTable::registration(id, DependencyKind::Normal),
         );
         catalog.renamed_relations.insert(original.clone());
-        catalog.renamed_tables.insert(original.clone());
+
         catalog.renamed_types.insert(original.clone());
         catalog.store_table(destination, &table);
         catalog
@@ -1342,12 +1337,21 @@ impl TableInfoWrite for SchemaFileContext {
         let table_names = drop_table.table_names();
         for table_name in table_names {
             let Some((key, table)) = self.table_for_update(table_name) else {
-                self.report_analysis_problem(AnalysisProblem::table_not_found(table_name))?;
+                if !drop_table.if_exists() {
+                    self.report_analysis_problem(AnalysisProblem::table_not_found(table_name))?;
+                }
                 continue;
             };
             let mut table = table;
             table.push_drop_statement(drop_table);
-            self.inner.catalog.store_table(&key, &table);
+            let key = self.inner.catalog.relation_identity(&key);
+            self.inner
+                .catalog
+                .tables
+                .definitions
+                .remove(&key, table)
+                .expect("resolved table");
+            self.inner.catalog.renamed_relations.insert(key);
         }
         Ok(self)
     }

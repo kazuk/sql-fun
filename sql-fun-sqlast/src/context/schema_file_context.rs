@@ -76,6 +76,7 @@ mod foreign_table_info;
 mod func_info;
 mod index_info;
 mod language_info;
+mod layered_map;
 #[cfg(test)]
 mod name_identity_tests;
 mod object_info;
@@ -199,7 +200,6 @@ pub(super) struct SchemaCatalog {
     view_tombstones: std::collections::HashMap<FullName, ViewTombstone>,
     renamed_relations: std::collections::HashSet<FullName>,
     dropped_indexes: std::sync::Arc<std::collections::HashSet<FullName>>,
-    renamed_tables: std::collections::HashSet<FullName>,
     renamed_types: std::collections::HashSet<FullName>,
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
@@ -337,7 +337,6 @@ impl SchemaCatalog {
             view_tombstones: std::collections::HashMap::new(),
             renamed_relations: std::collections::HashSet::new(),
             dropped_indexes: Default::default(),
-            renamed_tables: std::collections::HashSet::new(),
             renamed_types: std::collections::HashSet::new(),
             rules: std::collections::HashMap::new(),
             ownership: Default::default(),
@@ -366,7 +365,7 @@ impl SchemaCatalog {
             sql_source_file,
             types: TypeDefinitionCollection::default(),
             generated_arrays: Default::default(),
-            tables: TableDefinitionCollection::default(),
+            tables: TableDefinitionCollection::new(base),
             functions: FunctionDefinitionCollection::default(),
             function_view_rows: std::collections::HashMap::default(),
             extensions: TrieMap::default(),
@@ -1373,86 +1372,7 @@ fn defined_keys<K, V>(
 }
 
 impl SchemaCatalog {
-    fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        for (key, kind) in self.objects.iter() {
-            let name: FullName = key.parse().expect("canonical relation key");
-            if self.renamed_relations.contains(&name)
-                || self.view_tombstones.contains_key(&name)
-                || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
-            {
-                continue;
-            }
-            visit(NamedCatalogKind::Relation(*kind), &name);
-        }
-    }
-
-    fn visit_extension_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        for (name, _) in self.extensions.iter() {
-            if self.dropped_extensions.contains(&name) {
-                continue;
-            }
-            visit(
-                NamedCatalogKind::Extension,
-                &FullName::from_local_name(&name),
-            );
-        }
-        for name in self.installed_extensions.keys() {
-            if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
-                visit(
-                    NamedCatalogKind::Extension,
-                    &FullName::from_local_name(name),
-                );
-            }
-        }
-    }
-}
-
-impl BaseParseContext for SchemaCatalog {
-    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
-        self.base.visit_schema_keys(visit);
-        self.local_named_objects(&mut |kind, name| match kind {
-            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
-                visit(name, Some(method))
-            }
-            _ => visit(name, None),
-        });
-        self.local_routines(&mut |name, _| visit(name, None));
-        self.local_operators(&mut |name, _, _| visit(name, None));
-        for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
-            visit(name, None);
-        }
-    }
-
-    fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
-        // A layer can retain inherited siblings beside its own declarations.
-        // Comparing signatures with the parent would also drop a local recreation.
-        for map in [
-            &self.binary_operators,
-            &self.left_unary_operators,
-            &self.right_unary_operators,
-        ] {
-            for (key, definition) in map.iter() {
-                let Some(operator) = OperatorName::from_catalog_key(&key) else {
-                    continue;
-                };
-                let name = operator.full_name().expect("valid operator name");
-                definition.visit_operands(|left, right| visit(&name, left, right));
-            }
-        }
-    }
-
-    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
-        self.functions.visit_definitions(&mut |name, definition| {
-            if !self
-                .function_tombstones
-                .contains_key(&definition.ownership_identity(name))
-            {
-                visit(name, definition);
-            }
-        });
-    }
-
-    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+    fn visit_local_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (key, schema) in self.schemas.iter() {
             if schema.is_some() {
                 visit(NamedCatalogKind::Schema, &FullName::from_local_name(&key));
@@ -1517,6 +1437,90 @@ impl BaseParseContext for SchemaCatalog {
         });
     }
 
+    fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        for (key, kind) in self.objects.iter() {
+            let name: FullName = key.parse().expect("canonical relation key");
+            if self.renamed_relations.contains(&name)
+                || self.view_tombstones.contains_key(&name)
+                || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
+            {
+                continue;
+            }
+            visit(NamedCatalogKind::Relation(*kind), &name);
+        }
+    }
+
+    fn visit_extension_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        for (name, _) in self.extensions.iter() {
+            if self.dropped_extensions.contains(&name) {
+                continue;
+            }
+            visit(
+                NamedCatalogKind::Extension,
+                &FullName::from_local_name(&name),
+            );
+        }
+        for name in self.installed_extensions.keys() {
+            if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
+                visit(
+                    NamedCatalogKind::Extension,
+                    &FullName::from_local_name(name),
+                );
+            }
+        }
+    }
+}
+
+impl BaseParseContext for SchemaCatalog {
+    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
+        self.base.visit_schema_keys(visit);
+        self.visit_local_names(&mut |kind, name| match kind {
+            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
+                visit(name, Some(method))
+            }
+            _ => visit(name, None),
+        });
+        self.local_routines(&mut |name, _| visit(name, None));
+        self.local_operators(&mut |name, _, _| visit(name, None));
+        for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
+            visit(name, None);
+        }
+    }
+
+    fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
+        // A layer can retain inherited siblings beside its own declarations.
+        // Comparing signatures with the parent would also drop a local recreation.
+        for map in [
+            &self.binary_operators,
+            &self.left_unary_operators,
+            &self.right_unary_operators,
+        ] {
+            for (key, definition) in map.iter() {
+                let Some(operator) = OperatorName::from_catalog_key(&key) else {
+                    continue;
+                };
+                let name = operator.full_name().expect("valid operator name");
+                definition.visit_operands(|left, right| visit(&name, left, right));
+            }
+        }
+    }
+
+    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
+        self.functions.visit_definitions(&mut |name, definition| {
+            if !self
+                .function_tombstones
+                .contains_key(&definition.ownership_identity(name))
+            {
+                visit(name, definition);
+            }
+        });
+    }
+
+    #[cfg(not(test))]
+    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        self.visit_local_names(visit);
+    }
+
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         if let DependencyIdentity::Type(reference) = dependent
             && reference
@@ -1559,7 +1563,7 @@ impl BaseParseContext for SchemaCatalog {
         {
             return None;
         }
-        if let Some(name) = self.tables.sqlite_name(name) {
+        if let Some(name) = self.tables.sqlite_name(&identity) {
             Some(name)
         } else if let Some(name) = self.views.sqlite_name(name) {
             Some(name)

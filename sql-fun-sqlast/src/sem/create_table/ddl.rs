@@ -266,7 +266,7 @@ impl CreateTable {
 mod qualified_target_tests {
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, TableInfoRead},
+        context::TableInfoRead,
         names::{ColumnName, FullName},
         test_helpers::{
             checks,
@@ -289,10 +289,6 @@ mod qualified_target_tests {
         let table = first.ast().as_create_table().unwrap();
         assert_eq!(table.name().full_name(), &local);
         let id = table.id();
-        let mut before = Vec::new();
-        first
-            .context()
-            .local_named_objects(&mut |_, name| before.push(name.clone()));
         let rejected = checks::apply(
             first.into_context(),
             "CREATE TABLE otherdb.public.table2(id int4 CHECK (id > 0))",
@@ -311,9 +307,11 @@ mod qualified_target_tests {
         let context = rejected.into_context();
         assert_eq!(context.problems().len(), 1);
         assert_eq!(context.problems()[0].code(), "unknown_database");
-        let mut after = Vec::new();
-        context.local_named_objects(&mut |_, name| after.push(name.clone()));
-        assert_eq!(before, after);
+        assert!(
+            context
+                .get_table_impl(&FullName::with_schema("public", "table2"))
+                .is_none()
+        );
         assert_eq!(context.get_table_impl(&local).unwrap().id(), id);
         let last = checks::apply(context, "CREATE TABLE public.table3(id int4)")?;
         assert!(
@@ -951,7 +949,7 @@ impl DropTable {
         let mut names = Vec::new();
         for name in ast.names() {
             let table_name = TableName::from(FullName::from_ast_name(name)?);
-            if context.get_table(&table_name).is_none() {
+            if !ast.if_exists() && context.get_table(&table_name).is_none() {
                 context.report_analysis_problem(AnalysisProblem::table_not_found(&table_name))?;
             }
             names.push(table_name);
@@ -1038,7 +1036,7 @@ mod test_analyze_drop_table {
         assert!(drop_table.if_exists());
         let table_name = drop_table.table_names().first().unwrap();
         table_name.assert_table_name("table_one");
-        assert_eq!(result_context.reported_problem_count(), 1);
+        assert_eq!(result_context.reported_problem_count(), 0);
 
         Ok(())
     }

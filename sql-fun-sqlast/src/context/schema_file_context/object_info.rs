@@ -40,22 +40,73 @@ use crate::{
 };
 
 impl ObjectInfoRead for SchemaCatalog {
-    fn relation_names(&self) -> Vec<FullName> {
-        let mut names = self.base.relation_names();
-        names.retain(|name| {
-            !self.renamed_relations.contains(name) && !self.foreign_tables.contains_key(name)
+    fn schema_privilege_targets(&self, schema: &str) -> Vec<FullName> {
+        let mut targets = self.base.schema_privilege_targets(schema);
+        targets.retain(|key| {
+            !self.renamed_relations.contains(key)
+                && !self.view_tombstones.contains_key(key)
+                && !self.foreign_tables.contains_key(key)
         });
-        self.tables.append_names(&mut names);
-        self.views.append_names(&mut names);
-        names.extend(
-            self.foreign_tables
-                .iter()
-                .filter(|(_, table)| table.is_some())
-                .map(|(name, _)| name.clone()),
-        );
-        names.retain(|name| !self.renamed_relations.contains(name));
-        names.retain(|name| !self.view_tombstones.contains_key(name));
-        names
+        let foreign = self
+            .foreign_tables
+            .iter()
+            .filter_map(|(key, table)| table.as_ref().map(|_| key));
+        for key in self
+            .tables
+            .local_keys()
+            .chain(self.views.local_keys())
+            .chain(foreign)
+        {
+            if key
+                .schema()
+                .is_some_and(|part| part.canonical().as_str() == schema)
+                && !self.renamed_relations.contains(key)
+                && !self.view_tombstones.contains_key(key)
+                && !targets.contains(key)
+            {
+                targets.push(key.clone());
+            }
+        }
+        targets
+    }
+
+    fn tablespace_candidates(&self, space: &str) -> Vec<FullName> {
+        let mut targets = self.base.tablespace_candidates(space);
+        targets.retain(|key| {
+            !self.renamed_relations.contains(key)
+                && !self.view_tombstones.contains_key(key)
+                && self.views.get(key).is_none()
+        });
+        for key in self.views.local_keys() {
+            if let Some(binding) = self.get_view_impl(key)
+                && let Some(view) = binding.materialized_definition()
+                && view.tablespace().is_none_or(|current| current == space)
+            {
+                targets.push(key.clone());
+            }
+        }
+        targets
+    }
+
+    fn constraint_owners(&self, target: &FullName, name: &str) -> Vec<FullName> {
+        let mut targets = self.base.constraint_owners(target, name);
+        targets.retain(|key| {
+            self.get_table_impl(key)
+                .is_some_and(|table| table.has_stored_constraint_name(name))
+        });
+        for key in self.tables.local_keys() {
+            if key != target
+                && key.schema() == target.schema()
+                && key.catalog() == target.catalog()
+                && self
+                    .get_table_impl(key)
+                    .is_some_and(|table| table.has_stored_constraint_name(name))
+                && !targets.contains(key)
+            {
+                targets.push(key.clone());
+            }
+        }
+        targets
     }
 
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
@@ -175,7 +226,6 @@ impl SchemaCatalog {
             self.renamed_types.remove(&name);
         }
         self.renamed_relations.remove(&name);
-        self.renamed_tables.remove(&name);
 
         self.view_tombstones.remove(&name);
         if Dialect::from(self.metadata()) == Dialect::postgres() {

@@ -11,6 +11,9 @@ use crate::{
 pub struct TypeId(u64);
 
 impl TypeId {
+    pub(super) const fn catalog_number(self) -> u64 {
+        self.0
+    }
     pub(crate) fn allocate() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
 

@@ -8,9 +8,8 @@ use crate::{
         },
     },
     sem::{
-        AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropSequence, DropView,
-        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan, ViewId,
-        ownership::RequestedIdentity,
+        AlterTable, AnalysisError, AnalysisProblem, DropSequence, DropView, OwnershipIdentity,
+        OwnershipLookup, SourcePathWithSpan, ViewId, ownership::RequestedIdentity,
     },
 };
 use std::sync::Arc;
@@ -46,14 +45,9 @@ impl DropFunction {
             };
             match outcome {
                 OwnershipLookup::Resolved(identity) => {
-                    let aggregate =
-                        context
-                            .routine_definitions(identity.name())
-                            .iter()
-                            .any(|definition| {
-                                definition.catalog_aggregate()
-                                    && definition.ownership_identity(identity.name()) == identity
-                            });
+                    let aggregate = context
+                        .exact_routine_definition(&identity)
+                        .is_some_and(|definition| definition.catalog_aggregate());
                     if aggregate {
                         applicable = false;
                         context.report_analysis_problem(AnalysisProblem::ownership_target(
@@ -182,32 +176,6 @@ impl DropFunction {
     /// Whether this statement can apply catalog changes.
     pub const fn applicable(&self) -> bool {
         self.applicable && !self.targets.is_empty()
-    }
-}
-
-/// A deleted function definition and the semantic statement that removed it.
-#[derive(Debug, Clone)]
-pub struct FunctionTombstone {
-    definition: CreateFunction,
-    cause: Arc<DropFunction>,
-}
-
-impl FunctionTombstone {
-    pub(crate) fn new(definition: CreateFunction, cause: &Arc<DropFunction>) -> Self {
-        Self {
-            definition,
-            cause: Arc::clone(cause),
-        }
-    }
-
-    /// The former effective declaration.
-    pub const fn definition(&self) -> &CreateFunction {
-        &self.definition
-    }
-
-    /// The DROP statement shared with the other deletions it caused.
-    pub fn cause(&self) -> &DropFunction {
-        &self.cause
     }
 }
 

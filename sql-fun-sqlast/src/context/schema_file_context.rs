@@ -35,9 +35,9 @@ use crate::{
         CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTrigger, CursorInfo,
         DatabaseCollation, DropCast, DropCollation, DropExtension, DropIndex, DropOperator,
         DropOperatorClass, DropOperatorFamily, DropSchema, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
-        InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        ExtensionMembershipChange, ForeignServerDefinition, ImplicitChange, InsertConflict, Kind,
+        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration, RuleIdentity, SemAst,
         SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
@@ -104,7 +104,7 @@ mod view_info;
 pub(crate) use self::dependency::{IndexRenameTargetUpdate, table_dependency_targets};
 
 use self::{
-    func_info::FunctionDefinitionCollection, layered_map::LayeredCatalogMap,
+    layered_map::LayeredCatalogMap, layered_map::routine_catalog::RoutineCatalog,
     ownership::LargeObjectDeclarations, table_info::TableDefinitionCollection,
 };
 use crate::context::type_info::{GeneratedArrayNames, TypeMap};
@@ -198,8 +198,6 @@ impl LocalCollations {
 #[derive(Clone, Debug)]
 pub(super) struct SchemaCatalog {
     dependencies: std::sync::Arc<DependencyLayer>,
-    // Cascades from other statements mask the overload without DROP FUNCTION provenance.
-    function_tombstones: std::collections::HashMap<OwnershipIdentity, Option<FunctionTombstone>>,
     renamed_relations: std::collections::HashSet<FullName>,
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
@@ -233,7 +231,7 @@ pub(super) struct SchemaCatalog {
     types: TypeMap,
     generated_arrays: GeneratedArrayNames,
     tables: TableDefinitionCollection,
-    functions: FunctionDefinitionCollection,
+    functions: RoutineCatalog,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
     extensions: TrieMap<CreateExtension>,
     collations: LocalCollations,
@@ -335,7 +333,6 @@ impl SchemaCatalog {
     ) -> Self {
         Self {
             dependencies: Default::default(),
-            function_tombstones: std::collections::HashMap::new(),
             renamed_relations: std::collections::HashSet::new(),
             rules: std::collections::HashMap::new(),
             ownership: Default::default(),
@@ -367,7 +364,7 @@ impl SchemaCatalog {
             types: TypeMap::new(base),
             generated_arrays: Default::default(),
             tables: TableDefinitionCollection::new(base),
-            functions: FunctionDefinitionCollection::default(),
+            functions: RoutineCatalog::new(base),
             function_view_rows: std::collections::HashMap::default(),
             extensions: TrieMap::default(),
             collations: LocalCollations::default(),
@@ -1758,16 +1755,8 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
-        self.functions.visit_definitions(&mut |name, definition| {
-            if !self
-                .function_tombstones
-                .contains_key(&definition.ownership_identity(name))
-            {
-                visit(name, definition);
-            }
-        });
+        self.functions.visit_definitions(visit);
     }
-
     #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);

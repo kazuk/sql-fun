@@ -1,3 +1,4 @@
+pub(in crate::context) mod routine_catalog;
 pub(in crate::context) mod type_catalog;
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
@@ -5,6 +6,12 @@ use std::{collections::HashMap, hash::Hash};
 pub(in crate::context) trait Definition<K>: Clone {
     type Deletion: Clone + std::fmt::Debug;
     type Id: Copy + Eq + Hash;
+    fn inherited_deletion<'a>(
+        _base: &'a FrozenBaseContext,
+        _key: &K,
+    ) -> Option<(&'a Self, &'a Self::Deletion)> {
+        None
+    }
     fn identity(&self) -> Self::Id;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &K) -> Option<&'a Self>;
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&K>;
@@ -75,9 +82,9 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
     fn get_with<'a, T>(
         &'a self,
         key: &K,
-        local: impl FnOnce(&'a V) -> &'a T,
-        inherited: impl FnOnce(&'a FrozenBaseContext, &K) -> Option<&'a T>,
-    ) -> Option<&'a T> {
+        local: impl FnOnce(&'a V) -> T,
+        inherited: impl FnOnce(&'a FrozenBaseContext, &K) -> Option<T>,
+    ) -> Option<T> {
         match self.slots.get(&key.to_string()) {
             Some(slot) => slot.live().map(local),
             None => inherited(self.base.as_ref()?, key),
@@ -130,13 +137,12 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
     }
 
     pub(in crate::context) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {
-        if let Slot::Dropped(value, source) = self.slots.get(&key.to_string())? {
-            Some((value, source))
-        } else {
-            None
+        match self.slots.get(&key.to_string()) {
+            Some(Slot::Dropped(value, source)) => Some((value, source)),
+            Some(Slot::Live(_) | Slot::Moved) => None,
+            None => V::inherited_deletion(self.base.as_ref()?, key),
         }
     }
-
     pub(in crate::context) fn rekey(&mut self, old: &K, new: &K) -> Result<(), RekeyError> {
         let Some(value) = self.get(old) else {
             return Err(RekeyError::MissingSource);

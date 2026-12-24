@@ -210,6 +210,93 @@ fn routine_summaries(
     });
 }
 
+#[cfg(test)]
+mod test_routine_summaries {
+    use crate::{
+        schema_cache::test_helpers::SchemaProject, session::list_object::routine_summaries,
+    };
+    use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind};
+    use ::sql_fun_sqlast::{PostgresDialect, ast::Dialect, context::BaseContext};
+
+    #[test]
+    fn lists_each_local_signature_once_after_inherited_edits() {
+        let project = SchemaProject::new();
+        let (args, metadata) = project.schema_environment();
+        let base = BaseContext::new(&args, &metadata).unwrap().into();
+        let parent = project.schema(
+            "parent.sql",
+            "
+            CREATE PROCEDURE public.p(integer) LANGUAGE sql AS 'SELECT 1';
+            CREATE PROCEDURE public.p(text) LANGUAGE sql AS 'SELECT 2';
+            CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+            CREATE FUNCTION public.f(text) RETURNS text LANGUAGE sql AS 'SELECT $1';",
+        );
+        let parent =
+            PostgresDialect::parse_schema_file(&parent, &base, &mut None, &args, &metadata)
+                .unwrap();
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.base_context();
+        let child = project.schema(
+            "child.sql",
+            "
+            ALTER PROCEDURE public.p(integer) RENAME TO q;
+            DROP FUNCTION public.f(integer);
+            CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 2';
+            CREATE OR REPLACE FUNCTION public.f(text) RETURNS text LANGUAGE sql AS 'SELECT $1';",
+        );
+        let child = PostgresDialect::parse_schema_file(&child, parent, &mut None, &args, &metadata)
+            .unwrap();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let filter = ListObjectArgs::new(
+            String::from("fixture").into(),
+            vec![ListObjectKind::Function, ListObjectKind::Procedure],
+            None,
+            None,
+            None,
+        );
+        let functions = [
+            "function:public.f:1:I!pg_catalog.int4:pg_catalog.int4",
+            "function:public.f:1:I!pg_catalog.text:pg_catalog.text",
+        ];
+        for (catalog, expected) in [
+            (
+                child.base_context(),
+                vec![
+                    functions[0],
+                    functions[1],
+                    "procedure:public.q:1:I!pg_catalog.int4:!",
+                ],
+            ),
+            (
+                parent,
+                vec![
+                    functions[0],
+                    functions[1],
+                    "procedure:public.p:1:I!pg_catalog.int4:!",
+                    "procedure:public.p:1:I!pg_catalog.text:!",
+                ],
+            ),
+        ] {
+            let mut listed = Vec::new();
+            routine_summaries(catalog, &filter, Dialect::postgres(), &mut listed);
+            listed.sort_by(|(_, a), (_, b)| a.resource_id().cmp(b.resource_id()));
+            assert_eq!(
+                listed
+                    .iter()
+                    .map(|(_, summary)| summary.resource_id())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            for (name, summary) in listed {
+                assert_eq!(
+                    summary.qualified_name(),
+                    format!(r#""public"."{}""#, name.name().as_str())
+                );
+            }
+        }
+    }
+}
+
 fn operator_summaries(
     catalog: &FrozenBaseContext,
     args: &ListObjectArgs,

@@ -67,12 +67,9 @@ impl OwnershipInfoRead for SchemaCatalog {
         )
     }
 
-    fn routine_names(&self) -> Vec<FullName> {
-        let mut names = self.base.routine_names();
-        self.functions.append_names(&mut names);
-        names
+    fn schema_routine_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
+        self.functions.schema_targets(schema)
     }
-
     fn schema_is_system_required(&self, name: &str) -> bool {
         self.base.schema_is_system_required(name)
     }
@@ -94,21 +91,10 @@ impl OwnershipInfoRead for SchemaCatalog {
         }
     }
     fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
-        let mut definitions = self.functions.definitions(name);
-        definitions.retain(|definition| {
-            !self
-                .function_tombstones
-                .contains_key(&definition.ownership_identity(name))
-        });
-        for base in self.base.routine_definitions(name) {
-            let identity = base.ownership_identity(name);
-            if !self.function_tombstones.contains_key(&identity)
-                && !CreateFunction::contains_identity(&definitions, name, &identity)
-            {
-                definitions.push(base);
-            }
-        }
-        definitions
+        self.functions.definitions(name)
+    }
+    fn exact_routine_definition(&self, identity: &OwnershipIdentity) -> Option<CreateFunction> {
+        self.functions.exact(identity)
     }
     fn ownership_definitions(
         &self,
@@ -147,8 +133,8 @@ impl OwnershipInfoRead for SchemaCatalog {
         }
         let mut definitions = self.effective_ownership_definitions(kind, name);
         definitions.retain(|definition| {
-            !self.function_tombstones.contains_key(definition.identity())
-                && !self.ownership.is_removed(definition.identity())
+            !self.ownership.is_removed(definition.identity())
+                && !self.functions.masks(definition.identity())
         });
         definitions
     }
@@ -723,11 +709,7 @@ impl SchemaFileContext {
         declaration: &ObjectPrivilegeDeclaration,
     ) {
         let name = identity.name();
-        if let Some(mut definition) = self
-            .routine_definitions(name)
-            .into_iter()
-            .find(|definition| definition.ownership_identity(name) == *identity)
-        {
+        if let Some(mut definition) = self.exact_routine_definition(identity) {
             definition.append_privilege(declaration);
             self.inner.catalog.functions.insert(name, &definition);
         }

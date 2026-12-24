@@ -373,11 +373,13 @@ impl PgBuiltInFunctions {
         Self::load_from(path, details_path).expect("test function catalog")
     }
 
-    pub(super) fn routine_names(&self) -> Vec<FullName> {
+    pub(super) fn routines<'a>(
+        &'a self,
+        types: &'a TypeMap,
+    ) -> impl Iterator<Item = CreateFunction> + 'a {
         self.function_by_name
-            .keys()
-            .map(|name| FullName::with_schema("pg_catalog", name))
-            .collect()
+            .iter()
+            .map(move |(name, overloads)| self.bind_function(name, overloads, types))
     }
 
     pub(super) fn preserves_view_rows(
@@ -475,7 +477,15 @@ impl PgBuiltInFunctions {
     ) -> Option<CreateFunction> {
         let local_name = name.name().as_str();
         let func_def = self.function_by_name.get(local_name)?;
+        Some(self.bind_function(local_name, func_def, types))
+    }
 
+    fn bind_function(
+        &self,
+        local_name: &str,
+        func_def: &[PgFunctionProto],
+        types: &TypeMap,
+    ) -> CreateFunction {
         let details = self
             .function_details
             .get(local_name)
@@ -487,13 +497,11 @@ impl PgBuiltInFunctions {
         }
         let col_defs = details.first().map(|detail| detail.output_columns(types));
 
-        let func = CreateFunction::new(
+        CreateFunction::new(
             &FullName::with_schema("pg_catalog", local_name),
             &variants,
             &col_defs,
-        );
-
-        Some(func)
+        )
     }
 }
 

@@ -680,7 +680,14 @@ impl ResolvedTargets {
         let names = match kind {
             ObjectKind::TABLE => context.schema_privilege_targets(schema),
             ObjectKind::SEQUENCE => return self.expand_sequences(schema, context),
-            _ => context.routine_names(),
+            _ => {
+                for identity in context.schema_routine_targets(schema) {
+                    if OwnershipIdentity::accepts_owner_kind(kind, identity.kind()) {
+                        self.insert(identity);
+                    }
+                }
+                return;
+            }
         };
         for name in names {
             if !name
@@ -689,20 +696,13 @@ impl ResolvedTargets {
             {
                 continue;
             }
-            if kind == ObjectKind::TABLE {
-                if let Some(identity) = ObjectPrivilegeChange::relation_target(&name, context)
-                    && identity.kind() != ObjectKind::SEQUENCE
-                {
-                    self.insert(identity);
-                }
-                continue;
-            }
-            for definition in context.ownership_definitions(kind, &name) {
-                self.insert(definition.identity().clone());
+            if let Some(identity) = ObjectPrivilegeChange::relation_target(&name, context)
+                && identity.kind() != ObjectKind::SEQUENCE
+            {
+                self.insert(identity);
             }
         }
     }
-
     fn expand_sequences(&mut self, schema: &str, context: &impl ParseContext) {
         for edge in context.registered_dependents(&DependencyIdentity::Schema(schema.to_owned())) {
             if let DependencyIdentity::Sequence(id) = edge.dependent()

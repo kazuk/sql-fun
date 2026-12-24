@@ -1,6 +1,7 @@
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
+use crate::sem::OwnershipIdentity;
 mod aggregate_info;
 mod builtin_casts;
 mod builtin_fun;
@@ -812,17 +813,16 @@ impl BaseParseContext for BaseContext {
     }
 
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
-        for name in self.functions.routine_names() {
-            if let Some(definition) = self.functions.find_function_by_name(&name, &self.types) {
-                for mut definition in definition.split_definitions() {
-                    if let Some(overload) = definition.overloads().iter().next() {
-                        definition.set_builtin_properties(
-                            self.functions.is_aggregate(&name, overload, &self.types),
-                            self.functions.returns_set(&name, overload, &self.types),
-                        );
-                    }
-                    visit(&name, &definition);
+        for routine in self.functions.routines(&self.types) {
+            let name = routine.name();
+            for mut definition in routine.split_definitions() {
+                if let Some(overload) = definition.overloads().iter().next() {
+                    definition.set_builtin_properties(
+                        self.functions.is_aggregate(name, overload, &self.types),
+                        self.functions.returns_set(name, overload, &self.types),
+                    );
                 }
+                visit(name, &definition);
             }
         }
     }
@@ -944,10 +944,15 @@ impl crate::context::OwnershipInfoRead for BaseContext {
         self.bootstrap_schemas.contains_key(name) && matches!(name, "pg_catalog" | "pg_toast")
     }
 
-    fn routine_names(&self) -> Vec<FullName> {
-        self.functions.routine_names()
+    fn schema_routine_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
+        let mut targets = Vec::new();
+        if schema == "pg_catalog" {
+            self.local_routines(&mut |name, definition| {
+                targets.push(definition.ownership_identity(name))
+            });
+        }
+        targets
     }
-
     fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
         if name
             .schema()

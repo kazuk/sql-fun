@@ -197,7 +197,6 @@ pub(super) struct SchemaCatalog {
     // Cascades from other statements mask the overload without DROP FUNCTION provenance.
     function_tombstones: std::collections::HashMap<OwnershipIdentity, Option<FunctionTombstone>>,
     renamed_relations: std::collections::HashSet<FullName>,
-    dropped_indexes: std::sync::Arc<std::collections::HashSet<FullName>>,
     renamed_types: std::collections::HashSet<FullName>,
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
@@ -255,8 +254,7 @@ pub(super) struct SchemaCatalog {
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
     left_unary_operators: TrieMap<OperatorDefinition>,
     right_unary_operators: TrieMap<OperatorDefinition>,
-    index_names: std::collections::HashMap<IndexId, FullName>,
-    indexes: TrieMap<CreateIndex>,
+    indexes: LayeredCatalogMap<FullName, CreateIndex>,
     objects: TrieMap<Kind>,
     sql_source_file: SourceFileHandle,
     source: Option<SourcePathWithSpan>,
@@ -334,7 +332,6 @@ impl SchemaCatalog {
             dependencies: Default::default(),
             function_tombstones: std::collections::HashMap::new(),
             renamed_relations: std::collections::HashSet::new(),
-            dropped_indexes: Default::default(),
             renamed_types: std::collections::HashSet::new(),
             rules: std::collections::HashMap::new(),
             ownership: Default::default(),
@@ -384,8 +381,7 @@ impl SchemaCatalog {
             operator_links: Default::default(),
             left_unary_operators: TrieMap::default(),
             right_unary_operators: TrieMap::default(),
-            index_names: Default::default(),
-            indexes: TrieMap::default(),
+            indexes: LayeredCatalogMap::new(base),
             objects: TrieMap::default(),
             source: None,
         }
@@ -481,27 +477,25 @@ impl MutSourcePathWithSpan for SchemaFileContext {
 }
 
 impl SchemaCatalog {
-    fn merge_indexes<'a>(
-        &'a self,
-        mut indexes: Vec<&'a CreateIndex>,
+    fn owned_indexes(
+        &self,
+        targets: impl Iterator<Item = DependencyIdentity>,
         matches: impl Fn(&CreateIndex) -> bool,
-    ) -> Vec<&'a CreateIndex> {
-        indexes.retain(|index| {
-            matches(index)
-                && !self.index_names.contains_key(&index.id())
-                && self.index_name_by_id(index.id()).is_some()
-        });
-        indexes.extend(self.indexes.iter().filter_map(|(key, index)| {
-            if matches(index)
-                && self
-                    .index_name_by_id(index.id())
-                    .is_some_and(|name| name.to_string() == key)
-            {
-                Some(index)
-            } else {
-                None
+    ) -> Vec<&CreateIndex> {
+        let mut seen = std::collections::HashSet::new();
+        let mut indexes = Vec::new();
+        for target in targets {
+            for edge in self.registered_dependents(&target) {
+                if let DependencyIdentity::Index(id) = edge.dependent()
+                    && edge.kind() == DependencyKind::Owned
+                    && seen.insert(*id)
+                    && let Some(index) = self.get_index_by_id(*id)
+                    && matches(index)
+                {
+                    indexes.push(index);
+                }
             }
-        }));
+        }
         indexes
     }
 }
@@ -518,46 +512,38 @@ impl IndexInfoRead for SchemaCatalog {
     }
 
     fn indexes_for_table_id(&self, id: TableId) -> Vec<&CreateIndex> {
-        if self.get_table_by_id(id).is_none() {
+        let Some((_, table)) = self.get_table_by_id(id) else {
             return Vec::new();
-        }
-        self.merge_indexes(self.base.indexes_for_table_id(id), |index| {
-            index.target().table_id() == Some(id)
-        })
+        };
+        let columns = table
+            .dependency_column_names()
+            .map(|name| DependencyIdentity::TableColumn(id, name));
+        self.owned_indexes(
+            std::iter::once(DependencyIdentity::Table(id)).chain(columns),
+            |index| index.target().table_id() == Some(id),
+        )
     }
 
     fn indexes_for_view(&self, id: ViewId) -> Vec<&CreateIndex> {
-        if self.get_view_by_id(id).is_none() {
+        let Some((_, view)) = self.get_view_by_id(id) else {
             return Vec::new();
-        }
-        self.merge_indexes(self.base.indexes_for_view(id), |index| {
-            index.target().view_id() == Some(id)
-        })
+        };
+        self.owned_indexes(
+            std::iter::once(DependencyIdentity::View(id)).chain(view.column_dependencies()),
+            |index| index.target().view_id() == Some(id),
+        )
     }
 
     fn index_name_by_id(&self, id: IndexId) -> Option<&FullName> {
-        let name = match self.index_names.get(&id) {
-            Some(name) => name,
-            None => self.base.index_name_by_id(id)?,
-        };
-        self.get_index_impl(name)
-            .filter(|index| index.id() == id)
-            .map(|_| name)
+        Some(self.indexes.by_id(id)?.0)
     }
 
     fn get_index_by_id(&self, id: IndexId) -> Option<&CreateIndex> {
-        self.get_index_impl(self.index_name_by_id(id)?)
+        Some(self.indexes.by_id(id)?.1)
     }
 
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
-        if self.dropped_indexes.contains(index_name) {
-            return None;
-        }
-        if let Some(index) = self.indexes.get(&index_name.to_string()) {
-            Some(index)
-        } else {
-            self.base.get_index_impl(index_name)
-        }
+        self.indexes.get(index_name)
     }
 }
 
@@ -571,6 +557,52 @@ mod test_index_lookup {
             schema_layer,
         },
     };
+
+    #[test]
+    fn inherited_constraint_index_follows_owner_across_schemas() -> testresult::TestResult {
+        use crate::{
+            context::{TableInfoRead, dependency::DependencyIdentity},
+            test_helpers::{
+                schema_creation::{apply, child},
+                serial,
+            },
+        };
+
+        let parent = apply(
+            serial::context(),
+            "CREATE SCHEMA dst;
+             CREATE TABLE public.items(id integer CONSTRAINT items_pk PRIMARY KEY);",
+        )?
+        .freeze();
+        let old = FullName::with_schema("public", "items_pk");
+        let new = FullName::with_schema("dst", "items_pk");
+        let index = parent.get_index_impl(&old).unwrap();
+        let id = index.id();
+        let owner = index.target().table_id().unwrap();
+        let moved = apply(
+            child(parent.clone()),
+            "ALTER TABLE public.items SET SCHEMA dst;",
+        )?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        assert_eq!(
+            moved.get_table_by_id(owner).unwrap().0,
+            &FullName::with_schema("dst", "items")
+        );
+        assert_eq!(moved.index_name_by_id(id), Some(&new));
+        assert!(moved.get_index_impl(&old).is_none());
+        assert_eq!(moved.get_index_impl(&new).unwrap().id(), id);
+        let indexes = moved.indexes_for_table_id(owner);
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(indexes[0].id(), id);
+        let dependent = DependencyIdentity::Index(id);
+        assert_eq!(
+            moved.dependency_targets(&dependent),
+            parent.dependency_targets(&dependent)
+        );
+        assert_eq!(parent.index_name_by_id(id), Some(&old));
+        assert!(parent.get_index_impl(&new).is_none());
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::first(&["a", "b"], None, Some("a"))]
@@ -1440,7 +1472,7 @@ impl SchemaCatalog {
         for (key, kind) in self.objects.iter() {
             let name: FullName = key.parse().expect("canonical relation key");
             if self.renamed_relations.contains(&name)
-                || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
+                || (*kind == Kind::index() && self.indexes.get(&name).is_none())
             {
                 continue;
             }

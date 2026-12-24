@@ -906,11 +906,9 @@ impl SchemaFileContext {
         if let Some(array) = plan.array() {
             catalog.generated_arrays.insert(row, array.clone());
         }
-        for (id, old, new) in plan.indexes() {
-            let index = catalog.get_index_by_id(*id).expect("bound index").clone();
+        for (_, old, new) in plan.indexes() {
             catalog.renamed_relations.insert(old.clone());
-            std::sync::Arc::make_mut(&mut catalog.dropped_indexes).insert(old.clone());
-            catalog.store_index_at(new, &index);
+            catalog.relocate_index(old, new)?;
         }
         for (id, old, new) in plan.sequences() {
             let sequence = catalog
@@ -1044,7 +1042,7 @@ mod test_index_adoption {
     use std::path::Path;
 
     use crate::{
-        context::{BaseParseContext, IndexInfoRead, ParseContext},
+        context::{BaseParseContext, IndexInfoRead, ParseContext, dependency::DependencyIdentity},
         names::{ColumnName, FullName, TableName},
         sem::ReplicaIdentity,
         test_helpers::{
@@ -1054,12 +1052,14 @@ mod test_index_adoption {
     };
 
     #[rstest::rstest]
-    #[case::complete_empty(false, false)]
-    #[case::complete_history(true, false)]
-    #[case::incomplete_history(true, true)]
+    #[case::complete_empty(false, false, "adopted")]
+    #[case::complete_history(true, false, "adopted")]
+    #[case::incomplete_history(true, true, "adopted")]
+    #[case::same_name(false, false, "original")]
     fn adoption_preserves_index_definition_and_history(
         #[case] alter: bool,
         #[case] incomplete: bool,
+        #[case] constraint: &str,
     ) -> testresult::TestResult {
         let base = ownership_context().freeze();
         let mut context = schema_layer(Path::new("index.sql"), &base);
@@ -1083,19 +1083,37 @@ mod test_index_adoption {
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let parent = context.freeze();
         let child = schema_layer(Path::new("adopt.sql"), &parent);
-        let adoption =
-            "ALTER TABLE items ADD CONSTRAINT adopted PRIMARY KEY USING INDEX original DEFERRABLE";
-        let context = apply_located_ownership_sql(child, adoption, adoption)?;
+        let adoption = format!(
+            "ALTER TABLE items ADD CONSTRAINT {constraint} PRIMARY KEY USING INDEX original DEFERRABLE"
+        );
+        let context = apply_located_ownership_sql(child, &adoption, &adoption)?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
 
-        let adopted = FullName::with_schema("public", "adopted");
+        let adopted = FullName::with_schema("public", constraint);
         let table = TableName::from(FullName::with_schema("public", "items"));
         let original_index = parent.get_index_impl(&original).unwrap();
         let adopted_index = context.get_index_impl(&adopted).unwrap();
-        assert!(context.get_index_impl(&original).is_none());
-        assert_eq!(context.indexes_for_table(&table).len(), 1);
+        if original != adopted {
+            assert!(context.get_index_impl(&original).is_none());
+        }
+        let owner = original_index.target().table_id().unwrap();
+        let dependencies =
+            context.dependency_targets(&DependencyIdentity::Index(original_index.id()));
+        assert!(dependencies.contains(&DependencyIdentity::Constraint(
+            owner,
+            constraint.to_owned()
+        )));
+        assert!(dependencies.contains(&DependencyIdentity::Table(owner)));
+        let indexes = context.indexes_for_table(&table);
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(indexes[0].id(), adopted_index.id());
+        assert_eq!(original_index.id(), adopted_index.id());
+        assert_eq!(
+            context.index_name_by_id(original_index.id()),
+            Some(&adopted)
+        );
         assert_eq!(original_index.owning_constraint(), None);
-        assert_eq!(adopted_index.owning_constraint(), Some("adopted"));
+        assert_eq!(adopted_index.owning_constraint(), Some(constraint));
         assert!(!adopted_index.is_immediate());
         assert_eq!(
             adopted_index.storage_parameter("fillfactor"),

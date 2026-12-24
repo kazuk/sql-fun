@@ -92,7 +92,7 @@ impl ObjectInfoRead for SchemaCatalog {
         } else {
             self.base.object_kind(&name)
         };
-        kind.filter(|kind| *kind != Kind::index() || !self.dropped_indexes.contains(&name))
+        kind.filter(|kind| *kind != Kind::index() || self.indexes.get(&name).is_some())
     }
 }
 impl ExtensionInfoRead for SchemaCatalog {
@@ -392,15 +392,33 @@ impl SchemaCatalog {
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
     pub(super) fn store_index(&mut self, definition: &CreateIndex) {
-        self.store_index_at(definition.name(), definition);
+        // Schema moves change the catalog key while retaining the original DDL name.
+        let name = self
+            .indexes
+            .by_id(definition.id())
+            .map_or_else(|| definition.name().clone(), |(key, _)| key.clone());
+        self.indexes.insert(&name, definition.clone());
+        self.publish_index_name(&name, definition.is_unnamed_key());
     }
 
-    pub(super) fn store_index_at(&mut self, name: &FullName, definition: &CreateIndex) {
-        std::sync::Arc::make_mut(&mut self.dropped_indexes).remove(name);
+    pub(super) fn relocate_index(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+    ) -> Result<(), AnalysisError> {
+        self.indexes.rekey(old, new)?;
+        let unnamed = self
+            .indexes
+            .get(new)
+            .expect("rekeyed index")
+            .is_unnamed_key();
+        self.publish_index_name(new, unnamed);
+        Ok(())
+    }
+
+    fn publish_index_name(&mut self, name: &FullName, unnamed: bool) {
         self.renamed_relations.remove(name);
-        self.index_names.insert(definition.id(), name.clone());
-        self.indexes.insert(&name.to_string(), definition.clone());
-        if !definition.is_unnamed_key() {
+        if !unnamed {
             self.objects.insert(&name.to_string(), Kind::index());
         }
     }

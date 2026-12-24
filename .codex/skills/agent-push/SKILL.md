@@ -1,12 +1,11 @@
 ---
 name: agent-push
-description: Review outgoing Git changes and publish authorized refs from an agent session. Use before every push and before submitting a PR even if no push is needed.
+description: Review outgoing Git changes and publish the task’s branch from an agent session. Use before every push and before submitting a PR even if no push is needed.
 ---
 
 # Agent push
 
-Confirm the publication and its scope are authorized. This skill grants no
-permission to publish, delete refs, or rewrite history.
+Publish only to the remote and branch in scope for the task.
 
 ## Identify outgoing changes
 
@@ -18,8 +17,8 @@ protection allows an older base.
 
 Use `relaxed` only when neither CI nor branch rules require the latest base
 tip. Use `strict` if either requires it. Stop if the target or policy is unclear.
-Confirm that every endpoint from `git remote get-url --push --all origin` is
-authorized for the selected remote.
+Check that every endpoint from `git remote get-url --push --all origin`
+is in scope for the task.
 
 From the repository root, supply the operation, source (HEAD or a local branch),
 destination remote and branch, base remote and branch, and policy. Use short
@@ -32,12 +31,17 @@ branch names. This example assumes a strict policy on origin/main.
 
 On first and subsequent pushes the script refreshes the base before checking
 for conflicts and applying the ancestry policy. A newer base alone does not
-require a rebase under a relaxed policy. Report any failure and stop. The
-caller handles any required rebase, conflict resolution and verification.
+require a rebase under a relaxed policy. Report failures and stop the review.
 
-Use `--set-upstream` when tracking is requested. For an authorized rewrite,
-supply `--force-with-lease=OLD` with the full reviewed destination commit ID
-in both operations. The lease applies only to the destination branch.
+For a normal push, omit the lease. Use `--set-upstream` when tracking is
+requested.
+
+When a PR update requires a rebase, the caller records and reviews the
+current destination tip if the branch exists, rebases, resolves conflicts
+and verifies the result.
+Then restart preview. For a rewrite, use `--force-with-lease=OLD` in both
+preview and publish, replacing OLD with the full commit ID of the reviewed
+destination tip.
 
 Review each mapping in the dry run. The script reports the destination tip
 as OLD, or the merge base for a new branch. Use the reported commit IDs for
@@ -88,4 +92,5 @@ For Markdown changes, the script requires a clean checkout of SOURCE even
 when reusing a full run. Without a matching run, it runs `markdown-lint`
 including Vale and checks the checkout again. Report failures and stop.
 Repeat preview and review if the comparison changes. If Git rejects the push,
-investigate before retrying. Never force a push without authorization.
+investigate remote changes before retrying. Never refresh a rejected lease
+without reviewing the new tip.

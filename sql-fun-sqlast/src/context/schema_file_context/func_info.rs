@@ -1,7 +1,8 @@
 use crate::{
     ast::ObjectKind,
     context::{
-        ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext,
+        BaseParseContext, ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite,
+        OwnershipInfoRead, ParseContext,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -455,6 +456,53 @@ mod test_drop_procedure {
 }
 
 impl SchemaCatalog {
+    pub(super) fn registered_schema_routines(
+        &self,
+        schema: &str,
+    ) -> Vec<std::sync::Arc<OwnershipIdentity>> {
+        let mut routines = Vec::new();
+        for edge in self.registered_dependents(&DependencyIdentity::Schema(schema.to_owned())) {
+            if let DependencyIdentity::Routine(identity) = edge.dependent()
+                && edge.kind() == DependencyKind::Normal
+                && identity
+                    .name()
+                    .schema()
+                    .is_some_and(|part| part.as_str() == schema)
+                && self.functions.contains_declaration(identity)
+            {
+                routines.push(identity.clone());
+            }
+        }
+        routines
+    }
+
+    pub(super) fn move_schema_routine(
+        &mut self,
+        from: std::sync::Arc<OwnershipIdentity>,
+        to: OwnershipIdentity,
+    ) -> Result<(), AnalysisError> {
+        self.functions.move_binding(&from, &to)?;
+        let original = DependencyIdentity::routine(&from);
+        let destination = DependencyIdentity::Routine(to.clone().into());
+        self.rekey_dependency_target(&original, &destination);
+        // Removal actions capture the dependent identity. Rebuild them with
+        // the new key while retaining each edge's original dependency kind.
+        for target in self.dependency_targets(&original).to_vec() {
+            let Some(edge) = self
+                .registered_dependents(&target)
+                .iter()
+                .find(|edge| edge.dependent() == &original)
+            else {
+                return AnalysisError::raise_unexpected_none("routine dependency registration");
+            };
+            let registration = DependentRoutine::registration(&to, edge.kind());
+            self.unregister_dependency(&target, &original);
+            self.register_dependency(target, registration);
+        }
+        self.move_extension_member(from.as_ref().clone(), to);
+        Ok(())
+    }
+
     fn register_routine_dependencies(
         &mut self,
         identity: OwnershipIdentity,

@@ -296,26 +296,21 @@ impl RoutineCatalog {
             }
         }
     }
-    pub(in crate::context) fn schema_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
-        let mut targets = self.base().schema_routine_targets(schema);
+    pub(in crate::context) fn contains_declaration(&self, identity: &OwnershipIdentity) -> bool {
+        self.map.get(&RoutineKey(identity.clone())).is_some()
+    }
+    pub(in crate::context) fn builtin_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
+        // Only the definition-only provider lacks schema dependency edges.
+        // Consult it once, then apply the effective bindings above it.
+        let mut base = self.base();
+        while let Some(parent) = base.routines() {
+            base = parent.base();
+        }
+        let mut targets = base.schema_routine_targets(schema);
         targets.retain(|identity| {
-            self.map
-                .slots
-                .get(&RoutineKey(identity.clone()).to_string())
-                .is_none()
+            let key = RoutineKey(identity.clone());
+            !self.has_binding(&key) || self.map.get(&key).is_some()
         });
-        targets.extend(
-            self.map
-                .keys
-                .values()
-                .filter(|key| {
-                    key.0
-                        .name()
-                        .schema()
-                        .is_some_and(|part| part.as_str() == schema)
-                })
-                .map(|key| key.0.clone()),
-        );
         targets
     }
     #[cfg(test)]
@@ -443,6 +438,68 @@ mod test_routine_catalog {
         assert!(map.deleted(&p).is_none());
         assert!(removed.routines().unwrap().map.deleted(&p).is_some());
         assert_eq!(parent.routines().unwrap().map.get(&p).unwrap().id, retired);
+        Ok(())
+    }
+
+    #[test]
+    fn schema_move_preserves_live_overloads_and_extension_removal() -> testresult::TestResult {
+        let parent = postgres(
+            "CREATE SCHEMA src;
+            CREATE EXTENSION ext;
+            CREATE FUNCTION src.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+            CREATE FUNCTION src.f(text) RETURNS integer LANGUAGE sql AS 'SELECT 2';
+            CREATE FUNCTION src.f() RETURNS integer LANGUAGE sql AS 'SELECT 3';
+            CREATE PROCEDURE src.p() LANGUAGE sql AS 'SELECT 1';
+            ALTER EXTENSION ext ADD PROCEDURE src.p();
+            CREATE FUNCTION public.f() RETURNS integer LANGUAGE sql AS 'SELECT 4';",
+        )?
+        .freeze();
+        let edited = apply(
+            child(parent.clone()),
+            "CREATE OR REPLACE FUNCTION src.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 5';
+            DROP FUNCTION src.f(text), src.f();
+            CREATE FUNCTION src.f(text) RETURNS integer LANGUAGE sql AS 'SELECT 6';",
+        )?;
+        assert!(edited.problems().is_empty(), "{:?}", edited.problems());
+        let targets = edited.schema_routine_targets("src");
+        assert_eq!(targets.len(), 3);
+        let original = &edited.catalog().functions.map;
+        let ids = targets
+            .iter()
+            .map(|identity| original.get(&RoutineKey(identity.clone())).unwrap().id)
+            .collect::<Vec<_>>();
+        let moved = apply(edited, "ALTER SCHEMA src RENAME TO dst;")?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        assert!(moved.schema_routine_targets("src").is_empty());
+        assert_eq!(moved.schema_routine_targets("dst").len(), 3);
+        for (identity, id) in targets.iter().zip(ids) {
+            let name = FullName::with_schema("dst", identity.name().name().as_str());
+            let key = RoutineKey(identity.with_name(&name));
+            assert_eq!(moved.catalog().functions.map.by_id(id).unwrap().0, &key);
+            assert!(moved.exact_routine_definition(identity).is_none());
+            assert!(moved.exact_routine_definition(&key.0).is_some());
+        }
+        let dropped = apply(moved, "DROP EXTENSION ext;")?;
+        assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+        assert!(
+            dropped
+                .routine_definitions(&FullName::with_schema("dst", "p"))
+                .is_empty()
+        );
+        assert_eq!(
+            dropped
+                .routine_definitions(&FullName::with_schema("dst", "f"))
+                .len(),
+            2
+        );
+        assert_eq!(
+            dropped
+                .routine_definitions(&FullName::with_schema("public", "f"))
+                .len(),
+            1
+        );
+        assert_eq!(parent.schema_routine_targets("src").len(), 4);
+        assert!(parent.schema_routine_targets("dst").is_empty());
         Ok(())
     }
 }

@@ -1729,7 +1729,6 @@ impl BaseParseContext for SchemaCatalog {
             }
             _ => visit(name, None),
         });
-        self.local_routines(&mut |name, _| visit(name, None));
         self.local_operators(&mut |name, _, _| visit(name, None));
         for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
             visit(name, None);

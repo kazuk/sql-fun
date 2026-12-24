@@ -58,6 +58,11 @@ impl ActivationIdentity {
         Self::Trigger(identity.clone())
     }
 
+    /// An activation effect for a constraint-generated member.
+    pub fn internal_trigger(identity: &InternalTriggerIdentity) -> Self {
+        Self::InternalTrigger(identity.clone())
+    }
+
     /// A rule activation effect.
     pub fn rule(identity: &RuleIdentity) -> Self {
         Self::Rule(identity.clone())
@@ -300,11 +305,12 @@ impl ActivationChange {
                         continue;
                     }
                     let identity = match &member {
-                        TriggerInventoryMember::Generated(id, _) => {
-                            selected.push(ActivationIdentity::InternalTrigger(id.clone()));
+                        TriggerInventoryMember::Generated(generated) => {
+                            selected
+                                .push(ActivationIdentity::internal_trigger(generated.identity()));
                             continue;
                         }
-                        TriggerInventoryMember::Named(identity, _) => identity,
+                        TriggerInventoryMember::Named(named) => named.identity(),
                     };
                     if recurse {
                         selected.extend(
@@ -356,8 +362,8 @@ mod test_resolve {
         context.setup_activation_triggers(
             &parent,
             &[
-                TriggerInventoryMember::new(&user, false),
-                TriggerInventoryMember::new(&internal, true),
+                TriggerInventoryMember::user_defined(&user),
+                TriggerInventoryMember::named_internal(&internal),
             ],
         );
         context.setup_partition_trigger_clones(&user, std::slice::from_ref(&cloned));
@@ -403,8 +409,10 @@ mod test_resolve {
         let internal =
             TriggerIdentity::postgres(&relation, &FullName::with_schema("public", "internal"));
         let mut context = TestParseContext::default();
-        context
-            .setup_activation_triggers(&relation, &[TriggerInventoryMember::new(&internal, true)]);
+        context.setup_activation_triggers(
+            &relation,
+            &[TriggerInventoryMember::named_internal(&internal)],
+        );
         let change = ActivationChange {
             selector: ActivationSelector::Trigger(name.to_owned()),
             mode: ActivationMode::Disabled,

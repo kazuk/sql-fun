@@ -136,15 +136,21 @@ impl DescribeTarget for TableTarget<'_> {
 
 pub(super) struct ForeignTableTarget<'a> {
     catalog: &'a dyn BaseParseContext,
+    name: &'a FullName,
     table: &'a ForeignTableDefinition,
 }
 
 impl<'a> ForeignTableTarget<'a> {
     pub(super) const fn new(
         catalog: &'a dyn BaseParseContext,
+        name: &'a FullName,
         table: &'a ForeignTableDefinition,
     ) -> Self {
-        Self { catalog, table }
+        Self {
+            catalog,
+            name,
+            table,
+        }
     }
 }
 
@@ -169,11 +175,7 @@ impl DescribeTarget for ForeignTableTarget<'_> {
         let links = DescribeTableLinks::new(
             vec![],
             vec![],
-            trigger_ids(
-                self.catalog,
-                self.table.name(),
-                self.table.triggers().names(),
-            ),
+            trigger_ids(self.catalog, self.name, self.table.triggers().names()),
             vec![],
             inheritance_ids(self.catalog, self.table.parents()),
             inheritance_ids(self.catalog, self.catalog.inheritance_children(&id)),

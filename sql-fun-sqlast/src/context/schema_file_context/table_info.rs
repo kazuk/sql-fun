@@ -632,11 +632,15 @@ impl SchemaFileContext {
                 let id = match change.child().expect("validated partition") {
                     PartitionChild::Table(id) => id,
                     PartitionChild::ForeignTable(id) => {
-                        let child = self
-                            .foreign_table_by_id(id)
-                            .expect("visible foreign partition")
-                            .clone();
-                        self.apply_foreign_partition(table, child, change)?;
+                        let binding = self
+                            .foreign_table_binding(id)
+                            .expect("visible foreign partition");
+                        self.apply_foreign_partition(
+                            table,
+                            binding.name().clone(),
+                            binding.definition().clone(),
+                            change,
+                        )?;
                         continue;
                     }
                 };
@@ -667,6 +671,7 @@ impl SchemaFileContext {
     fn apply_foreign_partition(
         &mut self,
         parent: &CreateTable,
+        key: FullName,
         mut child: ForeignTableDefinition,
         change: &PartitionChange,
     ) -> Result<(), AnalysisError> {
@@ -702,10 +707,7 @@ impl SchemaFileContext {
         } else {
             self.unregister_dependency(&target, &id);
         }
-        self.inner
-            .catalog
-            .foreign_tables
-            .insert(&child.name().clone(), child);
+        self.inner.catalog.foreign_tables.insert(&key, child);
         Ok(())
     }
     fn sync_foreign_partition_dependencies(
@@ -747,18 +749,109 @@ impl SchemaFileContext {
 mod foreign_partition_tests {
     use crate::{
         context::{
-            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
+            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead, TriggerInfoRead,
+            TypeInfoRead, dependency::DependencyIdentity,
         },
-        names::ColumnName,
-        sem::TablePartitionBound,
+        names::{ColumnName, SchemaName},
+        sem::{ActivationMode, PgBuiltInType, TablePartitionBound, TriggerIdentity},
         test_helpers::{
-            column_rename,
+            TestParseContext, column_rename,
             ownership::apply_ownership_sql,
             schema_creation::child,
             statements::{foreign_schema, schema_postgres},
         },
     };
+    #[rstest::rstest]
+    #[case("15", true)]
+    #[case("16", true)]
+    #[case("17", true)]
+    #[case("18", true)]
+    #[case("19", false)]
+    fn concurrent_detach_check(
+        #[case] version: &str,
+        #[case] retains: bool,
+    ) -> testresult::TestResult {
+        let mut inventory = TestParseContext::default().with_postgres_version(version);
+        inventory.set_search_path(&[SchemaName::from("public")]);
+        inventory.setup_type(PgBuiltInType::int4());
+        inventory.setup_type(PgBuiltInType::bool());
+        for operator in ["=", ">=", "<"] {
+            inventory.setup_binary(operator, "int4", "int4", "bool", true);
+        }
+        let layer = schema_postgres(
+            "
+            CREATE FOREIGN DATA WRAPPER wrapper;
+            CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+            CREATE TABLE p(i integer) PARTITION BY LIST(i);
+            CREATE FOREIGN TABLE f(i integer) SERVER srv;
+            ALTER TABLE p ATTACH PARTITION f FOR VALUES IN (1);
+            ALTER TABLE p DETACH PARTITION f CONCURRENTLY;
+            CREATE TABLE r(i integer) PARTITION BY RANGE(i);
+            CREATE FOREIGN TABLE g(i integer) SERVER srv;
+            ALTER TABLE r ATTACH PARTITION g FOR VALUES FROM (1) TO (4);
+            ALTER TABLE r DETACH PARTITION g CONCURRENTLY;",
+            child(inventory.freeze()),
+        )?;
+        for leaf in ["f", "g"] {
+            let table = layer.foreign_table(&column_rename::name(leaf)).unwrap();
+            assert!(table.partition_parent().is_none());
+            assert_eq!(table.checks().len(), usize::from(retains));
+            if retains {
+                assert_eq!(table.checks()[0].name(), format!("{leaf}_i_check"));
+                assert!(table.checks()[0].validated());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn collision_preserves_local_trigger_and_all_edges() -> testresult::TestResult {
+        let base = column_rename::schema(&[
+            "CREATE FOREIGN DATA WRAPPER wrapper",
+            "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
+            "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
+            "CREATE FOREIGN TABLE f(i integer) SERVER srv",
+            "CREATE FUNCTION audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER earlier BEFORE INSERT ON p FOR EACH ROW EXECUTE FUNCTION audit()",
+            "CREATE TRIGGER later BEFORE INSERT ON p FOR EACH ROW EXECUTE FUNCTION audit()",
+            "CREATE TRIGGER later BEFORE INSERT ON f FOR EACH ROW EXECUTE FUNCTION audit()",
+            "ALTER FOREIGN TABLE f DISABLE TRIGGER later",
+        ])?
+        .freeze();
+        let f = column_rename::name("f");
+        let parent =
+            DependencyIdentity::table(base.get_table_impl(&column_rename::name("p")).unwrap().id());
+        let table = base.foreign_table(&f).unwrap();
+        let id = DependencyIdentity::foreign_table(table.id());
+        let local = TriggerIdentity::postgres(&f, &column_rename::name("later"));
+        let earlier = TriggerIdentity::postgres(&f, &column_rename::name("earlier"));
+        let rejected = apply_ownership_sql(
+            child(base.clone()),
+            "ALTER TABLE p ATTACH PARTITION f DEFAULT",
+        )?
+        .into_context();
+        assert!(!rejected.problems().is_empty());
+        let retained = rejected.foreign_table(&f).unwrap();
+        assert!(retained.partition_parent().is_none());
+        assert!(retained.partition_bound().is_none());
+        assert!(rejected.partition_children(&parent).is_empty());
+        assert_eq!(retained.triggers().names(), table.triggers().names());
+        assert!(rejected.trigger(&earlier).is_none());
+        assert_eq!(
+            rejected.dependency_targets(&id),
+            base.dependency_targets(&id)
+        );
+        assert_eq!(rejected.direct_dependents(&id), base.direct_dependents(&id));
+        assert_eq!(
+            rejected.direct_dependents(&parent),
+            base.direct_dependents(&parent)
+        );
+        let trigger = rejected.trigger(&local).unwrap();
+        assert_eq!(trigger.identity(), base.trigger(&local).unwrap().identity());
+        assert_eq!(trigger.activation(), ActivationMode::Disabled);
+        assert!(trigger.partition_parent().is_none());
+        Ok(())
+    }
     #[test]
     fn foreign_partition_changes_survive_layers() -> testresult::TestResult {
         let base = foreign_schema(
@@ -772,7 +865,10 @@ mod foreign_partition_tests {
         let parent =
             DependencyIdentity::Table(base.get_table_impl(&column_rename::name("p")).unwrap().id());
         let original = base.foreign_table(&f).unwrap();
+        let row_type = base.type_id_impl(&f).unwrap();
         let id = DependencyIdentity::ForeignTable(original.id());
+        let dependencies = base.dependency_targets(&id);
+        assert!(dependencies.contains(&DependencyIdentity::foreign_server("srv")));
         let attach = "ALTER TABLE p ATTACH PARTITION f FOR VALUES IN (1)";
         let attached = schema_postgres(attach, child(base.clone()))?.freeze();
         let rejected = apply_ownership_sql(child(attached.clone()), attach)?.into_context();
@@ -793,6 +889,10 @@ mod foreign_partition_tests {
         ] {
             let table = layer.foreign_table(&f).unwrap();
             assert_eq!(table.id(), original.id());
+            assert_eq!(layer.type_id_impl(&f), Some(row_type));
+            for dependency in dependencies {
+                assert!(layer.dependency_targets(&id).contains(dependency));
+            }
             assert_eq!(
                 table.server().unwrap().name(),
                 original.server().unwrap().name()
@@ -908,23 +1008,121 @@ impl SchemaFileContext {
                 )?;
                 self.inner.catalog.store_table(&key, &next);
             } else if let DependencyIdentity::ForeignTable(id) = id
-                && let Some(table) = self.foreign_table_by_id(id)
+                && let Some(binding) = self.foreign_table_binding(id)
             {
-                let mut next = table.clone();
+                let key = binding.name().clone();
+                let mut next = binding.definition().clone();
                 self.change_partition_trigger(
                     &copy,
                     &mut PartitionTarget::foreign(&mut next),
                     attach,
                 )?;
-                self.inner
-                    .catalog
-                    .foreign_tables
-                    .insert(&next.name().clone(), next);
+                self.inner.catalog.foreign_tables.insert(&key, next);
             }
         }
         Ok(())
     }
+}
 
+#[cfg(test)]
+mod foreign_partition_trigger_tests {
+    use crate::{
+        context::{ForeignTableInfoRead, ParseContext, TriggerInfoRead},
+        names::FullName,
+        sem::{ActivationMode, TriggerIdentity},
+        test_helpers::{column_rename, schema_creation::child, statements::schema_postgres},
+    };
+
+    #[test]
+    fn renamed_foreign_leaf_uses_current_binding_through_subtree_changes() -> testresult::TestResult
+    {
+        let base = column_rename::schema(&[
+            "CREATE SCHEMA src",
+            "CREATE FOREIGN DATA WRAPPER wrapper",
+            "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
+            "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
+            "CREATE TABLE branch(i integer) PARTITION BY LIST(i)",
+            "CREATE FOREIGN TABLE src.f(i integer) SERVER srv",
+            "CREATE FUNCTION audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON p FOR EACH ROW EXECUTE FUNCTION audit()",
+            "ALTER TABLE p ENABLE REPLICA TRIGGER audit",
+            "CREATE TRIGGER local_row BEFORE INSERT ON src.f FOR EACH ROW EXECUTE FUNCTION audit()",
+            "ALTER FOREIGN TABLE src.f ENABLE ALWAYS TRIGGER local_row",
+            "ALTER SCHEMA src RENAME TO dst",
+            "CREATE SCHEMA src",
+            "CREATE FOREIGN TABLE src.f(i integer) SERVER srv",
+        ])?
+        .freeze();
+        let old = FullName::with_schema("src", "f");
+        let key = FullName::with_schema("dst", "f");
+        let original = base.foreign_table(&key).unwrap().id();
+        let replacement = base.foreign_table(&old).unwrap().id();
+        assert_ne!(original, replacement);
+        let leaf = schema_postgres(
+            "ALTER TABLE branch ATTACH PARTITION dst.f FOR VALUES IN (1)",
+            child(base.clone()),
+        )?
+        .freeze();
+        let attached = schema_postgres(
+            "ALTER TABLE p ATTACH PARTITION branch FOR VALUES IN (1)",
+            child(leaf.clone()),
+        )?
+        .freeze();
+        let removed = schema_postgres(
+            "ALTER TABLE p DETACH PARTITION branch",
+            child(attached.clone()),
+        )?
+        .freeze();
+        let detached = schema_postgres(
+            "ALTER TABLE branch DETACH PARTITION dst.f",
+            child(removed.clone()),
+        )?
+        .freeze();
+        let audit = column_rename::name("audit");
+        let clone = TriggerIdentity::postgres(&key, &audit);
+        let immediate = TriggerIdentity::postgres(&column_rename::name("branch"), &audit);
+        let local = TriggerIdentity::postgres(&key, &column_rename::name("local_row"));
+        for (layer, linked, cloned) in [
+            (&base, false, false),
+            (&leaf, true, false),
+            (&attached, true, true),
+            (&removed, true, false),
+            (&detached, false, false),
+        ] {
+            let binding = layer.foreign_table_binding(original).unwrap();
+            assert_eq!(binding.name(), &key);
+            assert_eq!(binding.definition().name(), &old);
+            assert_eq!(binding.definition().partition_parent().is_some(), linked);
+            assert_eq!(
+                binding.definition().triggers().names().contains(&audit),
+                cloned
+            );
+            assert_eq!(layer.foreign_table(&old).unwrap().id(), replacement);
+            assert!(
+                layer
+                    .foreign_table(&old)
+                    .unwrap()
+                    .triggers()
+                    .names()
+                    .is_empty()
+            );
+            let retained = layer.trigger(&local).unwrap();
+            assert_eq!(retained.activation(), ActivationMode::Always);
+            assert!(retained.partition_parent().is_none());
+            assert_eq!(layer.trigger(&clone).is_some(), cloned);
+        }
+        let trigger = attached.trigger(&clone).unwrap();
+        assert_eq!(trigger.identity().foreign_table_id(), Some(original));
+        assert_eq!(
+            trigger.partition_parent(),
+            Some(attached.trigger(&immediate).unwrap().identity())
+        );
+        assert_eq!(trigger.activation(), ActivationMode::Replica);
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     fn attach_partition_index(
         &mut self,
         index: &CreateIndex,

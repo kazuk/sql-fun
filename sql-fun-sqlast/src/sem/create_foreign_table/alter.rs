@@ -178,6 +178,30 @@ impl ForeignActions {
     fn iter(&self) -> std::slice::Iter<'_, ForeignAction> {
         self.0.iter()
     }
+    fn partition_problem(
+        &self,
+        table: &ForeignTableDefinition,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<ForeignAlterProblem>, AnalysisError> {
+        let Some(parent) = table.partition_parent() else {
+            return Ok(None);
+        };
+        if self.iter().any(ForeignAction::changes_partition_structure) {
+            return Ok(Some(ForeignAlterProblem::partition()));
+        }
+        if self.iter().any(ForeignAction::changes_inherited_constraint)
+            && let Some(reason) = InheritanceChange::validate_foreign(table, parent, true, context)?
+        {
+            let DependencyIdentity::Table(id) = parent else {
+                return AnalysisError::raise_unexpected_input("invalid partition parent");
+            };
+            let Some((key, _)) = context.get_table_by_id(*id) else {
+                return AnalysisError::raise_unexpected_none("partition parent");
+            };
+            return Ok(Some(ForeignAlterProblem::parent(key, reason)));
+        }
+        Ok(None)
+    }
     fn stage(
         ast: &AlterRelation,
         table: &mut ForeignTableDefinition,
@@ -366,6 +390,9 @@ impl AlterForeignTable {
         if let Some(problem) = failures.into_iter().next() {
             return Self::reject(context, name, Some(table.id()), problem);
         }
+        if let Some(problem) = actions.partition_problem(&table, context)? {
+            return Self::reject(context, name, Some(table.id()), problem);
+        }
         if context.analysis_state().has_problems() || context.parameter_inference_needed() {
             return Ok(Self::Reject(
                 name,
@@ -386,6 +413,38 @@ mod test_rejected_statement_preserves_catalog {
         test_helpers::ownership::apply_ownership_sql,
         test_helpers::statements::foreign_schema,
     };
+    #[test]
+    fn inherited_column_is_protected_until_detach() -> testresult::TestResult {
+        let context = foreign_schema(
+            "
+            CREATE TABLE p(i integer) PARTITION BY LIST(i);
+            CREATE FOREIGN TABLE f(i integer) SERVER srv;
+            ALTER TABLE p ATTACH PARTITION f DEFAULT;",
+        )?;
+        let key = FullName::with_schema("public", "f");
+        let original = context.foreign_table(&key).unwrap().clone();
+        let (ast, context) = apply_ownership_sql(
+            context,
+            "ALTER FOREIGN TABLE f DROP COLUMN i, OPTIONS (ADD x 'one')",
+        )?
+        .into_parts();
+        assert!(
+            matches!(ast,SemAst::AlterForeignTable(change) if matches!(*change,AlterForeignTable::Reject(_,Some(id),ForeignAlterProblem::Partition) if id==original.id()))
+        );
+        let table = context.foreign_table(&key).unwrap();
+        assert_eq!(table.partition_parent(), original.partition_parent());
+        assert_eq!(table.columns().names(), original.columns().names());
+        assert!(table.options().is_empty());
+        let context =
+            apply_ownership_sql(context, "ALTER TABLE p DETACH PARTITION f")?.into_context();
+        let context =
+            apply_ownership_sql(context, "ALTER FOREIGN TABLE f DROP COLUMN i")?.into_context();
+        let table = context.foreign_table(&key).unwrap();
+        assert!(table.partition_parent().is_none());
+        assert!(table.columns().names().is_empty());
+        Ok(())
+    }
+
     #[test]
     fn rejected_statement_preserves_catalog() -> testresult::TestResult {
         let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;")?;
@@ -565,6 +624,24 @@ pub(in crate::sem) type ActionResult =
     Result<Result<ForeignAction, ForeignAlterProblem>, AnalysisError>;
 
 impl ForeignAction {
+    const fn changes_partition_structure(&self) -> bool {
+        matches!(
+            self,
+            Self::Add(_)
+                | Self::Drop(..)
+                | Self::Type(_)
+                | Self::Rename(_)
+                | Self::Attach(_)
+                | Self::Detach(_)
+        )
+    }
+    const fn changes_inherited_constraint(&self) -> bool {
+        matches!(
+            self,
+            Self::DropCheck(_) | Self::Enforcement(..) | Self::Nullability(_, false)
+        )
+    }
+
     fn rename(rename: ColumnRename) -> Self {
         Self::Rename(Box::new(rename))
     }

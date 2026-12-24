@@ -1302,7 +1302,7 @@ impl PartitionChild {
             Self::Table(id) => context
                 .get_table_by_id(id)
                 .is_some_and(|(_, t)| t.partition_trigger_conflict(name, context)),
-            Self::ForeignTable(id) => context.foreign_table_by_id(id).is_some_and(|t| {
+            Self::ForeignTable(id) => context.foreign_table_binding(id).is_some_and(|t| {
                 context
                     .trigger(&TriggerIdentity::postgres(t.name(), name))
                     .is_some()
@@ -1682,10 +1682,14 @@ impl CreateTable {
             }
             _ => return Ok(None),
         };
-        let name = if keys.len() == 1
-            && let Some(column) = key.index_column_name()
-        {
-            Self::available_column_constraint_name(context, table, column, "check", occupied)
+        let name = if let [SemScalarExpr::ColumnRef(column)] = keys.as_slice() {
+            Self::available_column_constraint_name(
+                context,
+                table,
+                column.get_column_name(),
+                "check",
+                occupied,
+            )
         } else {
             format!("{}_check", table.local_name())
         };

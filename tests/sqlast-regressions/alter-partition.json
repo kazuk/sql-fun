@@ -180,5 +180,91 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "foreign partition drop inherited column",
+    "sql": "ALTER FOREIGN TABLE checked_leaf DROP COLUMN i",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition add column",
+    "sql": "ALTER FOREIGN TABLE checked_leaf ADD COLUMN j integer",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition rename inherited column",
+    "sql": "ALTER FOREIGN TABLE checked_leaf RENAME COLUMN i TO j",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition change inherited type",
+    "sql": "ALTER FOREIGN TABLE checked_leaf ALTER COLUMN i TYPE integer",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition drop inherited check",
+    "sql": "ALTER FOREIGN TABLE checked_leaf DROP CONSTRAINT positive",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition drop required nullability",
+    "sql": "ALTER FOREIGN TABLE checked_leaf ALTER COLUMN i DROP NOT NULL",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition add inheritance parent",
+    "sql": "ALTER FOREIGN TABLE checked_leaf INHERIT other_parent",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition change options",
+    "sql": "ALTER FOREIGN TABLE checked_leaf OPTIONS (ADD source 'archive')",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign partition skip missing column",
+    "sql": "ALTER FOREIGN TABLE checked_leaf DROP COLUMN IF EXISTS absent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

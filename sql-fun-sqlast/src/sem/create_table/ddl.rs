@@ -635,14 +635,7 @@ impl CreateTable {
             table.resolve_postgres_foreign_key_indexes(ast, context)?;
             table.apply_primary_key_nullability();
         } else if context.dialect() == AstDialect::sqlite() {
-            let keys = table
-                .columns
-                .0
-                .iter_mut()
-                .flat_map(ColumnDefinition::inline_foreign_keys_mut);
-            for (slot, key) in keys.enumerate() {
-                key.retain_sqlite_binding(slot);
-            }
+            table.retain_sqlite_inline_foreign_keys();
         }
         Self::resolve_ast_inline_checks(ast, context, &mut table, names)?;
         Self::resolve_ast_checks(ast, context, &mut table, names)?;
@@ -736,6 +729,17 @@ mod test_preserves_explicit_creation_mode {
 }
 
 impl CreateTable {
+    fn retain_sqlite_inline_foreign_keys(&mut self) {
+        let keys = self
+            .columns
+            .0
+            .iter_mut()
+            .flat_map(ColumnDefinition::inline_foreign_keys_mut);
+        for (slot, key) in keys.enumerate() {
+            key.retain_sqlite_binding(slot);
+        }
+    }
+
     fn resolve_postgres_foreign_key_indexes(
         &mut self,
         ast: &AstTable,

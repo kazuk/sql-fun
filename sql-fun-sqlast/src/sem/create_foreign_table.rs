@@ -81,8 +81,9 @@ impl ForeignTableDefinition {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         if change.concurrent()
-            && let Some(check) = self.detach_check_for_foreign(parent, context)?
+            && let Some(mut check) = self.detach_check_for_foreign(parent, context)?
         {
+            check.walk(&mut self.destination_row(None))?;
             self.checks.items.push(check);
         }
         self.partition = change.membership();
@@ -476,19 +477,26 @@ impl ForeignTableDefinition {
         Ok(())
     }
 
+    pub(in crate::sem) fn destination_row<'a>(
+        &self,
+        rename: Option<&'a ColumnRename>,
+    ) -> DestinationRow<'a> {
+        DestinationRow {
+            rename,
+            id: self.id,
+            alias: AliasName::from(self.name.name().as_str()),
+            columns: self.columns.check_scope_columns(),
+            valid: true,
+        }
+    }
+
     fn bind_expressions(
         &mut self,
         context: &mut impl ParseContext,
         failures: &mut Vec<ForeignAlterProblem>,
         rename: Option<&ColumnRename>,
     ) -> Result<(), AnalysisError> {
-        let mut row = DestinationRow {
-            rename,
-            id: self.id,
-            alias: AliasName::from(self.name.name().as_str()),
-            columns: self.columns.check_scope_columns(),
-            valid: true,
-        };
+        let mut row = self.destination_row(rename);
         for check in &mut self.checks.items {
             check.bind_foreign_row();
             row.valid = true;
@@ -750,7 +758,7 @@ CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_c
 }
 
 /// Rebind references in copied expressions to the completed destination row.
-struct DestinationRow<'a> {
+pub(in crate::sem) struct DestinationRow<'a> {
     rename: Option<&'a ColumnRename>,
     id: ForeignTableId,
     alias: AliasName,

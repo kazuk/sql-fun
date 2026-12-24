@@ -169,11 +169,21 @@ impl DescribeTarget for ForeignTableTarget<'_> {
         let links = DescribeTableLinks::new(
             vec![],
             vec![],
-            vec![],
+            trigger_ids(
+                self.catalog,
+                self.table.name(),
+                self.table.triggers().names(),
+            ),
             vec![],
             inheritance_ids(self.catalog, self.table.parents()),
             inheritance_ids(self.catalog, self.catalog.inheritance_children(&id)),
             None,
+        )
+        .with_partitions(
+            self.table.partition_parent().and_then(|parent| {
+                inheritance_ids(self.catalog, std::slice::from_ref(parent)).pop()
+            }),
+            vec![],
         );
         let columns = self
             .table
@@ -488,26 +498,7 @@ impl TableTarget<'_> {
             .into_iter()
             .map(|sequence| format!("sequence:{}", resource_name(sequence.name())))
             .collect();
-        let sqlite = Dialect::from(self.catalog.metadata()) == Dialect::sqlite();
-        let triggers = self
-            .table
-            .triggers()
-            .names()
-            .iter()
-            .filter_map(|name| {
-                let identity = if sqlite {
-                    TriggerIdentity::sqlite(name)
-                } else {
-                    TriggerIdentity::postgres(self.name, name)
-                };
-                self.catalog.trigger(&identity)?;
-                Some(named_resource_id(
-                    NamedCatalogKind::Trigger(if sqlite { None } else { Some(self.name) }),
-                    "trigger",
-                    name,
-                ))
-            })
-            .collect();
+        let triggers = trigger_ids(self.catalog, self.name, self.table.triggers().names());
         let rules = self
             .table
             .rules()
@@ -558,6 +549,29 @@ impl TableTarget<'_> {
     }
 }
 
+fn trigger_ids(
+    catalog: &dyn BaseParseContext,
+    owner: &FullName,
+    names: &[FullName],
+) -> Vec<String> {
+    let sqlite = Dialect::from(catalog.metadata()) == Dialect::sqlite();
+    names
+        .iter()
+        .filter_map(|name| {
+            let identity = if sqlite {
+                TriggerIdentity::sqlite(name)
+            } else {
+                TriggerIdentity::postgres(owner, name)
+            };
+            catalog.trigger(&identity)?;
+            Some(named_resource_id(
+                NamedCatalogKind::Trigger(if sqlite { None } else { Some(owner) }),
+                "trigger",
+                name,
+            ))
+        })
+        .collect()
+}
 fn inheritance_ids(
     catalog: &dyn BaseParseContext,
     identities: &[DependencyIdentity],

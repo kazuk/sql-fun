@@ -8,7 +8,8 @@ pub(crate) mod relation;
 pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::generated_sequences::GeneratedSequences;
 pub use self::relation::{
-    InheritanceChange, PartitionChange, RangeComponent, TablePartitionBound, TypedTableChange,
+    InheritanceChange, PartitionChange, PartitionChild, RangeComponent, TablePartitionBound,
+    TypedTableChange,
 };
 use crate::{
     ast::{CreateTableMode, Dialect},
@@ -1513,6 +1514,17 @@ impl CreateTable {
         column: &ColumnName,
         base: &str,
     ) -> String {
+        Self::available_column_constraint_name(context, identity, column, base, |name| {
+            self.has_stored_constraint_name(name)
+        })
+    }
+    fn available_column_constraint_name(
+        context: &impl ParseContext,
+        identity: &FullName,
+        column: &ColumnName,
+        base: &str,
+        occupied: impl Fn(&str) -> bool,
+    ) -> String {
         let table_name = identity.local_name();
         let column_name = column.as_str();
         for pass in 0.. {
@@ -1534,7 +1546,7 @@ impl CreateTable {
             let table = &table_name[..table_name.floor_char_boundary(table_len)];
             let column = &column_name[..column_name.floor_char_boundary(column_len)];
             let candidate = format!("{table}_{column}_{label}");
-            if !self.has_stored_constraint_name(&candidate)
+            if !occupied(&candidate)
                 && !context.constraint_name_exists_in_namespace(identity, &candidate)
             {
                 return candidate;

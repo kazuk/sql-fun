@@ -856,7 +856,8 @@ impl ForeignTableDefinition {
         if self.parents.contains(&parent.id) {
             return Ok(Err(ForeignAlterProblem::inheritance(&parent.name)));
         }
-        if let Some(reason) = InheritanceChange::validate_foreign(self, &parent.id, context)? {
+        if let Some(reason) = InheritanceChange::validate_foreign(self, &parent.id, false, context)?
+        {
             return Ok(Err(ForeignAlterProblem::parent(&parent.name, reason)));
         }
         self.parents.push(parent.id.clone());

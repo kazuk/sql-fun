@@ -64,7 +64,9 @@ children information including columns and inheritance links.
 
 Use `links.partition_parent` for the direct parent table ID or null and
 `links.partition_children` for the direct partition IDs. A partitioned
-partition can have both a parent and children.
+partition can have both a parent and children. For a foreign partition,
+use the same `table:` ID and read `links.partition_parent` in the partial
+children metadata. Detaching it clears the link on both tables.
 
 While a partition is attached, its columns and constraints reflect inherited
 NOT NULL and CHECK constraints. CHECK expressions refer to the partition's

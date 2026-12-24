@@ -1,5 +1,5 @@
 //! Resolve relation declarations against the effective row before catalog publication.
-use crate::sem::ForeignTableDefinition;
+use crate::sem::{ForeignTableDefinition, ForeignTableId};
 use crate::{
     ast::{
         ColumnConstraint as SyntaxConstraint, CommitAction, Expr, IndexExpression, PartitionBound,
@@ -1130,12 +1130,21 @@ impl SemanticVisitorMut for PartitionRow {
     }
 }
 
+/// Catalog identity of an ALTER TABLE partition target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartitionChild {
+    /// Ordinary or partitioned table.
+    Table(TableId),
+    /// Foreign leaf partition.
+    ForeignTable(ForeignTableId),
+}
+
 /// A retained partition request, including unresolved targets.
 #[derive(Debug, Clone)]
 pub struct PartitionChange {
     requested: FullName,
     parent: Option<TableId>,
-    child: Option<TableId>,
+    child: Option<PartitionChild>,
     concurrent: bool,
     finalize: bool,
     relation: Relation,
@@ -1151,7 +1160,7 @@ impl PartitionChange {
         self.parent
     }
     /// Resolved child identity.
-    pub const fn child(&self) -> Option<TableId> {
+    pub const fn child(&self) -> Option<PartitionChild> {
         self.child
     }
     /// Whether CONCURRENTLY was specified.
@@ -1170,6 +1179,17 @@ impl PartitionChange {
     pub const fn applicable(&self) -> bool {
         self.applicable
     }
+    pub(crate) fn membership(&self) -> Option<Box<Relation>> {
+        if self.attach() {
+            let mut relation = self.relation.clone();
+            relation.parents.push(DependencyIdentity::Table(
+                self.parent.expect("validated parent"),
+            ));
+            Some(Box::new(relation))
+        } else {
+            None
+        }
+    }
     /// Analyzed attachment bound.
     pub fn bound(&self) -> Option<TablePartitionBound<'_>> {
         self.relation.partition_bound()
@@ -1177,7 +1197,7 @@ impl PartitionChange {
     fn validate(
         &mut self,
         parent: &CreateTable,
-        child: &CreateTable,
+        child: PartitionChild,
         context: &mut impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         let Some(Relation {
@@ -1193,7 +1213,15 @@ impl PartitionChange {
         }
         let has_default = parent.has_default_partition(context);
         if !self.attach() {
-            if child.partition_parent() != Some(&id) {
+            let matches = match child {
+                PartitionChild::Table(key) => context
+                    .get_table_by_id(key)
+                    .is_some_and(|(_, t)| t.partition_parent() == Some(&id)),
+                PartitionChild::ForeignTable(key) => context
+                    .foreign_table_by_id(key)
+                    .is_some_and(|t| t.partition_parent() == Some(&id)),
+            };
+            if !matches {
                 return Ok(Some("relation is not a partition of this table".into()));
             }
             if self.concurrent && has_default {
@@ -1203,32 +1231,13 @@ impl PartitionChange {
             }
             return Ok(None);
         }
-        if !child.parents().is_empty()
-            || !context
-                .inheritance_children(&DependencyIdentity::table(child.id()))
-                .is_empty()
-            || child.of_type().is_some()
-            || InheritanceRow::would_cycle(DependencyIdentity::table(child.id()), &id, context)
-        {
-            return Ok(Some("invalid partition attachment".into()));
-        }
-        if child.temporary() != parent.temporary() {
-            return Ok(Some("incompatible partition persistence".into()));
-        }
-        if child
-            .declared_columns()
-            .named_columns()
-            .any(|(name, _)| parent.get_column_def(name).is_none())
-        {
-            return Ok(Some("partition has additional columns".into()));
-        }
-        if let Some(message) = child.validate_parent_row(&id, true, context)? {
-            return Ok(Some(message));
+        if let Some(problem) = child.validate_attachment(parent, context)? {
+            return Ok(Some(problem));
         }
         for name in parent.triggers().names() {
             if let Some(t) = context.trigger(&TriggerIdentity::on_table(parent.id(), name))
                 && t.granularity() == TriggerGranularity::Row
-                && child.partition_trigger_conflict(name, context)
+                && child.trigger_conflict(name, context)
             {
                 return Ok(Some(format!("trigger {name} already exists on partition")));
             }
@@ -1250,7 +1259,156 @@ impl PartitionChange {
         Ok(self.relation.failures.first().cloned())
     }
 }
+impl PartitionChild {
+    pub(crate) const fn table(id: TableId) -> Self {
+        Self::Table(id)
+    }
+    pub(crate) const fn foreign_table(id: ForeignTableId) -> Self {
+        Self::ForeignTable(id)
+    }
+    fn from_dependency(id: &DependencyIdentity) -> Option<Self> {
+        match id {
+            DependencyIdentity::Table(id) => Some(Self::table(*id)),
+            DependencyIdentity::ForeignTable(id) => Some(Self::foreign_table(*id)),
+            _ => None,
+        }
+    }
+    fn validate_attachment(
+        self,
+        parent: &CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        match self {
+            PartitionChild::Table(key) => {
+                let child = context
+                    .get_table_by_id(key)
+                    .expect("resolved child")
+                    .1
+                    .clone();
+                child.validate_attachment(parent, context)
+            }
+            PartitionChild::ForeignTable(key) => {
+                let child = context
+                    .foreign_table_by_id(key)
+                    .expect("resolved child")
+                    .clone();
+                child.validate_attachment(parent, context)
+            }
+        }
+    }
+
+    fn trigger_conflict(self, name: &FullName, context: &impl ParseContext) -> bool {
+        match self {
+            Self::Table(id) => context
+                .get_table_by_id(id)
+                .is_some_and(|(_, t)| t.partition_trigger_conflict(name, context)),
+            Self::ForeignTable(id) => context.foreign_table_by_id(id).is_some_and(|t| {
+                context
+                    .trigger(&TriggerIdentity::postgres(t.name(), name))
+                    .is_some()
+            }),
+        }
+    }
+}
+impl ForeignTableDefinition {
+    pub(crate) fn detach_check_for_foreign(
+        &self,
+        parent: &CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<CheckConstraint>, AnalysisError> {
+        let target = TableName::from(self.name().clone());
+        let scope = ScalarAnalysisContext::declared_columns(
+            std::borrow::Cow::Owned(self.columns().check_scope_columns()),
+            &target,
+            None,
+        );
+        parent.detach_check(
+            self.partition_bound(),
+            &scope,
+            None,
+            self.name(),
+            context,
+            |name| self.checks().iter().any(|check| check.name() == name),
+        )
+    }
+
+    fn validate_attachment(
+        &self,
+        parent: &CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        if self.partition_parent().is_some()
+            || !self.parents().is_empty()
+            || !context
+                .inheritance_children(&DependencyIdentity::ForeignTable(self.id()))
+                .is_empty()
+        {
+            return Ok(Some("invalid partition attachment".into()));
+        }
+        if parent.foreign_keys().next().is_some()
+            || parent.catalog_inline_foreign_keys().next().is_some()
+        {
+            return Ok(Some(
+                "foreign key constraints are not supported on foreign tables".into(),
+            ));
+        }
+        if parent.temporary() {
+            return Ok(Some("incompatible partition persistence".into()));
+        }
+        if context
+            .indexes_for_table_id(parent.id())
+            .into_iter()
+            .any(|index| index.is_unique())
+        {
+            return Ok(Some(
+                "cannot attach foreign table to partitioned table with unique indexes".into(),
+            ));
+        }
+        if self
+            .columns()
+            .named_columns()
+            .any(|(name, _)| parent.get_column_def(name).is_none())
+        {
+            return Ok(Some("partition has additional columns".into()));
+        }
+        InheritanceChange::validate_foreign(
+            self,
+            &DependencyIdentity::Table(parent.id()),
+            true,
+            context,
+        )
+        .map(|p| p.map(|e| e.to_string()))
+    }
+}
 impl CreateTable {
+    fn validate_attachment(
+        &self,
+        parent: &CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        let id = DependencyIdentity::Table(parent.id());
+        if !self.parents().is_empty()
+            || !context
+                .inheritance_children(&DependencyIdentity::table(self.id()))
+                .is_empty()
+            || self.of_type().is_some()
+            || InheritanceRow::would_cycle(DependencyIdentity::table(self.id()), &id, context)
+        {
+            return Ok(Some("invalid partition attachment".into()));
+        }
+        if self.temporary() != parent.temporary() {
+            return Ok(Some("incompatible partition persistence".into()));
+        }
+        if self
+            .declared_columns()
+            .named_columns()
+            .any(|(name, _)| parent.get_column_def(name).is_none())
+        {
+            return Ok(Some("partition has additional columns".into()));
+        }
+        self.validate_parent_row(&id, true, context)
+    }
+
     pub(crate) fn attach_foreign_keys(&mut self, parent: &Self) -> Result<(), AnalysisError> {
         for key in parent.foreign_keys() {
             if !self.foreign_keys().any(|other| {
@@ -1275,8 +1433,8 @@ impl CreateTable {
         {
             return true;
         }
-        self.direct_partitions(context)
-            .any(|table| table.partition_trigger_conflict(name, context))
+        self.partition_ids(context)
+            .any(|child| child.trigger_conflict(name, context))
     }
     fn direct_partitions<'a>(
         &self,
@@ -1292,9 +1450,27 @@ impl CreateTable {
                 Some(context.get_table_by_id(*id)?.1)
             })
     }
+    fn partition_ids<'a>(
+        &self,
+        context: &'a impl ParseContext,
+    ) -> impl Iterator<Item = PartitionChild> + 'a {
+        context
+            .partition_children(&DependencyIdentity::Table(self.id()))
+            .iter()
+            .filter_map(PartitionChild::from_dependency)
+    }
     fn has_default_partition(&self, context: &impl ParseContext) -> bool {
-        self.direct_partitions(context)
-            .any(|child| matches!(child.partition_bound(), Some(TablePartitionBound::Default)))
+        self.partition_ids(context).any(|child| {
+            let bound = match child {
+                PartitionChild::Table(id) => context
+                    .get_table_by_id(id)
+                    .and_then(|(_, t)| t.partition_bound()),
+                PartitionChild::ForeignTable(id) => context
+                    .foreign_table_by_id(id)
+                    .and_then(ForeignTableDefinition::partition_bound),
+            };
+            matches!(bound, Some(TablePartitionBound::Default))
+        })
     }
     pub(crate) fn rebind_partition_expression(
         &self,
@@ -1445,17 +1621,43 @@ impl CreateTable {
         parent: &Self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        if context.postgres_version().is_none_or(|v| v.major() >= 19) {
-            return Ok(());
-        }
-        let mut keys = parent.partition_keys().cloned().collect::<Vec<_>>();
-        for key in &mut keys {
-            self.rebind_partition_expression(key, context)?;
-        }
-        let Some(key) = keys.first() else {
+        let scope = ScalarAnalysisContext::declared_table(self, self.name());
+        let Some((table, _)) = context.get_table_by_id(self.id()) else {
             return Ok(());
         };
-        let predicate = match self.partition_bound() {
+        let table = table.clone();
+        if let Some(check) = parent.detach_check(
+            self.partition_bound(),
+            &scope,
+            Some(self.id()),
+            &table,
+            context,
+            |name| self.has_stored_constraint_name(name),
+        )? {
+            self.record_declared_constraint(&Constraint::Check(check))?;
+        }
+        Ok(())
+    }
+    fn detach_check(
+        &self,
+        bound: Option<TablePartitionBound<'_>>,
+        scope: &ScalarAnalysisContext<'_>,
+        id: Option<TableId>,
+        table: &FullName,
+        context: &mut impl ParseContext,
+        occupied: impl Fn(&str) -> bool,
+    ) -> Result<Option<CheckConstraint>, AnalysisError> {
+        if context.postgres_version().is_none_or(|v| v.major() >= 19) {
+            return Ok(None);
+        }
+        let mut keys = self.partition_keys().cloned().collect::<Vec<_>>();
+        for key in &mut keys {
+            key.walk(&mut ChildRow { scope, context })?;
+        }
+        let Some(key) = keys.first() else {
+            return Ok(None);
+        };
+        let predicate = match bound {
             Some(TablePartitionBound::List(values)) => {
                 let mut terms = Vec::new();
                 for value in values {
@@ -1479,20 +1681,16 @@ impl CreateTable {
                 }
                 SemScalarExpr::logical_and(&terms)
             }
-            _ => return Ok(()),
-        };
-        let Some((table, _)) = context.get_table_by_id(self.id()) else {
-            return Ok(());
+            _ => return Ok(None),
         };
         let name = if keys.len() == 1
             && let Some(column) = key.index_column_name()
         {
-            self.choose_column_constraint_name(context, table, column, "check")
+            Self::available_column_constraint_name(context, table, column, "check", occupied)
         } else {
             format!("{}_check", table.local_name())
         };
-        let check = CheckConstraint::analyze(context, Some(self.id()), &name, &predicate)?;
-        self.record_declared_constraint(&Constraint::Check(check))
+        CheckConstraint::analyze(context, id, &name, &predicate).map(Some)
     }
     pub(crate) fn materialize_partition_constraints(
         &mut self,
@@ -1727,14 +1925,13 @@ impl CreateTable {
     ) -> Result<(AlterObjSubCommand, Option<String>), AnalysisError> {
         if let AlterDefinition::Partition(spec) = command.definition() {
             let requested = FullName::from_ast_name(spec.relation())?;
-            let child = match context.resolve_relation_name(&requested) {
-                Some(key) => context.get_table_impl(&key).cloned(),
-                None => None,
-            };
+            let child = InheritanceChange::resolve(&requested, context)
+                .as_ref()
+                .and_then(PartitionChild::from_dependency);
             let mut change = PartitionChange {
                 requested,
                 parent: table.map(Self::id),
-                child: child.as_ref().map(Self::id),
+                child,
                 concurrent: *spec.concurrent(),
                 finalize: matches!(command.operation(), AlterOperation::DetachPartitionFinalize),
                 relation: Relation {
@@ -1743,7 +1940,7 @@ impl CreateTable {
                 },
                 applicable: false,
             };
-            let failure = match (table, child.as_ref()) {
+            let failure = match (table, child) {
                 (Some(parent), Some(child)) => change.validate(parent, child, context)?,
                 _ => Some(format!(
                     "could not resolve partition relation {}",
@@ -2343,6 +2540,7 @@ impl InheritanceChange {
     pub(crate) fn validate_foreign(
         table: &ForeignTableDefinition,
         parent: &DependencyIdentity,
+        partition: bool,
         context: &mut impl ParseContext,
     ) -> Result<Option<InheritanceProblem>, AnalysisError> {
         if InheritanceRow::would_cycle(
@@ -2359,6 +2557,6 @@ impl InheritanceChange {
             id: None,
             checks: table.checks().iter().collect(),
         }
-        .validate(parent, false, context)
+        .validate(parent, partition, context)
     }
 }

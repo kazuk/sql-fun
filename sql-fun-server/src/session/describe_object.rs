@@ -893,6 +893,88 @@ mod tests {
         ";
 
     #[tokio::test]
+    async fn describe_foreign_partition() {
+        use crate::test_helpers::trigger_project;
+        let project = trigger_project();
+        std::fs::write(project.builtin_sql(), "
+            CREATE FOREIGN DATA WRAPPER wrapper;
+            CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+            CREATE TABLE public.p(i int4) PARTITION BY LIST(i);
+            CREATE FOREIGN TABLE public.f(i int4) SERVER srv;
+            CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+            CREATE TRIGGER audit BEFORE INSERT ON public.p FOR EACH ROW EXECUTE FUNCTION public.audit();
+            CREATE TRIGGER local_row BEFORE INSERT ON public.f FOR EACH ROW EXECUTE FUNCTION public.audit();
+            ALTER TABLE public.p ATTACH PARTITION public.f FOR VALUES IN (1);
+        ").unwrap();
+        let service = project.service();
+        let before = project.initialized_schema(&service).await;
+        let after = project
+            .initialized_schema_with_sql(
+                &service,
+                "ALTER TABLE public.p DETACH PARTITION public.f;",
+            )
+            .await;
+        for (catalog, attached) in [(after.base_context(), false), (before.base_context(), true)] {
+            let read = |id: &str| {
+                ::serde_json::to_value(
+                    describe(catalog, id).unwrap_or_else(|_| panic!("missing {id}")),
+                )
+                .unwrap()
+            };
+            let parent = read("table:public.p");
+            let child = read("table:public.f");
+            let links = |object: &::serde_json::Value| {
+                object["definition"]["children"]["value"]["links"].clone()
+            };
+            assert_eq!(
+                links(&child)["partition_parent"].as_str(),
+                if attached {
+                    Some("table:public.p")
+                } else {
+                    None
+                }
+            );
+            assert_eq!(
+                links(&parent)["partition_children"],
+                if attached {
+                    ::serde_json::json!(["table:public.f"])
+                } else {
+                    ::serde_json::json!([])
+                }
+            );
+            for (object, category, target) in [
+                (&child, "dependencies", "table:public.p"),
+                (&parent, "dependents", "table:public.f"),
+            ] {
+                assert_eq!(
+                    object[category]["value"]
+                        .as_array()
+                        .is_some_and(|refs| refs.iter().any(|item| item["resource_id"] == target)),
+                    attached
+                );
+            }
+            let clone = "trigger:public.f:public.audit";
+            assert_eq!(
+                links(&child)["triggers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|id| id == clone),
+                attached
+            );
+            if attached {
+                assert_eq!(
+                    read(clone)["definition"]["attributes"]["value"]["partition_parent"]["resource_id"],
+                    "trigger:public.p:public.audit"
+                );
+            } else {
+                assert!(describe(catalog, clone).is_err());
+            }
+            assert!(read("trigger:public.f:public.local_row")["definition"]["attributes"]["value"]["partition_parent"].is_null());
+        }
+    }
+
+    #[tokio::test]
     async fn describe_partition_associations() {
         use crate::test_helpers::trigger_project;
         let project = trigger_project();

@@ -901,6 +901,10 @@ impl SemAst {
         Self::AlterSequence(sequence.clone())
     }
 
+    pub(crate) fn alter_foreign_table(change: AlterForeignTable) -> Self {
+        Self::AlterForeignTable(Box::new(change))
+    }
+
     pub(crate) fn apply_relation_alter<TContext: ParseContext>(
         &self,
         mut context: TContext,
@@ -911,12 +915,7 @@ impl SemAst {
                 Ok(_) | Err(AlterTableApplicationError::Rejected) => Ok(context),
                 Err(AlterTableApplicationError::Fatal(error)) => Err(error),
             },
-            Self::AlterForeignTable(change) => {
-                if let AlterForeignTable::Apply(table, actions) = change.as_ref() {
-                    context.apply_foreign_table(table, actions)?;
-                }
-                Ok(context)
-            }
+            Self::AlterForeignTable(change) => change.apply(context),
             Self::AlterView(view) => view.apply(context),
             Self::AlterSequence(sequence) => context.apply_alter_sequence(sequence),
             Self::AlterIndex(index) => context.apply_alter_index(index),

@@ -294,6 +294,13 @@ pub enum AlterForeignTable {
 }
 
 impl AlterForeignTable {
+    pub(crate) fn apply<T: ParseContext>(&self, mut context: T) -> Result<T, AnalysisError> {
+        if let Self::Apply(table, actions) = self {
+            context.apply_foreign_table(table, actions)?;
+        }
+        Ok(context)
+    }
+
     pub(crate) fn analyze(
         ast: &AlterRelation,
         context: &mut impl ParseContext,

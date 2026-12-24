@@ -6,11 +6,11 @@ use crate::{
         SchemaFileContext,
     },
     names::FullName,
-    sem::{AnalysisError, CreateIndex, SemAst},
+    sem::{AnalysisError, CreateIndex, ParseContext as _, RelationAlteration, SemAst},
     syn::Node,
     test_helpers::{
         create_cache_context,
-        ownership::{apply_ownership_sql, ownership_context},
+        ownership::{apply_ownership_sql, ownership_context, ownership_statement},
         source_span,
     },
 };
@@ -85,4 +85,23 @@ pub(crate) fn alter(
     command: &str,
 ) -> Result<AstAndContextPair<SchemaFileContext>, AnalysisError> {
     statement(context, &format!("ALTER INDEX idx {command}"))
+}
+
+pub(crate) fn rename_without_delivery(
+    mut context: SchemaFileContext,
+    original: &str,
+    destination: &str,
+    expected_problems: usize,
+) -> Result<SchemaFileContext, AnalysisError> {
+    let sql = format!("ALTER INDEX {original} RENAME TO {destination}");
+    let StatementNode::AlterRelation(relation) = ownership_statement(&sql)? else {
+        panic!("expected ALTER INDEX");
+    };
+    context.begin_parameter_type_analysis();
+    let result =
+        RelationAlteration::analyze_non_table(&relation, &mut context, Some(&source_span()));
+    let discarded = context.analysis_state_mut().take_problems();
+    let statement = context.finish_analysis(result)?;
+    assert_eq!(discarded.len(), expected_problems, "{sql}");
+    statement.apply_relation_alter(context)
 }

@@ -499,6 +499,48 @@ fn triggers_and_rules_follow_bindings_without_changing_names_or_parent() -> test
 }
 #[cfg(feature = "sqlite")]
 #[test]
+fn sqlite_trigger_references_follow_rename_across_owners() -> testresult::TestResult {
+    use crate::{
+        context::TriggerInfoRead,
+        names::FullName,
+        sem::{SemAst, TriggerIdentity, UpdateValue},
+        test_helpers::column_rename::{bound_columns, sqlite, sqlite_schema},
+    };
+    let context = sqlite_schema(&[
+        "CREATE TABLE t(a)",
+        "CREATE TABLE events(id)",
+        "CREATE VIEW incoming AS SELECT id FROM events",
+        "CREATE TRIGGER audit AFTER INSERT ON events BEGIN UPDATE t SET a = NEW.id; END",
+        "CREATE TRIGGER check_input INSTEAD OF INSERT ON incoming
+         WHEN EXISTS (SELECT 1 FROM t WHERE t.a = NEW.id) BEGIN SELECT 1; END",
+    ])?;
+    let renamed = sqlite(context, "ALTER TABLE t RENAME a TO c")?.into_context();
+    assert!(renamed.problems().is_empty());
+    let audit = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+    let trigger = renamed.trigger(&audit).unwrap();
+    assert_eq!(
+        trigger.target(&renamed),
+        Some(&FullName::with_schema("main", "events"))
+    );
+    let SemAst::UpdateStatement(update) = &trigger.body().statements()[0] else {
+        panic!("expected UPDATE");
+    };
+    let assignment = &update.assignments()[0];
+    assert_eq!(assignment.column().name().as_ref().unwrap().as_str(), "c");
+    assert_eq!(bound_columns(assignment.destination()), vec!["c"]);
+    let UpdateValue::Expression(value) = assignment.value() else {
+        panic!("expected NEW.id");
+    };
+    assert_eq!(bound_columns(value), vec!["id"]);
+
+    let check = TriggerIdentity::sqlite(&FullName::with_schema("main", "check_input"));
+    let predicate = renamed.trigger(&check).unwrap().predicate().unwrap();
+    assert_eq!(bound_columns(predicate), vec!["c", "id"]);
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
 fn sqlite_trigger_event_and_body_bindings_follow_rename() -> testresult::TestResult {
     use crate::{
         context::TriggerInfoRead,

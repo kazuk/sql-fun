@@ -668,7 +668,7 @@ impl SchemaCatalog {
             )?;
             DependencyKind::Owned
         };
-        if let Some(owner) = dependent.rule_or_trigger_owner() {
+        if let Some(owner) = dependent.rule_or_trigger_owner(self) {
             self.register_dependency(owner, DependencyRegistration::new(dependent, kind, action));
         }
         Ok(())

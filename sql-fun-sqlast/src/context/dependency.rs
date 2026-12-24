@@ -1,7 +1,7 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::sem::IndexId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
+use crate::sem::{IndexId, create_trigger::TriggerRelation};
 use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
@@ -310,7 +310,7 @@ impl DependencyIdentity {
                     }
                     Self::Table(id) => Self::Table(*id),
                     _ => {
-                        let Some(owner) = dependent.rule_or_trigger_owner() else {
+                        let Some(owner) = dependent.rule_or_trigger_owner(context) else {
                             continue;
                         };
                         owner
@@ -546,19 +546,26 @@ impl DependencyIdentity {
         Some(name.into())
     }
 
-    pub(super) fn rule_or_trigger_owner(&self) -> Option<Self> {
-        let (table, view) = match self {
-            Self::Rule(identity) => (identity.table_id(), identity.view_id()),
-            Self::Trigger(identity) if identity.foreign_table_id().is_some() => {
-                return identity.foreign_table_id().map(Self::ForeignTable);
+    pub(super) fn rule_or_trigger_owner(&self, context: &impl BaseParseContext) -> Option<Self> {
+        match self {
+            Self::Rule(identity) => identity
+                .table_id()
+                .map(Self::Table)
+                .or_else(|| identity.view_id().map(Self::View)),
+            Self::Trigger(identity) => {
+                // SQLite identities are schema-scoped. Only the definition holds the attachment.
+                let relation = match identity.bound_relation() {
+                    Some(relation) => relation,
+                    None => context.trigger(identity)?.target_binding()?,
+                };
+                match relation {
+                    TriggerRelation::Table(id) => Some(Self::Table(*id)),
+                    TriggerRelation::View(id) => Some(Self::View(*id)),
+                    TriggerRelation::ForeignTable(id) => Some(Self::ForeignTable(*id)),
+                    TriggerRelation::Named(_) => None,
+                }
             }
-            Self::Trigger(identity) => (identity.table_id(), identity.view_id()),
-            _ => return None,
-        };
-        if let Some(id) = table {
-            Some(Self::Table(id))
-        } else {
-            view.map(Self::View)
+            _ => None,
         }
     }
 

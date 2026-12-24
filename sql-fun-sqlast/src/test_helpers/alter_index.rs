@@ -3,10 +3,10 @@ use crate::{
     ast::{StatementNode, TryFromWithTokens},
     context::{
         BaseParseContext as _, FrozenBaseContext, IndexInfoRead, MutSourcePathWithSpan as _,
-        SchemaFileContext,
+        ParseContext as _, SchemaFileContext,
     },
     names::FullName,
-    sem::{AnalysisError, CreateIndex, ParseContext as _, RelationAlteration, SemAst},
+    sem::{AnalysisError, CreateIndex, RelationAlteration, SemAst},
     syn::Node,
     test_helpers::{
         create_cache_context,

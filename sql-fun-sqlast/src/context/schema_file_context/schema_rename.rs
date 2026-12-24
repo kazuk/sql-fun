@@ -3,7 +3,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
-        IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
+        ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
         SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
         TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
         TypeInfoRead, ViewInfoRead,
@@ -601,8 +601,7 @@ impl SchemaCatalog {
             return Ok(());
         }
         if kind == Kind::index() {
-            self.move_schema_index(old, new);
-            return Ok(());
+            return self.relocate_index(old, new);
         }
         let object = if self.get_table_impl(old).is_some() {
             self.rekey_table(old, new)?;
@@ -628,24 +627,6 @@ impl SchemaCatalog {
         self.renamed_relations.remove(new);
         self.objects.insert(&new.to_string(), kind);
         Ok(())
-    }
-
-    fn move_schema_index(&mut self, old: &FullName, new: &FullName) {
-        let Some(index) = self.get_index_impl(old).cloned() else {
-            return;
-        };
-        if self.index_name_by_id(index.id()) != Some(old) {
-            return;
-        }
-        let dropped = std::sync::Arc::make_mut(&mut self.dropped_indexes);
-        dropped.insert(old.clone());
-        dropped.remove(new);
-        self.renamed_relations.remove(new);
-        if !index.is_unnamed_key() {
-            self.objects.insert(&new.to_string(), Kind::index());
-        }
-        self.index_names.insert(index.id(), new.clone());
-        self.indexes.insert(&new.to_string(), index);
     }
 }
 

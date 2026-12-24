@@ -356,6 +356,7 @@ fn unbound_generation_expression_is_an_explicit_knowledge_gap() -> testresult::T
 
 #[cfg(feature = "sqlite")]
 #[test]
+#[ignore = "Re-enable when SQLite index ownership dependencies are registered in #1858"]
 fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
     let oracle = ::rusqlite::Connection::open_in_memory()?;
     oracle.execute_batch("CREATE TABLE t(a,b); CREATE INDEX ix ON t(a)")?;

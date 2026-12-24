@@ -3,18 +3,148 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, OperatorInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext,
-        dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
-        schema_file_context::dependency::OwnedIndex,
+        BaseParseContext, FrozenBaseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead,
+        ParseContext, SchemaFileContext, TableInfoRead,
+        dependency::{
+            DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
+        },
+        schema_file_context::{dependency::OwnedIndex, layered_map::Definition},
     },
-    names::ColumnName,
+    names::{ColumnName, FullName},
     sem::{
         AnalysisError, CreateIndex, IndexElement, IndexId, MembershipExpr, OperatorIdentity,
-        OwnershipIdentity, SemScalarExpr, SequenceId, TableId, TypeCastExpr, TypeReference, ViewId,
-        cast_resolution::CastResolution, traversal::SemanticVisitor,
+        OwnershipIdentity, RemovalCause, SemScalarExpr, SequenceId, SourcePathWithSpan, TableId,
+        TypeCastExpr, TypeReference, ViewId, cast_resolution::CastResolution,
+        traversal::SemanticVisitor,
     },
 };
 use std::{collections::HashSet, sync::Arc};
+
+#[derive(Clone)]
+pub(super) struct IndexDeletion {
+    cause: RemovalCause,
+    // Some causes carry only the statement kind.
+    source: Option<SourcePathWithSpan>,
+}
+
+impl From<DependencyRemovalSource<'_>> for IndexDeletion {
+    fn from(source: DependencyRemovalSource<'_>) -> Self {
+        Self {
+            cause: source.removal_cause(),
+            source: source.source_span().cloned(),
+        }
+    }
+}
+
+impl std::fmt::Debug for IndexDeletion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IndexDeletion")
+            .field("cause", &self.cause)
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
+impl Definition<FullName> for CreateIndex {
+    type Id = IndexId;
+    type Deletion = IndexDeletion;
+
+    fn identity(&self) -> IndexId {
+        self.id()
+    }
+
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
+        base.get_index_impl(key)
+    }
+
+    fn inherited_key(base: &FrozenBaseContext, id: IndexId) -> Option<&FullName> {
+        base.index_name_by_id(id)
+    }
+}
+
+impl SchemaFileContext {
+    pub(super) fn remove_index(
+        &mut self,
+        id: IndexId,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, index)) = self.inner.catalog.indexes.by_id(id) else {
+            return Ok(());
+        };
+        let name = name.clone();
+        let table_id = index.target().table_id();
+        let index = index.clone();
+        if self
+            .inner
+            .catalog
+            .indexes
+            .remove(&name, index, source.into())
+            .is_none()
+        {
+            return AnalysisError::raise_unexpected_input("missing index during removal");
+        }
+        if let Some(id) = table_id
+            && let Some((key, table)) = self.get_table_by_id(id)
+        {
+            let mut table = table.clone();
+            if table.clear_replica_identity_index(&name) {
+                let key = key.clone();
+                self.inner.catalog.store_table(&key, &table);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_index_removal {
+    use crate::{
+        context::{IndexInfoRead, ParseContext},
+        names::FullName,
+        sem::RemovalCause,
+        test_helpers::{
+            ownership::apply_located_ownership_sql,
+            schema_creation::{apply, child},
+            serial,
+        },
+    };
+    use std::path::Path;
+
+    #[rstest::rstest]
+    #[case::direct("DROP INDEX public.ix", true)]
+    #[case::dependent("DROP TABLE public.items", false)]
+    fn retains_initiating_statement(
+        #[case] statement: &str,
+        #[case] direct: bool,
+    ) -> testresult::TestResult {
+        let parent = apply(
+            serial::context(),
+            "CREATE TABLE public.items (id integer);
+            CREATE INDEX ix ON public.items(id);
+            ALTER INDEX public.ix SET (fillfactor = 80);",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "ix");
+        let original = parent.get_index_impl(&name).unwrap();
+        let sql = format!("-- remove\n{statement};");
+        let dropped = apply_located_ownership_sql(child(parent.clone()), &sql, statement)?;
+        let (removed, deletion) = dropped.inner.catalog.indexes.deleted(&name).unwrap();
+        assert_eq!(removed.id(), original.id());
+        assert_eq!(removed.applied_alter_locations().len(), 1);
+        assert!(dropped.get_index_by_id(original.id()).is_none());
+        let cause = match &deletion.cause {
+            RemovalCause::Index(location) if direct => location,
+            RemovalCause::Table(location) if !direct => location,
+            other => panic!("unexpected removal cause {other:?}"),
+        };
+        for location in [cause.as_ref().unwrap(), deletion.source.as_ref().unwrap()] {
+            assert_eq!(location.source_path(), Path::new("creation.sql"));
+            assert_eq!(location.span().offset(), "-- remove\n".len());
+            assert_eq!(location.span().len(), statement.len());
+        }
+        Ok(())
+    }
+}
 
 impl SchemaFileContext {
     pub(super) fn store_created_index(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {

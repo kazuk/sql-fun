@@ -4851,23 +4851,9 @@ impl CatalogDependent for OwnedIndex {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some(index_name) = context.index_name_by_id(self.0).cloned() else {
-            return Ok(());
-        };
-        let index = context.get_index_impl(&index_name).expect("visible index");
-        if let Some(id) = index.target().table_id()
-            && let Some((name, table)) = context.get_table_by_id(id)
-        {
-            let name = name.clone();
-            let mut table = table.clone();
-            if table.clear_replica_identity_index(&index_name) {
-                context.inner.catalog.store_table(&name, &table);
-            }
-        }
-        Arc::make_mut(&mut context.inner.catalog.dropped_indexes).insert(index_name);
-        Ok(())
+        context.remove_index(self.0, source)
     }
 }
 
@@ -5004,7 +4990,7 @@ impl SchemaFileContext {
             self.inner.catalog.store_table(&name, &definition);
         }
         self.inner.catalog.clear_dependency_sources(&original);
-        Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
+        self.inner.catalog.indexes.rekey(old, new)?;
         self.store_created_index(replacement)?;
         Ok(())
     }
@@ -6007,6 +5993,9 @@ mod tests {
         .into_context();
         let fresh = recreated.get_index_impl(&index).unwrap().id();
         assert_ne!(fresh, original);
+        let indexes = recreated.indexes_for_table_id(id);
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(indexes[0].id(), fresh);
         assert!(recreated.get_index_by_id(original).is_none());
         assert!(sibling.get_index_by_id(fresh).is_none());
         OwnedIndex(original).remove(

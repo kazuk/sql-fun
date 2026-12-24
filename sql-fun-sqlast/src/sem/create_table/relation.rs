@@ -1266,7 +1266,7 @@ impl PartitionChild {
     pub(crate) const fn foreign_table(id: ForeignTableId) -> Self {
         Self::ForeignTable(id)
     }
-    fn from_dependency(id: &DependencyIdentity) -> Option<Self> {
+    const fn from_dependency(id: &DependencyIdentity) -> Option<Self> {
         match id {
             DependencyIdentity::Table(id) => Some(Self::table(*id)),
             DependencyIdentity::ForeignTable(id) => Some(Self::foreign_table(*id)),
@@ -1279,7 +1279,7 @@ impl PartitionChild {
         context: &mut impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         match self {
-            PartitionChild::Table(key) => {
+            Self::Table(key) => {
                 let child = context
                     .get_table_by_id(key)
                     .expect("resolved child")
@@ -1287,7 +1287,7 @@ impl PartitionChild {
                     .clone();
                 child.validate_attachment(parent, context)
             }
-            PartitionChild::ForeignTable(key) => {
+            Self::ForeignTable(key) => {
                 let child = context
                     .foreign_table_by_id(key)
                     .expect("resolved child")
@@ -1383,7 +1383,7 @@ impl ForeignTableDefinition {
 impl CreateTable {
     fn validate_attachment(
         &self,
-        parent: &CreateTable,
+        parent: &Self,
         context: &mut impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         let id = DependencyIdentity::Table(parent.id());
@@ -1460,16 +1460,15 @@ impl CreateTable {
             .filter_map(PartitionChild::from_dependency)
     }
     fn has_default_partition(&self, context: &impl ParseContext) -> bool {
-        self.partition_ids(context).any(|child| {
-            let bound = match child {
-                PartitionChild::Table(id) => context
-                    .get_table_by_id(id)
-                    .and_then(|(_, t)| t.partition_bound()),
-                PartitionChild::ForeignTable(id) => context
-                    .foreign_table_by_id(id)
-                    .and_then(ForeignTableDefinition::partition_bound),
-            };
-            matches!(bound, Some(TablePartitionBound::Default))
+        self.partition_ids(context).any(|child| match child {
+            PartitionChild::Table(id) => context.get_table_by_id(id).is_some_and(|(_, table)| {
+                matches!(table.partition_bound(), Some(TablePartitionBound::Default))
+            }),
+            PartitionChild::ForeignTable(id) => {
+                context.foreign_table_by_id(id).is_some_and(|table| {
+                    matches!(table.partition_bound(), Some(TablePartitionBound::Default))
+                })
+            }
         })
     }
     pub(crate) fn rebind_partition_expression(
@@ -1925,9 +1924,10 @@ impl CreateTable {
     ) -> Result<(AlterObjSubCommand, Option<String>), AnalysisError> {
         if let AlterDefinition::Partition(spec) = command.definition() {
             let requested = FullName::from_ast_name(spec.relation())?;
-            let child = InheritanceChange::resolve(&requested, context)
-                .as_ref()
-                .and_then(PartitionChild::from_dependency);
+            let child = match InheritanceChange::resolve(&requested, context) {
+                Some(id) => PartitionChild::from_dependency(&id),
+                None => None,
+            };
             let mut change = PartitionChange {
                 requested,
                 parent: table.map(Self::id),

@@ -158,9 +158,13 @@ impl SchemaFileContext {
                 "resolved dependent view missing from catalog",
             );
         };
-        self.inner
-            .catalog
-            .mask_view(name.clone(), definition, ViewDropCause::Operator)?;
+        let location = self.inner.catalog.source.clone();
+        self.inner.catalog.mask_view(
+            name.clone(),
+            definition,
+            ViewDropCause::Operator,
+            DependencyRemovalSource::from_operator_drop(location.as_ref()),
+        )?;
         Ok(())
     }
 }
@@ -212,9 +216,11 @@ impl SchemaFileContext {
         let row_type = catalog.type_id_impl(key);
         catalog.vacate_generated_array_name(new);
         catalog.renamed_relations.insert(key.clone());
-        catalog.renamed_types.insert(key.clone());
+        if row_type.is_some() {
+            catalog.types.rekey(key, new)?;
+        }
         catalog.rekey_view(key, new)?;
-        catalog.store_view_with_type(new, view, row_type)?;
+        catalog.store_view(new, view)?;
         catalog.rename_generated_array(new);
         Ok(())
     }
@@ -245,7 +251,7 @@ impl SchemaFileContext {
         }
         self.inner
             .catalog
-            .mask_view(name.clone(), view, source.view_drop_cause())?;
+            .mask_view(name.clone(), view, source.view_drop_cause(), source)?;
         Ok(())
     }
 }
@@ -368,6 +374,7 @@ impl SchemaCatalog {
         name: FullName,
         view: ViewLike,
         cause: ViewDropCause,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         self.clear_dependencies(&DependencyIdentity::Relation(name.clone()));
         let id = view.id();
@@ -377,7 +384,7 @@ impl SchemaCatalog {
         for column in view.column_dependencies() {
             self.clear_dependencies(&column);
         }
-        self.clear_relation_types(&name);
+        self.clear_relation_types(&name, source)?;
         let name = self.relation_identity(&name);
         if self.views.remove(&name, view, cause).is_none() {
             return AnalysisError::raise_unexpected_input("missing view during removal");

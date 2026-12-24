@@ -28,7 +28,7 @@ use crate::{
 use std::sync::Arc;
 
 #[derive(Clone)]
-pub(super) struct ForeignTableDeletion {
+pub(in crate::context) struct ForeignTableDeletion {
     cause: RemovalCause,
     // Some causes carry only the statement kind.
     source: Option<SourcePathWithSpan>,
@@ -226,7 +226,6 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             .objects
             .insert(&table.name().to_string(), Kind::ForeignTable);
         catalog.store_type_definition(table.name(), TypeDefinition::CompositeType(row));
-        catalog.renamed_types.remove(table.name());
         if previous.is_none() {
             for sequence in table.sequences() {
                 catalog.store_sequence(sequence.name(), sequence);
@@ -405,7 +404,7 @@ impl CatalogDependent for ForeignTableId {
             catalog.apply_extension_membership(&change);
         }
         if let Some(id) = catalog.type_id_impl(&name) {
-            catalog.remove_named_type(id)?;
+            catalog.remove_named_type(id, source)?;
         }
         if catalog
             .foreign_tables

@@ -1,5 +1,6 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
+use crate::context::TypeEntry;
 use crate::context::TypeId;
 use crate::{
     context::{BaseContext, BaseParseContext},
@@ -852,6 +853,9 @@ forward_catalog_reads!(crate::context::SchemaFileContext, catalog, project_metad
 forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
+    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+        self.catalog().type_entry(name)
+    }
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.catalog().type_id_impl(name)
     }

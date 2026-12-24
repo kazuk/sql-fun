@@ -13,7 +13,7 @@ use crate::{
     names::{FullName, OperatorName, SchemaName},
     sem::{
         AnalysisError, Kind, OperatorDefinition, OperatorFamilyKey, OwnershipIdentity,
-        RenameSchema, TypeDefinition,
+        RenameSchema, TypeDefinition, TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -41,6 +41,27 @@ impl SchemaFileContext {
         let source = DependencyIdentity::Schema(old.to_owned());
         let target = DependencyIdentity::Schema(new.to_owned());
         let namespace = SchemaName::from(new);
+        let mut types = HashSet::new();
+        for edge in catalog.registered_dependents(&source) {
+            match edge.dependent() {
+                DependencyIdentity::Type(TypeReference::Bound(reference)) => {
+                    types.insert(reference.id());
+                }
+                owner @ (DependencyIdentity::Table(_)
+                | DependencyIdentity::View(_)
+                | DependencyIdentity::ForeignTable(_)) => {
+                    for row in catalog.registered_dependents(owner) {
+                        if let DependencyIdentity::Type(TypeReference::Bound(reference)) =
+                            row.dependent()
+                            && !reference.is_array()
+                        {
+                            types.insert(reference.id());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         let mut keys = HashSet::new();
         catalog.visit_schema_keys(&mut |name, method| {
             if name.schema().is_some_and(|schema| schema.as_str() == old) {
@@ -58,6 +79,24 @@ impl SchemaFileContext {
             }
         }
         let catalog = &mut self.inner.catalog;
+        for id in types {
+            let Some((name, definition)) = catalog.type_declaration_impl(id) else {
+                continue;
+            };
+            if name.schema().is_none_or(|schema| schema.as_str() != old) {
+                continue;
+            }
+            let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+                ObjectKind::DOMAIN
+            } else {
+                ObjectKind::TYPE
+            };
+            let name = name.clone();
+            let replacement = name.replace_schema(&namespace);
+            catalog.types.rekey(&name, &replacement)?;
+            catalog.rename_generated_array(&replacement);
+            catalog.rename_extension_member(kind, &name, &replacement);
+        }
         for (name, method) in keys {
             let replacement = name.replace_schema(&namespace);
             if let Some(method) = method {
@@ -281,7 +320,24 @@ mod tests {
                 .id(),
             index
         );
-        assert_eq!(context.type_id_impl(&new), parent.type_id_impl(&old));
+        for local in ["t", "v"] {
+            let old = FullName::with_schema("src", local);
+            let new = FullName::with_schema("dst", local);
+            let id = parent.type_id_impl(&old).unwrap();
+            assert_eq!(context.type_id_impl(&new), Some(id));
+            assert_eq!(context.type_name_impl(id), Some(&new));
+            let array = FullName::with_schema("dst", &format!("_{local}"));
+            assert_eq!(context.generated_array_name_impl(id), Some(&array));
+            assert_eq!(
+                context.array_type_by_catalog_name(&array),
+                Some(crate::sem::TypeReference::bound(id, true))
+            );
+            assert!(
+                context
+                    .array_type_by_catalog_name(parent.generated_array_name_impl(id).unwrap())
+                    .is_none()
+            );
+        }
         assert_eq!(context.schema_comment("dst"), Some("original"));
         assert_eq!(context.schema_comment("src"), None);
         assert!(parent.schema_definition("dst").is_none());
@@ -577,20 +633,6 @@ impl SchemaCatalog {
     }
 
     fn move_schema_entry(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
-        if let Some(id) = self.type_id_impl(old)
-            && let Some(definition) = self.type_definition_impl(id).cloned()
-        {
-            self.renamed_types.insert(old.clone());
-            self.renamed_types.remove(new);
-            let kind = if matches!(definition, TypeDefinition::Domain(_)) {
-                ObjectKind::DOMAIN
-            } else {
-                ObjectKind::TYPE
-            };
-            self.types.store_definition(new, definition, Some(id));
-            self.rename_generated_array(new);
-            self.rename_extension_member(kind, old, new);
-        }
         let Some(kind) = self.object_kind(old) else {
             return Ok(());
         };

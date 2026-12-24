@@ -1,5 +1,6 @@
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
+use crate::context::TypeEntry;
 mod aggregate_info;
 mod builtin_casts;
 mod builtin_fun;
@@ -18,7 +19,7 @@ use crate::{
         SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
         ownership::ConfiguredRoles,
-        type_info::{GeneratedArrayNames, TypeDefinitionCollection},
+        type_info::{GeneratedArrayNames, TypeMap},
     },
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
@@ -50,7 +51,7 @@ pub struct BaseContext {
     configured_roles: ConfiguredRoles,
     context_args: SqlFunArgs,
     metadata: SqlFunMetadata,
-    types: TypeDefinitionCollection,
+    types: TypeMap,
     array_names: GeneratedArrayNames,
     binary_ordered_types: std::collections::HashSet<FullName>,
     casts: std::collections::HashMap<
@@ -290,7 +291,7 @@ impl BaseContext {
         let builtin_functions = paths.functions()?;
         let function_details = paths.function_details()?;
         let builtin_type_data = Self::load_builtin_types(&paths)?;
-        let mut types = TypeDefinitionCollection::default();
+        let mut types = TypeMap::default();
         for (_, definition) in builtin_type_data.definitions.iter() {
             if let Some(name) = definition.full_name() {
                 types.store_definition(name, definition.clone(), None);
@@ -325,7 +326,7 @@ impl BaseContext {
             .unwrap_or_default();
         let mut array_names = GeneratedArrayNames::default();
         for (alias, scalar) in builtin_type_data.array_names {
-            if let Some(id) = types.local_id(&scalar) {
+            if let Some(id) = types.effective_id(&scalar) {
                 array_names.insert(id, alias);
             }
         }
@@ -501,8 +502,11 @@ impl BaseContext {
 mod test_metadata;
 
 impl TypeInfoRead for BaseContext {
+    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+        self.types.get(name)
+    }
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
-        self.types.local_id(name)
+        self.types.effective_id(name)
     }
 
     fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
@@ -514,14 +518,7 @@ impl TypeInfoRead for BaseContext {
     }
 
     fn type_references(&self) -> Vec<TypeReference> {
-        self.types
-            .iter()
-            .filter_map(|(_, definition)| {
-                definition
-                    .full_name()
-                    .map(|name| TypeReference::concrete_type_ref(name, false))
-            })
-            .collect()
+        self.types.cast_candidates().collect()
     }
 
     fn builtin_type_ordered(&self, name: &FullName) -> Option<bool> {
@@ -841,11 +838,7 @@ impl BaseParseContext for BaseContext {
         for key in self.operator_families.keys() {
             visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
-        for (_, definition) in self.types.iter() {
-            if let Some(name) = definition.full_name() {
-                visit(NamedCatalogKind::Type, name);
-            }
-        }
+        self.types.visit_listed_types(visit);
     }
 
     fn sqlite_relation_identity(&self, _name: &FullName) -> Option<FullName> {

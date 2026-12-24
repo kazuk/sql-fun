@@ -90,7 +90,7 @@ pub use self::{
         TriggerInfoRead, TriggerInfoWrite, TriggerInventoryMember, TriggerInventoryScope,
     },
     type_hint::{ParameterTypeHintRead, ParameterTypeHintWrite},
-    type_info::{TypeId, TypeInfoRead, TypeInfoWrite},
+    type_info::{TypeEntry, TypeId, TypeInfoRead, TypeInfoWrite},
     view_info::{
         ViewDeleteInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite, ViewInsertInfoRead,
         ViewMergeInfoRead, ViewUpdateInfoRead,

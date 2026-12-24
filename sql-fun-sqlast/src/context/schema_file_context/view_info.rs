@@ -1,6 +1,7 @@
 use crate::{
-    TrieMap,
     ast::{Dialect, ObjectKind},
+    context::FrozenBaseContext,
+    context::schema_file_context::layered_map::Definition,
     context::{
         BaseParseContext, ExtensionInfoRead, IndexInfoRead, ParseContext, SequenceInfoRead,
         TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
@@ -14,17 +15,27 @@ use crate::{
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, CascadeRemoval,
         CascadeTarget, CreateTableAs, CreateView, DropView, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, TypeReference, ViewId, ViewLike, ViewTombstone,
+        OwnershipIdentity, TypeReference, ViewDropCause, ViewId, ViewLike, ViewTombstone,
         problem::CreationProblem,
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
-#[derive(Clone, Debug, Default)]
-pub struct ViewInformationCollection {
-    definitions: TrieMap<ViewLike>,
-    names_by_id: HashMap<ViewId, FullName>,
-    names: Vec<FullName>,
+impl Definition<FullName> for ViewLike {
+    type Id = ViewId;
+    type Deletion = ViewDropCause;
+
+    fn identity(&self) -> ViewId {
+        self.id()
+    }
+
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
+        base.get_view_impl(key)
+    }
+
+    fn inherited_key(base: &FrozenBaseContext, id: ViewId) -> Option<&FullName> {
+        Some(base.get_view_by_id(id)?.0)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -113,50 +124,39 @@ impl CatalogDependent for DependentViewColumnDefault {
     }
 }
 
-impl ViewInformationCollection {
-    pub(super) fn add_tablespace_candidates(
-        &self,
-        space: &str,
-        targets: &mut Vec<FullName>,
-        visible: impl Fn(&FullName) -> bool,
-    ) {
-        for key in &self.names {
-            if let Some(binding) = self.get(key)
-                && let Some(view) = binding.materialized_definition()
-                && view.tablespace().is_none_or(|current| current == space)
-                && visible(key)
-            {
-                targets.push(key.clone());
-            }
+impl SchemaCatalog {
+    pub(super) fn insert_view(&mut self, key: &FullName, view: &ViewLike) {
+        if let Some(definition) = view.materialized_definition() {
+            let space = definition.tablespace().map(str::to_owned);
+            self.materialized_spaces.insert(key.clone(), space);
         }
+        self.views.insert(key, view.clone());
     }
 
-    pub(super) fn sqlite_name(&self, name: &FullName) -> Option<FullName> {
-        self.names
-            .iter()
-            .find(|candidate| candidate.sqlite_eq(name))
-            .cloned()
+    pub(super) fn rekey_view(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+    ) -> Result<(), AnalysisError> {
+        self.views.rekey(old, new)?;
+        self.materialized_spaces.shift_remove(old);
+        if let Some(view) = self
+            .views
+            .get(new)
+            .and_then(ViewLike::materialized_definition)
+        {
+            self.materialized_spaces
+                .insert(new.clone(), view.tablespace().map(str::to_owned));
+        }
+        Ok(())
     }
 
-    pub(super) fn get(&self, key: &FullName) -> Option<&ViewLike> {
-        self.definitions.get(&key.to_string())
-    }
-
-    pub(super) fn insert(&mut self, key: &FullName, value: &ViewLike) {
-        if let Some(previous) = self.get(key).map(ViewLike::id) {
-            self.remove_id_at(previous, key);
-        }
-        self.names_by_id.insert(value.id(), key.clone());
-        self.definitions.insert(&key.to_string(), value.clone());
-        if !self.names.contains(key) {
-            self.names.push(key.clone());
-        }
-    }
-
-    fn remove_id_at(&mut self, id: ViewId, name: &FullName) {
-        if self.names_by_id.get(&id) == Some(name) {
-            self.names_by_id.remove(&id);
-        }
+    pub(super) fn dropped_view_masks_relation(&self, name: &FullName) -> bool {
+        self.views.deleted(name).is_some()
+            && self
+                .objects
+                .get(&name.to_string())
+                .is_none_or(|kind| *kind == Kind::view() || *kind == Kind::materialized_view())
     }
 }
 
@@ -169,7 +169,7 @@ impl SchemaFileContext {
         };
         self.inner
             .catalog
-            .mask_view(name.clone(), ViewTombstone::for_operator_drop(definition))?;
+            .mask_view(name.clone(), definition, ViewDropCause::Operator)?;
         Ok(())
     }
 }
@@ -227,6 +227,7 @@ impl SchemaFileContext {
         catalog.vacate_generated_array_name(new);
         catalog.renamed_relations.insert(key.clone());
         catalog.renamed_types.insert(key.clone());
+        catalog.rekey_view(key, new)?;
         catalog.store_view_with_type(new, view, row_type)?;
         catalog.rename_generated_array(new);
         Ok(())
@@ -256,8 +257,9 @@ impl SchemaFileContext {
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
         }
-        let tombstone = ViewTombstone::for_registered_drop(view, source.view_drop_cause());
-        self.inner.catalog.mask_view(name.clone(), tombstone)?;
+        self.inner
+            .catalog
+            .mask_view(name.clone(), view, source.view_drop_cause())?;
         Ok(())
     }
 }
@@ -378,19 +380,23 @@ impl SchemaCatalog {
     pub(super) fn mask_view(
         &mut self,
         name: FullName,
-        tombstone: ViewTombstone,
+        view: ViewLike,
+        cause: ViewDropCause,
     ) -> Result<(), AnalysisError> {
         self.clear_dependencies(&DependencyIdentity::Relation(name.clone()));
-        let id = tombstone.definition().id();
+        let id = view.id();
         self.clear_view_query_dependencies(id);
         self.clear_dependencies(&DependencyIdentity::View(id));
-        self.clear_view_default_dependencies(tombstone.definition());
-        for column in tombstone.definition().column_dependencies() {
+        self.clear_view_default_dependencies(&view);
+        for column in view.column_dependencies() {
             self.clear_dependencies(&column);
         }
         self.clear_relation_types(&name);
-        self.views.remove_id_at(tombstone.definition().id(), &name);
-        self.view_tombstones.insert(name, tombstone);
+        let name = self.relation_identity(&name);
+        if self.views.remove(&name, view, cause).is_none() {
+            return AnalysisError::raise_unexpected_input("missing view during removal");
+        }
+        self.materialized_spaces.shift_remove(&name);
         Ok(())
     }
 }
@@ -491,12 +497,12 @@ mod test_query_type_dependencies {
 }
 
 impl ViewInfoRead for SchemaCatalog {
-    fn view_tombstone(&self, key: &FullName) -> Option<&ViewTombstone> {
+    fn view_tombstone(&self, key: &FullName) -> Option<ViewTombstone<'_>> {
         let key = self.relation_identity(key);
-        if let Some(tombstone) = self.view_tombstones.get(&key) {
-            return Some(tombstone);
+        if let Some((view, cause)) = self.views.deleted(&key) {
+            return Some(ViewTombstone::new(view, cause));
         }
-        if self.objects.get(&key.to_string()).is_some() {
+        if self.views.get(&key).is_some() {
             return None;
         }
         self.base.view_tombstone(&key)
@@ -522,35 +528,29 @@ impl ViewInfoRead for SchemaCatalog {
     }
 
     fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &ViewLike)> {
-        let name = match self.views.names_by_id.get(&id) {
-            Some(name) => name,
-            None => self.base.get_view_by_id(id)?.0,
-        };
-        let definition = self.get_view_impl(name)?;
-        if definition.id() == id {
-            Some((name, definition))
-        } else {
-            None
+        let (key, view) = self.views.by_id(id)?;
+        if self.view_hidden(key) {
+            return None;
         }
+        Some((key, view))
     }
 
     fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {
         let identity = self.relation_identity(key);
-        let key = &identity;
-        if self.renamed_relations.contains(key) || self.view_tombstones.contains_key(key) {
+        if self.view_hidden(&identity) {
             return None;
         }
-        if let Some(kind) = self.objects.get(&key.to_string())
-            && *kind != Kind::view()
-            && *kind != Kind::materialized_view()
-        {
-            return None;
-        }
-        if let Some(v) = self.views.get(key) {
-            Some(v)
-        } else {
-            self.base.get_view_impl(key)
-        }
+        self.views.get(&identity)
+    }
+}
+
+impl SchemaCatalog {
+    fn view_hidden(&self, key: &FullName) -> bool {
+        self.renamed_relations.contains(key)
+            || self
+                .objects
+                .get(&key.to_string())
+                .is_some_and(|kind| *kind != Kind::view() && *kind != Kind::materialized_view())
     }
 }
 

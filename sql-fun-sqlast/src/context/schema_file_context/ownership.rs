@@ -121,7 +121,7 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         if matches!(kind, ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW)
-            && self.view_tombstones.contains_key(name)
+            && self.views.deleted(name).is_some()
         {
             return Vec::new();
         }
@@ -702,7 +702,7 @@ impl SchemaFileContext {
     fn append_view_privilege(&mut self, name: &FullName, declaration: &ObjectPrivilegeDeclaration) {
         if let Some(mut definition) = self.get_view_impl(name).cloned() {
             definition.append_privilege(declaration);
-            self.inner.catalog.views.insert(name, &definition);
+            self.inner.catalog.insert_view(name, &definition);
         }
     }
 

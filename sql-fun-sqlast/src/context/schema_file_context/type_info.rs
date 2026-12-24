@@ -56,7 +56,7 @@ impl CatalogDependent for CompositeAttribute {
 
 impl SchemaCatalog {
     pub(super) fn type_name_is_masked(&self, name: &FullName) -> bool {
-        self.renamed_types.contains(name) || self.view_tombstones.contains_key(name)
+        self.renamed_types.contains(name)
     }
 
     pub(super) fn remove_named_type(&mut self, id: TypeId) -> Result<(), AnalysisError> {
@@ -471,7 +471,6 @@ impl TypeInfoWrite for SchemaFileContext {
             .catalog
             .types
             .insert_create_composite_type(name, create_comp_type);
-        self.inner.catalog.view_tombstones.remove(name);
         self.inner
             .catalog
             .objects

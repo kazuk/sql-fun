@@ -44,7 +44,7 @@ impl ObjectInfoRead for SchemaCatalog {
         let mut targets = self.base.schema_privilege_targets(schema);
         targets.retain(|key| {
             !self.renamed_relations.contains(key)
-                && !self.view_tombstones.contains_key(key)
+                && self.views.deleted(key).is_none()
                 && !self.objects.contains(&key.to_string())
         });
         for (key, kind) in self.objects.iter() {
@@ -71,21 +71,23 @@ impl ObjectInfoRead for SchemaCatalog {
         let mut targets = self.base.tablespace_candidates(space);
         targets.retain(|key| {
             !self.renamed_relations.contains(key)
-                && !self.view_tombstones.contains_key(key)
-                && self.views.get(key).is_none()
+                && self.views.deleted(key).is_none()
+                && !self.objects.contains(&key.to_string())
+                && !self.materialized_spaces.contains_key(key)
         });
-        self.views
-            .add_tablespace_candidates(space, &mut targets, |name| {
-                !self.renamed_relations.contains(name)
-                    && !self.view_tombstones.contains_key(name)
-                    && self.object_kind(name) == Some(Kind::materialized_view())
-            });
+        for (name, current) in &self.materialized_spaces {
+            if current.as_deref().is_none_or(|current| current == space)
+                && self.object_kind(name) == Some(Kind::materialized_view())
+            {
+                targets.push(name.clone());
+            }
+        }
         targets
     }
 
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
         let name = self.relation_identity(name);
-        if self.renamed_relations.contains(&name) || self.view_tombstones.contains_key(&name) {
+        if self.renamed_relations.contains(&name) || self.dropped_view_masks_relation(&name) {
             return None;
         }
         let kind = if let Some(kind) = self.objects.get(&name.to_string()) {
@@ -201,7 +203,6 @@ impl SchemaCatalog {
         }
         self.renamed_relations.remove(&name);
 
-        self.view_tombstones.remove(&name);
         if Dialect::from(self.metadata()) == Dialect::postgres() {
             let previous = self
                 .get_table_impl(&name)
@@ -249,8 +250,7 @@ impl SchemaCatalog {
         }
         self.renamed_relations.remove(&name);
         self.renamed_types.remove(&name);
-        self.view_tombstones.remove(&name);
-        self.views.insert(&name, definition);
+        self.insert_view(&name, definition);
         if let Some(row_type) = row_type {
             self.types
                 .store_definition(&name, TypeDefinition::from(&row_type), row_type_id);
@@ -386,7 +386,6 @@ impl SchemaCatalog {
 
     pub(super) fn store_sequence(&mut self, name: &FullName, definition: &CreateSequence) {
         self.renamed_relations.remove(name);
-        self.view_tombstones.remove(name);
         self.sequences.insert(name, definition);
         self.register_namespace(
             name,
@@ -402,7 +401,6 @@ impl SchemaCatalog {
     pub(super) fn store_index_at(&mut self, name: &FullName, definition: &CreateIndex) {
         std::sync::Arc::make_mut(&mut self.dropped_indexes).remove(name);
         self.renamed_relations.remove(name);
-        self.view_tombstones.remove(name);
         self.index_names.insert(definition.id(), name.clone());
         self.indexes.insert(&name.to_string(), definition.clone());
         if !definition.is_unnamed_key() {

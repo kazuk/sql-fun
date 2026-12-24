@@ -580,6 +580,13 @@ impl CreateTrigger {
                 }
             }
         }
+        self.visit_program_references(visitor)
+    }
+
+    pub(crate) fn visit_program_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
         if let Some(predicate) = &self.predicate {
             predicate.visit(visitor)?;
         }

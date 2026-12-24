@@ -397,6 +397,13 @@ impl CatalogDependent for ForeignTableId {
             table.parents(),
             &[],
         );
+        if let Some(parent) = table.partition_parent() {
+            catalog.sync_partitions(
+                &DependencyIdentity::ForeignTable(*self),
+                std::slice::from_ref(parent),
+                &[],
+            );
+        }
         let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
         if let Some(extension) = catalog.extension_membership(&member) {
             let change =

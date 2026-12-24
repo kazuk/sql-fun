@@ -9,8 +9,8 @@ use crate::{
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
-        ForeignTableId, ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TableId,
-        TypeReference, ViewId,
+        ForeignTableId, ParseContext, PartitionChild, SemAst, SemScalarExpr, SourcePathWithSpan,
+        TableId, TypeReference, ViewId,
         problem::TriggerProblem,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -567,13 +567,13 @@ impl CreateTrigger {
     pub const fn partition_parent(&self) -> Option<&TriggerIdentity> {
         self.partition_parent.as_ref()
     }
-    pub(crate) fn clone_for_partition(&self, child: TableId) -> Self {
+    pub(crate) fn clone_for_partition(&self, child: PartitionChild) -> Self {
         let mut copy = self.clone();
         copy.partition_parent = Some(self.identity.clone());
-        copy.identity = self
-            .identity
-            .clone()
-            .with_bound_relation(TriggerRelation::Table(child));
+        copy.identity = self.identity.clone().with_bound_relation(match child {
+            PartitionChild::Table(id) => TriggerRelation::Table(id),
+            PartitionChild::ForeignTable(id) => TriggerRelation::ForeignTable(id),
+        });
         copy
     }
     /// Effective PostgreSQL activation state.

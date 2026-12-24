@@ -68,5 +68,117 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "foreign nonunique index",
+    "sql": "ALTER TABLE p ATTACH PARTITION remote_leaf FOR VALUES IN (4)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign unique index",
+    "sql": "ALTER TABLE keyed ATTACH PARTITION remote_leaf FOR VALUES IN (4)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign key on parent",
+    "sql": "ALTER TABLE referencing_parent ATTACH PARTITION remote_leaf FOR VALUES IN (4)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign wrong strategy",
+    "sql": "ALTER TABLE p ATTACH PARTITION remote_leaf FOR VALUES FROM (1) TO (2)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign already attached",
+    "sql": "ALTER TABLE mixed ATTACH PARTITION attached_leaf FOR VALUES IN (4)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign detach",
+    "sql": "ALTER TABLE p DETACH PARTITION attached_leaf",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign concurrent",
+    "sql": "ALTER TABLE p DETACH PARTITION attached_leaf CONCURRENTLY",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign finalize",
+    "sql": "ALTER TABLE p DETACH PARTITION remote_leaf FINALIZE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign wrong parent",
+    "sql": "ALTER TABLE mixed DETACH PARTITION attached_leaf",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign default blocks concurrent",
+    "sql": "ALTER TABLE mixed DETACH PARTITION ordinary CONCURRENTLY",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign default excludes another",
+    "sql": "ALTER TABLE mixed ATTACH PARTITION c DEFAULT",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "foreign trigger collision",
+    "sql": "ALTER TABLE mixed ATTACH PARTITION remote_leaf FOR VALUES IN (4)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

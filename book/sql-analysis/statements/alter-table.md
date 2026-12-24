@@ -594,6 +594,12 @@ name and checks the bound against the partition strategy and key types.
 It does not evaluate expressions, scan rows or compare bound values for
 ordering or overlap.
 
+You can attach an existing foreign table. It keeps its server and options.
+A unique index or a foreign key on the parent prevents attachment.
+Nonunique parent indexes do not create indexes on the foreign table.
+Parent row triggers are cloned on attachment. A local trigger with the
+same name prevents attachment. Other local triggers survive detachment.
+
 `DETACH PARTITION` removes the link and bound. The child keeps its indexes
 and retained constraints. Row triggers cloned from the parent are removed.
 A successful `CONCURRENTLY` operation completes the detach. A default
@@ -613,7 +619,6 @@ The analysis-only capabilities above do not imply catalog application support.
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
 | DROP COLUMN | SQLite catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
-| ATTACH / DETACH PARTITION | Foreign partitions | [#1749](https://github.com/kazuk/sql-fun/issues/1749) |
 | DETACH PARTITION CONCURRENTLY | CHECK constraints for HASH partitions | [#1750](https://github.com/kazuk/sql-fun/issues/1750) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |
 

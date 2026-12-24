@@ -2,8 +2,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
-        GetSourcePathWithSpan, IndexInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
-        TableInfoWrite, TriggerInfoRead,
+        ForeignTableInfoRead, GetSourcePathWithSpan, IndexInfoRead, ParseContext, SequenceInfoRead,
+        TableInfoRead, TableInfoWrite, TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -18,13 +18,41 @@ use crate::{
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
-        CreateTable, CreateTrigger, DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity,
-        SemAst, SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity,
-        TriggerIdentity, problem::CreationProblem, search_path::expand_relation_search_path,
+        CreateTable, CreateTrigger, DropTable, ExtensionMembershipChange, ForeignTableDefinition,
+        Kind, OwnershipIdentity, PartitionChange, PartitionChild, SemAst, SourcePathWithSpan,
+        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity, problem::CreationProblem,
+        search_path::expand_relation_search_path,
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
+enum PartitionTarget<'a> {
+    Table(&'a mut CreateTable),
+    Foreign(&'a mut ForeignTableDefinition),
+}
+impl<'a> PartitionTarget<'a> {
+    fn table(child: &'a mut CreateTable) -> Self {
+        Self::Table(child)
+    }
+    fn foreign(child: &'a mut ForeignTableDefinition) -> Self {
+        Self::Foreign(child)
+    }
+
+    fn id(&self) -> PartitionChild {
+        match self {
+            Self::Table(t) => PartitionChild::table(t.id()),
+            Self::Foreign(t) => PartitionChild::foreign_table(t.id()),
+        }
+    }
+    fn update_trigger(&mut self, name: &FullName, attach: bool) {
+        match (self, attach) {
+            (Self::Table(t), true) => t.associate_trigger(name),
+            (Self::Table(t), false) => t.dissociate_trigger(name),
+            (Self::Foreign(t), true) => t.associate_trigger(name),
+            (Self::Foreign(t), false) => t.dissociate_trigger(name),
+        }
+    }
+}
 #[derive(Debug)]
 pub(super) struct DependentTable(TableId);
 
@@ -601,9 +629,18 @@ impl SchemaFileContext {
             if let AlterObjSubCommand::Partition(change) = command
                 && !change.finalize()
             {
-                let (name, original) = self
-                    .get_table_by_id(change.child().expect("validated partition"))
-                    .expect("visible partition");
+                let id = match change.child().expect("validated partition") {
+                    PartitionChild::Table(id) => id,
+                    PartitionChild::ForeignTable(id) => {
+                        let child = self
+                            .foreign_table_by_id(id)
+                            .expect("visible foreign partition")
+                            .clone();
+                        self.apply_foreign_partition(table, child, change)?;
+                        continue;
+                    }
+                };
+                let (name, original) = self.get_table_by_id(id).expect("visible partition");
                 let name = name.clone();
                 let original = original.clone();
                 let mut child = original.clone();
@@ -627,6 +664,158 @@ impl SchemaFileContext {
         }
         Ok(())
     }
+    fn apply_foreign_partition(
+        &mut self,
+        parent: &CreateTable,
+        mut child: ForeignTableDefinition,
+        change: &PartitionChange,
+    ) -> Result<(), AnalysisError> {
+        self.partition_triggers(
+            parent,
+            &mut PartitionTarget::foreign(&mut child),
+            change.attach(),
+        )?;
+        let id = DependencyIdentity::ForeignTable(child.id());
+        let target = DependencyIdentity::Table(parent.id());
+        let previous = child.partition_parent().cloned();
+        let old_targets = self
+            .inner
+            .catalog
+            .semantic_dependency_targets(|v| child.visit_references(v))?
+            .into_vec();
+        child.apply_partition(change, parent, self)?;
+        self.sync_foreign_partition_dependencies(&child, &old_targets)?;
+        self.inner.catalog.sync_partitions(
+            &id,
+            previous.as_slice(),
+            child.partition_parent().cloned().as_slice(),
+        );
+        if change.attach() {
+            self.register_dependency(
+                target,
+                DependencyRegistration::new(
+                    id,
+                    DependencyKind::Owned,
+                    std::sync::Arc::new(child.id()),
+                ),
+            );
+        } else {
+            self.unregister_dependency(&target, &id);
+        }
+        self.inner
+            .catalog
+            .foreign_tables
+            .insert(&child.name().clone(), child);
+        Ok(())
+    }
+    fn sync_foreign_partition_dependencies(
+        &mut self,
+        child: &ForeignTableDefinition,
+        previous: &[DependencyIdentity],
+    ) -> Result<(), AnalysisError> {
+        let current = self
+            .inner
+            .catalog
+            .semantic_dependency_targets(|v| child.visit_references(v))?
+            .into_vec();
+        let id = DependencyIdentity::foreign_table(child.id());
+        for target in previous {
+            if !current.contains(target) {
+                self.unregister_dependency(target, &id);
+            }
+        }
+        for target in current {
+            if !previous.contains(&target)
+                && target != id
+                && !matches!(&target,DependencyIdentity::ForeignColumn(owner,_) if *owner==child.id())
+            {
+                self.register_dependency(
+                    target,
+                    DependencyRegistration::new(
+                        id.clone(),
+                        DependencyKind::Normal,
+                        std::sync::Arc::new(child.id()),
+                    ),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod foreign_partition_tests {
+    use crate::{
+        context::{
+            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead,
+            dependency::DependencyIdentity,
+        },
+        names::ColumnName,
+        sem::TablePartitionBound,
+        test_helpers::{
+            column_rename,
+            ownership::apply_ownership_sql,
+            schema_creation::child,
+            statements::{foreign_schema, schema_postgres},
+        },
+    };
+    #[test]
+    fn foreign_partition_changes_survive_layers() -> testresult::TestResult {
+        let base = foreign_schema(
+            "
+            CREATE TABLE p(i integer) PARTITION BY LIST(i);
+            CREATE FOREIGN TABLE f(i integer OPTIONS (source 'remote_i')) SERVER srv OPTIONS (source 'remote');
+        ",
+        )?
+        .freeze();
+        let f = column_rename::name("f");
+        let parent =
+            DependencyIdentity::Table(base.get_table_impl(&column_rename::name("p")).unwrap().id());
+        let original = base.foreign_table(&f).unwrap();
+        let id = DependencyIdentity::ForeignTable(original.id());
+        let attach = "ALTER TABLE p ATTACH PARTITION f FOR VALUES IN (1)";
+        let attached = schema_postgres(attach, child(base.clone()))?.freeze();
+        let rejected = apply_ownership_sql(child(attached.clone()), attach)?.into_context();
+        assert!(!rejected.problems().is_empty());
+        let detached = schema_postgres(
+            "ALTER TABLE p DETACH PARTITION f; ALTER TABLE p DETACH PARTITION f FINALIZE;",
+            child(attached.clone()),
+        )?
+        .freeze();
+        let again = schema_postgres(attach, child(detached.clone()))?.freeze();
+        let rejected = rejected.freeze();
+        for (layer, linked) in [
+            (&base, false),
+            (&attached, true),
+            (&rejected, true),
+            (&detached, false),
+            (&again, true),
+        ] {
+            let table = layer.foreign_table(&f).unwrap();
+            assert_eq!(table.id(), original.id());
+            assert_eq!(
+                table.server().unwrap().name(),
+                original.server().unwrap().name()
+            );
+            assert_eq!(table.options().len(), 1);
+            assert_eq!(table.column_options(&ColumnName::from("i")).len(), 1);
+            assert_eq!(
+                table.partition_parent(),
+                if linked { Some(&parent) } else { None }
+            );
+            assert_eq!(
+                matches!(table.partition_bound(),Some(TablePartitionBound::List(values)) if values.len()==1),
+                linked
+            );
+            assert_eq!(layer.partition_children(&parent).contains(&id), linked);
+            assert_eq!(layer.dependency_targets(&id).contains(&parent), linked);
+            assert!(layer.inheritance_children(&parent).is_empty());
+        }
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     fn partition_objects(
         &mut self,
         parent: &CreateTable,
@@ -659,6 +848,14 @@ impl SchemaFileContext {
                 self.inner.catalog.store_index(&copy);
             }
         }
+        self.partition_triggers(parent, &mut PartitionTarget::table(child), attach)
+    }
+    fn partition_triggers(
+        &mut self,
+        parent: &CreateTable,
+        child: &mut PartitionTarget<'_>,
+        attach: bool,
+    ) -> Result<(), AnalysisError> {
         for name in parent.triggers().names() {
             let identity = TriggerIdentity::on_table(parent.id(), name);
             let Some(trigger) = self.trigger(&identity) else {
@@ -675,14 +872,13 @@ impl SchemaFileContext {
     fn change_partition_trigger(
         &mut self,
         source: &CreateTrigger,
-        child: &mut CreateTable,
+        child: &mut PartitionTarget<'_>,
         attach: bool,
     ) -> Result<(), AnalysisError> {
         let copy = source.clone_for_partition(child.id());
         let name = copy.identity().name();
         if attach {
             self.register_trigger_definition(&copy)?;
-            child.associate_trigger(name);
         } else {
             if !self
                 .trigger(copy.identity())
@@ -691,8 +887,11 @@ impl SchemaFileContext {
                 return Ok(());
             }
             self.inner.catalog.mask_trigger(copy.identity());
-            child.dissociate_trigger(name);
         }
+        child.update_trigger(name, attach);
+        let PartitionTarget::Table(child) = child else {
+            return Ok(());
+        };
         for id in self
             .partition_children(&DependencyIdentity::Table(child.id()))
             .to_vec()
@@ -702,8 +901,25 @@ impl SchemaFileContext {
             {
                 let key = key.clone();
                 let mut next = next.clone();
-                self.change_partition_trigger(&copy, &mut next, attach)?;
+                self.change_partition_trigger(
+                    &copy,
+                    &mut PartitionTarget::table(&mut next),
+                    attach,
+                )?;
                 self.inner.catalog.store_table(&key, &next);
+            } else if let DependencyIdentity::ForeignTable(id) = id
+                && let Some(table) = self.foreign_table_by_id(id)
+            {
+                let mut next = table.clone();
+                self.change_partition_trigger(
+                    &copy,
+                    &mut PartitionTarget::foreign(&mut next),
+                    attach,
+                )?;
+                self.inner
+                    .catalog
+                    .foreign_tables
+                    .insert(&next.name().clone(), next);
             }
         }
         Ok(())

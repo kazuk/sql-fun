@@ -1582,8 +1582,14 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         };
         let mut result = Vec::new();
         for child in self.partition_children(&DependencyIdentity::Table(id)) {
-            if let DependencyIdentity::Table(child) = child
-                && let Some((key, _)) = self.get_table_by_id(*child)
+            let key = match child {
+                DependencyIdentity::Table(id) => self.get_table_by_id(*id).map(|(key, _)| key),
+                DependencyIdentity::ForeignTable(id) => {
+                    self.foreign_table_by_id(*id).map(|t| t.name())
+                }
+                _ => None,
+            };
+            if let Some(key) = key
                 && let Some(trigger) = self.trigger(&TriggerIdentity::postgres(key, parent.name()))
                 && trigger.partition_parent() == Some(&parent)
             {

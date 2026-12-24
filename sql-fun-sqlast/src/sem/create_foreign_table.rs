@@ -3,6 +3,9 @@ mod alter;
 use crate::names::AliasName;
 use crate::sem::{ColumnRename, OwnerSpecification};
 use crate::sem::{Constraint, ConstraintNames, CreateSequence, Kind, SemScalarExpr};
+use crate::sem::{
+    CreateTable, PartitionChange, TablePartitionBound, create_table::relation::Relation,
+};
 use crate::sem::{TriggerReferences, TypeStorage};
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
@@ -59,9 +62,33 @@ pub struct ForeignTableDefinition {
     owner: Option<OwnerSpecification>,
     storage: Vec<(ColumnName, TypeStorage)>,
     triggers: TriggerReferences,
+    partition: Option<Box<Relation>>,
     column_options: ForeignColumnOptions,
 }
 impl ForeignTableDefinition {
+    /// Direct partition parent, distinct from INHERITS parents.
+    pub fn partition_parent(&self) -> Option<&DependencyIdentity> {
+        self.partition.as_ref()?.parent_ids().first()
+    }
+    /// Bound analyzed against the parent partition keys.
+    pub fn partition_bound(&self) -> Option<TablePartitionBound<'_>> {
+        self.partition.as_ref()?.partition_bound()
+    }
+    pub(crate) fn apply_partition(
+        &mut self,
+        change: &PartitionChange,
+        parent: &CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if change.concurrent()
+            && let Some(check) = self.detach_check_for_foreign(parent, context)?
+        {
+            self.checks.items.push(check);
+        }
+        self.partition = change.membership();
+        Ok(())
+    }
+
     /// Explicitly assigned owner.
     pub const fn owner(&self) -> Option<&OwnerSpecification> {
         self.owner.as_ref()
@@ -131,6 +158,11 @@ impl ForeignTableDefinition {
         v: &mut impl SemanticVisitor,
     ) -> Result<(), AnalysisError> {
         self.columns.visit_references(v)?;
+        if let Some(partition) = &self.partition {
+            for value in partition.bound_values() {
+                value.visit(v)?;
+            }
+        }
         for check in self.checks() {
             check.expression().visit(v)?;
         }
@@ -205,6 +237,7 @@ impl CreateForeignTable {
             owner: None,
             storage: Vec::new(),
             triggers: Default::default(),
+            partition: None,
             column_options: ForeignColumnOptions::default(),
         };
         table.resolve_columns(ast, context, &mut failures)?;

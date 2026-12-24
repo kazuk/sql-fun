@@ -159,7 +159,7 @@ impl RoutineCatalog {
             candidates: HashMap::new(),
         }
     }
-    fn base(&self) -> &FrozenBaseContext {
+    const fn base(&self) -> &FrozenBaseContext {
         self.map.base.as_ref().expect("schema routine layer")
     }
     fn add(&mut self, key: &RoutineKey, id: RoutineId) {

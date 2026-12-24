@@ -227,9 +227,9 @@ mod test_routine_summaries {
             "parent.sql",
             "
             CREATE PROCEDURE public.p(integer) LANGUAGE sql AS 'SELECT 1';
-            CREATE PROCEDURE public.p(text) LANGUAGE sql AS 'SELECT 2';
+            CREATE PROCEDURE public.p(integer, integer) LANGUAGE sql AS 'SELECT 2';
             CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
-            CREATE FUNCTION public.f(text) RETURNS text LANGUAGE sql AS 'SELECT $1';",
+            CREATE FUNCTION public.f(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT $1';",
         );
         let parent =
             PostgresDialect::parse_schema_file(&parent, &base, &mut None, &args, &metadata)
@@ -242,7 +242,7 @@ mod test_routine_summaries {
             ALTER PROCEDURE public.p(integer) RENAME TO q;
             DROP FUNCTION public.f(integer);
             CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 2';
-            CREATE OR REPLACE FUNCTION public.f(text) RETURNS text LANGUAGE sql AS 'SELECT $1';",
+            CREATE OR REPLACE FUNCTION public.f(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT $1';",
         );
         let child = PostgresDialect::parse_schema_file(&child, parent, &mut None, &args, &metadata)
             .unwrap();
@@ -255,8 +255,8 @@ mod test_routine_summaries {
             None,
         );
         let functions = [
-            "function:public.f:1:I!pg_catalog.int4:pg_catalog.int4",
-            "function:public.f:1:I!pg_catalog.text:pg_catalog.text",
+            "func:public.f:1:I!pg_catalog.int4:pg_catalog.int4",
+            "func:public.f:2:I!pg_catalog.int4:I!pg_catalog.int4:pg_catalog.int4",
         ];
         for (catalog, expected) in [
             (
@@ -264,7 +264,7 @@ mod test_routine_summaries {
                 vec![
                     functions[0],
                     functions[1],
-                    "procedure:public.q:1:I!pg_catalog.int4:!",
+                    "proc:public.q:1:I!pg_catalog.int4:!",
                 ],
             ),
             (
@@ -272,8 +272,8 @@ mod test_routine_summaries {
                 vec![
                     functions[0],
                     functions[1],
-                    "procedure:public.p:1:I!pg_catalog.int4:!",
-                    "procedure:public.p:1:I!pg_catalog.text:!",
+                    "proc:public.p:1:I!pg_catalog.int4:!",
+                    "proc:public.p:2:I!pg_catalog.int4:I!pg_catalog.int4:!",
                 ],
             ),
         ] {

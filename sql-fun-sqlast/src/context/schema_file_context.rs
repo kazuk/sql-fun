@@ -1670,7 +1670,7 @@ impl SchemaFileContext {
             trigger.visit_references(&mut references)?;
             let identity = Arc::new(trigger.identity().clone());
             let dependent = DependencyIdentity::Trigger(identity.clone());
-            let owner = dependent.rule_or_trigger_owner().ok_or_else(|| {
+            let owner = dependent.rule_or_trigger_owner(self).ok_or_else(|| {
                 AnalysisError::unexpected_input_error(
                     "published PostgreSQL trigger has no bound owner",
                 )

@@ -21,7 +21,16 @@ async fn rename_severity_changes_delivery_only() {
 
     let project = LintProject::with_schema(
         "",
-        "CREATE TABLE items (id int4); ALTER INDEX items RENAME TO products;",
+        "CREATE TABLE items (id int4);
+         CREATE VIEW v AS SELECT id FROM items;
+         CREATE MATERIALIZED VIEW m AS SELECT id FROM v;
+         CREATE FOREIGN DATA WRAPPER wrapper;
+         CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+         CREATE FOREIGN TABLE f(id int4) SERVER srv;
+         ALTER INDEX items RENAME TO products;
+         ALTER INDEX v RENAME TO renamed_v;
+         ALTER INDEX m RENAME TO renamed_m;
+         ALTER INDEX f RENAME TO renamed_f;",
     );
     let api = Api {
         schema_cache: OnceLock::new(),
@@ -34,13 +43,20 @@ async fn rename_severity_changes_delivery_only() {
             .process_request(&api, &rpc("initialize_schema_context", project.request()))
             .await
             .unwrap_or_else(rpc_failed);
-        let problem = &initialized["problems"]["items"][0];
-        assert_eq!(
-            problem["code"], "index_rename_kind_mismatch",
-            "{initialized}"
-        );
-        assert_eq!(problem["severity"], severity);
-        let query = json!({"context_handle":initialized["context_handle"], "query":{"Text":"ALTER INDEX products RENAME TO goods; SELECT id FROM goods; SELECT id FROM products;"}});
+        let problems = initialized["problems"]["items"].as_array().unwrap();
+        assert_eq!(problems.len(), 4, "{initialized}");
+        for problem in problems {
+            assert_eq!(
+                problem["code"], "index_rename_kind_mismatch",
+                "{initialized}"
+            );
+            assert_eq!(problem["severity"], severity);
+        }
+        let query = json!({"context_handle":initialized["context_handle"], "query":{"Text":
+            "ALTER INDEX products RENAME TO goods;
+             SELECT goods.id FROM goods, renamed_v, renamed_m, renamed_f;
+             SELECT id FROM products;"
+        }});
         let response = session
             .process_request(&api, &rpc("analyze_query", &query))
             .await

@@ -752,7 +752,7 @@ impl RelationAlteration {
             ));
         }
         if let Some(change) = AlterForeignTable::analyze(ast, &mut context)? {
-            let statement = SemAst::AlterForeignTable(Box::new(change));
+            let statement = SemAst::alter_foreign_table(change);
             let context = statement.apply_relation_alter(context)?;
             return Ok(AstAndContextPair::new(statement, context));
         }
@@ -1121,46 +1121,54 @@ impl RelationAlteration {
             (syntax_commands, target.kind(), target.relation_name())
         {
             // Stage first. Foreign table validation rejects changes with pending problems.
-            let statement = match actual {
-                Kind::ForeignTable => {
-                    let change = AlterForeignTable::stage_bound(ast, context, original.clone())?;
-                    SemAst::AlterForeignTable(Box::new(change))
-                }
-                Kind::View | Kind::MaterializedView => {
-                    let Some(view) = context.get_view_impl(original).cloned() else {
-                        return AnalysisError::raise_unexpected_none("resolved view");
-                    };
-                    let Some(statement) =
-                        Self::bound_view_statement(ast, original, &view, context, source)?
-                    else {
-                        return AnalysisError::raise_unexpected_none("view rename");
-                    };
-                    statement
-                }
-                Kind::Sequence => Self::sequence_from_ast_commands(
-                    context,
-                    original,
-                    syntax_commands,
-                    source,
-                    ast.if_exists(),
-                )?,
-                Kind::Table => Self::table_rename(
-                    context,
-                    &TableName::from(name.clone()),
-                    Some(TableName::from(original.clone())),
-                    false,
-                    command,
-                    source,
-                )?,
-                Kind::Index | Kind::CompositeType => {
-                    return Self::index_operations(context, target, ast);
-                }
-            };
+            let statement =
+                match actual {
+                    Kind::ForeignTable => SemAst::alter_foreign_table(
+                        AlterForeignTable::stage_bound(ast, context, original.clone())?,
+                    ),
+                    Kind::View | Kind::MaterializedView => {
+                        Self::index_rename_view(ast, original, context, source)?
+                    }
+                    Kind::Sequence => Self::sequence_from_ast_commands(
+                        context,
+                        original,
+                        syntax_commands,
+                        source,
+                        ast.if_exists(),
+                    )?,
+                    Kind::Table => Self::table_rename(
+                        context,
+                        &TableName::from(name.clone()),
+                        Some(TableName::from(original.clone())),
+                        false,
+                        command,
+                        source,
+                    )?,
+                    Kind::Index | Kind::CompositeType => {
+                        return Self::index_operations(context, target, ast);
+                    }
+                };
             let mismatch = IndexProblem::rename_kind_mismatch(original, &actual.to_string());
             context.report_analysis_problem(AnalysisProblem::index(&mismatch))?;
             return Ok(statement);
         }
         Self::index_operations(context, target, ast)
+    }
+
+    fn index_rename_view(
+        ast: &AstAlterRelation,
+        original: &FullName,
+        context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<SemAst, AnalysisError> {
+        let Some(view) = context.get_view_impl(original).cloned() else {
+            return AnalysisError::raise_unexpected_none("resolved view");
+        };
+        let Some(statement) = Self::bound_view_statement(ast, original, &view, context, source)?
+        else {
+            return AnalysisError::raise_unexpected_none("view rename");
+        };
+        Ok(statement)
     }
 
     fn index_operations(
@@ -1180,17 +1188,70 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_index_rename {
     use crate::{
-        ast::StatementNode,
-        context::{ForeignTableInfoRead as _, ObjectInfoRead as _, ViewInfoRead as _},
-        names::FullName,
-        sem::{Kind, ParseContext as _, RelationAlteration, problem::IndexProblemKind},
-        test_helpers::{
-            alter_index,
-            ownership::{ownership_context, ownership_statement},
-            source_span,
-            statements::schema_postgres,
+        context::{
+            ForeignTableInfoRead as _, IndexInfoRead as _, ObjectInfoRead as _, ViewInfoRead as _,
         },
+        names::FullName,
+        sem::{Kind, ParseContext as _, problem::IndexProblemKind},
+        test_helpers::{alter_index, ownership::ownership_context, statements::schema_postgres},
     };
+
+    #[test]
+    fn suppressed_diagnostics_preserve_bindings_and_reject_collisions() -> testresult::TestResult {
+        let mut context = schema_postgres(
+            "CREATE VIEW v AS SELECT 1 AS id;
+             CREATE MATERIALIZED VIEW m AS SELECT id FROM v;
+             CREATE INDEX attached ON m(id);
+             CREATE FOREIGN DATA WRAPPER w;
+             CREATE SERVER srv FOREIGN DATA WRAPPER w;
+             CREATE FOREIGN TABLE f(id integer) SERVER srv;
+             CREATE VIEW dependent AS SELECT m.id FROM m, f;
+             CREATE TABLE occupied(id integer);",
+            ownership_context(),
+        )?;
+        let occupied = FullName::with_schema("public", "occupied");
+        let destination_id = context.catalog_type_id(&occupied).unwrap();
+        for name in ["v", "m", "f"] {
+            let original = FullName::with_schema("public", name);
+            let row = context.catalog_type_id(&original).unwrap();
+            let kind = context.object_kind(&original).unwrap();
+            let moved = format!("{name}_moved");
+            context = alter_index::rename_without_delivery(context, name, "occupied", 2)?;
+            assert_eq!(context.catalog_type_id(&occupied), Some(destination_id));
+            assert_eq!(context.object_kind(&original), Some(kind));
+            assert_eq!(context.catalog_type_id(&original), Some(row));
+
+            context = alter_index::rename_without_delivery(context, name, &moved, 1)?;
+            let current = FullName::with_schema("public", &moved);
+            assert_eq!(context.object_kind(&current), Some(kind));
+            assert_eq!(context.catalog_type_id(&current), Some(row));
+            context = schema_postgres(
+                &format!("CREATE TABLE {name}(replacement integer)"),
+                context,
+            )?;
+            assert_ne!(context.catalog_type_id(&original), Some(row));
+        }
+        let index = context
+            .get_index_impl(&FullName::with_schema("public", "attached"))
+            .unwrap();
+        assert_eq!(
+            index.target().current_name(&context),
+            Some(&FullName::with_schema("public", "m_moved"))
+        );
+        let context = schema_postgres(
+            "SELECT id FROM dependent;
+             SELECT id FROM m_moved;
+             SELECT id FROM f_moved;
+             DROP MATERIALIZED VIEW m_moved CASCADE;",
+            context,
+        )?;
+        assert!(
+            context
+                .get_view_impl(&FullName::with_schema("public", "dependent"))
+                .is_none()
+        );
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::available("other", None)]
@@ -1199,19 +1260,9 @@ mod test_index_rename {
         #[case] destination: &str,
         #[case] original_kind: Option<Kind>,
     ) -> testresult::TestResult {
-        let mut context =
+        let context =
             alter_index::seed("CREATE TABLE items(id integer); CREATE TABLE occupied(id integer)")?;
-        let sql = format!("ALTER INDEX items RENAME TO {destination}");
-        let StatementNode::AlterRelation(relation) = ownership_statement(&sql)? else {
-            panic!("expected ALTER INDEX");
-        };
-        context.begin_parameter_type_analysis();
-        let result =
-            RelationAlteration::analyze_non_table(&relation, &mut context, Some(&source_span()));
-        let discarded = context.analysis_state_mut().take_problems();
-        assert_eq!(discarded.len(), 1);
-        let statement = context.finish_analysis(result)?;
-        let context = statement.apply_relation_alter(context)?;
+        let context = alter_index::rename_without_delivery(context, "items", destination, 1)?;
         // Creation conflicts are delivered directly, independently of the queued mismatch.
         assert_eq!(
             context.problems().len(),

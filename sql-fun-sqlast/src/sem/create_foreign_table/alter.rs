@@ -353,6 +353,10 @@ impl AlterForeignTable {
         let Some(mut table) = context.foreign_table(&name).cloned() else {
             return AnalysisError::raise_unexpected_none("foreign table definition");
         };
+        // A schema rename changes the catalog key but retains the original definition.
+        if table.name != name {
+            table.rebind_name(name.clone());
+        }
         let actions = match ForeignActions::stage(ast, &mut table, context)? {
             Ok(actions) => actions,
             Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
@@ -480,7 +484,6 @@ impl ForeignTableDefinition {
     }
 
     fn move_to(&mut self, to: FullName, moving: bool, context: &impl ParseContext) -> ActionResult {
-        let target = TableName::from(self.name.clone());
         let destination = if moving {
             self.name
                 .replace_schema(&SchemaName::from(to.name().as_str()))
@@ -496,11 +499,17 @@ impl ForeignTableDefinition {
         {
             return Ok(Err(ForeignAlterProblem::duplicate_relation(&destination)));
         }
-        self.columns
-            .rename_relation(&target, &TableName::from(destination.clone()));
-        let old = std::mem::replace(&mut self.name, destination.clone());
-
+        let old = self.rebind_name(destination.clone());
         Ok(Ok(ForeignAction::relocate(old, destination)))
+    }
+
+    fn rebind_name(&mut self, destination: FullName) -> FullName {
+        let old = std::mem::replace(&mut self.name, destination);
+        self.columns.rename_relation(
+            &TableName::from(old.clone()),
+            &TableName::from(self.name.clone()),
+        );
+        old
     }
 }
 

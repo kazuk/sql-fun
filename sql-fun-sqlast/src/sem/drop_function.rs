@@ -211,9 +211,9 @@ impl FunctionTombstone {
     }
 }
 
-/// The semantic statement responsible for removing a view.
+/// The semantic statement responsible for a catalog removal.
 #[derive(Debug, Clone)]
-pub enum ViewDropCause {
+pub enum RemovalCause {
     /// A DROP FUNCTION cascade.
     Function(Arc<DropFunction>),
     /// A DROP VIEW or DROP MATERIALIZED VIEW statement.
@@ -250,7 +250,7 @@ pub enum ViewDropCause {
     Schema(Option<SourcePathWithSpan>),
 }
 
-impl ViewDropCause {
+impl RemovalCause {
     pub(crate) fn alter_foreign_table(source: Option<&SourcePathWithSpan>) -> Self {
         Self::AlterForeignTable(source.cloned())
     }

@@ -7,7 +7,7 @@ use crate::sem::ForeignActions;
 use crate::sem::Kind;
 use crate::sem::TypeReference;
 use crate::sem::{ActivationChange, ActivationOutcome, ColumnRename};
-use crate::sem::{SourcePathWithSpan, ViewDropCause};
+use crate::sem::{RemovalCause, SourcePathWithSpan};
 use crate::{
     ast::ObjectKind,
     context::{
@@ -27,10 +27,34 @@ use crate::{
 };
 use std::sync::Arc;
 
+#[derive(Clone)]
+pub(super) struct ForeignTableDeletion {
+    cause: RemovalCause,
+    // Some causes carry only the statement kind.
+    source: Option<SourcePathWithSpan>,
+}
+
+impl From<DependencyRemovalSource<'_>> for ForeignTableDeletion {
+    fn from(source: DependencyRemovalSource<'_>) -> Self {
+        Self {
+            cause: source.removal_cause(),
+            source: source.source_span().cloned(),
+        }
+    }
+}
+
+impl std::fmt::Debug for ForeignTableDeletion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ForeignTableDeletion")
+            .field("cause", &self.cause)
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
 impl Definition<FullName> for ForeignTableDefinition {
     type Id = ForeignTableId;
-    // Some cause variants carry only the statement kind.
-    type Deletion = (ViewDropCause, Option<SourcePathWithSpan>);
+    type Deletion = ForeignTableDeletion;
 
     fn identity(&self) -> ForeignTableId {
         self.id()
@@ -271,6 +295,20 @@ mod relocation_tests {
     };
 
     #[test]
+    fn local_schema_move_preserves_identity() -> testresult::TestResult {
+        let context =
+            foreign_schema("CREATE SCHEMA dst; CREATE FOREIGN TABLE f(i integer) SERVER srv;")?;
+        let old = FullName::with_schema("public", "f");
+        let id = context.foreign_table(&old).unwrap().id();
+        let context = schema_postgres("ALTER FOREIGN TABLE f SET SCHEMA dst", context)?;
+        let new = FullName::with_schema("dst", "f");
+        assert!(context.foreign_table(&old).is_none());
+        assert_eq!(context.foreign_table(&new).unwrap().id(), id);
+        assert_eq!(context.foreign_table_binding(id).unwrap().name(), &new);
+        Ok(())
+    }
+
+    #[test]
     fn inherited_relocations_keep_the_effective_binding() -> testresult::TestResult {
         let parent = foreign_schema(
             "CREATE SCHEMA dst;
@@ -319,6 +357,21 @@ mod relocation_tests {
             assert_eq!(binding.definition().server().unwrap().name(), "srv");
             old = new;
         }
+        let context = schema_postgres(
+            "ALTER FOREIGN TABLE moved.h OPTIONS (SET remote 'changed')",
+            context,
+        )?;
+        let binding = context.foreign_table_binding(id).unwrap();
+        assert_eq!(binding.name(), &old);
+        assert_eq!(
+            context.foreign_table(&old).unwrap().options()[0].value(),
+            "changed"
+        );
+        assert!(
+            context
+                .foreign_table(&FullName::with_schema("dst", "h"))
+                .is_none()
+        );
         assert_eq!(parent.foreign_table_binding(id).unwrap().name(), &f);
         assert!(parent.foreign_table(&old).is_none());
         Ok(())
@@ -354,12 +407,14 @@ impl CatalogDependent for ForeignTableId {
         if let Some(id) = catalog.type_id_impl(&name) {
             catalog.remove_named_type(id)?;
         }
-        catalog.renamed_relations.insert(name.clone());
-        catalog.foreign_tables.remove(
-            &name,
-            table,
-            (source.view_drop_cause(), source.source_span().cloned()),
-        );
+        if catalog
+            .foreign_tables
+            .remove(&name, table, source.into())
+            .is_none()
+        {
+            return AnalysisError::raise_unexpected_input("missing foreign table during removal");
+        }
+        catalog.renamed_relations.insert(name);
         context.clear_dependencies(&DependencyIdentity::ForeignTable(*self));
         Ok(())
     }
@@ -374,7 +429,7 @@ mod tests {
             ObjectInfoRead, ParseContext, TypeInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, SchemaName},
-        sem::{OwnershipIdentity, ViewDropCause},
+        sem::{OwnershipIdentity, RemovalCause},
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_context},
             schema_creation::child,
@@ -391,7 +446,7 @@ CREATE EXTENSION tables;
 CREATE FOREIGN DATA WRAPPER wrapper;
 ALTER EXTENSION wrappers ADD FOREIGN DATA WRAPPER wrapper;
 CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
-CREATE FOREIGN TABLE remote_data(i integer NOT NULL) SERVER srv;
+CREATE FOREIGN TABLE remote_data(i integer NOT NULL) SERVER srv OPTIONS (remote 'data');
 ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
 ",
             ownership_context(),
@@ -416,14 +471,34 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
         assert_eq!(restricted.extension_membership(&member), Some("tables"));
         assert!(restricted.foreign_server("srv").is_some());
         assert!(restricted.dependency_targets(&dependent).contains(&target));
-        let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", child(parent.clone()))?;
-        let (definition, (cause, span)) = removed.catalog().foreign_tables.deleted(&name).unwrap();
-        assert!(matches!(cause, ViewDropCause::Extension(_)));
-        assert!(span.is_some());
+        let sql = "DROP EXTENSION wrappers CASCADE";
+        let removed = schema_postgres(sql, child(parent.clone()))?;
+        let (definition, deletion) = removed.catalog().foreign_tables.deleted(&name).unwrap();
+        let RemovalCause::Extension(Some(cause)) = &deletion.cause else {
+            panic!("expected DROP EXTENSION");
+        };
+        for location in [cause, deletion.source.as_ref().unwrap()] {
+            assert_eq!(location.source_path(), std::path::Path::new("schema.sql"));
+            assert_eq!(location.span().offset(), 0);
+            assert_eq!(location.span().len(), sql.len());
+        }
+        assert_eq!(definition.server().unwrap().name(), "srv");
+        assert_eq!(
+            definition
+                .columns()
+                .named_columns()
+                .next()
+                .unwrap()
+                .0
+                .as_str(),
+            "i"
+        );
         assert_eq!(
             DependencyIdentity::foreign_table(definition.id()),
             dependent
         );
+        assert_eq!(definition.options()[0].name(), "remote");
+        assert_eq!(definition.options()[0].value(), "data");
         assert!(!removed.extension_exists("tables"));
         assert_eq!(removed.extension_membership(&member), None);
         assert!(removed.foreign_table_by_id(id).is_none());
@@ -488,10 +563,28 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
                 .into_context();
         assert_eq!(rejected.problems().len(), 1);
         assert_eq!(rejected.extension_membership(&member), Some("tables"));
-        let removed = schema_postgres("DROP EXTENSION tables CASCADE", child(attached))?;
-        let (definition, (cause, span)) = removed.catalog().foreign_tables.deleted(&name).unwrap();
-        assert!(matches!(cause, ViewDropCause::Extension(_)));
-        assert!(span.is_some());
+        let sql = "DROP EXTENSION tables CASCADE";
+        let removed = schema_postgres(sql, child(attached))?;
+        let (definition, deletion) = removed.catalog().foreign_tables.deleted(&name).unwrap();
+        let RemovalCause::Extension(Some(cause)) = &deletion.cause else {
+            panic!("expected DROP EXTENSION");
+        };
+        for location in [cause, deletion.source.as_ref().unwrap()] {
+            assert_eq!(location.source_path(), std::path::Path::new("schema.sql"));
+            assert_eq!(location.span().offset(), 0);
+            assert_eq!(location.span().len(), sql.len());
+        }
+        assert_eq!(definition.server().unwrap().name(), "srv");
+        assert_eq!(
+            definition
+                .columns()
+                .named_columns()
+                .next()
+                .unwrap()
+                .0
+                .as_str(),
+            "i"
+        );
         assert_eq!(DependencyIdentity::foreign_table(definition.id()), table);
         assert!(removed.foreign_server("srv").is_some());
         assert!(removed.array_type_by_catalog_name(&array).is_none());

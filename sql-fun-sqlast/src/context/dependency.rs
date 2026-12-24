@@ -11,8 +11,8 @@ use crate::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDrop, CreateTable, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence,
         DropTable, DropView, LanguageDefinition, OperatorClassDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan,
-        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity,
+        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -717,25 +717,25 @@ impl<'a> RemovalStatement<'a> {
             Self::DropSchema(statement) => statement.source(),
         }
     }
-    fn view_drop_cause(self) -> ViewDropCause {
+    fn removal_cause(self) -> RemovalCause {
         match self {
-            Self::AlterForeignTable(source) => ViewDropCause::alter_foreign_table(source),
-            Self::AlterTable(statement) => ViewDropCause::alter_table(statement),
-            Self::DropView(statement) => ViewDropCause::view(statement),
-            Self::DropFunction(statement) => ViewDropCause::Function(Arc::clone(statement)),
-            Self::DropOperator(_) => ViewDropCause::Operator,
-            Self::DropType(_) => ViewDropCause::Type,
-            Self::DropCollation(_) => ViewDropCause::Collation,
-            Self::DropOperatorClass(_) => ViewDropCause::OperatorClass,
-            Self::DropOperatorFamily(_) => ViewDropCause::OperatorFamily,
-            Self::DropEventTrigger(_) => ViewDropCause::EventTrigger,
-            Self::DropProcedure(_) => ViewDropCause::procedure(),
-            Self::DropCast(_) => ViewDropCause::Cast,
-            Self::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
-            Self::DropExtension(_) => ViewDropCause::Extension(self.source_span().cloned()),
-            Self::DropIndex(_) => ViewDropCause::Index(self.source_span().cloned()),
-            Self::DropSchema(_) => ViewDropCause::Schema(self.source_span().cloned()),
-            Self::DropSequence(statement) => ViewDropCause::Sequence(Arc::new(statement.clone())),
+            Self::AlterForeignTable(source) => RemovalCause::alter_foreign_table(source),
+            Self::AlterTable(statement) => RemovalCause::alter_table(statement),
+            Self::DropView(statement) => RemovalCause::view(statement),
+            Self::DropFunction(statement) => RemovalCause::Function(Arc::clone(statement)),
+            Self::DropOperator(_) => RemovalCause::Operator,
+            Self::DropType(_) => RemovalCause::Type,
+            Self::DropCollation(_) => RemovalCause::Collation,
+            Self::DropOperatorClass(_) => RemovalCause::OperatorClass,
+            Self::DropOperatorFamily(_) => RemovalCause::OperatorFamily,
+            Self::DropEventTrigger(_) => RemovalCause::EventTrigger,
+            Self::DropProcedure(_) => RemovalCause::procedure(),
+            Self::DropCast(_) => RemovalCause::Cast,
+            Self::DropTable(_) => RemovalCause::Table(self.source_span().cloned()),
+            Self::DropExtension(_) => RemovalCause::Extension(self.source_span().cloned()),
+            Self::DropIndex(_) => RemovalCause::Index(self.source_span().cloned()),
+            Self::DropSchema(_) => RemovalCause::Schema(self.source_span().cloned()),
+            Self::DropSequence(statement) => RemovalCause::Sequence(Arc::new(statement.clone())),
         }
     }
     fn removes_view(self, id: ViewId) -> bool {
@@ -948,7 +948,11 @@ impl<'a> DependencyRemovalSource<'a> {
 
     /// The provenance retained on a removed view.
     pub fn view_drop_cause(self) -> ViewDropCause {
-        self.statement.view_drop_cause()
+        self.removal_cause()
+    }
+
+    pub(super) fn removal_cause(self) -> RemovalCause {
+        self.statement.removal_cause()
     }
 
     pub(crate) fn removes(&self, identity: &DependencyIdentity) -> bool {

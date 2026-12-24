@@ -124,7 +124,7 @@ pub trait BaseParseContext:
     /// Enumerate objects identified by name that belong to this catalog layer.
     fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         #[cfg(test)]
-        panic!("This API is for external use only")
+        panic!("This API is for external use only");
     }
 
     /// Visit candidate schema keys across layers, including the method for access-method objects.

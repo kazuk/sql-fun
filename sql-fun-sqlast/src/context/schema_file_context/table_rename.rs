@@ -41,8 +41,8 @@ impl SchemaFileContext {
             .inner
             .catalog
             .relation_identity(destination.full_name());
-        if key != new && !self.inner.catalog.tables.rekey(&key, &new) {
-            return AnalysisError::raise_unexpected_input("invalid table rename");
+        if key != new {
+            self.inner.catalog.rekey_table(&key, &new)?;
         }
         self.inner.catalog.renamed_relations.insert(key.clone());
 

@@ -905,3 +905,65 @@ fn set_schema_uses_current_index_key_in_a_frozen_catalog() -> testresult::TestRe
     assert_eq!(indexes[0].id(), index);
     Ok(())
 }
+
+#[test]
+fn returning_to_vacated_names_restores_row_type_and_constraint_bindings() -> testresult::TestResult
+{
+    use crate::{
+        context::BaseParseContext,
+        names::FullName,
+        test_helpers::schema_creation::{apply, child, postgres},
+    };
+    let parent = postgres(
+        "CREATE SCHEMA archive;
+        CREATE TABLE public.t(id integer CONSTRAINT shared CHECK (id IS NOT NULL));
+        CREATE TABLE public.other(id integer, CONSTRAINT shared CHECK (id IS NOT NULL))",
+    )?
+    .freeze();
+    let key = FullName::with_schema("public", "t");
+    let other = FullName::with_schema("public", "other");
+    let row = parent.type_id_impl(&key).unwrap();
+    assert!(parent.constraint_name_exists_in_namespace(&other, "shared"));
+    let renamed = apply(
+        child(parent.clone()),
+        "ALTER TABLE public.t RENAME TO u; ALTER TABLE public.u RENAME TO t",
+    )?;
+    assert_eq!(renamed.type_id_impl(&key), Some(row));
+    assert!(renamed.type_declaration_impl(row).is_some());
+    let moved = apply(renamed, "ALTER TABLE public.t SET SCHEMA archive")?;
+    assert!(!moved.constraint_name_exists_in_namespace(&other, "shared"));
+    assert!(moved.constraint_name_exists_in_namespace(
+        &FullName::with_schema("archive", "another"),
+        "shared"
+    ));
+    let restored = apply(moved, "ALTER TABLE archive.t SET SCHEMA public")?;
+    assert_eq!(restored.type_id_impl(&key), Some(row));
+    assert!(restored.type_declaration_impl(row).is_some());
+    assert!(restored.constraint_name_exists_in_namespace(&other, "shared"));
+    let dropped = apply(restored, "DROP TABLE public.t")?;
+    assert!(!dropped.constraint_name_exists_in_namespace(&other, "shared"));
+    assert!(parent.constraint_name_exists_in_namespace(&other, "shared"));
+    Ok(())
+}
+
+#[test]
+fn type_rename_reaches_scalar_and_array_column_owners() -> testresult::TestResult {
+    use crate::{
+        context::dependency::DependencyIdentity, names::FullName,
+        test_helpers::schema_creation::postgres,
+    };
+    let context = postgres(
+        "CREATE TYPE public.mood AS ENUM ('happy');
+        CREATE TABLE public.scalar_owner (v public.mood);
+        CREATE TABLE public.array_owner (v public.mood[])",
+    )?;
+    let affected =
+        DependencyIdentity::affected_relations(&context, &FullName::with_schema("public", "mood"));
+    for name in ["scalar_owner", "array_owner"] {
+        assert!(
+            affected.contains(&FullName::with_schema("public", name)),
+            "{affected:?}"
+        );
+    }
+    Ok(())
+}

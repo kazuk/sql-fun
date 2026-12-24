@@ -8,7 +8,7 @@ use crate::{
         TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
         TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
-        schema_file_context::{SchemaCatalog, SchemaFileContext},
+        schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
@@ -54,9 +54,7 @@ impl SchemaFileContext {
                     .get_table_impl(&name.replace_schema(&namespace))
                     .is_some()
             {
-                return AnalysisError::raise_unexpected_input(
-                    "schema rename would overwrite a table",
-                );
+                return Err(RekeyError::OccupiedDestination.into());
             }
         }
         let catalog = &mut self.inner.catalog;
@@ -65,7 +63,7 @@ impl SchemaFileContext {
             if let Some(method) = method {
                 catalog.move_access_method_keys(&name, &replacement, &method);
             } else {
-                catalog.move_schema_entry(&name, &replacement);
+                catalog.move_schema_entry(&name, &replacement)?;
                 catalog.move_named_bindings(&name, &replacement);
             }
         }
@@ -586,7 +584,7 @@ impl SchemaCatalog {
         }
     }
 
-    fn move_schema_entry(&mut self, old: &FullName, new: &FullName) {
+    fn move_schema_entry(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
         if let Some(id) = self.type_id_impl(old)
             && let Some(definition) = self.type_definition_impl(id).cloned()
         {
@@ -602,20 +600,20 @@ impl SchemaCatalog {
             self.rename_extension_member(kind, old, new);
         }
         let Some(kind) = self.object_kind(old) else {
-            return;
+            return Ok(());
         };
         if kind == Kind::composite_type() {
             self.renamed_relations.insert(old.clone());
             self.renamed_relations.remove(new);
             self.objects.insert(&new.to_string(), kind);
-            return;
+            return Ok(());
         }
         if kind == Kind::index() {
             self.move_schema_index(old, new);
-            return;
+            return Ok(());
         }
         let object = if self.get_table_impl(old).is_some() {
-            assert!(self.tables.rekey(old, new), "validated schema rename");
+            self.rekey_table(old, new)?;
             ObjectKind::TABLE
         } else if let Some(view) = self.get_view_impl(old).cloned() {
             self.views.insert(new, &view);
@@ -633,12 +631,13 @@ impl SchemaCatalog {
             self.foreign_tables.insert(new.clone(), Some(table));
             ObjectKind::FOREIGN_TABLE
         } else {
-            return;
+            return Ok(());
         };
         self.rename_extension_member(object, old, new);
         self.renamed_relations.insert(old.clone());
         self.renamed_relations.remove(new);
         self.objects.insert(&new.to_string(), kind);
+        Ok(())
     }
 
     fn move_schema_index(&mut self, old: &FullName, new: &FullName) {

@@ -1,7 +1,8 @@
-use crate::{TrieMap, context::FrozenBaseContext};
+use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
 
 pub(super) trait Definition<K>: Clone {
+    type Deletion: Clone + std::fmt::Debug;
     type Id: Copy + Eq + Hash;
     fn identity(&self) -> Self::Id;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &K) -> Option<&'a Self>;
@@ -9,18 +10,32 @@ pub(super) trait Definition<K>: Clone {
 }
 
 #[derive(Clone, Debug)]
-enum Slot<V> {
+enum Slot<V, D> {
     Live(V),
     Moved,
-    Dropped(Box<V>),
+    Dropped(Box<V>, D),
 }
 
-impl<V> Slot<V> {
+impl<V, D> Slot<V, D> {
     const fn live(&self) -> Option<&V> {
         match self {
             Self::Live(value) => Some(value),
-            Self::Moved | Self::Dropped(_) => None,
+            Self::Moved | Self::Dropped(_, _) => None,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub(super) enum RekeyError {
+    #[error("missing source for catalog key change")]
+    MissingSource,
+    #[error("occupied destination for catalog key change")]
+    OccupiedDestination,
+}
+
+impl From<RekeyError> for AnalysisError {
+    fn from(error: RekeyError) -> Self {
+        Self::GenericError(Box::new(error))
     }
 }
 
@@ -29,7 +44,7 @@ impl<V> Slot<V> {
 #[derive(Clone, Debug)]
 pub(super) struct LayeredCatalogMap<K, V: Definition<K>> {
     base: FrozenBaseContext,
-    slots: TrieMap<Slot<V>>,
+    slots: TrieMap<Slot<V, V::Deletion>>,
     keys: HashMap<V::Id, K>,
 }
 
@@ -62,11 +77,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         }
     }
 
-    pub(super) fn local_keys(&self) -> impl Iterator<Item = &K> {
-        self.keys.values()
-    }
-
-    fn replace(&mut self, key: &K, slot: Slot<V>) {
+    fn replace(&mut self, key: &K, slot: Slot<V, V::Deletion>) {
         if let Some(old) = self.slots.insert(&key.to_string(), slot)
             && let Some(value) = old.live()
         {
@@ -84,30 +95,39 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         self.keys.insert(id, key.clone());
     }
 
-    pub(super) fn remove(&mut self, key: &K, definition: V) -> Option<&V> {
+    pub(super) fn remove(
+        &mut self,
+        key: &K,
+        definition: V,
+        deletion: V::Deletion,
+    ) -> Option<(&V, &V::Deletion)> {
         if self.get(key)?.identity() != definition.identity() {
             return None;
         }
         // The retained definition owns the object's semantic history.
-        self.replace(key, Slot::Dropped(Box::new(definition)));
-        if let Slot::Dropped(value) = self.slots.get(&key.to_string())? {
-            Some(value)
+        self.replace(key, Slot::Dropped(Box::new(definition), deletion));
+        self.deleted(key)
+    }
+
+    pub(super) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {
+        if let Slot::Dropped(value, source) = self.slots.get(&key.to_string())? {
+            Some((value, source))
         } else {
             None
         }
     }
 
-    pub(super) fn rekey(&mut self, old: &K, new: &K) -> bool {
+    pub(super) fn rekey(&mut self, old: &K, new: &K) -> Result<(), RekeyError> {
         let Some(value) = self.get(old) else {
-            return false;
+            return Err(RekeyError::MissingSource);
         };
         if self.get(new).is_some() {
-            return false;
+            return Err(RekeyError::OccupiedDestination);
         }
         let value = value.clone();
         self.replace(old, Slot::Moved);
         self.insert(new, value);
-        true
+        Ok(())
     }
 }
 
@@ -115,11 +135,12 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
 mod tests {
     use crate::{
         context::{
-            ParseContext, TableInfoRead, schema_file_context::layered_map::LayeredCatalogMap,
+            ParseContext, TableInfoRead,
+            schema_file_context::layered_map::{LayeredCatalogMap, RekeyError},
         },
         names::FullName,
         sem::CreateTable,
-        test_helpers::schema_creation::postgres,
+        test_helpers::{schema_creation::postgres, source_span},
     };
 
     #[test]
@@ -135,11 +156,21 @@ mod tests {
         let id = parent.get_table_impl(&source).unwrap().id();
         let mut map = LayeredCatalogMap::<FullName, CreateTable>::new(&parent);
         let other = map.get(&destination).unwrap().clone();
-        assert!(!map.rekey(&source, &destination));
+        assert_eq!(
+            map.rekey(&source, &destination),
+            Err(RekeyError::OccupiedDestination)
+        );
         assert_eq!(map.by_id(id).unwrap().0, &source);
         assert_eq!(map.by_id(other.id()).unwrap().0, &destination);
-        map.remove(&destination, other.clone()).unwrap();
-        assert!(map.rekey(&source, &destination));
+        map.remove(&destination, other.clone(), source_span())
+            .unwrap();
+        assert_eq!(
+            map.rekey(&destination, &source),
+            Err(RekeyError::MissingSource)
+        );
+        map.rekey(&source, &destination)?;
+        assert!(map.deleted(&source).is_none());
+        assert!(map.deleted(&destination).is_none());
         assert!(map.get(&source).is_none());
         assert!(map.by_id(other.id()).is_none());
         let (key, moved) = map.by_id(id).unwrap();

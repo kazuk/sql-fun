@@ -14,11 +14,6 @@ pub trait ObjectInfoRead {
     fn tablespace_candidates(&self, _space: &str) -> Vec<FullName> {
         Vec::new()
     }
-    /// Other tables in the namespace that already use a constraint name.
-    fn constraint_owners(&self, _target: &FullName, _name: &str) -> Vec<FullName> {
-        Vec::new()
-    }
-
     /// Relation kind, including inherited definitions.
     fn object_kind(&self, name: &FullName) -> Option<Kind>;
 }

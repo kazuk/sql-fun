@@ -149,9 +149,6 @@ macro_rules! forward_catalog_reads {
             fn tablespace_candidates(&self, space: &str) -> Vec<crate::names::FullName> {
                 self.$catalog().tablespace_candidates(space)
             }
-            fn constraint_owners(&self, target: &crate::names::FullName, name: &str) -> Vec<crate::names::FullName> {
-                self.$catalog().constraint_owners(target, name)
-            }
             fn object_kind(&self, name: &crate::names::FullName) -> Option<crate::sem::Kind> {
                 self.$catalog().object_kind(name)
             }
@@ -468,6 +465,10 @@ macro_rules! forward_catalog_reads {
     /// Direct partitions in the effective catalog.
             fn partition_children(&self, parent: &crate::context::dependency::DependencyIdentity) -> &[crate::context::dependency::DependencyIdentity] {
                 crate::context::TableInfoRead::partition_children(self.$catalog(), parent)
+            }
+
+            fn constraint_bindings(&self, key: &crate::names::FullName) -> Option<&std::collections::HashSet<crate::sem::TableId>> {
+                crate::context::TableInfoRead::constraint_bindings(self.$catalog(), key)
             }
 
             fn get_table_by_id(

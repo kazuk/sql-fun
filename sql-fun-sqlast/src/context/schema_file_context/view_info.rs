@@ -114,8 +114,21 @@ impl CatalogDependent for DependentViewColumnDefault {
 }
 
 impl ViewInformationCollection {
-    pub(super) fn local_keys(&self) -> impl Iterator<Item = &FullName> {
-        self.names.iter()
+    pub(super) fn add_tablespace_candidates(
+        &self,
+        space: &str,
+        targets: &mut Vec<FullName>,
+        visible: impl Fn(&FullName) -> bool,
+    ) {
+        for key in &self.names {
+            if let Some(binding) = self.get(key)
+                && let Some(view) = binding.materialized_definition()
+                && view.tablespace().is_none_or(|current| current == space)
+                && visible(key)
+            {
+                targets.push(key.clone());
+            }
+        }
     }
 
     pub(super) fn sqlite_name(&self, name: &FullName) -> Option<FullName> {

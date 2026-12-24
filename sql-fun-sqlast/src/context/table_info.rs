@@ -16,6 +16,11 @@ pub trait TableInfoRead {
         &[]
     }
 
+    /// Effective table IDs for one catalog-qualified constraint name.
+    fn constraint_bindings(&self, _key: &FullName) -> Option<&std::collections::HashSet<TableId>> {
+        None
+    }
+
     /// Resolve a visible table identity in the effective catalog.
     fn get_table_by_id(&self, _id: TableId) -> Option<(&FullName, &CreateTable)> {
         None

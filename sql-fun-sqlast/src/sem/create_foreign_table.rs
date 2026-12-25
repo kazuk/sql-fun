@@ -3,12 +3,11 @@ mod alter;
 use crate::names::AliasName;
 use crate::sem::{ColumnRename, OwnerSpecification};
 use crate::sem::{Constraint, ConstraintNames, CreateSequence, Kind, SemScalarExpr};
-use crate::sem::{
-    CreateTable, PartitionChange, TablePartitionBound, create_table::relation::Relation,
-};
+use crate::sem::{PartitionChange, TablePartitionBound, create_table::relation::Relation};
 use crate::sem::{TriggerReferences, TypeStorage};
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
+    catalog_objects::Table,
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -77,11 +76,11 @@ impl ForeignTableDefinition {
     pub(crate) fn apply_partition(
         &mut self,
         change: &PartitionChange,
-        parent: &CreateTable,
+        parent: &Table,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         if change.concurrent()
-            && let Some(mut check) = self.detach_check_for_foreign(parent, context)?
+            && let Some(mut check) = parent.foreign_detach_check(self, context)?
         {
             check.walk(&mut self.destination_row(None))?;
             self.checks.items.push(check);

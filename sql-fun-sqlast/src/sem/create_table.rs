@@ -2077,6 +2077,17 @@ impl CreateTable {
         requested: &TableName,
         columns: &[ColumnName],
     ) -> Result<bool, AnalysisError> {
+        self.declared_columns()
+            .check_reference_columns(context, requested, columns)
+    }
+}
+impl ColumnCollection {
+    pub(crate) fn check_reference_columns(
+        &self,
+        context: &mut impl ParseContext,
+        requested: &TableName,
+        columns: &[ColumnName],
+    ) -> Result<bool, AnalysisError> {
         let mut valid = true;
         for column in columns {
             if self

@@ -1,5 +1,6 @@
 use crate::{
     ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
+    catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -89,7 +90,7 @@ impl ForeignKeyConstraint {
     pub(crate) fn validate_added_column_types(
         &mut self,
         context: &mut impl ParseContext,
-        pending: &CreateTable,
+        pending: &Table,
     ) -> Result<(), AnalysisError> {
         let Some(target) = self.target_table.id() else {
             return Ok(());
@@ -98,11 +99,11 @@ impl ForeignKeyConstraint {
             return Ok(());
         };
         let referenced = if target == pending.id() {
-            Some(pending)
+            Some((pending.name(), pending.declared_columns()))
         } else {
             context
                 .get_table_by_id(target)
-                .map(|(_, table)| table.definition())
+                .map(|(_, table)| (table.name(), table.declared_columns()))
         };
         let mut mismatches = Vec::new();
         for (source_name, target_name) in self.source_columns.iter().zip(columns) {
@@ -111,7 +112,7 @@ impl ForeignKeyConstraint {
             } else {
                 None
             };
-            let target_type = if let Some(table) = referenced
+            let target_type = if let Some((_, table)) = referenced
                 && let Some(column) = table.find_column(target_name, false)
             {
                 column.get_type()
@@ -131,7 +132,7 @@ impl ForeignKeyConstraint {
                     pending.name(),
                     source_name,
                     source,
-                    referenced.map_or(pending.name(), CreateTable::name),
+                    referenced.map_or(pending.name(), |(name, _)| name),
                     target_name,
                     target_type,
                 ));
@@ -312,13 +313,14 @@ impl ForeignKeyConstraint {
     ) -> Option<String> {
         let id = self.target_table_id()?;
         let columns = self.target_columns()?;
-        let table = match pending_target {
-            Some(table) => table,
-            None => context.get_table_by_id(id)?.1.definition(),
-        };
-        table
-            .matching_temporal_key(columns, primary_only)
-            .map(str::to_owned)
+        match pending_target {
+            Some(table) => table.matching_temporal_key(columns, primary_only),
+            None => context
+                .get_table_by_id(id)?
+                .1
+                .matching_temporal_key(columns, primary_only),
+        }
+        .map(str::to_owned)
     }
 
     pub(crate) fn bind_temporal_key(&mut self, key: Option<String>) {

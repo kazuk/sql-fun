@@ -14,8 +14,8 @@ use crate::{
     catalog_objects::Table,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, CreateTable, ParseContext,
-        SemScalarExpr, SourcePathWithSpan,
+        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
+        SourcePathWithSpan,
         problem::IndexProblemKind,
         traversal::{
             ColumnReferenceKind, ColumnRenamer, RelationRenamer, SemanticVisitor,
@@ -628,7 +628,7 @@ impl CreateIndex {
 
     pub(crate) fn adoption_rejection(
         &self,
-        table: &CreateTable,
+        table: &Table,
         primary_key: bool,
         context: &impl ParseContext,
     ) -> Option<IndexAdoptionRejection> {

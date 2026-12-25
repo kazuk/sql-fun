@@ -164,7 +164,7 @@ impl CheckColumnConstraint {
             .unwrap_or_else(|| target.clone());
         let table = context.get_table(&canonical).cloned();
         let scope = if let Some(table) = &table {
-            ScalarAnalysisContext::declared_table(table.definition(), &canonical)
+            ScalarAnalysisContext::declared_table(table.declared_columns(), table.id(), &canonical)
         } else {
             ScalarAnalysisContext::default()
         };

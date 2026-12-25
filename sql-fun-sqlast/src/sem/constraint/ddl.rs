@@ -7,10 +7,11 @@ use crate::{
         ForeignReference as AstForeignReference, TableConstraint as AstTableConstraint,
         ddl::AlterDefinition as AstAlterDefinition,
     },
+    catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName, SchemaName, TableName},
     sem::{
-        AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint,
+        AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection,
         ColumnNullabilityConstraint, Constraint, CreateTable, ForeignKeyConstraint,
         ForeignKeyTarget, PrimaryKeyConstraint, TypeDefinition, UniqueConstraint,
     },
@@ -36,7 +37,7 @@ impl Constraint {
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
         target: &TableName,
-        pending: Option<&CreateTable>,
+        pending: Option<&ColumnCollection>,
     ) -> Result<Option<Self>, AnalysisError> {
         let AstColumnConstraint::Nullability(true, conflict, validity) = ast.constraint() else {
             return Ok(None);
@@ -66,10 +67,10 @@ impl Constraint {
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
         target: &TableName,
-        pending: Option<&CreateTable>,
+        pending: Option<&Table>,
     ) -> Result<Option<Self>, AnalysisError> {
         let Some(Self::NotNull(value, mut applicable)) =
-            Self::from_ast_not_null(ast, context, target, pending)?
+            Self::from_ast_not_null(ast, context, target, pending.map(Table::declared_columns))?
         else {
             return Ok(None);
         };
@@ -81,7 +82,7 @@ impl Constraint {
 
     fn validate_temporal_key(
         context: &mut impl ParseContext,
-        table: &CreateTable,
+        table: &ColumnCollection,
         keys: &[ColumnName],
     ) -> Result<bool, AnalysisError> {
         let [_, .., column] = keys else {
@@ -112,7 +113,7 @@ impl Constraint {
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
         target: &TableName,
-        pending: Option<&CreateTable>,
+        pending: Option<&Table>,
     ) -> Result<(Self, bool), AnalysisError> {
         if let Some(name) = ast.name() {
             LocalName::from(name.as_str()).lint_identifier_length(context)?;
@@ -139,15 +140,14 @@ impl Constraint {
                 )?;
                 result.retain_key_deferrability(ast.extras().deferrable());
                 if ast.extras().without_overlaps() {
-                    valid &= Self::validate_temporal_key(context, pending, &keys)?;
+                    valid &=
+                        Self::validate_temporal_key(context, pending.declared_columns(), &keys)?;
                     result.mark_temporal_key(valid);
                 }
-                result.bind_index(pending, context);
+                result.bind_index(pending.declared_columns(), context);
                 return Ok((result, valid));
             }
-            if let Some(mut constraint) =
-                Self::from_ast_declared_foreign_key(ast, context, pending)?
-            {
+            if let Some(mut constraint) = pending.declared_foreign_key(ast, context)? {
                 constraint.validate_added_column_types(context, pending)?;
                 let valid = constraint.declaration_validation_passed();
                 return Ok((constraint, valid));
@@ -205,10 +205,11 @@ impl Constraint {
         )?;
         constraint.retain_key_deferrability(ast.extras().deferrable());
         if ast.extras().without_overlaps() {
-            let valid = Self::validate_temporal_key(context, table, &keys)? && valid;
+            let valid =
+                Self::validate_temporal_key(context, table.declared_columns(), &keys)? && valid;
             constraint.mark_temporal_key(valid);
         }
-        constraint.bind_index(table, context);
+        constraint.bind_index(table.declared_columns(), context);
         Ok(Some(constraint))
     }
 
@@ -221,7 +222,7 @@ impl Constraint {
             LocalName::from(name.as_str()).lint_identifier_length(context)?;
         }
         if ast.is_check() {
-            let definition = context.get_table(table).map(|t| t.definition().clone());
+            let definition = context.get_table(table).cloned();
             return CheckConstraint::from_ast_table_constraint(
                 ast,
                 context,
@@ -235,7 +236,7 @@ impl Constraint {
             ast.constraint(),
             AstColumnConstraint::Nullability(true, _, _)
         ) {
-            let definition = context.get_table(table).map(|t| t.definition().clone());
+            let definition = context.get_table(table).cloned();
             if let Some(constraint) =
                 Self::from_ast_added_not_null(ast, context, table, definition.as_ref())?
             {
@@ -255,9 +256,9 @@ impl Constraint {
             Self::from_ast_column_table(ast.constraint(), context, table, name, &keys)?;
         constraint.retain_key_deferrability(ast.extras().deferrable());
         if ast.extras().without_overlaps() {
-            let definition = context.get_table(table).map(|t| t.definition().clone());
+            let definition = context.get_table(table).cloned();
             let valid = if let Some(definition) = &definition {
-                Self::validate_temporal_key(context, definition, &keys)?
+                Self::validate_temporal_key(context, definition.declared_columns(), &keys)?
                     && keys
                         .iter()
                         .all(|key| definition.get_column_def(key).is_some())
@@ -269,7 +270,7 @@ impl Constraint {
         if ast.constraint().is_unique_key()
             && let Some(definition) = context.get_table(table)
         {
-            constraint.bind_index(definition.definition(), context);
+            constraint.bind_index(definition.declared_columns(), context);
         }
         constraint.set_foreign_key_delete_columns(&Self::delete_columns_from_ast(ast));
         constraint.bind_ast_temporal_foreign_key(ast, context, None)?;

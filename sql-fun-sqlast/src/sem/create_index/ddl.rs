@@ -7,11 +7,11 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnDefinition, CreateIndex, CreateTable, FromClause,
-        IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId, IndexStorageChange,
-        IndexStorageParameter, IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst,
-        SemScalarExpr, SortOrder, TypeDefinition, TypeReference, WithClause,
-        conflict_masters::OperatorClasses, traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateIndex,
+        FromClause, IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId,
+        IndexStorageChange, IndexStorageParameter, IndexTargetBinding, PgBuiltInType,
+        ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder, TypeDefinition, TypeReference,
+        WithClause, conflict_masters::OperatorClasses, traversal::SemanticVisitor,
     },
 };
 
@@ -61,7 +61,7 @@ impl ConstraintIndex {
     pub(crate) fn bind(
         &mut self,
         keys: &[ColumnName],
-        table: &CreateTable,
+        table: &ColumnCollection,
         context: &impl ParseContext,
     ) {
         let classes = OperatorClasses::new(context.operator_classes());

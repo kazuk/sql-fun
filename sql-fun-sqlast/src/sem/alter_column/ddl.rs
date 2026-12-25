@@ -10,11 +10,12 @@ use crate::{
             PostgresAlterCommand as AstPostgresAlterCommand,
         },
     },
+    catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName},
     sem::{
         AlterColumnAttributes, AnalysisError, ColumnAttributeAction, ColumnAttributeBinding,
-        ColumnAttributeOption, ColumnDefinition, CreateTable, problem::AlterColumnProblem,
+        ColumnAttributeOption, ColumnDefinition, problem::AlterColumnProblem,
     },
 };
 use crate::{
@@ -197,7 +198,7 @@ impl ColumnAttributeAction {
     fn bind_definition(
         &self,
         ast: &AstPostgresAlterCommand,
-        table: Option<&CreateTable>,
+        table: Option<&Table>,
         definition: &ColumnDefinition,
         column: &ColumnName,
         context: &mut impl ParseContext,
@@ -266,7 +267,7 @@ impl AlterColumnAttributes {
 impl AlterColumnAttributes {
     pub(crate) fn analyze_column(
         ast: &AstPostgresAlterCommand,
-        table: Option<&CreateTable>,
+        table: Option<&Table>,
         definition: Option<&ColumnDefinition>,
         column: &ColumnName,
         context: &mut impl ParseContext,

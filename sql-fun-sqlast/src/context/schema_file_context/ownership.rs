@@ -119,14 +119,21 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         let local_name = name.name().as_str();
+        if kind == ObjectKind::FOREIGN_DATA_WRAPPER {
+            let Some(id) = self.foreign_data_wrappers.id(local_name) else {
+                return Vec::new();
+            };
+            let identity = OwnershipIdentity::foreign_data_wrapper(id);
+            let mut definitions = self.effective_ownership_definitions(kind, name);
+            definitions.retain(|definition| definition.identity() == &identity);
+            return definitions;
+        }
         if (kind == ObjectKind::SCHEMA && self.schemas.get(local_name).is_some_and(Option::is_none))
             || (kind == ObjectKind::EVENT_TRIGGER
                 && self
                     .event_triggers
                     .get(local_name)
                     .is_some_and(Option::is_none))
-            || (kind == ObjectKind::FOREIGN_DATA_WRAPPER
-                && self.foreign_data_wrappers.masks(local_name))
             || (kind == ObjectKind::FOREIGN_SERVER
                 && self
                     .foreign_servers

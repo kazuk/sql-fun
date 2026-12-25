@@ -16,7 +16,7 @@ impl Definition<String> for Entry {
     type Id = ForeignDataWrapperId;
     type Deletion = Option<SourcePathWithSpan>;
     fn identity(&self) -> Self::Id {
-        self.id
+        self.id.clone()
     }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.wrappers()?.0.get(key)
@@ -39,11 +39,11 @@ impl WrapperCatalog {
         Self(LayeredCatalogMap::new(base))
     }
     pub(crate) fn insert(&mut self, definition: &CreateForeignDataWrapper) -> ForeignDataWrapperId {
-        let id = ForeignDataWrapperId::allocate();
+        let id = ForeignDataWrapperId::allocate(definition.name());
         self.0.insert(
             &definition.name().to_owned(),
             Entry {
-                id,
+                id: id.clone(),
                 definition: definition.clone(),
             },
         );
@@ -53,7 +53,7 @@ impl WrapperCatalog {
         Some(&self.0.get(&name.to_owned())?.definition)
     }
     pub(crate) fn id(&self, name: &str) -> Option<ForeignDataWrapperId> {
-        Some(self.0.get(&name.to_owned())?.id)
+        Some(self.0.get(&name.to_owned())?.id.clone())
     }
     pub(crate) fn by_id(&self, id: ForeignDataWrapperId) -> Option<&CreateForeignDataWrapper> {
         Some(&self.0.by_id(id)?.1.definition)
@@ -68,9 +68,6 @@ impl WrapperCatalog {
                 );
             }
         }
-    }
-    pub(in crate::context) fn masks(&self, name: &str) -> bool {
-        self.0.masks_local_key(name)
     }
     pub(in crate::context) fn remove(
         &mut self,
@@ -106,9 +103,8 @@ mod test_wrapper_catalog {
         let original = layer.id("w").unwrap();
         let local = layer.insert(parent.foreign_data_wrapper("w").unwrap());
         assert_ne!(original, local);
-        assert!(layer.by_id(original).is_none());
-        layer.remove(local, None);
-        assert!(layer.masks("w"));
+        assert!(layer.by_id(original.clone()).is_none());
+        layer.remove(local.clone(), None);
         assert!(layer.get("w").is_none());
         assert_eq!(layer.0.deleted(&"w".to_owned()).unwrap().0.id, local);
         assert_eq!(parent.foreign_data_wrapper_id("w"), Some(original));
@@ -172,9 +168,9 @@ mod test_wrapper_catalog {
             .inner
             .catalog
             .foreign_data_wrappers
-            .remove(old, None);
-        assert!(recreated.foreign_data_wrapper_by_id(old).is_none());
-        assert!(recreated.foreign_data_wrapper_by_id(new).is_some());
+            .remove(old.clone(), None);
+        assert!(recreated.foreign_data_wrapper_by_id(old.clone()).is_none());
+        assert!(recreated.foreign_data_wrapper_by_id(new.clone()).is_some());
         assert!(
             recreated
                 .catalog()
@@ -185,7 +181,7 @@ mod test_wrapper_catalog {
         );
         assert!(
             recreated
-                .direct_dependents(&DependencyIdentity::foreign_data_wrapper(old))
+                .direct_dependents(&DependencyIdentity::foreign_data_wrapper(old.clone()))
                 .is_empty()
         );
         assert_eq!(

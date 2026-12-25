@@ -2610,8 +2610,13 @@ impl ParseContext for SchemaFileContext {
         self.inner.catalog.ownership.insert_role(role);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
-        if let Some(id) = change.wrapper_id()
-            && self.inner.catalog.foreign_data_wrappers.by_id(id).is_none()
+        if let Some(OwnershipIdentity::ForeignDataWrapper(id)) = change.member()
+            && self
+                .inner
+                .catalog
+                .foreign_data_wrappers
+                .by_id(id.clone())
+                .is_none()
         {
             return;
         }

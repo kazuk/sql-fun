@@ -842,7 +842,8 @@ impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Con
 
 impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
-        self.foreign_data_wrappers.insert(definition);
+        let id = self.foreign_data_wrappers.insert(definition);
+        self.ownership.insert(&id.ownership());
         self
     }
 }

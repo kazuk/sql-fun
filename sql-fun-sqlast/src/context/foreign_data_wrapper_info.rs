@@ -1,10 +1,36 @@
-use crate::sem::CreateForeignDataWrapper;
+use crate::{
+    names::FullName,
+    sem::{CreateForeignDataWrapper, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity},
+};
 
 /// Identity of one wrapper creation across catalog layers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct ForeignDataWrapperId(u64);
+#[derive(Clone, Debug, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ForeignDataWrapperId {
+    creation: u64,
+    // Keep the original spelling available to context-free ownership diagnostics.
+    name: Box<FullName>,
+}
+impl PartialEq for ForeignDataWrapperId {
+    fn eq(&self, other: &Self) -> bool {
+        self.creation == other.creation
+    }
+}
+impl std::hash::Hash for ForeignDataWrapperId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.creation.hash(state);
+    }
+}
 impl ForeignDataWrapperId {
-    pub(super) fn allocate() -> Self {
+    pub(crate) fn ownership(&self) -> OwnedObjectDefinition {
+        OwnedObjectDefinition::new(
+            &OwnershipIdentity::foreign_data_wrapper(self.clone()),
+            Some(&OwnerSpecification::current_user()),
+        )
+    }
+    pub(crate) const fn name(&self) -> &FullName {
+        &self.name
+    }
+    pub(super) fn allocate(name: &str) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut current = NEXT.load(Ordering::Relaxed);
@@ -13,7 +39,12 @@ impl ForeignDataWrapperId {
                 .checked_add(1)
                 .expect("wrapper identity counter exhausted");
             match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
+                Ok(previous) => {
+                    return Self {
+                        creation: previous,
+                        name: Box::new(FullName::from_local_name(name)),
+                    };
+                }
                 Err(observed) => current = observed,
             }
         }

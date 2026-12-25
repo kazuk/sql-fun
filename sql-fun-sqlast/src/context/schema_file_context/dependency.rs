@@ -186,7 +186,7 @@ impl SchemaFileContext {
         let Some(member) = change.member().filter(|_| change.applicable()) else {
             return;
         };
-        let Some(action) = self.member_dependency(change) else {
+        let Some(action) = self.member_dependency(member) else {
             return;
         };
         let owner = DependencyIdentity::Extension(change.extension().to_owned());

@@ -645,7 +645,7 @@ fn reference(
         }
         DependencyIdentity::ForeignDataWrapper(id) => {
             global_name =
-                FullName::from_local_name(catalog.foreign_data_wrapper_by_id(*id)?.name());
+                FullName::from_local_name(catalog.foreign_data_wrapper_by_id(id.clone())?.name());
             (
                 ListObjectKind::ForeignDataWrapper.resource_token(),
                 &global_name,

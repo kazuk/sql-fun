@@ -374,7 +374,7 @@ impl CreateIndex {
         }
         let mut ty = column.get_type()?;
         let mut seen = std::collections::HashSet::new();
-        while let Some(domain) = ty.domain(context) {
+        while let Some(domain) = ty.as_domain(context) {
             if !seen.insert(ty) {
                 return None;
             }

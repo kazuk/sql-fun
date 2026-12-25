@@ -51,7 +51,7 @@ impl CatalogDependent for CompositeAttribute {
         if let Some(entry) = catalog.get_type_impl(&self.0)
             && let Some(definition) = entry.without_attribute(&self.1)
         {
-            catalog.types.insert(&self.0, definition);
+            catalog.store_type_definition(&self.0, definition);
         } else {
             return AnalysisError::raise_unexpected_input("dependent composite type is missing");
         }
@@ -196,9 +196,8 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn store_relation_row(&mut self, name: &FullName, row: CreateCompositeType) {
-        let id = self.type_id_impl(name);
-        self.types.insert(name, Type::relation_row(row, id));
+    pub(super) fn store_type_definition(&mut self, name: &FullName, definition: Type) {
+        self.types.insert(name, definition);
     }
 
     pub(super) fn ensure_generated_array(&mut self, element: &FullName) {
@@ -557,7 +556,9 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .vacate_generated_array_name(name.full_name());
-        self.inner.catalog.types.insert(name.full_name(), installed);
+        self.inner
+            .catalog
+            .store_type_definition(name.full_name(), installed);
         self.inner
             .catalog
             .register_row_type_dependency(name.full_name(), id);
@@ -571,7 +572,9 @@ impl TypeInfoWrite for SchemaFileContext {
         let installed = Type::from_composite(create_comp_type, self);
         self.inner.catalog.vacate_generated_array_name(name);
         self.inner.catalog.renamed_relations.remove(name);
-        self.inner.catalog.types.insert(name, installed.clone());
+        self.inner
+            .catalog
+            .store_type_definition(name, installed.clone());
         self.inner
             .catalog
             .objects
@@ -583,7 +586,7 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner.catalog.register_array_dependency(name);
         self.inner.catalog.register_composite_collations(
             name,
-            installed.composite().expect("composite declaration"),
+            installed.as_composite().expect("composite declaration"),
         );
         self.inner.catalog.register_type_namespace(name);
         self.record_named_extension_member(ObjectKind::TYPE, name);
@@ -592,10 +595,12 @@ impl TypeInfoWrite for SchemaFileContext {
     fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
         let installed = Type::from_domain(create_domain, self);
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner.catalog.types.insert(name, installed.clone());
+        self.inner
+            .catalog
+            .store_type_definition(name, installed.clone());
         let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
         self.inner.catalog.clear_dependency_sources(&dependent);
-        let domain = installed.domain().expect("domain declaration");
+        let domain = installed.as_domain().expect("domain declaration");
         if let Some(base) = domain.base_type() {
             self.inner.catalog.register_named_type_base(name, base);
         }
@@ -615,7 +620,7 @@ impl TypeInfoWrite for SchemaFileContext {
         let definition = Type::from_base(name, definition, self);
         let catalog = &mut self.inner.catalog;
         catalog.vacate_generated_array_name(name);
-        catalog.types.insert(name, definition.clone());
+        catalog.store_type_definition(name, definition.clone());
         if let Some(options) = definition.base_type_options()
             && let Some(Some(reference)) = options.element()
         {
@@ -651,7 +656,7 @@ impl TypeInfoWrite for SchemaFileContext {
         let catalog = &mut self.inner.catalog;
         catalog.vacate_generated_array_name(new);
         catalog.types.rekey(old, new)?;
-        catalog.types.insert(new, definition.clone());
+        catalog.store_type_definition(new, definition.clone());
         catalog.rename_generated_array(new);
         if is_composite {
             catalog.renamed_relations.insert(old.clone());
@@ -667,13 +672,15 @@ impl TypeInfoWrite for SchemaFileContext {
     }
 
     fn replace_type_settings(&mut self, name: &FullName, definition: &Type) {
-        self.inner.catalog.types.insert(name, definition.clone());
+        self.inner
+            .catalog
+            .store_type_definition(name, definition.clone());
     }
 
     fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
         let installed = Type::from_enum(name, create_enum, self);
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner.catalog.types.insert(name, installed);
+        self.inner.catalog.store_type_definition(name, installed);
         self.inner.catalog.register_array_dependency(name);
         self.inner.catalog.register_type_namespace(name);
         self.record_named_extension_member(ObjectKind::TYPE, name);

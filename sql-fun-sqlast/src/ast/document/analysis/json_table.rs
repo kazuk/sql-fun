@@ -276,7 +276,10 @@ impl JsonColumn {
             || !matches!(self.wrapper, JsonWrapper::Unspec)
             || target.is_some_and(|target| {
                 let base = CommonType::base_type(context, target);
-                is_json_type(&base, context) || base.composite(context).is_some()
+                is_json_type(&base, context)
+                    || base
+                        .definition_from_catalog(context)
+                        .is_some_and(|definition| definition.is_composite_type())
             })
         {
             JsonExprOp::Query

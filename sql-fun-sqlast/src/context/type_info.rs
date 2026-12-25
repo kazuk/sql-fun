@@ -192,15 +192,13 @@ pub(super) fn composite_member_base<'a>(
         if !visited.insert(base) {
             return None;
         }
-        let domain = match base.type_definition() {
-            Some(TypeDefinition::Domain(domain)) => domain,
-            Some(_) => return Some(base),
-            None => {
-                let Some(domain) = type_reference_definition(context, base)?.domain() else {
-                    return Some(base);
-                };
-                domain
-            }
+        let domain = if let Some(owned) = base.type_definition() {
+            owned.as_domain()
+        } else {
+            type_reference_definition(context, base)?.as_domain()
+        };
+        let Some(domain) = domain else {
+            return Some(base);
         };
         base = domain.base_type()?;
     }

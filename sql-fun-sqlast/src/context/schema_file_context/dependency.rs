@@ -367,7 +367,7 @@ impl SchemaCatalog {
             return None;
         };
         let (name, definition) = self.type_declaration_impl(bound.id())?;
-        match (definition.table_id(), definition.composite()) {
+        match (definition.as_table_ref(), definition.as_composite()) {
             (Some(id), _) => Some(DependencyIdentity::TableColumn(*id, member.clone())),
             (_, Some(composite)) if composite.get_member(member.as_str()).is_some() => {
                 Some(match self.get_view_impl(name) {
@@ -3748,7 +3748,7 @@ mod test_collation_removal {
         }
         assert!(removed.get_index_impl(&index).is_none());
         assert!(removed.get_type_impl(&domain).is_none());
-        let Some(data) = removed.get_type_impl(&composite).unwrap().composite() else {
+        let Some(data) = removed.get_type_impl(&composite).unwrap().as_composite() else {
             panic!("composite type should survive");
         };
         assert!(data.get_member("keep").is_some());

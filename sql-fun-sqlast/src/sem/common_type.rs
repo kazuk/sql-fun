@@ -39,7 +39,13 @@ impl CommonType {
         if ty.is_array() == Some(true) {
             return Ok(('A', false));
         }
-        let category = ty.category(context);
+        let category = if let Some(owned) = ty.type_definition() {
+            owned.category(context)
+        } else if let Some(definition) = ty.definition_from_catalog(context) {
+            definition.category(context)
+        } else {
+            None
+        };
         let category = category
             .ok_or_else(|| MinMaxProblem::missing_type_facts(ty.diagnostic_type(context)))?;
         if ty.is_dynamic() {

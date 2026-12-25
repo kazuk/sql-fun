@@ -19,7 +19,7 @@ use ::sql_fun_sqlast::{
     names::FullName,
     sem::{
         BuiltinTypeDefinition, CompositeFieldDefinition, CreateCompositeType, CreateDomain,
-        DeclarationCollation, TableId, TypeCategory, TypeReference, TypeStorage,
+        DeclarationCollation, TableId, TypeCategory, TypeKind, TypeReference, TypeStorage,
     },
 };
 use std::collections::HashSet;
@@ -40,7 +40,7 @@ impl<'a, C: ParseContext> TypeTarget<'a, C> {
     }
 
     fn array_element(&self) -> Option<TypeReference> {
-        if self.definition.builtin().is_some() {
+        if self.definition.as_builtin().is_some() {
             self.catalog
                 .array_type_by_catalog_name(self.name)
                 .map(|array| array.element_type())
@@ -76,24 +76,18 @@ impl<'a, C: ParseContext> TypeTarget<'a, C> {
 
     fn form(&self) -> DescribeTypeForm {
         let ty = self.definition;
-        if let Some(definition) = ty.builtin() {
-            self.builtin_form(definition)
-        } else if let Some(definition) = ty.base() {
-            self.base_form(definition)
-        } else if ty.is_shell() {
-            DescribeTypeForm::Shell
-        } else if ty.enum_definition().is_some() {
-            DescribeTypeForm::Enum
-        } else if ty.composite().is_some() {
-            DescribeTypeForm::Composite
-        } else if let Some(domain) = ty.domain() {
-            self.domain_form(domain)
-        } else if let Some(element) = ty.array_element() {
-            self.array_form(element)
-        } else if let Some(relation) = ty.table_id() {
-            self.relation_row_form(*relation)
-        } else {
-            DescribeTypeForm::ImplicitComposite
+        match ty.kind() {
+            TypeKind::Builtin => self.builtin_form(ty.as_builtin().expect("builtin type")),
+            TypeKind::Base => self.base_form(ty.as_base().expect("base type")),
+            TypeKind::Shell => DescribeTypeForm::Shell,
+            TypeKind::Enum => DescribeTypeForm::Enum,
+            TypeKind::Composite => DescribeTypeForm::Composite,
+            TypeKind::Domain => self.domain_form(ty.as_domain().expect("domain type")),
+            TypeKind::Array => self.array_form(ty.as_array().expect("array type").element()),
+            TypeKind::TableRef => {
+                self.relation_row_form(*ty.as_table_ref().expect("table row type"))
+            }
+            TypeKind::ImplicitComposite => DescribeTypeForm::ImplicitComposite,
         }
     }
 
@@ -173,9 +167,9 @@ impl<'a, C: ParseContext> TypeTarget<'a, C> {
     }
 
     fn referenced_types(&self) -> Vec<TypeReference> {
-        if let Some(domain) = self.definition.domain() {
+        if let Some(domain) = self.definition.as_domain() {
             domain.base_type().cloned().into_iter().collect()
-        } else if let Some(composite) = self.definition.composite() {
+        } else if let Some(composite) = self.definition.as_composite() {
             composite
                 .fields()
                 .filter_map(CompositeFieldDefinition::get_type)
@@ -199,9 +193,9 @@ impl<C: ParseContext> DescribeTarget for TypeTarget<'_, C> {
     type Children = DescribeTypeChildren;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        if self.definition.builtin().is_some() {
+        if self.definition.as_builtin().is_some() {
             DescribeMetadata::Absent
-        } else if let Some(relation) = self.definition.table_id() {
+        } else if let Some(relation) = self.definition.as_table_ref() {
             self.relation_row_creation(*relation)
         } else {
             DescribeMetadata::NotRetained
@@ -235,7 +229,7 @@ impl<C: ParseContext> DescribeTarget for TypeTarget<'_, C> {
         );
         // The catalog retains only a subset of these SQL definitions.
         Ok(
-            if self.definition.base().is_some() || self.definition.domain().is_some() {
+            if self.definition.as_base().is_some() || self.definition.as_domain().is_some() {
                 DescribeMetadata::Partial(attributes)
             } else {
                 DescribeMetadata::Present(attributes)
@@ -244,22 +238,20 @@ impl<C: ParseContext> DescribeTarget for TypeTarget<'_, C> {
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        Ok(
-            if let Some(definition) = self.definition.enum_definition() {
-                DescribeMetadata::Present(DescribeTypeChildren::enumeration(definition.labels()))
-            } else if let Some(composite) = self.definition.composite() {
-                DescribeMetadata::Present(self.composite_children(composite))
-            } else if self.definition.domain().is_some() || self.definition.builtin().is_some() {
-                DescribeMetadata::NotRetained
-            } else {
-                DescribeMetadata::Absent
-            },
-        )
+        Ok(if let Some(definition) = self.definition.as_enum() {
+            DescribeMetadata::Present(DescribeTypeChildren::enumeration(definition.labels()))
+        } else if let Some(composite) = self.definition.as_composite() {
+            DescribeMetadata::Present(self.composite_children(composite))
+        } else if self.definition.as_domain().is_some() || self.definition.as_builtin().is_some() {
+            DescribeMetadata::NotRetained
+        } else {
+            DescribeMetadata::Absent
+        })
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let mut seen = HashSet::new();
-        let references = if let Some(relation) = self.definition.table_id() {
+        let references = if let Some(relation) = self.definition.as_table_ref() {
             self.relation_reference(*relation)
                 .map(DescribeReference::Object)
                 .into_iter()
@@ -279,7 +271,7 @@ impl<C: ParseContext> DescribeTarget for TypeTarget<'_, C> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        if self.definition.composite().is_none() {
+        if self.definition.as_composite().is_none() {
             return DescribeMetadata::NotRetained;
         }
         let Some(id) = self.catalog.type_id_impl(self.name) else {

@@ -568,7 +568,11 @@ impl FuncCallExpr {
             }
             && let Some(arg_val_type) = arg.get_type()
         {
-            let Some(t) = arg_def_type.definition_display(context) else {
+            let t: &dyn std::fmt::Display = if let Some(owned) = arg_def_type.type_definition() {
+                owned
+            } else if let Some(ty) = arg_def_type.definition_from_catalog(context) {
+                ty
+            } else {
                 AnalysisError::raise_unexpected_input(&format!(
                     "type {arg_def_type} not found in context"
                 ))?

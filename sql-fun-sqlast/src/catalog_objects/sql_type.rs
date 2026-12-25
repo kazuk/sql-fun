@@ -3,10 +3,10 @@ use crate::{
     context::{ParseContext, TypeId},
     names::{ColumnName, FullName, TableName},
     sem::{
-        BaseTypeOptions, BuiltinTypeDefinition, ColumnCollection, CreateCompositeType,
-        CreateDomain, CreateEnum, CreateFunction, ObjectPrivilegeDeclaration, OwnerSpecification,
-        PhysicalTypeLayout, SourcePathWithSpan, TableId, TypeCategory, TypeDefinition,
-        TypeReference, TypeStorage,
+        ArrayTypeDefinition, BaseTypeOptions, BuiltinTypeDefinition, ColumnCollection,
+        CreateCompositeType, CreateDomain, CreateEnum, CreateFunction, ObjectPrivilegeDeclaration,
+        OwnerSpecification, PhysicalTypeLayout, ShellTypeDefinition, SourcePathWithSpan, TableId,
+        TypeCategory, TypeDefinition, TypeKind, TypeReference, TypeStorage,
     },
 };
 use std::collections::HashSet;
@@ -33,7 +33,7 @@ impl Type {
     }
 
     pub(crate) fn without_attribute(&self, name: &ColumnName) -> Option<Self> {
-        let mut composite = self.composite()?.clone();
+        let mut composite = self.as_composite()?.clone();
         composite.remove_attribute(name);
         Some(Self::relation_row(composite, Some(self.id)))
     }
@@ -78,59 +78,61 @@ impl Type {
     ) -> Self {
         Self::new(dto.clone(), context.type_id_impl(name))
     }
-    /// Returns the Enum component when present.
+    /// Returns the SQL type kind.
     #[must_use]
-    pub const fn enum_definition(&self) -> Option<&CreateEnum> {
-        if let TypeDefinition::Enum(value) = &self.definition {
-            Some(value)
-        } else {
-            None
-        }
+    pub const fn kind(&self) -> TypeKind {
+        self.definition.kind()
     }
-    /// Returns the CompositeType component when present.
+    /// Borrows the array component when present.
     #[must_use]
-    pub const fn composite(&self) -> Option<&CreateCompositeType> {
-        if let TypeDefinition::CompositeType(value) = &self.definition {
-            Some(value)
-        } else {
-            None
-        }
+    pub const fn as_array(&self) -> Option<&ArrayTypeDefinition> {
+        self.definition.as_array()
     }
-    /// Returns the Domain component when present.
+    /// Borrows the enum component when present.
     #[must_use]
-    pub const fn domain(&self) -> Option<&CreateDomain> {
-        if let TypeDefinition::Domain(value) = &self.definition {
-            Some(value)
-        } else {
-            None
-        }
+    pub const fn as_enum(&self) -> Option<&CreateEnum> {
+        self.definition.as_enum()
     }
-    /// Returns the Builtin component when present.
+    /// Borrows the composite component when present.
     #[must_use]
-    pub const fn builtin(&self) -> Option<&BuiltinTypeDefinition> {
-        if let TypeDefinition::Builtin(value) = &self.definition {
-            Some(value)
-        } else {
-            None
-        }
+    pub const fn as_composite(&self) -> Option<&CreateCompositeType> {
+        self.definition.as_composite()
     }
-    /// Returns the Base component when present.
+    /// Borrows the domain component when present.
     #[must_use]
-    pub const fn base(&self) -> Option<&BuiltinTypeDefinition> {
-        if let TypeDefinition::Base(value) = &self.definition {
-            Some(value)
-        } else {
-            None
-        }
+    pub const fn as_domain(&self) -> Option<&CreateDomain> {
+        self.definition.as_domain()
     }
-    /// Returns the TableRef component when present.
+    /// Borrows the builtin component when present.
     #[must_use]
-    pub const fn table_id(&self) -> Option<&TableId> {
-        if let TypeDefinition::TableRef(value, ..) = &self.definition {
-            Some(value)
-        } else {
-            None
-        }
+    pub const fn as_builtin(&self) -> Option<&BuiltinTypeDefinition> {
+        self.definition.as_builtin()
+    }
+    /// Borrows the shell component when present.
+    #[must_use]
+    pub const fn as_shell(&self) -> Option<&ShellTypeDefinition> {
+        self.definition.as_shell()
+    }
+    /// Borrows the base component when present.
+    #[must_use]
+    pub const fn as_base(&self) -> Option<&BuiltinTypeDefinition> {
+        self.definition.as_base()
+    }
+    /// Returns the table identity for a table row type.
+    #[must_use]
+    pub const fn as_table_ref(&self) -> Option<&TableId> {
+        self.definition.as_table_ref()
+    }
+    /// Borrows the implicit composite component when present.
+    #[must_use]
+    pub const fn as_implicit_composite(&self) -> Option<&ColumnCollection> {
+        self.definition.as_implicit_composite()
+    }
+    /// Replaces storage settings while retaining the declaration identity.
+    #[must_use]
+    pub fn with_storage(mut self, storage: Option<TypeStorage>) -> Self {
+        self.definition = self.definition.with_storage(storage);
+        self
     }
     pub(crate) fn creation_location<'a>(
         &'a self,

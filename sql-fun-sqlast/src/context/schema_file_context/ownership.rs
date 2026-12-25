@@ -528,7 +528,7 @@ impl SchemaFileContext {
         let owner_stored = definition.change_owner(owner);
         let source = self.get_source_path_with_span();
         definition.extend_applied_alter_locations(source.map_or(&[], std::slice::from_ref));
-        self.inner.catalog.types.insert(name, definition);
+        self.inner.catalog.store_type_definition(name, definition);
         if !owner_stored {
             self.retain_owner_override(identity, owner);
         }
@@ -806,8 +806,8 @@ impl SchemaFileContext {
     fn append_type_privilege(&mut self, name: &FullName, declaration: &ObjectPrivilegeDeclaration) {
         if let Some(mut definition) = self.get_type_impl(name).cloned() {
             if definition.append_privilege(declaration) {
-                self.inner.catalog.types.insert(name, definition);
-            } else if definition.table_id().is_some()
+                self.inner.catalog.store_type_definition(name, definition);
+            } else if definition.as_table_ref().is_some()
                 && let Some(mut table) = self.get_table_impl(name).cloned()
             {
                 table.append_row_type_privilege(declaration);

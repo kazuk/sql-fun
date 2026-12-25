@@ -167,9 +167,12 @@ fn describe(
         (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
             Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
         }
-        (ResourceKey::ForeignDataWrapper(_), ResolvedTarget::ForeignDataWrapper(wrapper)) => Some(
-            assemble(wire, &ForeignDataWrapperTarget::new(catalog, wrapper)?),
-        ),
+        (ResourceKey::ForeignDataWrapper(_), ResolvedTarget::ForeignDataWrapper(id, wrapper)) => {
+            Some(assemble(
+                wire,
+                &ForeignDataWrapperTarget::new(catalog, id, wrapper),
+            ))
+        }
         (ResourceKey::ForeignServer(_), ResolvedTarget::ForeignServer(server)) => {
             Some(assemble(wire, &ForeignServerTarget::new(catalog, server)))
         }

@@ -8,7 +8,8 @@ use crate::{
         schema_file_context::SchemaCatalog,
     },
     sem::{
-        AnalysisError, CastDefinition, ExtensionMembershipChange, OwnershipIdentity, TypeReference,
+        AnalysisError, CastDefinition, ExtensionMembershipChange, OwnershipIdentity,
+        OwnershipIdentityLegacy, TypeReference,
     },
 };
 
@@ -21,7 +22,7 @@ impl DependentCast {
     }
 
     pub(super) fn extension_registration(
-        member: &OwnershipIdentity,
+        member: &OwnershipIdentityLegacy,
     ) -> Option<DependencyRegistration> {
         let [Some(source), Some(target)] = member.arguments()? else {
             return None;

@@ -29,11 +29,9 @@ impl AlterOwner {
         }
         let owner = OwnerSpecification::from_ast(ast.owner(), context)?;
         let mut statement = Self::new(&target, &owner);
-        if let Some(identity) = statement.applied_identity()
+        if let Some(OwnershipIdentity::Legacy(identity)) = statement.applied_identity()
             && identity.kind() == ObjectKind::SEQUENCE
-            && let Some(sequence) = context
-                .get_sequence_impl(identity.legacy_name().expect("name-based identity"))
-                .cloned()
+            && let Some(sequence) = context.get_sequence_impl(identity.name()).cloned()
         {
             statement.rejected = !sequence.permits_role_owner_change(context, &owner)?;
         }

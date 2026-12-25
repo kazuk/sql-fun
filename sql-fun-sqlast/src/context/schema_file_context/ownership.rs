@@ -1,16 +1,17 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        EventTriggerInfoRead, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead,
-        SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        EventTriggerInfoRead, ForeignDataWrapperId, FrozenCatalog, GetSourcePathWithSpanOpt,
+        OwnershipInfoRead, RoleInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead,
+        ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
         AlterOwner, AlterSequence, AnalysisError, CreateFunction, CreateSchema,
         ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
-        OwnerSpecification, OwnershipIdentity, Role, RoleMembershipDeclaration, TypeDefinition,
-        ownership::model_definitions,
+        OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy, Role,
+        RoleMembershipDeclaration, TypeDefinition, ownership::model_definitions,
     },
 };
 
@@ -123,10 +124,7 @@ impl OwnershipInfoRead for SchemaCatalog {
             let Some(id) = self.foreign_data_wrappers.id(local_name) else {
                 return Vec::new();
             };
-            let identity = OwnershipIdentity::foreign_data_wrapper(id);
-            let mut definitions = self.effective_ownership_definitions(kind, name);
-            definitions.retain(|definition| definition.identity() == &identity);
-            return definitions;
+            return self.wrapper_ownership(id).cloned().into_iter().collect();
         }
         if (kind == ObjectKind::SCHEMA && self.schemas.get(local_name).is_some_and(Option::is_none))
             || (kind == ObjectKind::EVENT_TRIGGER
@@ -202,7 +200,7 @@ impl SchemaCatalog {
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
         let modeled = model_definitions(self, kind, name);
-        let mut definitions = self.ownership.definitions(self, kind, name);
+        let mut definitions = self.ownership.definitions(kind, name);
         if !modeled.is_empty() {
             // Current-layer inventory overrides precede modeled/base snapshots.
             // Mutable DDL is updated directly; immutable definitions retain only
@@ -410,6 +408,29 @@ impl SchemaFileContext {
             return Ok(self);
         };
         let owner = alteration.owner();
+        match identity {
+            OwnershipIdentity::Legacy(key) => self.change_legacy_owner(key, owner)?,
+            OwnershipIdentity::ForeignDataWrapper(id) => self.change_wrapper_owner(*id, owner),
+        }
+        Ok(self)
+    }
+    fn change_wrapper_owner(&mut self, id: ForeignDataWrapperId, owner: &OwnerSpecification) {
+        let mut definition = self.wrapper_definition(id);
+        definition.change_owner(owner);
+        self.inner.catalog.ownership.insert(&definition);
+    }
+    fn wrapper_definition(&self, id: ForeignDataWrapperId) -> OwnedObjectDefinition {
+        self.inner
+            .catalog
+            .wrapper_ownership(id)
+            .expect("resolved wrapper has an ownership definition")
+            .clone()
+    }
+    fn change_legacy_owner(
+        &mut self,
+        identity: &OwnershipIdentityLegacy,
+        owner: &OwnerSpecification,
+    ) -> Result<(), AnalysisError> {
         match identity.kind() {
             ObjectKind::EVENT_TRIGGER => self.change_event_trigger_owner(identity, owner),
             ObjectKind::TABLE => self.change_table_owner(identity, owner),
@@ -424,18 +445,14 @@ impl SchemaFileContext {
             }
             _ => self.retain_owner_override(identity, owner),
         }
-        Ok(self)
+        Ok(())
     }
     fn change_event_trigger_owner(
         &mut self,
-        identity: &OwnershipIdentity,
+        identity: &OwnershipIdentityLegacy,
         owner: &OwnerSpecification,
     ) {
-        let name = identity
-            .legacy_name()
-            .expect("name-based identity")
-            .name()
-            .as_str();
+        let name = identity.name().name().as_str();
         if let Some(mut definition) = self.event_trigger(name).cloned() {
             definition.change_owner(owner);
             self.inner
@@ -447,8 +464,12 @@ impl SchemaFileContext {
         }
     }
 
-    fn change_table_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.legacy_name().expect("name-based identity");
+    fn change_table_owner(
+        &mut self,
+        identity: &OwnershipIdentityLegacy,
+        owner: &OwnerSpecification,
+    ) {
+        let name = identity.name();
         if let Some(mut definition) = self.get_table_impl(name).cloned() {
             definition.change_owner(owner);
             self.inner.catalog.store_table(name, &definition);
@@ -458,10 +479,10 @@ impl SchemaFileContext {
 
     fn change_sequence_owner(
         &mut self,
-        identity: &OwnershipIdentity,
+        identity: &OwnershipIdentityLegacy,
         owner: &OwnerSpecification,
     ) -> Result<(), AnalysisError> {
-        let name = identity.legacy_name().expect("name-based identity");
+        let name = identity.name();
         let Some(definition) = self.get_sequence_impl(name).cloned() else {
             return Ok(());
         };
@@ -472,10 +493,10 @@ impl SchemaFileContext {
 
     fn change_view_owner(
         &mut self,
-        identity: &OwnershipIdentity,
+        identity: &OwnershipIdentityLegacy,
         owner: &OwnerSpecification,
     ) -> Result<(), AnalysisError> {
-        let name = identity.legacy_name().expect("name-based identity");
+        let name = identity.name();
         if let Some(mut definition) = self.get_view_impl(name).cloned() {
             definition.change_owner(owner);
             self.inner.catalog.store_view(name, &definition)?;
@@ -484,8 +505,12 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    fn change_type_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.legacy_name().expect("name-based identity");
+    fn change_type_owner(
+        &mut self,
+        identity: &OwnershipIdentityLegacy,
+        owner: &OwnerSpecification,
+    ) {
+        let name = identity.name();
         let Some(mut definition) = self.get_type_impl(name).cloned() else {
             self.retain_owner_override(identity, owner);
             return;
@@ -533,8 +558,12 @@ mod test_ownership_preserves_shared_type_identity_and_serialization {
 }
 
 impl SchemaFileContext {
-    fn change_schema_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.legacy_name().expect("name-based identity");
+    fn change_schema_owner(
+        &mut self,
+        identity: &OwnershipIdentityLegacy,
+        owner: &OwnerSpecification,
+    ) {
+        let name = identity.name();
         if let Some(mut definition) = self.schema_definition(name.name().as_str()).cloned() {
             definition.change_owner(owner);
             self.inner
@@ -546,9 +575,15 @@ impl SchemaFileContext {
         }
     }
 
-    fn change_routine_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.legacy_name().expect("name-based identity");
-        if let Some(mut definition) = self.exact_routine_definition(identity) {
+    fn change_routine_owner(
+        &mut self,
+        identity: &OwnershipIdentityLegacy,
+        owner: &OwnerSpecification,
+    ) {
+        let name = identity.name();
+        if let Some(mut definition) =
+            self.exact_routine_definition(&OwnershipIdentity::Legacy(identity.clone()))
+        {
             definition.change_owner(owner);
             self.inner.catalog.functions.insert(name, &definition);
         } else {
@@ -640,11 +675,18 @@ mod test_exact_overload_changes_survive_freezing_without_changing_base_or_siblin
 }
 
 impl SchemaFileContext {
-    fn retain_owner_override(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
+    fn retain_owner_override(
+        &mut self,
+        identity: &OwnershipIdentityLegacy,
+        owner: &OwnerSpecification,
+    ) {
         self.inner
             .catalog
             .ownership
-            .insert(&OwnedObjectDefinition::new(identity, Some(owner)));
+            .insert(&OwnedObjectDefinition::new(
+                &OwnershipIdentity::Legacy(identity.clone()),
+                Some(owner),
+            ));
     }
 }
 
@@ -669,26 +711,43 @@ impl SchemaFileContext {
             declarations.privileges.push(declaration.clone());
         }
         for identity in change.targets() {
-            let Some(ref name) = identity.name(&self) else {
-                continue;
-            };
-            match identity.kind() {
-                ObjectKind::TABLE => self.append_table_privilege(name, declaration),
-                ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => {
-                    self.append_view_privilege(name, declaration)
+            match identity {
+                OwnershipIdentity::Legacy(key) => self.append_legacy_privilege(key, declaration),
+                OwnershipIdentity::ForeignDataWrapper(id) => {
+                    self.append_wrapper_privilege(*id, declaration)
                 }
-                ObjectKind::SEQUENCE => self.append_sequence_privilege(name, declaration),
-                ObjectKind::FUNCTION | ObjectKind::PROCEDURE => {
-                    self.append_routine_privilege(identity, declaration)
-                }
-                ObjectKind::DOMAIN | ObjectKind::TYPE => {
-                    self.append_type_privilege(name, declaration)
-                }
-                ObjectKind::SCHEMA => self.append_schema_privilege(name, declaration),
-                _ => self.append_registered_object_privilege(identity, declaration),
             }
         }
         self
+    }
+    fn append_wrapper_privilege(
+        &mut self,
+        id: ForeignDataWrapperId,
+        declaration: &ObjectPrivilegeDeclaration,
+    ) {
+        let mut definition = self.wrapper_definition(id);
+        definition.append_privilege(declaration);
+        self.inner.catalog.ownership.insert(&definition);
+    }
+    fn append_legacy_privilege(
+        &mut self,
+        identity: &OwnershipIdentityLegacy,
+        declaration: &ObjectPrivilegeDeclaration,
+    ) {
+        let name = identity.name();
+        match identity.kind() {
+            ObjectKind::TABLE => self.append_table_privilege(name, declaration),
+            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => {
+                self.append_view_privilege(name, declaration)
+            }
+            ObjectKind::SEQUENCE => self.append_sequence_privilege(name, declaration),
+            ObjectKind::FUNCTION | ObjectKind::PROCEDURE => {
+                self.append_routine_privilege(identity, declaration)
+            }
+            ObjectKind::DOMAIN | ObjectKind::TYPE => self.append_type_privilege(name, declaration),
+            ObjectKind::SCHEMA => self.append_schema_privilege(name, declaration),
+            _ => self.append_registered_object_privilege(identity, declaration),
+        }
     }
 
     fn append_table_privilege(
@@ -722,11 +781,13 @@ impl SchemaFileContext {
 
     fn append_routine_privilege(
         &mut self,
-        identity: &OwnershipIdentity,
+        identity: &OwnershipIdentityLegacy,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        let name = identity.legacy_name().expect("name-based identity");
-        if let Some(mut definition) = self.exact_routine_definition(identity) {
+        let name = identity.name();
+        if let Some(mut definition) =
+            self.exact_routine_definition(&OwnershipIdentity::Legacy(identity.clone()))
+        {
             definition.append_privilege(declaration);
             self.inner.catalog.functions.insert(name, &definition);
         }
@@ -761,16 +822,14 @@ impl SchemaFileContext {
 
     fn append_registered_object_privilege(
         &mut self,
-        identity: &OwnershipIdentity,
+        identity: &OwnershipIdentityLegacy,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        let Some(ref name) = identity.name(self) else {
-            return;
-        };
+        let name = identity.name();
         if let Some(mut definition) = self
             .ownership_definitions(identity.kind(), name)
             .into_iter()
-            .find(|definition| definition.identity() == identity)
+            .find(|definition| matches!(definition.identity(), OwnershipIdentity::Legacy(key) if key == identity))
         {
             definition.append_privilege(declaration);
             self.inner.catalog.ownership.insert(&definition);

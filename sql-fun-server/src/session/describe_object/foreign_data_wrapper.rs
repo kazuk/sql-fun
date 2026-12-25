@@ -11,7 +11,7 @@ use ::sql_fun_server_api::payloads::{
     DescribeMetadata, DescribeReference,
 };
 use ::sql_fun_sqlast::context::{
-    BaseParseContext,
+    BaseParseContext, ForeignDataWrapperId,
     dependency::{DependencyEdge, DependencyIdentity},
 };
 use ::sql_fun_sqlast::sem::CreateForeignDataWrapper;
@@ -25,15 +25,14 @@ pub(super) struct ForeignDataWrapperTarget<'a> {
 impl<'a> ForeignDataWrapperTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
+        id: ForeignDataWrapperId,
         wrapper: &'a CreateForeignDataWrapper,
-    ) -> Option<Self> {
-        Some(Self {
+    ) -> Self {
+        Self {
             catalog,
-            identity: DependencyIdentity::foreign_data_wrapper(
-                catalog.foreign_data_wrapper_id(wrapper.name())?,
-            ),
+            identity: DependencyIdentity::foreign_data_wrapper(id),
             wrapper,
-        })
+        }
     }
 }
 

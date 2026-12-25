@@ -8,7 +8,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, LanguageDefinition, OwnershipIdentity,
-        OwnershipLookup, SemAst, TypeReference,
+        OwnershipIdentityLegacy, OwnershipLookup, SemAst, TypeReference,
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -40,13 +40,13 @@ impl TransformIdentity {
         )
     }
 
-    pub(crate) fn from_member(member: &OwnershipIdentity) -> Option<Self> {
+    pub(crate) fn from_member(member: &OwnershipIdentityLegacy) -> Option<Self> {
         let [Some(data_type)] = member.arguments()? else {
             return None;
         };
         Some(Self {
             data_type: data_type.clone(),
-            language: member.legacy_name()?.clone(),
+            language: member.name().clone(),
         })
     }
 

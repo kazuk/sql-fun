@@ -912,6 +912,9 @@ impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext<Constraints> {
+    fn wrapper_ownership(&self, id: ForeignDataWrapperId) -> Option<&OwnedObjectDefinition> {
+        self.ownership.wrapper(id)
+    }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
         Some(&self.foreign_data_wrappers)
     }
@@ -1201,14 +1204,9 @@ impl ParseContext for TestParseContext {
     }
     fn apply_alter_owner(mut self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
         if let Some(identity) = alteration.applied_identity() {
-            if identity.kind() == ObjectKind::EVENT_TRIGGER
-                && let Some(trigger) = self.event_triggers.get_mut(
-                    identity
-                        .legacy_name()
-                        .expect("name-based identity")
-                        .name()
-                        .as_str(),
-                )
+            if let OwnershipIdentity::Legacy(key) = identity
+                && key.kind() == ObjectKind::EVENT_TRIGGER
+                && let Some(trigger) = self.event_triggers.get_mut(key.name().name().as_str())
             {
                 trigger.change_owner(alteration.owner());
                 return Ok(self);
@@ -1550,7 +1548,13 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
         kind: ObjectKind,
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
-        let supplied = self.ownership.definitions(self, kind, name);
+        if kind == ObjectKind::FOREIGN_DATA_WRAPPER {
+            let Some(id) = self.foreign_data_wrappers.id(name.name().as_str()) else {
+                return Vec::new();
+            };
+            return self.ownership.wrapper(id).cloned().into_iter().collect();
+        }
+        let supplied = self.ownership.definitions(kind, name);
         if supplied.is_empty() {
             model_definitions(self, kind, name)
         } else {

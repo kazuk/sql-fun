@@ -219,8 +219,9 @@ mod test_catalog_application {
             result.into_context(),
             r#"GRANT USAGE ON FOREIGN DATA WRAPPER "a.b" TO bob"#,
         )?;
+        let granted = result.into_context().freeze();
         let result = apply_ownership_sql(
-            result.into_context(),
+            schema_layer(Path::new("fdw-grandchild.sql"), &granted),
             r#"REVOKE USAGE ON FOREIGN DATA WRAPPER "a.b" FROM bob"#,
         )?;
         let definition = &result.context().ownership_definitions(
@@ -228,6 +229,12 @@ mod test_catalog_application {
             &FullName::from_local_name("a.b"),
         )[0];
         assert_eq!(definition.identity(), &expected);
+        let inherited = &granted.ownership_definitions(
+            ObjectKind::FOREIGN_DATA_WRAPPER,
+            &FullName::from_local_name("a.b"),
+        )[0];
+        assert_eq!(definition.owner(), inherited.owner());
+        assert_eq!(inherited.privilege_declarations().len(), 1);
         let declarations = definition.privilege_declarations();
         assert_eq!(declarations.len(), 2);
         assert_eq!(declarations[0].privileges()[0].name(), "usage");

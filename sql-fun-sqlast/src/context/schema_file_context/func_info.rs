@@ -13,7 +13,7 @@ use crate::{
     sem::{
         AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction, DropProcedure,
         ExtensionMembershipChange, FunctionOverloadCollection, OverloadVariant, OwnershipIdentity,
-        traversal::TypeReferences,
+        OwnershipIdentityLegacy, traversal::TypeReferences,
     },
 };
 
@@ -22,15 +22,20 @@ pub(super) struct DependentRoutine(std::sync::Arc<OwnershipIdentity>);
 
 impl DependentRoutine {
     pub(super) fn automatic_dependency(member: &OwnershipIdentity) -> DependencyRegistration {
-        Self::registration(member, DependencyKind::owned())
+        Self::registration(member.clone(), DependencyKind::owned())
     }
 
-    pub(super) fn extension_registration(member: &OwnershipIdentity) -> DependencyRegistration {
-        Self::registration(member, DependencyKind::ExtensionMember)
+    pub(super) fn extension_registration(
+        member: &OwnershipIdentityLegacy,
+    ) -> DependencyRegistration {
+        Self::registration(
+            OwnershipIdentity::Legacy(member.clone()),
+            DependencyKind::ExtensionMember,
+        )
     }
 
-    fn registration(member: &OwnershipIdentity, kind: DependencyKind) -> DependencyRegistration {
-        let identity = std::sync::Arc::new(member.clone());
+    fn registration(member: OwnershipIdentity, kind: DependencyKind) -> DependencyRegistration {
+        let identity = std::sync::Arc::new(member);
         DependencyRegistration::new(
             DependencyIdentity::routine(&identity),
             kind,
@@ -45,7 +50,7 @@ impl DependentRoutine {
 
 impl SchemaFileContext {
     pub(crate) fn procedure_removal(identity: &OwnershipIdentity) -> DependencyRegistration {
-        DependentRoutine::registration(identity, DependencyKind::normal())
+        DependentRoutine::registration(identity.clone(), DependencyKind::normal())
     }
 }
 
@@ -495,7 +500,7 @@ impl SchemaCatalog {
             else {
                 return AnalysisError::raise_unexpected_none("routine dependency registration");
             };
-            let registration = DependentRoutine::registration(&to, edge.kind());
+            let registration = DependentRoutine::registration(to.clone(), edge.kind());
             self.unregister_dependency(&target, &original);
             self.register_dependency(target, registration);
         }

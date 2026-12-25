@@ -31,7 +31,6 @@ combine = { workspace = true }
 compact_str = { workspace = true, features = ["serde"] }
 derive-getters = { workspace = true }
 derive_builder = { workspace = true }
-hashlink.workspace = true
 hex.workspace = true
 indexmap.workspace = true
 itertools = { workspace = true }

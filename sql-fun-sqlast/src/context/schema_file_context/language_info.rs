@@ -43,7 +43,11 @@ impl CatalogDependent for DependentLanguage {
             context.inner.catalog.apply_extension_membership(&change);
         }
         context.inner.catalog.ownership.remove(&identity);
-        context.inner.catalog.languages.insert(self.0.clone(), None);
+        context
+            .inner
+            .catalog
+            .languages
+            .remove(&self.0, source.source_span());
         Ok(())
     }
 }
@@ -55,10 +59,7 @@ impl SchemaFileContext {
         is_new: bool,
     ) {
         let name = language.name();
-        self.inner
-            .catalog
-            .languages
-            .insert(name.clone(), Some(language.clone()));
+        self.inner.catalog.languages.insert(language);
         if is_new {
             self.record_named_extension_member(ObjectKind::LANGUAGE, name);
         }
@@ -212,6 +213,7 @@ mod tests {
             .chain(original_handlers.iter().cloned())
             .chain(new_handler_nodes)
             .collect();
+        let id = child.inner.catalog.languages.id(&name).unwrap();
         let before = graph(&child, &nodes);
         let before_routine = child.exact_routine_definition(&run).unwrap();
         let before_owner = before_routine.owner().cloned();
@@ -240,6 +242,7 @@ mod tests {
         child.finish_analysis(Ok(()))?;
         rejected.publish(&mut child);
         assert_eq!(child.language_definition(&name), Some(&cleared));
+        assert_eq!(child.inner.catalog.languages.id(&name), Some(id));
         assert_eq!(graph(&child, &nodes), before);
 
         let StatementNode::Function(ast) = ownership_statement(
@@ -268,6 +271,7 @@ mod tests {
             child = apply_ownership_sql(child, sql)?.into_context();
             assert_eq!(child.problems().len(), count + 1);
             assert_eq!(child.language_definition(&name), Some(&cleared));
+            assert_eq!(child.inner.catalog.languages.id(&name), Some(id));
             assert_eq!(graph(&child, &nodes), before);
         }
         let surviving = child.exact_routine_definition(&run).unwrap();
@@ -278,6 +282,7 @@ mod tests {
             &before_return
         );
         assert_eq!(child.language_definition(&name), Some(&cleared));
+        assert_eq!(child.inner.catalog.languages.id(&name), Some(id));
         assert_eq!(graph(&child, &nodes), before);
         assert_eq!(graph(&parent, &original_handlers), outgoing);
         assert_eq!(parent.language_definition(&name), Some(definition));
@@ -352,11 +357,17 @@ mod tests {
         let attached =
             apply_ownership_sql(detached, "ALTER EXTENSION lang_owner ADD LANGUAGE sample")?
                 .into_context();
+        let id = attached.inner.catalog.languages.id(&name).unwrap();
         let dropped =
             apply_ownership_sql(attached, "DROP EXTENSION lang_owner CASCADE")?.into_context();
         assert!(!dropped.extension_exists("lang_owner"));
         assert!(!dropped.extension_exists("routine_owner"));
         assert!(dropped.language_definition(&name).is_none());
+        dropped
+            .inner
+            .catalog
+            .languages
+            .list(&mut |_, _| panic!("unexpected local language"));
         assert!(
             dropped
                 .ownership_definitions(ObjectKind::LANGUAGE, &name)
@@ -377,6 +388,15 @@ mod tests {
         assert_eq!(dropped.registered_dependents(&handler_node).len(), 1);
         assert_eq!(graph(&parent, &nodes), before);
 
+        let frozen = dropped.freeze();
+        let dropped = schema_layer(std::path::Path::new("recreate.sql"), &frozen);
+        assert!(dropped.language_definition(&name).is_none());
+        dropped
+            .inner
+            .catalog
+            .languages
+            .list(&mut |_, _| panic!("unexpected local language"));
+        assert!(dropped.inner.catalog.languages.was_removed(&name, id));
         let recreated =
             apply_ownership_sql(dropped, "CREATE LANGUAGE sample HANDLER public.second")?
                 .into_context();
@@ -388,6 +408,13 @@ mod tests {
                 .routine_name(),
             &FullName::with_schema("public", "second")
         );
+        assert_ne!(recreated.inner.catalog.languages.id(&name).unwrap(), id);
+        let mut count = 0;
+        recreated.inner.catalog.languages.list(&mut |_, local| {
+            assert_eq!(local, &name);
+            count += 1;
+        });
+        assert_eq!(count, 1);
         assert_eq!(recreated.extension_membership(&member), None);
         let second =
             DependencyIdentity::Routine(routine(ObjectKind::FUNCTION, "second", &[]).into());
@@ -441,6 +468,7 @@ mod tests {
         .into_context();
         assert!(child.problems().is_empty());
 
+        let id = child.inner.catalog.languages.id(&name).unwrap();
         let definition = child.language_definition(&name).unwrap().clone();
         assert!(definition.is_trusted());
         assert_eq!(
@@ -484,6 +512,7 @@ mod tests {
             child = apply_ownership_sql(child, &declaration)?.into_context();
             assert_eq!(child.problems().len(), count + 1);
             assert_eq!(child.language_definition(&name), Some(&definition));
+            assert_eq!(child.inner.catalog.languages.id(&name), Some(id));
             let owners = child.ownership_definitions(ObjectKind::LANGUAGE, &name);
             assert_eq!(owners.len(), 1);
             assert_eq!(owners[0].identity(), &member);
@@ -492,6 +521,36 @@ mod tests {
             assert_eq!(graph(&child, &nodes), expected);
         }
 
+        let replacement = format!("CREATE OR REPLACE LANGUAGE {language} HANDLER public.second");
+        let child = apply_ownership_sql(child, &replacement)?.into_context();
+        assert_eq!(child.inner.catalog.languages.id(&name), Some(id));
+        assert_eq!(
+            child
+                .language_definition(&name)
+                .unwrap()
+                .handler()
+                .routine_name(),
+            &FullName::with_schema("public", "second")
+        );
+        let frozen = child.freeze();
+        let descendant = schema_layer(std::path::Path::new("inherited.sql"), &frozen);
+        let replacement = format!("CREATE OR REPLACE LANGUAGE {language} HANDLER public.first");
+        let descendant = apply_ownership_sql(descendant, &replacement)?.into_context();
+        assert!(descendant.problems().is_empty());
+        assert_eq!(descendant.inner.catalog.languages.id(&name), Some(id));
+        assert_eq!(
+            descendant.language_definition(&name).unwrap().handler(),
+            definition.handler()
+        );
+        assert_eq!(descendant.extension_membership(&member), Some("lang_owner"));
+        assert_eq!(
+            frozen
+                .language_definition(&name)
+                .unwrap()
+                .handler()
+                .routine_name(),
+            &FullName::with_schema("public", "second")
+        );
         assert!(parent.language_definition(&name).is_none());
         assert_eq!(
             graph(&parent, &[language_node, extension_node]),

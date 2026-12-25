@@ -8,8 +8,10 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
         },
         schema_file_context::{
-            SchemaCatalog, SchemaFileContext, dependency::DependentNamedType,
-            layered_map::routine_catalog::RoutineCatalog, table_rename::RenameUpdates,
+            SchemaCatalog, SchemaFileContext,
+            dependency::DependentNamedType,
+            layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
+            table_rename::RenameUpdates,
         },
     },
     error::AnalysisError,
@@ -272,6 +274,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn mappings(&self) -> Option<&MappingCatalog> {
         Some(&self.user_mappings)
+    }
+    fn languages(&self) -> Option<&LanguageCatalog> {
+        Some(&self.languages)
     }
     fn servers(&self) -> Option<&ServerCatalog> {
         Some(&self.foreign_servers)

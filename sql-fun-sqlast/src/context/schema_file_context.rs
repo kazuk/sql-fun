@@ -98,7 +98,7 @@ use crate::{
 };
 
 use self::{
-    layered_map::{LayeredCatalogMap, routine_catalog::RoutineCatalog},
+    layered_map::{LanguageCatalog, LayeredCatalogMap, routine_catalog::RoutineCatalog},
     ownership::LargeObjectDeclarations,
     table_info::TableDefinitionCollection,
 };
@@ -197,7 +197,7 @@ pub(super) struct SchemaCatalog {
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
-    languages: std::collections::HashMap<FullName, Option<LanguageDefinition>>,
+    languages: LanguageCatalog,
     event_triggers: std::collections::HashMap<String, Option<EventTriggerDefinition>>,
     foreign_data_wrappers: WrapperCatalog,
     foreign_tables: LayeredCatalogMap<FullName, ForeignTableDefinition>,
@@ -332,7 +332,7 @@ impl SchemaCatalog {
             rules: std::collections::HashMap::new(),
             ownership: Default::default(),
             large_objects: Default::default(),
-            languages: Default::default(),
+            languages: LanguageCatalog::new(base),
             event_triggers: Default::default(),
             foreign_data_wrappers: WrapperCatalog::new(base),
             foreign_tables: LayeredCatalogMap::new(base),
@@ -1622,9 +1622,7 @@ impl SchemaCatalog {
                 visit(NamedCatalogKind::Schema, &FullName::from_local_name(&key));
             }
         }
-        for name in defined_keys(&self.languages) {
-            visit(NamedCatalogKind::Language, name);
-        }
+        self.languages.list(visit);
         self.visit_relation_names(visit);
         self.visit_extension_names(visit);
         self.foreign_servers.list(visit);
@@ -1756,10 +1754,7 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn language_definition(&self, name: &FullName) -> Option<&LanguageDefinition> {
-        match self.languages.get(name) {
-            Some(definition) => definition.as_ref(),
-            None => self.base.language_definition(name),
-        }
+        self.languages.get(name)
     }
 
     fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {

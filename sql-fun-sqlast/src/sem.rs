@@ -361,7 +361,10 @@ pub use {
         },
         object_info::Kind,
         operators::{BinaryOperatorDefinition, OperatorDefinition, UnaryOperatorDefinition},
-        ownership::{OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, Role},
+        ownership::{
+            OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy,
+            Role,
+        },
         parameter_constraints::{InputTypeConstraint, ParameterConstraint, ParameterConstraints},
         pg_type::{
             ArrayTypeDefinition, BuiltinTypeDefinition, PgBuiltInType, TypeCategory,

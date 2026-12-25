@@ -4,7 +4,7 @@ mod ddl;
 pub(crate) use self::ddl::RequestedIdentity;
 use crate::{
     ast::ObjectKind,
-    context::BaseParseContext,
+    context::{BaseParseContext, ForeignDataWrapperId},
     identifier::CanonicalIdentifier,
     names::FullName,
     sem::{ObjectPrivilegeDeclaration, RoleMembershipDeclaration, TypeReference},
@@ -152,16 +152,108 @@ impl OwnerSpecification {
     }
 }
 
+/// Ownership and extension membership key for a resolved catalog object.
+#[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum OwnershipIdentity {
+    /// One foreign-data wrapper creation.
+    ForeignDataWrapper(ForeignDataWrapperId),
+    /// Existing name and signature based representation.
+    #[serde(untagged)]
+    Legacy(OwnershipIdentityLegacy),
+}
+
+impl OwnershipIdentity {
+    /// Construct a name-based lookup key.
+    pub fn named(kind: ObjectKind, name: &FullName) -> Self {
+        Self::Legacy(OwnershipIdentityLegacy::named(kind, name))
+    }
+    /// Bind a resolved foreign-data wrapper.
+    pub const fn foreign_data_wrapper(id: ForeignDataWrapperId) -> Self {
+        Self::ForeignDataWrapper(id)
+    }
+    /// Routine, aggregate or operator signature.
+    pub fn with_arguments(
+        kind: ObjectKind,
+        name: &FullName,
+        arguments: &[Option<TypeReference>],
+    ) -> Self {
+        Self::Legacy(OwnershipIdentityLegacy::with_arguments(
+            kind, name, arguments,
+        ))
+    }
+    /// Operator class or family within an access method.
+    pub fn with_access_method(kind: ObjectKind, name: &FullName, method: &str) -> Self {
+        Self::Legacy(OwnershipIdentityLegacy::with_access_method(
+            kind, name, method,
+        ))
+    }
+    /// Actual object kind.
+    pub const fn kind(&self) -> ObjectKind {
+        match self {
+            Self::Legacy(value) => value.kind(),
+            Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
+        }
+    }
+    /// Catalog name for SQL presentation.
+    pub const fn name(&self) -> &FullName {
+        match self {
+            Self::Legacy(value) => value.name(),
+            Self::ForeignDataWrapper(id) => id.name(),
+        }
+    }
+    /// Exact input signature when supplied.
+    pub fn arguments(&self) -> Option<&[Option<TypeReference>]> {
+        match self {
+            Self::Legacy(value) => value.arguments(),
+            Self::ForeignDataWrapper(_) => None,
+        }
+    }
+    /// Access method for an operator class or family.
+    pub fn access_method(&self) -> Option<&str> {
+        match self {
+            Self::Legacy(value) => value.access_method(),
+            Self::ForeignDataWrapper(_) => None,
+        }
+    }
+    pub(crate) fn cast(types: &[Option<TypeReference>; 2]) -> Self {
+        Self::with_arguments(ObjectKind::CAST, &FullName::from_local_name("cast"), types)
+    }
+    pub(crate) fn with_name(&self, name: &FullName) -> Self {
+        match self {
+            Self::Legacy(value) => Self::Legacy(value.with_name(name)),
+            Self::ForeignDataWrapper(_) => self.clone(),
+        }
+    }
+    pub(crate) fn matches(&self, definition: &Self) -> bool {
+        match (self, definition) {
+            (Self::Legacy(request), Self::Legacy(value)) => request.matches(value),
+            (Self::Legacy(request), Self::ForeignDataWrapper(id)) => {
+                request.kind() == ObjectKind::FOREIGN_DATA_WRAPPER && request.name() == id.name()
+            }
+            _ => self == definition,
+        }
+    }
+}
+
+impl std::fmt::Display for OwnershipIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Legacy(value) => value.fmt(f),
+            Self::ForeignDataWrapper(id) => write!(f, "foreign data wrapper {}", id.name()),
+        }
+    }
+}
+
 /// Exact catalog identity, including overload signature and access method.
 /// An absent signature differs from an explicitly empty signature.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct OwnershipIdentity {
+pub struct OwnershipIdentityLegacy {
     kind: ObjectKind,
     name: FullName,
     arguments: Option<Vec<Option<TypeReference>>>,
     access_method: Option<CanonicalIdentifier>,
 }
-impl OwnershipIdentity {
+impl OwnershipIdentityLegacy {
     /// Identity of an object which does not have an argument signature.
     pub fn named(kind: ObjectKind, name: &FullName) -> Self {
         Self {
@@ -209,24 +301,20 @@ impl OwnershipIdentity {
     pub fn access_method(&self) -> Option<&str> {
         self.access_method.as_ref().map(CanonicalIdentifier::as_str)
     }
-    pub(crate) fn cast(types: &[Option<TypeReference>; 2]) -> Self {
-        Self::with_arguments(ObjectKind::CAST, &FullName::from_local_name("cast"), types)
-    }
-
     pub(crate) fn with_name(&self, name: &FullName) -> Self {
         let mut value = self.clone();
         value.name = name.clone();
         value
     }
     pub(crate) fn matches(&self, definition: &Self) -> bool {
-        Self::accepts_owner_kind(self.kind, definition.kind)
+        OwnershipIdentity::accepts_owner_kind(self.kind, definition.kind)
             && self.name == definition.name
             && self.access_method == definition.access_method
             && (self.arguments.is_none() || self.arguments == definition.arguments)
     }
 }
 
-impl std::fmt::Display for OwnershipIdentity {
+impl std::fmt::Display for OwnershipIdentityLegacy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.kind == ObjectKind::TRANSFORM
             && let Some([ty]) = self.arguments()
@@ -247,7 +335,7 @@ impl std::fmt::Display for OwnershipIdentity {
                 .map_or_else(|| "unresolved type".to_owned(), ToString::to_string);
             return write!(f, "cast ({source} AS {target})");
         }
-        write!(f, "{} ", Self::owner_kind_label(self.kind))?;
+        write!(f, "{} ", OwnershipIdentity::owner_kind_label(self.kind))?;
         if self.kind == ObjectKind::OPERATOR {
             if let Some(catalog) = self.name.catalog() {
                 write!(f, "{}.", catalog.canonical())?;
@@ -289,6 +377,24 @@ mod identity_display_tests {
         names::FullName,
         sem::{OwnershipIdentity, PgBuiltInType},
     };
+
+    #[test]
+    fn legacy_identity_preserves_serialized_shape() {
+        let identity = OwnershipIdentity::with_arguments(
+            ObjectKind::FUNCTION,
+            &FullName::with_schema("public", "f"),
+            &[],
+        );
+        let OwnershipIdentity::Legacy(legacy) = &identity else {
+            panic!("expected a routine identity")
+        };
+        let encoded = ::serde_json::to_value(legacy).unwrap();
+        assert_eq!(::serde_json::to_value(&identity).unwrap(), encoded);
+        assert_eq!(
+            ::serde_json::from_value::<OwnershipIdentity>(encoded).unwrap(),
+            identity
+        );
+    }
 
     #[test]
     fn preserves_omitted_and_explicit_signatures() {

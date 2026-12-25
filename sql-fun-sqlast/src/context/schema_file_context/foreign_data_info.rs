@@ -6,7 +6,7 @@ use crate::context::ForeignDataWrapperId;
 use crate::{
     ast::ObjectKind,
     context::{
-        ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext,
+        ExtensionInfoRead, ForeignServerInfoRead, ParseContext,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -127,7 +127,8 @@ impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
 impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
         let id = self.inner.catalog.foreign_data_wrappers.insert(definition);
-        let wrapper = || DependentForeignData::Wrapper(id).registration(DependencyKind::Normal);
+        let wrapper =
+            || DependentForeignData::Wrapper(id.clone()).registration(DependencyKind::Normal);
         if let Some(handler) = definition.handler() {
             self.register_dependency(DependencyIdentity::opaque(handler), wrapper());
         }
@@ -137,19 +138,9 @@ impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
                 wrapper(),
             );
         }
-        if let Some(extension) = &self.inner.active_extension {
-            let member = OwnershipIdentity::named(
-                ObjectKind::FOREIGN_DATA_WRAPPER,
-                &FullName::from_local_name(definition.name()),
-            );
-            let change = ExtensionMembershipChange::created(
-                extension,
-                &member,
-                self.inner.catalog.source.as_ref(),
-            )
-            .with_wrapper_id(id);
-            self.apply_extension_membership(&change);
-        }
+        let owned = id.ownership();
+        self.insert_owned_object(&owned);
+        self.record_extension_member(owned.identity());
         self
     }
 }
@@ -175,7 +166,7 @@ impl DependentForeignData {
 
     fn registration(self, kind: DependencyKind) -> DependencyRegistration {
         let identity = match &self {
-            Self::Wrapper(id) => DependencyIdentity::foreign_data_wrapper(*id),
+            Self::Wrapper(id) => DependencyIdentity::foreign_data_wrapper(id.clone()),
             Self::Server(name) => DependencyIdentity::foreign_server(name),
         };
         DependencyRegistration::new(identity, kind, Arc::new(self))
@@ -184,17 +175,10 @@ impl DependentForeignData {
 
 impl SchemaFileContext {
     fn remove_wrapper(&mut self, id: ForeignDataWrapperId, source: DependencyRemovalSource<'_>) {
-        let Some(wrapper) = self.foreign_data_wrapper_by_id(id) else {
-            return;
-        };
-        let member = OwnershipIdentity::named(
-            ObjectKind::FOREIGN_DATA_WRAPPER,
-            &FullName::from_local_name(wrapper.name()),
-        );
+        let member = OwnershipIdentity::foreign_data_wrapper(id.clone());
         if let Some(extension) = self.extension_membership(&member) {
             let change =
-                ExtensionMembershipChange::removed(extension, &member, source.source_span())
-                    .with_wrapper_id(id);
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
         }
         self.inner
@@ -229,7 +213,7 @@ impl CatalogDependent for DependentForeignData {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         match self {
-            Self::Wrapper(id) => context.remove_wrapper(*id, source),
+            Self::Wrapper(id) => context.remove_wrapper(id.clone(), source),
             Self::Server(name) => context.remove_server(name, source),
         }
         Ok(())
@@ -418,7 +402,9 @@ mod test_foreign_data_removal {
         );
         let server = DependencyIdentity::foreign_server("Exact.Name");
         let name = FullName::from_local_name("Exact.Name");
-        let wrapper_member = OwnershipIdentity::named(ObjectKind::FOREIGN_DATA_WRAPPER, &name);
+        let wrapper_member = OwnershipIdentity::foreign_data_wrapper(
+            parent.foreign_data_wrapper_id("Exact.Name").unwrap(),
+        );
         let server_member = OwnershipIdentity::named(ObjectKind::FOREIGN_SERVER, &name);
         let parent = parent.freeze();
 
@@ -437,9 +423,8 @@ mod test_foreign_data_removal {
             wrappers,
             servers,
         ];
-        let installed_member = OwnershipIdentity::named(
-            ObjectKind::FOREIGN_DATA_WRAPPER,
-            &FullName::from_local_name("installed_wrapper"),
+        let installed_member = OwnershipIdentity::foreign_data_wrapper(
+            parent.foreign_data_wrapper_id("installed_wrapper").unwrap(),
         );
         let members = [&wrapper_member, &server_member, &installed_member];
         let snapshots = removed_identities.each_ref().map(|id| {
@@ -550,11 +535,25 @@ mod test_foreign_data_removal {
             .extension_membership_history(&wrapper_member)
             .last()
             .unwrap();
-        assert_eq!(
-            original_add.wrapper_id(),
-            parent.foreign_data_wrapper_id("Exact.Name")
+        assert_eq!(original_add.member(), Some(&wrapper_member));
+        let replacement = OwnershipIdentity::foreign_data_wrapper(
+            recreated.foreign_data_wrapper_id("Exact.Name").unwrap(),
         );
+        assert_ne!(replacement, wrapper_member);
+        let history = recreated.extension_membership_history(&wrapper_member);
+        assert_eq!(history.len(), 2);
+        assert!(history[0].is_add());
+        assert!(!history[1].is_add());
+        assert_eq!(history[1].member(), Some(&wrapper_member));
+        let definitions = recreated.ownership_definitions(ObjectKind::FOREIGN_DATA_WRAPPER, &name);
+        assert_eq!(definitions.len(), 1);
+        assert_eq!(definitions[0].identity(), &replacement);
         recreated.apply_extension_membership(original_add);
+        assert!(
+            recreated
+                .extension_membership_history(&replacement)
+                .is_empty()
+        );
         assert_eq!(recreated.extension_membership(&wrapper_member), None);
         assert_eq!(recreated.extension_membership(&server_member), None);
         assert_removed_from_graph(&recreated, &removed_identities[..1]);
@@ -741,9 +740,8 @@ mod test_foreign_data_removal {
                     "{id:?}"
                 );
             }
-            let wrapper_member = OwnershipIdentity::named(
-                ObjectKind::FOREIGN_DATA_WRAPPER,
-                &FullName::from_local_name("wrapper"),
+            let wrapper_member = OwnershipIdentity::foreign_data_wrapper(
+                parent.foreign_data_wrapper_id("wrapper").unwrap(),
             );
             let server_member = OwnershipIdentity::named(
                 ObjectKind::FOREIGN_SERVER,

@@ -486,7 +486,9 @@ impl DependencyIdentity {
         let name = match self {
             Self::ForeignDataWrapper(id) => {
                 return Some(
-                    (&FullName::from_local_name(context.foreign_data_wrapper_by_id(*id)?.name()))
+                    (&FullName::from_local_name(
+                        context.foreign_data_wrapper_by_id(id.clone())?.name(),
+                    ))
                         .into(),
                 );
             }

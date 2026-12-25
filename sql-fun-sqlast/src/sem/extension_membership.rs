@@ -1,6 +1,6 @@
 use crate::{
     ast::{Name, ObjectKind, extension_membership::ExtensionMembership as AstMembership},
-    context::{ForeignDataWrapperId, ParseContext},
+    context::ParseContext,
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, LanguageDefinition,
@@ -32,7 +32,6 @@ pub enum ExtensionMembershipRejection {
 pub struct ExtensionMembershipChange {
     extension: String,
     lookup: OwnershipLookup,
-    wrapper_id: Option<ForeignDataWrapperId>,
     rejection: Option<ExtensionMembershipRejection>,
     add: bool,
     source: Option<SourcePathWithSpan>,
@@ -47,15 +46,6 @@ impl ExtensionMembershipChange {
     /// Exact identity of the existing object.
     pub const fn member(&self) -> Option<&OwnershipIdentity> {
         self.lookup.identity()
-    }
-
-    pub(crate) const fn wrapper_id(&self) -> Option<ForeignDataWrapperId> {
-        self.wrapper_id
-    }
-
-    pub(crate) const fn with_wrapper_id(mut self, id: ForeignDataWrapperId) -> Self {
-        self.wrapper_id = Some(id);
-        self
     }
 
     /// Completed member lookup, including lookup failures.
@@ -87,18 +77,9 @@ impl ExtensionMembershipChange {
         ast: &AstMembership,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let lookup = Self::resolve(ast, context)?;
-        let wrapper_id = if ast.kind() == ObjectKind::FOREIGN_DATA_WRAPPER
-            && let Some(member) = lookup.identity()
-        {
-            context.foreign_data_wrapper_id(member.name().name().as_str())
-        } else {
-            None
-        };
         let mut change = Self {
             extension: ast.extension().to_owned(),
-            lookup,
-            wrapper_id,
+            lookup: Self::resolve(ast, context)?,
             rejection: None,
             add: ast.is_add(),
             source: context.get_source_path_with_span().cloned(),
@@ -414,7 +395,6 @@ impl ExtensionMembershipChange {
         Self {
             extension: extension.to_owned(),
             lookup: OwnershipLookup::resolved(member),
-            wrapper_id: None,
             rejection: None,
             add: true,
             source: source.cloned(),

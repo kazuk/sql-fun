@@ -6,7 +6,7 @@ use std::{collections::HashMap, hash::Hash};
 
 pub(in crate::context) trait Definition<K>: Clone {
     type Deletion: Clone + std::fmt::Debug;
-    type Id: Copy + Eq + Hash;
+    type Id: Clone + Eq + Hash;
     fn inherited_deletion<'a>(
         _base: &'a FrozenBaseContext,
         _key: &K,
@@ -95,7 +95,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
     pub(in crate::context) fn by_id(&self, id: V::Id) -> Option<(&K, &V)> {
         let key = match self.keys.get(&id) {
             Some(key) => key,
-            None => V::inherited_key(self.base.as_ref()?, id)?,
+            None => V::inherited_key(self.base.as_ref()?, id.clone())?,
         };
         let value = self.get(key)?;
         if value.identity() == id {
@@ -103,10 +103,6 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         } else {
             None
         }
-    }
-
-    fn masks_local_key(&self, key: &str) -> bool {
-        matches!(self.slots.get(key), Some(Slot::Moved | Slot::Dropped(..)))
     }
 
     fn replace(&mut self, key: &K, slot: Slot<V, V::Deletion>) {
@@ -120,7 +116,8 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
     pub(in crate::context) fn insert(&mut self, key: &K, value: V) {
         let id = value.identity();
         assert!(
-            self.by_id(id).is_none_or(|(current, _)| current == key),
+            self.by_id(id.clone())
+                .is_none_or(|(current, _)| current == key),
             "use rekey to move a definition"
         );
         self.replace(key, Slot::Live(value));

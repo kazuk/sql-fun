@@ -192,11 +192,14 @@ mod tests {
         let wrapper = parent.foreign_data_wrapper_id("src").unwrap();
         let assert_moved = |context: &SchemaFileContext| {
             assert!(context.problems().is_empty(), "{:?}", context.problems());
-            assert_eq!(context.foreign_data_wrapper_id("src"), Some(wrapper));
+            assert_eq!(
+                context.foreign_data_wrapper_id("src"),
+                Some(wrapper.clone())
+            );
             assert!(
                 context
                     .dependency_targets(&server)
-                    .contains(&DependencyIdentity::foreign_data_wrapper(wrapper))
+                    .contains(&DependencyIdentity::foreign_data_wrapper(wrapper.clone()))
             );
             let binding = context.foreign_table_binding(foreign).unwrap();
             assert_eq!(binding.name(), &ft);

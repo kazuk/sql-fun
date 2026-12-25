@@ -12,8 +12,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, OwnedObjectDefinition, OwnerSpecification,
-        OwnershipIdentity, PgBuiltInType, SemAst, TypeReference,
+        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, SemAst, TypeReference,
         search_path::{DatabaseNameError, postgres_local_name},
         traversal::SemanticVisitor,
     },
@@ -146,14 +145,6 @@ impl CreateForeignDataWrapper {
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let definition = Self::analyze(syntax, &mut context)?;
         if definition.is_applicable() {
-            let identity = OwnershipIdentity::named(
-                ObjectKind::FOREIGN_DATA_WRAPPER,
-                &FullName::from_local_name(definition.name()),
-            );
-            context.insert_owned_object(&OwnedObjectDefinition::new(
-                &identity,
-                Some(&OwnerSpecification::current_user()),
-            ));
             context = context.register_foreign_data_wrapper(&definition);
         }
         Ok(AstAndContextPair::new(
@@ -172,7 +163,7 @@ mod test_catalog_application {
         ast::ObjectKind,
         context::{ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext},
         names::FullName,
-        sem::{FdwRoutineOutcome, OwnerSpecification, SemAst},
+        sem::{FdwRoutineOutcome, OwnerSpecification, OwnershipIdentity, SemAst},
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_context},
             schema_layer,
@@ -201,13 +192,11 @@ mod test_catalog_application {
         );
         let result =
             apply_ownership_sql(layer, r#"ALTER FOREIGN DATA WRAPPER "a.b" OWNER TO alice"#)?;
-        assert!(
-            result
-                .ast()
-                .ownership_change()
-                .unwrap()
-                .applied_identity()
-                .is_some()
+        let expected =
+            OwnershipIdentity::foreign_data_wrapper(base.foreign_data_wrapper_id("a.b").unwrap());
+        assert_eq!(
+            result.ast().ownership_change().unwrap().applied_identity(),
+            Some(&expected)
         );
         assert_eq!(
             result.context().ownership_definitions(
@@ -233,6 +222,7 @@ mod test_catalog_application {
             ObjectKind::FOREIGN_DATA_WRAPPER,
             &FullName::from_local_name("a.b"),
         )[0];
+        assert_eq!(definition.identity(), &expected);
         let declarations = definition.privilege_declarations();
         assert_eq!(declarations.len(), 2);
         assert_eq!(declarations[0].privileges()[0].name(), "usage");

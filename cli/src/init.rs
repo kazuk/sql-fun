@@ -18,11 +18,7 @@ mod tests;
 mod theme;
 
 #[cfg(test)]
-pub(crate) use self::install::InstallationStage;
-#[cfg(test)]
-pub(crate) use self::install::REQUIRED;
-#[cfg(test)]
-pub(crate) use self::install::validate;
+pub(crate) use self::{install::InstallationStage, install::REQUIRED, install::validate};
 
 use self::{
     error::InitError,

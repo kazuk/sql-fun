@@ -4,15 +4,13 @@ use crate::{
     context::{BaseParseContext as _, MutSourcePathWithSpan as _},
 };
 
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::SqliteSynBuilder;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::TestParseContext;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::source_span;
 use crate::{
     names::{ColumnName, SchemaName},
     sem::{AnalysisError, ColumnDefinition, PgBuiltInType, SelectStatement, SemAst},
+};
+#[cfg(feature = "sqlite")]
+use crate::{
+    test_helpers::SqliteSynBuilder, test_helpers::TestParseContext, test_helpers::source_span,
 };
 
 fn selected_context() -> TestParseContext {

@@ -468,9 +468,7 @@ impl QueryWindow {
 #[cfg(test)]
 mod test_missing_window_inheritance_is_an_explicit_failed_lookup {
     #[cfg(feature = "sqlite")]
-    use crate::sem::ColumnReferenceExpr;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::SemScalarExpr;
+    use crate::{sem::ColumnReferenceExpr, sem::SemScalarExpr};
 
     use crate::{ast::Dialect, sem::QueryNameResolution, test_helpers::resolve};
 
@@ -552,11 +550,7 @@ impl QueryWindow {
 #[cfg(test)]
 mod test_sqlite_window_inheritance_records_dialect_binding {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::QueryNameResolution;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::resolve;
+    use crate::{ast::Dialect, sem::QueryNameResolution, test_helpers::resolve};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -734,11 +728,7 @@ impl QueryOrder {
 #[cfg(test)]
 mod test_sqlite_binds_ordering_to_its_output {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::output_index;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::resolve;
+    use crate::{ast::Dialect, test_helpers::output_index, test_helpers::resolve};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

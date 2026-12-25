@@ -33,11 +33,10 @@ impl From<VariableIn> for Variable {
 #[cfg(test)]
 mod test_variable_conversion {
     #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::expr::variable::Variable;
-    #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::expr::variable::VariableIn;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::SqliteSynBuilder;
+    use crate::{
+        syn::sqlite::expr::variable::Variable, syn::sqlite::expr::variable::VariableIn,
+        test_helpers::SqliteSynBuilder,
+    };
     use std::num::NonZeroU32;
 
     #[rstest::rstest]

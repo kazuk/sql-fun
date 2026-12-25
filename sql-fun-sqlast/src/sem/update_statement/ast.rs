@@ -547,9 +547,7 @@ impl UpdateStatement {
 #[cfg(test)]
 mod test_sqlite_invalid_returning {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::update_analyze as analyze;
+    use crate::{ast::Dialect, test_helpers::update_analyze as analyze};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

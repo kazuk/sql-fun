@@ -10,10 +10,6 @@ mod qualified_columns;
 mod schema_context_chain;
 mod schema_file_loading;
 
-#[cfg(feature = "sqlite")]
-pub(crate) use self::schema_file_loading::is_sqlite_syntax;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::schema_file_loading::load_sqlite;
 pub(crate) use self::{
     cache_context::create_cache_context,
     common_ast_deparse::{
@@ -36,3 +32,5 @@ pub(crate) use self::{
         is_postgres_syntax, load_postgres, write_schema_file,
     },
 };
+#[cfg(feature = "sqlite")]
+pub(crate) use self::{schema_file_loading::is_sqlite_syntax, schema_file_loading::load_sqlite};

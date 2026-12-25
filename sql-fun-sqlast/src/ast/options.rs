@@ -2,17 +2,14 @@
 
 mod deparse;
 
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::DeferSubclause;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::GeneratedColumnType;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::RefAct;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::ResolveType;
 use crate::{
     error::AnalysisError,
     syn::{Constraint, Constraint as SynConstraint, ObjectType},
+};
+#[cfg(feature = "sqlite")]
+use crate::{
+    syn::sqlite::DeferSubclause, syn::sqlite::GeneratedColumnType, syn::sqlite::RefAct,
+    syn::sqlite::ResolveType,
 };
 
 /// foreign key match type

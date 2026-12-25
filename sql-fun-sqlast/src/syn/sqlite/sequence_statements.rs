@@ -1,8 +1,6 @@
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::QualifiedName;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Stmt;
 use crate::{engine_specific::TursoSequenceFeature, sem::AnalysisError};
+#[cfg(feature = "sqlite")]
+use crate::{syn::sqlite::QualifiedName, syn::sqlite::Stmt};
 
 /// CREATE SEQUENCE syntax, including options omitted by the caller.
 #[derive(Debug, derive_getters::Getters)]

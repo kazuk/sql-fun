@@ -5167,7 +5167,7 @@ mod test_index_operator_classes {
             ast::{StatementNode, TryFromWithTokens},
             context::TableInfoRead,
             names::{ColumnName, TableName},
-            sem::{CreateTable, PgBuiltInType, TypeCategory, TypeReference},
+            sem::{CreateTable, PgBuiltInType, TypeCategory, TypeDefinition, TypeReference},
             test_helpers::{Masters, SynBuilder, source_span},
         };
         let mut builtin = Masters::new().context().with_postgres_version("18");

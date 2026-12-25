@@ -722,9 +722,7 @@ mod test_lexical_emit {
     };
 
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::declared_types;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite_statement;
+    use crate::{test_helpers::declared_types, test_helpers::sqlite_statement};
 
     #[rstest::rstest]
     #[case::quoted_component(vec!["select".to_owned(), "a\"b".to_owned()], Dialect::postgres(), "\"select\".\"a\"\"b\"")]

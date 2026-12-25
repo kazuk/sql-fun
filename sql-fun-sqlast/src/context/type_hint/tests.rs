@@ -1,9 +1,5 @@
 #[cfg(feature = "sqlite")]
-use crate::ast::Dialect;
-#[cfg(feature = "sqlite")]
-use crate::names::FullName as NamesFullName;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::TestParseContext;
+use crate::{ast::Dialect, names::FullName as NamesFullName, test_helpers::TestParseContext};
 use crate::{
     context::{BaseParseContext, ParameterTypeHintRead, ParameterTypeHintWrite, ParseContext},
     names::SchemaName,

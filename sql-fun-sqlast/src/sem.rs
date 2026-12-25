@@ -122,10 +122,6 @@ mod view_write;
 mod wildcard_expansion;
 mod with_typmod;
 
-#[cfg(test)]
-pub(crate) use self::parameter_resolution::inference_runs;
-#[cfg(test)]
-pub(crate) use self::search_path::search_schemas;
 pub use self::{
     activation::{
         ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome, ActivationSelector,
@@ -398,6 +394,8 @@ pub(crate) use self::{
         WildcardRowsSource, WildcardRowsSources, WildcardSourceProjection, WildcardTypedRecord,
     },
 };
+#[cfg(test)]
+pub(crate) use self::{parameter_resolution::inference_runs, search_path::search_schemas};
 pub(crate) use crate::stack::with_stack;
 pub use crate::{
     AstAndContextPair,

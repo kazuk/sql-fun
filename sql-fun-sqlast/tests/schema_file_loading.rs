@@ -6,14 +6,12 @@ mod test_helpers;
 
 use ::sql_fun_sqlast::ParseDumpFileError;
 
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::is_sqlite_syntax;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::load_sqlite;
 use crate::test_helpers::{
     SchemaFileLoader, assert_fatal_file_leaves_base_reusable, assert_loaded_schema_and_provenance,
     assert_recoverable_problem_is_per_file, is_postgres_syntax, load_postgres, write_schema_file,
 };
+#[cfg(feature = "sqlite")]
+use crate::{test_helpers::is_sqlite_syntax, test_helpers::load_sqlite};
 
 #[rstest::rstest]
 #[case::postgres(

@@ -38,10 +38,6 @@ mod type_hint;
 mod type_info;
 mod view_info;
 
-#[cfg(test)]
-pub(crate) use self::frozen_base_context::forward_catalog_reads;
-#[cfg(test)]
-pub(crate) use self::ownership::OwnershipCatalog;
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
@@ -107,6 +103,8 @@ pub(crate) use self::{
     trigger_info::{bind_trigger_relation, trigger_relation_name},
     type_hint::ParameterTypeHints,
 };
+#[cfg(test)]
+pub(crate) use self::{frozen_base_context::forward_catalog_reads, ownership::OwnershipCatalog};
 
 use crate::{catalog_objects::Type, sem::TypeReference};
 

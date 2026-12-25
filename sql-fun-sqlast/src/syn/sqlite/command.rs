@@ -154,13 +154,12 @@ impl From<EqpFormatIn> for EqpFormat {
 
 #[cfg(test)]
 mod test_command_conversion {
-    #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::command::EqpFormat;
-    #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::command::ExplainQueryPlan;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::SqliteSynBuilder;
     use crate::{engine_specific::TursoEqpFeature, sem::AnalysisError};
+    #[cfg(feature = "sqlite")]
+    use crate::{
+        syn::sqlite::command::EqpFormat, syn::sqlite::command::ExplainQueryPlan,
+        test_helpers::SqliteSynBuilder,
+    };
 
     #[derive(Default)]
     struct Gate(usize);

@@ -3,13 +3,10 @@
 use crate::test_helpers::assert_bracket_name;
 
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Expr;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Stmt;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::SqliteArrayTypeGate;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::SqliteSynBuilder;
+use crate::{
+    syn::sqlite::Expr, syn::sqlite::Stmt, test_helpers::SqliteArrayTypeGate,
+    test_helpers::SqliteSynBuilder,
+};
 
 #[rstest::rstest]
 #[case::alter("ALTER TABLE [main].[items] RENAME TO [renamed]")]

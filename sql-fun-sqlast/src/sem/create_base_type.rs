@@ -1,4 +1,3 @@
-use crate::catalog_objects::Type;
 mod alter;
 
 pub use self::alter::{BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange};
@@ -7,6 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::{
     ast::{BaseTypeOption, CreateType, Expr, Literal, SyntaxValue},
+    catalog_objects::Type,
     context::ParseContext,
     names::FullName,
     sem::{

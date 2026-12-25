@@ -1052,9 +1052,7 @@ impl InsertSource {
 #[cfg(test)]
 mod test_sqlite_implicit_columns_require_full_arity {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::insert_analyze as analyze;
+    use crate::{ast::Dialect, test_helpers::insert_analyze as analyze};
 
     #[cfg(feature = "sqlite")]
     #[test]

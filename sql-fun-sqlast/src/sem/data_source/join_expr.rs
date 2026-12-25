@@ -499,9 +499,7 @@ impl JoinExprDataSource {
 #[cfg(test)]
 mod test_sqlite_full_join_using_keeps_left_position_and_right_fallback {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::resolve;
+    use crate::{ast::Dialect, test_helpers::resolve};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

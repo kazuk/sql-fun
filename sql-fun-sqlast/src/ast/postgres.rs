@@ -171,15 +171,13 @@ mod range_var_tests {
 
 #[cfg(test)]
 mod sql_name_conversion_tests {
-    #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::Stmt;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::SqliteSynBuilder;
     use crate::{
         ast::{Dialect, Name},
         names::FullName,
         test_helpers::SynBuilder,
     };
+    #[cfg(feature = "sqlite")]
+    use crate::{syn::sqlite::Stmt, test_helpers::SqliteSynBuilder};
 
     #[rstest::rstest]
     #[case::dot(FullName::with_schema("a.b", "c"))]

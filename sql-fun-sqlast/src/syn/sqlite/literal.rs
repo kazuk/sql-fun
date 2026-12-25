@@ -143,11 +143,7 @@ impl From<LiteralIn> for Literal {
 #[cfg(test)]
 mod test_parser_blob_payload {
     #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::Expr;
-    #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::literal::Literal;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::SqliteSynBuilder;
+    use crate::{syn::sqlite::Expr, syn::sqlite::literal::Literal, test_helpers::SqliteSynBuilder};
 
     #[rstest::rstest]
     #[case::lowercase("SELECT x'ab'", "ab")]

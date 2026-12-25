@@ -1038,9 +1038,7 @@ mod test_qualified_star_expands_only_its_selected_source {
 #[cfg(test)]
 mod test_wildcard_projection_metadata {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::resolve;
+    use crate::{ast::Dialect, test_helpers::resolve};
 
     use crate::{
         context::ParseContext,

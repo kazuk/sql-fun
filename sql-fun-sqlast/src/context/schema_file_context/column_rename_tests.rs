@@ -237,9 +237,7 @@ fn sqlite_view_outputs_follow_unaliased_names(
     #[case] output: &str,
 ) -> testresult::TestResult {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite_schema;
+    use crate::{test_helpers::sqlite, test_helpers::sqlite_schema};
     let context = sqlite_schema(&[
         "CREATE TABLE t(a)",
         "CREATE VIEW v AS SELECT a, a AS fixed FROM t",
@@ -307,9 +305,7 @@ fn sqlite_checks_rewritten_namespaces_before_publication(
     #[case] rejected: bool,
 ) -> testresult::TestResult {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite_schema;
+    use crate::{test_helpers::sqlite, test_helpers::sqlite_schema};
     let oracle = rusqlite::Connection::open_in_memory()?;
     oracle.execute_batch("CREATE TABLE t(a)")?;
     oracle.execute_batch(other)?;
@@ -430,9 +426,7 @@ fn row_type_projections_and_explicit_column_aliases_remain_usable() -> testresul
 #[test]
 fn sqlite_rejects_a_broken_dependent_view_atomically() -> testresult::TestResult {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite_schema;
+    use crate::{test_helpers::sqlite, test_helpers::sqlite_schema};
     let context = sqlite_schema(&[
         "CREATE TABLE t(a)",
         "CREATE VIEW v1 AS SELECT a FROM t",
@@ -716,9 +710,7 @@ fn expression_index_inference_uses_consistent_copied_column_constraints() -> tes
 #[should_panic(expected = "SQLite implicit expression-derived output names (#867)")]
 fn sqlite_unfinished_implicit_expression_names_stop_explicitly(#[case] view: &str) {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite_schema;
+    use crate::{test_helpers::sqlite, test_helpers::sqlite_schema};
     let context = sqlite_schema(&["CREATE TABLE t(a)", view]).unwrap();
     let _ = sqlite(context, "ALTER TABLE t RENAME a TO c");
 }
@@ -734,9 +726,7 @@ fn sqlite_unfinished_implicit_expression_names_stop_explicitly(#[case] view: &st
 #[should_panic(expected = "SQLite NATURAL JOIN wildcard reconstruction (#868)")]
 fn sqlite_unfinished_natural_star_shapes_stop_explicitly(#[case] other: &str, #[case] view: &str) {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite_schema;
+    use crate::{test_helpers::sqlite, test_helpers::sqlite_schema};
     let context = sqlite_schema(&["CREATE TABLE t(a)", other, view]).unwrap();
     let _ = sqlite(context, "ALTER TABLE t RENAME a TO c");
 }
@@ -793,9 +783,7 @@ fn postgres_does_not_enter_sqlite_unfinished_paths(#[case] view: &str) -> testre
 #[case::unrelated_expression("CREATE VIEW v AS SELECT c IS NULL FROM u")]
 fn sqlite_correct_outputs_remain_supported(#[case] view: &str) -> testresult::TestResult {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::sqlite_schema;
+    use crate::{test_helpers::sqlite, test_helpers::sqlite_schema};
     let context = sqlite_schema(&["CREATE TABLE t(a)", "CREATE TABLE u(c)", view])?;
     let result = sqlite(context, "ALTER TABLE t RENAME a TO c")?;
     assert!(

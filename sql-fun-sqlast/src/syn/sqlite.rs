@@ -56,14 +56,6 @@ mod view_management_statements;
 mod window;
 mod with;
 
-#[cfg(test)]
-pub use self::names::NameBuilder;
-#[cfg(test)]
-pub use self::names::NameBuilderError;
-#[cfg(test)]
-pub use self::names::QualifiedNameBuilder;
-#[cfg(test)]
-pub use self::names::QualifiedNameBuilderError;
 pub use self::{
     analyze_statement::AnalyzeStatement,
     column_definition::ColumnDefinition,
@@ -134,11 +126,14 @@ pub use self::{
     window::{Window, WindowDef},
     with::{CommonTableExpr, Materialized, With},
 };
+#[cfg(test)]
+pub use self::{
+    names::NameBuilder, names::NameBuilderError, names::QualifiedNameBuilder,
+    names::QualifiedNameBuilderError,
+};
 
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::domain::DomainConstraint;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::pragma::PragmaBody;
+use crate::{syn::sqlite::domain::DomainConstraint, syn::sqlite::pragma::PragmaBody};
 
 use ::turso_parser::ast::As as AsIn;
 

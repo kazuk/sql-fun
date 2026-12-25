@@ -798,11 +798,7 @@ impl CreateTrigger {
 #[cfg(test)]
 mod test_retains_resolved_old_new_bindings_and_body_dependencies {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::names::FullName;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers;
+    use crate::{ast::Dialect, names::FullName, test_helpers};
 
     #[cfg(feature = "sqlite")]
     #[test]
@@ -954,9 +950,7 @@ impl CreateTrigger {
 #[cfg(test)]
 mod test_named_lookup_and_target_links_agree_across_layers {
     #[cfg(feature = "sqlite")]
-    use crate::context::ViewInfoRead as ContextViewInfoRead;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::SemAst;
+    use crate::{context::ViewInfoRead as ContextViewInfoRead, sem::SemAst};
 
     use crate::{
         ast::Dialect,

@@ -129,93 +129,12 @@ pub(crate) use self::{
 };
 
 #[cfg(feature = "sqlite")]
-pub(crate) use self::alter_column_type::sqlite_context as alter_column_type_sqlite_context;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::alter_table::sqlite_drop_index_context;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::ast_query::sqlite as ast_query_sqlite;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::ast_query::sqlite_expression;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::case_parameters::sqlite_context as case_parameters_sqlite_context;
-#[cfg(test)]
-pub(crate) use self::cast_catalog::RoutineReferences;
-#[cfg(test)]
-pub(crate) use self::cast_catalog::assert_same_cast_structure;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::coalesce::sqlite_context as coalesce_sqlite_context;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::column_definition::create_table_statement;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::column_definition::parse_create_table;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::column_definition::setup_context;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::column_rename::sqlite;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::column_rename::sqlite_schema;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::delete::sqlite_accepts as delete_sqlite_accepts;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::deparse_lexical::declared_types;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::deparse_lexical::sqlite_statement;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::drop_trigger_sqlite::CREATE_AUDIT as DROP_TRIGGER_SQLITE_CREATE_AUDIT;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::drop_trigger_sqlite::active_count as drop_trigger_sqlite_active_count;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::drop_trigger_sqlite::apply as drop_trigger_sqlite_apply;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::drop_trigger_sqlite::identity as drop_trigger_sqlite_identity;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::drop_trigger_sqlite::layer as drop_trigger_sqlite_layer;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::drop_trigger_sqlite::statement as drop_trigger_sqlite_statement;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::drop_trigger_sqlite::table_trigger_count as drop_trigger_sqlite_table_trigger_count;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::foreign_keys::apply_sqlite as foreign_keys_apply_sqlite;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::foreign_keys::sqlite_column_constraint;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::foreign_keys::sqlite_context as foreign_keys_sqlite_context;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::insert_views::sqlite_oracle as insert_views_sqlite_oracle;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::schema_creation::apply_sqlite;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::schema_creation::sqlite_accepts;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::schema_creation::sqlite_context;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::selected_metadata::context_over_catalog;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::selected_metadata::sqlite_compatible_engine;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::sqlite_from_groups::analyze;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::sqlite_names::assert_bracket_name;
-#[cfg(all(feature = "sqlite", feature = "workaround_turso_9791"))]
-pub(crate) use self::sqlite_retention::query_rows;
-#[cfg(all(feature = "sqlite", feature = "workaround_turso_9791"))]
-pub(crate) use self::sqlite_retention::render as sqlite_retention_render;
-#[cfg(all(feature = "sqlite", feature = "workaround_turso_9791"))]
-pub(crate) use self::sqlite_retention::script_rows;
-#[cfg(feature = "sqlite")]
-pub use self::sqlite_syn_builder::SqliteArrayTypeGate;
-#[cfg(feature = "sqlite")]
-pub use self::sqlite_syn_builder::SqliteSynBuilder;
-#[cfg(feature = "sqlite")]
-pub use self::sqlite_syn_builder::sqlite_syn;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::table_rename::apply_sqlite as table_rename_apply_sqlite;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::table_rename::sqlite_context as table_rename_sqlite_context;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::trigger::sqlite_oracle;
-#[cfg(feature = "sqlite")]
-pub(crate) use self::update::sqlite_accepts as update_sqlite_accepts;
+pub(crate) use self::{
+    alter_column_type::sqlite_context as alter_column_type_sqlite_context,
+    alter_table::sqlite_drop_index_context, ast_query::sqlite as ast_query_sqlite,
+    ast_query::sqlite_expression,
+    case_parameters::sqlite_context as case_parameters_sqlite_context,
+};
 pub(crate) use self::{
     alter_column_type::{context as alter_column_type_context, declared_default, with_default},
     alter_index::{
@@ -426,9 +345,48 @@ pub(crate) use self::{
     },
     wildcard_rows_source::{assert_parses, invocation, layout, rendered},
 };
+#[cfg(test)]
+pub(crate) use self::{cast_catalog::RoutineReferences, cast_catalog::assert_same_cast_structure};
+#[cfg(feature = "sqlite")]
+pub(crate) use self::{
+    coalesce::sqlite_context as coalesce_sqlite_context, column_definition::create_table_statement,
+    column_definition::parse_create_table, column_definition::setup_context, column_rename::sqlite,
+    column_rename::sqlite_schema, delete::sqlite_accepts as delete_sqlite_accepts,
+    deparse_lexical::declared_types, deparse_lexical::sqlite_statement,
+    drop_trigger_sqlite::CREATE_AUDIT as DROP_TRIGGER_SQLITE_CREATE_AUDIT,
+    drop_trigger_sqlite::active_count as drop_trigger_sqlite_active_count,
+    drop_trigger_sqlite::apply as drop_trigger_sqlite_apply,
+    drop_trigger_sqlite::identity as drop_trigger_sqlite_identity,
+    drop_trigger_sqlite::layer as drop_trigger_sqlite_layer,
+    drop_trigger_sqlite::statement as drop_trigger_sqlite_statement,
+    drop_trigger_sqlite::table_trigger_count as drop_trigger_sqlite_table_trigger_count,
+    foreign_keys::apply_sqlite as foreign_keys_apply_sqlite,
+    foreign_keys::sqlite_column_constraint,
+    foreign_keys::sqlite_context as foreign_keys_sqlite_context,
+    insert_views::sqlite_oracle as insert_views_sqlite_oracle, schema_creation::apply_sqlite,
+    schema_creation::sqlite_accepts, schema_creation::sqlite_context,
+    selected_metadata::context_over_catalog, selected_metadata::sqlite_compatible_engine,
+    sqlite_from_groups::analyze, sqlite_names::assert_bracket_name,
+};
+#[cfg(all(feature = "sqlite", feature = "workaround_turso_9791"))]
+pub(crate) use self::{
+    sqlite_retention::query_rows, sqlite_retention::render as sqlite_retention_render,
+    sqlite_retention::script_rows,
+};
+#[cfg(feature = "sqlite")]
+pub use self::{
+    sqlite_syn_builder::SqliteArrayTypeGate, sqlite_syn_builder::SqliteSynBuilder,
+    sqlite_syn_builder::sqlite_syn,
+};
 pub use self::{
     syn_builder::SynBuilder,
     test_parse_context::{TestParseContext, test_context},
+};
+#[cfg(feature = "sqlite")]
+pub(crate) use self::{
+    table_rename::apply_sqlite as table_rename_apply_sqlite,
+    table_rename::sqlite_context as table_rename_sqlite_context, trigger::sqlite_oracle,
+    update::sqlite_accepts as update_sqlite_accepts,
 };
 
 use crate::{

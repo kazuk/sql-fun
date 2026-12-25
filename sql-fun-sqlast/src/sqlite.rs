@@ -162,9 +162,7 @@ mod test_expression_depth {
 #[cfg(test)]
 mod test_parser_upgrade_boundary {
     #[cfg(feature = "sqlite")]
-    use crate::sqlite::SqliteDialect;
-    #[cfg(feature = "sqlite")]
-    use crate::sqlite::SqliteLexer;
+    use crate::{sqlite::SqliteDialect, sqlite::SqliteLexer};
     use ::turso_parser::parser::Parser;
 
     #[rstest::rstest]

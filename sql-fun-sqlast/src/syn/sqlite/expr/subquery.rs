@@ -1,9 +1,5 @@
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Select;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::SubqueryType;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::TableInternalId;
+use crate::{syn::sqlite::Select, syn::sqlite::SubqueryType, syn::sqlite::TableInternalId};
 
 #[cfg(feature = "sqlite")]
 use crate::syn::sqlite::expr::Expr;

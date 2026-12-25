@@ -1,13 +1,11 @@
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Expr;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::QualifiedName;
 use crate::{
     engine_specific::{
         TursoFtsMergeThresholdFeature, TursoMvccGcFeature, TursoMvccGroupCommitFeature,
     },
     sem::AnalysisError,
 };
+#[cfg(feature = "sqlite")]
+use crate::{syn::sqlite::Expr, syn::sqlite::QualifiedName};
 
 /// pragma statement
 #[derive(derive_getters::Getters, Debug)]

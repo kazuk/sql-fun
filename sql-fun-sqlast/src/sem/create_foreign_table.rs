@@ -134,7 +134,7 @@ impl ForeignTableDefinition {
     ///
     /// # Errors
     /// Returns the requested server name if lookup failed.
-    pub fn server(&self) -> Result<&ForeignServerBinding, &MissingForeignServer> {
+    pub const fn server(&self) -> Result<&ForeignServerBinding, &MissingForeignServer> {
         self.server.as_ref()
     }
     /// Ordered output columns.

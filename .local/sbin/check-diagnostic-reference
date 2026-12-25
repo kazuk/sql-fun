@@ -536,9 +536,9 @@ pub fn target(target: impl Into<OwnershipLookup>) -> Self {
         raise InvalidSource('ownership payload construction changed')
     adapter = production(lex((root / 'sql-fun-sqlast/src/sem/problem.rs').read_text()))
     conversion = lex("""
-impl From<&OwnershipLookup> for diagnostic::OwnershipLookup {
-    fn from(value: &OwnershipLookup) -> Self {
-        Self::new(value.code(), &value.diagnostic_message())
+impl OwnershipLookup {
+    pub(crate) fn diagnostic(&self, context: &impl ParseContext) -> diagnostic::OwnershipLookup {
+        diagnostic::OwnershipLookup::new(self.code(), &self.diagnostic_message(context))
     }
 }
 """)
@@ -547,7 +547,7 @@ impl From<&OwnershipLookup> for diagnostic::OwnershipLookup {
     ts = production(lex((root / 'sql-fun-sqlast/src/sem/alter_owner/ddl.rs').read_text()))
     guard = lex("""
 if target.identity().is_none() {
-    context.report_analysis_problem(AnalysisProblem::ownership_target(&target))?;
+    context.report_analysis_problem(AnalysisProblem::ownership_target(target.diagnostic(context),))?;
 }
 """)
     if not contains(ts, guard) or ts.count('ownership_target') != 1:

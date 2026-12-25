@@ -5,7 +5,7 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, CreateTableMode,
         TableConstraint as AstTableConstraint,
     },
-    context::{GetSourcePathWithSpan, ParseContext, TableInfoRead, dependency::DependencyIdentity},
+    context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterColumnAttributes, AlterConstraint, AlterTable, AnalysisError, CheckConstraint,
@@ -491,7 +491,7 @@ impl Table {
     /// Column metadata including the current partition ancestors' NOT NULL constraints.
     pub fn effective_columns<'a>(
         &'a self,
-        context: &(impl TableInfoRead + ?Sized),
+        context: &impl ParseContext,
     ) -> Cow<'a, ColumnCollection> {
         self.0.effective_columns(context)
     }
@@ -500,13 +500,13 @@ impl Table {
     /// Incompatible same-name checks remain visible as rejected constraints.
     pub fn effective_constraints(
         &self,
-        context: &(impl TableInfoRead + ?Sized),
+        context: &impl ParseContext,
     ) -> Result<Vec<Constraint>, AnalysisError> {
         self.0.effective_constraints(context)
     }
     pub(crate) fn partition_check_conflict(
         &self,
-        context: &impl TableInfoRead,
+        context: &impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         self.0.partition_check_conflict(context)
     }
@@ -519,7 +519,7 @@ impl Table {
     }
     pub(crate) fn materialize_partition_constraints(
         &mut self,
-        context: &impl TableInfoRead,
+        context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
         self.0.materialize_partition_constraints(context)
     }

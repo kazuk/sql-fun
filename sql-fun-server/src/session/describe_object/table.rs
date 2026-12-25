@@ -20,7 +20,7 @@ use ::sql_fun_server_api::payloads::{
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
     catalog_objects::Table,
-    context::{BaseParseContext, NamedCatalogKind, dependency::DependencyIdentity},
+    context::{BaseParseContext, NamedCatalogKind, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
@@ -29,18 +29,14 @@ use ::sql_fun_sqlast::{
     },
 };
 
-pub(super) struct TableTarget<'a> {
-    catalog: &'a dyn BaseParseContext,
+pub(super) struct TableTarget<'a, C: ParseContext> {
+    catalog: &'a C,
     name: &'a FullName,
     table: &'a Table,
 }
 
-impl<'a> TableTarget<'a> {
-    pub(super) const fn new(
-        catalog: &'a dyn BaseParseContext,
-        name: &'a FullName,
-        table: &'a Table,
-    ) -> Self {
+impl<'a, C: ParseContext> TableTarget<'a, C> {
+    pub(super) const fn new(catalog: &'a C, name: &'a FullName, table: &'a Table) -> Self {
         Self {
             catalog,
             name,
@@ -49,7 +45,7 @@ impl<'a> TableTarget<'a> {
     }
 }
 
-impl DescribeTarget for TableTarget<'_> {
+impl<C: ParseContext> DescribeTarget for TableTarget<'_, C> {
     type Attributes = DescribeTableAttributes;
     type Children = DescribeTableChildren;
 
@@ -414,7 +410,7 @@ fn describe_column(
     ))
 }
 
-impl TableTarget<'_> {
+impl<C: ParseContext> TableTarget<'_, C> {
     fn constraint(
         &self,
         name: &str,

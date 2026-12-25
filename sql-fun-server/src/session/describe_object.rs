@@ -51,8 +51,9 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
+    catalog_objects::Table,
     context::{
-        BaseParseContext, GetSourcePathWithSpan,
+        BaseParseContext, FrozenBaseContext, GetSourcePathWithSpan, SchemaFileContext,
         dependency::{CastIdentity, DependencyIdentity},
     },
     names::{ColumnName, FullName},
@@ -89,8 +90,17 @@ impl Session<'_, '_> {
     }
 }
 
+fn table_context(base: &FrozenBaseContext, table: &Table) -> SchemaFileContext {
+    SchemaFileContext::new(
+        table.get_source_path_with_span().source_path(),
+        base,
+        base.get_args(),
+        base.metadata(),
+    )
+}
+
 fn describe(
-    catalog: &dyn BaseParseContext,
+    catalog: &FrozenBaseContext,
     wire: &str,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
     describe_with(catalog, wire, |key, resolved| match (key, resolved) {
@@ -109,7 +119,8 @@ fn describe(
             &table::ForeignTableTarget::new(catalog, name, definition),
         )),
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
-            Some(assemble(wire, &TableTarget::new(catalog, name, table)))
+            let context = table_context(catalog, table);
+            Some(assemble(wire, &TableTarget::new(&context, name, table)))
         }
         (ResourceKey::Trigger(..), ResolvedTarget::Trigger(definition)) => Some(assemble(
             wire,
@@ -826,7 +837,7 @@ mod tests {
     };
 
     use ::sql_fun_sqlast::{
-        context::{BaseParseContext, dependency::DependencyIdentity},
+        context::{BaseParseContext, FrozenBaseContext, dependency::DependencyIdentity},
         names::FullName,
     };
 
@@ -993,13 +1004,13 @@ mod tests {
                 "ALTER TABLE public.p DETACH PARTITION public.c;",
             )
             .await;
-        let read = |catalog: &dyn BaseParseContext, id: &str| {
+        let read = |catalog: &FrozenBaseContext, id: &str| {
             ::serde_json::to_value(describe(catalog, id).unwrap_or_else(|_| panic!("missing {id}")))
                 .unwrap()
         };
         let attached = before.base_context();
         let detached = after.base_context();
-        let links = |catalog: &dyn BaseParseContext, id: &str| {
+        let links = |catalog: &FrozenBaseContext, id: &str| {
             read(catalog, id)["definition"]["children"]["value"]["links"].clone()
         };
         assert_eq!(
@@ -1123,7 +1134,7 @@ mod tests {
                 .iter()
                 .all(|layer| layer.problems().is_empty())
         );
-        let description = |catalog: &dyn BaseParseContext, id: &str| {
+        let description = |catalog: &FrozenBaseContext, id: &str| {
             ::serde_json::to_value(describe(catalog, id).unwrap_or_else(|_| panic!("missing {id}")))
                 .unwrap()
         };

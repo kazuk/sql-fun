@@ -2,6 +2,7 @@
 
 use crate::{
     ast::Dialect,
+    catalog_objects::Table,
     context::{
         ParseContext,
         dependency::{DependencyIdentity, DependencyRemovalSource},
@@ -12,7 +13,6 @@ use crate::{
         DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr, TableId, TriggerReferences,
         WholeRowExpr, traversal::SemanticVisitorMut,
     },
-    semast::catalog_objects::Table,
 };
 
 impl ColumnDrop {

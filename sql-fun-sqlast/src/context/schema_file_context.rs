@@ -13,6 +13,7 @@ use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
+    catalog_objects::Table,
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -54,7 +55,6 @@ use crate::{
         problem::{CreationProblem, TriggerProblem},
         traversal::TypeReferences,
     },
-    semast::catalog_objects::Table,
 };
 mod cast_info;
 mod conversion_info;

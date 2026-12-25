@@ -1,12 +1,12 @@
 use crate::{
     ast::{Dialect, Insert},
+    catalog_objects::Table,
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, Constraint, ParseContext,
         ResolutionFailure, ScalarAnalysisContext, ViewId, ViewInsertSupport, ViewLike,
         ViewMergeSupport, problem::InsertProblemKind, search_path::expand_relation_search_path,
     },
-    semast::catalog_objects::Table,
 };
 
 /// INSERT-owned projection of existing relation definitions.

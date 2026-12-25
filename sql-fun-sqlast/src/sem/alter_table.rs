@@ -7,6 +7,7 @@ mod ddl;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{AlterRelation as AstAlterRelation, Dialect, Statement, StatementNode},
+    catalog_objects::Table,
     context::{AlterTableApplicationError, GetSourcePathWithSpan},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -21,7 +22,6 @@ use crate::{
         problem::{CreationProblem, ViewProblem},
         traversal::SemanticVisitor,
     },
-    semast::catalog_objects::Table,
 };
 
 use crate::{

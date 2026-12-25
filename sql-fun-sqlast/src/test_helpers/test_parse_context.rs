@@ -10,6 +10,7 @@ use crate::sem::{
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
+    catalog_objects::Table,
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
@@ -42,7 +43,6 @@ use crate::{
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
     },
-    semast::catalog_objects::Table,
     test_helpers::{ast_query, source_span},
 };
 mod cast_info;

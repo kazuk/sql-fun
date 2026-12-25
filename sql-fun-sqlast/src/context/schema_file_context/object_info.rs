@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
+    catalog_objects::Table,
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionInfoRead, ForeignServerInfoRead, ForeignTableInfoRead,
@@ -37,7 +38,6 @@ use crate::{
         AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, ExtensionMembershipChange,
         Kind, OwnershipIdentity, OwnershipIdentityLegacy, TypeDefinition, ViewLike,
     },
-    semast::catalog_objects::Table,
 };
 
 impl ObjectInfoRead for SchemaCatalog {

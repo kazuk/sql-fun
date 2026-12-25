@@ -1,8 +1,8 @@
 use crate::sem::{SequenceId, TableId};
 use crate::{
+    catalog_objects::Table,
     names::{FullName, TableName},
     sem::{AlterSequence, AnalysisError, CreateSequence, DropSequence},
-    semast::catalog_objects::Table,
 };
 
 /// get sequence definition

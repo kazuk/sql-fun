@@ -1,5 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Table,
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, GetSourcePathWithSpan, IndexInfoRead, ParseContext, SequenceInfoRead,
@@ -23,7 +24,6 @@ use crate::{
         TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity, problem::CreationProblem,
         search_path::expand_relation_search_path,
     },
-    semast::catalog_objects::Table,
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
 

@@ -1,8 +1,8 @@
 use crate::context::dependency::DependencyIdentity;
 use crate::{
+    catalog_objects::Table,
     names::FullName,
     sem::{AlterTable, AnalysisError, DropTable, SemAst, TableAlterRequest, TableId},
-    semast::catalog_objects::Table,
 };
 
 /// get table definition

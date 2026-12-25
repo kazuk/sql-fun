@@ -3,6 +3,7 @@
 use crate::context::dependency::DependencyIdentity;
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Table,
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
@@ -12,7 +13,6 @@ use crate::{
         AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTrigger,
         RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences, ViewLike,
     },
-    semast::catalog_objects::Table,
 };
 
 impl SchemaFileContext {

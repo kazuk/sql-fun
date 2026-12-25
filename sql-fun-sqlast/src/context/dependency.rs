@@ -5,6 +5,7 @@ use crate::sem::IndexId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
 use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
+    catalog_objects::Table,
     context::{BaseParseContext, ParseContext, SchemaFileContext},
     identifier::CanonicalIdentifier,
     names::{ColumnName, FullName},
@@ -15,7 +16,6 @@ use crate::{
         OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SourcePathWithSpan,
         TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
-    semast::catalog_objects::Table,
 };
 use std::{
     borrow::Cow,

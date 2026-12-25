@@ -161,12 +161,12 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
 #[cfg(test)]
 mod tests {
     use crate::{
+        catalog_objects::Table,
         context::{
             ParseContext, TableInfoRead,
             schema_file_context::layered_map::{LayeredCatalogMap, RekeyError},
         },
         names::FullName,
-        semast::catalog_objects::Table,
         test_helpers::{schema_creation::postgres, source_span},
     };
 

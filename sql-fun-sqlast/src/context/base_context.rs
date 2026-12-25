@@ -14,6 +14,7 @@ use crate::sem::pg_type::{PhysicalTypeLayout, TypeStorage};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
+    catalog_objects::Table,
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -40,7 +41,6 @@ use crate::{
         operator_family::seed as operator_family_seed,
         ownership::model_definitions,
     },
-    semast::catalog_objects::Table,
 };
 use ::sql_fun_core::{PostgresBuiltinPaths, SqlFunArgs, SqlFunMetadata};
 use serde::de::DeserializeOwned;

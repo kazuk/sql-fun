@@ -1,6 +1,7 @@
 pub(crate) use crate::test_helpers::ownership::apply_ownership_sql as apply;
 use crate::{
     ast::{CreateTableMode, GeneratedColumnMode},
+    catalog_objects::Table,
     context::{
         BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _,
         SchemaFileContext, TableInfoWrite,
@@ -10,7 +11,6 @@ use crate::{
         AnalysisError, ColumnConstraint, ColumnDefinition, ColumnReferenceExpr, CreateTable,
         GeneratedColumnConstraint, PgBuiltInType as SemPgBuiltInType, SemScalarExpr,
     },
-    semast::catalog_objects::Table,
     test_helpers::{TestParseContext, source_span},
 };
 

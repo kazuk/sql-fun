@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::Table,
     context::ParseContext,
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
@@ -8,7 +9,6 @@ use crate::{
         scalar_expr::{ColumnReferenceExpr, SystemColumnRef},
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
-    semast::catalog_objects::Table,
 };
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]

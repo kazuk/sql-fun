@@ -1,6 +1,7 @@
 //! Target binding and relation-dependent operations for indexes.
 
 use crate::{
+    catalog_objects::Table,
     context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -9,7 +10,6 @@ use crate::{
         problem::{IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },
-    semast::catalog_objects::Table,
 };
 
 /// Completed relation lookup for a CREATE INDEX statement.

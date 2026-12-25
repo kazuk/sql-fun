@@ -1,9 +1,11 @@
 pub(in crate::context) mod fdw;
+mod language;
 pub(in crate::context) mod routine_catalog;
 pub(in crate::context) mod server;
 pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
+pub(in crate::context) use self::language::LanguageCatalog;
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
 

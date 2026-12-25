@@ -4,7 +4,7 @@ use crate::{
     catalog_objects::{Table, Type},
     context::{
         BaseContext, BaseParseContext, MappingCatalog, ServerCatalog, TypeId, WrapperCatalog,
-        schema_file_context::layered_map::routine_catalog::RoutineCatalog,
+        schema_file_context::layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
     },
     names::FullName,
     sem::{
@@ -23,6 +23,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn mappings(&self) -> Option<&MappingCatalog> {
+        None
+    }
+    fn languages(&self) -> Option<&LanguageCatalog> {
         None
     }
     fn servers(&self) -> Option<&ServerCatalog> {
@@ -105,6 +108,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn mappings(&self) -> Option<&MappingCatalog> {
         self.0.mappings()
+    }
+    pub(super) fn languages(&self) -> Option<&LanguageCatalog> {
+        self.0.languages()
     }
     pub(super) fn servers(&self) -> Option<&ServerCatalog> {
         self.0.servers()

@@ -1504,7 +1504,10 @@ mod test_public_statement_entry_point_analyzes_and_deparses_merge {
 mod test_ownership_lifecycle {
     use crate::{
         ast::ObjectKind,
-        context::{BaseParseContext, OwnershipInfoRead, ParseContext, TableInfoRead, TypeInfoRead},
+        context::{
+            BaseParseContext, ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext,
+            TableInfoRead, TypeInfoRead,
+        },
         names::{FullName, TableName},
         sem::{
             OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
@@ -1560,14 +1563,19 @@ mod test_ownership_lifecycle {
         } else {
             FullName::from_local_name(local)
         };
-        let identity = if signed {
+        let identity = if kind == ObjectKind::FOREIGN_DATA_WRAPPER {
+            context = apply_ownership_sql(context, &format!("CREATE {target}"))?.into_context();
+            OwnershipIdentity::foreign_data_wrapper(context.foreign_data_wrapper_id(local).unwrap())
+        } else if signed {
             OwnershipIdentity::with_arguments(kind, &name, &[Some(SemPgBuiltInType::int4())])
         } else if let Some(method) = method {
             OwnershipIdentity::with_access_method(kind, &name, method)
         } else {
             OwnershipIdentity::named(kind, &name)
         };
-        context.insert_owned_object(&OwnedObjectDefinition::new(&identity, None));
+        if kind != ObjectKind::FOREIGN_DATA_WRAPPER {
+            context.insert_owned_object(&OwnedObjectDefinition::new(&identity, None));
+        }
         let result = apply_ownership_sql(context, &format!("ALTER {target} OWNER TO alice"))?;
         let change = result
             .ast()

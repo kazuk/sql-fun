@@ -85,7 +85,7 @@ impl ExtensionMembershipChange {
             source: context.get_source_path_with_span().cloned(),
         };
         change.rejection = change.validate(context);
-        if let Some(problem) = change.problem() {
+        if let Some(problem) = change.problem(context) {
             context.report_analysis_problem(problem)?;
         }
         Ok(change)
@@ -105,7 +105,8 @@ impl ExtensionMembershipChange {
                 return Some(Rejection::AlreadyMember(existing.to_owned()));
             }
             if member.kind() == ObjectKind::SCHEMA
-                && context.extension_schema(&self.extension) == Some(member.name().name().as_str())
+                && context.extension_schema(&self.extension)
+                    == Some(member.name(context)?.name().as_str())
             {
                 return Some(Rejection::ExtensionSchema);
             }
@@ -115,20 +116,22 @@ impl ExtensionMembershipChange {
         None
     }
 
-    fn problem(&self) -> Option<AnalysisProblem> {
+    fn problem(&self, context: &impl ParseContext) -> Option<AnalysisProblem> {
         use ExtensionMembershipRejection as Rejection;
         let extension = &self.extension;
         let message = match self.rejection.as_ref()? {
             Rejection::MissingExtension => format!("extension {extension:?} does not exist"),
             Rejection::MemberLookup => {
-                return Some(AnalysisProblem::ownership_target(&self.lookup));
+                return Some(AnalysisProblem::ownership_target(
+                    self.lookup.diagnostic(context),
+                ));
             }
             Rejection::AlreadyMember(existing) => {
-                let member = self.member().expect("validated member identity");
+                let member = self.member()?.display(context)?;
                 format!("{member} is already a member of extension {existing:?}")
             }
             Rejection::NotMember => {
-                let member = self.member().expect("validated member identity");
+                let member = self.member()?.display(context)?;
                 format!("{member} is not a member of extension {extension:?}")
             }
             Rejection::ExtensionSchema => {

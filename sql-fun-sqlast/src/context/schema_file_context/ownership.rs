@@ -202,7 +202,7 @@ impl SchemaCatalog {
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
         let modeled = model_definitions(self, kind, name);
-        let mut definitions = self.ownership.definitions(kind, name);
+        let mut definitions = self.ownership.definitions(self, kind, name);
         if !modeled.is_empty() {
             // Current-layer inventory overrides precede modeled/base snapshots.
             // Mutable DDL is updated directly; immutable definitions retain only
@@ -431,7 +431,11 @@ impl SchemaFileContext {
         identity: &OwnershipIdentity,
         owner: &OwnerSpecification,
     ) {
-        let name = identity.name().name().as_str();
+        let name = identity
+            .legacy_name()
+            .expect("name-based identity")
+            .name()
+            .as_str();
         if let Some(mut definition) = self.event_trigger(name).cloned() {
             definition.change_owner(owner);
             self.inner
@@ -444,7 +448,7 @@ impl SchemaFileContext {
     }
 
     fn change_table_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.name();
+        let name = identity.legacy_name().expect("name-based identity");
         if let Some(mut definition) = self.get_table_impl(name).cloned() {
             definition.change_owner(owner);
             self.inner.catalog.store_table(name, &definition);
@@ -457,7 +461,7 @@ impl SchemaFileContext {
         identity: &OwnershipIdentity,
         owner: &OwnerSpecification,
     ) -> Result<(), AnalysisError> {
-        let name = identity.name();
+        let name = identity.legacy_name().expect("name-based identity");
         let Some(definition) = self.get_sequence_impl(name).cloned() else {
             return Ok(());
         };
@@ -471,7 +475,7 @@ impl SchemaFileContext {
         identity: &OwnershipIdentity,
         owner: &OwnerSpecification,
     ) -> Result<(), AnalysisError> {
-        let name = identity.name();
+        let name = identity.legacy_name().expect("name-based identity");
         if let Some(mut definition) = self.get_view_impl(name).cloned() {
             definition.change_owner(owner);
             self.inner.catalog.store_view(name, &definition)?;
@@ -481,7 +485,7 @@ impl SchemaFileContext {
     }
 
     fn change_type_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.name();
+        let name = identity.legacy_name().expect("name-based identity");
         let Some(mut definition) = self.get_type_impl(name).cloned() else {
             self.retain_owner_override(identity, owner);
             return;
@@ -530,7 +534,7 @@ mod test_ownership_preserves_shared_type_identity_and_serialization {
 
 impl SchemaFileContext {
     fn change_schema_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.name();
+        let name = identity.legacy_name().expect("name-based identity");
         if let Some(mut definition) = self.schema_definition(name.name().as_str()).cloned() {
             definition.change_owner(owner);
             self.inner
@@ -543,7 +547,7 @@ impl SchemaFileContext {
     }
 
     fn change_routine_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let name = identity.name();
+        let name = identity.legacy_name().expect("name-based identity");
         if let Some(mut definition) = self.exact_routine_definition(identity) {
             definition.change_owner(owner);
             self.inner.catalog.functions.insert(name, &definition);
@@ -665,7 +669,9 @@ impl SchemaFileContext {
             declarations.privileges.push(declaration.clone());
         }
         for identity in change.targets() {
-            let name = identity.name();
+            let Some(ref name) = identity.name(&self) else {
+                continue;
+            };
             match identity.kind() {
                 ObjectKind::TABLE => self.append_table_privilege(name, declaration),
                 ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => {
@@ -719,7 +725,7 @@ impl SchemaFileContext {
         identity: &OwnershipIdentity,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        let name = identity.name();
+        let name = identity.legacy_name().expect("name-based identity");
         if let Some(mut definition) = self.exact_routine_definition(identity) {
             definition.append_privilege(declaration);
             self.inner.catalog.functions.insert(name, &definition);
@@ -758,7 +764,9 @@ impl SchemaFileContext {
         identity: &OwnershipIdentity,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        let name = identity.name();
+        let Some(ref name) = identity.name(self) else {
+            return;
+        };
         if let Some(mut definition) = self
             .ownership_definitions(identity.kind(), name)
             .into_iter()
@@ -863,7 +871,12 @@ mod test_privilege_catalog_layers {
             panic!("rejected privileges must retain a semantic statement");
         };
         assert!(!change.is_applicable());
-        assert_eq!(change.targets()[0].name(), &name);
+        assert_eq!(
+            change.targets()[0]
+                .legacy_name()
+                .expect("name-based identity"),
+            &name
+        );
         assert_eq!(change.declaration().privileges()[0].name(), "select");
         assert!(matches!(
             change.problems(),

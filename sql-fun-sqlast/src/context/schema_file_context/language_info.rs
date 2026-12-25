@@ -121,15 +121,15 @@ mod tests {
         let changed = child.language_definition(&name).unwrap();
         assert!(!changed.is_trusted());
         assert_eq!(
-            changed.handler().name(),
+            changed.handler().routine_name(),
             &FullName::with_schema("public", "second")
         );
         assert_eq!(
-            changed.inline().unwrap().name(),
+            changed.inline().unwrap().routine_name(),
             &FullName::with_schema("public", "inline_b")
         );
         assert_eq!(
-            changed.validator().unwrap().name(),
+            changed.validator().unwrap().routine_name(),
             &FullName::with_schema("public", "validator_b")
         );
         let new_handler_nodes: Vec<_> = changed
@@ -386,7 +386,7 @@ mod tests {
                 .language_definition(&name)
                 .unwrap()
                 .handler()
-                .name(),
+                .routine_name(),
             &FullName::with_schema("public", "second")
         );
         assert_eq!(recreated.extension_membership(&member), None);
@@ -445,15 +445,15 @@ mod tests {
         let definition = child.language_definition(&name).unwrap().clone();
         assert!(definition.is_trusted());
         assert_eq!(
-            definition.handler().name(),
+            definition.handler().routine_name(),
             &FullName::with_schema("public", "first")
         );
         assert_eq!(
-            definition.inline().unwrap().name(),
+            definition.inline().unwrap().routine_name(),
             &FullName::with_schema("public", "inline_a")
         );
         assert_eq!(
-            definition.validator().unwrap().name(),
+            definition.validator().unwrap().routine_name(),
             &FullName::with_schema("public", "validator_a")
         );
         let handlers = definition

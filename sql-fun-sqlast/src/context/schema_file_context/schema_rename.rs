@@ -60,7 +60,8 @@ impl SchemaFileContext {
         let catalog = &mut self.inner.catalog;
         catalog.move_schema_types(&source, old, &namespace)?;
         for identity in catalog.registered_schema_routines(old) {
-            let destination = identity.with_name(&identity.name().replace_schema(&namespace));
+            let destination =
+                identity.with_name(&identity.routine_name().replace_schema(&namespace));
             catalog.move_schema_routine(identity, destination)?;
         }
         for (name, method) in keys {
@@ -192,14 +193,11 @@ mod tests {
         let wrapper = parent.foreign_data_wrapper_id("src").unwrap();
         let assert_moved = |context: &SchemaFileContext| {
             assert!(context.problems().is_empty(), "{:?}", context.problems());
-            assert_eq!(
-                context.foreign_data_wrapper_id("src"),
-                Some(wrapper.clone())
-            );
+            assert_eq!(context.foreign_data_wrapper_id("src"), Some(wrapper));
             assert!(
                 context
                     .dependency_targets(&server)
-                    .contains(&DependencyIdentity::foreign_data_wrapper(wrapper.clone()))
+                    .contains(&DependencyIdentity::foreign_data_wrapper(wrapper))
             );
             let binding = context.foreign_table_binding(foreign).unwrap();
             assert_eq!(binding.name(), &ft);

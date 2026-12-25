@@ -517,7 +517,7 @@ mod test_conversion_routine_references {
         let names: Vec<_> = references
             .routines()
             .iter()
-            .map(OwnershipIdentity::name)
+            .map(OwnershipIdentity::routine_name)
             .collect();
         assert_eq!(
             names,
@@ -541,7 +541,7 @@ mod test_conversion_routine_references {
         assignment.ast().visit_references(&mut references)?;
         assert_eq!(references.routines().len(), 1);
         assert_eq!(
-            references.routines()[0].name(),
+            references.routines()[0].routine_name(),
             &FullName::with_schema("public", "convert")
         );
         Ok(())
@@ -572,7 +572,7 @@ mod test_conversion_routine_references {
         result.ast().visit_references(&mut references)?;
         assert_eq!(references.routines().len(), 1);
         assert_eq!(
-            references.routines()[0].name(),
+            references.routines()[0].routine_name(),
             &FullName::with_schema("public", "convert")
         );
         Ok(())
@@ -620,7 +620,10 @@ mod test_conversion_routine_references {
                 references.routines()
             );
             for identity in references.routines() {
-                assert_eq!(identity.name(), &FullName::with_schema("public", name));
+                assert_eq!(
+                    identity.routine_name(),
+                    &FullName::with_schema("public", name)
+                );
                 let arguments = identity.arguments().expect("exact signature");
                 assert_eq!(arguments.len(), 1);
                 let argument = arguments[0].as_ref().expect("resolved argument");

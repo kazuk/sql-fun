@@ -16,7 +16,7 @@ impl Definition<String> for Entry {
     type Id = ForeignDataWrapperId;
     type Deletion = Option<SourcePathWithSpan>;
     fn identity(&self) -> Self::Id {
-        self.id.clone()
+        self.id
     }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.wrappers()?.0.get(key)
@@ -39,11 +39,11 @@ impl WrapperCatalog {
         Self(LayeredCatalogMap::new(base))
     }
     pub(crate) fn insert(&mut self, definition: &CreateForeignDataWrapper) -> ForeignDataWrapperId {
-        let id = ForeignDataWrapperId::allocate(definition.name());
+        let id = ForeignDataWrapperId::allocate();
         self.0.insert(
             &definition.name().to_owned(),
             Entry {
-                id: id.clone(),
+                id,
                 definition: definition.clone(),
             },
         );
@@ -53,7 +53,7 @@ impl WrapperCatalog {
         Some(&self.0.get(&name.to_owned())?.definition)
     }
     pub(crate) fn id(&self, name: &str) -> Option<ForeignDataWrapperId> {
-        Some(self.0.get(&name.to_owned())?.id.clone())
+        Some(self.0.get(&name.to_owned())?.id)
     }
     pub(crate) fn by_id(&self, id: ForeignDataWrapperId) -> Option<&CreateForeignDataWrapper> {
         Some(&self.0.by_id(id)?.1.definition)
@@ -89,7 +89,7 @@ mod test_wrapper_catalog {
             BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext,
             dependency::DependencyIdentity,
         },
-        sem::TypeReference,
+        sem::{OwnershipIdentity, TypeReference},
         test_helpers::{
             ownership::apply_located_ownership_sql, query, schema_creation::child,
             statements::schema_postgres,
@@ -103,8 +103,8 @@ mod test_wrapper_catalog {
         let original = layer.id("w").unwrap();
         let local = layer.insert(parent.foreign_data_wrapper("w").unwrap());
         assert_ne!(original, local);
-        assert!(layer.by_id(original.clone()).is_none());
-        layer.remove(local.clone(), None);
+        assert!(layer.by_id(original).is_none());
+        layer.remove(local, None);
         assert!(layer.get("w").is_none());
         assert_eq!(layer.0.deleted(&"w".to_owned()).unwrap().0.id, local);
         assert_eq!(parent.foreign_data_wrapper_id("w"), Some(original));
@@ -133,6 +133,11 @@ mod test_wrapper_catalog {
             child(base.freeze()),
         )?;
         let old = original.foreign_data_wrapper_id("w").unwrap();
+        let identity = OwnershipIdentity::foreign_data_wrapper(old);
+        assert_eq!(
+            identity.display(&original).as_deref(),
+            Some("foreign data wrapper w")
+        );
         let (parent, layer) = if inherited {
             let parent = original.freeze();
             let layer = child(parent.clone());
@@ -164,13 +169,15 @@ mod test_wrapper_catalog {
         )?;
         let new = recreated.foreign_data_wrapper_id("w").unwrap();
         assert_ne!(old, new);
+        assert!(identity.name(&recreated).is_none());
+        assert!(identity.display(&recreated).is_none());
         recreated
             .inner
             .catalog
             .foreign_data_wrappers
-            .remove(old.clone(), None);
-        assert!(recreated.foreign_data_wrapper_by_id(old.clone()).is_none());
-        assert!(recreated.foreign_data_wrapper_by_id(new.clone()).is_some());
+            .remove(old, None);
+        assert!(recreated.foreign_data_wrapper_by_id(old).is_none());
+        assert!(recreated.foreign_data_wrapper_by_id(new).is_some());
         assert!(
             recreated
                 .catalog()
@@ -181,7 +188,7 @@ mod test_wrapper_catalog {
         );
         assert!(
             recreated
-                .direct_dependents(&DependencyIdentity::foreign_data_wrapper(old.clone()))
+                .direct_dependents(&DependencyIdentity::foreign_data_wrapper(old))
                 .is_empty()
         );
         assert_eq!(

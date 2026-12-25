@@ -64,7 +64,9 @@ impl RenameSchema {
         let resolved = target.identity().is_some();
         let source = context.get_source_path_with_span().cloned();
         let applicable = if !resolved {
-            context.report_analysis_problem(AnalysisProblem::ownership_target(&target))?;
+            context.report_analysis_problem(AnalysisProblem::ownership_target(
+                target.diagnostic(context),
+            ))?;
             false
         } else if context.schema_definition(ast.destination()).is_some() {
             let span = source

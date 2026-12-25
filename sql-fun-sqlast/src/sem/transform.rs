@@ -46,7 +46,7 @@ impl TransformIdentity {
         };
         Some(Self {
             data_type: data_type.clone(),
-            language: member.name().clone(),
+            language: member.legacy_name()?.clone(),
         })
     }
 
@@ -69,7 +69,7 @@ impl TransformIdentity {
         }
         Some(Self {
             data_type: data_type.clone(),
-            language: language.identity()?.name().clone(),
+            language: language.identity()?.legacy_name()?.clone(),
         })
     }
 

@@ -58,7 +58,7 @@ impl<'a> RoutineTarget<'a> {
 
     fn language(&self) -> Option<String> {
         let lookup = self.routine.definition().language()?;
-        lookup.identity().map(|id| id.name().to_string())
+        Some(lookup.identity()?.name(self.catalog)?.to_string())
     }
 
     fn owner(&self) -> Option<String> {

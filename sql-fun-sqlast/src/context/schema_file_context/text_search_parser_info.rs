@@ -356,10 +356,10 @@ mod tests {
     ) {
         let arguments = routine.arguments().unwrap();
         let expected = baseline
-            .find_exact_function(routine.name(), arguments)
+            .find_exact_function(routine.routine_name(), arguments)
             .unwrap();
         let actual = catalog
-            .find_exact_function(routine.name(), arguments)
+            .find_exact_function(routine.routine_name(), arguments)
             .unwrap();
         assert_eq!(actual.name(), expected.name());
         assert_eq!(actual.overload().ret_type(), expected.overload().ret_type());

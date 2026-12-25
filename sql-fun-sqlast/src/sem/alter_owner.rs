@@ -1,4 +1,5 @@
 mod ddl;
+use crate::context::ParseContext;
 use crate::{
     ast::ObjectKind,
     names::FullName as NamesFullName,
@@ -57,29 +58,41 @@ impl OwnershipLookup {
             &[]
         }
     }
-    pub(crate) fn privilege_problem(&self) -> Option<PrivilegeProblem> {
+    pub(crate) fn privilege_problem(
+        &self,
+        context: &impl ParseContext,
+    ) -> Option<PrivilegeProblem> {
         Some(match self {
             Self::Resolved(_) => return None,
-            Self::NotFound(identity) => PrivilegeProblem::MissingTarget(identity.into()),
-            Self::Ambiguous(identities) => {
-                PrivilegeProblem::AmbiguousTarget(identities.iter().map(Into::into).collect())
+            Self::NotFound(identity) => {
+                PrivilegeProblem::MissingTarget(identity.diagnostic(context))
             }
-            Self::InvalidKind(identity) => PrivilegeProblem::InvalidTargetKind(identity.into()),
+            Self::Ambiguous(identities) => PrivilegeProblem::AmbiguousTarget(
+                identities.iter().map(|id| id.diagnostic(context)).collect(),
+            ),
+            Self::InvalidKind(identity) => {
+                PrivilegeProblem::InvalidTargetKind(identity.diagnostic(context))
+            }
             Self::ArgumentTypeNotFound(failure) => PrivilegeProblem::missing_argument_types(
-                &(&failure.identity).into(),
+                &failure.identity.diagnostic(context),
                 &failure.names.iter().map(Into::into).collect::<Vec<_>>(),
             ),
         })
     }
 
-    pub(crate) fn diagnostic_message(&self) -> String {
+    pub(crate) fn diagnostic_message(&self, context: &impl ParseContext) -> String {
+        let present =
+            |id: &OwnershipIdentity| id.display(context).expect("current ownership target");
         match self {
-            Self::Resolved(identity) => format!("resolved ownership target: {identity}"),
+            Self::Resolved(identity) => format!("resolved ownership target: {}", present(identity)),
             Self::NotFound(identity) => {
-                format!("ownership target does not exist: {identity}")
+                format!("ownership target does not exist: {}", present(identity))
             }
             Self::InvalidKind(identity) => {
-                format!("ownership target is not an object of the requested kind: {identity}")
+                format!(
+                    "ownership target is not an object of the requested kind: {}",
+                    present(identity)
+                )
             }
             Self::ArgumentTypeNotFound(failure) => {
                 let names = failure
@@ -90,13 +103,13 @@ impl OwnershipLookup {
                     .join(", ");
                 format!(
                     "argument type not found for ownership target {}: {names}",
-                    failure.identity.name()
+                    failure.identity.routine_name()
                 )
             }
             Self::Ambiguous(identities) => {
                 let candidates = identities
                     .iter()
-                    .map(ToString::to_string)
+                    .map(present)
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
@@ -109,6 +122,7 @@ impl OwnershipLookup {
 
 #[cfg(test)]
 mod lookup_message_tests {
+    use crate::test_helpers::TestParseContext;
     use crate::{
         ast::ObjectKind,
         names::FullName,
@@ -124,7 +138,7 @@ mod lookup_message_tests {
             &[Some(PgBuiltInType::int4())],
         );
         assert_eq!(
-            OwnershipLookup::not_found(&identity).diagnostic_message(),
+            OwnershipLookup::not_found(&identity).diagnostic_message(&TestParseContext::default()),
             "ownership target does not exist: function public.compute(pg_catalog.int4)"
         );
     }
@@ -136,7 +150,7 @@ mod lookup_message_tests {
         let identity = OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &name, &[None]);
         let problem = OwnershipLookup::argument_type_not_found(&identity, &[missing]);
         assert_eq!(
-            problem.diagnostic_message(),
+            problem.diagnostic_message(&TestParseContext::default()),
             r#"argument type not found for ownership target public.compute: public."missing.type""#
         );
     }
@@ -178,14 +192,17 @@ impl AlterOwner {
         let Some(identity) = self.target.identity() else {
             return Ok(());
         };
+        let Some(name) = identity.legacy_name() else {
+            return Ok(());
+        };
         match identity.kind() {
-            ObjectKind::TABLE => visitor.schema_relation(identity.name(), false)?,
+            ObjectKind::TABLE => visitor.schema_relation(name, false)?,
             ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => {
-                visitor.schema_relation(identity.name(), true)?
+                visitor.schema_relation(name, true)?
             }
-            ObjectKind::FUNCTION => visitor.schema_function(identity.name())?,
+            ObjectKind::FUNCTION => visitor.schema_function(name)?,
             ObjectKind::TYPE | ObjectKind::DOMAIN => {
-                visitor.schema_type(&TypeReference::from_full_name(identity.name().clone()))?
+                visitor.schema_type(&TypeReference::from_full_name(name.clone()))?
             }
             _ => {}
         }

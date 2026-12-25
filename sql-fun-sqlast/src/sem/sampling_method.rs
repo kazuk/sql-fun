@@ -28,7 +28,7 @@ impl SamplingMethod {
     }
     /// Canonical, schema-qualified handler identity.
     pub const fn name(&self) -> &FullName {
-        self.handler.name()
+        self.handler.routine_name()
     }
     pub(crate) const fn handler(&self) -> &OwnershipIdentity {
         &self.handler

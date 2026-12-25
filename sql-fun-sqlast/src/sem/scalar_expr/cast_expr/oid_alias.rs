@@ -642,7 +642,10 @@ mod test_oid_alias_binding {
         let OidAliasBinding::Bound(CatalogReference::Routine(identity)) = binding else {
             panic!("expected exact routine binding, got {binding:?}");
         };
-        assert_eq!(identity.name(), &FullName::with_schema("public", "f(name)"));
+        assert_eq!(
+            identity.routine_name(),
+            &FullName::with_schema("public", "f(name)")
+        );
         assert_eq!(
             identity.arguments(),
             Some([context.resolve_bound_type(&PgBuiltInType::int4())].as_slice()),
@@ -661,7 +664,10 @@ mod test_oid_alias_binding {
         let OidAliasBinding::Bound(CatalogReference::Routine(identity)) = binding else {
             panic!("expected shadowing routine binding, got {binding:?}");
         };
-        assert_eq!(identity.name(), &FullName::with_schema("app", "f(name)"));
+        assert_eq!(
+            identity.routine_name(),
+            &FullName::with_schema("app", "f(name)")
+        );
         Ok(())
     }
 
@@ -694,7 +700,7 @@ mod test_oid_alias_binding {
             assert!(references.tables.contains(&table), "{sql}");
             assert_eq!(references.routines.len(), 1, "{sql}");
             assert_eq!(
-                references.routines[0].name(),
+                references.routines[0].routine_name(),
                 &FullName::with_schema("public", "lookup"),
                 "{sql}",
             );
@@ -740,7 +746,7 @@ mod test_oid_alias_binding {
         };
         assert_eq!(identity.kind(), kind);
         assert_eq!(
-            identity.name(),
+            identity.routine_name(),
             &FullName::with_schema("public", "signature_test")
         );
         Ok(())
@@ -1128,7 +1134,7 @@ mod test_oid_alias_binding {
                 == Some(&FullName::with_schema("pg_catalog", "int4"))
         }));
         assert_eq!(
-            references.routines[0].name(),
+            references.routines[0].routine_name(),
             &FullName::with_schema("app", "compare")
         );
         assert_eq!(references.operators.len(), 2);

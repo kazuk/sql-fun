@@ -100,7 +100,9 @@ impl DropProcedure {
                 }
             } else if !(statement.if_exists && lookup.is_missing()) {
                 valid = false;
-                context.report_analysis_problem(AnalysisProblem::ownership_target(&lookup))?;
+                context.report_analysis_problem(AnalysisProblem::ownership_target(
+                    lookup.diagnostic(context),
+                ))?;
             }
             statement.lookups.push(lookup);
         }

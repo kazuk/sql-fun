@@ -1202,7 +1202,13 @@ impl ParseContext for TestParseContext {
     fn apply_alter_owner(mut self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
         if let Some(identity) = alteration.applied_identity() {
             if identity.kind() == ObjectKind::EVENT_TRIGGER
-                && let Some(trigger) = self.event_triggers.get_mut(identity.name().name().as_str())
+                && let Some(trigger) = self.event_triggers.get_mut(
+                    identity
+                        .legacy_name()
+                        .expect("name-based identity")
+                        .name()
+                        .as_str(),
+                )
             {
                 trigger.change_owner(alteration.owner());
                 return Ok(self);
@@ -1544,7 +1550,7 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
         kind: ObjectKind,
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
-        let supplied = self.ownership.definitions(kind, name);
+        let supplied = self.ownership.definitions(self, kind, name);
         if supplied.is_empty() {
             model_definitions(self, kind, name)
         } else {

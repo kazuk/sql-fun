@@ -23,13 +23,17 @@ impl AlterOwner {
             _ => request.resolve(context),
         };
         if target.identity().is_none() {
-            context.report_analysis_problem(AnalysisProblem::ownership_target(&target))?;
+            context.report_analysis_problem(AnalysisProblem::ownership_target(
+                target.diagnostic(context),
+            ))?;
         }
         let owner = OwnerSpecification::from_ast(ast.owner(), context)?;
         let mut statement = Self::new(&target, &owner);
         if let Some(identity) = statement.applied_identity()
             && identity.kind() == ObjectKind::SEQUENCE
-            && let Some(sequence) = context.get_sequence_impl(identity.name()).cloned()
+            && let Some(sequence) = context
+                .get_sequence_impl(identity.legacy_name().expect("name-based identity"))
+                .cloned()
         {
             statement.rejected = !sequence.permits_role_owner_change(context, &owner)?;
         }
@@ -99,10 +103,11 @@ mod test_operator_identity_includes_none_operands {
             Some(&identity)
         );
         assert_eq!(
-            result
-                .context()
-                .ownership_definitions(ObjectKind::from(26), identity.name())[0]
-                .owner(),
+            result.context().ownership_definitions(
+                ObjectKind::from(26),
+                identity.legacy_name().expect("name-based identity")
+            )[0]
+            .owner(),
             Some(result.ast().ownership_change().unwrap().owner())
         );
         Ok(())

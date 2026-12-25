@@ -28,8 +28,8 @@ impl ForeignServerDefinition {
         &self.name
     }
 
-    pub(crate) fn wrapper_id(&self) -> ForeignDataWrapperId {
-        self.wrapper_id.clone()
+    pub(crate) const fn wrapper_id(&self) -> ForeignDataWrapperId {
+        self.wrapper_id
     }
 
     /// Resolved database-wide wrapper name.

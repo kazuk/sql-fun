@@ -58,9 +58,10 @@ pub trait OwnershipInfoRead {
 
     /// Read the effective declaration for an already bound routine identity.
     fn exact_routine_definition(&self, identity: &OwnershipIdentity) -> Option<CreateFunction> {
-        self.routine_definitions(identity.name())
+        let name = identity.legacy_name()?;
+        self.routine_definitions(name)
             .into_iter()
-            .find(|definition| definition.ownership_identity(identity.name()) == *identity)
+            .find(|definition| definition.ownership_identity(name) == *identity)
     }
 
     /// Existing definitions of the requested class at this exact name.

@@ -214,7 +214,7 @@ impl ProcedureAction {
         let missing =
             OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(schema));
         Some(AnalysisProblem::ownership_target(
-            &OwnershipLookup::not_found(&missing),
+            OwnershipLookup::not_found(&missing).diagnostic(context),
         ))
     }
 
@@ -312,7 +312,9 @@ impl AlterProcedure {
         let target = request.resolve_procedure(ast.target(), context);
         let action = ProcedureAction::try_from(ast.change())?;
         let problem = if target.identity().is_none() {
-            Some(AnalysisProblem::ownership_target(&target))
+            Some(AnalysisProblem::ownership_target(
+                target.diagnostic(context),
+            ))
         } else {
             action.validate(context)
         };
@@ -330,7 +332,7 @@ impl AlterProcedure {
         let Some(identity) = self.target.identity() else {
             return;
         };
-        let name = identity.name();
+        let name = identity.routine_name();
         let Some(destination) = self.action.destination(name) else {
             return;
         };
@@ -343,7 +345,7 @@ impl AlterProcedure {
             let span = self.source.as_ref().map(|s| *s.span()).unwrap_or_default();
             self.problem = Some(AnalysisProblem::creation(CreationProblem::routine(
                 &destination,
-                &moved,
+                moved.diagnostic(context),
                 &span,
             )));
         }
@@ -374,7 +376,7 @@ impl AlterProcedure {
         visitor: &mut impl SemanticVisitor,
     ) -> Result<(), AnalysisError> {
         if let Some(identity) = self.target.identity() {
-            visitor.schema_function(identity.name())?;
+            visitor.schema_function(identity.routine_name())?;
         }
         Ok(())
     }

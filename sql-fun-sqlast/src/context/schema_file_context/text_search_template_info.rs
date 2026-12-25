@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(catalog.direct_dependencies(&template).len(), 3);
         for (callback, (expected, arity)) in definition.callbacks().zip([(init, 1), (lexize, 4)]) {
             assert_eq!(
-                callback.name(),
+                callback.routine_name(),
                 &FullName::with_schema("pg_catalog", expected)
             );
             assert_eq!(callback.arguments().unwrap().len(), arity);

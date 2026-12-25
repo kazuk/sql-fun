@@ -43,7 +43,8 @@ impl CreateForeignDataWrapper {
     /// Resolved validator with input types `text[], oid`.
     #[must_use]
     pub fn validator(&self) -> Option<&FullName> {
-        self.validator_identity().map(OwnershipIdentity::name)
+        self.validator_identity()
+            .map(OwnershipIdentity::routine_name)
     }
 
     /// Recorded outcomes for the routine clauses in source order.
@@ -194,6 +195,10 @@ mod test_catalog_application {
             apply_ownership_sql(layer, r#"ALTER FOREIGN DATA WRAPPER "a.b" OWNER TO alice"#)?;
         let expected =
             OwnershipIdentity::foreign_data_wrapper(base.foreign_data_wrapper_id("a.b").unwrap());
+        assert_eq!(
+            expected.display(&base).as_deref(),
+            Some(r#"foreign data wrapper "a.b""#)
+        );
         assert_eq!(
             result.ast().ownership_change().unwrap().applied_identity(),
             Some(&expected)
@@ -414,7 +419,7 @@ impl FdwRoutineOutcome {
     #[must_use]
     pub const fn resolved_name(&self) -> Option<&FullName> {
         match self.validator_identity() {
-            Some(identity) => Some(identity.name()),
+            Some(identity) => identity.legacy_name(),
             None => None,
         }
     }

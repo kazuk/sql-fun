@@ -456,9 +456,9 @@ impl SchemaFileContext {
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
         if let OwnershipIdentity::ForeignDataWrapper(id) = member {
-            return Some(DependentForeignData::wrapper_member(id.clone()));
+            return Some(DependentForeignData::wrapper_member(*id));
         }
-        let name = member.name();
+        let name = member.legacy_name()?;
         match member.kind() {
             ObjectKind::SCHEMA => Some(DependencyRegistration::schema_removal(
                 name.name().as_str(),

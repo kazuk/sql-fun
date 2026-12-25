@@ -163,7 +163,13 @@ impl CreateLanguage {
                 ty.same_catalog_type(&Self::pg_type("language_handler"), context)
             });
             if !valid {
-                Self::report(context, format!("{identity} must return language_handler"))?;
+                Self::report(
+                    context,
+                    format!(
+                        "{} must return language_handler",
+                        identity.display(context).expect("handler")
+                    ),
+                )?;
             }
             valid
         } else {
@@ -232,7 +238,13 @@ impl CreateLanguage {
         let identity = OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &name, arguments);
         let lookup = RequestedIdentity::new(&identity, &[]).resolve_routine(context);
         if lookup.identity().is_none() {
-            Self::report(context, format!("could not resolve {clause} {identity}"))?;
+            Self::report(
+                context,
+                format!(
+                    "could not resolve {clause} {}",
+                    identity.display(context).expect("routine")
+                ),
+            )?;
         }
         Ok(lookup)
     }
@@ -272,7 +284,7 @@ impl CreateLanguage {
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
         for identity in self.routine_dependencies() {
-            visitor.schema_function(identity.name())?;
+            visitor.schema_function(identity.routine_name())?;
         }
         Ok(())
     }

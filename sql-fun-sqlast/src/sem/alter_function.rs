@@ -108,7 +108,9 @@ impl AlterFunction {
             outcome => outcome,
         };
         if target.identity().is_none() {
-            context.report_analysis_problem(AnalysisProblem::ownership_target(&target))?;
+            context.report_analysis_problem(AnalysisProblem::ownership_target(
+                target.diagnostic(context),
+            ))?;
         }
         if duplicate_attribute {
             context.report_analysis_problem(AnalysisProblem::AlterFunctionDuplicateAttribute)?;
@@ -164,7 +166,7 @@ mod test_target_resolution {
         };
         let statement = AlterFunction::analyze(&ast, &mut context)?;
         let identity = statement.target().identity().unwrap();
-        assert_eq!(identity.name(), &FullName::with_schema(schema, "f"));
+        assert_eq!(identity.routine_name(), &FullName::with_schema(schema, "f"));
         let expected = if zero_arguments {
             vec![]
         } else {
@@ -249,7 +251,7 @@ impl AlterFunction {
         visitor: &mut impl SemanticVisitor,
     ) -> Result<(), AnalysisError> {
         if let Some(identity) = self.target.identity() {
-            visitor.schema_function(identity.name())?;
+            visitor.schema_function(identity.routine_name())?;
         }
         Ok(())
     }

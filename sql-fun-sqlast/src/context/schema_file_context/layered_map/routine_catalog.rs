@@ -45,7 +45,7 @@ impl fmt::Display for RoutineKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // FullName has an injective canonical spelling. Frame it independently
         // of signature punctuation, including literal brackets in type names.
-        let name = self.0.name().to_string();
+        let name = self.0.routine_name().to_string();
         write!(f, "{}:{}:{name}", self.0.kind().code(), name.len())?;
         let Some(args) = self.0.arguments() else {
             return Ok(());
@@ -163,15 +163,18 @@ impl RoutineCatalog {
         self.map.base.as_ref().expect("schema routine layer")
     }
     fn add(&mut self, key: &RoutineKey, id: RoutineId) {
-        let ids = self.candidates.entry(key.0.name().clone()).or_default();
+        let ids = self
+            .candidates
+            .entry(key.0.routine_name().clone())
+            .or_default();
         ids.retain(|candidate| *candidate != id);
         ids.push(id);
     }
     fn retire(&mut self, key: &RoutineKey, id: RoutineId) {
-        if let Some(ids) = self.candidates.get_mut(key.0.name()) {
+        if let Some(ids) = self.candidates.get_mut(key.0.routine_name()) {
             ids.retain(|candidate| *candidate != id);
             if ids.is_empty() {
-                self.candidates.remove(key.0.name());
+                self.candidates.remove(key.0.routine_name());
             }
         }
     }
@@ -206,7 +209,7 @@ impl RoutineCatalog {
         if self.map.get(key).is_none()
             && let Some(definition) = self.exact(&key.0)
         {
-            self.insert(key.0.name(), &definition);
+            self.insert(key.0.routine_name(), &definition);
         }
     }
     pub(in crate::context) fn remove(
@@ -259,7 +262,7 @@ impl RoutineCatalog {
                 for &id in ids {
                     if seen.insert(id)
                         && let Some((key, entry)) = self.map.by_id(id)
-                        && key.0.name() == name
+                        && key.0.routine_name() == name
                     {
                         result.push(entry.definition.clone());
                     }
@@ -292,7 +295,7 @@ impl RoutineCatalog {
     ) {
         for (id, key) in &self.map.keys {
             if let Some((_, entry)) = self.map.by_id(*id) {
-                visit(key.0.name(), &entry.definition);
+                visit(key.0.routine_name(), &entry.definition);
             }
         }
     }
@@ -425,7 +428,7 @@ mod test_routine_catalog {
         assert!(map.deleted(&p).is_none());
         assert!(map.by_id(retired).is_none());
         assert_eq!(
-            map.by_id(active).unwrap().0.0.name(),
+            map.by_id(active).unwrap().0.0.routine_name(),
             &FullName::with_schema("public", "r")
         );
         let recreated = apply(
@@ -473,7 +476,7 @@ mod test_routine_catalog {
         assert!(moved.schema_routine_targets("src").is_empty());
         assert_eq!(moved.schema_routine_targets("dst").len(), 3);
         for (identity, id) in targets.iter().zip(ids) {
-            let name = FullName::with_schema("dst", identity.name().name().as_str());
+            let name = FullName::with_schema("dst", identity.routine_name().name().as_str());
             let key = RoutineKey(identity.with_name(&name));
             assert_eq!(moved.catalog().functions.map.by_id(id).unwrap().0, &key);
             assert!(moved.exact_routine_definition(identity).is_none());

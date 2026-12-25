@@ -158,7 +158,7 @@ impl CreateFunction {
                         .map_or(StringSpan::default(), |source| *source.span());
                     return Some(AnalysisProblem::creation(CreationProblem::routine(
                         &name,
-                        &candidate.ownership_identity(&name),
+                        candidate.ownership_identity(&name).diagnostic(context),
                         &span,
                     )));
                 }
@@ -170,7 +170,7 @@ impl CreateFunction {
                         &name,
                         format!(
                             "could not resolve replacement language: {}",
-                            lookup.diagnostic_message()
+                            lookup.diagnostic_message(context)
                         ),
                     ));
                 }

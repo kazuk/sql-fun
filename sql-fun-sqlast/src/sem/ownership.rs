@@ -4,7 +4,7 @@ mod ddl;
 pub(crate) use self::ddl::RequestedIdentity;
 use crate::{
     ast::ObjectKind,
-    context::{BaseParseContext, ForeignDataWrapperId},
+    context::{BaseParseContext, ForeignDataWrapperId, ForeignDataWrapperInfoRead},
     identifier::CanonicalIdentifier,
     names::FullName,
     sem::{ObjectPrivilegeDeclaration, RoleMembershipDeclaration, TypeReference},
@@ -194,11 +194,32 @@ impl OwnershipIdentity {
             Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
         }
     }
-    /// Catalog name for SQL presentation.
-    pub const fn name(&self) -> &FullName {
+    /// Name retained by a legacy lookup key or catalog object.
+    pub(crate) const fn legacy_name(&self) -> Option<&FullName> {
         match self {
-            Self::Legacy(value) => value.name(),
-            Self::ForeignDataWrapper(id) => id.name(),
+            Self::Legacy(value) => Some(value.name()),
+            Self::ForeignDataWrapper(_) => None,
+        }
+    }
+    pub(crate) const fn routine_name(&self) -> &FullName {
+        self.legacy_name().expect("routine identity")
+    }
+    /// Resolve the name in this catalog, returning None for a dropped wrapper.
+    pub fn name(&self, context: &(impl ForeignDataWrapperInfoRead + ?Sized)) -> Option<FullName> {
+        match self {
+            Self::Legacy(value) => Some(value.name().clone()),
+            Self::ForeignDataWrapper(id) => Some(FullName::from_local_name(
+                context.foreign_data_wrapper_by_id(*id)?.name(),
+            )),
+        }
+    }
+    /// Format a live catalog object including its kind and signature.
+    pub fn display(&self, context: &(impl ForeignDataWrapperInfoRead + ?Sized)) -> Option<String> {
+        match self {
+            Self::Legacy(value) => Some(value.to_string()),
+            Self::ForeignDataWrapper(_) => {
+                Some(format!("foreign data wrapper {}", self.name(context)?))
+            }
         }
     }
     /// Exact input signature when supplied.
@@ -224,22 +245,18 @@ impl OwnershipIdentity {
             Self::ForeignDataWrapper(_) => self.clone(),
         }
     }
-    pub(crate) fn matches(&self, definition: &Self) -> bool {
+    pub(crate) fn matches(
+        &self,
+        definition: &Self,
+        context: &impl ForeignDataWrapperInfoRead,
+    ) -> bool {
         match (self, definition) {
             (Self::Legacy(request), Self::Legacy(value)) => request.matches(value),
-            (Self::Legacy(request), Self::ForeignDataWrapper(id)) => {
-                request.kind() == ObjectKind::FOREIGN_DATA_WRAPPER && request.name() == id.name()
+            (Self::Legacy(request), Self::ForeignDataWrapper(_)) => {
+                request.kind() == ObjectKind::FOREIGN_DATA_WRAPPER
+                    && definition.name(context).as_ref() == Some(request.name())
             }
             _ => self == definition,
-        }
-    }
-}
-
-impl std::fmt::Display for OwnershipIdentity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Legacy(value) => value.fmt(f),
-            Self::ForeignDataWrapper(id) => write!(f, "foreign data wrapper {}", id.name()),
         }
     }
 }
@@ -398,17 +415,18 @@ mod identity_display_tests {
 
     #[test]
     fn preserves_omitted_and_explicit_signatures() {
+        use crate::sem::OwnershipIdentityLegacy;
         let name: FullName = "public.compute".parse().unwrap();
         assert_eq!(
-            OwnershipIdentity::named(ObjectKind::FUNCTION, &name).to_string(),
+            OwnershipIdentityLegacy::named(ObjectKind::FUNCTION, &name).to_string(),
             "function public.compute"
         );
         assert_eq!(
-            OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &name, &[]).to_string(),
+            OwnershipIdentityLegacy::with_arguments(ObjectKind::FUNCTION, &name, &[]).to_string(),
             "function public.compute()"
         );
         assert_eq!(
-            OwnershipIdentity::with_arguments(
+            OwnershipIdentityLegacy::with_arguments(
                 ObjectKind::FUNCTION,
                 &name,
                 &[Some(PgBuiltInType::int4())]
@@ -420,8 +438,9 @@ mod identity_display_tests {
 
     #[test]
     fn presents_operator_operands_and_access_method() {
+        use crate::sem::OwnershipIdentityLegacy;
         let name: FullName = r#"public."+""#.parse().unwrap();
-        let identity = OwnershipIdentity::with_arguments(
+        let identity = OwnershipIdentityLegacy::with_arguments(
             ObjectKind::OPERATOR,
             &name,
             &[None, Some(PgBuiltInType::int4())],
@@ -432,7 +451,7 @@ mod identity_display_tests {
         );
         let name: FullName = r#"public."sort.values""#.parse().unwrap();
         let identity =
-            OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, &name, "a\"b");
+            OwnershipIdentityLegacy::with_access_method(ObjectKind::OPERATOR_CLASS, &name, "a\"b");
         assert_eq!(
             identity.to_string(),
             r#"operator class public."sort.values" USING "a""b""#

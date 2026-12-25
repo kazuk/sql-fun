@@ -263,15 +263,11 @@ impl CreateTransform {
         let identity =
             TransformIdentity::bound(ty, language).ok_or("type or language does not exist")?;
         if ty.is_array() != Some(true)
-            && ty
-                .definition_from_catalog(context)
-                .is_some_and(|definition| {
-                    definition.is_domain()
-                        || definition.is_shell()
-                        || definition
-                            .intrinsic_category()
-                            .is_some_and(|category| category.code() == 'P')
-                })
+            && (ty.domain(context).is_some()
+                || ty.is_shell(context)
+                || ty
+                    .intrinsic_category(context)
+                    .is_some_and(|category| category.code() == 'P'))
         {
             return Err("expected a defined non-domain, non-pseudo type");
         }

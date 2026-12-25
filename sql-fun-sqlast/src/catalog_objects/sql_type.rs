@@ -278,169 +278,17 @@ impl Type {
     ) -> Option<TypeReference> {
         self.definition.get_member_type(context, member)
     }
-}
-/// A borrowed result of resolving a nominal or structural reference.
-#[derive(Clone, Copy, Debug)]
-pub enum ResolvedType<'a> {
-    /// An installed declaration.
-    Catalog(&'a Type),
-    /// The reference owns its structural definition.
-    Dynamic(&'a TypeDefinition),
-}
-impl std::fmt::Display for ResolvedType<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Catalog(ty) => ty.definition.fmt(f),
-            Self::Dynamic(ty) => ty.fmt(f),
-        }
+    pub(crate) fn matches_structure(
+        &self,
+        other: &TypeDefinition,
+        context: &impl ParseContext,
+    ) -> bool {
+        self.definition.matches_structure(other, context)
     }
 }
-impl<'a> ResolvedType<'a> {
-    pub(crate) fn get_composite_type_columns(self) -> ColumnCollection {
-        match self {
-            Self::Catalog(ty) => ty.get_composite_type_columns(),
-            Self::Dynamic(ty) => ty.get_composite_type_columns(),
-        }
-    }
 
-    pub(crate) fn matches_structure(self, other: Self, context: &impl ParseContext) -> bool {
-        match (self, other) {
-            (Self::Catalog(left), Self::Catalog(right)) => left
-                .definition
-                .matches_structure(&right.definition, context),
-            (Self::Catalog(left), Self::Dynamic(right)) => {
-                left.definition.matches_structure(right, context)
-            }
-            (Self::Dynamic(left), Self::Catalog(right)) => {
-                left.matches_structure(&right.definition, context)
-            }
-            (Self::Dynamic(left), Self::Dynamic(right)) => left.matches_structure(right, context),
-        }
-    }
-    pub(crate) const fn enum_definition(self) -> Option<&'a CreateEnum> {
-        match self {
-            Self::Catalog(value) => value.enum_definition(),
-            Self::Dynamic(TypeDefinition::Enum(value)) => Some(value),
-            Self::Dynamic(_) => None,
-        }
-    }
-    pub(crate) const fn composite(self) -> Option<&'a CreateCompositeType> {
-        match self {
-            Self::Catalog(value) => value.composite(),
-            Self::Dynamic(TypeDefinition::CompositeType(value)) => Some(value),
-            Self::Dynamic(_) => None,
-        }
-    }
-    pub(crate) const fn domain(self) -> Option<&'a CreateDomain> {
-        match self {
-            Self::Catalog(value) => value.domain(),
-            Self::Dynamic(TypeDefinition::Domain(value)) => Some(value),
-            Self::Dynamic(_) => None,
-        }
-    }
-    pub(crate) fn category(self, context: &impl ParseContext) -> Option<TypeCategory> {
-        match self {
-            Self::Catalog(value) => value.category(context),
-            Self::Dynamic(value) => value.category(context),
-        }
-    }
-    pub(crate) fn intrinsic_category(self) -> Option<TypeCategory> {
-        match self {
-            Self::Catalog(value) => value.intrinsic_category(),
-            Self::Dynamic(value) => value.intrinsic_category(),
-        }
-    }
-    pub(crate) fn collation_capability_in(
-        self,
-        context: &impl ParseContext,
-        visited: &mut HashSet<FullName>,
-    ) -> Option<bool> {
-        match self {
-            Self::Catalog(value) => value.collation_capability_in(context, visited),
-            Self::Dynamic(value) => value.collation_capability_in(context, visited),
-        }
-    }
-    pub(crate) const fn physical_layout(self) -> Option<PhysicalTypeLayout> {
-        match self {
-            Self::Catalog(value) => value.physical_layout(),
-            Self::Dynamic(value) => value.physical_layout(),
-        }
-    }
-    pub(crate) const fn storage(self) -> Option<TypeStorage> {
-        match self {
-            Self::Catalog(value) => value.storage(),
-            Self::Dynamic(value) => value.storage(),
-        }
-    }
-    pub(crate) const fn is_shell(self) -> bool {
-        match self {
-            Self::Catalog(value) => value.is_shell(),
-            Self::Dynamic(value) => value.is_shell(),
-        }
-    }
-    pub(crate) const fn is_builtin(self) -> bool {
-        match self {
-            Self::Catalog(value) => value.is_builtin(),
-            Self::Dynamic(value) => value.is_builtin(),
-        }
-    }
-    pub(crate) const fn is_relation_type(self) -> bool {
-        match self {
-            Self::Catalog(value) => value.is_relation_type(),
-            Self::Dynamic(value) => value.is_relation_type(),
-        }
-    }
-    pub(crate) const fn is_domain(self) -> bool {
-        match self {
-            Self::Catalog(value) => value.is_domain(),
-            Self::Dynamic(value) => value.is_domain(),
-        }
-    }
-    pub(crate) const fn domain_base(self) -> Option<&'a TypeReference> {
-        match self {
-            Self::Catalog(value) => value.domain_base(),
-            Self::Dynamic(value) => value.domain_base(),
-        }
-    }
-    pub(crate) const fn has_structural_ordering(self) -> bool {
-        match self {
-            Self::Catalog(value) => value.has_structural_ordering(),
-            Self::Dynamic(value) => value.has_structural_ordering(),
-        }
-    }
-    pub(crate) const fn is_composite_type(self) -> bool {
-        match self {
-            Self::Catalog(value) => value.is_composite_type(),
-            Self::Dynamic(value) => value.is_composite_type(),
-        }
-    }
-    pub(crate) fn typed_table_columns(self) -> Option<ColumnCollection> {
-        match self {
-            Self::Catalog(value) => value.typed_table_columns(),
-            Self::Dynamic(value) => value.typed_table_columns(),
-        }
-    }
-    pub(crate) fn row_table_name(self, context: &impl ParseContext) -> Option<TableName> {
-        match self {
-            Self::Catalog(value) => value.row_table_name(context),
-            Self::Dynamic(value) => value.row_table_name(context),
-        }
-    }
-    pub(crate) fn row_columns(self, context: &impl ParseContext) -> Option<ColumnCollection> {
-        match self {
-            Self::Catalog(value) => value.row_columns(context),
-            Self::Dynamic(value) => value.row_columns(context),
-        }
-    }
-    #[cfg(test)]
-    pub(crate) fn get_member_type(
-        self,
-        context: &impl ParseContext,
-        member: &str,
-    ) -> Option<TypeReference> {
-        match self {
-            Self::Catalog(value) => value.get_member_type(context, member),
-            Self::Dynamic(value) => value.get_member_type(context, member),
-        }
+impl std::fmt::Display for Type {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.definition.fmt(f)
     }
 }

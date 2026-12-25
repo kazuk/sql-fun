@@ -1,4 +1,3 @@
-use crate::catalog_objects::ResolvedType;
 mod alter;
 
 pub use self::alter::{BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange};
@@ -97,16 +96,8 @@ impl CreateType {
         }
         let definition =
             TypeDefinition::base(name, category, collatable).with_base_type_options(metadata);
-        // A structural array reference names its element, whose layout is unrelated.
-        let source = if let Some(reference) = &like_type
-            && reference.is_array() != Some(true)
-        {
-            reference.definition_from_catalog(context)
-        } else {
-            None
-        };
         let definition =
-            TypeLayout::retain_catalog_facts(definition, options, like_type.is_some(), source);
+            TypeLayout::retain_catalog_facts(definition, options, like_type.as_ref(), context);
         Ok(BaseTypeDeclaration {
             definition,
             options: options.to_vec(),
@@ -501,27 +492,27 @@ impl TypeLayout {
     fn retain_catalog_facts(
         definition: TypeDefinition,
         options: &[BaseTypeOption],
-        has_like: bool,
-        source: Option<ResolvedType<'_>>,
+        source: Option<&TypeReference>,
+        context: &impl ParseContext,
     ) -> TypeDefinition {
-        let mut layout = Self::from_source(has_like, source);
+        let mut layout = Self::from_source(source, context);
         for option in options {
             layout.apply_override(option);
         }
-        layout.publish(definition, has_like)
+        layout.publish(definition, source.is_some())
     }
 
-    fn from_source(has_like: bool, source: Option<ResolvedType<'_>>) -> Self {
-        let (layout, storage) = match (has_like, source) {
-            (false, _) => (
+    fn from_source(source: Option<&TypeReference>, context: &impl ParseContext) -> Self {
+        // A structural array reference names its element, whose layout is unrelated.
+        let (layout, storage) = match source {
+            None => (
                 PhysicalTypeLayout::new(-1, 'i', false),
                 Some(TypeStorage::Plain),
             ),
-            (true, Some(source)) => (
-                source.physical_layout().unwrap_or_default(),
-                source.storage(),
-            ),
-            (true, None) => (PhysicalTypeLayout::default(), None),
+            Some(reference) if reference.is_array() != Some(true) => {
+                reference.layout_and_storage(context).unwrap_or_default()
+            }
+            Some(_) => (PhysicalTypeLayout::default(), None),
         };
         Self {
             length: layout.length(),

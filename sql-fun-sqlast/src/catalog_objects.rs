@@ -4,7 +4,7 @@ mod sql_type;
 mod table;
 
 pub use self::{
-    sql_type::{ResolvedType, Type},
+    sql_type::Type,
     // Installed relations
     table::Table,
 };

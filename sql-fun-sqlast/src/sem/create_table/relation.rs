@@ -397,8 +397,7 @@ impl Relation {
             self.of_type = context.resolve_bound_type(&TypeReference::from_ast(ty)?);
             if let Some(reference) = &self.of_type
                 && reference.is_array() != Some(true)
-                && let Some(definition) = reference.definition_from_catalog(context)
-                && let Some(columns) = definition.typed_table_columns()
+                && let Some(columns) = reference.typed_table_columns(context)
             {
                 return Ok(columns);
             }
@@ -2011,13 +2010,7 @@ impl AlterObjSubCommand {
             None => None,
         };
         let definition = match &bound {
-            Some(ty) if ty.is_array() != Some(true) => {
-                if let Some(ty) = ty.definition_from_catalog(context) {
-                    ty.composite()
-                } else {
-                    None
-                }
-            }
+            Some(ty) if ty.is_array() != Some(true) => ty.composite(context),
             _ => None,
         };
         let failure = match table {

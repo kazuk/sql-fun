@@ -1,9 +1,10 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::View,
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
-        AnalysisError, ColumnDefinition, ParseContext, ViewId, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport, search_path::expand_relation_search_path,
+        AnalysisError, ColumnDefinition, ParseContext, ViewId, ViewMergeSupport, ViewUpdateSupport,
+        search_path::expand_relation_search_path,
     },
 };
 
@@ -33,7 +34,7 @@ impl UpdateDestination {
             .expect("resolved view");
         Self::from_rule_view(&name, view).map(Some)
     }
-    fn from_rule_view(name: &TableName, view: &ViewLike) -> Result<Self, AnalysisError> {
+    fn from_rule_view(name: &TableName, view: &View) -> Result<Self, AnalysisError> {
         Ok(Self {
             name: name.clone(),
             view: Some(view.id()),
@@ -123,7 +124,7 @@ impl UpdateDestination {
 
     pub(crate) fn for_merge_view(
         name: &TableName,
-        view: &ViewLike,
+        view: &View,
         support: &ViewMergeSupport,
     ) -> Result<Self, AnalysisError> {
         let columns = if view.is_materialized() {

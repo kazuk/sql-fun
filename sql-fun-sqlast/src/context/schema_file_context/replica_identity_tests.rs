@@ -314,7 +314,7 @@ fn materialized_view_modes_follow_the_bound_catalog_layer() -> testresult::TestR
             result
                 .context()
                 .get_view_impl(other.full_name())
-                .map(crate::sem::ViewLike::id)
+                .map(crate::catalog_objects::View::id)
         );
         let change = statement
             .commands()

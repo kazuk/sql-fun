@@ -209,9 +209,10 @@ impl DeleteStatement {
 mod test_respects_delete_capabilities {
     use crate::{
         ast::Dialect,
+        catalog_objects::View,
         names::FullName,
         parse_statements,
-        sem::{CreateView, SemAst, ViewDeleteSupport, ViewLike},
+        sem::{CreateView, SemAst, ViewDeleteSupport},
         test_helpers::{create_cache_context, delete_catalog as catalog},
     };
 
@@ -246,7 +247,7 @@ mod test_respects_delete_capabilities {
         .unwrap();
         let name = FullName::with_schema("public", "writable_items");
         let view = CreateView::new(&name, &view_query, &[], &None, false);
-        context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
+        context.set_get_view_impl_result(&name, &Some(View::from(&view)));
         let support = if writable {
             ViewDeleteSupport::deletable(returning)
         } else {

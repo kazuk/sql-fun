@@ -7,7 +7,7 @@ use crate::{
         AlterRelationKind as AstAlterRelationKind, Expr as AstExpr,
         PostgresAlterCommand as AstPostgresAlterCommand, TableConstraint as AstTableConstraint,
     },
-    catalog_objects::Table,
+    catalog_objects::{Table, View},
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
@@ -16,7 +16,7 @@ use crate::{
         ColumnCollection, ColumnDefinition, Constraint, DefaultColumnConstraint, ForeignAction,
         ForeignAlterProblem, FromClause, IndexStorageChange, IndexStorageParameter,
         OwnerSpecification, ResolutionFailure, ScalarAnalysisContext, SemScalarExpr,
-        SourcePathWithSpan, ViewAlterRejection, ViewLike, WithClause,
+        SourcePathWithSpan, ViewAlterRejection, WithClause,
         create_foreign_table::ActionResult,
         problem::{IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
@@ -641,7 +641,7 @@ impl AlterObjSubCommand {
         command: &AstAlterCommand,
         context: &mut impl ParseContext,
         name: &FullName,
-        view: &ViewLike,
+        view: &View,
     ) -> Result<Option<Self>, AnalysisError> {
         let AstAlterCommand::Postgres(ast) = command else {
             return match command {

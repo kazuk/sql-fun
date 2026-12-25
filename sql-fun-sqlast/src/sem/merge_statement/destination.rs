@@ -1,7 +1,8 @@
 use crate::{
+    catalog_objects::View,
     names::{TableName, ViewName},
     sem::{
-        AnalysisError, InsertDestination, ParseContext, UpdateDestination, ViewId, ViewLike,
+        AnalysisError, InsertDestination, ParseContext, UpdateDestination, ViewId,
         ViewMergeSupport, merge_statement::MergeStatement,
     },
 };
@@ -73,7 +74,7 @@ impl MergeDestination {
     fn resolve_view(
         context: &impl ParseContext,
         name: &TableName,
-        view: &ViewLike,
+        view: &View,
     ) -> Result<Self, AnalysisError> {
         MergeStatement::require_version(context, 17)?;
         let support = context.view_merge_support(name.full_name());

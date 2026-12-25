@@ -1,11 +1,12 @@
 use crate::{
     ast::{CreateRule, CreateTableMode, Dialect, StatementKind, StatementNode},
+    catalog_objects::View,
     context::{BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan, SchemaFileContext},
     names::{ColumnName, FullName, OperatorName, SchemaName, TableName},
     parse_statements,
     sem::{
         AnalysisError, BinaryOperatorDefinition, CastContext, CastDefinition, ColumnDefinition,
-        CreateTable, CreateView, OperatorDefinition, PgBuiltInType, SemAst, ViewLike,
+        CreateTable, CreateView, OperatorDefinition, PgBuiltInType, SemAst,
     },
     test_helpers::{
         TestParseContext, create_cache_context, source_span,
@@ -51,7 +52,7 @@ pub(crate) fn catalog() -> TestParseContext {
         .unwrap();
     let name = FullName::with_schema("public", "item_view");
     let view = CreateView::new(&name, &query, &[], &None, false);
-    context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
+    context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     context
 }
 pub(crate) fn add_table(context: &mut TestParseContext, name: &FullName) {

@@ -2,12 +2,13 @@ pub(crate) use crate::test_helpers::collate::query;
 
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::View,
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName},
     sem::{
         AnalysisError, CastContext, CastDefinition, ColumnDefinition, CreateTableAs, CreateView,
         OverloadVariant, OwnershipIdentity, PgBuiltInType, SamplingMethod, SamplingMethodLookup,
-        SelectStatement, SemAst, TableSampleSource, TypeReference, ViewLike,
+        SelectStatement, SemAst, TableSampleSource, TypeReference,
     },
     test_helpers::{TestParseContext, schema_layer, source_span},
 };
@@ -128,10 +129,10 @@ pub(crate) fn with_views(mut context: TestParseContext) -> TestParseContext {
     let query = query("SELECT id,label FROM sampled", &mut context).unwrap();
     let ordinary = FullName::with_schema("public", "ordinary507");
     let view = CreateView::new(&ordinary, &query, &[], &None, false);
-    context.set_get_view_impl_result(&ordinary, &Some(ViewLike::from(&view)));
+    context.set_get_view_impl_result(&ordinary, &Some(View::from(&view)));
     let materialized = FullName::with_schema("public", "materialized507");
     let definition = CreateTableAs::new(&materialized, &SemAst::select(&query), true);
-    context.set_get_view_impl_result(&materialized, &Some(ViewLike::from(&definition)));
+    context.set_get_view_impl_result(&materialized, &Some(View::from(&definition)));
     context
 }
 

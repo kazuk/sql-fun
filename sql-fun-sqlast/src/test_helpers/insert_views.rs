@@ -1,11 +1,12 @@
 use crate::{
     ast::{CreateTableMode, Dialect},
+    catalog_objects::View,
     context::{BaseParseContext as _, GetSourcePathWithSpan, ParseContext as _},
     names::{ColumnName, FullName, SchemaName, TableName},
     parse_statements,
     sem::{
         AnalysisError, CreateTable, CreateView, InsertArbiter, InsertInferenceModifiers, SemAst,
-        ViewInsertSupport, ViewLike,
+        ViewInsertSupport,
     },
     test_helpers::{TestParseContext, create_cache_context, insert::catalog},
 };
@@ -37,7 +38,7 @@ pub(crate) fn analyze(
     let query = view.into_select_statemtnt().unwrap();
     let name = FullName::with_schema("public", "writable_items");
     let view = CreateView::new(&name, &query, &[], &None, false);
-    context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
+    context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     let columns = if all_columns {
         vec![ColumnName::from("id"), ColumnName::from("label")]
     } else {

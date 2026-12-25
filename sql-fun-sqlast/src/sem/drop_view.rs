@@ -329,10 +329,11 @@ impl DropView {
 mod test_sqlite {
     use crate::{
         ast::Dialect,
+        catalog_objects::View,
         context::ViewInfoRead,
         names::{FullName, SchemaName},
         parse_statements,
-        sem::{Kind, SemAst, ViewLike},
+        sem::{Kind, SemAst},
         test_helpers::{TestParseContext, create_cache_context, sqlite_schema},
     };
 
@@ -357,14 +358,14 @@ mod test_sqlite {
                 context.setup_sqlite_attachment(SchemaName::from(schema));
                 context.set_get_view_impl_result(
                     &FullName::with_schema(schema, "v"),
-                    &Some(ViewLike::from(definition)),
+                    &Some(View::from(definition)),
                 );
             }
             context.set_get_search_path_result(&["main", "zeta", "alpha"].map(SchemaName::from));
             context.setup_maintenance_table(&FullName::with_schema("temp", "blocked"));
             context.set_get_view_impl_result(
                 &FullName::with_schema("main", "blocked"),
-                &Some(ViewLike::from(definition)),
+                &Some(View::from(definition)),
             );
 
             for (sql, expected) in [

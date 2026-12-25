@@ -93,10 +93,11 @@ impl DataSource {
 mod test_analyze_range_var_node_table {
     use crate::{
         ast::CreateTableMode,
+        catalog_objects::View,
         names::{ColumnName, FullName, SchemaName, TableName},
         sem::{
             CreateTable, CreateView, DataSource, FromClause, ScalarConstExpr, SelectStatement,
-            SemScalarExpr, SourcePathWithSpan, ViewLike, WithClause,
+            SemScalarExpr, SourcePathWithSpan, WithClause,
             select_statement::{ResultColumnCollection, SelectStatementNode},
         },
         test_helpers,
@@ -158,7 +159,7 @@ mod test_analyze_range_var_node_table {
             SelectStatementNode::new(&result_columns, &with_clause, &from_clause, &None);
         let query = SelectStatement::simple(&simple_query);
         let create_view = CreateView::new(&table_full_name, &query, &[], &None, false);
-        let view_def = ViewLike::from(&create_view);
+        let view_def = View::from(&create_view);
         test_context.set_get_table_impl_result(&table_full_name, &None);
         test_context.set_get_view_impl_result(&table_full_name, &Some(view_def));
 
@@ -175,11 +176,7 @@ mod test_analyze_range_var_node_table {
 
 #[cfg(test)]
 mod test_action_lookup_retains_the_first_relation_on_the_search_path {
-    use crate::{
-        names::FullName,
-        sem::{CreateView, ViewLike},
-        test_helpers,
-    };
+    use crate::{catalog_objects::View, names::FullName, sem::CreateView, test_helpers};
 
     #[test]
     fn action_lookup_retains_the_first_relation_on_the_search_path() -> testresult::TestResult {
@@ -189,7 +186,7 @@ mod test_action_lookup_retains_the_first_relation_on_the_search_path {
             .unwrap();
         let name = FullName::with_schema("pg_catalog", "items");
         let view = CreateView::new(&name, &query, &[], &None, false);
-        let view = ViewLike::from(&view);
+        let view = View::from(&view);
         let id = view.id();
         context.set_get_view_impl_result(&name, &Some(view));
         let statement = test_helpers::resolve_postgres(

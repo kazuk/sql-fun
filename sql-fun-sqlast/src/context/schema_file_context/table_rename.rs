@@ -2,7 +2,7 @@
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::Table,
+    catalog_objects::{Table, View},
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
         dependency::DependencyIdentity,
@@ -11,7 +11,7 @@ use crate::{
     names::{FullName, TableName},
     sem::{
         AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTrigger,
-        RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences, ViewLike,
+        RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences,
     },
 };
 
@@ -74,7 +74,7 @@ impl SchemaFileContext {
 #[derive(Default)]
 pub(super) struct RenameUpdates {
     tables: Vec<(FullName, Table)>,
-    views: Vec<(FullName, ViewLike)>,
+    views: Vec<(FullName, View)>,
     triggers: Vec<(TriggerIdentity, CreateTrigger)>,
     rules: Vec<(RuleIdentity, CreateRule)>,
     indexes: Vec<CreateIndex>,
@@ -244,7 +244,7 @@ impl<'a> RenameChange<'a> {
             Self::Column(rename) => table.rename_column_dependencies(rename, false),
         }
     }
-    fn view(&self, context: &SchemaFileContext, view: &mut ViewLike) -> Result<(), AnalysisError> {
+    fn view(&self, context: &SchemaFileContext, view: &mut View) -> Result<(), AnalysisError> {
         match self {
             Self::Relation(old, new) => view.rename_relation(old, new),
             Self::Column(rename) if rename.rewrites_outputs() => {

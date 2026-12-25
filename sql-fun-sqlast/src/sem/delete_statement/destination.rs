@@ -1,8 +1,9 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::View,
     context::ParseContext,
     names::{FullName, TableName, ViewName},
-    sem::{ViewDeleteSupport, ViewId, ViewLike, search_path::expand_relation_search_path},
+    sem::{ViewDeleteSupport, ViewId, search_path::expand_relation_search_path},
 };
 
 /// DELETE-owned projection of the bound catalog destination.
@@ -23,7 +24,7 @@ impl DeleteDestination {
             .map(|name| Self::from_rule_target(context, name))
     }
     fn from_rule_target(context: &impl ParseContext, name: FullName) -> Self {
-        let view = context.get_view_impl(&name).map(ViewLike::id);
+        let view = context.get_view_impl(&name).map(View::id);
         Self {
             view,
             name: TableName::from(name),
@@ -52,7 +53,7 @@ impl DeleteDestination {
         }
         None
     }
-    fn from_view(context: &impl ParseContext, key: &FullName, view: &ViewLike) -> Self {
+    fn from_view(context: &impl ParseContext, key: &FullName, view: &View) -> Self {
         let support = if view.is_materialized() {
             ViewDeleteSupport::read_only()
         } else {

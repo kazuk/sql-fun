@@ -54,7 +54,7 @@ use crate::sem::{CastDefinition, OperatorKind};
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Function, Operator, Table},
+    catalog_objects::{Cast, Function, Operator, Table, View},
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -88,7 +88,7 @@ use crate::{
         SourcePathWithSpan, TableId, TextSearchConfigurationDefinition,
         TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
         TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, TypeReferences,
-        VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
+        VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport,
         ViewUpdateSupport, infer_from_catalog,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class,
@@ -241,7 +241,7 @@ pub(super) struct SchemaCatalog {
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     schema_comments: TrieMap<Option<String>>,
     comments: TrieMap<(ObjectKind, String)>,
-    views: LayeredCatalogMap<FullName, ViewLike>,
+    views: LayeredCatalogMap<FullName, View>,
     materialized_spaces: indexmap::IndexMap<FullName, Option<String>>,
     // None masks an inherited transform. A missing key falls back to the parent catalog.
     transforms: std::collections::HashMap<TransformIdentity, Option<TransformDefinition>>,
@@ -1048,7 +1048,7 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
         Ok(self)
     }
 
-    fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
+    fn store_rule_view(&mut self, target: &FullName, view: &View) {
         self.inner.catalog.insert_view(target, view);
     }
 }

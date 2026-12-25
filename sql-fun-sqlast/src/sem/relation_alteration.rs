@@ -7,6 +7,7 @@ use crate::{
         AlterRelationKind as AstAlterRelationKind, ColumnConstraint as AstColumnConstraint,
         Dialect as AstDialect, Role as AstRole,
     },
+    catalog_objects::View,
     context::{AlterTableApplicationError, ParseContext, SchemaFileContext},
     names::{FullName, LocalName, SchemaName, TableName},
     sem::{
@@ -15,7 +16,7 @@ use crate::{
         AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction, ColumnDrop,
         ColumnRename, Constraint, EngineFeatureValidation, IndexAlteration, Kind,
         OwnerSpecification, ReplicaIdentityChange, ResolutionFailure, RowSecurityChange, SemAst,
-        SourcePathWithSpan, ViewAlterRejection, ViewLike,
+        SourcePathWithSpan, ViewAlterRejection,
         alter_index::IndexTarget,
         alter_table::IndexAdoptions,
         problem::{IndexProblem, ViewProblem},
@@ -631,7 +632,7 @@ impl RelationAlteration {
     fn bound_view_statement(
         ast: &AstAlterRelation,
         name: &FullName,
-        view: &ViewLike,
+        view: &View,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<Option<SemAst>, AnalysisError> {
@@ -710,7 +711,7 @@ impl RelationAlteration {
         context: &impl ParseContext,
         name: &FullName,
         destination: &FullName,
-        view: &ViewLike,
+        view: &View,
         schema_move: bool,
     ) -> Option<ViewAlterRejection> {
         if schema_move && name == destination {
@@ -1376,7 +1377,7 @@ impl RelationAlteration {
     ) -> Result<SemAst, AnalysisError> {
         let view = expand_relation_search_path(context, name, |key| context.get_view_impl(key))
             .filter(|definition| definition.is_materialized() == materialized);
-        let Some(view) = view.map(ViewLike::id) else {
+        let Some(view) = view.map(View::id) else {
             context.report_analysis_problem(AnalysisProblem::view(
                 &ViewProblem::invalid_target(name),
             ))?;

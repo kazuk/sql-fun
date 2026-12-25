@@ -1,10 +1,11 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::View,
     names::{ColumnName, FullName},
     parse_statements,
     sem::{
-        ColumnDefinition, CreateTableAs, CreateView, PgBuiltInType, SemAst, ViewLike,
-        ViewMergeSupport, ViewMergeTriggers,
+        ColumnDefinition, CreateTableAs, CreateView, PgBuiltInType, SemAst, ViewMergeSupport,
+        ViewMergeTriggers,
     },
     test_helpers::{TestParseContext, create_cache_context, document_merge::catalog},
 };
@@ -32,10 +33,10 @@ pub(crate) fn install_view(context: &mut TestParseContext, materialized: bool) {
     let name = view_name();
     let view = if materialized {
         let definition = CreateTableAs::new(&name, &SemAst::select(&query), true);
-        ViewLike::from(&definition)
+        View::from(&definition)
     } else {
         let definition = CreateView::new(&name, &query, &[], &None, false);
-        ViewLike::from(&definition)
+        View::from(&definition)
     };
     context.set_get_view_impl_result(&name, &Some(view.clone()));
 }

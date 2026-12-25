@@ -14,6 +14,7 @@ use ::sql_fun_server_api::payloads::{
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
+    catalog_objects::View,
     context::{
         BaseParseContext, NamedCatalogKind,
         dependency::{DependencyIdentity, DependencyRegistration},
@@ -21,14 +22,14 @@ use ::sql_fun_sqlast::{
     names::{ColumnName, FullName},
     sem::{
         AlterView, CreateTableAs, CreateView, SemScalarExpr, SourcePathWithSpan, ViewCheckOption,
-        ViewLike, ViewOption,
+        ViewOption,
     },
 };
 
 pub(super) struct ViewTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     name: &'a FullName,
-    view: &'a ViewLike,
+    view: &'a View,
     definition: &'a CreateView,
 }
 
@@ -36,7 +37,7 @@ impl<'a> ViewTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
         name: &'a FullName,
-        view: &'a ViewLike,
+        view: &'a View,
     ) -> Option<Self> {
         Some(Self {
             catalog,
@@ -141,12 +142,12 @@ impl DescribeTarget for ViewTarget<'_> {
 
 pub(super) struct MaterializedViewTarget<'a> {
     catalog: &'a dyn BaseParseContext,
-    view: &'a ViewLike,
+    view: &'a View,
     definition: &'a CreateTableAs,
 }
 
 impl<'a> MaterializedViewTarget<'a> {
-    pub(super) fn new(catalog: &'a dyn BaseParseContext, view: &'a ViewLike) -> Option<Self> {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, view: &'a View) -> Option<Self> {
         Some(Self {
             catalog,
             view,
@@ -219,14 +220,14 @@ fn alterations(history: &[AlterView]) -> DescribeMetadata<Vec<DescribeLocation>>
     })
 }
 
-fn view_owner(view: &ViewLike) -> Option<String> {
+fn view_owner(view: &View) -> Option<String> {
     let owner = view.owner()?;
     owner.name().or(owner.session_keyword()).map(str::to_owned)
 }
 
 fn dependencies(
     catalog: &dyn BaseParseContext,
-    view: &ViewLike,
+    view: &View,
 ) -> DescribeMetadata<Vec<DescribeReference>> {
     let relation = DependencyIdentity::View(view.id());
     let defaults = view
@@ -241,7 +242,7 @@ fn dependencies(
 
 fn dependents(
     catalog: &dyn BaseParseContext,
-    view: &ViewLike,
+    view: &View,
 ) -> DescribeMetadata<Vec<DescribeReference>> {
     let relation = DependencyIdentity::View(view.id());
     related_references(
@@ -269,7 +270,7 @@ fn view_option(option: &ViewOption) -> Result<DescribeViewOption, JsonRpcError> 
 // Both view kinds expose the same SQL query and result-column contract.
 pub(super) fn describe_query(
     catalog: &dyn BaseParseContext,
-    view: &ViewLike,
+    view: &View,
 ) -> Result<DescribeViewQuery, JsonRpcError> {
     let query = view.query();
     let columns = query

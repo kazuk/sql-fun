@@ -57,9 +57,9 @@ committed diffs. Preserve technical meaning, identifiers, examples and unrelated
 text. Deletions and pure renames may have no new prose. Report only actionable
 findings with the location, reader impact and suggested correction.
 
-Stop on findings or incomplete checks. Never edit files, stage changes, commit
-or rewrite history during this skill. The caller makes corrections and invokes
-the skill again on the completed revision.
+Stop on findings or incomplete checks. Never edit files, stage changes, or commit
+during this skill. The caller makes corrections and invokes the skill again
+on the completed revision.
 
 ## Before PR submission
 

@@ -7,7 +7,7 @@ use crate::{
         ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
     },
     catalog_objects::Table as CatalogTable,
-    context::{ParseContext, TableInfoRead, dependency::DependencyIdentity},
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{AliasName, ColumnName, FullName, OperatorName, TableName},
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
@@ -20,6 +20,7 @@ use crate::{
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 /// An analyzed RANGE endpoint component. Expressions are never evaluated.
@@ -1317,7 +1318,7 @@ impl ForeignTableDefinition {
     ) -> Result<Option<CheckConstraint>, AnalysisError> {
         let target = TableName::from(self.name().clone());
         let scope = ScalarAnalysisContext::declared_columns(
-            std::borrow::Cow::Owned(self.columns().check_scope_columns()),
+            Cow::Owned(self.columns().check_scope_columns()),
             &target,
             None,
         );
@@ -1447,7 +1448,7 @@ impl CreateTable {
     }
     fn direct_partitions<'a>(
         &self,
-        context: &'a impl TableInfoRead,
+        context: &'a impl ParseContext,
     ) -> impl Iterator<Item = &'a CatalogTable> {
         context
             .partition_children(&DependencyIdentity::table(self.id()))
@@ -1494,7 +1495,7 @@ impl CreateTable {
     }
     fn partition_ancestors<'a>(
         &'a self,
-        context: &'a (impl TableInfoRead + ?Sized),
+        context: &'a impl ParseContext,
     ) -> impl Iterator<Item = &'a CatalogTable> {
         let mut parent = self.partition_parent();
         std::iter::from_fn(move || {
@@ -1545,9 +1546,9 @@ impl CreateTable {
     /// Column metadata including the current partition ancestors' NOT NULL constraints.
     pub fn effective_columns<'a>(
         &'a self,
-        context: &(impl TableInfoRead + ?Sized),
-    ) -> std::borrow::Cow<'a, ColumnCollection> {
-        let mut columns = std::borrow::Cow::Borrowed(self.declared_columns());
+        context: &impl ParseContext,
+    ) -> Cow<'a, ColumnCollection> {
+        let mut columns = Cow::Borrowed(self.declared_columns());
         for parent in self.partition_ancestors(context) {
             for (name, _) in parent.declared_columns().named_columns() {
                 if parent
@@ -1566,7 +1567,7 @@ impl CreateTable {
     /// Incompatible same-name checks remain visible as rejected constraints.
     pub fn effective_constraints(
         &self,
-        context: &(impl TableInfoRead + ?Sized),
+        context: &impl ParseContext,
     ) -> Result<Vec<Constraint>, AnalysisError> {
         let mut result = self
             .catalog_constraints()
@@ -1606,7 +1607,7 @@ impl CreateTable {
 
     pub(crate) fn partition_check_conflict(
         &self,
-        context: &impl TableInfoRead,
+        context: &impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         if self.is_partition() {
             for constraint in self.effective_constraints(context)? {
@@ -1713,7 +1714,7 @@ impl CreateTable {
     }
     pub(crate) fn materialize_partition_constraints(
         &mut self,
-        context: &impl TableInfoRead,
+        context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
         for constraint in self.effective_constraints(context)? {
             match &constraint {
@@ -2279,10 +2280,7 @@ impl InheritanceRow<'_> {
                 let table = context.foreign_table_by_id(*parent).ok_or_else(|| {
                     AnalysisError::unexpected_input_error("resolved foreign parent")
                 })?;
-                (
-                    std::borrow::Cow::Borrowed(table.columns()),
-                    table.checks().to_vec(),
-                )
+                (Cow::Borrowed(table.columns()), table.checks().to_vec())
             }
             _ => return AnalysisError::raise_unexpected_input("inheritance parent"),
         };
@@ -2299,7 +2297,7 @@ impl InheritanceRow<'_> {
             );
         }
         let scope = ScalarAnalysisContext::declared_columns(
-            std::borrow::Cow::Owned(self.columns.check_scope_columns()),
+            Cow::Owned(self.columns.check_scope_columns()),
             &self.name,
             self.id,
         );

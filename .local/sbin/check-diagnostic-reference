@@ -568,9 +568,11 @@ def verify_source_witness(root):
             if ts[i:i + 2] == ['include', '!']:
                 stop = end(ts, i + 2)
                 expression = ts[i:stop]
-                allowed = [lex('include!(concat!(env!("OUT_DIR"), "' + name + '"))')
-                           for name in ('/lexer.rs', '/parser.rs')]
-                if relative != 'sql-fun-sqlast/src/sqlite_parser.rs' or expression not in allowed:
+                allowed = {
+                    'sql-fun-sqlast/src/sqlite_parser/lexer.rs': lex('include!(concat!(env!("OUT_DIR"), "/lexer.rs"))'),
+                    'sql-fun-sqlast/src/sqlite_parser/parser.rs': lex('include!(concat!(env!("OUT_DIR"), "/parser.rs"))'),
+                }
+                if expression != allowed.get(relative):
                     raise InvalidSource(f'unsupported included production source: {relative}')
         counts = {name: ts.count(name) for name in sorted(names) if name in ts}
         if counts:

@@ -7,14 +7,14 @@ use crate::{
     catalog_objects::{Cast, Function, Operator, Table, Type},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
-        CursorBindings, DiagnosticContext, ForeignDataWrapperId, ForeignServerBinding,
-        ForeignServerId, ForeignTableBinding, FrozenBaseContext, FunctionInfoRead,
-        FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead, MappingCatalog,
-        MutSourcePathWithSpan, OperatorInfoRead, OwnershipCatalog, ParameterTypeHints,
-        ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead, SequenceInfoWrite,
-        ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite, TransformationInfoWrite,
-        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
-        ViewInfoWrite, WrapperCatalog,
+        CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
+        ForeignServerBinding, ForeignServerId, ForeignTableBinding, FrozenBaseContext,
+        FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
+        MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OwnershipCatalog,
+        ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead,
+        SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
+        TransformationInfoWrite, TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead,
+        TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -59,7 +59,7 @@ pub struct TestContext<Constraints> {
     text_search_parsers: HashMap<FullName, TextSearchParserDefinition>,
     text_search_configurations: HashMap<FullName, TextSearchConfigurationDefinition>,
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
-    event_triggers: HashMap<String, EventTriggerDefinition>,
+    event_triggers: EventTriggerCatalog,
     foreign_data_wrappers: WrapperCatalog,
     foreign_tables: HashMap<FullName, ForeignTableDefinition>,
     foreign_servers: ServerCatalog,
@@ -812,17 +812,20 @@ impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constrain
 }
 
 impl crate::context::EventTriggerInfoWrite for TestParseContext {
-    fn replace_event_trigger(&mut self, old: &str, definition: &EventTriggerDefinition) {
-        self.event_triggers.remove(old);
-        self.register_event_trigger(definition);
+    fn replace_event_trigger(
+        &mut self,
+        old: &str,
+        definition: &EventTriggerDefinition,
+    ) -> Result<(), AnalysisError> {
+        self.event_triggers.replace(old, definition)
     }
     fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError> {
-        self.event_triggers.remove(change.name());
+        self.event_triggers
+            .remove(change.name(), change.removal_source().source_span());
         Ok(())
     }
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
-        self.event_triggers
-            .insert(definition.name().to_owned(), definition.clone());
+        self.event_triggers.register(definition);
     }
 }
 
@@ -921,6 +924,9 @@ impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext
     }
     fn mappings(&self) -> Option<&MappingCatalog> {
         Some(&self.user_mappings)
+    }
+    fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
+        Some(&self.event_triggers)
     }
     fn servers(&self) -> Option<&ServerCatalog> {
         Some(&self.foreign_servers)
@@ -1213,9 +1219,10 @@ impl ParseContext for TestParseContext {
         if let Some(identity) = alteration.applied_identity() {
             if let OwnershipIdentity::Legacy(key) = identity
                 && key.kind() == ObjectKind::EVENT_TRIGGER
-                && let Some(trigger) = self.event_triggers.get_mut(key.name().name().as_str())
+                && self
+                    .event_triggers
+                    .change_owner(key.name().name().as_str(), alteration.owner())
             {
-                trigger.change_owner(alteration.owner());
                 return Ok(self);
             }
             let definition = OwnedObjectDefinition::new(identity, Some(alteration.owner()));

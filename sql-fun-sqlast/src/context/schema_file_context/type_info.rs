@@ -2,8 +2,9 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Type,
     context::{
-        BaseParseContext, ExtensionInfoRead, FrozenCatalog, GetSourcePathWithSpanOpt,
-        MappingCatalog, ServerCatalog, TypeId, TypeInfoRead, TypeInfoWrite, WrapperCatalog,
+        BaseParseContext, EventTriggerCatalog, ExtensionInfoRead, FrozenCatalog,
+        GetSourcePathWithSpanOpt, MappingCatalog, ServerCatalog, TypeId, TypeInfoRead,
+        TypeInfoWrite, WrapperCatalog,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
         },
@@ -274,6 +275,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn mappings(&self) -> Option<&MappingCatalog> {
         Some(&self.user_mappings)
+    }
+    fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
+        Some(&self.event_triggers)
     }
     fn languages(&self) -> Option<&LanguageCatalog> {
         Some(&self.languages)

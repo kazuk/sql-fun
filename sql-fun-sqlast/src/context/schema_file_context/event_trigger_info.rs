@@ -19,39 +19,30 @@ use crate::{
 
 impl crate::context::EventTriggerInfoRead for SchemaCatalog {
     fn event_trigger(&self, name: &str) -> Option<&EventTriggerDefinition> {
-        match self.event_triggers.get(name) {
-            Some(definition) => definition.as_ref(),
-            None => self.base.event_trigger(name),
-        }
+        self.event_triggers.get(name)
     }
 }
 
 impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
         let name = definition.name();
-        self.inner
-            .catalog
-            .event_triggers
-            .insert(name.to_owned(), Some(definition.clone()));
+        self.inner.catalog.event_triggers.register(definition);
         self.register_callback(definition);
         self.record_named_extension_member(
             ObjectKind::EVENT_TRIGGER,
             &FullName::from_local_name(name),
         );
     }
-    fn replace_event_trigger(&mut self, old: &str, definition: &EventTriggerDefinition) {
+    fn replace_event_trigger(
+        &mut self,
+        old: &str,
+        definition: &EventTriggerDefinition,
+    ) -> Result<(), AnalysisError> {
         let name = definition.name();
-        self.inner
-            .catalog
-            .event_triggers
-            .insert(name.to_owned(), Some(definition.clone()));
+        self.inner.catalog.event_triggers.replace(old, definition)?;
         if old == name {
-            return;
+            return Ok(());
         }
-        self.inner
-            .catalog
-            .event_triggers
-            .insert(old.to_owned(), None);
         self.clear_dependencies(&DependencyIdentity::EventTrigger(old.to_owned()));
         self.register_callback(definition);
         let new = FullName::from_local_name(name);
@@ -69,6 +60,7 @@ impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
             );
             self.update_extension_dependencies(&change);
         }
+        Ok(())
     }
     fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError> {
         if let Some(plan) = change.removals() {
@@ -128,7 +120,7 @@ impl CatalogDependent for DependentEventTrigger {
             .inner
             .catalog
             .event_triggers
-            .insert(self.0.clone(), None);
+            .remove(&self.0, source.source_span());
         Ok(())
     }
 }
@@ -138,8 +130,8 @@ mod test_event_trigger_removal {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead, ParseContext,
-            dependency::DependencyIdentity,
+            BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead, OwnershipInfoRead,
+            ParseContext, dependency::DependencyIdentity,
         },
         names::FullName,
         sem::{DropDependencyBehavior, EventTriggerEvent, OwnershipIdentity, SemAst},
@@ -226,13 +218,16 @@ mod test_event_trigger_removal {
         assert_eq!(current.function(), &callback);
         assert_eq!(current.mode(), EventTriggerMode::Always);
         assert!(current.owner().unwrap().is_session_dependent());
+        let id = parent.event_triggers().unwrap().binding_id("audit");
+        assert_eq!(snapshot.event_triggers().unwrap().binding_id("New"), id);
         let rejected = apply(
             child(snapshot.clone()),
-            r#"
-            ALTER EVENT TRIGGER "New" OWNER TO unknown_role;
-            ALTER EVENT TRIGGER "New" RENAME TO audit;
-        "#,
+            r#"ALTER EVENT TRIGGER "New" OWNER TO unknown_role"#,
         )?;
+        assert_eq!(rejected.catalog().event_triggers.binding_id("New"), id);
+        assert_eq!(rejected.event_trigger("New"), Some(current));
+        let rejected = apply(rejected, r#"ALTER EVENT TRIGGER "New" RENAME TO audit"#)?;
+        let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback));
         let result =
             apply_ownership_sql(rejected, r#"DROP EVENT TRIGGER IF EXISTS "New" CASCADE"#)?;
         let SemAst::EventTriggerChange(change) = result.ast() else {
@@ -259,11 +254,61 @@ mod test_event_trigger_removal {
         )?;
         assert!(detached.problems().is_empty(), "{:?}", detached.problems());
         assert!(detached.event_trigger("New").is_none());
-        let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback));
+        assert!(removed.catalog().event_triggers.was_removed("New", id));
         assert_eq!(detached.direct_dependents(&routine).len(), 1);
         assert_eq!(removed.direct_dependents(&routine).len(), 1);
         assert_eq!(parent.event_trigger("audit"), Some(initial));
         assert!(parent.event_trigger("New").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_rename_preserves_both_bindings_and_edges() -> testresult::TestResult {
+        let (builtin, callback) = test_helpers::event_trigger_catalog("18");
+        let snapshot = apply(
+            child(builtin.freeze()),
+            "CREATE EXTENSION ext;
+             CREATE EVENT TRIGGER original ON sql_drop EXECUTE FUNCTION public.callback();
+             ALTER EXTENSION ext ADD EVENT TRIGGER original;
+             CREATE EVENT TRIGGER audit ON ddl_command_end EXECUTE FUNCTION public.callback();",
+        )?
+        .freeze();
+        let rejected = apply(
+            child(snapshot.clone()),
+            "ALTER EVENT TRIGGER original RENAME TO audit",
+        )?;
+        assert_eq!(rejected.problems().len(), 1);
+        for key in ["original", "audit"] {
+            let name = FullName::from_local_name(key);
+            let kind = ObjectKind::EVENT_TRIGGER;
+            let member = OwnershipIdentity::named(kind, &name);
+            let trigger = DependencyIdentity::EventTrigger(key.to_owned());
+            assert_eq!(
+                rejected.catalog().event_triggers.binding_id(key),
+                snapshot.event_triggers().unwrap().binding_id(key)
+            );
+            assert_eq!(rejected.event_trigger(key), snapshot.event_trigger(key));
+            assert_eq!(
+                rejected.ownership_definitions(kind, &name),
+                snapshot.ownership_definitions(kind, &name)
+            );
+            assert_eq!(
+                rejected.extension_membership(&member),
+                snapshot.extension_membership(&member)
+            );
+            assert_eq!(
+                rejected.direct_dependencies(&trigger),
+                snapshot.direct_dependencies(&trigger)
+            );
+        }
+        let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback));
+        let extension = DependencyIdentity::Extension("ext".into());
+        for source in [&routine, &extension] {
+            assert_eq!(
+                rejected.direct_dependents(source),
+                snapshot.direct_dependents(source)
+            );
+        }
         Ok(())
     }
 

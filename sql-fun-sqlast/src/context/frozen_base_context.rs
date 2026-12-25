@@ -3,7 +3,8 @@ use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{Table, Type},
     context::{
-        BaseContext, BaseParseContext, MappingCatalog, ServerCatalog, TypeId, WrapperCatalog,
+        BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, ServerCatalog, TypeId,
+        WrapperCatalog,
         schema_file_context::layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
     },
     names::FullName,
@@ -23,6 +24,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn mappings(&self) -> Option<&MappingCatalog> {
+        None
+    }
+    fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
         None
     }
     fn languages(&self) -> Option<&LanguageCatalog> {
@@ -108,6 +112,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn mappings(&self) -> Option<&MappingCatalog> {
         self.0.mappings()
+    }
+    pub(super) fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
+        self.0.event_triggers()
     }
     pub(super) fn languages(&self) -> Option<&LanguageCatalog> {
         self.0.languages()

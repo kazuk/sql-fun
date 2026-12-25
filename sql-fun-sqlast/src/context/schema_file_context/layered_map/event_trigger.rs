@@ -1,0 +1,195 @@
+//! Keep event trigger storage identity independent of name-based SQL ownership.
+use crate::{
+    context::{
+        FrozenBaseContext,
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
+    },
+    sem::{AnalysisError, EventTriggerDefinition, OwnerSpecification, SourcePathWithSpan},
+};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Clone, Debug)]
+struct EventTriggerBinding {
+    id: u64,
+    definition: EventTriggerDefinition,
+}
+
+impl EventTriggerBinding {
+    fn allocate_id() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("event trigger identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return previous,
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
+impl Definition<String> for EventTriggerBinding {
+    type Id = u64;
+    type Deletion = Option<SourcePathWithSpan>;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
+        base.event_triggers()?.0.get(key)
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.event_triggers()?.0.by_id(id)?.0)
+    }
+    fn inherited_deletion<'a>(
+        base: &'a FrozenBaseContext,
+        key: &String,
+    ) -> Option<(&'a Self, &'a Self::Deletion)> {
+        base.event_triggers()?.0.deleted(key)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct EventTriggerCatalog(LayeredCatalogMap<String, EventTriggerBinding>);
+
+impl EventTriggerCatalog {
+    pub(crate) fn new(base: &FrozenBaseContext) -> Self {
+        Self(LayeredCatalogMap::new(base))
+    }
+    pub(crate) fn get(&self, name: &str) -> Option<&EventTriggerDefinition> {
+        Some(&self.0.get(&name.to_owned())?.definition)
+    }
+
+    pub(crate) fn register(&mut self, definition: &EventTriggerDefinition) {
+        self.0.insert(
+            &definition.name().to_owned(),
+            EventTriggerBinding {
+                id: EventTriggerBinding::allocate_id(),
+                definition: definition.clone(),
+            },
+        );
+    }
+
+    pub(crate) fn replace(
+        &mut self,
+        old: &str,
+        definition: &EventTriggerDefinition,
+    ) -> Result<(), AnalysisError> {
+        let old = old.to_owned();
+        let new = definition.name().to_owned();
+        if old != new {
+            self.0.rekey(&old, &new)?;
+        }
+        let binding = self.0.get(&new).ok_or(RekeyError::MissingSource)?;
+        self.0.insert(
+            &new,
+            EventTriggerBinding {
+                id: binding.id,
+                definition: definition.clone(),
+            },
+        );
+        Ok(())
+    }
+
+    pub(crate) fn change_owner(&mut self, name: &str, owner: &OwnerSpecification) -> bool {
+        let key = name.to_owned();
+        let Some(mut binding) = self.0.get(&key).cloned() else {
+            return false;
+        };
+        binding.definition.change_owner(owner);
+        self.0.insert(&key, binding);
+        true
+    }
+
+    pub(in crate::context) fn is_locally_masked(&self, name: &str) -> bool {
+        self.0.is_locally_masked(&name.to_owned())
+    }
+
+    pub(crate) fn remove(&mut self, name: &str, source: Option<&SourcePathWithSpan>) {
+        let key = name.to_owned();
+        if let Some(binding) = self.0.get(&key) {
+            self.0.remove(&key, binding.clone(), source.cloned());
+        }
+    }
+}
+
+#[cfg(test)]
+impl EventTriggerCatalog {
+    pub(in crate::context) fn binding_id(&self, name: &str) -> u64 {
+        let id = self.0.get(&name.to_owned()).unwrap().id;
+        let (key, binding) = self.0.by_id(id).unwrap();
+        assert_eq!(key, name);
+        assert_eq!(binding.definition.name(), name);
+        id
+    }
+
+    pub(in crate::context) fn was_removed(&self, name: &str, id: u64) -> bool {
+        self.0.by_id(id).is_none()
+            && self
+                .0
+                .deleted(&name.to_owned())
+                .is_some_and(|(binding, source)| binding.id == id && source.is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        ast::ObjectKind,
+        context::{
+            EventTriggerInfoRead, EventTriggerInfoWrite, FrozenCatalog, OwnershipInfoRead,
+            ParseContext,
+        },
+        names::FullName,
+        sem::{OwnedObjectDefinition, OwnershipIdentity},
+        test_helpers::{apply, event_trigger_catalog, schema_creation_child as child},
+    };
+
+    #[test]
+    fn frozen_test_bindings_survive_alter_and_mask_old_ownership() -> testresult::TestResult {
+        let (mut base, _) = event_trigger_catalog("18");
+        let kind = ObjectKind::EVENT_TRIGGER;
+        let name = FullName::from_local_name("audit");
+        let identity = OwnershipIdentity::named(kind, &name);
+        let ownership = OwnedObjectDefinition::new(&identity, None);
+        base.insert_owned_object(&ownership);
+        let inventory = child(base.clone().freeze()).freeze();
+        assert_eq!(inventory.ownership_definitions(kind, &name), [ownership]);
+
+        let create = "CREATE EVENT TRIGGER audit ON sql_drop EXECUTE FUNCTION public.callback()";
+        let seed = apply(child(inventory), create)?;
+        base.register_event_trigger(seed.event_trigger("audit").unwrap());
+        let id = base.event_triggers().unwrap().binding_id("audit");
+        let parent = base.freeze();
+        let altered = apply(child(parent.clone()), "ALTER EVENT TRIGGER audit DISABLE")?;
+        assert_eq!(altered.catalog().event_triggers.binding_id("audit"), id);
+        let moved = apply(altered, "ALTER EVENT TRIGGER audit RENAME TO renamed")?.freeze();
+        let catalog = moved.event_triggers().unwrap();
+        assert_eq!(catalog.binding_id("renamed"), id);
+        assert!(catalog.0.deleted(&"audit".to_owned()).is_none());
+        assert!(
+            child(moved.clone())
+                .ownership_definitions(kind, &name)
+                .is_empty()
+        );
+        let reused = apply(
+            child(moved),
+            &format!("{create}; ALTER EVENT TRIGGER audit OWNER TO CURRENT_USER"),
+        )?
+        .freeze();
+        assert_ne!(reused.event_triggers().unwrap().binding_id("audit"), id);
+        let owners = reused.ownership_definitions(kind, &name);
+        assert_eq!(owners.len(), 1);
+        assert!(owners[0].owner().unwrap().is_session_dependent());
+
+        let dropped = apply(child(parent.clone()), "DROP EVENT TRIGGER audit")?.freeze();
+        let next = child(dropped);
+        assert!(next.ownership_definitions(kind, &name).is_empty());
+        assert!(next.catalog().event_triggers.was_removed("audit", id));
+        let recreated = apply(next, create)?;
+        assert_ne!(recreated.catalog().event_triggers.binding_id("audit"), id);
+        assert_eq!(parent.event_triggers().unwrap().binding_id("audit"), id);
+        Ok(())
+    }
+}

@@ -98,7 +98,10 @@ pub(crate) use self::{
     schema_file_context::{
         DependentOperator, DependentOperatorClass, DependentOperatorFamily,
         IndexRenameTargetUpdate, OwnedIndex,
-        layered_map::{fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog},
+        layered_map::{
+            EventTriggerCatalog, fdw::WrapperCatalog, server::ServerCatalog,
+            user_mapping::MappingCatalog,
+        },
     },
     trigger_info::{bind_trigger_relation, trigger_relation_name},
     type_hint::ParameterTypeHints,

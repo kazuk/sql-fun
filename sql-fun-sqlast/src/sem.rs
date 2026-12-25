@@ -397,10 +397,10 @@ pub(crate) use self::{
 };
 #[cfg(test)]
 pub(crate) use self::{parameter_resolution::inference_runs, search_path::search_schemas};
-pub use crate::catalog_objects::ViewId;
 pub(crate) use crate::stack::with_stack;
 pub use crate::{
     AstAndContextPair,
+    catalog_objects::ViewId,
     create_access_method::AccessMethodKind,
     error::AnalysisError,
     event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode},

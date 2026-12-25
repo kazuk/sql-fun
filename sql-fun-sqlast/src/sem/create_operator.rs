@@ -12,7 +12,7 @@ use crate::{
     StringSpan, ast,
     ast::{Literal, ObjectKind, OperatorOption, OperatorOptionValue},
     catalog_objects::Operator,
-    context::{BaseContext, ParseContext},
+    context::ParseContext,
     names::{FullName, OperatorName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, ExactFunction,
@@ -125,9 +125,9 @@ impl OperatorIdentity {
 
     pub(crate) fn builtin_settings<'a>(
         &self,
-        catalog: &'a BaseContext,
+        lookup: impl FnOnce(&Self) -> Option<&'a Operator>,
     ) -> Option<&'a OperatorLinks> {
-        let definition = catalog.exact_operator(self)?;
+        let definition = lookup(self)?;
         match definition.kind() {
             OperatorKind::Binary => self.binary_entry(definition)?.settings(),
             OperatorKind::RightUnary => self.right_unary_entry(definition)?.settings(),
@@ -165,8 +165,8 @@ impl OperatorIdentity {
         ))
     }
 
-    pub(crate) fn exists_in(&self, catalog: &BaseContext) -> bool {
-        catalog.exact_operator(self).is_some_and(|definition| {
+    pub(crate) fn exists_in<'a>(&self, lookup: impl FnOnce(&Self) -> Option<&'a Operator>) -> bool {
+        lookup(self).is_some_and(|definition| {
             definition.has_operands(self.left.as_ref(), Some(&self.right))
         })
     }

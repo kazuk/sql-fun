@@ -375,7 +375,10 @@ impl OverloadVariant {
         let Some(ty) = self.ret_type() else {
             return false;
         };
-        ty.row_table_name(context).is_some()
+        let Some(definition) = ty.definition_from_catalog(context) else {
+            return false;
+        };
+        definition.row_table_name(context).is_some()
     }
 
     pub(crate) fn has_scalar_table_output(&self, context: &impl ParseContext) -> bool {
@@ -398,7 +401,14 @@ impl OverloadVariant {
         let Some(ty) = self.ret_type() else {
             return declared;
         };
-        if let Some(columns) = ty.definition_columns(context) {
+        if let Some(owned) = ty.type_definition()
+            && let Some(columns) = owned.row_columns(context)
+        {
+            return columns;
+        }
+        if let Some(definition) = ty.definition_from_catalog(context)
+            && let Some(columns) = definition.row_columns(context)
+        {
             return columns;
         }
         ColumnCollection::scalar_function_output(scalar_name, ty)

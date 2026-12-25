@@ -205,6 +205,8 @@ impl std::hash::Hash for CreateDomain {
 
 impl CreateDomain {
     pub(crate) fn row_table_name(&self, context: &impl ParseContext) -> Option<TableName> {
-        self.base_type()?.row_table_name(context)
+        self.base_type()?
+            .definition_from_catalog(context)?
+            .row_table_name(context)
     }
 }

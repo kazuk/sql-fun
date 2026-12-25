@@ -1178,8 +1178,9 @@ mod domain_member_tests {
     ) {
         let context = composite_domains::context(false).unwrap();
         let source = composite_domains::reference(source);
+        let definition = source.definition_from_catalog(&context).unwrap();
         assert_eq!(
-            composite_domains::definition_member(&source, &context, member),
+            definition.get_member_type(&context, member),
             expected.map(|name| composite_domains::reference(name).bind_in(&context))
         );
     }
@@ -1212,7 +1213,13 @@ mod domain_member_tests {
         let source = if cyclic { first } else { missing };
         assert!(source.row_columns(&context).is_none());
         assert!(source.member_access_problem(&context, "n").is_none());
-        assert!(composite_domains::definition_member(&source, &context, "n").is_none());
+        assert!(
+            source
+                .definition_from_catalog(&context)
+                .unwrap()
+                .get_member_type(&context, "n")
+                .is_none()
+        );
     }
 
     #[rstest::rstest]
@@ -1228,7 +1235,17 @@ mod domain_member_tests {
             source.member_access_problem(&context, "n").unwrap().code(),
             "member_access_requires_composite_type"
         );
-        assert!(composite_domains::definition_member(&source, &context, "n").is_none());
+        if let Some(owned) = source.type_definition() {
+            assert!(owned.get_member_type(&context, "n").is_none());
+            return;
+        }
+        assert!(
+            source
+                .definition_from_catalog(&context)
+                .unwrap()
+                .get_member_type(&context, "n")
+                .is_none()
+        );
     }
 }
 

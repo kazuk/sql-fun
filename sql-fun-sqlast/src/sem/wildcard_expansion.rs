@@ -362,7 +362,11 @@ impl WildcardTypedRecord {
         context: &impl ParseContext,
         index: usize,
     ) -> Option<Self> {
-        let table = function.ret_type().as_ref()?.row_table_name(context)?;
+        let table = function
+            .ret_type()
+            .as_ref()?
+            .definition_from_catalog(context)?
+            .row_table_name(context)?;
         Self::from_table(alias, &table, context, index)
     }
 

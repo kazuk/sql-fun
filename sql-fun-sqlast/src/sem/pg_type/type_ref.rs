@@ -8,7 +8,7 @@ use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
-        ColumnCollection as SemColumnCollection, CommonType, CreateDomain, TypeKind,
+        ColumnCollection as SemColumnCollection, CommonType, TypeKind,
         pg_type::{
             TypeDefinition, concrete_type::ConcreteTypeReference,
             dynamic_type::DynamicTypeReference,
@@ -566,43 +566,15 @@ impl TypeReference {
         context.type_reference_definition(self)
     }
 
-    pub(crate) fn definition_columns(
-        &self,
-        context: &impl ParseContext,
-    ) -> Option<SemColumnCollection> {
-        if let Some(owned) = self.type_definition() {
-            owned.row_columns(context)
-        } else {
-            self.definition_from_catalog(context)?.row_columns(context)
-        }
-    }
-
-    pub(crate) fn row_table_name(&self, context: &impl ParseContext) -> Option<TableName> {
-        if let Some(owned) = self.type_definition() {
-            owned.row_table_name(context)
-        } else {
-            self.definition_from_catalog(context)?
-                .row_table_name(context)
-        }
-    }
-
-    pub(crate) fn as_domain<'a>(
-        &'a self,
-        context: &'a impl ParseContext,
-    ) -> Option<&'a CreateDomain> {
-        if let Some(owned) = self.type_definition() {
-            owned.as_domain()
-        } else {
-            self.definition_from_catalog(context)?.as_domain()
-        }
-    }
-
     pub(crate) fn row_columns(&self, context: &impl ParseContext) -> Option<SemColumnCollection> {
         let base = context.composite_member_base(self)?;
         if base.is_array() == Some(true) {
             return None;
         }
-        base.definition_columns(context)
+        if let Some(owned) = base.type_definition() {
+            return owned.row_columns(context);
+        }
+        base.definition_from_catalog(context)?.row_columns(context)
     }
 
     pub(crate) fn owned_row_columns(&self) -> Option<SemColumnCollection> {

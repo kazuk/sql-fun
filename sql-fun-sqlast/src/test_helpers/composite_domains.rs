@@ -38,18 +38,3 @@ pub(crate) fn owned_domain(name: &str, base: &TypeReference) -> TypeReference {
         &Some(base.clone()),
     )))
 }
-
-pub(crate) fn definition_member(
-    source: &TypeReference,
-    context: &impl ParseContext,
-    member: &str,
-) -> Option<TypeReference> {
-    if let Some(owned) = source.type_definition() {
-        owned.get_member_type(context, member)
-    } else {
-        source
-            .definition_from_catalog(context)
-            .expect("test type is installed")
-            .get_member_type(context, member)
-    }
-}

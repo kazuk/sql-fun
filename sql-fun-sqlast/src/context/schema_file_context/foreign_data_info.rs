@@ -554,6 +554,9 @@ mod test_foreign_data_removal {
         let new_id = recreated.foreign_server("Exact.Name").unwrap().id();
         assert_ne!(old_id, new_id);
         let new_member = OwnershipIdentity::foreign_server(new_id);
+        assert_eq!(server_member.catalog_name(&parent).as_ref(), Some(&name));
+        assert!(server_member.catalog_name(&recreated).is_none());
+        assert_eq!(new_member.catalog_name(&recreated).as_ref(), Some(&name));
         let owners = recreated.ownership_definitions(ObjectKind::FOREIGN_SERVER, &name);
         assert_eq!(owners.len(), 1);
         assert_eq!(owners[0].identity(), &new_member);

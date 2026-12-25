@@ -870,7 +870,7 @@ mod foreign_partition_tests {
         let id = DependencyIdentity::ForeignTable(original.id());
         let dependencies = base.dependency_targets(&id);
         assert!(dependencies.contains(&DependencyIdentity::foreign_server(
-            original.server().unwrap().id()
+            original.server().unwrap()
         )));
         let attach = "ALTER TABLE p ATTACH PARTITION f FOR VALUES IN (1)";
         let attached = schema_postgres(attach, child(base.clone()))?.freeze();
@@ -896,10 +896,7 @@ mod foreign_partition_tests {
             for dependency in dependencies {
                 assert!(layer.dependency_targets(&id).contains(dependency));
             }
-            assert_eq!(
-                table.server().unwrap().name(),
-                original.server().unwrap().name()
-            );
+            assert_eq!(table.server().unwrap(), original.server().unwrap());
             assert_eq!(table.options().len(), 1);
             assert_eq!(table.column_options(&ColumnName::from("i")).len(), 1);
             assert_eq!(

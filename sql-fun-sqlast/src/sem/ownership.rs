@@ -153,6 +153,11 @@ impl OwnerSpecification {
 }
 
 impl ForeignServerId {
+    fn catalog_name(self, catalog: &dyn BaseParseContext) -> Option<FullName> {
+        Some(FullName::from_local_name(
+            catalog.foreign_server_by_id(self)?.name(),
+        ))
+    }
     fn ownership_name(self, context: &impl ParseContext) -> Option<FullName> {
         Some(FullName::from_local_name(
             context.foreign_server_by_id(self)?.name(),
@@ -164,6 +169,11 @@ impl ForeignServerId {
 }
 
 impl ForeignDataWrapperId {
+    fn catalog_name(self, catalog: &dyn BaseParseContext) -> Option<FullName> {
+        Some(FullName::from_local_name(
+            catalog.foreign_data_wrapper_by_id(self)?.name(),
+        ))
+    }
     fn ownership_name(self, context: &impl ParseContext) -> Option<FullName> {
         Some(FullName::from_local_name(
             context.foreign_data_wrapper_by_id(self)?.name(),
@@ -227,7 +237,7 @@ impl OwnershipIdentity {
         }
     }
     /// Name retained by a legacy lookup key or catalog object.
-    pub const fn legacy_name(&self) -> Option<&FullName> {
+    pub(crate) const fn legacy_name(&self) -> Option<&FullName> {
         match self {
             Self::Legacy(value) => Some(value.name()),
             Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
@@ -235,6 +245,14 @@ impl OwnershipIdentity {
     }
     pub(crate) const fn routine_name(&self) -> &FullName {
         self.legacy_name().expect("routine identity")
+    }
+    /// Return the object name for catalog descriptions without running semantic analysis.
+    pub fn catalog_name(&self, catalog: &dyn BaseParseContext) -> Option<FullName> {
+        match self {
+            Self::Legacy(value) => Some(value.name().clone()),
+            Self::ForeignServer(id) => id.catalog_name(catalog),
+            Self::ForeignDataWrapper(id) => id.catalog_name(catalog),
+        }
     }
     /// Resolve the name in this catalog, returning None for a dropped wrapper or server.
     pub fn name(&self, context: &impl ParseContext) -> Option<FullName> {

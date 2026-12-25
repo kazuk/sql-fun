@@ -31,25 +31,49 @@ impl UserMappingIdentity {
     }
 }
 
+/// Lookup results when one or both mapping references failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnresolvedMapping<S> {
+    principal: PrivilegeRole,
+    server: S,
+}
+
+impl<S> UnresolvedMapping<S> {
+    /// Role lookup outcome, including a missing role name.
+    pub const fn principal(&self) -> &PrivilegeRole {
+        &self.principal
+    }
+    /// Resolved creation ID or the missing server name, according to the target variant.
+    pub const fn server(&self) -> &S {
+        &self.server
+    }
+}
+
 /// Resolution of the two references in a user mapping statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MappingTarget {
     /// Both references resolved.
     Resolved(UserMappingIdentity),
     /// The role was missing on a known server.
-    MissingRole(PrivilegeRole, ForeignServerId),
+    MissingRole(UnresolvedMapping<ForeignServerId>),
     /// The server was missing. Keep the role lookup outcome as well.
-    MissingServer(PrivilegeRole, String),
+    MissingServer(UnresolvedMapping<String>),
 }
 
 impl MappingTarget {
     fn lookup(syntax: &UserMapping, context: &impl ParseContext) -> Self {
         let principal = PrivilegeRole::lookup(syntax.principal(), context);
         let Some(server) = context.foreign_server(syntax.server()) else {
-            return Self::MissingServer(principal, syntax.server().to_owned());
+            return Self::MissingServer(UnresolvedMapping {
+                principal,
+                server: syntax.server().to_owned(),
+            });
         };
         if principal.missing_name().is_some() {
-            return Self::MissingRole(principal, server.id());
+            return Self::MissingRole(UnresolvedMapping {
+                principal,
+                server: server.id(),
+            });
         }
         Self::Resolved(UserMappingIdentity {
             server: server.id(),
@@ -60,7 +84,8 @@ impl MappingTarget {
     const fn principal(&self) -> &PrivilegeRole {
         match self {
             Self::Resolved(key) => key.principal(),
-            Self::MissingRole(role, _) | Self::MissingServer(role, _) => role,
+            Self::MissingRole(target) => target.principal(),
+            Self::MissingServer(target) => target.principal(),
         }
     }
 
@@ -208,9 +233,11 @@ mod tests {
         };
         assert!(context.problems().is_empty());
         assert_eq!(skipped.effect(), &MappingEffect::Skip);
-        assert!(
-            matches!(skipped.target(), MappingTarget::MissingServer(PrivilegeRole::Public, name) if name == "absent")
-        );
+        let MappingTarget::MissingServer(target) = skipped.target() else {
+            panic!("expected missing server")
+        };
+        assert_eq!(target.principal(), &PrivilegeRole::Public);
+        assert_eq!(target.server(), "absent");
         assert!(skipped.identity().is_none());
 
         let (ast, context) =
@@ -370,6 +397,11 @@ mod tests {
             panic!("expected mapping")
         };
         assert!(change.server_resolved());
+        let MappingTarget::MissingRole(target) = change.target() else {
+            panic!("expected missing role")
+        };
+        assert_eq!(*target.server(), context.foreign_server("s").unwrap().id());
+        assert_eq!(target.principal().missing_name(), Some("missing_role"));
         let problem = UserMappingProblem::missing_role("missing_role");
         assert_eq!(change.effect(), &MappingEffect::Reject(problem.clone()));
         assert!(

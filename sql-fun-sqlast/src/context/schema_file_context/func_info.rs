@@ -343,7 +343,14 @@ impl FunctionInfoWrite for SchemaFileContext {
         create_function: &CreateFunction,
         preserves_rows: bool,
     ) -> Result<Self, AnalysisError> {
-        let shell = Type::implicit_shell(create_function, &self);
+        let shell = create_function.implicit_shell().map(|definition| {
+            Type::implicit_shell(
+                definition,
+                create_function.implicit_shell_id(),
+                create_function.source(),
+                &self,
+            )
+        });
         let existing = OwnershipInfoRead::routine_definitions(&self, name);
         let mut candidates = Vec::new();
         let mut new_members = Vec::new();

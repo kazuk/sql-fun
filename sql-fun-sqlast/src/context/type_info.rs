@@ -183,23 +183,5 @@ pub(super) fn composite_member_base<'a>(
     context: &'a impl BaseParseContext,
     reference: &'a TypeReference,
 ) -> Option<&'a TypeReference> {
-    let mut base = reference;
-    let mut visited = std::collections::HashSet::new();
-    loop {
-        if base.is_array() == Some(true) {
-            return Some(base);
-        }
-        if !visited.insert(base) {
-            return None;
-        }
-        let domain = if let Some(owned) = base.type_definition() {
-            owned.as_domain()
-        } else {
-            type_reference_definition(context, base)?.as_domain()
-        };
-        let Some(domain) = domain else {
-            return Some(base);
-        };
-        base = domain.base_type()?;
-    }
+    reference.composite_member_base(|base| type_reference_definition(context, base))
 }

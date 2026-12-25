@@ -1,4 +1,4 @@
-use crate::catalog_objects::{ResolvedType, Type};
+use crate::catalog_objects::Type;
 use crate::sem::TableId;
 use crate::{
     context::BaseParseContext,
@@ -171,16 +171,11 @@ impl GeneratedArrayNames {
 pub(super) fn type_reference_definition<'a>(
     context: &'a impl BaseParseContext,
     reference: &'a TypeReference,
-) -> Option<ResolvedType<'a>> {
+) -> Option<&'a Type> {
     match reference {
-        TypeReference::Bound(bound) => context
-            .type_definition_impl(bound.id())
-            .map(ResolvedType::Catalog),
-        TypeReference::Unresolved(_) => context
-            .get_type(reference.full_name()?)
-            .map(ResolvedType::Catalog),
-        TypeReference::Failed(_) => None,
-        TypeReference::Dynamic(_) => reference.type_definition().map(ResolvedType::Dynamic),
+        TypeReference::Bound(bound) => context.type_definition_impl(bound.id()),
+        TypeReference::Unresolved(_) => context.get_type(reference.full_name()?),
+        TypeReference::Failed(_) | TypeReference::Dynamic(_) => None,
     }
 }
 
@@ -197,10 +192,16 @@ pub(super) fn composite_member_base<'a>(
         if !visited.insert(base) {
             return None;
         }
-        let definition = type_reference_definition(context, base)?;
-        if !definition.is_domain() {
-            return Some(base);
-        }
-        base = definition.domain_base()?;
+        let domain = match base.type_definition() {
+            Some(TypeDefinition::Domain(domain)) => domain,
+            Some(_) => return Some(base),
+            None => {
+                let Some(domain) = type_reference_definition(context, base)?.domain() else {
+                    return Some(base);
+                };
+                domain
+            }
+        };
+        base = domain.base_type()?;
     }
 }

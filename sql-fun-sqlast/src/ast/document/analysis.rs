@@ -445,9 +445,7 @@ fn is_json_text(value: &TypeReference, context: &impl ParseContext) -> bool {
     if value.same_catalog_type(&pg_type("bytea"), context) {
         return true;
     }
-    if let Some(definition) = value.definition_from_catalog(context)
-        && let Some(category) = definition.category(context)
-    {
+    if let Some(category) = value.category(context) {
         return category.code() == 'S';
     }
     false
@@ -971,12 +969,8 @@ fn coerce_json_default(
     }
     // String and bit-string targets use assignment coercion in PostgreSQL.
     if target
-        .definition_from_catalog(context)
-        .is_some_and(|definition| {
-            definition
-                .category(context)
-                .is_some_and(|category| matches!(category.code(), 'S' | 'V'))
-        })
+        .category(context)
+        .is_some_and(|category| matches!(category.code(), 'S' | 'V'))
     {
         let conversion = context.get_assignment_cast(&source, target);
         if conversion.is_none() {

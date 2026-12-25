@@ -73,8 +73,7 @@ impl MinMaxExpr {
         if base.is_array() == Some(true) {
             return Self::ordered(context, &base.element_type());
         }
-        let definition = base.definition_from_catalog(context);
-        if definition.is_some_and(|definition| definition.has_structural_ordering()) {
+        if base.has_structural_ordering(context) {
             return Some(true);
         }
         // PostgreSQL's default B-tree classes for these concrete families

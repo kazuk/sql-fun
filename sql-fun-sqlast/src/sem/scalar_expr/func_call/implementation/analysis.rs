@@ -16,7 +16,7 @@ use crate::{
     },
 };
 
-use ::sql_fun_core::IVec;
+use ::sql_fun_core::{IVec, analysis_problem::TypeDefinition as DiagnosticType};
 
 pub(super) fn aggregate_overload(
     context: &impl ContextParseContext,
@@ -568,7 +568,7 @@ impl FuncCallExpr {
             }
             && let Some(arg_val_type) = arg.get_type()
         {
-            let Some(t) = arg_def_type.definition_from_catalog(context) else {
+            let Some(t) = arg_def_type.definition_display(context) else {
                 AnalysisError::raise_unexpected_input(&format!(
                     "type {arg_def_type} not found in context"
                 ))?
@@ -597,6 +597,7 @@ impl FuncCallExpr {
                     cast
                 };
             } else if needs_cast.is_none() {
+                let t = DiagnosticType::new(&t.to_string());
                 context.report_analysis_problem(
                     AnalysisProblem::function_arg_implicit_cast_not_found(
                         func_name, index, t, &arg,

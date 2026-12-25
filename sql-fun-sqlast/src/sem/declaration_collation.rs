@@ -44,9 +44,7 @@ impl DeclarationCollation {
             (Some(name), None) | (None, Some(name)) => name,
         };
         let mut current = ty;
-        while let Some(definition) = current.definition_from_catalog(context)
-            && let Some(domain) = definition.domain()
-        {
+        while let Some(domain) = current.domain(context) {
             if let Some(name) = domain.declaration_collation().explicit_name() {
                 return name == explicit;
             }

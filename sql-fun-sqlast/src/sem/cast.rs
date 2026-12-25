@@ -442,10 +442,7 @@ impl CreateCast {
     }
 
     fn is_domain(reference: &TypeReference, context: &impl ParseContext) -> bool {
-        reference.is_array() != Some(true)
-            && reference
-                .definition_from_catalog(context)
-                .is_some_and(|ty| ty.is_domain())
+        reference.is_array() != Some(true) && reference.domain(context).is_some()
     }
 
     fn validated(
@@ -489,14 +486,11 @@ impl CreateCast {
     ) -> Result<TypeReference, AnalysisError> {
         let reference = OwnershipIdentity::argument_type_from_ast(ast, context)?
             .ok_or_else(|| Self::invalid("cast type does not exist"))?;
-        let definition = reference.definition_from_catalog(context);
-        if definition.is_some_and(|ty| {
-            ty.is_shell()
-                || (ty.is_builtin()
-                    && ty
-                        .intrinsic_category()
-                        .is_some_and(|category| category.code() == 'P'))
-        }) {
+        if reference.is_shell(context)
+            || reference
+                .builtin_category(context)
+                .is_some_and(|category| category.code() == 'P')
+        {
             return Err(Self::invalid(
                 "cast endpoint must be a defined non-pseudo type",
             ));

@@ -12,7 +12,7 @@ pub mod dependency;
 mod diagnostic;
 mod event_trigger_info;
 mod foreign_data_wrapper_info;
-use crate::catalog_objects::{ResolvedType, Type};
+use crate::catalog_objects::Type;
 pub use event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite};
 pub(crate) use schema_file_context::layered_map::fdw::WrapperCatalog;
 pub(crate) use schema_file_context::layered_map::server::ServerCatalog;
@@ -189,11 +189,8 @@ where
         self.type_definition_impl(id)
     }
 
-    /// Resolve the definition of a nominal or structural type reference.
-    fn type_reference_definition<'a>(
-        &'a self,
-        reference: &'a TypeReference,
-    ) -> Option<ResolvedType<'a>> {
+    /// Look up an installed type. Structural references own their definitions.
+    fn type_reference_definition<'a>(&'a self, reference: &'a TypeReference) -> Option<&'a Type> {
         type_info::type_reference_definition(self, reference)
     }
 

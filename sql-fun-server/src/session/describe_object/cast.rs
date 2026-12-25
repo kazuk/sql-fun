@@ -10,18 +10,19 @@ use ::sql_fun_server_api::payloads::{
     DescribeMetadata, DescribeReference,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::Cast,
     context::{
         BaseParseContext,
         dependency::{DependencyEdge, DependencyIdentity},
     },
-    sem::{CastContext, CastDefinition, CastMethod, TypeReference},
+    sem::{CastContext, CastMethod, TypeReference},
 };
 
 pub(super) struct CastTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     source: TypeReference,
     target: TypeReference,
-    definition: &'a CastDefinition,
+    definition: &'a Cast,
     identity: DependencyIdentity,
 }
 
@@ -30,7 +31,7 @@ impl<'a> CastTarget<'a> {
         catalog: &'a dyn BaseParseContext,
         source: TypeReference,
         target: TypeReference,
-        definition: &'a CastDefinition,
+        definition: &'a Cast,
     ) -> Self {
         let identity = DependencyIdentity::cast(&source, &target);
         Self {
@@ -157,8 +158,9 @@ mod tests {
     use crate::schema_cache::test_helpers::SchemaProject;
     use crate::session::describe_object::{DescribeTarget, cast::CastTarget};
     use ::sql_fun_sqlast::{
+        catalog_objects::Cast,
         names::FullName,
-        sem::{CastContext, CastDefinition, TypeReference},
+        sem::{CastContext, TypeReference},
     };
 
     #[tokio::test]
@@ -166,7 +168,7 @@ mod tests {
         let project = SchemaProject::new();
         let schema = project.initialized_schema(&project.service()).await;
         let name = FullName::with_schema("pg_catalog", "int4");
-        let definition = CastDefinition::new(CastContext::Assignment);
+        let definition = Cast::new(CastContext::Assignment);
         let target = CastTarget::new(
             schema.base_context(),
             TypeReference::concrete_type_ref(&name, false),

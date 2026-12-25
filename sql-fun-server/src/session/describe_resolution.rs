@@ -7,15 +7,15 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    catalog_objects::{Table, Type},
+    catalog_objects::{Cast, Table, Type},
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
         ForeignServerBinding,
     },
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodDefinition, BinaryOperatorDefinition, CastDefinition, CreateForeignDataWrapper,
-        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTrigger,
+        AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateFunction,
+        CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTrigger,
         ForeignTableDefinition, Kind as RelationKind, LanguageDefinition, OperatorClassDefinition,
         OperatorDefinition, OperatorFamily, OperatorFamilyKey, OverloadVariant, RuleIdentity,
         TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
@@ -47,7 +47,7 @@ pub(super) enum ResolvedTarget<'a> {
     BinaryOperator(&'a FullName, &'a BinaryOperatorDefinition),
     LeftUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
     RightUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
-    Cast(TypeReference, TypeReference, &'a CastDefinition),
+    Cast(TypeReference, TypeReference, &'a Cast),
     Rule(&'a CreateRule),
     Trigger(&'a CreateTrigger),
     OperatorClass(&'a OperatorClassDefinition),

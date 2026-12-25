@@ -7,13 +7,15 @@ use crate::context::{
     trigger_info::DependentTrigger,
 };
 use crate::context::{ServerCatalog, WrapperCatalog};
+#[cfg(test)]
+use crate::sem::CastDefinition;
 use crate::sem::ForeignTableDefinition;
 use crate::sem::IndexId;
 use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::Table,
+    catalog_objects::{Cast, Table},
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -32,10 +34,10 @@ use crate::{
     sem::{
         AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
-        CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
-        CreateExtension, CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema,
-        CreateSequence, CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation,
-        DropExtension, DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
+        CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateExtension,
+        CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema, CreateSequence,
+        CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension,
+        DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
         EventTriggerDefinition, ExtensionMembershipChange, ImplicitChange, InsertConflict, Kind,
         LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
@@ -252,7 +254,7 @@ pub(super) struct SchemaCatalog {
     transforms: std::collections::HashMap<TransformIdentity, Option<TransformDefinition>>,
     casts: std::collections::HashMap<
         TypeReference,
-        std::collections::HashMap<TypeReference, Option<CastDefinition>>,
+        std::collections::HashMap<TypeReference, Option<Cast>>,
     >,
     binary_operators: TrieMap<OperatorDefinition>,
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
@@ -2439,10 +2441,11 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_create_cast(mut self, statement: &CreateCast) -> Result<Self, AnalysisError> {
-        let (source, target, definition) = statement.entry();
+        let (source, target, _) = statement.entry();
         let source = source.bind_in(&self);
         let target = target.bind_in(&self);
         if !source.binding_failed() && !target.binding_failed() {
+            let definition = Cast::from_create_cast(statement, &self);
             let dependent = DependencyIdentity::cast(&source, &target);
             let DependencyIdentity::Cast(identity) = &dependent else {
                 unreachable!("cast identity");
@@ -2463,7 +2466,7 @@ impl ParseContext for SchemaFileContext {
                 Some(source.clone()),
                 Some(target.clone()),
             ]));
-            self.insert_cast(source, target, definition.clone());
+            self.insert_cast(source, target, definition);
         }
         Ok(self)
     }
@@ -3283,7 +3286,7 @@ impl crate::context::ViewMergeInfoRead for SchemaCatalog {
 }
 
 impl SchemaFileContext {
-    fn insert_cast(&mut self, source: TypeReference, target: TypeReference, cast: CastDefinition) {
+    fn insert_cast(&mut self, source: TypeReference, target: TypeReference, cast: Cast) {
         self.inner
             .catalog
             .casts
@@ -3300,7 +3303,11 @@ impl SchemaFileContext {
         target: &TypeReference,
         cast: CastDefinition,
     ) {
-        self.insert_cast(source.bind_if_known(self), target.bind_if_known(self), cast);
+        self.insert_cast(
+            source.bind_if_known(self),
+            target.bind_if_known(self),
+            cast.into(),
+        );
     }
 
     pub(crate) fn set_test_operator(&mut self, name: &str, operator: OperatorDefinition) {

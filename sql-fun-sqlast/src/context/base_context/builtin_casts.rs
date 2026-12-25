@@ -9,10 +9,11 @@ use std::{
 
 use crate::{
     TrieMap,
+    catalog_objects::Cast,
     context::{CastCatalogLayer, CastInfoRead, TypeInfoRead},
     names::FullName,
     sem::{
-        AnalysisError, CastContext, CastDefinition, TypeReference,
+        AnalysisError, CastContext, TypeReference,
         cast::{CastFunction, CastMethod},
     },
 };
@@ -32,7 +33,7 @@ pub struct CastInfo {
 // alias: source_type -> target_type -> CastInfo
 pub type CastMap = HashMap<String, HashMap<String, CastInfo>>;
 
-type LoadedCasts = (TrieMap<TrieMap<CastDefinition>>, HashSet<FullName>);
+type LoadedCasts = (TrieMap<TrieMap<Cast>>, HashSet<FullName>);
 
 impl PgBuiltinCasts {
     pub(super) fn load<P: AsRef<Path>>(
@@ -54,9 +55,9 @@ impl PgBuiltinCasts {
                     e => panic!("unexpected cast context {e}"),
                 };
                 let def = if matches!(ci.method, CastMethod::Function) {
-                    CastDefinition::function(cc, CastFunction::Builtin(ci.func.into()))
+                    Cast::function(cc, CastFunction::Builtin(ci.func.into()))
                 } else {
-                    CastDefinition::declared(cc, ci.method)
+                    Cast::declared(cc, ci.method)
                 };
                 if def.is_implicit_binary()
                     && masters.type_ordered(&FullName::with_schema("pg_catalog", &target))
@@ -109,11 +110,7 @@ impl CastInfoRead for BaseContextBaseContext {
         CastCatalogLayer::Builtin
     }
 
-    fn local_declared_cast(
-        &self,
-        source: &TypeReference,
-        target: &TypeReference,
-    ) -> Option<&CastDefinition> {
+    fn local_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<&Cast> {
         let source = self.types.bind(source.clone());
         let target = self.types.bind(target.clone());
         self.casts.get(&source)?.get(&target)
@@ -156,13 +153,13 @@ impl BaseContextBaseContext {
 #[cfg(test)]
 mod test_implicit_array_cast_nullability {
     use crate::{
-        catalog_objects::Type,
+        catalog_objects::{Cast, Type},
         context::{BaseParseContext, FrozenBaseContext, SchemaFileContext},
         names::ColumnName,
         sem::cast_resolution::CastResolution,
         sem::{
-            CastContext, CastDefinition, ColumnDefinition, ColumnReferenceExpr, PgBuiltInType,
-            ScalarConstExpr, SemScalarExpr, TypeDefinition, TypeReference, cast::CastFunction,
+            CastContext, ColumnDefinition, ColumnReferenceExpr, PgBuiltInType, ScalarConstExpr,
+            SemScalarExpr, TypeDefinition, TypeReference, cast::CastFunction,
         },
         test_helpers::{TestParseContext, conflict_masters::Masters},
     };
@@ -187,7 +184,7 @@ mod test_implicit_array_cast_nullability {
         let mut conversions = std::collections::HashMap::new();
         conversions.insert(
             catalog.types.bind(target.clone()),
-            CastDefinition::function(
+            Cast::function(
                 CastContext::implicit(),
                 CastFunction::Builtin("int4(jsonb)".into()),
             ),

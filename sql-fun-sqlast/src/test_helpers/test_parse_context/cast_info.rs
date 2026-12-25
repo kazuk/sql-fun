@@ -1,3 +1,4 @@
+use crate::catalog_objects::Cast;
 use std::{collections::HashSet, sync::OnceLock};
 
 use crate::{
@@ -25,7 +26,7 @@ impl TestParseContext {
             self.cast_declarations
                 .entry(source_type.clone())
                 .or_default()
-                .insert(target_type.clone(), definition);
+                .insert(target_type.clone(), definition.into());
         } else if let Some(targets) = self.cast_declarations.get_mut(source_type) {
             targets.remove(target_type);
             if targets.is_empty() {
@@ -56,7 +57,7 @@ impl TestParseContext {
                 .entry(source_type.clone())
                 .or_default()
                 .entry(target_type.clone())
-                .or_insert_with(|| CastDefinition::new(CastContext::implicit()));
+                .or_insert_with(|| Cast::new(CastContext::implicit()));
         }
     }
 }
@@ -71,11 +72,7 @@ impl<Constraints: std::fmt::Debug> CastInfoRead for TestContext<Constraints> {
         }))
     }
 
-    fn local_declared_cast(
-        &self,
-        source: &TypeReference,
-        target: &TypeReference,
-    ) -> Option<&CastDefinition> {
+    fn local_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<&Cast> {
         self.cast_declarations.get(source)?.get(target)
     }
 

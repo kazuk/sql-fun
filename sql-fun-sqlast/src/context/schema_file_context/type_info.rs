@@ -1,6 +1,7 @@
-use crate::context::WrapperCatalog;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
+use crate::context::{ForeignDataWrapperId, WrapperCatalog};
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
+use crate::sem::OwnedObjectDefinition;
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -261,6 +262,13 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn wrapper_ownership(&self, id: ForeignDataWrapperId) -> Option<&OwnedObjectDefinition> {
+        if let Some(definition) = self.ownership.wrapper(id) {
+            Some(definition)
+        } else {
+            self.base.wrapper_ownership(id)
+        }
+    }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
         Some(&self.foreign_data_wrappers)
     }

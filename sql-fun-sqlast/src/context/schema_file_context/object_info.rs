@@ -35,7 +35,8 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, CreateTable,
-        ExtensionMembershipChange, Kind, OwnershipIdentity, TypeDefinition, ViewLike,
+        ExtensionMembershipChange, Kind, OwnershipIdentity, OwnershipIdentityLegacy,
+        TypeDefinition, ViewLike,
     },
 };
 
@@ -455,85 +456,43 @@ impl SchemaFileContext {
         &self,
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
-        if let OwnershipIdentity::ForeignDataWrapper(id) = member {
-            return Some(DependentForeignData::wrapper_member(*id));
+        match member {
+            OwnershipIdentity::ForeignDataWrapper(id) => {
+                Some(DependentForeignData::wrapper_member(*id))
+            }
+            OwnershipIdentity::Legacy(key) => self.legacy_member_dependency(key),
         }
-        let name = member.legacy_name()?;
+    }
+
+    fn legacy_member_dependency(
+        &self,
+        member: &OwnershipIdentityLegacy,
+    ) -> Option<DependencyRegistration> {
+        let name = member.name();
         match member.kind() {
             ObjectKind::SCHEMA => Some(DependencyRegistration::schema_removal(
                 name.name().as_str(),
                 DependencyKind::ExtensionMember,
             )),
-            ObjectKind::FOREIGN_TABLE => {
-                let id = self.foreign_table(name)?.id();
-                Some(DependencyRegistration::new(
-                    DependencyIdentity::ForeignTable(id),
-                    DependencyKind::ExtensionMember,
-                    Arc::new(id),
-                ))
-            }
-            ObjectKind::TABLE => Some(DependentTable::extension_registration(
-                self.get_table_impl(name)?.id(),
-            )),
-            ObjectKind::SEQUENCE => Some(OwnedSequence::registration(
-                self.get_sequence_impl(name)?.id(),
-                DependencyKind::ExtensionMember,
-            )),
-            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => Some(DependentView::registration(
-                self.get_view_impl(name)?.id(),
-                DependencyKind::ExtensionMember,
-            )),
-            ObjectKind::TYPE | ObjectKind::DOMAIN => Some(DependentNamedType::registration(
-                self.type_id_impl(name)?,
-                DependencyKind::ExtensionMember,
-            )),
+            ObjectKind::FOREIGN_TABLE => self.foreign_table_member(name),
+            ObjectKind::TABLE => self.table_member(name),
+            ObjectKind::SEQUENCE => self.sequence_member(name),
+            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => self.view_member(name),
+            ObjectKind::TYPE | ObjectKind::DOMAIN => self.type_member(name),
             ObjectKind::FUNCTION | ObjectKind::PROCEDURE | ObjectKind::AGGREGATE => {
                 Some(DependentRoutine::extension_registration(member))
             }
             ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
-            ObjectKind::EVENT_TRIGGER => {
-                let trigger = self.event_trigger(name.name().as_str())?;
-                Some(DependentEventTrigger::registration(
-                    trigger.name(),
-                    DependencyKind::ExtensionMember,
-                ))
-            }
-            ObjectKind::FOREIGN_SERVER => Some(DependentForeignData::server_member(
-                self.foreign_server(name.name().as_str())?.name(),
-            )),
-            ObjectKind::ACCESS_METHOD => {
-                let method = self.access_method(name.name().as_str())?;
-                Some(DependentAccessMethod::registration(
-                    method.name(),
-                    DependencyKind::ExtensionMember,
-                ))
-            }
+            ObjectKind::EVENT_TRIGGER => self.event_trigger_member(name),
+            ObjectKind::FOREIGN_SERVER => self.foreign_server_member(name),
+            ObjectKind::ACCESS_METHOD => self.access_method_member(name),
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
-            ObjectKind::TEXT_SEARCH_PARSER => Some(DependentTextSearchParser::registration(
-                self.text_search_parser(name)?.name(),
-                DependencyKind::ExtensionMember,
-            )),
-            ObjectKind::CONVERSION => Some(DependentConversion::registration(
-                self.conversion(name)?.name(),
-                DependencyKind::ExtensionMember,
-            )),
-            ObjectKind::TEXT_SEARCH_TEMPLATE => Some(DependentTextSearchTemplate::registration(
-                self.text_search_template(name)?.name(),
-                DependencyKind::ExtensionMember,
-            )),
-            ObjectKind::TEXT_SEARCH_CONFIGURATION => {
-                Some(DependentTextSearchConfiguration::registration(
-                    self.text_search_configuration(name)?,
-                    DependencyKind::ExtensionMember,
-                ))
-            }
-            ObjectKind::TEXT_SEARCH_DICTIONARY => {
-                Some(DependentTextSearchDictionary::registration(
-                    self.text_search_dictionary(name)?.name(),
-                    DependencyKind::ExtensionMember,
-                ))
-            }
+            ObjectKind::TEXT_SEARCH_PARSER => self.text_search_parser_member(name),
+            ObjectKind::CONVERSION => self.conversion_member(name),
+            ObjectKind::TEXT_SEARCH_TEMPLATE => self.text_search_template_member(name),
+            ObjectKind::TEXT_SEARCH_CONFIGURATION => self.text_search_configuration_member(name),
+            ObjectKind::TEXT_SEARCH_DICTIONARY => self.text_search_dictionary_member(name),
             ObjectKind::LANGUAGE => Some(DependentLanguage::registration(
                 name,
                 DependencyKind::ExtensionMember,
@@ -548,6 +507,86 @@ impl SchemaFileContext {
         }
     }
 
+    fn text_search_dictionary_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentTextSearchDictionary::registration(
+            self.text_search_dictionary(name)?.name(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn text_search_configuration_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentTextSearchConfiguration::registration(
+            self.text_search_configuration(name)?,
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn text_search_template_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentTextSearchTemplate::registration(
+            self.text_search_template(name)?.name(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn conversion_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentConversion::registration(
+            self.conversion(name)?.name(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn text_search_parser_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentTextSearchParser::registration(
+            self.text_search_parser(name)?.name(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn foreign_server_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentForeignData::server_member(
+            self.foreign_server(name.name().as_str())?.name(),
+        ))
+    }
+    fn type_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentNamedType::registration(
+            self.type_id_impl(name)?,
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn view_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentView::registration(
+            self.get_view_impl(name)?.id(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn sequence_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(OwnedSequence::registration(
+            self.get_sequence_impl(name)?.id(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn table_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        Some(DependentTable::extension_registration(
+            self.get_table_impl(name)?.id(),
+        ))
+    }
+    fn foreign_table_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        let id = self.foreign_table(name)?.id();
+        Some(DependencyRegistration::new(
+            DependencyIdentity::ForeignTable(id),
+            DependencyKind::ExtensionMember,
+            Arc::new(id),
+        ))
+    }
+    fn event_trigger_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        let trigger = self.event_trigger(name.name().as_str())?;
+        Some(DependentEventTrigger::registration(
+            trigger.name(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
+    fn access_method_member(&self, name: &FullName) -> Option<DependencyRegistration> {
+        let method = self.access_method(name.name().as_str())?;
+        Some(DependentAccessMethod::registration(
+            method.name(),
+            DependencyKind::ExtensionMember,
+        ))
+    }
     pub(crate) fn enter_extension_script(&mut self, name: &str, schema: Option<&str>) {
         self.inner.catalog.dropped_extensions.remove(name);
         self.inner

@@ -554,9 +554,10 @@ impl ObjectPrivilegeChange {
             }
         }
         for identity in targets {
-            if matches!(identity.kind(), ObjectKind::TYPE | ObjectKind::DOMAIN)
+            if let OwnershipIdentity::Legacy(key) = identity
+                && matches!(key.kind(), ObjectKind::TYPE | ObjectKind::DOMAIN)
                 && context
-                    .get_type_impl(identity.legacy_name().expect("name-based identity"))
+                    .get_type_impl(key.name())
                     .is_some_and(|definition| definition.is_array() == Some(true))
             {
                 problems.push(PrivilegeProblem::ArrayTarget(identity.diagnostic(context)));

@@ -8,7 +8,7 @@ use crate::{
         schema_file_context::SchemaCatalog,
     },
     sem::{
-        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, TransformDefinition,
+        AnalysisError, ExtensionMembershipChange, OwnershipIdentityLegacy, TransformDefinition,
         TransformIdentity,
     },
 };
@@ -185,7 +185,7 @@ impl DependentTransform {
     }
 
     pub(super) fn extension_registration(
-        member: &OwnershipIdentity,
+        member: &OwnershipIdentityLegacy,
     ) -> Option<DependencyRegistration> {
         let identity = TransformIdentity::from_member(member)?;
         Some(Self::registration(

@@ -152,6 +152,26 @@ impl OwnerSpecification {
     }
 }
 
+impl ForeignDataWrapperId {
+    fn ownership_name(
+        self,
+        context: &(impl ForeignDataWrapperInfoRead + ?Sized),
+    ) -> Option<FullName> {
+        Some(FullName::from_local_name(
+            context.foreign_data_wrapper_by_id(self)?.name(),
+        ))
+    }
+    fn display_ownership(
+        self,
+        context: &(impl ForeignDataWrapperInfoRead + ?Sized),
+    ) -> Option<String> {
+        Some(format!(
+            "foreign data wrapper {}",
+            self.ownership_name(context)?
+        ))
+    }
+}
+
 /// Ownership and extension membership key for a resolved catalog object.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum OwnershipIdentity {
@@ -208,18 +228,14 @@ impl OwnershipIdentity {
     pub fn name(&self, context: &(impl ForeignDataWrapperInfoRead + ?Sized)) -> Option<FullName> {
         match self {
             Self::Legacy(value) => Some(value.name().clone()),
-            Self::ForeignDataWrapper(id) => Some(FullName::from_local_name(
-                context.foreign_data_wrapper_by_id(*id)?.name(),
-            )),
+            Self::ForeignDataWrapper(id) => id.ownership_name(context),
         }
     }
     /// Format a live catalog object including its kind and signature.
     pub fn display(&self, context: &(impl ForeignDataWrapperInfoRead + ?Sized)) -> Option<String> {
         match self {
             Self::Legacy(value) => Some(value.to_string()),
-            Self::ForeignDataWrapper(_) => {
-                Some(format!("foreign data wrapper {}", self.name(context)?))
-            }
+            Self::ForeignDataWrapper(id) => id.display_ownership(context),
         }
     }
     /// Exact input signature when supplied.
@@ -252,9 +268,8 @@ impl OwnershipIdentity {
     ) -> bool {
         match (self, definition) {
             (Self::Legacy(request), Self::Legacy(value)) => request.matches(value),
-            (Self::Legacy(request), Self::ForeignDataWrapper(_)) => {
-                request.kind() == ObjectKind::FOREIGN_DATA_WRAPPER
-                    && definition.name(context).as_ref() == Some(request.name())
+            (Self::Legacy(request), Self::ForeignDataWrapper(id)) => {
+                request.matches_wrapper(*id, context)
             }
             _ => self == definition,
         }
@@ -322,6 +337,14 @@ impl OwnershipIdentityLegacy {
         let mut value = self.clone();
         value.name = name.clone();
         value
+    }
+    fn matches_wrapper(
+        &self,
+        id: ForeignDataWrapperId,
+        context: &impl ForeignDataWrapperInfoRead,
+    ) -> bool {
+        self.kind == ObjectKind::FOREIGN_DATA_WRAPPER
+            && context.foreign_data_wrapper_id(self.name.name().as_str()) == Some(id)
     }
     pub(crate) fn matches(&self, definition: &Self) -> bool {
         OwnershipIdentity::accepts_owner_kind(self.kind, definition.kind)

@@ -7,7 +7,7 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    context::{BaseParseContext, CastCatalogLayer, ExtensionDefinition},
+    context::{BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId},
     names::{FullName, OperatorName},
     sem::{
         AccessMethodDefinition, BinaryOperatorDefinition, CastDefinition, CreateForeignDataWrapper,
@@ -35,7 +35,7 @@ pub(super) enum ResolvedTarget<'a> {
     Type(&'a TypeDefinition),
     Index(&'a CreateIndex),
     Extension(&'a str, ExtensionDefinition<'a>),
-    ForeignDataWrapper(&'a CreateForeignDataWrapper),
+    ForeignDataWrapper(ForeignDataWrapperId, &'a CreateForeignDataWrapper),
     ForeignServer(&'a ForeignServerDefinition),
     AccessMethod(&'a AccessMethodDefinition),
     TextSearchTemplate(&'a TextSearchTemplateDefinition),
@@ -81,7 +81,7 @@ impl ResolvedTarget<'_> {
             Self::Type(_) => Kind::Type,
             Self::Index(_) => Kind::Index,
             Self::Extension(..) => Kind::Extension,
-            Self::ForeignDataWrapper(_) => Kind::ForeignDataWrapper,
+            Self::ForeignDataWrapper(..) => Kind::ForeignDataWrapper,
             Self::ForeignServer(_) => Kind::ForeignServer,
             Self::AccessMethod(_) => Kind::AccessMethod,
             Self::TextSearchTemplate(_) => Kind::TextSearchTemplate,
@@ -124,10 +124,7 @@ fn lookup<'a>(
                 .extension_definition(name)
                 .map(|definition| Target::Extension(name, definition))
         }),
-        Key::ForeignDataWrapper(name) => {
-            global_entry(name, |name| catalog.foreign_data_wrapper(name))
-                .map(Target::ForeignDataWrapper)
-        }
+        Key::ForeignDataWrapper(name) => wrapper(catalog, name),
         Key::ForeignServer(name) => {
             global_entry(name, |name| catalog.foreign_server(name)).map(Target::ForeignServer)
         }
@@ -199,6 +196,12 @@ fn lookup<'a>(
             .map(Target::OperatorFamily),
     };
     Ok(target)
+}
+
+fn wrapper<'a>(catalog: &'a dyn BaseParseContext, name: &FullName) -> Option<ResolvedTarget<'a>> {
+    let id = global_entry(name, |name| catalog.foreign_data_wrapper_id(name))?;
+    let definition = catalog.foreign_data_wrapper_by_id(id)?;
+    Some(ResolvedTarget::ForeignDataWrapper(id, definition))
 }
 
 fn global_entry<'a, T>(name: &'a FullName, lookup: impl FnOnce(&'a str) -> Option<T>) -> Option<T> {

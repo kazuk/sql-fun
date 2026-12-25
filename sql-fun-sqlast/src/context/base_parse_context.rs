@@ -69,152 +69,6 @@ pub enum NamedCatalogKind<'a> {
     OperatorFamily(&'a str),
 }
 
-/// Categories used to filter a named object listing.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ListingKind {
-    /// Extension objects.
-    Extension,
-    /// ForeignDataWrapper objects.
-    ForeignDataWrapper,
-    /// ForeignServer objects.
-    ForeignServer,
-    /// AccessMethod objects.
-    AccessMethod,
-    /// TextSearchTemplate objects.
-    TextSearchTemplate,
-    /// TextSearchParser objects.
-    TextSearchParser,
-    /// TextSearchConfiguration objects.
-    TextSearchConfiguration,
-    /// TextSearchDictionary objects.
-    TextSearchDictionary,
-    /// Rule objects.
-    Rule,
-    /// Trigger objects.
-    Trigger,
-    /// OperatorClass objects.
-    OperatorClass,
-    /// OperatorFamily objects.
-    OperatorFamily,
-    /// Schema objects.
-    Schema,
-    /// Language objects.
-    Language,
-    /// Type objects.
-    Type,
-    /// Table objects.
-    Table,
-    /// View objects.
-    View,
-    /// MaterializedView objects.
-    MaterializedView,
-    /// Sequence objects.
-    Sequence,
-    /// Index objects.
-    Index,
-}
-impl NamedCatalogKind<'_> {
-    /// Category independent of the resource's parent or access method.
-    #[must_use]
-    pub const fn listing_kind(self) -> ListingKind {
-        match self {
-            NamedCatalogKind::Extension => ListingKind::Extension,
-            NamedCatalogKind::ForeignDataWrapper => ListingKind::ForeignDataWrapper,
-            NamedCatalogKind::ForeignServer => ListingKind::ForeignServer,
-            NamedCatalogKind::AccessMethod => ListingKind::AccessMethod,
-            NamedCatalogKind::TextSearchTemplate => ListingKind::TextSearchTemplate,
-            NamedCatalogKind::TextSearchParser => ListingKind::TextSearchParser,
-            NamedCatalogKind::TextSearchConfiguration => ListingKind::TextSearchConfiguration,
-            NamedCatalogKind::TextSearchDictionary => ListingKind::TextSearchDictionary,
-            NamedCatalogKind::Rule(..) => ListingKind::Rule,
-            NamedCatalogKind::Trigger(..) => ListingKind::Trigger,
-            NamedCatalogKind::OperatorClass(..) => ListingKind::OperatorClass,
-            NamedCatalogKind::OperatorFamily(..) => ListingKind::OperatorFamily,
-            NamedCatalogKind::Schema => ListingKind::Schema,
-            NamedCatalogKind::Language => ListingKind::Language,
-            NamedCatalogKind::Type | NamedCatalogKind::Relation(Kind::CompositeType) => {
-                ListingKind::Type
-            }
-            NamedCatalogKind::Relation(Kind::Table | Kind::ForeignTable) => ListingKind::Table,
-            NamedCatalogKind::Relation(Kind::View) => ListingKind::View,
-            NamedCatalogKind::Relation(Kind::MaterializedView) => ListingKind::MaterializedView,
-            NamedCatalogKind::Relation(Kind::Sequence) => ListingKind::Sequence,
-            NamedCatalogKind::Relation(Kind::Index) => ListingKind::Index,
-        }
-    }
-}
-/// Selection criteria for layer-local named resources.
-#[derive(Default)]
-pub struct NamedObjectQuery<'a> {
-    kinds: Option<&'a [ListingKind]>,
-    schema: Option<&'a str>,
-    prefix: Option<&'a str>,
-    contains: Option<&'a str>,
-}
-impl<'a> NamedObjectQuery<'a> {
-    /// Omit kinds to include all categories. An empty selection matches none.
-    #[must_use]
-    pub const fn new(
-        kinds: Option<&'a [ListingKind]>,
-        schema: Option<&'a str>,
-        prefix: Option<&'a str>,
-        contains: Option<&'a str>,
-    ) -> Self {
-        Self {
-            kinds,
-            schema,
-            prefix,
-            contains,
-        }
-    }
-    fn includes(&self, kind: ListingKind) -> bool {
-        self.kinds.is_none_or(|kinds| kinds.contains(&kind))
-    }
-    pub(super) fn includes_wrappers(&self) -> bool {
-        self.schema.is_none() && self.includes(ListingKind::ForeignDataWrapper)
-    }
-    pub(super) fn select<'b>(
-        &self,
-        results: &mut Vec<NamedObject<'b>>,
-        kind: NamedCatalogKind<'b>,
-        name: &FullName,
-    ) {
-        let local = name.name().as_str();
-        let schema = if kind == NamedCatalogKind::Schema {
-            Some(local)
-        } else {
-            name.schema().map(|s| s.as_str())
-        };
-        if self.includes(kind.listing_kind())
-            && self.schema.is_none_or(|s| Some(s) == schema)
-            && self.prefix.is_none_or(|p| local.starts_with(p))
-            && self.contains.is_none_or(|s| local.contains(s))
-        {
-            results.push(NamedObject {
-                kind,
-                name: name.clone(),
-            });
-        }
-    }
-}
-/// Name and resource discriminator for a matching listing result.
-pub struct NamedObject<'a> {
-    kind: NamedCatalogKind<'a>,
-    name: FullName,
-}
-impl<'a> NamedObject<'a> {
-    /// Resource discriminator.
-    #[must_use]
-    pub const fn kind(&self) -> NamedCatalogKind<'a> {
-        self.kind
-    }
-    /// Catalog name.
-    #[must_use]
-    pub const fn name(&self) -> &FullName {
-        &self.name
-    }
-}
-
 /// Visitor for one semantic operator signature.
 pub type OperatorSignatureVisitor<'a> =
     dyn FnMut(&FullName, Option<&TypeReference>, Option<&TypeReference>) + 'a;
@@ -267,10 +121,17 @@ pub trait BaseParseContext:
     /// Enumerate retained routine definitions supplied by this layer.
     fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &CreateFunction)) {}
 
-    /// Return this layer's matching named resources for external listing.
-    fn list_named_objects(&self, _query: &NamedObjectQuery<'_>) -> Vec<NamedObject<'_>> {
-        Vec::new()
+    /// Scan this layer's named objects for external listing and inspection.
+    /// Cost grows with the layer size. Internal analysis must use targeted lookups.
+    fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        #[cfg(test)]
+        panic!("This API is for external use only");
     }
+
+    /// Visit candidate schema keys across layers, including the method for access-method objects.
+    /// Callers check visibility against the effective catalog.
+    fn visit_schema_keys(&self, _visit: &mut dyn FnMut(&FullName, Option<&str>)) {}
+
     /// Return the validated declaration for a visible procedural language.
     fn language_definition(&self, _name: &FullName) -> Option<&LanguageDefinition> {
         None

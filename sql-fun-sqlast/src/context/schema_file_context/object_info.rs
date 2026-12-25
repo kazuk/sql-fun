@@ -5,10 +5,10 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
-        ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        ExtensionDefinition, ExtensionInfoRead, ForeignServerInfoRead, ForeignTableInfoRead,
+        ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
+        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
+        TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -453,8 +453,9 @@ impl SchemaCatalog {
 impl SchemaFileContext {
     pub(super) fn member_dependency(
         &self,
-        member: &OwnershipIdentity,
+        change: &ExtensionMembershipChange,
     ) -> Option<DependencyRegistration> {
+        let member = change.member()?;
         let name = member.name();
         match member.kind() {
             ObjectKind::SCHEMA => Some(DependencyRegistration::schema_removal(
@@ -495,9 +496,12 @@ impl SchemaFileContext {
                     DependencyKind::ExtensionMember,
                 ))
             }
-            ObjectKind::FOREIGN_DATA_WRAPPER | ObjectKind::FOREIGN_SERVER => {
-                DependentForeignData::extension_registration(self, member)
+            ObjectKind::FOREIGN_DATA_WRAPPER => {
+                Some(DependentForeignData::wrapper_member(change.wrapper_id()?))
             }
+            ObjectKind::FOREIGN_SERVER => Some(DependentForeignData::server_member(
+                self.foreign_server(name.name().as_str())?.name(),
+            )),
             ObjectKind::ACCESS_METHOD => {
                 let method = self.access_method(name.name().as_str())?;
                 Some(DependentAccessMethod::registration(
@@ -570,8 +574,7 @@ impl SchemaFileContext {
                 member,
                 self.inner.catalog.source.as_ref(),
             );
-            self.update_extension_dependencies(&change);
-            self.inner.catalog.apply_extension_membership(&change);
+            self.apply_extension_membership(&change);
         }
     }
 }

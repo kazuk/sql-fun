@@ -55,10 +55,7 @@ pub(crate) mod operator_lookup;
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
-    base_parse_context::{
-        BaseParseContext, ListingKind, NamedCatalogKind, NamedObject, NamedObjectQuery,
-        OperatorSignatureVisitor,
-    },
+    base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
     cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead},
     conflict_info::ConflictInfoRead,
     diagnostic::DiagnosticContext,

@@ -6,6 +6,7 @@ use crate::context::{
     InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
     trigger_info::DependentTrigger,
 };
+use crate::context::{NamedObject, NamedObjectQuery, WrapperCatalog};
 use crate::sem::ForeignTableDefinition;
 use crate::sem::IndexId;
 use crate::sem::TableId;
@@ -31,20 +32,19 @@ use crate::{
         AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
-        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
-        CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTrigger, CursorInfo,
-        DatabaseCollation, DropCast, DropCollation, DropExtension, DropIndex, DropOperator,
-        DropOperatorClass, DropOperatorFamily, DropSchema, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignServerDefinition, ImplicitChange, InsertConflict, Kind,
-        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
-        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration, RuleIdentity, SemAst,
-        SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport,
+        CreateExtension, CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema,
+        CreateSequence, CreateTable, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
+        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
+        DropOperatorFamily, DropSchema, EventTriggerDefinition, ExtensionMembershipChange,
+        ForeignServerDefinition, ImplicitChange, InsertConflict, Kind, LanguageDefinition,
+        ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
+        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
+        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, RenameSchema, Role,
+        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
+        SourcePathWithSpan, TextSearchConfigurationDefinition, TextSearchDictionaryDefinition,
+        TextSearchParserDefinition, TextSearchTemplateDefinition, TransformDefinition,
+        TransformIdentity, TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -88,7 +88,7 @@ mod ownership;
 mod replica_identity_tests;
 #[cfg(test)]
 mod row_security_tests;
-mod schema_rename;
+pub(super) mod schema_rename;
 mod sequence_info;
 mod table_info;
 mod table_rename;
@@ -204,7 +204,7 @@ pub(super) struct SchemaCatalog {
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
     languages: std::collections::HashMap<FullName, Option<LanguageDefinition>>,
     event_triggers: std::collections::HashMap<String, Option<EventTriggerDefinition>>,
-    foreign_data_wrappers: std::collections::HashMap<String, Option<CreateForeignDataWrapper>>,
+    foreign_data_wrappers: WrapperCatalog,
     foreign_tables: LayeredCatalogMap<FullName, ForeignTableDefinition>,
     foreign_servers: std::collections::HashMap<String, Option<ForeignServerDefinition>>,
     user_mappings: foreign_data_info::UserMappings,
@@ -339,7 +339,7 @@ impl SchemaCatalog {
             large_objects: Default::default(),
             languages: Default::default(),
             event_triggers: Default::default(),
-            foreign_data_wrappers: Default::default(),
+            foreign_data_wrappers: WrapperCatalog::new(base),
             foreign_tables: LayeredCatalogMap::new(base),
             foreign_servers: Default::default(),
             user_mappings: Default::default(),
@@ -1627,91 +1627,122 @@ fn defined_keys<K, V>(
 }
 
 impl SchemaCatalog {
-    fn visit_local_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+    fn list_global_objects<'a>(
+        &'a self,
+        query: &NamedObjectQuery<'_>,
+        results: &mut Vec<NamedObject<'a>>,
+    ) {
         for (key, schema) in self.schemas.iter() {
             if schema.is_some() {
-                visit(NamedCatalogKind::Schema, &FullName::from_local_name(&key));
+                query.select(
+                    results,
+                    NamedCatalogKind::Schema,
+                    &FullName::from_local_name(&key),
+                );
             }
         }
         for name in defined_keys(&self.languages) {
-            visit(NamedCatalogKind::Language, name);
+            query.select(results, NamedCatalogKind::Language, name);
         }
-        self.visit_relation_names(visit);
-        self.visit_extension_names(visit);
-        for name in defined_keys(&self.foreign_data_wrappers) {
-            visit(
-                NamedCatalogKind::ForeignDataWrapper,
-                &FullName::from_local_name(name),
-            );
-        }
+        self.list_extensions(query, results);
+        self.foreign_data_wrappers.list(query, results);
         for name in defined_keys(&self.foreign_servers) {
-            visit(
+            query.select(
+                results,
                 NamedCatalogKind::ForeignServer,
                 &FullName::from_local_name(name),
             );
         }
         for name in defined_keys(&self.access_methods) {
-            visit(
+            query.select(
+                results,
                 NamedCatalogKind::AccessMethod,
                 &FullName::from_local_name(name),
             );
         }
+    }
+    fn list_scoped_objects<'a>(
+        &'a self,
+        query: &NamedObjectQuery<'_>,
+        results: &mut Vec<NamedObject<'a>>,
+    ) {
         for name in defined_keys(&self.text_search_parsers) {
-            visit(NamedCatalogKind::TextSearchParser, name);
+            query.select(results, NamedCatalogKind::TextSearchParser, name);
         }
         for name in defined_keys(&self.text_search_templates) {
-            visit(NamedCatalogKind::TextSearchTemplate, name);
+            query.select(results, NamedCatalogKind::TextSearchTemplate, name);
         }
         for name in defined_keys(&self.text_search_configurations) {
-            visit(NamedCatalogKind::TextSearchConfiguration, name);
+            query.select(results, NamedCatalogKind::TextSearchConfiguration, name);
         }
         for name in defined_keys(&self.text_search_dictionaries) {
-            visit(NamedCatalogKind::TextSearchDictionary, name);
+            query.select(results, NamedCatalogKind::TextSearchDictionary, name);
         }
         for identity in defined_keys(&self.rules) {
             if let Some(name) = identity.current_target(self) {
-                visit(NamedCatalogKind::Rule(name), identity.name());
+                query.select(results, NamedCatalogKind::Rule(name), identity.name());
             }
         }
         for identity in defined_keys(&self.triggers) {
-            visit(
+            query.select(
+                results,
                 NamedCatalogKind::Trigger(identity.current_relation(self)),
                 identity.name(),
             );
         }
         for (name, class) in &self.operator_classes {
-            visit(NamedCatalogKind::OperatorClass(class.access_method()), name);
+            query.select(
+                results,
+                NamedCatalogKind::OperatorClass(class.access_method()),
+                name,
+            );
         }
         for key in defined_keys(&self.operator_families) {
-            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
+            query.select(
+                results,
+                NamedCatalogKind::OperatorFamily(key.method()),
+                key.name(),
+            );
         }
     }
 
-    fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+    fn has_local_relation(&self, name: &FullName, kind: Kind) -> bool {
+        !self.renamed_relations.contains(name)
+            && (kind != Kind::index() || self.indexes.get(name).is_some())
+    }
+    fn list_relations<'a>(
+        &'a self,
+        query: &NamedObjectQuery<'_>,
+        results: &mut Vec<NamedObject<'a>>,
+    ) {
         for (key, kind) in self.objects.iter() {
             let name: FullName = key.parse().expect("canonical relation key");
-            if self.renamed_relations.contains(&name)
-                || (*kind == Kind::index() && self.indexes.get(&name).is_none())
-            {
+            if !self.has_local_relation(&name, *kind) {
                 continue;
             }
-            visit(NamedCatalogKind::Relation(*kind), &name);
+            query.select(results, NamedCatalogKind::Relation(*kind), &name);
         }
     }
 
-    fn visit_extension_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+    fn list_extensions<'a>(
+        &'a self,
+        query: &NamedObjectQuery<'_>,
+        results: &mut Vec<NamedObject<'a>>,
+    ) {
         for (name, _) in self.extensions.iter() {
             if self.dropped_extensions.contains(&name) {
                 continue;
             }
-            visit(
+            query.select(
+                results,
                 NamedCatalogKind::Extension,
                 &FullName::from_local_name(&name),
             );
         }
         for name in self.installed_extensions.keys() {
             if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
-                visit(
+                query.select(
+                    results,
                     NamedCatalogKind::Extension,
                     &FullName::from_local_name(name),
                 );
@@ -1721,20 +1752,6 @@ impl SchemaCatalog {
 }
 
 impl BaseParseContext for SchemaCatalog {
-    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
-        self.base.visit_schema_keys(visit);
-        self.visit_local_names(&mut |kind, name| match kind {
-            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
-                visit(name, Some(method))
-            }
-            _ => visit(name, None),
-        });
-        self.local_operators(&mut |name, _, _| visit(name, None));
-        for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
-            visit(name, None);
-        }
-    }
-
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         // A layer can retain inherited siblings beside its own declarations.
         // Comparing signatures with the parent would also drop a local recreation.
@@ -1756,12 +1773,14 @@ impl BaseParseContext for SchemaCatalog {
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
         self.functions.visit_definitions(visit);
     }
-    #[cfg(not(test))]
-    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        self.visit_local_names(visit);
-        self.types.visit_listed_types(visit);
+    fn list_named_objects(&self, query: &NamedObjectQuery<'_>) -> Vec<NamedObject<'_>> {
+        let mut results = Vec::new();
+        self.list_global_objects(query, &mut results);
+        self.list_relations(query, &mut results);
+        self.list_scoped_objects(query, &mut results);
+        self.types.list_types(query, &mut results);
+        results
     }
-
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         if let DependencyIdentity::Type(reference) = dependent
             && reference

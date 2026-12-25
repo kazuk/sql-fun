@@ -126,10 +126,7 @@ impl OwnershipInfoRead for SchemaCatalog {
                     .get(local_name)
                     .is_some_and(Option::is_none))
             || (kind == ObjectKind::FOREIGN_DATA_WRAPPER
-                && self
-                    .foreign_data_wrappers
-                    .get(local_name)
-                    .is_some_and(Option::is_none))
+                && self.foreign_data_wrappers.masks(local_name))
             || (kind == ObjectKind::FOREIGN_SERVER
                 && self
                     .foreign_servers

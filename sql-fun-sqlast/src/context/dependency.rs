@@ -1,5 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::context::ForeignDataWrapperId;
 use crate::sem::IndexId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
 use crate::sem::{SequenceId, UserMappingIdentity};
@@ -110,8 +111,8 @@ pub enum DependencyIdentity {
     TextSearchTemplate(FullName),
     /// A PostgreSQL text search parser with a qualified name.
     TextSearchParser(FullName),
-    /// A foreign-data wrapper identified by its exact database-wide name.
-    ForeignDataWrapper(String),
+    /// A foreign-data wrapper bound to a particular creation.
+    ForeignDataWrapper(ForeignDataWrapperId),
     /// A foreign server identified by its exact database-wide name.
     ForeignServer(String),
     /// A mapping identified by server and local principal.
@@ -353,8 +354,9 @@ impl DependencyIdentity {
         matches!(self, Self::Opaque(_))
     }
 
-    pub(crate) fn foreign_data_wrapper(name: &str) -> Self {
-        Self::ForeignDataWrapper(name.to_owned())
+    /// Construct the dependency key for a resolved wrapper.
+    pub const fn foreign_data_wrapper(id: ForeignDataWrapperId) -> Self {
+        Self::ForeignDataWrapper(id)
     }
 
     pub(crate) fn user_mapping(key: &UserMappingIdentity) -> Self {
@@ -482,11 +484,16 @@ impl DependencyIdentity {
         context: &impl ParseContext,
     ) -> Option<sql_fun_core::analysis_problem::FullName> {
         let name = match self {
+            Self::ForeignDataWrapper(id) => {
+                return Some(
+                    (&FullName::from_local_name(context.foreign_data_wrapper_by_id(*id)?.name()))
+                        .into(),
+                );
+            }
             Self::Schema(name)
             | Self::Extension(name)
             | Self::AccessMethod(name)
             | Self::EventTrigger(name)
-            | Self::ForeignDataWrapper(name)
             | Self::ForeignServer(name) => {
                 return Some((&FullName::from_local_name(name)).into());
             }

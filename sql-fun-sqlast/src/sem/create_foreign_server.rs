@@ -2,6 +2,7 @@
 
 use ::sql_fun_core::analysis_problem::{ForeignServerFailure, ForeignServerProblem};
 
+use crate::context::ForeignDataWrapperId;
 use crate::{
     AstAndContextPair,
     ast::{FdwOption, ForeignServer, ObjectKind},
@@ -18,6 +19,7 @@ use crate::{
 pub struct ForeignServerDefinition {
     name: String,
     wrapper: String,
+    wrapper_id: ForeignDataWrapperId,
 }
 
 impl ForeignServerDefinition {
@@ -26,7 +28,11 @@ impl ForeignServerDefinition {
         &self.name
     }
 
-    /// Resolved database-wide wrapper identifier.
+    pub(crate) const fn wrapper_id(&self) -> ForeignDataWrapperId {
+        self.wrapper_id
+    }
+
+    /// Resolved database-wide wrapper name.
     pub fn wrapper(&self) -> &str {
         &self.wrapper
     }
@@ -115,10 +121,10 @@ impl CreateForeignServer {
             }
             return (Skipped, Reject(DuplicateServer));
         }
-        let Some(wrapper) = context.foreign_data_wrapper(syntax.wrapper()) else {
+        let Some(wrapper_id) = context.foreign_data_wrapper_id(syntax.wrapper()) else {
             return (Missing, Reject(MissingWrapper(syntax.wrapper().to_owned())));
         };
-        let resolution = Resolved(wrapper.name().to_owned());
+        let resolution = Resolved(syntax.wrapper().to_owned());
         if let Some(name) = FdwOption::duplicate_names(syntax.options()).next() {
             return (resolution, Reject(DuplicateOption(name.to_owned())));
         }
@@ -126,7 +132,8 @@ impl CreateForeignServer {
             resolution,
             Register(ForeignServerDefinition {
                 name: syntax.name().to_owned(),
-                wrapper: wrapper.name().to_owned(),
+                wrapper: syntax.wrapper().to_owned(),
+                wrapper_id,
             }),
         )
     }
@@ -207,6 +214,10 @@ mod tests {
             &ServerWrapperResolution::Resolved("My Wrapper".to_owned())
         );
 
+        assert_eq!(
+            Some(definition.wrapper_id()),
+            base.foreign_data_wrapper_id("My Wrapper")
+        );
         let mut empty = ownership_context();
         assert!(empty.foreign_data_wrapper("My Wrapper").is_none());
         server.apply(&mut empty);

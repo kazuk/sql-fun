@@ -26,12 +26,14 @@ impl<'a> ForeignDataWrapperTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
         wrapper: &'a CreateForeignDataWrapper,
-    ) -> Self {
-        Self {
+    ) -> Option<Self> {
+        Some(Self {
             catalog,
-            identity: DependencyIdentity::ForeignDataWrapper(wrapper.name().to_owned()),
+            identity: DependencyIdentity::foreign_data_wrapper(
+                catalog.foreign_data_wrapper_id(wrapper.name())?,
+            ),
             wrapper,
-        }
+        })
     }
 }
 

@@ -1,3 +1,4 @@
+pub(in crate::context) mod fdw;
 pub(in crate::context) mod routine_catalog;
 pub(in crate::context) mod type_catalog;
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
@@ -102,6 +103,10 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         } else {
             None
         }
+    }
+
+    fn masks_local_key(&self, key: &str) -> bool {
+        matches!(self.slots.get(key), Some(Slot::Moved | Slot::Dropped(..)))
     }
 
     fn replace(&mut self, key: &K, slot: Slot<V, V::Deletion>) {

@@ -1,7 +1,9 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::context::TypeId;
+use crate::context::WrapperCatalog;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
+use crate::context::schema_file_context::schema_rename::SchemaMove;
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,
@@ -13,6 +15,10 @@ use crate::context::type_info::TypeEntry;
 
 /// Only internal catalog providers can be frozen.
 pub(crate) trait FrozenCatalog: BaseParseContext {
+    fn prepare_schema_move(&self, _plan: &mut SchemaMove<'_>) {}
+    fn wrappers(&self) -> Option<&WrapperCatalog> {
+        None
+    }
     fn routines(&self) -> Option<&RoutineCatalog> {
         None
     }
@@ -79,6 +85,12 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
 pub struct FrozenBaseContext(Arc<dyn FrozenCatalog + Send + Sync>);
 
 impl FrozenBaseContext {
+    pub(super) fn prepare_schema_move(&self, plan: &mut SchemaMove<'_>) {
+        self.0.prepare_schema_move(plan);
+    }
+    pub(super) fn wrappers(&self) -> Option<&WrapperCatalog> {
+        self.0.wrappers()
+    }
     pub(super) fn routines(&self) -> Option<&RoutineCatalog> {
         self.0.routines()
     }
@@ -629,6 +641,18 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::ForeignDataWrapperInfoRead for $context {
+            fn foreign_data_wrapper_id(
+                &self,
+                name: &str,
+            ) -> Option<crate::context::ForeignDataWrapperId> {
+                self.$catalog().foreign_data_wrapper_id(name)
+            }
+            fn foreign_data_wrapper_by_id(
+                &self,
+                id: crate::context::ForeignDataWrapperId,
+            ) -> Option<&crate::sem::CreateForeignDataWrapper> {
+                self.$catalog().foreign_data_wrapper_by_id(id)
+            }
             fn foreign_data_wrapper(
                 &self,
                 name: &str,
@@ -792,9 +816,6 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::BaseParseContext for $context {
-            fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {
-                self.$catalog().visit_schema_keys(visit);
-            }
             fn local_operators(&self, visit: &mut crate::context::OperatorSignatureVisitor<'_>) {
                 self.$catalog().local_operators(visit);
             }
@@ -806,15 +827,11 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().local_routines(visit);
             }
 
-            #[cfg(not(test))]
-    fn local_named_objects(
+            fn list_named_objects(
                 &self,
-                visit: &mut dyn FnMut(
-                    crate::context::NamedCatalogKind<'_>,
-                    &crate::names::FullName,
-                ),
-            ) {
-                self.$catalog().local_named_objects(visit);
+                query: &crate::context::NamedObjectQuery<'_>,
+            ) -> Vec<crate::context::NamedObject<'_>> {
+                self.$catalog().list_named_objects(query)
             }
 
             fn language_definition(

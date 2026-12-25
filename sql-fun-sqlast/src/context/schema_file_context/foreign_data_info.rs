@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::context::ForeignDataWrapperId;
 use crate::{
     ast::ObjectKind,
     context::{
@@ -98,7 +99,7 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
             .foreign_servers
             .insert(definition.name().to_owned(), Some(definition.clone()));
         self.register_dependency(
-            DependencyIdentity::foreign_data_wrapper(definition.wrapper()),
+            DependencyIdentity::foreign_data_wrapper(definition.wrapper_id()),
             DependentForeignData::server(definition.name()).registration(DependencyKind::Normal),
         );
         self.record_named_extension_member(
@@ -109,25 +110,24 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
 }
 
 impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
+    fn foreign_data_wrapper_id(&self, name: &str) -> Option<ForeignDataWrapperId> {
+        self.foreign_data_wrappers.id(name)
+    }
+    fn foreign_data_wrapper_by_id(
+        &self,
+        id: ForeignDataWrapperId,
+    ) -> Option<&CreateForeignDataWrapper> {
+        self.foreign_data_wrappers.by_id(id)
+    }
     fn foreign_data_wrapper(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
-        if let Some(definition) = self.foreign_data_wrappers.get(name) {
-            definition.as_ref()
-        } else {
-            self.base.foreign_data_wrapper(name)
-        }
+        self.foreign_data_wrappers.get(name)
     }
 }
 
 impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
-        self.inner
-            .catalog
-            .foreign_data_wrappers
-            .insert(definition.name().to_owned(), Some(definition.clone()));
-        let wrapper = || {
-            DependentForeignData::Wrapper(definition.name().to_owned())
-                .registration(DependencyKind::Normal)
-        };
+        let id = self.inner.catalog.foreign_data_wrappers.insert(definition);
+        let wrapper = || DependentForeignData::Wrapper(id).registration(DependencyKind::Normal);
         if let Some(handler) = definition.handler() {
             self.register_dependency(DependencyIdentity::opaque(handler), wrapper());
         }
@@ -147,7 +147,7 @@ impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
 
 #[derive(Debug)]
 pub(super) enum DependentForeignData {
-    Wrapper(String),
+    Wrapper(ForeignDataWrapperId),
     Server(String),
 }
 
@@ -163,7 +163,7 @@ impl DependentForeignData {
         let name = member.name().name().as_str();
         let action = match member.kind() {
             ObjectKind::FOREIGN_DATA_WRAPPER => {
-                Self::Wrapper(context.foreign_data_wrapper(name)?.name().to_owned())
+                Self::Wrapper(context.foreign_data_wrapper_id(name)?)
             }
             ObjectKind::FOREIGN_SERVER => Self::server(context.foreign_server(name)?.name()),
             _ => return None,
@@ -173,7 +173,7 @@ impl DependentForeignData {
 
     fn registration(self, kind: DependencyKind) -> DependencyRegistration {
         let identity = match &self {
-            Self::Wrapper(name) => DependencyIdentity::foreign_data_wrapper(name),
+            Self::Wrapper(id) => DependencyIdentity::foreign_data_wrapper(*id),
             Self::Server(name) => DependencyIdentity::foreign_server(name),
         };
         DependencyRegistration::new(identity, kind, Arc::new(self))
@@ -191,8 +191,13 @@ impl CatalogDependent for DependentForeignData {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let (kind, name) = match self {
-            Self::Wrapper(name) => (ObjectKind::FOREIGN_DATA_WRAPPER, name),
-            Self::Server(name) => (ObjectKind::FOREIGN_SERVER, name),
+            Self::Wrapper(id) => {
+                let Some(wrapper) = context.foreign_data_wrapper_by_id(*id) else {
+                    return Ok(());
+                };
+                (ObjectKind::FOREIGN_DATA_WRAPPER, wrapper.name())
+            }
+            Self::Server(name) => (ObjectKind::FOREIGN_SERVER, name.as_str()),
         };
         let member = OwnershipIdentity::named(kind, &FullName::from_local_name(name));
         if let Some(extension) = context.extension_membership(&member) {
@@ -202,8 +207,10 @@ impl CatalogDependent for DependentForeignData {
         }
         let catalog = &mut context.inner.catalog;
         match self {
-            Self::Wrapper(name) => {
-                catalog.foreign_data_wrappers.insert(name.clone(), None);
+            Self::Wrapper(id) => {
+                catalog
+                    .foreign_data_wrappers
+                    .remove(*id, source.source_span());
             }
             Self::Server(name) => {
                 catalog.foreign_servers.insert(name.clone(), None);
@@ -294,7 +301,8 @@ mod test_foreign_data_removal {
             CREATE FOREIGN DATA WRAPPER absent NO HANDLER NO VALIDATOR;"#,
             child(base.freeze()),
         )?;
-        let wrapper = DependencyIdentity::foreign_data_wrapper("w");
+        let wrapper =
+            DependencyIdentity::foreign_data_wrapper(catalog.foreign_data_wrapper_id("w").unwrap());
         let handler = DependencyIdentity::opaque(&["public".into(), "Missing.handler".into()]);
         let targets = catalog.dependency_targets(&wrapper);
         assert_eq!(targets.len(), 2);
@@ -307,7 +315,9 @@ mod test_foreign_data_removal {
         for name in ["bare", "absent"] {
             assert!(
                 catalog
-                    .dependency_targets(&DependencyIdentity::foreign_data_wrapper(name))
+                    .dependency_targets(&DependencyIdentity::foreign_data_wrapper(
+                        catalog.foreign_data_wrapper_id(name).unwrap()
+                    ))
                     .is_empty()
             );
         }
@@ -387,15 +397,21 @@ mod test_foreign_data_removal {
             r#"CREATE SERVER "Exact.Name" FOREIGN DATA WRAPPER "Exact.Name""#,
             script,
         )?;
-        let wrapper = DependencyIdentity::foreign_data_wrapper("Exact.Name");
+        let wrapper = DependencyIdentity::foreign_data_wrapper(
+            parent.foreign_data_wrapper_id("Exact.Name").unwrap(),
+        );
         let server = DependencyIdentity::foreign_server("Exact.Name");
         let name = FullName::from_local_name("Exact.Name");
         let wrapper_member = OwnershipIdentity::named(ObjectKind::FOREIGN_DATA_WRAPPER, &name);
         let server_member = OwnershipIdentity::named(ObjectKind::FOREIGN_SERVER, &name);
         let parent = parent.freeze();
 
-        let other_wrapper = DependencyIdentity::foreign_data_wrapper("exact.name");
-        let installed = DependencyIdentity::foreign_data_wrapper("installed_wrapper");
+        let other_wrapper = DependencyIdentity::foreign_data_wrapper(
+            parent.foreign_data_wrapper_id("exact.name").unwrap(),
+        );
+        let installed = DependencyIdentity::foreign_data_wrapper(
+            parent.foreign_data_wrapper_id("installed_wrapper").unwrap(),
+        );
         let wrappers = DependencyIdentity::Extension("wrappers".into());
         let servers = DependencyIdentity::Extension("servers".into());
         let removed_identities = [
@@ -555,7 +571,9 @@ mod test_foreign_data_removal {
             ownership_context(),
         )?
         .freeze();
-        let wrapper = DependencyIdentity::foreign_data_wrapper("wrapper");
+        let wrapper = DependencyIdentity::foreign_data_wrapper(
+            parent.foreign_data_wrapper_id("wrapper").unwrap(),
+        );
         let server = DependencyIdentity::foreign_server("server");
         let owner = DependencyIdentity::Extension("servers".into());
         let member = OwnershipIdentity::named(
@@ -596,7 +614,9 @@ mod test_foreign_data_removal {
             assert!(recreated.direct_dependents(&server).is_empty());
             assert_normal_dependency(
                 &recreated,
-                &DependencyIdentity::foreign_data_wrapper("replacement"),
+                &DependencyIdentity::foreign_data_wrapper(
+                    recreated.foreign_data_wrapper_id("replacement").unwrap(),
+                ),
                 &server,
             );
             assert_visible_foreign_objects(&recreated, &["replacement", "wrapper"], &["server"]);
@@ -644,7 +664,9 @@ mod test_foreign_data_removal {
             ownership_context(),
         )?;
         let parent = parent.freeze();
-        let wrapper = DependencyIdentity::foreign_data_wrapper("wrapper");
+        let wrapper = DependencyIdentity::foreign_data_wrapper(
+            parent.foreign_data_wrapper_id("wrapper").unwrap(),
+        );
         let server = DependencyIdentity::foreign_server("server");
 
         let wrappers = DependencyIdentity::Extension("wrappers".into());

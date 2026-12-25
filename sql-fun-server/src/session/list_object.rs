@@ -13,9 +13,9 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    context::{BaseParseContext, CastInfoRead, FrozenBaseContext, NamedCatalogKind},
+    context::{BaseParseContext, CastInfoRead, FrozenBaseContext, ListingKind, NamedObjectQuery},
     names::{FullName, SchemaName},
-    sem::{FunctionParam, Kind, TypeReference},
+    sem::{FunctionParam, TypeReference},
 };
 
 impl Session<'_, '_> {
@@ -68,19 +68,33 @@ fn named_summaries(
     dialect: Dialect,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
-    catalog.local_named_objects(&mut |kind_identity, name| {
-        let kind = named_kind(kind_identity);
-        if selected(args, kind, name) {
-            let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
-            let resource_id = named_resource_id(kind_identity, kind.resource_token(), name);
-            summaries.push((
-                name.clone(),
-                ObjectSummary::new(qualified_name, String::new(), resource_id),
-            ));
-        }
-    });
+    let kinds = args
+        .object_kinds()
+        .iter()
+        .filter_map(|kind| listing_kind(*kind))
+        .collect::<Vec<_>>();
+    let selection = if args.object_kinds().is_empty() {
+        None
+    } else {
+        Some(kinds.as_slice())
+    };
+    let query = NamedObjectQuery::new(
+        selection,
+        args.schema(),
+        args.name_prefix(),
+        args.name_contains(),
+    );
+    for item in catalog.list_named_objects(&query) {
+        let name = item.name();
+        let kind = named_kind(item.kind().listing_kind());
+        let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
+        let resource_id = named_resource_id(item.kind(), kind.resource_token(), name);
+        summaries.push((
+            name.clone(),
+            ObjectSummary::new(qualified_name, String::new(), resource_id),
+        ));
+    }
 }
-
 #[cfg(test)]
 mod test_named_summaries {
     use crate::{schema_cache::test_helpers::SchemaProject, session::list_object::named_summaries};
@@ -350,32 +364,55 @@ fn cast_summaries(
     }
 }
 
-const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
-    use ListObjectKind as Wire;
+const fn listing_kind(kind: ListObjectKind) -> Option<ListingKind> {
     match kind {
-        NamedCatalogKind::Extension => Wire::Extension,
-        NamedCatalogKind::ForeignDataWrapper => Wire::ForeignDataWrapper,
-        NamedCatalogKind::ForeignServer => Wire::ForeignServer,
-        NamedCatalogKind::AccessMethod => Wire::AccessMethod,
-        NamedCatalogKind::TextSearchTemplate => Wire::TextSearchTemplate,
-        NamedCatalogKind::TextSearchParser => Wire::TextSearchParser,
-        NamedCatalogKind::TextSearchConfiguration => Wire::TextSearchConfiguration,
-        NamedCatalogKind::TextSearchDictionary => Wire::TextSearchDictionary,
-        NamedCatalogKind::Rule(..) => Wire::Rule,
-        NamedCatalogKind::Trigger(..) => Wire::Trigger,
-        NamedCatalogKind::OperatorClass(..) => Wire::OperatorClass,
-        NamedCatalogKind::OperatorFamily(..) => Wire::OperatorFamily,
-        NamedCatalogKind::Schema => Wire::Schema,
-        NamedCatalogKind::Language => Wire::Language,
-        NamedCatalogKind::Type | NamedCatalogKind::Relation(Kind::CompositeType) => Wire::Type,
-        NamedCatalogKind::Relation(Kind::Table | Kind::ForeignTable) => Wire::Table,
-        NamedCatalogKind::Relation(Kind::View) => Wire::View,
-        NamedCatalogKind::Relation(Kind::MaterializedView) => Wire::MaterializedView,
-        NamedCatalogKind::Relation(Kind::Sequence) => Wire::Sequence,
-        NamedCatalogKind::Relation(Kind::Index) => Wire::Index,
+        ListObjectKind::Extension => Some(ListingKind::Extension),
+        ListObjectKind::ForeignDataWrapper => Some(ListingKind::ForeignDataWrapper),
+        ListObjectKind::ForeignServer => Some(ListingKind::ForeignServer),
+        ListObjectKind::AccessMethod => Some(ListingKind::AccessMethod),
+        ListObjectKind::TextSearchTemplate => Some(ListingKind::TextSearchTemplate),
+        ListObjectKind::TextSearchParser => Some(ListingKind::TextSearchParser),
+        ListObjectKind::TextSearchConfiguration => Some(ListingKind::TextSearchConfiguration),
+        ListObjectKind::TextSearchDictionary => Some(ListingKind::TextSearchDictionary),
+        ListObjectKind::Rule => Some(ListingKind::Rule),
+        ListObjectKind::Trigger => Some(ListingKind::Trigger),
+        ListObjectKind::OperatorClass => Some(ListingKind::OperatorClass),
+        ListObjectKind::OperatorFamily => Some(ListingKind::OperatorFamily),
+        ListObjectKind::Schema => Some(ListingKind::Schema),
+        ListObjectKind::Language => Some(ListingKind::Language),
+        ListObjectKind::Type => Some(ListingKind::Type),
+        ListObjectKind::Table => Some(ListingKind::Table),
+        ListObjectKind::View => Some(ListingKind::View),
+        ListObjectKind::MaterializedView => Some(ListingKind::MaterializedView),
+        ListObjectKind::Sequence => Some(ListingKind::Sequence),
+        ListObjectKind::Index => Some(ListingKind::Index),
+        _ => None,
     }
 }
-
+const fn named_kind(kind: ListingKind) -> ListObjectKind {
+    match kind {
+        ListingKind::Extension => ListObjectKind::Extension,
+        ListingKind::ForeignDataWrapper => ListObjectKind::ForeignDataWrapper,
+        ListingKind::ForeignServer => ListObjectKind::ForeignServer,
+        ListingKind::AccessMethod => ListObjectKind::AccessMethod,
+        ListingKind::TextSearchTemplate => ListObjectKind::TextSearchTemplate,
+        ListingKind::TextSearchParser => ListObjectKind::TextSearchParser,
+        ListingKind::TextSearchConfiguration => ListObjectKind::TextSearchConfiguration,
+        ListingKind::TextSearchDictionary => ListObjectKind::TextSearchDictionary,
+        ListingKind::Rule => ListObjectKind::Rule,
+        ListingKind::Trigger => ListObjectKind::Trigger,
+        ListingKind::OperatorClass => ListObjectKind::OperatorClass,
+        ListingKind::OperatorFamily => ListObjectKind::OperatorFamily,
+        ListingKind::Schema => ListObjectKind::Schema,
+        ListingKind::Language => ListObjectKind::Language,
+        ListingKind::Type => ListObjectKind::Type,
+        ListingKind::Table => ListObjectKind::Table,
+        ListingKind::View => ListObjectKind::View,
+        ListingKind::MaterializedView => ListObjectKind::MaterializedView,
+        ListingKind::Sequence => ListObjectKind::Sequence,
+        ListingKind::Index => ListObjectKind::Index,
+    }
+}
 fn selected(args: &ListObjectArgs, kind: ListObjectKind, name: &FullName) -> bool {
     let local = name.name().as_str();
     let schema = if kind == ListObjectKind::Schema {

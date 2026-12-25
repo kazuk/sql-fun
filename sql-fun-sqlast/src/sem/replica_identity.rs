@@ -2,12 +2,12 @@
 
 use crate::{
     ast::{AlterCommand, AlterRelation, AlterRelationKind, ReplicaIdentity as AstReplicaIdentity},
-    catalog_objects::Table,
+    catalog_objects::{Table, View},
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateIndex,
-        CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId, ViewLike,
+        CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId,
         problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
     },
 };
@@ -227,7 +227,7 @@ impl ReplicaIdentityChange {
             .iter()
             .map(AlterObjSubCommand::replica_identity)
             .collect::<Vec<_>>();
-        let view = context.get_view_impl(&name).map(ViewLike::id);
+        let view = context.get_view_impl(&name).map(View::id);
         let statement = behavior.statement(ast.kind(), &name, view, &commands, source);
         Self::report_problems(context, &name, outcome, &changes)?;
         Ok(statement)

@@ -31,9 +31,9 @@ impl ViewId {
     }
 }
 
-/// View-like catalog object.
+/// Installed ordinary or materialized view.
 #[derive(Debug, Clone)]
-pub struct ViewLike {
+pub struct View {
     id: ViewId,
     definition: ViewDefinition,
 }
@@ -44,7 +44,15 @@ enum ViewDefinition {
     MaterializedView(Box<CreateTableAs>),
 }
 
-impl ViewLike {
+impl View {
+    pub(crate) fn from_create_view(dto: &CreateView, _context: &impl ParseContext) -> Self {
+        Self::from(dto)
+    }
+
+    pub(crate) fn from_create_table_as(dto: &CreateTableAs, _context: &impl ParseContext) -> Self {
+        Self::from(dto)
+    }
+
     /// Identity shared by copies of this logical view.
     #[must_use]
     pub const fn id(&self) -> ViewId {
@@ -58,7 +66,11 @@ impl ViewLike {
         }
     }
 
-    pub(crate) fn replacement(view: &CreateView, previous: &Self) -> Self {
+    pub(crate) fn replacement(
+        view: &CreateView,
+        previous: &Self,
+        _context: &impl ParseContext,
+    ) -> Self {
         let mut view = view.clone();
         if let Some(previous) = previous.ordinary_definition() {
             view.retain_relation_state(previous);
@@ -301,7 +313,7 @@ impl ViewLike {
     }
 }
 
-impl From<&CreateView> for ViewLike {
+impl From<&CreateView> for View {
     fn from(value: &CreateView) -> Self {
         Self {
             id: ViewId::allocate(),
@@ -310,7 +322,7 @@ impl From<&CreateView> for ViewLike {
     }
 }
 
-impl From<&CreateTableAs> for ViewLike {
+impl From<&CreateTableAs> for View {
     fn from(value: &CreateTableAs) -> Self {
         Self {
             id: ViewId::allocate(),

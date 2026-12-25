@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use crate::{
+    catalog_objects::View,
     context::{
         BaseParseContext, ParseContext, SchemaFileContext, TableInfoWrite,
         dependency::{CatalogDependent, DependencyRemovalSource},
     },
     names::{FullName, TableName, ViewName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, RuleReferences, ViewLike,
+        AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, RuleReferences,
         problem::RuleProblem,
     },
 };
@@ -39,7 +40,7 @@ impl CatalogDependent for DependentRule {
 ///
 /// Rule names belong to their target relation. `RuleInfoRead::rule` retrieves an
 /// exact `RuleIdentity`; `Table::rules`, `CreateView::rules` and
-/// `ViewLike::rules` expose target links whose `resolve` method yields the
+/// `View::rules` expose target links whose `resolve` method yields the
 /// effective analyzed definitions.
 ///
 pub trait RuleInfoRead {
@@ -80,7 +81,7 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     /// Store an analyzed definition or cancellation in this layer.
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>);
     /// Store a cloned view whose rule links were explicitly updated.
-    fn store_rule_view(&mut self, target: &FullName, view: &ViewLike);
+    fn store_rule_view(&mut self, target: &FullName, view: &View);
 
     /// Register the supplied analyzed rule, replacing a cancellation.
     fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {

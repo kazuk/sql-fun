@@ -5,13 +5,14 @@ mod tests;
 
 use crate::{
     ast::Dialect,
+    catalog_objects::View,
     context::RuleInfoRead,
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference, CreateRule,
         CreateTrigger, CreateView, InsertConflict, ParseContext, ResolutionFailure, RuleIdentity,
         SelectStatement, SemScalarExpr, TriggerEvent as SemTriggerEvent, TriggerGranularity,
-        TriggerIdentity, TriggerTiming, ViewId, ViewInsertSupport, ViewLike, ViewUpdateSupport,
+        TriggerIdentity, TriggerTiming, ViewId, ViewInsertSupport, ViewUpdateSupport,
         problem::ViewProblem,
     },
 };
@@ -500,7 +501,7 @@ fn insert_support(
     context: &impl ParseContext,
     view: &FullName,
 ) -> Result<ViewInsertSupport, ResolutionFailure> {
-    if lookup_bound_view(context, view)?.is_some_and(ViewLike::is_materialized) {
+    if lookup_bound_view(context, view)?.is_some_and(View::is_materialized) {
         return Ok(ViewInsertSupport::read_only());
     }
     if let Some(support) = context.view_insert_support(view) {
@@ -527,7 +528,7 @@ fn update_support(
     context: &impl ParseContext,
     view: &FullName,
 ) -> Result<ViewUpdateSupport, ResolutionFailure> {
-    if lookup_bound_view(context, view)?.is_some_and(ViewLike::is_materialized) {
+    if lookup_bound_view(context, view)?.is_some_and(View::is_materialized) {
         return Ok(ViewUpdateSupport::read_only());
     }
     if let Some(support) = context.view_update_support(view) {
@@ -819,7 +820,7 @@ fn missing_definition(name: &FullName) -> ResolutionFailure {
 fn lookup_bound_view<'a>(
     context: &'a impl ParseContext,
     name: &FullName,
-) -> Result<Option<&'a ViewLike>, ResolutionFailure> {
+) -> Result<Option<&'a View>, ResolutionFailure> {
     if name.schema().is_none() {
         return Err(ResolutionFailure::view(&ViewProblem::missing_metadata(
             name,

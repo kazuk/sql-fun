@@ -3,11 +3,12 @@
 use crate::{
     AstAndContextPair,
     ast::Dialect,
+    catalog_objects::View,
     names::{ColumnName, FullName, SchemaName},
     parse_statements,
     sem::{
         ColumnDefinition, CreateTableAs, CreateView, OverloadVariant, PgBuiltInType, QueryAccess,
-        SemAst, ViewLike,
+        SemAst,
     },
     test_helpers::{TestParseContext, create_cache_context, source_span},
 };
@@ -102,10 +103,10 @@ pub(crate) fn object_context() -> TestParseContext {
     context = pair.into_context();
     let name = FullName::with_schema("public", "v");
     let view = CreateView::new(&name, &query, &[], &None, false);
-    context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
+    context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     let name = FullName::with_schema("public", "m");
     let materialized = CreateTableAs::new(&name, &SemAst::select(&query), true);
-    context.set_get_view_impl_result(&name, &Some(ViewLike::from(&materialized)));
+    context.set_get_view_impl_result(&name, &Some(View::from(&materialized)));
     let function = OverloadVariant::new(&Some(PgBuiltInType::int4()), &vec![], false, false);
     let name = context.setup_function("f", std::slice::from_ref(&function));
     context.set_function_returns_set(&name, &function, true);

@@ -117,7 +117,6 @@ mod update_statement;
 mod user_mapping;
 mod variable_set;
 mod view_definition;
-mod view_like;
 mod view_write;
 mod wildcard_expansion;
 mod with_typmod;
@@ -342,7 +341,6 @@ pub use self::{
     },
     variable_set::{SearchPathAssignment, SearchPathValue, VariableSet},
     view_definition::{ViewCheckOption, ViewColumnLineage, ViewOption},
-    view_like::{ViewId, ViewLike},
     view_write::{ViewAssignmentColumn, ViewWriteEvaluation, ViewWriteSupport},
     wildcard_expansion::{WildcardExpansion, WildcardExpansionCollection, WildcardRewriteError},
     with_typmod::WithTypmod,
@@ -399,6 +397,7 @@ pub(crate) use self::{
 };
 #[cfg(test)]
 pub(crate) use self::{parameter_resolution::inference_runs, search_path::search_schemas};
+pub use crate::catalog_objects::ViewId;
 pub(crate) use crate::stack::with_stack;
 pub use crate::{
     AstAndContextPair,

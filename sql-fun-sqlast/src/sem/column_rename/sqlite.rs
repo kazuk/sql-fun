@@ -2,12 +2,12 @@
 
 use crate::{
     ast::Dialect,
+    catalog_objects::View,
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, CreateTrigger,
-        QueryProblem, SemScalarExpr, SemanticVisitorMut, TableId, ViewId, ViewLike,
-        traversal::ColumnRenamer,
+        QueryProblem, SemScalarExpr, SemanticVisitorMut, TableId, ViewId, traversal::ColumnRenamer,
     },
 };
 use std::collections::HashMap;
@@ -54,7 +54,7 @@ impl ColumnRename {
     pub(crate) fn rewrite_sqlite_view(
         &self,
         context: &impl ParseContext,
-        view: &mut ViewLike,
+        view: &mut View,
     ) -> Result<(), AnalysisError> {
         view.rename_column_with(
             self,
@@ -153,7 +153,7 @@ impl NamespaceSource {
 impl<'a, C: ParseContext> RenameNamespaces<'a, C> {
     fn validate_views(
         &mut self,
-        originals: &[(FullName, ViewLike)],
+        originals: &[(FullName, View)],
         outputs: &mut HashMap<FullName, Vec<ColumnName>>,
     ) -> Result<(), AnalysisError> {
         for (name, original) in originals {

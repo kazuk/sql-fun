@@ -7,7 +7,7 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    catalog_objects::{Cast, Function, Table, Type},
+    catalog_objects::{Cast, Function, Table, Type, View},
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
         ForeignServerBinding,
@@ -19,7 +19,7 @@ use ::sql_fun_sqlast::{
         Kind as RelationKind, LanguageDefinition, OperatorClassDefinition, OperatorFamily,
         OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
         TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
-        TypeReference, UnaryOperatorDefinition, ViewLike,
+        TypeReference, UnaryOperatorDefinition,
     },
 };
 
@@ -32,8 +32,8 @@ pub(super) enum ResolvedTarget<'a> {
     Language(&'a LanguageDefinition),
     Table(&'a Table),
     ForeignTable(&'a ForeignTableDefinition),
-    View(&'a ViewLike),
-    MaterializedView(&'a ViewLike),
+    View(&'a View),
+    MaterializedView(&'a View),
     Sequence(&'a CreateSequence),
     Type(&'a Type),
     Index(&'a CreateIndex),

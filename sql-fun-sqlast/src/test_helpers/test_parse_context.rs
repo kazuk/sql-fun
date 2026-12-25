@@ -4,7 +4,7 @@ mod conflict_info;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::{Cast, Function, Operator, Table, Type},
+    catalog_objects::{Cast, Function, Operator, Table, Type, View},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
@@ -35,7 +35,7 @@ use crate::{
         TextSearchConfigurationDefinition, TextSearchConfigurationId,
         TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
         TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
-        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike,
+        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
         ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
         model_definitions, problem::TriggerProblem, search_schemas,
     },
@@ -84,7 +84,7 @@ pub struct TestContext<Constraints> {
     ordered_types: HashSet<FullName>,
     array_elements: HashMap<TypeReference, TypeReference>,
     table_definitions: HashMap<FullName, Option<Table>>,
-    view_definitions: HashMap<FullName, Option<ViewLike>>,
+    view_definitions: HashMap<FullName, Option<View>>,
     view_delete_support: HashMap<FullName, ViewDeleteSupport>,
     view_update_support: HashMap<FullName, ViewUpdateSupport>,
     view_insert_support: HashMap<FullName, ViewInsertSupport>,
@@ -317,7 +317,7 @@ impl TestParseContext {
     pub fn set_get_view_impl_result(
         &mut self,
         view_name: &FullName,
-        view_definition: &Option<ViewLike>,
+        view_definition: &Option<View>,
     ) {
         self.view_definitions
             .insert(view_name.clone(), view_definition.clone());
@@ -325,7 +325,7 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> ViewInfoRead for TestContext<Constraints> {
-    fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &ViewLike)> {
+    fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &View)> {
         self.view_definitions.iter().find_map(|(name, view)| {
             let view = view.as_ref()?;
             if view.id() == id {
@@ -336,7 +336,7 @@ impl<Constraints: std::fmt::Debug> ViewInfoRead for TestContext<Constraints> {
         })
     }
 
-    fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {
+    fn get_view_impl(&self, key: &FullName) -> Option<&View> {
         if let Some(v) = self.view_definitions.get(key) {
             v.as_ref()
         } else {
@@ -867,7 +867,7 @@ impl crate::context::RuleInfoWrite for TestParseContext {
         let identity = identity.clone().bind_in_catalog(self);
         self.rules.insert(identity, definition.cloned());
     }
-    fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
+    fn store_rule_view(&mut self, target: &FullName, view: &View) {
         self.view_definitions
             .insert(target.clone(), Some(view.clone()));
     }

@@ -16,7 +16,7 @@ use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Function, Operator, Table, Type},
+    catalog_objects::{Cast, Function, Operator, Table, Type, View},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -33,7 +33,7 @@ use crate::{
         OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
         PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
         TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
-        ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
+        ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
         infer_from_catalog, load_operator_families,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
@@ -571,7 +571,7 @@ impl TableInfoRead for BaseContext {
 }
 
 impl ViewInfoRead for BaseContext {
-    fn get_view_impl(&self, _key: &FullName) -> Option<&ViewLike> {
+    fn get_view_impl(&self, _key: &FullName) -> Option<&View> {
         None
     }
 }

@@ -589,21 +589,21 @@ macro_rules! forward_catalog_reads {
             fn deleted_view(
                 &self,
                 name: &$crate::names::FullName,
-            ) -> Option<(&$crate::sem::ViewLike, &$crate::sem::ViewDropCause)> {
+            ) -> Option<(&$crate::catalog_objects::View, &$crate::sem::ViewDropCause)> {
                 self.$catalog().deleted_view(name)
             }
 
             fn get_view_by_id(
                 &self,
                 id: $crate::sem::ViewId,
-            ) -> Option<(&$crate::names::FullName, &$crate::sem::ViewLike)> {
+            ) -> Option<(&$crate::names::FullName, &$crate::catalog_objects::View)> {
                 self.$catalog().get_view_by_id(id)
             }
 
             fn get_view_impl(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::ViewLike> {
+            ) -> Option<&crate::catalog_objects::View> {
                 crate::context::ViewInfoRead::get_view_impl(self.$catalog(), name)
             }
         }

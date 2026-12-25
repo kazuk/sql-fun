@@ -100,7 +100,7 @@ fn schema_query(ddl: &str, sql: &str) -> (SelectStatement, SchemaFileContext) {
             .into_context();
     }
     assert!(context.problems().is_empty(), "{:?}", context.problems());
-    // Exercise actual view application: a stub that only stores a ViewLike
+    // Exercise actual view application: a stub that only stores a View
     // would omit the nominal row type registered by SchemaCatalog::store_view.
     let row_type = TypeReference::concrete_type_ref(&FullName::with_schema("public", "v"), false);
     assert!(row_type.row_columns(&context).is_some());

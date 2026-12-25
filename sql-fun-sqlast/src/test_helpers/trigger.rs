@@ -1,13 +1,14 @@
 use crate::{
     AstAndContextPair,
     ast::{CreateTableMode, CreateTrigger, Dialect, StatementKind, StatementNode},
+    catalog_objects::View,
     context::{BaseParseContext as _, FrozenBaseContext, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName, TableName},
     parse_statements,
     sem::{
         AnalysisError, ColumnDefinition, CreateTable, CreateTableAs, CreateView,
         FunctionOverloadCollection, OverloadVariant, PgBuiltInType, SelectStatement, SemAst,
-        TableId, TypeReference, ViewLike,
+        TableId, TypeReference,
     },
     test_helpers::{TestParseContext, create_cache_context, source_span},
 };
@@ -58,10 +59,10 @@ pub(crate) fn catalog(dialect: Dialect) -> TestParseContext {
     let query = statement.into_select_statemtnt().unwrap();
     let view_name = FullName::with_schema(schema, "item_view");
     let view = CreateView::new(&view_name, &query, &[], &None, false);
-    context.set_get_view_impl_result(&view_name, &Some(ViewLike::from(&view)));
+    context.set_get_view_impl_result(&view_name, &Some(View::from(&view)));
     let materialized_name = FullName::with_schema(schema, "item_matview");
     let materialized = CreateTableAs::new(&materialized_name, &SemAst::select(&query), true);
-    context.set_get_view_impl_result(&materialized_name, &Some(ViewLike::from(&materialized)));
+    context.set_get_view_impl_result(&materialized_name, &Some(View::from(&materialized)));
 
     let overload = OverloadVariant::new(
         &Some(TypeReference::from_full_name(FullName::with_schema(

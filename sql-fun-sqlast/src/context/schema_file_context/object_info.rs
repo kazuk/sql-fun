@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Table, Type},
+    catalog_objects::{Table, Type, View},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
@@ -36,7 +36,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, ExtensionMembershipChange,
-        Kind, OwnershipIdentity, OwnershipIdentityLegacy, ViewLike,
+        Kind, OwnershipIdentity, OwnershipIdentityLegacy,
     },
 };
 
@@ -213,7 +213,7 @@ impl SchemaCatalog {
     pub(super) fn store_view(
         &mut self,
         name: &FullName,
-        definition: &ViewLike,
+        definition: &View,
     ) -> Result<(), AnalysisError> {
         let name = self.relation_identity(name);
         let row_type = if Dialect::from(self.metadata()) == Dialect::postgres() {
@@ -259,9 +259,9 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod test_sqlite_view_storage {
     use crate::{
+        catalog_objects::View,
         context::{BaseParseContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity},
         names::FullName,
-        sem::ViewLike,
         test_helpers::{sqlite, sqlite_schema},
     };
 
@@ -323,8 +323,11 @@ mod test_sqlite_view_storage {
         let source = context
             .get_view_impl(&FullName::with_schema("main", "source"))
             .unwrap();
-        let replacement =
-            ViewLike::replacement(&view.with_rule_query(source.query()).unwrap(), view);
+        let replacement = View::replacement(
+            &view.with_rule_query(source.query()).unwrap(),
+            view,
+            &context,
+        );
         let table = context
             .get_table_impl(&FullName::with_schema("main", "t"))
             .unwrap()

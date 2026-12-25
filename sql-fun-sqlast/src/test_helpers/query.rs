@@ -1,6 +1,7 @@
 use crate::{
     AstAndContextPair,
     ast::{Dialect, StatementNode},
+    catalog_objects::View,
     context::{MutSourcePathWithSpan as _, ParseContext as _, TableInfoRead},
     names::{ColumnName, FullName, OperatorName, SchemaName, TableName},
     parse_statements,
@@ -9,7 +10,6 @@ use crate::{
         CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType, CreateView,
         DocumentScalarExpr, FunctionParam, OperatorDefinition, OverloadVariant, PgBuiltInType,
         SelectStatement, SemAst, SemScalarExpr, TypeCategory, TypeDefinition, TypeReference,
-        ViewLike,
     },
     test_helpers::{TestParseContext, create_cache_context, source_span},
 };
@@ -249,7 +249,7 @@ CREATE TABLE "b.b"."t.x"(id bigint NOT NULL);
         .unwrap();
         let name = FullName::with_schema(schema, name);
         let view = CreateView::new(&name, &query, &[], &None, false);
-        context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
+        context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     }
     assert!(
         context.reported_problems().is_empty(),

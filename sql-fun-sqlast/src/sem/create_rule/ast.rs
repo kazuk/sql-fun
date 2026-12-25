@@ -1,13 +1,14 @@
 use crate::{
     AstAndContextPair,
     ast::{CreateRule, Dialect, RuleEvent},
+    catalog_objects::View,
     context::ParseContext,
     names::{FullName, ViewName},
     sem::{
         AliasSpec, AnalysisError, CreateRule as SemCreateRule, DataSource, FromClause,
         PgBuiltInType, ResolutionFailure, ResultColumn, ResultColumnCollection,
         RuleEvent as SemRuleEvent, RuleIdentity, ScalarAnalysisContext, SemAst, SemScalarExpr,
-        SemanticVisitorMut, ViewColumnLineage, ViewLike, WithClause, problem::RuleProblem,
+        SemanticVisitorMut, ViewColumnLineage, WithClause, problem::RuleProblem,
     },
 };
 
@@ -78,7 +79,7 @@ impl SemCreateRule {
             .ok_or_else(|| ResolutionFailure::rule(&RuleProblem::target(&requested)))?;
         if context
             .get_view(&ViewName::from_full_name(&target))
-            .is_some_and(ViewLike::is_materialized)
+            .is_some_and(View::is_materialized)
         {
             return Err(ResolutionFailure::rule(&RuleProblem::target(&target)));
         }
@@ -431,11 +432,12 @@ impl SemCreateRule {
 mod test_modifier_capable_results_have_an_explicit_semantic_boundary {
     use crate::{
         ast::CreateTableMode as SemCreateTableMode,
+        catalog_objects::View,
         context::RuleInfoRead,
         names::{ColumnName as NamesColumnName, FullName, TableName as NamesTableName},
         sem::{
             ColumnDefinition as SemColumnDefinition, CreateTable as SemCreateTable, CreateView,
-            RuleIdentity, TypeReference, ViewLike,
+            RuleIdentity, TypeReference,
         },
         test_helpers,
         test_helpers::source_span,
@@ -467,7 +469,7 @@ mod test_modifier_capable_results_have_an_explicit_semantic_boundary {
             .unwrap();
         let name = FullName::with_schema("public", "sized_view");
         let view = CreateView::new(&name, &query, &[], &None, false);
-        context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
+        context.set_get_view_impl_result(&name, &Some(View::from(&view)));
         let unresolved = test_helpers::resolve_postgres(r#"CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO sized_view DO INSTEAD SELECT id FROM sized"#, &mut context).unwrap();
         assert!(matches!(
             unresolved,

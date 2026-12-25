@@ -1,11 +1,12 @@
 #[cfg(test)]
 use crate::sem::ViewDropCause;
 use crate::{
+    catalog_objects::View,
     context::dependency::{DependencyIdentity, DependencyRegistration},
     names::FullName,
     sem::{
         AlterView, AnalysisError, CreateTableAs, CreateView, DropView, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
+        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
     },
 };
 
@@ -61,7 +62,7 @@ impl ViewDependents {
 pub trait ViewInfoRead {
     /// Inspect retained deletion evidence in catalog tests.
     #[cfg(test)]
-    fn deleted_view(&self, _name: &FullName) -> Option<(&ViewLike, &ViewDropCause)> {
+    fn deleted_view(&self, _name: &FullName) -> Option<(&View, &ViewDropCause)> {
         None
     }
 
@@ -71,12 +72,12 @@ pub trait ViewInfoRead {
     }
 
     /// Find the current qualified name and definition of a visible view.
-    fn get_view_by_id(&self, _id: ViewId) -> Option<(&FullName, &ViewLike)> {
+    fn get_view_by_id(&self, _id: ViewId) -> Option<(&FullName, &View)> {
         None
     }
 
     /// get `CREATE VIEW` statement by view name
-    fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike>;
+    fn get_view_impl(&self, key: &FullName) -> Option<&View>;
 }
 
 /// store update view definitions

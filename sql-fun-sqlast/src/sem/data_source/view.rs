@@ -1,10 +1,11 @@
 use crate::{
+    catalog_objects::View,
     context::ParseContext,
     names::{AliasName, ColumnName, FullName, ViewName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnReferenceExpr,
         DataSource, Nullable, ResultColumn, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
-        ViewId, ViewLike, WildcardTypedRecord,
+        ViewId, WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
     },
 };
@@ -31,11 +32,7 @@ impl ViewDataSource {
         }
     }
 
-    fn result_column<'a>(
-        &self,
-        view: &'a ViewLike,
-        column: &ColumnName,
-    ) -> Option<&'a ResultColumn> {
+    fn result_column<'a>(&self, view: &'a View, column: &ColumnName) -> Option<&'a ResultColumn> {
         let columns = view.result_columns();
         if let Some(index) = self.alias.derived_column_index(column) {
             columns.get_column_at(index)
@@ -43,7 +40,7 @@ impl ViewDataSource {
             columns.get_column_with_skip_count(column, self.alias.len_derived_column())
         }
     }
-    fn column_definition(&self, view: &ViewLike, column: &ColumnName) -> Option<ColumnDefinition> {
+    fn column_definition(&self, view: &View, column: &ColumnName) -> Option<ColumnDefinition> {
         self.result_column(view, column)
             .map(ResultColumn::create_column_definition)
     }
@@ -91,7 +88,7 @@ impl ViewDataSource {
         Some(context.get_view_by_id(self.id)?.0)
     }
 
-    pub(crate) fn definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a ViewLike> {
+    pub(crate) fn definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a View> {
         Some(context.get_view_by_id(self.id)?.1)
     }
 

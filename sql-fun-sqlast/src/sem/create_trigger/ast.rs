@@ -4,6 +4,7 @@ use crate::{
         CreateTrigger, Dialect, StatementNode, TriggerBody, TriggerConstraint, TriggerEvent,
         TriggerFunction, TriggerGranularity, TriggerTiming,
     },
+    catalog_objects::View,
     context::ParseContext,
     names::{ColumnName, FullName, SchemaName},
     sem::{
@@ -13,7 +14,7 @@ use crate::{
         TriggerConstraint as SemTriggerConstraint, TriggerEvent as SemTriggerEvent,
         TriggerEventColumn, TriggerFunction as SemTriggerFunction,
         TriggerGranularity as SemTriggerGranularity, TriggerIdentity,
-        TriggerTiming as SemTriggerTiming, TriggerTransition, ViewLike, WithClause,
+        TriggerTiming as SemTriggerTiming, TriggerTransition, WithClause,
         create_trigger::TriggerRelation, problem::TriggerProblem,
         search_path::expand_search_path_inst,
     },
@@ -642,7 +643,7 @@ impl SemCreateTrigger {
         granularity: TriggerGranularity,
     ) -> Result<(), ResolutionFailure> {
         let view = context.get_view_impl(target);
-        if view.is_some_and(ViewLike::is_materialized) {
+        if view.is_some_and(View::is_materialized) {
             return Self::ast_invalid(target, "materialized views cannot own triggers");
         }
         if ast.events().is_empty() {

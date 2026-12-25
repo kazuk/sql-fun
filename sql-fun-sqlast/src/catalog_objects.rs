@@ -5,6 +5,7 @@ mod function;
 mod operator;
 mod sql_type;
 mod table;
+mod view;
 
 pub use self::{
     cast::Cast,
@@ -13,4 +14,5 @@ pub use self::{
     sql_type::Type,
     // Installed relations
     table::Table,
+    view::{View, ViewId},
 };

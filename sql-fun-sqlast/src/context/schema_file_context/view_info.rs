@@ -1,5 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::View,
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, ParseContext,
         SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents,
@@ -16,13 +17,12 @@ use crate::{
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, CascadeRemoval,
         CascadeTarget, CreateTableAs, CreateView, DropView, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, TypeReference, ViewDropCause, ViewId, ViewLike,
-        problem::CreationProblem,
+        OwnershipIdentity, TypeReference, ViewDropCause, ViewId, problem::CreationProblem,
     },
 };
 use std::sync::Arc;
 
-impl Definition<FullName> for ViewLike {
+impl Definition<FullName> for View {
     type Id = ViewId;
     type Deletion = ViewDropCause;
 
@@ -126,7 +126,7 @@ impl CatalogDependent for DependentViewColumnDefault {
 }
 
 impl SchemaCatalog {
-    pub(super) fn insert_view(&mut self, key: &FullName, view: &ViewLike) {
+    pub(super) fn insert_view(&mut self, key: &FullName, view: &View) {
         if let Some(definition) = view.materialized_definition() {
             let space = definition.tablespace().map(str::to_owned);
             self.materialized_spaces.insert(key.clone(), space);
@@ -174,7 +174,7 @@ impl SchemaFileContext {
         &mut self,
         key: &FullName,
         destination: &TableName,
-        view: &ViewLike,
+        view: &View,
     ) -> Result<(), AnalysisError> {
         let old = TableName::from(key.clone());
         let new = destination.full_name();
@@ -260,7 +260,7 @@ impl SchemaCatalog {
     pub(super) fn register_view_dependencies(
         &mut self,
         name: &FullName,
-        view: &ViewLike,
+        view: &View,
     ) -> Result<(), AnalysisError> {
         let id = view.id();
         let targets = self.semantic_dependency_targets(|visitor| view.query().visit(visitor))?;
@@ -276,7 +276,7 @@ impl SchemaCatalog {
         let previous_defaults: Vec<_> = self
             .get_view_impl(name)
             .into_iter()
-            .flat_map(ViewLike::default_identities)
+            .flat_map(View::default_identities)
             .collect();
         for default in previous_defaults {
             self.clear_dependency_sources(&default);
@@ -354,7 +354,7 @@ impl SchemaCatalog {
         self.clear_dependency_sources_matching(&relation, |kind| kind == DependencyKind::Normal);
     }
 
-    pub(super) fn clear_view_default_dependencies(&mut self, view: &ViewLike) {
+    pub(super) fn clear_view_default_dependencies(&mut self, view: &View) {
         for default in view.default_identities() {
             self.clear_dependency_sources(&default);
         }
@@ -372,7 +372,7 @@ impl SchemaCatalog {
     pub(super) fn mask_view(
         &mut self,
         name: FullName,
-        view: ViewLike,
+        view: View,
         cause: ViewDropCause,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
@@ -546,7 +546,7 @@ mod test_query_type_dependencies {
 
 impl ViewInfoRead for SchemaCatalog {
     #[cfg(test)]
-    fn deleted_view(&self, key: &FullName) -> Option<(&ViewLike, &ViewDropCause)> {
+    fn deleted_view(&self, key: &FullName) -> Option<(&View, &ViewDropCause)> {
         let key = self.relation_identity(key);
         if let Some(deletion) = self.views.deleted(&key) {
             return Some(deletion);
@@ -576,7 +576,7 @@ impl ViewInfoRead for SchemaCatalog {
         dependents
     }
 
-    fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &ViewLike)> {
+    fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &View)> {
         let (key, view) = self.views.by_id(id)?;
         if self.view_hidden(key) {
             return None;
@@ -584,7 +584,7 @@ impl ViewInfoRead for SchemaCatalog {
         Some((key, view))
     }
 
-    fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {
+    fn get_view_impl(&self, key: &FullName) -> Option<&View> {
         let identity = self.relation_identity(key);
         if self.view_hidden(&identity) {
             return None;
@@ -716,7 +716,7 @@ impl ViewInfoWrite for SchemaFileContext {
                 )? {
                     return Ok(self);
                 }
-                let view = ViewLike::from(create_table_as);
+                let view = View::from_create_table_as(create_table_as, &self);
                 self.inner.catalog.store_view(&name, &view)?;
                 self.record_named_extension_member(ObjectKind::MATERIALIZED_VIEW, &name);
                 Ok(self)
@@ -760,9 +760,9 @@ impl ViewInfoWrite for SchemaFileContext {
                     ))?;
                     return Ok(self);
                 }
-                ViewLike::replacement(create_view, previous)
+                View::replacement(create_view, previous, &self)
             } else {
-                ViewLike::from(create_view)
+                View::from_create_view(create_view, &self)
             };
         self.inner.catalog.store_view(&name, &definition)?;
         if is_new {

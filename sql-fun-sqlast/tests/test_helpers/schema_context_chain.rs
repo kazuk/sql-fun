@@ -2,9 +2,10 @@ use crate::test_helpers::heavy;
 
 use ::sql_fun_sqlast::{
     ParsedSchemaDump, PostgresDialect,
+    catalog_objects::View,
     context::{BaseParseContext, FrozenBaseContext, ParseContext, SchemaFileContext, ViewInfoRead},
     names::{ColumnName, FullName, SchemaName, TableName},
-    sem::{AnalysisProblem, TypeReference, ViewLike, problem::NameResolution},
+    sem::{AnalysisProblem, TypeReference, problem::NameResolution},
 };
 
 pub(crate) const EXTENSION_A: &str = "CREATE SCHEMA a; CREATE TYPE a.state AS ENUM ('ready'); CREATE DOMAIN a.label AS text; \
@@ -71,7 +72,7 @@ pub(crate) fn load_schema(
 pub(crate) fn query(
     base: &FrozenBaseContext,
     sql: &str,
-) -> Result<ViewLike, Box<dyn std::error::Error>> {
+) -> Result<View, Box<dyn std::error::Error>> {
     let parsed = load_schema(
         base,
         &format!("CREATE VIEW public.acceptance_query AS {sql};"),
@@ -85,7 +86,7 @@ pub(crate) fn query(
 
 pub(crate) fn assert_query_type(
     context: &impl BaseParseContext,
-    query: &ViewLike,
+    query: &View,
     column: &str,
     expected: &TypeReference,
 ) {

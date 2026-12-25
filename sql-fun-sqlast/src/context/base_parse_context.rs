@@ -13,6 +13,7 @@ use ::sql_fun_core::SqlFunArgs;
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::View,
     context::{
         AccessMethodInfoRead, CastInfoRead, ConflictInfoRead, ConversionInfoRead,
         EventTriggerInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead, FunctionInfoRead,
@@ -26,9 +27,8 @@ use crate::{
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
         CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection, Kind,
-        LanguageDefinition, SourcePathWithSpan, TypeReference, ViewLike,
-        expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
-        expand_type_search_path,
+        LanguageDefinition, SourcePathWithSpan, TypeReference, expand_operator_search_path,
+        expand_relation_search_path, expand_search_path_inst, expand_type_search_path,
     },
 };
 
@@ -312,7 +312,7 @@ pub trait BaseParseContext:
     }
 
     /// get `CREATE VIEW` statement by view name
-    fn get_view(&self, key: &ViewName) -> Option<&ViewLike> {
+    fn get_view(&self, key: &ViewName) -> Option<&View> {
         expand_relation_search_path(self, key.full_name(), |key| self.get_view_impl(key))
     }
 

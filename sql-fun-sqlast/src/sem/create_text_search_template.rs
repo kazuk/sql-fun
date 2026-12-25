@@ -33,14 +33,14 @@ impl TextSearchTemplateDefinition {
     /// Qualified initializer name, if specified. Its signature is fixed.
     pub const fn init(&self) -> Option<&FullName> {
         match &self.init {
-            Some(identity) => Some(identity.name()),
+            Some(identity) => identity.legacy_name(),
             None => None,
         }
     }
 
     /// Qualified lexizer name. Its signature is fixed.
     pub const fn lexize(&self) -> &FullName {
-        self.lexize.name()
+        self.lexize.routine_name()
     }
 
     pub(crate) fn callbacks(&self) -> impl Iterator<Item = &OwnershipIdentity> {
@@ -96,7 +96,7 @@ impl TextSearchTemplateOption {
     /// Qualified routine name, including when its return type is invalid.
     pub const fn resolved(&self) -> Option<&FullName> {
         match &self.resolved {
-            Some(identity) => Some(identity.name()),
+            Some(identity) => identity.legacy_name(),
             None => None,
         }
     }

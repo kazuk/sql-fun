@@ -252,7 +252,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         };
         let mut target = identity.clone();
         if let Some(destination) = statement.destination() {
-            if destination == identity.name() {
+            if destination == identity.routine_name() {
                 return Ok(self);
             }
             target = identity.with_name(destination);
@@ -265,7 +265,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         statement.apply_to(&mut definition);
         let catalog = &mut self.inner.catalog;
         catalog.register_routine_dependencies(target.clone(), &definition)?;
-        catalog.functions.insert(target.name(), &definition);
+        catalog.functions.insert(target.routine_name(), &definition);
         Ok(self)
     }
 
@@ -286,7 +286,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .functions
-            .insert(identity.name(), &definition);
+            .insert(identity.routine_name(), &definition);
         Ok(self)
     }
 
@@ -465,7 +465,7 @@ impl SchemaCatalog {
             if let DependencyIdentity::Routine(identity) = edge.dependent()
                 && edge.kind() == DependencyKind::Normal
                 && identity
-                    .name()
+                    .routine_name()
                     .schema()
                     .is_some_and(|part| part.as_str() == schema)
                 && self.functions.contains_declaration(identity)
@@ -520,7 +520,7 @@ impl SchemaCatalog {
         self.clear_dependency_sources_matching(&dependent, |kind| {
             kind != DependencyKind::ExtensionMember
         });
-        self.register_namespace(identity.name(), edge.clone());
+        self.register_namespace(identity.routine_name(), edge.clone());
         for extension in routine.procedure_extensions() {
             if self.extension_membership(&identity) != Some(extension.as_str()) {
                 self.register_dependency(

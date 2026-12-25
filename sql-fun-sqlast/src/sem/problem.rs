@@ -153,14 +153,16 @@ impl From<&TriggerIdentity> for diagnostic::TriggerIdentity {
         Self::new(&value.to_string())
     }
 }
-impl From<&OwnershipIdentity> for diagnostic::OwnershipIdentity {
-    fn from(value: &OwnershipIdentity) -> Self {
-        Self::new(&value.to_string())
+impl OwnershipIdentity {
+    pub(crate) fn diagnostic(&self, context: &impl ParseContext) -> diagnostic::OwnershipIdentity {
+        diagnostic::OwnershipIdentity::new(
+            &self.display(context).expect("current ownership target"),
+        )
     }
 }
-impl From<&OwnershipLookup> for diagnostic::OwnershipLookup {
-    fn from(value: &OwnershipLookup) -> Self {
-        Self::new(value.code(), &value.diagnostic_message())
+impl OwnershipLookup {
+    pub(crate) fn diagnostic(&self, context: &impl ParseContext) -> diagnostic::OwnershipLookup {
+        diagnostic::OwnershipLookup::new(self.code(), &self.diagnostic_message(context))
     }
 }
 impl From<&SemKind> for diagnostic::Kind {

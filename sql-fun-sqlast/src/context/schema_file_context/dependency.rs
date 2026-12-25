@@ -3154,7 +3154,7 @@ impl DependentOperator {
         let [left, Some(right)] = member.arguments()? else {
             return None;
         };
-        let name = member.name();
+        let name = member.legacy_name()?;
         let identity = Arc::new(OperatorIdentity::from_signature(
             OperatorName::from_parts(
                 name.schema().map(|schema| schema.as_str()),
@@ -4210,7 +4210,7 @@ impl DependentOperatorFamily {
     pub(super) fn extension_registration(
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
-        let key = OperatorFamilyKey::new(member.name().clone(), member.access_method()?);
+        let key = OperatorFamilyKey::new(member.legacy_name()?.clone(), member.access_method()?);
         Some(Self::registration(&key, DependencyKind::ExtensionMember))
     }
 
@@ -4580,7 +4580,7 @@ impl DependentOperatorClass {
     pub(super) fn extension_registration(
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
-        let name = member.name();
+        let name = member.legacy_name()?;
         let method = member.access_method()?;
         Some(Self::registration(
             name,

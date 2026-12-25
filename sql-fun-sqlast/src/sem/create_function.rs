@@ -434,7 +434,7 @@ impl CreateFunction {
     }
 
     pub(crate) fn language_dependency(&self) -> Option<&FullName> {
-        let name = self.language()?.identity()?.name();
+        let name = self.language()?.identity()?.legacy_name()?;
         if LanguageDefinition::is_system_required(name) {
             None
         } else {

@@ -2615,7 +2615,7 @@ impl ParseContext for SchemaFileContext {
                 .inner
                 .catalog
                 .foreign_data_wrappers
-                .by_id(id.clone())
+                .by_id(*id)
                 .is_none()
         {
             return;

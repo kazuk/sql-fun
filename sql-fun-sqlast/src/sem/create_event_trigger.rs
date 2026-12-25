@@ -266,7 +266,7 @@ impl CreateEventTrigger {
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
         if let Some(function) = self.function() {
-            visitor.schema_function(function.name())?;
+            visitor.schema_function(function.routine_name())?;
         }
         Ok(())
     }

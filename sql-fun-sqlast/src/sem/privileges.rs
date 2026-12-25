@@ -76,7 +76,9 @@ impl DeclaredPrivilege {
                 continue;
             }
             let column_name = ColumnName::from(column.as_str());
-            let name = identity.name();
+            let Some(ref name) = identity.name(context) else {
+                continue;
+            };
             if !context
                 .get_table_impl(name)
                 .is_some_and(|table| table.has_column(&column_name))
@@ -85,7 +87,7 @@ impl DeclaredPrivilege {
                     .is_some_and(|view| view.has_column(&column_name))
             {
                 problems.push(PrivilegeProblem::missing_column(
-                    &identity.into(),
+                    &identity.diagnostic(context),
                     &(&column_name).into(),
                 ));
             }
@@ -554,10 +556,10 @@ impl ObjectPrivilegeChange {
         for identity in targets {
             if matches!(identity.kind(), ObjectKind::TYPE | ObjectKind::DOMAIN)
                 && context
-                    .get_type_impl(identity.name())
+                    .get_type_impl(identity.legacy_name().expect("name-based identity"))
                     .is_some_and(|definition| definition.is_array() == Some(true))
             {
-                problems.push(PrivilegeProblem::ArrayTarget(identity.into()));
+                problems.push(PrivilegeProblem::ArrayTarget(identity.diagnostic(context)));
             }
             for privilege in privileges {
                 privilege.validate_columns(identity, context, problems);
@@ -646,7 +648,7 @@ impl ResolvedTargets {
             };
             let outcome = requested.resolve(context);
             let Some(identity) = outcome.identity() else {
-                problems.extend(outcome.privilege_problem());
+                problems.extend(outcome.privilege_problem(context));
                 continue;
             };
             self.insert(identity.clone());

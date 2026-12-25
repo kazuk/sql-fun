@@ -486,9 +486,7 @@ impl DependencyIdentity {
         let name = match self {
             Self::ForeignDataWrapper(id) => {
                 return Some(
-                    (&FullName::from_local_name(
-                        context.foreign_data_wrapper_by_id(id.clone())?.name(),
-                    ))
+                    (&FullName::from_local_name(context.foreign_data_wrapper_by_id(*id)?.name()))
                         .into(),
                 );
             }
@@ -530,7 +528,7 @@ impl DependencyIdentity {
                     identity.target().effective_name(context)
                 }
             }
-            Self::Routine(identity) => Some(identity.name()),
+            Self::Routine(identity) => identity.legacy_name(),
             Self::TextSearchConfiguration(id) => {
                 Some(context.text_search_configuration_by_id(*id)?.name())
             }

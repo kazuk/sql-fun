@@ -114,7 +114,11 @@ mod test_failure_to_accept_a_diagnostic_aborts_before_any_owner_update {
         );
         assert!(result.is_err());
         assert_eq!(
-            context.ownership_definitions(ObjectKind::from(37), identity.name())[0].owner(),
+            context.ownership_definitions(
+                ObjectKind::from(37),
+                identity.legacy_name().expect("name-based identity")
+            )[0]
+            .owner(),
             Some(&OwnerSpecification::session_user())
         );
         Ok(())
@@ -171,7 +175,8 @@ mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
                 .target()
                 .identity()
                 .unwrap()
-                .name(),
+                .legacy_name()
+                .expect("name-based identity"),
             &FullName::with_schema("second", "f")
         );
         let context =
@@ -186,7 +191,8 @@ mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
                 .target()
                 .identity()
                 .unwrap()
-                .name(),
+                .legacy_name()
+                .expect("name-based identity"),
             &FullName::from_local_name("a.b")
         );
         assert_eq!(
@@ -206,17 +212,20 @@ mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
 
 impl OwnershipIdentity {
     fn qualified_candidate_names(&self, context: &impl ParseContext) -> Vec<FullName> {
-        if !Self::owner_schema_scoped(self.kind()) || self.name().schema().is_some() {
-            return vec![self.name().clone()];
+        let Some(name) = self.name(context) else {
+            return Vec::new();
+        };
+        if !Self::owner_schema_scoped(self.kind()) || name.schema().is_some() {
+            return vec![name];
         }
         let mut names = Vec::new();
         let catalog = SchemaName::from("pg_catalog");
         // PostgreSQL implicitly searches pg_catalog unless it was explicitly placed.
         if !context.get_search_path().contains(&catalog) {
-            names.push(self.name().replace_schema(&catalog));
+            names.push(name.replace_schema(&catalog));
         }
         for schema in context.get_search_path() {
-            names.push(self.name().replace_schema(schema));
+            names.push(name.replace_schema(schema));
         }
         names
     }
@@ -279,7 +288,7 @@ mod test_alter_type_and_alter_domain_refer_to_the_same_domain_identity {
         assert_eq!(
             result
                 .context()
-                .get_type_impl(identity.name())
+                .get_type_impl(identity.legacy_name().expect("name-based identity"))
                 .unwrap()
                 .owner()
                 .unwrap()
@@ -296,7 +305,8 @@ impl OwnershipIdentity {
         if !matches!(self.kind(), ObjectKind::TYPE | ObjectKind::DOMAIN) {
             return false;
         }
-        let Some(definition) = context.get_type_impl(self.name()) else {
+        let Some(definition) = context.get_type_impl(self.legacy_name().expect("type identity"))
+        else {
             return false;
         };
         match self.kind() {
@@ -309,10 +319,13 @@ impl OwnershipIdentity {
     }
 
     fn matching_catalog_identities(&self, context: &impl ParseContext) -> Vec<Self> {
+        let Some(name) = self.name(context) else {
+            return Vec::new();
+        };
         context
-            .ownership_definitions(self.kind(), self.name())
+            .ownership_definitions(self.kind(), &name)
             .into_iter()
-            .filter(|definition| self.matches(definition.identity()))
+            .filter(|definition| self.matches(definition.identity(), context))
             .map(|definition| definition.identity().clone())
             .collect()
     }
@@ -322,9 +335,9 @@ impl OwnershipIdentity {
             return false;
         }
         let requested = if let Some(arguments) = self.arguments() {
-            Self::with_arguments(ObjectKind::ROUTINE, self.name(), arguments)
+            Self::with_arguments(ObjectKind::ROUTINE, self.routine_name(), arguments)
         } else {
-            Self::named(ObjectKind::ROUTINE, self.name())
+            Self::named(ObjectKind::ROUTINE, self.routine_name())
         };
         !requested.matching_catalog_identities(context).is_empty()
     }
@@ -399,10 +412,10 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
 impl OwnershipIdentity {
     pub(crate) fn conflicts_with_routine(&self, context: &impl ParseContext) -> bool {
         context
-            .routine_definitions(self.name())
+            .routine_definitions(self.routine_name())
             .into_iter()
             .any(|definition| {
-                let existing = definition.ownership_identity(self.name());
+                let existing = definition.ownership_identity(self.routine_name());
                 existing.same_signature(self, context)
             })
     }
@@ -479,12 +492,12 @@ impl VisibleRoutines {
         context: &impl ParseContext,
         include_outputs: bool,
     ) -> Self {
-        let names = if identity.name().schema().is_some() {
-            vec![identity.name().clone()]
+        let names = if identity.routine_name().schema().is_some() {
+            vec![identity.routine_name().clone()]
         } else {
             search_schemas(context, false)
                 .iter()
-                .map(|schema| identity.name().replace_schema(schema))
+                .map(|schema| identity.routine_name().replace_schema(schema))
                 .collect()
         };
         let mut visible = Self::default();
@@ -527,7 +540,8 @@ impl RequestedIdentity {
         let Some([left, right]) = identity.arguments() else {
             return OwnershipLookup::invalid_kind(identity);
         };
-        let operator = OperatorName::from_full_name(identity.name());
+        let operator =
+            OperatorName::from_full_name(identity.legacy_name().expect("name-based identity"));
         let resolved = expand_operator_search_path(context, &operator, |key| {
             let definition = context.get_operator_op(key, left.is_some(), right.is_some())?;
             if definition.has_operands(left.as_ref(), right.as_ref()) {

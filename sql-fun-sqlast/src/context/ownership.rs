@@ -2,6 +2,7 @@
 
 use crate::{
     ast::ObjectKind,
+    context::ForeignDataWrapperInfoRead,
     names::FullName,
     sem::{OwnedObjectDefinition, OwnershipIdentity, Role},
 };
@@ -62,6 +63,7 @@ impl OwnershipCatalog {
 
     pub(crate) fn definitions(
         &self,
+        context: &impl ForeignDataWrapperInfoRead,
         kind: ObjectKind,
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
@@ -69,7 +71,12 @@ impl OwnershipCatalog {
             .iter()
             .filter(|definition| {
                 OwnershipIdentity::accepts_owner_kind(kind, definition.identity().kind())
-                    && definition.identity().name() == name
+                    && match definition.identity() {
+                        OwnershipIdentity::Legacy(key) => key.name() == name,
+                        OwnershipIdentity::ForeignDataWrapper(id) => {
+                            context.foreign_data_wrapper_id(name.name().as_str()) == Some(*id)
+                        }
+                    }
             })
             .cloned()
             .collect()

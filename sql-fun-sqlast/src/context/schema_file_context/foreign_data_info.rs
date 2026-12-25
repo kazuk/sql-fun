@@ -127,8 +127,7 @@ impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
 impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
         let id = self.inner.catalog.foreign_data_wrappers.insert(definition);
-        let wrapper =
-            || DependentForeignData::Wrapper(id.clone()).registration(DependencyKind::Normal);
+        let wrapper = || DependentForeignData::Wrapper(id).registration(DependencyKind::Normal);
         if let Some(handler) = definition.handler() {
             self.register_dependency(DependencyIdentity::opaque(handler), wrapper());
         }
@@ -166,7 +165,7 @@ impl DependentForeignData {
 
     fn registration(self, kind: DependencyKind) -> DependencyRegistration {
         let identity = match &self {
-            Self::Wrapper(id) => DependencyIdentity::foreign_data_wrapper(id.clone()),
+            Self::Wrapper(id) => DependencyIdentity::foreign_data_wrapper(*id),
             Self::Server(name) => DependencyIdentity::foreign_server(name),
         };
         DependencyRegistration::new(identity, kind, Arc::new(self))
@@ -175,7 +174,7 @@ impl DependentForeignData {
 
 impl SchemaFileContext {
     fn remove_wrapper(&mut self, id: ForeignDataWrapperId, source: DependencyRemovalSource<'_>) {
-        let member = OwnershipIdentity::foreign_data_wrapper(id.clone());
+        let member = OwnershipIdentity::foreign_data_wrapper(id);
         if let Some(extension) = self.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -213,7 +212,7 @@ impl CatalogDependent for DependentForeignData {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         match self {
-            Self::Wrapper(id) => context.remove_wrapper(id.clone(), source),
+            Self::Wrapper(id) => context.remove_wrapper(*id, source),
             Self::Server(name) => context.remove_server(name, source),
         }
         Ok(())

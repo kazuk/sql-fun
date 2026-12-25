@@ -51,7 +51,7 @@ impl DropFunction {
                     if aggregate {
                         applicable = false;
                         context.report_analysis_problem(AnalysisProblem::ownership_target(
-                            &OwnershipLookup::invalid_kind(&identity),
+                            OwnershipLookup::invalid_kind(&identity).diagnostic(context),
                         ))?;
                     } else if !targets.contains(&identity) {
                         targets.push(identity);
@@ -62,13 +62,15 @@ impl DropFunction {
                 OwnershipLookup::NotFound(identity) => {
                     applicable = false;
                     context.report_analysis_problem(AnalysisProblem::function_not_found(
-                        identity.name(),
+                        identity.routine_name(),
                         &context.get_span().copied().unwrap_or_default(),
                     ))?;
                 }
                 problem => {
                     applicable = false;
-                    context.report_analysis_problem(AnalysisProblem::ownership_target(&problem))?;
+                    context.report_analysis_problem(AnalysisProblem::ownership_target(
+                        problem.diagnostic(context),
+                    ))?;
                 }
             }
         }

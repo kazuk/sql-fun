@@ -6,7 +6,7 @@ use crate::context::ForeignDataWrapperId;
 use crate::{
     ast::ObjectKind,
     context::{
-        ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
+        ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -137,10 +137,19 @@ impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
                 wrapper(),
             );
         }
-        self.record_named_extension_member(
-            ObjectKind::FOREIGN_DATA_WRAPPER,
-            &FullName::from_local_name(definition.name()),
-        );
+        if let Some(extension) = &self.inner.active_extension {
+            let member = OwnershipIdentity::named(
+                ObjectKind::FOREIGN_DATA_WRAPPER,
+                &FullName::from_local_name(definition.name()),
+            );
+            let change = ExtensionMembershipChange::created(
+                extension,
+                &member,
+                self.inner.catalog.source.as_ref(),
+            )
+            .with_wrapper_id(id);
+            self.apply_extension_membership(&change);
+        }
         self
     }
 }
@@ -156,19 +165,12 @@ impl DependentForeignData {
         Self::Server(name.to_owned())
     }
 
-    pub(super) fn extension_registration(
-        context: &SchemaFileContext,
-        member: &OwnershipIdentity,
-    ) -> Option<DependencyRegistration> {
-        let name = member.name().name().as_str();
-        let action = match member.kind() {
-            ObjectKind::FOREIGN_DATA_WRAPPER => {
-                Self::Wrapper(context.foreign_data_wrapper_id(name)?)
-            }
-            ObjectKind::FOREIGN_SERVER => Self::server(context.foreign_server(name)?.name()),
-            _ => return None,
-        };
-        Some(action.registration(DependencyKind::ExtensionMember))
+    pub(super) fn wrapper_member(id: ForeignDataWrapperId) -> DependencyRegistration {
+        Self::Wrapper(id).registration(DependencyKind::ExtensionMember)
+    }
+
+    pub(super) fn server_member(name: &str) -> DependencyRegistration {
+        Self::server(name).registration(DependencyKind::ExtensionMember)
     }
 
     fn registration(self, kind: DependencyKind) -> DependencyRegistration {
@@ -177,6 +179,42 @@ impl DependentForeignData {
             Self::Server(name) => DependencyIdentity::foreign_server(name),
         };
         DependencyRegistration::new(identity, kind, Arc::new(self))
+    }
+}
+
+impl SchemaFileContext {
+    fn remove_wrapper(&mut self, id: ForeignDataWrapperId, source: DependencyRemovalSource<'_>) {
+        let Some(wrapper) = self.foreign_data_wrapper_by_id(id) else {
+            return;
+        };
+        let member = OwnershipIdentity::named(
+            ObjectKind::FOREIGN_DATA_WRAPPER,
+            &FullName::from_local_name(wrapper.name()),
+        );
+        if let Some(extension) = self.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span())
+                    .with_wrapper_id(id);
+            self.inner.catalog.apply_extension_membership(&change);
+        }
+        self.inner
+            .catalog
+            .foreign_data_wrappers
+            .remove(id, source.source_span());
+    }
+
+    fn remove_server(&mut self, name: &str, source: DependencyRemovalSource<'_>) {
+        let member =
+            OwnershipIdentity::named(ObjectKind::FOREIGN_SERVER, &FullName::from_local_name(name));
+        if let Some(extension) = self.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            self.inner.catalog.apply_extension_membership(&change);
+        }
+        self.inner
+            .catalog
+            .foreign_servers
+            .insert(name.to_owned(), None);
     }
 }
 
@@ -190,31 +228,9 @@ impl CatalogDependent for DependentForeignData {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let (kind, name) = match self {
-            Self::Wrapper(id) => {
-                let Some(wrapper) = context.foreign_data_wrapper_by_id(*id) else {
-                    return Ok(());
-                };
-                (ObjectKind::FOREIGN_DATA_WRAPPER, wrapper.name())
-            }
-            Self::Server(name) => (ObjectKind::FOREIGN_SERVER, name.as_str()),
-        };
-        let member = OwnershipIdentity::named(kind, &FullName::from_local_name(name));
-        if let Some(extension) = context.extension_membership(&member) {
-            let change =
-                ExtensionMembershipChange::removed(extension, &member, source.source_span());
-            context.inner.catalog.apply_extension_membership(&change);
-        }
-        let catalog = &mut context.inner.catalog;
         match self {
-            Self::Wrapper(id) => {
-                catalog
-                    .foreign_data_wrappers
-                    .remove(*id, source.source_span());
-            }
-            Self::Server(name) => {
-                catalog.foreign_servers.insert(name.clone(), None);
-            }
+            Self::Wrapper(id) => context.remove_wrapper(*id, source),
+            Self::Server(name) => context.remove_server(name, source),
         }
         Ok(())
     }
@@ -519,7 +535,7 @@ mod test_foreign_data_removal {
 
         assert_original_state(&parent);
         let removed = removed.freeze();
-        let recreated = schema_postgres(
+        let mut recreated = schema_postgres(
             r#"
             CREATE FOREIGN DATA WRAPPER "Exact.Name";
             CREATE SERVER "Exact.Name" FOREIGN DATA WRAPPER "exact.name";
@@ -530,6 +546,15 @@ mod test_foreign_data_removal {
             recreated.foreign_server("Exact.Name").unwrap().wrapper(),
             "exact.name"
         );
+        let original_add = parent
+            .extension_membership_history(&wrapper_member)
+            .last()
+            .unwrap();
+        assert_eq!(
+            original_add.wrapper_id(),
+            parent.foreign_data_wrapper_id("Exact.Name")
+        );
+        recreated.apply_extension_membership(original_add);
         assert_eq!(recreated.extension_membership(&wrapper_member), None);
         assert_eq!(recreated.extension_membership(&server_member), None);
         assert_removed_from_graph(&recreated, &removed_identities[..1]);

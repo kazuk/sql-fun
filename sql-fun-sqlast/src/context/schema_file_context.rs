@@ -2,11 +2,11 @@ use self::{
     cast_info::DependentCast,
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
+use crate::context::WrapperCatalog;
 use crate::context::{
     InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
     trigger_info::DependentTrigger,
 };
-use crate::context::{NamedObject, NamedObjectQuery, WrapperCatalog};
 use crate::sem::ForeignTableDefinition;
 use crate::sem::IndexId;
 use crate::sem::TableId;
@@ -88,7 +88,7 @@ mod ownership;
 mod replica_identity_tests;
 #[cfg(test)]
 mod row_security_tests;
-pub(super) mod schema_rename;
+mod schema_rename;
 mod sequence_info;
 mod table_info;
 mod table_rename;
@@ -1627,122 +1627,85 @@ fn defined_keys<K, V>(
 }
 
 impl SchemaCatalog {
-    fn list_global_objects<'a>(
-        &'a self,
-        query: &NamedObjectQuery<'_>,
-        results: &mut Vec<NamedObject<'a>>,
-    ) {
+    fn visit_local_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (key, schema) in self.schemas.iter() {
             if schema.is_some() {
-                query.select(
-                    results,
-                    NamedCatalogKind::Schema,
-                    &FullName::from_local_name(&key),
-                );
+                visit(NamedCatalogKind::Schema, &FullName::from_local_name(&key));
             }
         }
         for name in defined_keys(&self.languages) {
-            query.select(results, NamedCatalogKind::Language, name);
+            visit(NamedCatalogKind::Language, name);
         }
-        self.list_extensions(query, results);
-        self.foreign_data_wrappers.list(query, results);
+        self.visit_relation_names(visit);
+        self.visit_extension_names(visit);
         for name in defined_keys(&self.foreign_servers) {
-            query.select(
-                results,
+            visit(
                 NamedCatalogKind::ForeignServer,
                 &FullName::from_local_name(name),
             );
         }
         for name in defined_keys(&self.access_methods) {
-            query.select(
-                results,
+            visit(
                 NamedCatalogKind::AccessMethod,
                 &FullName::from_local_name(name),
             );
         }
-    }
-    fn list_scoped_objects<'a>(
-        &'a self,
-        query: &NamedObjectQuery<'_>,
-        results: &mut Vec<NamedObject<'a>>,
-    ) {
         for name in defined_keys(&self.text_search_parsers) {
-            query.select(results, NamedCatalogKind::TextSearchParser, name);
+            visit(NamedCatalogKind::TextSearchParser, name);
         }
         for name in defined_keys(&self.text_search_templates) {
-            query.select(results, NamedCatalogKind::TextSearchTemplate, name);
+            visit(NamedCatalogKind::TextSearchTemplate, name);
         }
         for name in defined_keys(&self.text_search_configurations) {
-            query.select(results, NamedCatalogKind::TextSearchConfiguration, name);
+            visit(NamedCatalogKind::TextSearchConfiguration, name);
         }
         for name in defined_keys(&self.text_search_dictionaries) {
-            query.select(results, NamedCatalogKind::TextSearchDictionary, name);
+            visit(NamedCatalogKind::TextSearchDictionary, name);
         }
         for identity in defined_keys(&self.rules) {
             if let Some(name) = identity.current_target(self) {
-                query.select(results, NamedCatalogKind::Rule(name), identity.name());
+                visit(NamedCatalogKind::Rule(name), identity.name());
             }
         }
         for identity in defined_keys(&self.triggers) {
-            query.select(
-                results,
+            visit(
                 NamedCatalogKind::Trigger(identity.current_relation(self)),
                 identity.name(),
             );
         }
         for (name, class) in &self.operator_classes {
-            query.select(
-                results,
-                NamedCatalogKind::OperatorClass(class.access_method()),
-                name,
-            );
+            visit(NamedCatalogKind::OperatorClass(class.access_method()), name);
         }
         for key in defined_keys(&self.operator_families) {
-            query.select(
-                results,
-                NamedCatalogKind::OperatorFamily(key.method()),
-                key.name(),
-            );
+            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
     }
 
-    fn has_local_relation(&self, name: &FullName, kind: Kind) -> bool {
-        !self.renamed_relations.contains(name)
-            && (kind != Kind::index() || self.indexes.get(name).is_some())
-    }
-    fn list_relations<'a>(
-        &'a self,
-        query: &NamedObjectQuery<'_>,
-        results: &mut Vec<NamedObject<'a>>,
-    ) {
+    fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (key, kind) in self.objects.iter() {
             let name: FullName = key.parse().expect("canonical relation key");
-            if !self.has_local_relation(&name, *kind) {
+            if self.renamed_relations.contains(&name)
+                || (*kind == Kind::index() && self.indexes.get(&name).is_none())
+            {
                 continue;
             }
-            query.select(results, NamedCatalogKind::Relation(*kind), &name);
+            visit(NamedCatalogKind::Relation(*kind), &name);
         }
     }
 
-    fn list_extensions<'a>(
-        &'a self,
-        query: &NamedObjectQuery<'_>,
-        results: &mut Vec<NamedObject<'a>>,
-    ) {
+    fn visit_extension_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (name, _) in self.extensions.iter() {
             if self.dropped_extensions.contains(&name) {
                 continue;
             }
-            query.select(
-                results,
+            visit(
                 NamedCatalogKind::Extension,
                 &FullName::from_local_name(&name),
             );
         }
         for name in self.installed_extensions.keys() {
             if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
-                query.select(
-                    results,
+                visit(
                     NamedCatalogKind::Extension,
                     &FullName::from_local_name(name),
                 );
@@ -1752,6 +1715,20 @@ impl SchemaCatalog {
 }
 
 impl BaseParseContext for SchemaCatalog {
+    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
+        self.base.visit_schema_keys(visit);
+        self.visit_local_names(&mut |kind, name| match kind {
+            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
+                visit(name, Some(method))
+            }
+            _ => visit(name, None),
+        });
+        self.local_operators(&mut |name, _, _| visit(name, None));
+        for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
+            visit(name, None);
+        }
+    }
+
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         // A layer can retain inherited siblings beside its own declarations.
         // Comparing signatures with the parent would also drop a local recreation.
@@ -1773,14 +1750,13 @@ impl BaseParseContext for SchemaCatalog {
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
         self.functions.visit_definitions(visit);
     }
-    fn list_named_objects(&self, query: &NamedObjectQuery<'_>) -> Vec<NamedObject<'_>> {
-        let mut results = Vec::new();
-        self.list_global_objects(query, &mut results);
-        self.list_relations(query, &mut results);
-        self.list_scoped_objects(query, &mut results);
-        self.types.list_types(query, &mut results);
-        results
+    #[cfg(not(test))]
+    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        self.visit_local_names(visit);
+        self.foreign_data_wrappers.list(visit);
+        self.types.visit_listed_types(visit);
     }
+
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         if let DependencyIdentity::Type(reference) = dependent
             && reference
@@ -2634,6 +2610,11 @@ impl ParseContext for SchemaFileContext {
         self.inner.catalog.ownership.insert_role(role);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
+        if let Some(id) = change.wrapper_id()
+            && self.inner.catalog.foreign_data_wrappers.by_id(id).is_none()
+        {
+            return;
+        }
         self.update_extension_dependencies(change);
         self.inner.catalog.apply_extension_membership(change);
     }

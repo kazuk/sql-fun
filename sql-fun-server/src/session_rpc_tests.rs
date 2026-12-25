@@ -1978,6 +1978,12 @@ async fn describe_foreign_data_wrapper_by_listed_id() {
         CREATE FOREIGN DATA WRAPPER "My.W""rap" HANDLER public."a.b"
             VALIDATOR check_options OPTIONS ("Mode" 'read', empty '');
         CREATE SERVER remote FOREIGN DATA WRAPPER "My.W""rap";
+        CREATE EXTENSION temporary_wrappers;
+        CREATE FOREIGN DATA WRAPPER plain;
+        CREATE FOREIGN DATA WRAPPER retired;
+        ALTER EXTENSION temporary_wrappers ADD FOREIGN DATA WRAPPER plain;
+        ALTER EXTENSION temporary_wrappers ADD FOREIGN DATA WRAPPER retired;
+        DROP EXTENSION temporary_wrappers CASCADE;
         CREATE FOREIGN DATA WRAPPER plain NO HANDLER;
         CREATE FOREIGN DATA WRAPPER rejected VALIDATOR missing;
         "#,

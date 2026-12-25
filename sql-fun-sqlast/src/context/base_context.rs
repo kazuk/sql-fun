@@ -1,6 +1,6 @@
+#[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
-use crate::context::{NamedObject, NamedObjectQuery};
 use crate::sem::OwnershipIdentity;
 mod aggregate_info;
 mod builtin_casts;
@@ -827,31 +827,21 @@ impl BaseParseContext for BaseContext {
         }
     }
 
-    fn list_named_objects(&self, query: &NamedObjectQuery<'_>) -> Vec<NamedObject<'_>> {
-        let mut results = Vec::new();
+    #[cfg(not(test))]
+    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for name in self.bootstrap_schemas.keys() {
-            query.select(
-                &mut results,
-                NamedCatalogKind::Schema,
-                &FullName::from_local_name(name),
-            );
+            visit(NamedCatalogKind::Schema, &FullName::from_local_name(name));
         }
         for class in self.masters.operator_classes() {
-            query.select(
-                &mut results,
+            visit(
                 NamedCatalogKind::OperatorClass(class.access_method()),
                 &class.qualified_name(),
             );
         }
         for key in self.operator_families.keys() {
-            query.select(
-                &mut results,
-                NamedCatalogKind::OperatorFamily(key.method()),
-                key.name(),
-            );
+            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
-        self.types.list_types(query, &mut results);
-        results
+        self.types.visit_listed_types(visit);
     }
 
     fn sqlite_relation_identity(&self, _name: &FullName) -> Option<FullName> {

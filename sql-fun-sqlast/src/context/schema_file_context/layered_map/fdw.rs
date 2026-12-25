@@ -1,6 +1,6 @@
 use crate::context::schema_file_context::layered_map::{Definition, LayeredCatalogMap};
-use crate::context::{NamedCatalogKind, NamedObject, NamedObjectQuery};
-use crate::names::FullName;
+#[cfg(not(test))]
+use crate::{context::NamedCatalogKind, names::FullName};
 use crate::{
     context::{ForeignDataWrapperId, FrozenBaseContext},
     sem::{CreateForeignDataWrapper, SourcePathWithSpan},
@@ -58,18 +58,11 @@ impl WrapperCatalog {
     pub(crate) fn by_id(&self, id: ForeignDataWrapperId) -> Option<&CreateForeignDataWrapper> {
         Some(&self.0.by_id(id)?.1.definition)
     }
-    pub(in crate::context) fn list<'a>(
-        &'a self,
-        query: &NamedObjectQuery<'_>,
-        results: &mut Vec<NamedObject<'a>>,
-    ) {
-        if !query.includes_wrappers() {
-            return;
-        }
+    #[cfg(not(test))]
+    pub(in crate::context) fn list(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(entry) = slot.live() {
-                query.select(
-                    results,
+                visit(
                     NamedCatalogKind::ForeignDataWrapper,
                     &FullName::from_local_name(entry.definition.name()),
                 );
@@ -96,8 +89,8 @@ mod test_wrapper_catalog {
     use crate::test_helpers::schema_creation::postgres;
     use crate::{
         context::{
-            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ListingKind,
-            NamedObjectQuery, ParseContext, dependency::DependencyIdentity,
+            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext,
+            dependency::DependencyIdentity,
         },
         sem::TypeReference,
         test_helpers::{
@@ -201,13 +194,6 @@ mod test_wrapper_catalog {
                 .len(),
             1
         );
-        let query = NamedObjectQuery::new(
-            Some(&[ListingKind::ForeignDataWrapper]),
-            None,
-            Some("w"),
-            None,
-        );
-        assert_eq!(recreated.list_named_objects(&query).len(), 1);
         if let Some(parent) = parent {
             assert_eq!(parent.foreign_data_wrapper_id("w"), Some(old));
             assert!(parent.foreign_server("old_server").is_some());

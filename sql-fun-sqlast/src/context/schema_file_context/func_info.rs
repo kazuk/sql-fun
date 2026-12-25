@@ -366,7 +366,7 @@ impl FunctionInfoWrite for SchemaFileContext {
             let name = shell.full_name().expect("named shell").clone();
             let catalog = &mut self.inner.catalog;
             catalog.vacate_generated_array_name(&name);
-            catalog.store_type_definition(&name, shell);
+            catalog.types.store_definition(&name, shell);
             self.inner.catalog.register_type_namespace(&name);
             self.record_named_extension_member(ObjectKind::TYPE, &name);
         }

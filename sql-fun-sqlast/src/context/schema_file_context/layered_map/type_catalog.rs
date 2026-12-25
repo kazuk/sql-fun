@@ -10,7 +10,7 @@ use crate::{
             layered_map::{Definition, LayeredCatalogMap, Slot},
         },
     },
-    names::FullName,
+    names::{FullName, TableName},
     sem::TypeReference,
 };
 pub(in crate::context) type TypeMap = LayeredCatalogMap<FullName, Type>;
@@ -34,6 +34,9 @@ impl TypeMap {
     }
     pub(in crate::context) fn declaration(&self, id: TypeId) -> Option<(&FullName, &Type)> {
         self.by_id(id)
+    }
+    pub(in crate::context) fn store_definition(&mut self, name: &FullName, definition: Type) {
+        self.insert(name, definition);
     }
     pub(in crate::context) fn bind(&self, reference: TypeReference) -> TypeReference {
         let TypeReference::Unresolved(name) = &reference else {
@@ -84,7 +87,7 @@ mod test_type_signatures {
         let mut types = TypeMap::default();
         for local in ["int4", "anyelement"] {
             let name = FullName::with_schema("pg_catalog", local);
-            types.insert(&name, Type::new(TypeDefinition::builtin(&name, None), None));
+            types.store_definition(&name, Type::new(TypeDefinition::builtin(&name, None), None));
         }
         let scalar = FullName::with_schema("pg_catalog", "int4");
         let id = types.effective_id(&scalar).unwrap();
@@ -104,6 +107,31 @@ mod test_type_signatures {
     }
 }
 
+impl TypeMap {
+    pub(in crate::context) fn insert_table_ref(&mut self, table_name: &TableName, table_ref: Type) {
+        self.store_definition(table_name.full_name(), table_ref);
+    }
+
+    pub(in crate::context) fn insert_create_enum(&mut self, name: &FullName, create_enum: Type) {
+        self.store_definition(name, create_enum);
+    }
+
+    pub(in crate::context) fn insert_create_composite_type(
+        &mut self,
+        name: &FullName,
+        create_comp_type: &Type,
+    ) {
+        self.store_definition(name, create_comp_type.clone());
+    }
+
+    pub(in crate::context) fn insert_create_domain(
+        &mut self,
+        name: &FullName,
+        create_domain: &Type,
+    ) {
+        self.store_definition(name, create_domain.clone());
+    }
+}
 impl TypeMap {
     pub(in crate::context) fn masks_type(&self, name: &FullName) -> bool {
         matches!(

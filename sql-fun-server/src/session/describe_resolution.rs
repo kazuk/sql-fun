@@ -11,13 +11,14 @@ use ::sql_fun_sqlast::{
     names::{FullName, OperatorName},
     sem::{
         AccessMethodDefinition, BinaryOperatorDefinition, CastDefinition, CreateForeignDataWrapper,
-        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
-        CreateTrigger, ForeignServerDefinition, ForeignTableDefinition, Kind as RelationKind,
-        LanguageDefinition, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
-        OperatorFamilyKey, OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
+        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTrigger,
+        ForeignServerDefinition, ForeignTableDefinition, Kind as RelationKind, LanguageDefinition,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
+        OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
         TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
         UnaryOperatorDefinition, ViewLike,
     },
+    semast::catalog_objects::Table,
 };
 
 #[expect(
@@ -27,7 +28,7 @@ use ::sql_fun_sqlast::{
 pub(super) enum ResolvedTarget<'a> {
     Schema(&'a CreateSchema),
     Language(&'a LanguageDefinition),
-    Table(&'a CreateTable),
+    Table(&'a Table),
     ForeignTable(&'a ForeignTableDefinition),
     View(&'a ViewLike),
     MaterializedView(&'a ViewLike),

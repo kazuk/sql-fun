@@ -151,7 +151,7 @@ impl ForeignKeyTarget {
         Self::new(
             context
                 .get_table_impl(name.full_name())
-                .map(CreateTable::id),
+                .map(|table| table.id()),
         )
     }
 
@@ -273,7 +273,9 @@ impl ForeignKeyTarget {
         let bound = if local {
             scope.definition.map(|table| (scope.table, table))
         } else {
-            context.get_table_by_id(id)
+            context
+                .get_table_by_id(id)
+                .map(|(name, table)| (name, table.definition()))
         };
         let Some((name, definition)) = bound else {
             return Ok(SupportingIndex::Rejected);

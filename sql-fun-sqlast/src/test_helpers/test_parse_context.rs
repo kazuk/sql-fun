@@ -42,6 +42,7 @@ use crate::{
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
     },
+    semast::catalog_objects::Table,
     test_helpers::{ast_query, source_span},
 };
 mod cast_info;
@@ -88,7 +89,7 @@ pub struct TestContext<Constraints> {
     forbid_type_enumeration: bool,
     ordered_types: HashSet<FullName>,
     array_elements: HashMap<TypeReference, TypeReference>,
-    table_definitions: HashMap<FullName, Option<CreateTable>>,
+    table_definitions: HashMap<FullName, Option<Table>>,
     view_definitions: HashMap<FullName, Option<ViewLike>>,
     view_delete_support: HashMap<FullName, ViewDeleteSupport>,
     view_update_support: HashMap<FullName, ViewUpdateSupport>,
@@ -378,8 +379,12 @@ impl TestParseContext {
         table_name: &FullName,
         table_definition: &Option<CreateTable>,
     ) {
-        self.table_definitions
-            .insert(table_name.clone(), table_definition.clone());
+        self.table_definitions.insert(
+            table_name.clone(),
+            table_definition
+                .as_ref()
+                .map(|dto| Table::from_create_table(dto, self)),
+        );
     }
 
     /// setup [TableInfoRead::get_table_impl] result
@@ -412,7 +417,7 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
-    fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &CreateTable)> {
+    fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &Table)> {
         self.table_definitions
             .iter()
             .find_map(|(name, definition)| {
@@ -425,7 +430,7 @@ impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
             })
     }
 
-    fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable> {
+    fn get_table_impl(&self, key: &FullName) -> Option<&Table> {
         if let Some(v) = self.table_definitions.get(key) {
             v.as_ref()
         } else {
@@ -456,7 +461,7 @@ impl TableInfoWrite for TestParseContext {
         Ok(self)
     }
 
-    fn insert_create_table(&mut self, table_name: &FullName, create_table: &CreateTable) {
+    fn insert_create_table(&mut self, table_name: &FullName, create_table: &Table) {
         self.table_definitions
             .insert(table_name.clone(), Some(create_table.clone()));
     }

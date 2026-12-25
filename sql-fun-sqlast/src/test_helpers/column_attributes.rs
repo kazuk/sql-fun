@@ -10,6 +10,7 @@ use crate::{
         AnalysisError, ColumnConstraint, ColumnDefinition, ColumnReferenceExpr, CreateTable,
         GeneratedColumnConstraint, PgBuiltInType as SemPgBuiltInType, SemScalarExpr,
     },
+    semast::catalog_objects::Table,
     test_helpers::{TestParseContext, source_span},
 };
 
@@ -45,6 +46,7 @@ pub(crate) fn virtual_column_context() -> SchemaFileContext {
         false,
         &source_span(),
     );
+    let table = Table::from_create_table(&table, &context);
     context.insert_create_table(table_name().full_name(), &table);
     context
 }
@@ -143,6 +145,7 @@ pub(crate) fn generation_dependency_context(
         None,
         &[],
     ));
+    let table = Table::from_create_table(&table, &context);
     context.insert_create_table(name.full_name(), &table);
     Ok(context)
 }

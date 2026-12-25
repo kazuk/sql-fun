@@ -7,13 +7,14 @@ use std::sync::{
 use ::sql_fun_sqlast::context::BaseParseContext;
 use ::sql_fun_sqlast::{
     names::{FullName, TableName},
-    sem::{ColumnDefinition, CreateTable},
+    sem::ColumnDefinition,
+    semast::catalog_objects::Table,
 };
 
 /// Real schema borrow with a destructor that observes schema data on teardown.
 /// Uses the small synthetic `SchemaProject` fixture, not the full builtin catalog.
 pub(super) struct SchemaColumns<'ctx> {
-    table: &'ctx CreateTable,
+    table: &'ctx Table,
     dropped: Arc<AtomicBool>,
 }
 

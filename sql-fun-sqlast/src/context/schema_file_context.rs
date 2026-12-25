@@ -33,18 +33,18 @@ use crate::{
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema,
-        CreateSequence, CreateTable, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
-        DropOperatorFamily, DropSchema, EventTriggerDefinition, ExtensionMembershipChange,
-        ForeignServerDefinition, ImplicitChange, InsertConflict, Kind, LanguageDefinition,
-        ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
-        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, RenameSchema, Role,
-        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
-        SourcePathWithSpan, TextSearchConfigurationDefinition, TextSearchDictionaryDefinition,
-        TextSearchParserDefinition, TextSearchTemplateDefinition, TransformDefinition,
-        TransformIdentity, TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
+        CreateSequence, CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation,
+        DropExtension, DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
+        EventTriggerDefinition, ExtensionMembershipChange, ForeignServerDefinition, ImplicitChange,
+        InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
+        ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration, RuleIdentity, SemAst,
+        SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
+        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
+        ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -54,6 +54,7 @@ use crate::{
         problem::{CreationProblem, TriggerProblem},
         traversal::TypeReferences,
     },
+    semast::catalog_objects::Table,
 };
 mod cast_info;
 mod conversion_info;
@@ -1334,7 +1335,7 @@ mod test_handler_dependency {
 }
 
 impl SchemaCatalog {
-    fn generated_inventory(&self, table: &CreateTable, members: &mut Vec<TriggerInventoryMember>) {
+    fn generated_inventory(&self, table: &Table, members: &mut Vec<TriggerInventoryMember>) {
         use InternalTriggerRole::{ActionDelete, ActionUpdate, CheckInsert, CheckUpdate, Recheck};
         let owner = table.id();
         let mut add = |generator: &InternalTriggerGenerator, role| {

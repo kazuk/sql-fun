@@ -14,9 +14,10 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnConstraint,
-        ColumnConstraintTrait, ColumnDefinition, Constraint, CreateTable, SemAst,
-        SourcePathWithSpan, problem::AlterColumnProblem, traversal::SemanticVisitor,
+        ColumnConstraintTrait, ColumnDefinition, Constraint, SemAst, SourcePathWithSpan,
+        problem::AlterColumnProblem, traversal::SemanticVisitor,
     },
+    semast::catalog_objects::Table,
 };
 
 /// An ALTER TABLE constraint operation and its completed local analysis.
@@ -146,7 +147,7 @@ impl ConstraintAction {
 }
 
 impl ConstraintTarget {
-    fn lookup(table: &CreateTable, name: &str, context: &impl ParseContext) -> Self {
+    fn lookup(table: &Table, name: &str, context: &impl ParseContext) -> Self {
         let postgres18 = is_postgres18_or_later(context);
         let table_constraint = table
             .constraint(name)
@@ -352,14 +353,14 @@ impl AlterConstraint {
         command: &PostgresAlterCommand,
         context: &mut impl ParseContext,
         table: Option<&TableName>,
-        definition: &mut Option<CreateTable>,
+        definition: &mut Option<Table>,
         skipped: bool,
         drops: &mut DependencyDropAnalysis,
     ) -> Result<Self, AnalysisError> {
         let mut change = Self::resolve(command, context, table, definition.as_ref(), skipped)?;
         if let ConstraintAction::Drop(options) = change.action()
             && change.outcome == ConstraintChangeOutcome::Valid
-            && let Some(id) = definition.as_ref().map(CreateTable::id)
+            && let Some(id) = definition.as_ref().map(Table::id)
         {
             let identity = DependencyIdentity::Constraint(id, change.name.clone());
             let Some(removals) = drops.resolve(context, identity, options.cascade())? else {
@@ -392,7 +393,7 @@ impl AlterConstraint {
         command: &PostgresAlterCommand,
         context: &mut impl ParseContext,
         table: Option<&TableName>,
-        definition: Option<&CreateTable>,
+        definition: Option<&Table>,
         skipped: bool,
     ) -> Result<Self, AnalysisError> {
         let (name, action) = ConstraintAction::from_ast(command, context)?;

@@ -34,10 +34,10 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, CreateTable,
-        ExtensionMembershipChange, Kind, OwnershipIdentity, OwnershipIdentityLegacy,
-        TypeDefinition, ViewLike,
+        AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, ExtensionMembershipChange,
+        Kind, OwnershipIdentity, OwnershipIdentityLegacy, TypeDefinition, ViewLike,
     },
+    semast::catalog_objects::Table,
 };
 
 impl ObjectInfoRead for SchemaCatalog {
@@ -194,7 +194,7 @@ impl SchemaCatalog {
             name.clone()
         }
     }
-    pub(super) fn store_table(&mut self, name: &FullName, definition: &CreateTable) {
+    pub(super) fn store_table(&mut self, name: &FullName, definition: &Table) {
         let name = self.relation_identity(name);
         self.renamed_relations.remove(&name);
 

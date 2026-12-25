@@ -772,7 +772,7 @@ impl CreateTable {
         let definition = if id == self.id() {
             self
         } else {
-            context.get_table_by_id(id)?.1
+            context.get_table_by_id(id)?.1.definition()
         };
         definition.get_column_def(column)?.get_type_cloned()
     }

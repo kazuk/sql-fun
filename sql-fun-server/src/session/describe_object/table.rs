@@ -23,22 +23,23 @@ use ::sql_fun_sqlast::{
     names::{ColumnName, FullName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
-        Constraint, CreateTable, ForeignTableDefinition, PrimaryKeyColumnConstraint,
-        ReplicaIdentity, SemScalarExpr, TableId, TriggerIdentity,
+        Constraint, ForeignTableDefinition, PrimaryKeyColumnConstraint, ReplicaIdentity,
+        SemScalarExpr, TableId, TriggerIdentity,
     },
+    semast::catalog_objects::Table,
 };
 
 pub(super) struct TableTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     name: &'a FullName,
-    table: &'a CreateTable,
+    table: &'a Table,
 }
 
 impl<'a> TableTarget<'a> {
     pub(super) const fn new(
         catalog: &'a dyn BaseParseContext,
         name: &'a FullName,
-        table: &'a CreateTable,
+        table: &'a Table,
     ) -> Self {
         Self {
             catalog,

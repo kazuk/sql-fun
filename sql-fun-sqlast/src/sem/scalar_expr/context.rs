@@ -94,7 +94,7 @@ impl<'a> ScalarAnalysisContext<'a> {
             .map(|table| table.declared_columns().check_scope_columns())
             .unwrap_or_default()
             .with_declared_column(column);
-        Self::declared_columns(Cow::Owned(columns), identity, table.map(CreateTable::id))
+        Self::declared_columns(Cow::Owned(columns), identity, table.map(|table| table.id()))
     }
 
     pub(crate) fn declared_table_id(&self) -> Option<TableId> {

@@ -215,7 +215,7 @@ impl ColumnConstraint {
             .unwrap_or_else(|| target.clone());
         let definition = context.get_table(&canonical).cloned();
         let scope = if let Some(definition) = &definition {
-            ScalarAnalysisContext::declared_table(definition, &canonical)
+            ScalarAnalysisContext::declared_table(definition.definition(), &canonical)
         } else {
             ScalarAnalysisContext::default()
         };

@@ -8,9 +8,10 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateIndex,
-        CreateTable, CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId,
-        ViewLike, problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
+        CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId, ViewLike,
+        problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
     },
+    semast::catalog_objects::Table,
 };
 
 /// The configured mode and, when present, its selected index.
@@ -480,7 +481,7 @@ impl ReplicaIdentityTarget for IneligibleReplicaIdentityTarget {
     }
 }
 
-impl ReplicaIdentityTarget for CreateTable {
+impl ReplicaIdentityTarget for Table {
     fn accepts(&self, spelling: AlterRelationKind) -> bool {
         matches!(spelling, AlterRelationKind::Table)
     }

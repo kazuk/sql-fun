@@ -268,7 +268,7 @@ fn legacy_constraint_entry_point_retains_completed_bindings() -> testresult::Tes
         check.table_id(),
         context
             .get_table_impl(&FullName::with_schema("public", "bounds"))
-            .map(crate::sem::CreateTable::id)
+            .map(|table| table.id())
     );
     assert_eq!(check.expression().get_type(), Some(PgBuiltInType::bool()));
     assert!(context.problems().is_empty(), "{:?}", context.problems());

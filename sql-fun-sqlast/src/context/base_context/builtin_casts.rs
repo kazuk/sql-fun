@@ -176,7 +176,7 @@ mod test_implicit_array_cast_nullability {
         let target = PgBuiltInType::int4();
         for ty in [&source_type, &target] {
             let name = ty.full_name().unwrap();
-            catalog.types.insert(
+            catalog.types.store_definition(
                 name,
                 Type::new(
                     TypeDefinition::builtin_with_category(name, None, None),

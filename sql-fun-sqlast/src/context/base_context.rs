@@ -297,7 +297,7 @@ impl BaseContext {
         let mut types = TypeMap::default();
         for (_, definition) in builtin_type_data.definitions.iter() {
             if let Some(name) = definition.full_name() {
-                types.insert(name, definition.clone());
+                types.store_definition(name, definition.clone());
             }
         }
         let search_path = Self::setup_search_path(context_args, metadata)?;

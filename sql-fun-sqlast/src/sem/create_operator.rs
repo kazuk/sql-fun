@@ -12,7 +12,7 @@ use crate::{
     StringSpan, ast,
     ast::{Literal, ObjectKind, OperatorOption, OperatorOptionValue},
     catalog_objects::Operator,
-    context::ParseContext,
+    context::{BaseContext, ParseContext},
     names::{FullName, OperatorName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, ExactFunction,
@@ -125,24 +125,35 @@ impl OperatorIdentity {
 
     pub(crate) fn builtin_settings<'a>(
         &self,
-        definition: &'a Operator,
+        catalog: &'a BaseContext,
     ) -> Option<&'a OperatorLinks> {
+        let definition = catalog.exact_operator(self)?;
         match definition.kind() {
-            OperatorKind::Binary => definition
-                .as_binary()?
-                .iter()
-                .find(|entry| {
-                    self.left.as_ref() == Some(entry.left_arg_type())
-                        && &self.right == entry.right_arg_type()
-                })?
-                .settings(),
-            OperatorKind::RightUnary => definition
-                .as_right_unary()?
-                .iter()
-                .find(|entry| &self.right == entry.arg_type())?
-                .settings(),
+            OperatorKind::Binary => self.binary_entry(definition)?.settings(),
+            OperatorKind::RightUnary => self.right_unary_entry(definition)?.settings(),
             OperatorKind::LeftUnary => None,
         }
+    }
+
+    fn matches_binary_entry(&self, entry: &BinaryOperatorDefinition) -> bool {
+        self.left.as_ref() == Some(entry.left_arg_type()) && &self.right == entry.right_arg_type()
+    }
+
+    fn binary_entry<'a>(&self, definition: &'a Operator) -> Option<&'a BinaryOperatorDefinition> {
+        definition
+            .as_binary()?
+            .iter()
+            .find(|entry| self.matches_binary_entry(entry))
+    }
+
+    fn right_unary_entry<'a>(
+        &self,
+        definition: &'a Operator,
+    ) -> Option<&'a UnaryOperatorDefinition> {
+        definition
+            .as_right_unary()?
+            .iter()
+            .find(|entry| &self.right == entry.arg_type())
     }
 
     pub(crate) fn extension_member(&self) -> Option<OwnershipIdentity> {
@@ -154,8 +165,10 @@ impl OperatorIdentity {
         ))
     }
 
-    pub(crate) fn exists_in(&self, definition: &Operator) -> bool {
-        definition.has_operands(self.left.as_ref(), Some(&self.right))
+    pub(crate) fn exists_in(&self, catalog: &BaseContext) -> bool {
+        catalog.exact_operator(self).is_some_and(|definition| {
+            definition.has_operands(self.left.as_ref(), Some(&self.right))
+        })
     }
 
     /// Construct an identity from the qualified name and types of a bound overload.
@@ -172,22 +185,11 @@ impl OperatorIdentity {
         definition: &'a Operator,
     ) -> Option<&'a OperatorDependents> {
         match definition.kind() {
-            OperatorKind::Binary => {
-                let entries = definition.as_binary()?;
-                let entry = entries.iter().find(|entry| {
-                    self.left.as_ref() == Some(entry.left_arg_type())
-                        && &self.right == entry.right_arg_type()
-                })?;
-                Some(entry.dependents())
+            OperatorKind::Binary => Some(self.binary_entry(definition)?.dependents()),
+            OperatorKind::RightUnary if self.left.is_none() => {
+                Some(self.right_unary_entry(definition)?.dependents())
             }
-            OperatorKind::RightUnary => {
-                let entries = definition.as_right_unary()?;
-                let entry = entries
-                    .iter()
-                    .find(|entry| self.left.is_none() && &self.right == entry.arg_type())?;
-                Some(entry.dependents())
-            }
-            OperatorKind::LeftUnary => None,
+            OperatorKind::RightUnary | OperatorKind::LeftUnary => None,
         }
     }
 
@@ -197,48 +199,58 @@ impl OperatorIdentity {
         target: &CascadeTarget,
         removal: Option<&dyn CascadeRemoval>,
     ) {
-        match definition.kind() {
-            OperatorKind::Binary => {
-                let entries = definition.as_binary_mut().expect("matching operator kind");
-                if let Some(entry) = entries.iter_mut().find(|entry| {
-                    self.left.as_ref() == Some(entry.left_arg_type())
-                        && &self.right == entry.right_arg_type()
-                }) {
-                    entry.dependents_mut().replace(target, removal);
-                }
-            }
-            OperatorKind::RightUnary => {
-                let entries = definition
-                    .as_right_unary_mut()
-                    .expect("matching operator kind");
-                if let Some(entry) = entries
-                    .iter_mut()
-                    .find(|entry| self.left.is_none() && &self.right == entry.arg_type())
-                {
-                    entry.dependents_mut().replace(target, removal);
-                }
-            }
-            OperatorKind::LeftUnary => {}
+        let dependents = match definition.kind() {
+            OperatorKind::Binary => self.binary_dependents_mut(definition),
+            OperatorKind::RightUnary => self.right_unary_dependents_mut(definition),
+            OperatorKind::LeftUnary => None,
+        };
+        if let Some(dependents) = dependents {
+            dependents.replace(target, removal);
         }
+    }
+
+    fn binary_dependents_mut<'a>(
+        &self,
+        definition: &'a mut Operator,
+    ) -> Option<&'a mut OperatorDependents> {
+        let entry = definition
+            .as_binary_mut()?
+            .iter_mut()
+            .find(|entry| self.matches_binary_entry(entry))?;
+        Some(entry.dependents_mut())
+    }
+
+    fn right_unary_dependents_mut<'a>(
+        &self,
+        definition: &'a mut Operator,
+    ) -> Option<&'a mut OperatorDependents> {
+        let entry = definition
+            .as_right_unary_mut()?
+            .iter_mut()
+            .find(|entry| self.left.is_none() && &self.right == entry.arg_type())?;
+        Some(entry.dependents_mut())
     }
 
     pub(crate) fn remove_from(&self, definition: &mut Operator) {
         match definition.kind() {
-            OperatorKind::Binary => {
-                let entries = definition.as_binary_mut().expect("matching operator kind");
-                entries.retain(|entry| {
-                    self.left.as_ref() != Some(entry.left_arg_type())
-                        || &self.right != entry.right_arg_type()
-                });
-            }
-            OperatorKind::RightUnary => {
-                let entries = definition
-                    .as_right_unary_mut()
-                    .expect("matching operator kind");
-                entries.retain(|entry| &self.right != entry.arg_type());
-            }
+            OperatorKind::Binary => self.remove_binary(definition),
+            OperatorKind::RightUnary => self.remove_right_unary(definition),
             OperatorKind::LeftUnary => {}
         }
+    }
+
+    fn remove_binary(&self, definition: &mut Operator) {
+        definition
+            .as_binary_mut()
+            .expect("matching operator kind")
+            .retain(|entry| !self.matches_binary_entry(entry));
+    }
+
+    fn remove_right_unary(&self, definition: &mut Operator) {
+        definition
+            .as_right_unary_mut()
+            .expect("matching operator kind")
+            .retain(|entry| &self.right != entry.arg_type());
     }
 
     pub(crate) fn result_type<'a>(
@@ -247,24 +259,36 @@ impl OperatorIdentity {
     ) -> Option<&'a TypeReference> {
         let definition = context.get_operator_op(&self.name, self.binary(), true)?;
         match definition.kind() {
-            OperatorKind::Binary => {
-                let overloads = definition.as_binary()?;
-                let overload = overloads.iter().find(|overload| {
-                    self.left.as_ref().is_some_and(|left| {
-                        context.same_catalog_type(left, overload.left_arg_type())
-                    }) && context.same_catalog_type(&self.right, overload.right_arg_type())
-                })?;
-                Some(overload.get_return_type())
-            }
+            OperatorKind::Binary => self.binary_result_type(context, definition.as_binary()?),
             OperatorKind::RightUnary => {
-                let overloads = definition.as_right_unary()?;
-                let overload = overloads
-                    .iter()
-                    .find(|overload| context.same_catalog_type(&self.right, overload.arg_type()))?;
-                Some(overload.get_return_type())
+                self.right_unary_result_type(context, definition.as_right_unary()?)
             }
             OperatorKind::LeftUnary => None,
         }
+    }
+
+    fn binary_result_type<'a>(
+        &self,
+        context: &impl ParseContext,
+        overloads: &'a [BinaryOperatorDefinition],
+    ) -> Option<&'a TypeReference> {
+        let left = self.left.as_ref()?;
+        let overload = overloads.iter().find(|overload| {
+            context.same_catalog_type(left, overload.left_arg_type())
+                && context.same_catalog_type(&self.right, overload.right_arg_type())
+        })?;
+        Some(overload.get_return_type())
+    }
+
+    fn right_unary_result_type<'a>(
+        &self,
+        context: &impl ParseContext,
+        overloads: &'a [UnaryOperatorDefinition],
+    ) -> Option<&'a TypeReference> {
+        let overload = overloads
+            .iter()
+            .find(|overload| context.same_catalog_type(&self.right, overload.arg_type()))?;
+        Some(overload.get_return_type())
     }
 
     fn related(&self, name: OperatorName, commutator: bool) -> Self {

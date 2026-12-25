@@ -183,23 +183,30 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
                 continue;
             };
             match &mut visible {
-                OperatorDefinition::Binary(out) => {
-                    if let Some(entries) = operator.as_binary() {
-                        self.append_visible_binary(out, entries, &mut first_schema, position, &key)
-                    }
-                }
-                OperatorDefinition::LeftUnary(out) => {
-                    if let Some(entries) = operator.as_left_unary() {
-                        self.append_visible_unary(out, entries, &mut first_schema, position, &key)
-                    }
-                }
-                OperatorDefinition::RightUnary(out) => {
-                    if let Some(entries) = operator.as_right_unary() {
-                        self.append_visible_unary(out, entries, &mut first_schema, position, &key)
-                    }
-                }
+                OperatorDefinition::Binary(out) => self.append_visible_binary(
+                    out,
+                    operator.as_binary().unwrap_or_default(),
+                    &mut first_schema,
+                    position,
+                    &key,
+                ),
+                OperatorDefinition::LeftUnary(out) => self.append_visible_unary(
+                    out,
+                    operator.as_left_unary().unwrap_or_default(),
+                    &mut first_schema,
+                    position,
+                    &key,
+                ),
+                OperatorDefinition::RightUnary(out) => self.append_visible_unary(
+                    out,
+                    operator.as_right_unary().unwrap_or_default(),
+                    &mut first_schema,
+                    position,
+                    &key,
+                ),
             }
         }
+
         if visible.is_empty() {
             None
         } else {

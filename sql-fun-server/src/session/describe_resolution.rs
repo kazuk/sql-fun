@@ -279,8 +279,8 @@ fn operator<'a>(
     else {
         return Ok(None);
     };
-    match group.kind() {
-        OperatorKind::Binary => unique(
+    let binary_operator = || {
+        unique(
             group
                 .as_binary()
                 .expect("binary kind has binary overloads")
@@ -290,23 +290,32 @@ fn operator<'a>(
                         && right.matches(entry.right_arg_type(), catalog)
                 }),
         )
-        .map(|entry| entry.map(|entry| ResolvedTarget::BinaryOperator(name, entry))),
-        OperatorKind::LeftUnary => unique(
+        .map(|entry| entry.map(|entry| ResolvedTarget::BinaryOperator(name, entry)))
+    };
+    let left_unary_operator = || {
+        unique(
             group
                 .as_left_unary()
                 .expect("left unary kind has left unary overloads")
                 .iter()
                 .filter(|entry| left.matches(entry.arg_type(), catalog)),
         )
-        .map(|entry| entry.map(|entry| ResolvedTarget::LeftUnaryOperator(name, entry))),
-        OperatorKind::RightUnary => unique(
+        .map(|entry| entry.map(|entry| ResolvedTarget::LeftUnaryOperator(name, entry)))
+    };
+    let right_unary_operator = || {
+        unique(
             group
                 .as_right_unary()
                 .expect("right unary kind has right unary overloads")
                 .iter()
                 .filter(|entry| right.matches(entry.arg_type(), catalog)),
         )
-        .map(|entry| entry.map(|entry| ResolvedTarget::RightUnaryOperator(name, entry))),
+        .map(|entry| entry.map(|entry| ResolvedTarget::RightUnaryOperator(name, entry)))
+    };
+    match group.kind() {
+        OperatorKind::Binary => binary_operator(),
+        OperatorKind::LeftUnary => left_unary_operator(),
+        OperatorKind::RightUnary => right_unary_operator(),
     }
 }
 

@@ -1,9 +1,5 @@
 #[cfg(test)]
-use crate::sem::EngineFeatureValidation;
-#[cfg(test)]
-use crate::sem::ParseContext;
-#[cfg(test)]
-use crate::sem::ScalarAnalysisContext;
+use crate::{sem::EngineFeatureValidation, sem::ParseContext, sem::ScalarAnalysisContext};
 
 use crate::{
     ast::{Column as AstColumn, TableConstraint},

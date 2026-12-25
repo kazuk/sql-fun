@@ -1566,9 +1566,7 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_missing_relation {
     #[cfg(feature = "sqlite")]
-    use crate::sem::SemAst;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers;
+    use crate::{sem::SemAst, test_helpers};
 
     #[cfg(feature = "sqlite")]
     #[test]

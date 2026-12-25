@@ -1,7 +1,5 @@
 #[cfg(not(test))]
-use crate::context::NamedCatalogKind;
-#[cfg(not(test))]
-use crate::names::FullName;
+use crate::{context::NamedCatalogKind, names::FullName};
 use crate::{
     context::{
         ForeignDataWrapperId, FrozenBaseContext,

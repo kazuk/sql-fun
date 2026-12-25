@@ -556,11 +556,7 @@ impl<'a> ScalarAnalysisContext<'a> {
 #[cfg(test)]
 mod test_sqlite_body_uses_trigger_database {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::names::FullName;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers;
+    use crate::{ast::Dialect, names::FullName, test_helpers};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

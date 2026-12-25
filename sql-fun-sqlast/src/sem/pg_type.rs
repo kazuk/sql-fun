@@ -650,9 +650,7 @@ impl TypeDefinition {
 #[cfg(test)]
 mod category_tests {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::TypeCategory;
+    use crate::{ast::Dialect, sem::TypeCategory};
 
     use crate::{
         context::BaseParseContext, names::FullName, sem::pg_type::TypeDefinition,

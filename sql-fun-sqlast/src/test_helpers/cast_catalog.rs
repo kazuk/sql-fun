@@ -1,7 +1,3 @@
-#[cfg(test)]
-use crate::sem::AnalysisError;
-#[cfg(test)]
-use crate::sem::SemanticVisitor;
 use crate::{
     ast::{Dialect, ObjectKind},
     names::FullName,
@@ -15,6 +11,8 @@ use crate::{
         scalar_catalog::{items_catalog, schema_from_base},
     },
 };
+#[cfg(test)]
+use crate::{sem::AnalysisError, sem::SemanticVisitor};
 use std::path::Path;
 
 pub(crate) fn cast_catalog(

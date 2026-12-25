@@ -21,9 +21,7 @@ pub(crate) fn setup_context() -> TestParseContext {
 }
 
 #[cfg(feature = "sqlite")]
-use crate::SqliteDialect;
-#[cfg(feature = "sqlite")]
-use crate::ast::Table;
+use crate::{SqliteDialect, ast::Table};
 
 #[cfg(feature = "sqlite")]
 #[rstest::fixture]

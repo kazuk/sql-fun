@@ -5,9 +5,7 @@ mod progress;
 mod submission;
 
 #[cfg(test)]
-pub(crate) use self::submission::QueryAnalysis;
-#[cfg(test)]
-pub(crate) use self::submission::submit;
+pub(crate) use self::{submission::QueryAnalysis, submission::submit};
 
 use crate::{api::ApiArgs, diagnostic::DiagnosticRenderer};
 

@@ -661,21 +661,10 @@ impl TypeCastExpr {
 #[cfg(test)]
 mod test_sqlite_casts_do_not_require_postgres_casts {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::context::ParseContext;
-    #[cfg(feature = "sqlite")]
-    use crate::names::FullName;
-    #[cfg(feature = "sqlite")]
-    use crate::parse_statements;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::SemAst;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::TypeReference;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::TestParseContext;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::create_cache_context;
+    use crate::{
+        ast::Dialect, context::ParseContext, names::FullName, parse_statements, sem::SemAst,
+        sem::TypeReference, test_helpers::TestParseContext, test_helpers::create_cache_context,
+    };
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

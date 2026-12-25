@@ -1,9 +1,7 @@
 //! Enduring SQL-to-catalog rename contracts with explicit metadata.
 
 #[cfg(feature = "sqlite")]
-use crate::context::ViewInfoRead;
-#[cfg(feature = "sqlite")]
-use crate::names::FullName as NamesFullName;
+use crate::{context::ViewInfoRead, names::FullName as NamesFullName};
 use crate::{
     context::{GetSourcePathWithSpan, ObjectInfoRead, ParseContext, TableInfoRead, TypeInfoRead},
     names::SchemaName,

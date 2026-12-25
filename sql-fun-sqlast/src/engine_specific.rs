@@ -1,33 +1,20 @@
 //! DB Engine specific syntax hooks
 
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::CreateSequenceStatement;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::DropSequenceStatement;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::ExplainQueryPlan;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::ExprFunctionCall;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::PragmaStatement;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Type;
 use crate::{ast::Dialect, context::ParseContext, sem::AnalysisProblem};
+#[cfg(feature = "sqlite")]
+use crate::{
+    syn::sqlite::CreateSequenceStatement, syn::sqlite::DropSequenceStatement,
+    syn::sqlite::ExplainQueryPlan, syn::sqlite::ExprFunctionCall, syn::sqlite::PragmaStatement,
+    syn::sqlite::Type,
+};
 
 use crate::sem::AnalysisError;
 
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Array;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::CreateMaterializedView;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::CreateTypeStatement;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::DropTypeStatement;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::OptimizeStatement;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Subscript;
+use crate::{
+    syn::sqlite::Array, syn::sqlite::CreateMaterializedView, syn::sqlite::CreateTypeStatement,
+    syn::sqlite::DropTypeStatement, syn::sqlite::OptimizeStatement, syn::sqlite::Subscript,
+};
 
 /// array feature in turso
 #[cfg(feature = "sqlite")]

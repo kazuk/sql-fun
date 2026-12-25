@@ -1946,9 +1946,7 @@ impl SemScalarExpr {
 #[cfg(test)]
 mod test_sqlite_projection_keeps_scalar_grouping_and_rejects_rows {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::resolve;
+    use crate::{ast::Dialect, test_helpers::resolve};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

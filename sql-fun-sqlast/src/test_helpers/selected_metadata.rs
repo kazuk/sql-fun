@@ -1,8 +1,6 @@
 use crate::context::BaseParseContext;
 #[cfg(feature = "sqlite")]
-use crate::context::FrozenBaseContext;
-#[cfg(feature = "sqlite")]
-use crate::context::SchemaFileContext;
+use crate::{context::FrozenBaseContext, context::SchemaFileContext};
 #[cfg(feature = "sqlite")]
 use ::sql_fun_core::SqlFunArgs;
 use ::sql_fun_core::{SqlFunMetadata, SqlFunMetadataCollection};

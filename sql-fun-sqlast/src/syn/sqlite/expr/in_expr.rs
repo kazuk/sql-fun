@@ -1,7 +1,5 @@
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::QualifiedName;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Select;
+use crate::{syn::sqlite::QualifiedName, syn::sqlite::Select};
 
 #[cfg(feature = "sqlite")]
 use crate::syn::sqlite::expr::Expr;

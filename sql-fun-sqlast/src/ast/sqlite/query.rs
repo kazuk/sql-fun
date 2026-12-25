@@ -1,7 +1,3 @@
-#[cfg(feature = "sqlite")]
-use crate::error::AnalysisError;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite as syn;
 use crate::{
     ast::{
         Alias, Call, Cte, CteBody, CteColumn, DerivedTable, Expr, Frame, FrameBound,
@@ -11,6 +7,8 @@ use crate::{
     },
     stack::with_stack,
 };
+#[cfg(feature = "sqlite")]
+use crate::{error::AnalysisError, syn::sqlite as syn};
 
 impl From<QueryBody> for Query {
     fn from(body: QueryBody) -> Self {

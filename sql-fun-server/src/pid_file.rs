@@ -5,9 +5,7 @@ use std::{
 };
 
 #[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use std::{os::unix::fs::MetadataExt, os::unix::fs::OpenOptionsExt};
 
 use crate::{Args, ServerError};
 use ::sql_fun_core::RegistrationLock;

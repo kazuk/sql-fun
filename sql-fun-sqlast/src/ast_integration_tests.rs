@@ -5,17 +5,10 @@ mod sqlite_from_groups;
 mod stack_regressions;
 
 #[cfg(feature = "sqlite")]
-use crate::ast::Dialect;
-#[cfg(feature = "sqlite")]
-use crate::names::FullName;
-#[cfg(feature = "sqlite")]
-use crate::names::SchemaName;
-#[cfg(feature = "sqlite")]
-use crate::parse_statements;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::SqliteSynBuilder as TestHelpersSqliteSynBuilder;
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::TestParseContext;
+use crate::{
+    ast::Dialect, names::FullName, names::SchemaName, parse_statements,
+    test_helpers::SqliteSynBuilder as TestHelpersSqliteSynBuilder, test_helpers::TestParseContext,
+};
 use crate::{
     ast::{StatementNode, TryFromWithTokens},
     names::ColumnName,
@@ -415,13 +408,10 @@ mod sqlite {
     };
 
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::AnalysisFixture;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::SqliteSynBuilder;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::TestParseContext;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::source_span;
+    use crate::{
+        test_helpers::AnalysisFixture, test_helpers::SqliteSynBuilder,
+        test_helpers::TestParseContext, test_helpers::source_span,
+    };
 
     #[test]
     fn sqlite_case_does_not_use_postgres_implicit_casts() -> testresult::TestResult {
@@ -773,9 +763,7 @@ mod test_name_from_range_var {
 #[cfg(test)]
 mod test_sqlite_row_comparisons {
     #[cfg(feature = "sqlite")]
-    use crate::ast::Dialect;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::resolve;
+    use crate::{ast::Dialect, test_helpers::resolve};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -1044,11 +1032,7 @@ mod test_public_postgres_entry_points_share_insert_resolution {
     #[test]
     fn public_sqlite_entry_point_retains_returning_and_parameters() {
         #[cfg(feature = "sqlite")]
-        use crate::parse_statements;
-        #[cfg(feature = "sqlite")]
-        use crate::sem::SemAst;
-        #[cfg(feature = "sqlite")]
-        use crate::test_helpers::create_cache_context;
+        use crate::{parse_statements, sem::SemAst, test_helpers::create_cache_context};
         let sql = "INSERT INTO items(id) VALUES(?1) RETURNING id";
         let statement = parse_statements(sql, Dialect::sqlite())
             .next()
@@ -1083,9 +1067,7 @@ mod test_rejects_invalid_structure {
     };
 
     #[cfg(feature = "sqlite")]
-    use crate::context::ParseContext;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::SemAst as SemSemAst;
+    use crate::{context::ParseContext, sem::SemAst as SemSemAst};
 
     #[rstest::rstest]
     #[case::missing_relation("UPDATE absent SET id=1", false)]
@@ -1146,13 +1128,10 @@ mod test_rejects_invalid_structure {
 #[cfg(test)]
 mod test_retains_invalid_structure_as_diagnostics {
     #[cfg(feature = "sqlite")]
-    use crate::context::ParseContext;
-    #[cfg(feature = "sqlite")]
-    use crate::parse_statements;
-    #[cfg(feature = "sqlite")]
-    use crate::sem::SemAst as SemSemAst;
-    #[cfg(feature = "sqlite")]
-    use crate::test_helpers::create_cache_context;
+    use crate::{
+        context::ParseContext, parse_statements, sem::SemAst as SemSemAst,
+        test_helpers::create_cache_context,
+    };
 
     use crate::{ast::Dialect, test_helpers, test_helpers::delete_catalog as catalog};
 

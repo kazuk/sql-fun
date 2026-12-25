@@ -1,15 +1,13 @@
 #[cfg(feature = "sqlite")]
 use crate::sqlite::SqliteStatement;
-#[cfg(feature = "workaround_turso_9791")]
-#[cfg(feature = "sqlite")]
-use crate::sqlite_parser::Parser;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Cmd;
 use crate::{
     StringSpan,
     ast::{Dialect, Statement, StatementNode},
     parse_statements::ParseStatementError,
 };
+#[cfg(feature = "workaround_turso_9791")]
+#[cfg(feature = "sqlite")]
+use crate::{sqlite_parser::Parser, syn::sqlite::Cmd};
 use ::turso_parser::error::Error as TursoError;
 #[cfg(not(feature = "workaround_turso_9791"))]
 use ::turso_parser::parser::Parser;

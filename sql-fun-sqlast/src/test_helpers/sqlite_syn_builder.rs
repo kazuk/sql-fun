@@ -2,20 +2,12 @@
 use crate::SqliteDialect;
 use crate::sem::AnalysisError;
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Expr;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Type;
+use crate::{syn::sqlite::Expr, syn::sqlite::Type};
 
 use ::turso_parser::parser::Parser as TursoParser;
 
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Cmd;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Name;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::QualifiedName;
-#[cfg(feature = "sqlite")]
-use crate::syn::sqlite::Stmt;
+use crate::{syn::sqlite::Cmd, syn::sqlite::Name, syn::sqlite::QualifiedName, syn::sqlite::Stmt};
 
 #[derive(Default)]
 pub struct SqliteArrayTypeGate(usize);

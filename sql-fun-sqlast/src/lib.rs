@@ -37,12 +37,6 @@ pub mod syn;
 pub mod test_helpers;
 mod trie_map;
 
-#[cfg(feature = "sqlite")]
-pub use self::sqlite::SqliteDialect;
-#[cfg(feature = "sqlite")]
-pub use self::sqlite::SqliteLexer;
-#[cfg(feature = "sqlite")]
-pub use self::sqlite::SqliteToken;
 pub use self::{
     cache_context::CacheContext,
     parse_statements::{ParseStatementError, parse_statements},
@@ -52,6 +46,8 @@ pub use self::{
     sql_tokens::{TokenizeSqlError, tokenize_sql},
     trie_map::TrieMap,
 };
+#[cfg(feature = "sqlite")]
+pub use self::{sqlite::SqliteDialect, sqlite::SqliteLexer, sqlite::SqliteToken};
 pub use ::sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
 
 use crate::{

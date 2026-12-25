@@ -1,14 +1,9 @@
-#[cfg(feature = "sqlite")]
-use crate::context::BaseParseContext;
-#[cfg(feature = "sqlite")]
-use crate::context::ConflictMasters;
-#[cfg(feature = "sqlite")]
-use crate::context::FrozenBaseContext;
-#[cfg(feature = "sqlite")]
-use crate::context::ParseContext;
-#[cfg(feature = "sqlite")]
-use crate::context::SchemaFileContext;
 use crate::{ast::Dialect, context::ConflictInfoRead, names::FullName, test_helpers};
+#[cfg(feature = "sqlite")]
+use crate::{
+    context::BaseParseContext, context::ConflictMasters, context::FrozenBaseContext,
+    context::ParseContext, context::SchemaFileContext,
+};
 
 #[cfg(feature = "sqlite")]
 #[test]

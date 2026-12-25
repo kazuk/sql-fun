@@ -4,7 +4,6 @@ use crate::sem::create_index::IndexOperatorClass;
 use crate::{
     AstAndContextPair,
     ast::{Dialect, IndexExpression as AstIndexExpression, ddl::Index as AstIndex},
-    catalog_objects::Type,
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
@@ -375,9 +374,8 @@ impl CreateIndex {
         }
         let mut ty = column.get_type()?;
         let mut seen = std::collections::HashSet::new();
-        while let Some(domain) = ty
-            .definition_from_catalog(context)
-            .and_then(Type::as_domain)
+        while let Some(definition) = ty.definition_from_catalog(context)
+            && let Some(domain) = definition.as_domain()
         {
             if !seen.insert(ty) {
                 return None;

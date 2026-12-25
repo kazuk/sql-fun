@@ -3301,22 +3301,12 @@ impl SchemaFileContext {
 
     pub(crate) fn set_test_operator(&mut self, name: &str, operator: Operator) {
         let name = OperatorName::from_parts(Some("pg_catalog"), name).to_name_string();
-        match operator.kind() {
-            OperatorKind::Binary => {
-                self.inner.catalog.binary_operators.insert(&name, operator);
-            }
-            OperatorKind::LeftUnary => {
-                self.inner
-                    .catalog
-                    .left_unary_operators
-                    .insert(&name, operator);
-            }
-            OperatorKind::RightUnary => {
-                self.inner
-                    .catalog
-                    .right_unary_operators
-                    .insert(&name, operator);
-            }
-        }
+        let catalog = &mut self.inner.catalog;
+        let operators = match operator.kind() {
+            OperatorKind::Binary => &mut catalog.binary_operators,
+            OperatorKind::LeftUnary => &mut catalog.left_unary_operators,
+            OperatorKind::RightUnary => &mut catalog.right_unary_operators,
+        };
+        operators.insert(&name, operator);
     }
 }

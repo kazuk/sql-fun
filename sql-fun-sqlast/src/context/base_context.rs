@@ -614,6 +614,10 @@ impl FunctionInfoRead for BaseContext {
 }
 
 impl BaseContext {
+    pub(crate) fn exact_operator(&self, identity: &OperatorIdentity) -> Option<&Operator> {
+        self.get_operator_op(identity.name(), identity.binary(), true)
+    }
+
     fn bind_operator_identity(&self, identity: &OperatorIdentity) -> OperatorIdentity {
         let types = identity.operands();
         let left = types
@@ -627,15 +631,11 @@ impl BaseContext {
 
 impl OperatorInfoRead for BaseContext {
     fn operator_is_system_required(&self, identity: &OperatorIdentity) -> bool {
-        let identity = self.bind_operator_identity(identity);
-        self.get_operator_op(identity.name(), identity.binary(), true)
-            .is_some_and(|definition| identity.exists_in(definition))
+        self.bind_operator_identity(identity).exists_in(self)
     }
 
     fn operator_links(&self, identity: &OperatorIdentity) -> Option<&OperatorLinks> {
-        let identity = self.bind_operator_identity(identity);
-        let definition = self.get_operator_op(identity.name(), identity.binary(), true)?;
-        identity.builtin_settings(definition)
+        self.bind_operator_identity(identity).builtin_settings(self)
     }
 
     fn operator_result_is_not_null(&self, name: &OperatorName) -> Option<bool> {

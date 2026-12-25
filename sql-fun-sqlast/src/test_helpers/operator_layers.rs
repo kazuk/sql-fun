@@ -57,25 +57,16 @@ fn register(
 }
 
 pub(crate) fn assert_returns(operator: &Operator, expected: &TypeReference) {
+    fn single<T>(entries: Option<&[T]>) -> &T {
+        let Some([entry]) = entries else {
+            panic!("expected one overload")
+        };
+        entry
+    }
     let result = match operator.kind() {
-        OperatorKind::Binary => {
-            let [entry] = operator.as_binary().expect("matching operator kind") else {
-                panic!("expected one overload")
-            };
-            entry.get_return_type()
-        }
-        OperatorKind::LeftUnary => {
-            let [entry] = operator.as_left_unary().expect("matching operator kind") else {
-                panic!("expected one overload")
-            };
-            entry.get_return_type()
-        }
-        OperatorKind::RightUnary => {
-            let [entry] = operator.as_right_unary().expect("matching operator kind") else {
-                panic!("expected one overload")
-            };
-            entry.get_return_type()
-        }
+        OperatorKind::Binary => single(operator.as_binary()).get_return_type(),
+        OperatorKind::LeftUnary => single(operator.as_left_unary()).get_return_type(),
+        OperatorKind::RightUnary => single(operator.as_right_unary()).get_return_type(),
     };
     assert_eq!(result, expected);
 }

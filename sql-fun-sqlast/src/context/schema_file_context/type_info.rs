@@ -3,7 +3,7 @@ use crate::{
     catalog_objects::Type,
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenCatalog, GetSourcePathWithSpanOpt,
-        ServerCatalog, TypeId, TypeInfoRead, TypeInfoWrite, WrapperCatalog,
+        MappingCatalog, ServerCatalog, TypeId, TypeInfoRead, TypeInfoWrite, WrapperCatalog,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
         },
@@ -269,6 +269,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
         Some(&self.foreign_data_wrappers)
+    }
+    fn mappings(&self) -> Option<&MappingCatalog> {
+        Some(&self.user_mappings)
     }
     fn servers(&self) -> Option<&ServerCatalog> {
         Some(&self.foreign_servers)

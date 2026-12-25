@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::{
     context::{
         ExtensionInfoRead, ForeignDataWrapperId, ForeignServerBinding, ForeignServerId,
-        ForeignServerInfoRead, ParseContext,
+        ParseContext,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -18,36 +18,6 @@ use crate::{
     },
 };
 
-#[derive(Clone, Copy, Debug)]
-enum MappingEntry {
-    Present,
-    Tombstone,
-}
-
-impl MappingEntry {
-    const fn is_present(self) -> bool {
-        matches!(self, Self::Present)
-    }
-}
-
-/// Local overrides, including tombstones for mappings inherited from the base.
-#[derive(Debug, Default, Clone)]
-pub(super) struct UserMappings(std::collections::HashMap<UserMappingIdentity, MappingEntry>);
-impl UserMappings {
-    fn contains(&self, key: &UserMappingIdentity, base: &impl ForeignServerInfoRead) -> bool {
-        self.0
-            .get(key)
-            .copied()
-            .map_or_else(|| base.has_user_mapping(key), MappingEntry::is_present)
-    }
-    fn insert(&mut self, key: &UserMappingIdentity) {
-        self.0.insert(key.clone(), MappingEntry::Present);
-    }
-    fn remove(&mut self, key: &UserMappingIdentity) {
-        self.0.insert(key.clone(), MappingEntry::Tombstone);
-    }
-}
-
 impl CatalogDependent for UserMappingIdentity {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
@@ -55,16 +25,20 @@ impl CatalogDependent for UserMappingIdentity {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.inner.catalog.user_mappings.remove(self);
+        context
+            .inner
+            .catalog
+            .user_mappings
+            .remove(self, source.source_span());
         Ok(())
     }
 }
 
 impl crate::context::ForeignServerInfoRead for SchemaCatalog {
     fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
-        self.user_mappings.contains(key, &self.base)
+        self.user_mappings.contains(key)
     }
     fn foreign_server_by_id(&self, id: ForeignServerId) -> Option<&ForeignServerBinding> {
         self.foreign_servers.by_id(id)
@@ -87,7 +61,8 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
         );
     }
     fn remove_user_mapping(&mut self, key: &UserMappingIdentity) {
-        self.inner.catalog.user_mappings.remove(key);
+        let catalog: &mut SchemaCatalog = &mut self.inner.catalog;
+        catalog.user_mappings.remove(key, catalog.source.as_ref());
         self.clear_dependencies(&DependencyIdentity::user_mapping(key));
     }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {

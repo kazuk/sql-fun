@@ -596,7 +596,7 @@ mod implicit_shell_tests {
         assert!(
             context
                 .get_declared_type(&FullName::with_schema("public", "explicit_shell"))
-                .is_some_and(crate::sem::TypeDefinition::is_shell)
+                .is_some_and(|ty| ty.is_shell())
         );
         assert!(!context.problems().is_empty());
         Ok(())

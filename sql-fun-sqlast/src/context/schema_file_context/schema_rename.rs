@@ -13,7 +13,7 @@ use crate::{
     names::{FullName, OperatorName, SchemaName},
     sem::{
         AnalysisError, Kind, OperatorDefinition, OperatorFamilyKey, OwnershipIdentity,
-        RenameSchema, TypeDefinition, TypeReference,
+        RenameSchema, TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -534,7 +534,7 @@ impl SchemaCatalog {
             if name.schema().is_none_or(|schema| schema.as_str() != old) {
                 continue;
             }
-            let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+            let kind = if definition.is_domain() {
                 ObjectKind::DOMAIN
             } else {
                 ObjectKind::TYPE

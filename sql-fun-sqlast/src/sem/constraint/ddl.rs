@@ -13,7 +13,7 @@ use crate::{
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection,
         ColumnNullabilityConstraint, Constraint, CreateTable, ForeignKeyConstraint,
-        ForeignKeyTarget, PrimaryKeyConstraint, TypeDefinition, UniqueConstraint,
+        ForeignKeyTarget, PrimaryKeyConstraint, UniqueConstraint,
     },
 };
 
@@ -98,7 +98,8 @@ impl Constraint {
         if ty.is_array() == Some(false)
             && let Some(name) = ty.effective_name(context)
             && name.schema().is_some_and(SchemaName::is_pg_catalog)
-            && let Some(definition @ TypeDefinition::Builtin(_)) = context.get_type_impl(name)
+            && let Some(definition) = context.get_type_impl(name)
+            && definition.is_builtin()
             && definition
                 .intrinsic_category()
                 .is_some_and(|category| category.code() == 'R')

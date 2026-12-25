@@ -10,8 +10,8 @@ use crate::{
     },
     context::ParseContext,
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, TypeDefinition,
-        TypeReference, ownership::RequestedIdentity,
+        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, TypeReference,
+        ownership::RequestedIdentity,
     },
 };
 
@@ -445,7 +445,7 @@ impl CreateCast {
         reference.is_array() != Some(true)
             && reference
                 .definition_from_catalog(context)
-                .is_some_and(TypeDefinition::is_domain)
+                .is_some_and(|ty| ty.is_domain())
     }
 
     fn validated(

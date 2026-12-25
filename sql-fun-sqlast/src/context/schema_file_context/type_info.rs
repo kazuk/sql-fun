@@ -1,5 +1,6 @@
+use crate::catalog_objects::Type;
+use crate::context::FrozenCatalog;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
-use crate::context::{FrozenCatalog, type_info::TypeEntry};
 use crate::context::{ServerCatalog, WrapperCatalog};
 use crate::sem::OwnedObjectDefinition;
 use crate::sem::TableId;
@@ -47,12 +48,13 @@ impl CatalogDependent for CompositeAttribute {
             return Ok(());
         }
         let catalog = &mut context.inner.catalog;
-        let Some(TypeDefinition::CompositeType(definition)) = catalog.get_type_impl(&self.0) else {
+        if let Some(entry) = catalog.get_type_impl(&self.0)
+            && let Some(definition) = entry.without_attribute(&self.1)
+        {
+            catalog.types.insert(&self.0, definition);
+        } else {
             return AnalysisError::raise_unexpected_input("dependent composite type is missing");
-        };
-        let mut definition = definition.clone();
-        definition.remove_attribute(&self.1);
-        catalog.store_type_definition(&self.0, TypeDefinition::CompositeType(definition));
+        }
         Ok(())
     }
 }
@@ -93,7 +95,7 @@ impl SchemaCatalog {
             return AnalysisError::raise_unexpected_input("DROP TYPE definition missing");
         };
         let name = name.clone();
-        let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+        let kind = if definition.is_domain() {
             ObjectKind::DOMAIN
         } else {
             ObjectKind::TYPE
@@ -164,8 +166,8 @@ mod test_type_deletion {
         let (entry, deletion) = dropped.inner.catalog.types.deleted(&name).unwrap();
         assert_eq!(entry.identity(), id);
         if direct {
-            assert_eq!(entry.definition().applied_alter_locations().len(), 1);
-            assert!(entry.definition().creation_location(&parent).is_some());
+            assert_eq!(entry.applied_alter_locations().len(), 1);
+            assert!(entry.creation_location(|_| None).is_some());
         }
         assert!(matches!(
             (&deletion.cause, direct),
@@ -194,9 +196,9 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn store_type_definition(&mut self, name: &FullName, definition: TypeDefinition) {
+    pub(super) fn store_relation_row(&mut self, name: &FullName, row: CreateCompositeType) {
         let id = self.type_id_impl(name);
-        self.types.store_definition(name, definition, id);
+        self.types.insert(name, Type::relation_row(row, id));
     }
 
     pub(super) fn ensure_generated_array(&mut self, element: &FullName) {
@@ -214,7 +216,7 @@ impl SchemaCatalog {
         if let Some(id) = self.type_id_impl(element)
             && self
                 .type_definition_impl(id)
-                .is_some_and(TypeDefinition::has_postgres_array_type)
+                .is_some_and(|ty| ty.has_postgres_array_type())
         {
             self.assign_generated_array(id, element, false);
         }
@@ -281,7 +283,7 @@ impl FrozenCatalog for SchemaCatalog {
     fn routines(&self) -> Option<&RoutineCatalog> {
         Some(&self.functions)
     }
-    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+    fn type_entry(&self, name: &FullName) -> Option<&Type> {
         self.types.get(name)
     }
 }
@@ -290,7 +292,7 @@ impl TypeInfoRead for SchemaCatalog {
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.types.effective_id(name)
     }
-    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &Type)> {
         self.types.declaration(id)
     }
     fn local_type_references(&self) -> Vec<TypeReference> {
@@ -318,7 +320,7 @@ impl TypeInfoRead for SchemaCatalog {
         self.base.builtin_type_ordered(name)
     }
 
-    fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
+    fn get_type_impl(&self, key: &FullName) -> Option<&Type> {
         self.types.definition_named(key)
     }
 
@@ -368,7 +370,7 @@ impl TypeInfoRead for SchemaFileContext {
         self.inner.catalog.type_id_impl(name)
     }
 
-    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &Type)> {
         self.inner.catalog.type_declaration_impl(id)
     }
 
@@ -388,7 +390,7 @@ impl TypeInfoRead for SchemaFileContext {
         self.inner.catalog.builtin_type_ordered(name)
     }
 
-    fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
+    fn get_type_impl(&self, key: &FullName) -> Option<&Type> {
         self.inner.catalog.get_type_impl(key)
     }
 
@@ -551,10 +553,11 @@ impl TypeInfoWrite for SchemaFileContext {
     }
 
     fn insert_table_ref_type(&mut self, name: &TableName, id: TableId) {
+        let installed = Type::from_table(name, id, self);
         self.inner
             .catalog
             .vacate_generated_array_name(name.full_name());
-        self.inner.catalog.types.insert_table_ref(name, id);
+        self.inner.catalog.types.insert(name.full_name(), installed);
         self.inner
             .catalog
             .register_row_type_dependency(name.full_name(), id);
@@ -565,12 +568,10 @@ impl TypeInfoWrite for SchemaFileContext {
         name: &FullName,
         create_comp_type: &CreateCompositeType,
     ) {
+        let installed = Type::from_composite(create_comp_type, self);
         self.inner.catalog.vacate_generated_array_name(name);
         self.inner.catalog.renamed_relations.remove(name);
-        self.inner
-            .catalog
-            .types
-            .insert_create_composite_type(name, create_comp_type);
+        self.inner.catalog.types.insert(name, installed.clone());
         self.inner
             .catalog
             .objects
@@ -578,27 +579,27 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner.catalog.register_composite_owner(name);
         self.inner
             .catalog
-            .register_column_types(name, &create_comp_type.get_column_collection());
+            .register_column_types(name, &installed.get_composite_type_columns());
         self.inner.catalog.register_array_dependency(name);
-        self.inner
-            .catalog
-            .register_composite_collations(name, create_comp_type);
+        self.inner.catalog.register_composite_collations(
+            name,
+            installed.composite().expect("composite declaration"),
+        );
         self.inner.catalog.register_type_namespace(name);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 
     fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
+        let installed = Type::from_domain(create_domain, self);
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner
-            .catalog
-            .types
-            .insert_create_domain(name, create_domain);
+        self.inner.catalog.types.insert(name, installed.clone());
         let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
         self.inner.catalog.clear_dependency_sources(&dependent);
-        if let Some(base) = create_domain.base_type() {
+        let domain = installed.domain().expect("domain declaration");
+        if let Some(base) = domain.base_type() {
             self.inner.catalog.register_named_type_base(name, base);
         }
-        if let Some(lookup) = create_domain.declaration_collation().lookup()
+        if let Some(lookup) = domain.declaration_collation().lookup()
             && let Some(collation) = lookup.resolved_name()
         {
             self.inner
@@ -611,10 +612,10 @@ impl TypeInfoWrite for SchemaFileContext {
     }
 
     fn insert_shell_or_base_type(&mut self, name: &FullName, definition: &TypeDefinition) {
-        let id = self.type_id_impl(name);
+        let definition = Type::from_base(name, definition, self);
         let catalog = &mut self.inner.catalog;
         catalog.vacate_generated_array_name(name);
-        catalog.types.store_definition(name, definition.clone(), id);
+        catalog.types.insert(name, definition.clone());
         if let Some(options) = definition.base_type_options()
             && let Some(Some(reference)) = options.element()
         {
@@ -633,7 +634,7 @@ impl TypeInfoWrite for SchemaFileContext {
             return AnalysisError::raise_unexpected_none("validated type rename");
         };
         let is_composite = definition.is_composite_type();
-        let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+        let kind = if definition.is_domain() {
             ObjectKind::DOMAIN
         } else {
             ObjectKind::TYPE
@@ -646,11 +647,11 @@ impl TypeInfoWrite for SchemaFileContext {
             self.get_source_path_with_span()
                 .map_or(&[], std::slice::from_ref),
         );
-        let id = self.type_id_impl(old);
+
         let catalog = &mut self.inner.catalog;
         catalog.vacate_generated_array_name(new);
         catalog.types.rekey(old, new)?;
-        catalog.types.store_definition(new, definition.clone(), id);
+        catalog.types.insert(new, definition.clone());
         catalog.rename_generated_array(new);
         if is_composite {
             catalog.renamed_relations.insert(old.clone());
@@ -665,18 +666,14 @@ impl TypeInfoWrite for SchemaFileContext {
         Ok(())
     }
 
-    fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition) {
-        self.inner
-            .catalog
-            .store_type_definition(name, definition.clone());
+    fn replace_type_settings(&mut self, name: &FullName, definition: &Type) {
+        self.inner.catalog.types.insert(name, definition.clone());
     }
 
     fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
+        let installed = Type::from_enum(name, create_enum, self);
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner
-            .catalog
-            .types
-            .insert_create_enum(name, create_enum);
+        self.inner.catalog.types.insert(name, installed);
         self.inner.catalog.register_array_dependency(name);
         self.inner.catalog.register_type_namespace(name);
         self.record_named_extension_member(ObjectKind::TYPE, name);
@@ -743,9 +740,10 @@ mod drop_type_extension_tests {
 mod type_rename_tests {
     use crate::context::TableInfoRead;
     use crate::{
+        catalog_objects::Type,
         context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
         names::FullName,
-        sem::{SemAst, TypeDefinition, TypeReference},
+        sem::{SemAst, TypeReference},
         test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
     };
 
@@ -992,7 +990,7 @@ mod type_rename_tests {
             let unchanged = original.get_type_impl(key).unwrap();
             let current = child.get_type_impl(key).unwrap();
             assert_eq!(current, unchanged);
-            let locations = |definition: &TypeDefinition| {
+            let locations = |definition: &Type| {
                 definition
                     .applied_alter_locations()
                     .iter()

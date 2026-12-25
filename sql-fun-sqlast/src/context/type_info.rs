@@ -1,3 +1,4 @@
+use crate::catalog_objects::{ResolvedType, Type};
 use crate::sem::TableId;
 use crate::{
     context::BaseParseContext,
@@ -47,14 +48,14 @@ pub trait TypeInfoRead {
 
     /// Definition for this declaration in the active catalog layer.
     #[doc(hidden)]
-    fn type_definition_impl(&self, id: TypeId) -> Option<&TypeDefinition> {
+    fn type_definition_impl(&self, id: TypeId) -> Option<&Type> {
         self.type_declaration_impl(id)
             .map(|(_, definition)| definition)
     }
 
     /// Resolve the declaration and its current name together through catalog layers.
     #[doc(hidden)]
-    fn type_declaration_impl(&self, _id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+    fn type_declaration_impl(&self, _id: TypeId) -> Option<(&FullName, &Type)> {
         None
     }
 
@@ -74,7 +75,7 @@ pub trait TypeInfoRead {
     }
 
     /// get type by name
-    fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition>;
+    fn get_type_impl(&self, key: &FullName) -> Option<&Type>;
 
     /// Resolve a qualified PostgreSQL array catalog name to its array identity.
     fn array_type_by_catalog_name(&self, _key: &FullName) -> Option<TypeReference> {
@@ -123,7 +124,7 @@ where
     fn insert_shell_or_base_type(&mut self, name: &FullName, definition: &TypeDefinition);
 
     /// Replace the existing type definition after a validated settings change.
-    fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition);
+    fn replace_type_settings(&mut self, name: &FullName, definition: &Type);
 
     /// Move a validated type definition and its catalog references.
     fn rename_type(&mut self, _old: &FullName, _new: &FullName) -> Result<(), AnalysisError> {
@@ -136,9 +137,7 @@ where
     fn insert_create_enum(&mut self, name: &FullName, create_enum_type: &CreateEnum);
 }
 
-pub(in crate::context) use crate::context::schema_file_context::layered_map::type_catalog::{
-    TypeEntry, TypeMap,
-};
+pub(in crate::context) use crate::context::schema_file_context::layered_map::type_catalog::TypeMap;
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::context) struct GeneratedArrayNames {
@@ -172,12 +171,16 @@ impl GeneratedArrayNames {
 pub(super) fn type_reference_definition<'a>(
     context: &'a impl BaseParseContext,
     reference: &'a TypeReference,
-) -> Option<&'a TypeDefinition> {
+) -> Option<ResolvedType<'a>> {
     match reference {
-        TypeReference::Bound(bound) => context.type_definition_impl(bound.id()),
-        TypeReference::Unresolved(_) => context.get_type(reference.full_name()?),
+        TypeReference::Bound(bound) => context
+            .type_definition_impl(bound.id())
+            .map(ResolvedType::Catalog),
+        TypeReference::Unresolved(_) => context
+            .get_type(reference.full_name()?)
+            .map(ResolvedType::Catalog),
         TypeReference::Failed(_) => None,
-        TypeReference::Dynamic(_) => reference.type_definition(),
+        TypeReference::Dynamic(_) => reference.type_definition().map(ResolvedType::Dynamic),
     }
 }
 

@@ -1,5 +1,6 @@
 use crate::{
     ast::ObjectKind,
+    catalog_objects::Type,
     context::{
         BaseParseContext, ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite,
         OwnershipInfoRead, ParseContext,
@@ -342,6 +343,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         create_function: &CreateFunction,
         preserves_rows: bool,
     ) -> Result<Self, AnalysisError> {
+        let shell = Type::implicit_shell(create_function, &self);
         let existing = OwnershipInfoRead::routine_definitions(&self, name);
         let mut candidates = Vec::new();
         let mut new_members = Vec::new();
@@ -360,17 +362,13 @@ impl FunctionInfoWrite for SchemaFileContext {
             }
             candidates.push(candidate);
         }
-        if let Some(shell) = create_function.implicit_shell() {
-            let name = shell.full_name().expect("named shell");
-            let mut definition = shell.clone();
-            definition.set_shell_or_base_creation_location(create_function.source());
+        if let Some(shell) = shell {
+            let name = shell.full_name().expect("named shell").clone();
             let catalog = &mut self.inner.catalog;
-            catalog.vacate_generated_array_name(name);
-            catalog
-                .types
-                .store_definition(name, definition, create_function.implicit_shell_id());
-            self.inner.catalog.register_type_namespace(name);
-            self.record_named_extension_member(ObjectKind::TYPE, name);
+            catalog.vacate_generated_array_name(&name);
+            catalog.types.insert(&name, shell);
+            self.inner.catalog.register_type_namespace(&name);
+            self.record_named_extension_member(ObjectKind::TYPE, &name);
         }
         for candidate in candidates {
             let identity = candidate.ownership_identity(name);

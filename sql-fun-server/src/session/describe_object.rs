@@ -63,7 +63,7 @@ use ::sql_fun_sqlast::{
     },
 };
 
-use std::collections::HashSet;
+use std::{collections::HashSet, path::Path};
 
 /// Adapter for one exact resolved catalog object.
 pub(super) trait DescribeTarget {
@@ -97,6 +97,14 @@ fn table_context(base: &FrozenBaseContext, table: &Table) -> SchemaFileContext {
         base.get_args(),
         base.metadata(),
     )
+}
+
+fn type_context(base: &FrozenBaseContext, name: &FullName) -> SchemaFileContext {
+    // Builtins have no originating SQL file.
+    let path = base
+        .type_creation_location(name)
+        .map_or_else(|| Path::new(""), SourcePathWithSpan::source_path);
+    SchemaFileContext::new(path, base, base.get_args(), base.metadata())
 }
 
 fn describe(
@@ -195,7 +203,8 @@ fn describe(
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
         (ResourceKey::Type(name), ResolvedTarget::Type(definition)) => {
-            Some(assemble(wire, &TypeTarget::new(catalog, name, definition)))
+            let context = type_context(catalog, name);
+            Some(assemble(wire, &TypeTarget::new(&context, name, definition)))
         }
         _ => None,
     })

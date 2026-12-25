@@ -1,3 +1,4 @@
+use crate::catalog_objects::ResolvedType;
 mod alter;
 
 pub use self::alter::{BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange};
@@ -143,7 +144,7 @@ mod application_tests {
     use crate::{
         context::{BaseParseContext, ParseContext, TypeInfoRead},
         names::FullName,
-        sem::{AnalysisProblem, SemAst, TypeDefinition, pg_type::TypeStorage},
+        sem::{AnalysisProblem, SemAst, pg_type::TypeStorage},
         test_helpers::{
             ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
             schema_layer,
@@ -203,7 +204,7 @@ mod application_tests {
         let layer = apply_located_ownership_sql(layer, &source, complete)?;
         assert_eq!(layer.problems().len(), 1);
         let completed = layer.get_type_impl(&name).unwrap();
-        assert!(matches!(completed, TypeDefinition::Base(_)));
+        assert!(completed.base().is_some());
         for key in [&name, &array] {
             let location = layer.type_creation_location(key).unwrap();
             assert_eq!(location.source_path(), Path::new("completion.sql"));
@@ -501,7 +502,7 @@ impl TypeLayout {
         definition: TypeDefinition,
         options: &[BaseTypeOption],
         has_like: bool,
-        source: Option<&TypeDefinition>,
+        source: Option<ResolvedType<'_>>,
     ) -> TypeDefinition {
         let mut layout = Self::from_source(has_like, source);
         for option in options {
@@ -510,7 +511,7 @@ impl TypeLayout {
         layout.publish(definition, has_like)
     }
 
-    fn from_source(has_like: bool, source: Option<&TypeDefinition>) -> Self {
+    fn from_source(has_like: bool, source: Option<ResolvedType<'_>>) -> Self {
         let (layout, storage) = match (has_like, source) {
             (false, _) => (
                 PhysicalTypeLayout::new(-1, 'i', false),

@@ -12,6 +12,7 @@ pub mod dependency;
 mod diagnostic;
 mod event_trigger_info;
 mod foreign_data_wrapper_info;
+use crate::catalog_objects::{ResolvedType, Type};
 pub use event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite};
 pub(crate) use schema_file_context::layered_map::fdw::WrapperCatalog;
 pub(crate) use schema_file_context::layered_map::server::ServerCatalog;
@@ -49,7 +50,7 @@ pub(crate) use self::schema_file_context::{
     DependentOperator, DependentOperatorClass, DependentOperatorFamily, IndexRenameTargetUpdate,
     OwnedIndex,
 };
-use crate::sem::{TypeDefinition, TypeReference};
+use crate::sem::TypeReference;
 
 pub(crate) mod operator_lookup;
 
@@ -184,7 +185,7 @@ where
     }
 
     /// Definition of the nominal type in this analysis catalog.
-    fn catalog_type_definition(&self, id: TypeId) -> Option<&TypeDefinition> {
+    fn catalog_type_definition(&self, id: TypeId) -> Option<&Type> {
         self.type_definition_impl(id)
     }
 
@@ -192,7 +193,7 @@ where
     fn type_reference_definition<'a>(
         &'a self,
         reference: &'a TypeReference,
-    ) -> Option<&'a TypeDefinition> {
+    ) -> Option<ResolvedType<'a>> {
         type_info::type_reference_definition(self, reference)
     }
 

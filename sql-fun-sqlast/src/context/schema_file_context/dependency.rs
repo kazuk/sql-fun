@@ -1,3 +1,4 @@
+use crate::catalog_objects::Type;
 use crate::sem::TableId;
 use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
@@ -31,7 +32,7 @@ use crate::{
         DropDependency, DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
         OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SequenceId, TableExpression,
-        TypeDefinition, TypeReference, ViewId,
+        TypeReference, ViewId,
         traversal::{ColumnReferenceKind, SemanticVisitor},
     },
 };
@@ -113,13 +114,14 @@ impl CatalogDependent for CompositeTypeRelation {
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let catalog = &mut context.inner.catalog;
-        let Some((name, TypeDefinition::CompositeType(definition))) =
-            catalog.type_declaration_impl(self.0)
+        let Some((name, definition)) = catalog
+            .type_declaration_impl(self.0)
+            .filter(|(_, ty)| ty.is_composite_type())
         else {
             return AnalysisError::raise_unexpected_input("composite type relation missing");
         };
         let name = name.clone();
-        let columns = definition.get_column_collection();
+        let columns = definition.get_composite_type_columns();
         for (column, _) in columns.named_types() {
             catalog.clear_dependencies(&DependencyIdentity::Column(name.clone(), column.clone()));
         }
@@ -365,13 +367,9 @@ impl SchemaCatalog {
             return None;
         };
         let (name, definition) = self.type_declaration_impl(bound.id())?;
-        match definition {
-            TypeDefinition::TableRef(id, _) => {
-                Some(DependencyIdentity::TableColumn(*id, member.clone()))
-            }
-            TypeDefinition::CompositeType(composite)
-                if composite.get_member(member.as_str()).is_some() =>
-            {
+        match (definition.table_id(), definition.composite()) {
+            (Some(id), _) => Some(DependencyIdentity::TableColumn(*id, member.clone())),
+            (_, Some(composite)) if composite.get_member(member.as_str()).is_some() => {
                 Some(match self.get_view_impl(name) {
                     Some(view) => DependencyIdentity::ViewColumn(view.id(), member.clone()),
                     None => DependencyIdentity::Column(name.clone(), member.clone()),
@@ -825,7 +823,7 @@ impl SchemaCatalog {
         &mut self,
         old: &FullName,
         new: &FullName,
-        definition: &TypeDefinition,
+        definition: &Type,
     ) {
         let identities = Self::declared_type_identity_moves(old, new, definition);
         let edges = self.collect_type_rename_edges(&identities);
@@ -835,7 +833,7 @@ impl SchemaCatalog {
     fn declared_type_identity_moves(
         old: &FullName,
         new: &FullName,
-        definition: &TypeDefinition,
+        definition: &Type,
     ) -> Vec<(DependencyIdentity, DependencyIdentity)> {
         let mut identities = Vec::new();
         if definition.is_composite_type() {
@@ -3600,7 +3598,7 @@ mod test_collation_removal {
             TableInfoRead, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName, SchemaName},
-        sem::{OwnershipIdentity, TypeDefinition},
+        sem::OwnershipIdentity,
         test_helpers::{conflict_masters::collation_removal_context, schema_creation},
     };
 
@@ -3750,7 +3748,7 @@ mod test_collation_removal {
         }
         assert!(removed.get_index_impl(&index).is_none());
         assert!(removed.get_type_impl(&domain).is_none());
-        let Some(TypeDefinition::CompositeType(data)) = removed.get_type_impl(&composite) else {
+        let Some(data) = removed.get_type_impl(&composite).unwrap().composite() else {
             panic!("composite type should survive");
         };
         assert!(data.get_member("keep").is_some());

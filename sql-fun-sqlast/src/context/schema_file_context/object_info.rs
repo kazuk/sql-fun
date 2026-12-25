@@ -36,7 +36,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, ExtensionMembershipChange,
-        Kind, OwnershipIdentity, OwnershipIdentityLegacy, TypeDefinition, ViewLike,
+        Kind, OwnershipIdentity, OwnershipIdentityLegacy, ViewLike,
     },
 };
 
@@ -240,8 +240,9 @@ impl SchemaCatalog {
         self.renamed_relations.remove(&name);
         self.insert_view(&name, definition);
         if let Some(row_type) = row_type {
-            self.store_type_definition(&name, TypeDefinition::from(&row_type));
-            self.register_view_types(&name, definition.id(), &row_type.get_column_collection());
+            let columns = row_type.get_column_collection();
+            self.store_relation_row(&name, row_type);
+            self.register_view_types(&name, definition.id(), &columns);
         }
         let kind = if definition.is_materialized() {
             Kind::materialized_view()

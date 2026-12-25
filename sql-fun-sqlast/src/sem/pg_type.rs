@@ -13,7 +13,7 @@ pub use self::{
 use crate::ast::Dialect;
 
 use crate::{
-    context::{BaseParseContext, GetSourcePathWithSpan, ParseContext},
+    context::{BaseParseContext, ParseContext},
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ColumnCollection, CreateCompositeType, CreateDomain, CreateEnum,
@@ -438,7 +438,7 @@ where
 impl TypeDefinition {
     pub(crate) fn creation_location<'a>(
         &'a self,
-        context: &'a (impl BaseParseContext + ?Sized),
+        table_location: impl FnOnce(TableId) -> Option<&'a SourcePathWithSpan>,
     ) -> Option<&'a SourcePathWithSpan> {
         match self {
             Self::Enum(definition) => definition.creation_location(),
@@ -446,10 +446,7 @@ impl TypeDefinition {
             Self::Domain(definition) => definition.creation_location(),
             Self::Shell(definition) => definition.creation_location.as_ref(),
             Self::Base(definition) => definition.creation_location.as_ref(),
-            Self::TableRef(id, _) => context
-                .get_table_by_id(*id)
-                .map(|(_, table)| table)
-                .map(GetSourcePathWithSpan::get_source_path_with_span),
+            Self::TableRef(id, _) => table_location(*id),
             Self::Array(_) | Self::Builtin(_) | Self::ImplicitComposite(_) => None,
         }
     }
@@ -596,7 +593,7 @@ impl TypeDefinition {
 }
 
 impl TypeDefinition {
-    fn collation_capability_in(
+    pub(crate) fn collation_capability_in(
         &self,
         context: &impl ParseContext,
         visited: &mut HashSet<FullName>,
@@ -770,12 +767,12 @@ impl TypeDefinition {
         self
     }
 
-    pub(super) fn assign_base_type_support_function(&mut self, role: &str, name: &FullName) {
+    pub(crate) fn assign_base_type_support_function(&mut self, role: &str, name: &FullName) {
         self.base_type_options_mut()
             .assign_support_function(role, name);
     }
 
-    pub(super) fn remove_base_type_support_function(&mut self, role: &str) {
+    pub(crate) fn remove_base_type_support_function(&mut self, role: &str) {
         self.base_type_options_mut().remove_support_function(role);
     }
 
@@ -817,7 +814,7 @@ impl TypeDefinition {
         self
     }
 
-    pub(super) const fn set_storage(&mut self, storage: Option<TypeStorage>) {
+    pub(crate) const fn set_storage(&mut self, storage: Option<TypeStorage>) {
         if let Self::Builtin(definition) | Self::Base(definition) = self {
             definition.storage = storage;
         }

@@ -1,3 +1,4 @@
+use crate::catalog_objects::Type;
 use crate::{
     ast::{
         AlterEnum, EnumChange, EnumPosition, EnumType as AstEnumType, EnumValueAddition,
@@ -6,8 +7,7 @@ use crate::{
     names::{FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, ObjectPrivilegeDeclaration,
-        OwnerSpecification, ParseContext, SemAst, SourcePathWithSpan, TypeDefinition,
-        TypeReference,
+        OwnerSpecification, ParseContext, SemAst, SourcePathWithSpan, TypeReference,
     },
 };
 
@@ -68,7 +68,8 @@ impl EnumLabelAlteration {
 
     pub(super) fn apply(&self, context: &mut impl ParseContext) {
         if let (Some(name), Ok(Some(definition))) = (&self.resolved, &self.replacement) {
-            context.replace_type_settings(name, &TypeDefinition::from(definition.as_ref()));
+            let installed = Type::enum_replacement(name, definition, context);
+            context.replace_type_settings(name, &installed);
         }
     }
 }
@@ -112,10 +113,12 @@ impl AlterEnum {
         name: &FullName,
         context: &impl ParseContext,
     ) -> Result<Option<Box<CreateEnum>>, &'static str> {
-        let Some(TypeDefinition::Enum(definition)) = context.get_type_impl(name) else {
-            return Err("target is not an enum type");
-        };
-        let mut definition = definition.clone();
+        let mut definition = context
+            .get_type_impl(name)
+            .ok_or("target is not an enum type")?
+            .enum_definition()
+            .ok_or("target is not an enum type")?
+            .clone();
         if !definition.apply_label_change(self.change())? {
             return Ok(None);
         }
@@ -191,7 +194,7 @@ mod label_change_tests {
         ast::{EnumChange, EnumPosition},
         context::{ParseContext, TypeInfoRead},
         names::FullName,
-        sem::{SemAst, TypeDefinition},
+        sem::SemAst,
         test_helpers::{
             create_cache_context,
             ownership::{apply_ownership_sql, ownership_context, ownership_statement},
@@ -290,7 +293,7 @@ mod label_change_tests {
         let definition = context
             .get_type_impl(&FullName::with_schema("public", "mood"))
             .expect("enum type");
-        let TypeDefinition::Enum(enumeration) = definition else {
+        let Some(enumeration) = definition.enum_definition() else {
             panic!("expected enum type");
         };
         let labels: Vec<_> = enumeration

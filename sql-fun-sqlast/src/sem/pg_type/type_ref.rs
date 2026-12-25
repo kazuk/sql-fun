@@ -185,6 +185,31 @@ impl TypeReference {
         self.effective_name(context)
     }
 
+    pub(crate) fn composite_member_base<'a>(
+        &'a self,
+        lookup: impl Fn(&'a Self) -> Option<&'a Type>,
+    ) -> Option<&'a Self> {
+        let mut base = self;
+        let mut visited = HashSet::new();
+        loop {
+            if base.is_array() == Some(true) {
+                return Some(base);
+            }
+            if !visited.insert(base) {
+                return None;
+            }
+            let domain = if let Some(owned) = base.type_definition() {
+                owned.as_domain()
+            } else {
+                lookup(base)?.as_domain()
+            };
+            let Some(domain) = domain else {
+                return Some(base);
+            };
+            base = domain.base_type()?;
+        }
+    }
+
     /// Look up the definition in the catalog that owns the binding.
     pub fn bound_definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a Type> {
         match self {

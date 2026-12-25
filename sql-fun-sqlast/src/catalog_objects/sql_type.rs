@@ -4,7 +4,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         ArrayTypeDefinition, BaseTypeOptions, BuiltinTypeDefinition, ColumnCollection,
-        CreateCompositeType, CreateDomain, CreateEnum, CreateFunction, ObjectPrivilegeDeclaration,
+        CreateCompositeType, CreateDomain, CreateEnum, ObjectPrivilegeDeclaration,
         OwnerSpecification, PhysicalTypeLayout, ShellTypeDefinition, SourcePathWithSpan, TableId,
         TypeCategory, TypeDefinition, TypeKind, TypeReference, TypeStorage,
     },
@@ -20,12 +20,14 @@ pub struct Type {
 }
 impl Type {
     pub(crate) fn implicit_shell(
-        dto: &CreateFunction,
+        shell: &TypeDefinition,
+        id: Option<TypeId>,
+        source: Option<&SourcePathWithSpan>,
         _context: &impl ParseContext,
-    ) -> Option<Self> {
-        let mut definition = dto.implicit_shell()?.clone();
-        definition.set_shell_or_base_creation_location(dto.source());
-        Some(Self::new(definition, dto.implicit_shell_id()))
+    ) -> Self {
+        let mut definition = shell.clone();
+        definition.set_shell_or_base_creation_location(source);
+        Self::new(definition, id)
     }
 
     pub(crate) fn relation_row(row: CreateCompositeType, id: Option<TypeId>) -> Self {

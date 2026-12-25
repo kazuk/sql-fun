@@ -243,7 +243,9 @@ pub use self::{
     resolved_types::ResolvedTypes,
     row_security::{RowSecurityAction, RowSecurityChange, RowSecurityOutcome},
     scalar_expr::DocumentScalarExpr,
-    user_mapping::{MappingEffect, MappingTarget, UserMappingChange, UserMappingIdentity},
+    user_mapping::{
+        MappingEffect, MappingTarget, UnresolvedMapping, UserMappingChange, UserMappingIdentity,
+    },
     view_definition::{ViewCheckOption, ViewColumnLineage, ViewOption},
     view_write::{ViewAssignmentColumn, ViewWriteEvaluation, ViewWriteSupport},
     with_typmod::WithTypmod,

@@ -263,9 +263,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             .into_vec()
             .into_iter()
             .chain(table.parents().iter().cloned())
-            .chain(std::iter::once(DependencyIdentity::foreign_server(
-                server.id(),
-            )))
+            .chain(std::iter::once(DependencyIdentity::foreign_server(server)))
         {
             if target == DependencyIdentity::foreign_table(table.id())
                 || matches!(&target,DependencyIdentity::ForeignColumn(id,_) if *id==table.id())
@@ -284,7 +282,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
 #[cfg(test)]
 mod relocation_tests {
     use crate::{
-        context::{ForeignTableInfoRead, ParseContext},
+        context::{ForeignServerInfoRead, ForeignTableInfoRead, ParseContext},
         names::FullName,
         test_helpers::{
             ownership::apply_ownership_sql,
@@ -353,7 +351,10 @@ mod relocation_tests {
             let binding = context.foreign_table_binding(id).unwrap();
             assert_eq!(binding.name(), &new);
             assert_eq!(binding.definition().options().len(), 1);
-            assert_eq!(binding.definition().server().unwrap().name(), "srv");
+            assert_eq!(
+                binding.definition().server().unwrap(),
+                parent.foreign_server("srv").unwrap().id()
+            );
             old = new;
         }
         let context = schema_postgres(
@@ -488,7 +489,10 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
             assert_eq!(location.span().offset(), 0);
             assert_eq!(location.span().len(), sql.len());
         }
-        assert_eq!(definition.server().unwrap().name(), "srv");
+        assert_eq!(
+            definition.server().unwrap(),
+            parent.foreign_server("srv").unwrap().id()
+        );
         assert_eq!(
             definition
                 .columns()
@@ -582,7 +586,10 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
             assert_eq!(location.span().offset(), 0);
             assert_eq!(location.span().len(), sql.len());
         }
-        assert_eq!(definition.server().unwrap().name(), "srv");
+        assert_eq!(
+            definition.server().unwrap(),
+            removed.foreign_server("srv").unwrap().id()
+        );
         assert_eq!(
             definition
                 .columns()

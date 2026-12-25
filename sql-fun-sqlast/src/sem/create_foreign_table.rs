@@ -8,7 +8,7 @@ use crate::sem::{TriggerReferences, TypeStorage};
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
     catalog_objects::Table,
-    context::{ForeignServerBinding, ParseContext, dependency::DependencyIdentity},
+    context::{ForeignServerId, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnDefinition,
@@ -62,7 +62,7 @@ impl MissingForeignServer {
 pub struct ForeignTableDefinition {
     id: ForeignTableId,
     name: FullName,
-    server: Result<ForeignServerBinding, MissingForeignServer>,
+    server: Result<ForeignServerId, MissingForeignServer>,
     columns: ColumnCollection,
     parents: Vec<DependencyIdentity>,
     like_sources: Vec<DependencyIdentity>,
@@ -130,12 +130,12 @@ impl ForeignTableDefinition {
     pub const fn name(&self) -> &FullName {
         &self.name
     }
-    /// Resolved server and wrapper.
+    /// Server creation resolved during analysis.
     ///
     /// # Errors
     /// Returns the requested server name if lookup failed.
-    pub const fn server(&self) -> Result<&ForeignServerBinding, &MissingForeignServer> {
-        self.server.as_ref()
+    pub const fn server(&self) -> Result<ForeignServerId, &MissingForeignServer> {
+        self.server.as_ref().copied()
     }
     /// Ordered output columns.
     pub const fn columns(&self) -> &ColumnCollection {
@@ -222,7 +222,7 @@ impl CreateForeignTable {
             context.permits_relation_creation(&name, Kind::ForeignTable, false, false)?;
         let server = context
             .foreign_server(ast.server())
-            .cloned()
+            .map(|binding| binding.id())
             .ok_or_else(|| MissingForeignServer(ast.server().to_owned()));
         let mut failures = Vec::new();
         if let Err(missing) = &server {
@@ -562,8 +562,8 @@ impl ForeignTableDefinition {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ForeignTableInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead,
-            dependency::DependencyIdentity,
+            BaseParseContext, ForeignServerInfoRead, ForeignTableInfoRead, SequenceInfoRead,
+            TableInfoRead, TypeInfoRead, dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName},
         test_helpers::{
@@ -634,7 +634,10 @@ mod tests {
 
         assert!(statement.definition().is_none());
         let table = statement.analyzed_definition().unwrap();
-        assert_eq!(table.server().unwrap().name(), "srv");
+        assert_eq!(
+            table.server().unwrap(),
+            result.context().foreign_server("srv").unwrap().id()
+        );
         assert_eq!(
             table.columns().names(),
             ["id", "extra", "bad", "good"].map(ColumnName::from)
@@ -761,7 +764,10 @@ CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_c
         let table = context
             .foreign_table(&FullName::with_schema("public", "f"))
             .unwrap();
-        assert_eq!(table.server().unwrap().name(), "srv");
+        assert_eq!(
+            table.server().unwrap(),
+            context.foreign_server("srv").unwrap().id()
+        );
         assert_eq!(table.columns().names(), [ColumnName::from("i")]);
         Ok(())
     }

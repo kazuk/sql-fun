@@ -801,19 +801,19 @@ fn routine_reference(
     catalog: &dyn BaseParseContext,
     identity: &OwnershipIdentity,
 ) -> Option<DescribeReference> {
-    let name = identity.legacy_name()?;
+    let name = identity.catalog_name(catalog)?;
     let procedure;
     let function;
     let (kind, overload) = if identity.kind() == ObjectKind::PROCEDURE {
         procedure = catalog.exact_routine_definition(identity)?;
         (ListObjectKind::Procedure, procedure.overloads().get_at(0)?)
     } else {
-        function = catalog.find_exact_function(name, identity.arguments()?)?;
+        function = catalog.find_exact_function(&name, identity.arguments()?)?;
         (ListObjectKind::Function, function.overload())
     };
     let id = routine_id(
         kind,
-        name,
+        &name,
         overload.params(),
         overload.ret_type().as_ref(),
         catalog,

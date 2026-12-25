@@ -128,13 +128,17 @@ impl CatalogDependent for DependentEventTrigger {
 #[cfg(test)]
 mod test_event_trigger_removal {
     use crate::{
+        StringSpan,
         ast::ObjectKind,
         context::{
-            BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead, OwnershipInfoRead,
-            ParseContext, dependency::DependencyIdentity,
+            BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead, MutSourcePathWithSpan,
+            OwnershipInfoRead, ParseContext, dependency::DependencyIdentity,
         },
         names::FullName,
-        sem::{DropDependencyBehavior, EventTriggerEvent, OwnershipIdentity, SemAst},
+        sem::{
+            DropDependencyBehavior, EventTriggerEvent, OwnershipIdentity, SemAst,
+            SourcePathWithSpan,
+        },
         test_helpers,
         test_helpers::{apply, apply_ownership_sql, schema_creation_child as child},
     };
@@ -238,10 +242,14 @@ mod test_event_trigger_removal {
         assert_eq!(change.target(), Some(current));
         assert!(!change.is_applicable());
         assert!(change.problem().is_some());
-        let rejected = result.into_context();
+        let mut rejected = result.into_context();
         assert_eq!(rejected.problems().len(), 3, "{:?}", rejected.problems());
         assert_eq!(rejected.event_trigger("New"), Some(current));
-        let removed = apply(rejected, "DROP EXTENSION ext")?;
+        let drop_sql = "DROP EXTENSION ext";
+        let source =
+            SourcePathWithSpan::new("drop-extension.sql", &StringSpan::new(31, drop_sql.len()));
+        rejected.set_source_path_with_span(&source);
+        let removed = child(apply(rejected, drop_sql)?.freeze());
         assert!(removed.event_trigger("New").is_none());
         assert!(removed.event_trigger("audit").unwrap().owner().is_none());
         let detached = apply(
@@ -254,7 +262,10 @@ mod test_event_trigger_removal {
         )?;
         assert!(detached.problems().is_empty(), "{:?}", detached.problems());
         assert!(detached.event_trigger("New").is_none());
-        assert!(removed.catalog().event_triggers.was_removed("New", id));
+        removed
+            .catalog()
+            .event_triggers
+            .assert_removed_at("New", id, &source);
         assert_eq!(detached.direct_dependents(&routine).len(), 1);
         assert_eq!(removed.direct_dependents(&routine).len(), 1);
         assert_eq!(parent.event_trigger("audit"), Some(initial));

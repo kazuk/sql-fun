@@ -34,8 +34,7 @@ impl ConfiguredRoles {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct OwnershipCatalog {
     roles: std::collections::HashMap<String, Role>,
-    // Replacement moves the entry to the end of legacy overload lookup order.
-    definitions: hashlink::LinkedHashMap<OwnershipIdentity, OwnedObjectDefinition>,
+    definitions: indexmap::IndexMap<OwnershipIdentity, OwnedObjectDefinition>,
     removed: std::collections::HashSet<OwnershipIdentity>,
 }
 impl OwnershipCatalog {
@@ -48,11 +47,13 @@ impl OwnershipCatalog {
     pub(crate) fn insert(&mut self, definition: &OwnedObjectDefinition) {
         let identity = definition.identity();
         self.removed.remove(identity);
+        // Replacing an overload moves it to the end of the candidate list.
+        self.definitions.shift_remove(identity);
         self.definitions
             .insert(identity.clone(), definition.clone());
     }
     pub(crate) fn remove(&mut self, identity: &OwnershipIdentity) {
-        self.definitions.remove(identity);
+        self.definitions.shift_remove(identity);
         self.removed.insert(identity.clone());
     }
 

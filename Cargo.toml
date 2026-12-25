@@ -97,7 +97,6 @@ fs-err = "3.2.2"
 futures-core = "0.3"
 futures-util = "0.3"
 handlebars = "6.4"
-hashlink = "0.12.2"
 hex = "0.4.3"
 indexmap = { version = "2.14.0", features = ["serde"] }
 inquire = "0.9"

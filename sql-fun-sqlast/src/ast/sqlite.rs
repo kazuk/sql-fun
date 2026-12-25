@@ -16,10 +16,9 @@ use crate::{
 
 #[cfg(feature = "workaround_turso_9791")]
 #[cfg(feature = "sqlite")]
-use crate::ast::SqliteTypeModifier;
-#[cfg(feature = "workaround_turso_9791")]
+use crate::ast::{SqliteTypeModifier, SqliteTypeModifiers};
 #[cfg(feature = "sqlite")]
-use crate::{ast::SqliteTypeModifiers, error::AnalysisError, syn::sqlite as syn};
+use crate::{error::AnalysisError, syn::sqlite as syn};
 
 impl From<&syn::QualifiedName> for Name {
     fn from(value: &syn::QualifiedName) -> Self {

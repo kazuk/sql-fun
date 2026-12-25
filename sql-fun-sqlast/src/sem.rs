@@ -73,6 +73,7 @@ mod create_foreign_table;
 pub use create_foreign_table::{
     AlterForeignTable, CreateForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem,
     ForeignOperation, ForeignOptionChange, ForeignTableDefinition, ForeignTableId,
+    MissingForeignServer,
 };
 mod create_foreign_server;
 mod create_function;
@@ -242,7 +243,7 @@ pub use self::{
     resolved_types::ResolvedTypes,
     row_security::{RowSecurityAction, RowSecurityChange, RowSecurityOutcome},
     scalar_expr::DocumentScalarExpr,
-    user_mapping::{MappingEffect, UserMappingChange, UserMappingIdentity},
+    user_mapping::{MappingEffect, MappingTarget, UserMappingChange, UserMappingIdentity},
     view_definition::{ViewCheckOption, ViewColumnLineage, ViewOption},
     view_write::{ViewAssignmentColumn, ViewWriteEvaluation, ViewWriteSupport},
     with_typmod::WithTypmod,

@@ -60,7 +60,7 @@ impl<'a> CastTarget<'a> {
         let function = self.definition.schema_function()?;
         let arguments = retained_arguments(function.arguments())?;
         Some(DescribeCastMethod::schema_function(
-            qualified_name(&function.name(self.catalog)?),
+            qualified_name(function.legacy_name()?),
             arguments
                 .iter()
                 .map(|arg| {

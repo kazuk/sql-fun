@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::context::{ForeignDataWrapperId, ForeignServerId};
+use crate::context::{ForeignDataWrapperId, ForeignServerBinding, ForeignServerId};
 use crate::{
     context::{
         ExtensionInfoRead, ForeignServerInfoRead, ParseContext,
@@ -66,10 +66,10 @@ impl crate::context::ForeignServerInfoRead for SchemaCatalog {
     fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
         self.user_mappings.contains(key, &self.base)
     }
-    fn foreign_server_by_id(&self, id: ForeignServerId) -> Option<&ForeignServerDefinition> {
+    fn foreign_server_by_id(&self, id: ForeignServerId) -> Option<&ForeignServerBinding> {
         self.foreign_servers.by_id(id)
     }
-    fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {
+    fn foreign_server(&self, name: &str) -> Option<&ForeignServerBinding> {
         self.foreign_servers.get(name)
     }
 }
@@ -78,9 +78,7 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
     fn register_user_mapping(&mut self, key: &UserMappingIdentity) {
         self.inner.catalog.user_mappings.insert(key);
         self.register_dependency(
-            DependencyIdentity::foreign_server(
-                key.server().expect("validated mapping has a server"),
-            ),
+            DependencyIdentity::foreign_server(key.server()),
             DependencyRegistration::new(
                 DependencyIdentity::user_mapping(key),
                 DependencyKind::Normal,
@@ -93,12 +91,14 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
         self.clear_dependencies(&DependencyIdentity::user_mapping(key));
     }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
-        self.inner.catalog.foreign_servers.insert(definition);
+        let id = self.inner.catalog.foreign_servers.insert(definition);
         self.register_dependency(
             DependencyIdentity::foreign_data_wrapper(definition.wrapper_id()),
-            DependentForeignData::Server(definition.id()).registration(DependencyKind::Normal),
+            DependentForeignData::Server(id).registration(DependencyKind::Normal),
         );
-        self.record_extension_member(&OwnershipIdentity::ForeignServer(definition.id()));
+        let owned = id.ownership();
+        self.insert_owned_object(&owned);
+        self.record_extension_member(owned.identity());
     }
 }
 
@@ -176,7 +176,7 @@ impl SchemaFileContext {
     }
 
     fn remove_server(&mut self, id: ForeignServerId, source: DependencyRemovalSource<'_>) {
-        let member = OwnershipIdentity::ForeignServer(id);
+        let member = OwnershipIdentity::foreign_server(id);
         if let Some(extension) = self.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -393,7 +393,7 @@ mod test_foreign_data_removal {
         let wrapper_member = OwnershipIdentity::foreign_data_wrapper(
             parent.foreign_data_wrapper_id("Exact.Name").unwrap(),
         );
-        let server_member = OwnershipIdentity::ForeignServer(old_id);
+        let server_member = OwnershipIdentity::foreign_server(old_id);
         let parent = parent.freeze();
 
         let other_wrapper = DependencyIdentity::foreign_data_wrapper(
@@ -553,7 +553,7 @@ mod test_foreign_data_removal {
         assert!(!history[1].is_add());
         let new_id = recreated.foreign_server("Exact.Name").unwrap().id();
         assert_ne!(old_id, new_id);
-        let new_member = OwnershipIdentity::ForeignServer(new_id);
+        let new_member = OwnershipIdentity::foreign_server(new_id);
         let owners = recreated.ownership_definitions(ObjectKind::FOREIGN_SERVER, &name);
         assert_eq!(owners.len(), 1);
         assert_eq!(owners[0].identity(), &new_member);
@@ -613,7 +613,7 @@ mod test_foreign_data_removal {
             DependencyIdentity::foreign_server(parent.foreign_server("server").unwrap().id());
         let owner = DependencyIdentity::Extension("servers".into());
         let member =
-            OwnershipIdentity::ForeignServer(parent.foreign_server("server").unwrap().id());
+            OwnershipIdentity::foreign_server(parent.foreign_server("server").unwrap().id());
 
         for sql in [
             "DROP EXTENSION servers RESTRICT",
@@ -757,7 +757,7 @@ mod test_foreign_data_removal {
                 parent.foreign_data_wrapper_id("wrapper").unwrap(),
             );
             let server_member =
-                OwnershipIdentity::ForeignServer(parent.foreign_server("server").unwrap().id());
+                OwnershipIdentity::foreign_server(parent.foreign_server("server").unwrap().id());
             assert_eq!(
                 (
                     detached.extension_membership(&wrapper_member),

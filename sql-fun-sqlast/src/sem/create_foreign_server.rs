@@ -2,31 +2,23 @@
 
 use ::sql_fun_core::analysis_problem::{ForeignServerFailure, ForeignServerProblem};
 
-use crate::context::{ForeignDataWrapperId, ForeignServerId};
+use crate::context::ForeignDataWrapperId;
 use crate::{
     AstAndContextPair,
     ast::{FdwOption, ForeignServer},
     context::ParseContext,
-    sem::{
-        AnalysisError, AnalysisProblem, OwnedObjectDefinition, OwnerSpecification,
-        OwnershipIdentity, SemAst,
-    },
+    sem::{AnalysisError, AnalysisProblem, SemAst},
 };
 
-/// The database-wide identity and wrapper binding of a foreign server.
+/// The database-wide name and resolved wrapper binding of a foreign server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForeignServerDefinition {
-    id: ForeignServerId,
     name: String,
     wrapper: String,
     wrapper_id: ForeignDataWrapperId,
 }
 
 impl ForeignServerDefinition {
-    /// Identity shared by references to this creation.
-    pub const fn id(&self) -> ForeignServerId {
-        self.id
-    }
     /// Logical server identifier.
     pub fn name(&self) -> &str {
         &self.name
@@ -135,7 +127,6 @@ impl CreateForeignServer {
         (
             resolution,
             Register(ForeignServerDefinition {
-                id: ForeignServerId::allocate(),
                 name: syntax.name().to_owned(),
                 wrapper: syntax.wrapper().to_owned(),
                 wrapper_id,
@@ -145,11 +136,6 @@ impl CreateForeignServer {
 
     fn apply(&self, context: &mut impl ParseContext) {
         if let ForeignServerDeclaration::Register(definition) = self.declaration() {
-            let identity = OwnershipIdentity::ForeignServer(definition.id());
-            context.insert_owned_object(&OwnedObjectDefinition::new(
-                &identity,
-                Some(&OwnerSpecification::current_user()),
-            ));
             context.register_foreign_server(definition);
         }
     }
@@ -225,7 +211,13 @@ mod tests {
         server.apply(&mut empty);
         let applied = empty.freeze();
         let child = schema_layer(Path::new("server-child.sql"), &applied);
-        assert_eq!(child.foreign_server("server_one"), Some(definition));
+        let inherited = child.foreign_server("server_one").unwrap();
+        assert_eq!(inherited.definition(), definition);
+        let mut independent = ownership_context();
+        server.apply(&mut independent);
+        let registered = independent.foreign_server("server_one").unwrap();
+        assert_ne!(inherited.id(), registered.id());
+        assert_eq!(registered.definition(), definition);
         Ok(())
     }
 
@@ -270,7 +262,7 @@ mod tests {
         )?
         .into_context();
         let member =
-            OwnershipIdentity::ForeignServer(context.foreign_server("existing").unwrap().id());
+            OwnershipIdentity::foreign_server(context.foreign_server("existing").unwrap().id());
         let original = context.foreign_server("existing").unwrap().clone();
         assert_eq!(context.extension_membership_history(&member).len(), 1);
 
@@ -351,7 +343,7 @@ mod tests {
         .into_context();
         let created = context.foreign_server("rejected").unwrap();
         assert_eq!(created.wrapper(), "wrapper");
-        let member = OwnershipIdentity::ForeignServer(created.id());
+        let member = OwnershipIdentity::foreign_server(created.id());
         assert_eq!(context.extension_membership_history(&member).len(), 1);
         assert!(context.problems().is_empty());
         Ok(())

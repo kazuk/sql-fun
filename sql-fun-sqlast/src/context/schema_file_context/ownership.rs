@@ -134,7 +134,7 @@ impl OwnershipInfoRead for SchemaCatalog {
                 return Vec::new();
             };
             return self
-                .exact_ownership(&OwnershipIdentity::ForeignServer(server.id()))
+                .exact_ownership(&OwnershipIdentity::foreign_server(server.id()))
                 .cloned()
                 .into_iter()
                 .collect();

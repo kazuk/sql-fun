@@ -196,7 +196,7 @@ mod test_catalog_application {
         let expected =
             OwnershipIdentity::foreign_data_wrapper(base.foreign_data_wrapper_id("a.b").unwrap());
         assert_eq!(
-            expected.display(&base).as_deref(),
+            expected.display(result.context()).as_deref(),
             Some(r#"foreign data wrapper "a.b""#)
         );
         assert_eq!(

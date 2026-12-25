@@ -1,11 +1,11 @@
 use crate::context::schema_file_context::layered_map::{Definition, LayeredCatalogMap};
 use crate::{context::NamedCatalogKind, names::FullName};
 use crate::{
-    context::{ForeignServerId, FrozenBaseContext},
+    context::{ForeignServerBinding, ForeignServerId, FrozenBaseContext},
     sem::{ForeignServerDefinition, SourcePathWithSpan},
 };
 
-impl Definition<String> for ForeignServerDefinition {
+impl Definition<String> for ForeignServerBinding {
     type Id = ForeignServerId;
     type Deletion = Option<SourcePathWithSpan>;
     fn identity(&self) -> Self::Id {
@@ -26,19 +26,21 @@ impl Definition<String> for ForeignServerDefinition {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ServerCatalog(LayeredCatalogMap<String, ForeignServerDefinition>);
+pub(crate) struct ServerCatalog(LayeredCatalogMap<String, ForeignServerBinding>);
 impl ServerCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
-    pub(crate) fn insert(&mut self, definition: &ForeignServerDefinition) {
-        self.0
-            .insert(&definition.name().to_owned(), definition.clone());
+    pub(crate) fn insert(&mut self, definition: &ForeignServerDefinition) -> ForeignServerId {
+        let binding = ForeignServerBinding::new(definition);
+        let id = binding.id();
+        self.0.insert(&definition.name().to_owned(), binding);
+        id
     }
-    pub(crate) fn get(&self, name: &str) -> Option<&ForeignServerDefinition> {
+    pub(crate) fn get(&self, name: &str) -> Option<&ForeignServerBinding> {
         self.0.get(&name.to_owned())
     }
-    pub(crate) fn by_id(&self, id: ForeignServerId) -> Option<&ForeignServerDefinition> {
+    pub(crate) fn by_id(&self, id: ForeignServerId) -> Option<&ForeignServerBinding> {
         Some(self.0.by_id(id)?.1)
     }
     pub(in crate::context) fn list(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {

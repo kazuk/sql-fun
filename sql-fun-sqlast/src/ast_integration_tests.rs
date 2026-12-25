@@ -1505,8 +1505,8 @@ mod test_ownership_lifecycle {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext,
-            TableInfoRead, TypeInfoRead,
+            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, OwnershipInfoRead,
+            ParseContext, TableInfoRead, TypeInfoRead,
         },
         names::{FullName, TableName},
         sem::{
@@ -1566,6 +1566,15 @@ mod test_ownership_lifecycle {
         let identity = if kind == ObjectKind::FOREIGN_DATA_WRAPPER {
             context = apply_ownership_sql(context, &format!("CREATE {target}"))?.into_context();
             OwnershipIdentity::foreign_data_wrapper(context.foreign_data_wrapper_id(local).unwrap())
+        } else if kind == ObjectKind::FOREIGN_SERVER {
+            context =
+                apply_ownership_sql(context, "CREATE FOREIGN DATA WRAPPER wrapper")?.into_context();
+            context = apply_ownership_sql(
+                context,
+                &format!("CREATE {target} FOREIGN DATA WRAPPER wrapper"),
+            )?
+            .into_context();
+            OwnershipIdentity::ForeignServer(context.foreign_server(local).unwrap().id())
         } else if signed {
             OwnershipIdentity::with_arguments(kind, &name, &[Some(SemPgBuiltInType::int4())])
         } else if let Some(method) = method {
@@ -1573,7 +1582,7 @@ mod test_ownership_lifecycle {
         } else {
             OwnershipIdentity::named(kind, &name)
         };
-        if kind != ObjectKind::FOREIGN_DATA_WRAPPER {
+        if matches!(identity, OwnershipIdentity::Legacy(_)) {
             context.insert_owned_object(&OwnedObjectDefinition::new(&identity, None));
         }
         let result = apply_ownership_sql(context, &format!("ALTER {target} OWNER TO alice"))?;

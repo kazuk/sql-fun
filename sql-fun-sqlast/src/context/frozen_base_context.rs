@@ -1,4 +1,5 @@
 use crate::catalog_objects::Table;
+use crate::catalog_objects::Type;
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::context::TypeId;
@@ -8,14 +9,9 @@ use crate::sem::TableId;
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,
-    sem::{
-        CreateSequence, OwnedObjectDefinition, OwnershipIdentity, SequenceId, TypeDefinition,
-        TypeReference,
-    },
+    sem::{CreateSequence, OwnedObjectDefinition, OwnershipIdentity, SequenceId, TypeReference},
 };
 use std::sync::Arc;
-
-use crate::context::type_info::TypeEntry;
 
 /// Only internal catalog providers can be frozen.
 pub(crate) trait FrozenCatalog: BaseParseContext {
@@ -31,7 +27,7 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
     fn routines(&self) -> Option<&RoutineCatalog> {
         None
     }
-    fn type_entry(&self, _name: &FullName) -> Option<&TypeEntry> {
+    fn type_entry(&self, _name: &FullName) -> Option<&Type> {
         None
     }
 }
@@ -109,7 +105,7 @@ impl FrozenBaseContext {
     pub(super) fn routines(&self) -> Option<&RoutineCatalog> {
         self.0.routines()
     }
-    pub(super) fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+    pub(super) fn type_entry(&self, name: &FullName) -> Option<&Type> {
         self.0.type_entry(name)
     }
 
@@ -917,7 +913,7 @@ impl crate::context::TypeInfoRead for FrozenBaseContext {
         self.catalog().type_id_impl(name)
     }
 
-    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &Type)> {
         self.catalog().type_declaration_impl(id)
     }
 
@@ -937,7 +933,7 @@ impl crate::context::TypeInfoRead for FrozenBaseContext {
         self.catalog().builtin_type_ordered(name)
     }
 
-    fn get_type_impl(&self, name: &FullName) -> Option<&TypeDefinition> {
+    fn get_type_impl(&self, name: &FullName) -> Option<&Type> {
         self.catalog().get_type_impl(name)
     }
 

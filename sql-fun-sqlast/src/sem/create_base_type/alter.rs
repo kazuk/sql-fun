@@ -1,3 +1,4 @@
+use crate::catalog_objects::Type;
 use ::sql_fun_core::analysis_problem::StringSpan;
 
 use crate::{
@@ -5,8 +6,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, AstAndContextPair, SemAst, TypeDefinition, TypeReference,
-        TypeStorage,
+        AnalysisError, AnalysisProblem, AstAndContextPair, SemAst, TypeReference, TypeStorage,
         create_base_type::{InvalidDefinition, invalid},
         pg_type::BaseTypeOptions,
     },
@@ -324,6 +324,7 @@ mod catalog_transition_tests {
             .with_physical_layout(PhysicalTypeLayout::new(-1, 'i', false))
             .with_storage(Some(TypeStorage::Plain));
         context.insert_shell_or_base_type(&name, &original);
+        let original = context.get_type_impl(&name).unwrap().clone();
         let rejected = apply_ownership_sql(
             context,
             "ALTER TYPE public.demo SET (STORAGE = extended, STORAGE = bogus)",
@@ -360,7 +361,8 @@ mod catalog_transition_tests {
         )?;
         assert!(matches!(accepted.ast(), SemAst::AlterTypeSettings(change) if change.applicable()));
         let context = accepted.into_context();
-        let mut expected = original.with_storage(Some(TypeStorage::Main));
+        let mut expected = original;
+        expected.set_storage(Some(TypeStorage::Main));
         expected.remove_base_type_support_function("send");
         assert_eq!(context.get_type_impl(&name), Some(&expected));
 
@@ -397,11 +399,7 @@ impl BaseTypeSetting {
         &self.value
     }
 
-    fn analyze(
-        context: &impl ParseContext,
-        definition: &TypeDefinition,
-        option: &BaseTypeOption,
-    ) -> Self {
+    fn analyze(context: &impl ParseContext, definition: &Type, option: &BaseTypeOption) -> Self {
         Self {
             name: option.syntax().name().clone(),
             value: match validate_option(context, definition, option) {
@@ -414,7 +412,7 @@ impl BaseTypeSetting {
         }
     }
 
-    fn apply_to(&self, definition: &mut TypeDefinition) {
+    fn apply_to(&self, definition: &mut Type) {
         let role = BaseTypeOption::normalize_role(&self.name);
         match &self.value {
             BaseTypeSettingValue::Storage(value) => definition.set_storage(Some(*value)),
@@ -514,7 +512,7 @@ impl AlterTypeSettings {
 
 fn validate_option(
     _context: &impl ParseContext,
-    definition: &TypeDefinition,
+    definition: &Type,
     option: &BaseTypeOption,
 ) -> Result<BaseTypeSettingValue, InvalidDefinition> {
     let role = option.role();
@@ -537,7 +535,7 @@ fn validate_option(
 }
 
 fn validate_storage_option(
-    definition: &TypeDefinition,
+    definition: &Type,
     option: &BaseTypeOption,
 ) -> Result<BaseTypeSettingValue, InvalidDefinition> {
     if matches!(option.value(), Some(SyntaxValue::Type(ty)) if !ty.array_bounds().is_empty()) {
@@ -613,7 +611,7 @@ mod support_function_tests {
 }
 
 fn validate_storage(
-    definition: &TypeDefinition,
+    definition: &Type,
     requested: TypeStorage,
 ) -> Result<TypeStorage, InvalidDefinition> {
     if requested == TypeStorage::Plain {

@@ -10,8 +10,8 @@ use crate::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateIndex,
         FromClause, IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId,
         IndexStorageChange, IndexStorageParameter, IndexTargetBinding, PgBuiltInType,
-        ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder, TypeDefinition, TypeReference,
-        WithClause, conflict_masters::OperatorClasses, traversal::SemanticVisitor,
+        ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder, TypeReference, WithClause,
+        conflict_masters::OperatorClasses, traversal::SemanticVisitor,
     },
 };
 
@@ -374,7 +374,9 @@ impl CreateIndex {
         }
         let mut ty = column.get_type()?;
         let mut seen = std::collections::HashSet::new();
-        while let Some(TypeDefinition::Domain(domain)) = ty.definition_from_catalog(context) {
+        while let Some(definition) = ty.definition_from_catalog(context)
+            && let Some(domain) = definition.domain()
+        {
             if !seen.insert(ty) {
                 return None;
             }

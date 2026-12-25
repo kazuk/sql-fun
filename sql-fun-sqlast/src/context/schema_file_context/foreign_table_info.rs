@@ -22,7 +22,6 @@ use crate::{
     sem::{
         AnalysisError, CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType,
         ExtensionMembershipChange, ForeignTableDefinition, ForeignTableId, OwnershipIdentity,
-        TypeDefinition,
     },
 };
 use std::sync::Arc;
@@ -225,7 +224,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         catalog
             .objects
             .insert(&table.name().to_string(), Kind::ForeignTable);
-        catalog.store_type_definition(table.name(), TypeDefinition::CompositeType(row));
+        catalog.store_relation_row(table.name(), row);
         if previous.is_none() {
             for sequence in table.sequences() {
                 catalog.store_sequence(sequence.name(), sequence);

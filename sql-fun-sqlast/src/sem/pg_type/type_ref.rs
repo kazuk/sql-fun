@@ -1,3 +1,4 @@
+use crate::catalog_objects::{ResolvedType, Type};
 use crate::sem::cast_resolution::CastResolution;
 use crate::sem::definition::Catalog;
 use crate::{
@@ -185,10 +186,7 @@ impl TypeReference {
     }
 
     /// Look up the definition in the catalog that owns the binding.
-    pub fn bound_definition<'a>(
-        &self,
-        context: &'a impl ParseContext,
-    ) -> Option<&'a TypeDefinition> {
+    pub fn bound_definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a Type> {
         match self {
             Self::Bound(BoundTypeReference { id, .. }) => context.catalog_type_definition(*id),
             _ => None,
@@ -539,7 +537,7 @@ impl TypeReference {
     pub(crate) fn definition_from_catalog<'a>(
         &'a self,
         context: &'a impl ParseContext,
-    ) -> Option<&'a TypeDefinition> {
+    ) -> Option<ResolvedType<'a>> {
         context.type_reference_definition(self)
     }
 
@@ -1275,7 +1273,7 @@ impl TypeReference {
                 ("anyarray" | "anycompatiblearray", false) => is_array,
                 ("anynonarray" | "anycompatiblenonarray", false) => !is_array,
                 ("anyenum", false) => {
-                    !is_array && matches!(definition, Some(TypeDefinition::Enum(_)))
+                    !is_array && definition.is_some_and(|ty| ty.enum_definition().is_some())
                 }
                 ("anyrange" | "anycompatiblerange", false) => {
                     source.accepts_builtin_range_family(context, false)

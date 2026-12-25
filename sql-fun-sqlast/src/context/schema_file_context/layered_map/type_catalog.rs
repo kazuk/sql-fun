@@ -1,4 +1,5 @@
 //! Type catalog bindings and local projections for listing and cast resolution.
+use crate::catalog_objects::Type;
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::{
@@ -9,27 +10,16 @@ use crate::{
             layered_map::{Definition, LayeredCatalogMap, Slot},
         },
     },
-    names::{FullName, TableName},
-    sem::{CreateCompositeType, CreateDomain, CreateEnum, TableId, TypeDefinition, TypeReference},
+    names::FullName,
+    sem::TypeReference,
 };
-/// A catalog declaration shared by frozen and writable type layers.
-#[derive(Clone, Debug)]
-pub(crate) struct TypeEntry {
-    id: TypeId,
-    definition: TypeDefinition,
-}
-impl TypeEntry {
-    pub(in crate::context) const fn definition(&self) -> &TypeDefinition {
-        &self.definition
-    }
-}
-pub(in crate::context) type TypeMap = LayeredCatalogMap<FullName, TypeEntry>;
+pub(in crate::context) type TypeMap = LayeredCatalogMap<FullName, Type>;
 
-impl Definition<FullName> for TypeEntry {
+impl Definition<FullName> for Type {
     type Id = TypeId;
     type Deletion = TypeDeletion;
     fn identity(&self) -> TypeId {
-        self.id
+        self.id()
     }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.type_entry(key)
@@ -40,28 +30,10 @@ impl Definition<FullName> for TypeEntry {
 }
 impl TypeMap {
     pub(in crate::context) fn effective_id(&self, name: &FullName) -> Option<TypeId> {
-        Some(self.get(name)?.id)
+        Some(self.get(name)?.id())
     }
-    pub(in crate::context) fn declaration(
-        &self,
-        id: TypeId,
-    ) -> Option<(&FullName, &TypeDefinition)> {
+    pub(in crate::context) fn declaration(&self, id: TypeId) -> Option<(&FullName, &Type)> {
         self.by_id(id)
-            .map(|(name, entry)| (name, &entry.definition))
-    }
-    pub(in crate::context) fn store_definition(
-        &mut self,
-        name: &FullName,
-        definition: TypeDefinition,
-        id: Option<TypeId>,
-    ) {
-        self.insert(
-            name,
-            TypeEntry {
-                id: id.unwrap_or_else(TypeId::allocate),
-                definition,
-            },
-        );
     }
     pub(in crate::context) fn bind(&self, reference: TypeReference) -> TypeReference {
         let TypeReference::Unresolved(name) = &reference else {
@@ -91,17 +63,16 @@ impl TypeMap {
         }
     }
 
-    pub(in crate::context) fn definition_named(&self, name: &FullName) -> Option<&TypeDefinition> {
-        self.get_with(
-            name,
-            |entry| &entry.definition,
-            |base, name| base.get_type_impl(name),
-        )
+    pub(in crate::context) fn definition_named(&self, name: &FullName) -> Option<&Type> {
+        self.get_with(name, std::convert::identity, |base, name| {
+            base.get_type_impl(name)
+        })
     }
 }
 
 #[cfg(test)]
 mod test_type_signatures {
+    use crate::catalog_objects::Type;
     use crate::context::type_info::TypeMap;
     use crate::{
         names::FullName,
@@ -113,7 +84,7 @@ mod test_type_signatures {
         let mut types = TypeMap::default();
         for local in ["int4", "anyelement"] {
             let name = FullName::with_schema("pg_catalog", local);
-            types.store_definition(&name, TypeDefinition::builtin(&name, None), None);
+            types.insert(&name, Type::new(TypeDefinition::builtin(&name, None), None));
         }
         let scalar = FullName::with_schema("pg_catalog", "int4");
         let id = types.effective_id(&scalar).unwrap();
@@ -134,40 +105,6 @@ mod test_type_signatures {
 }
 
 impl TypeMap {
-    pub(in crate::context) fn insert_table_ref(&mut self, table_name: &TableName, id: TableId) {
-        let table_ref = TypeDefinition::table_ref(table_name, id);
-        self.store_definition(table_name.full_name(), table_ref, None);
-    }
-
-    pub(in crate::context) fn insert_create_enum(
-        &mut self,
-        name: &FullName,
-        create_enum: &CreateEnum,
-    ) {
-        self.store_definition(
-            name,
-            TypeDefinition::from(&create_enum.with_name(name)),
-            None,
-        );
-    }
-
-    pub(in crate::context) fn insert_create_composite_type(
-        &mut self,
-        name: &FullName,
-        create_comp_type: &CreateCompositeType,
-    ) {
-        self.store_definition(name, TypeDefinition::from(create_comp_type), None);
-    }
-
-    pub(in crate::context) fn insert_create_domain(
-        &mut self,
-        name: &FullName,
-        create_domain: &CreateDomain,
-    ) {
-        self.store_definition(name, TypeDefinition::from(create_domain), None);
-    }
-}
-impl TypeMap {
     pub(in crate::context) fn masks_type(&self, name: &FullName) -> bool {
         matches!(
             self.slots.get(&name.to_string()),
@@ -187,7 +124,7 @@ impl TypeMap {
         self.slots.iter().filter_map(|(_, slot)| {
             let entry = slot.live()?;
             let name = self.keys.get(&entry.identity())?;
-            if entry.definition().is_shell() {
+            if entry.is_shell() {
                 None
             } else {
                 Some(TypeReference::concrete_type_ref(name, false))

@@ -10,7 +10,7 @@ use crate::{
     names::{CatalogName, FullName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, DropDependencyBehavior, SemAst,
-        SourcePathWithSpan, TypeDefinition, TypeReference, search_path::postgres_database,
+        SourcePathWithSpan, TypeReference, search_path::postgres_database,
     },
 };
 
@@ -197,13 +197,16 @@ fn resolve_target(
         return DropTypeLookup::WrongKind;
     }
     match context.catalog_type_definition(id) {
-        Some(TypeDefinition::Domain(_)) => DropTypeLookup::Resolved(id),
-        Some(
-            TypeDefinition::Enum(_)
-            | TypeDefinition::CompositeType(_)
-            | TypeDefinition::Base(_)
-            | TypeDefinition::Shell(_),
-        ) if !domain => DropTypeLookup::Resolved(id),
+        Some(ty)
+            if ty.is_domain()
+                || (!domain
+                    && (ty.enum_definition().is_some()
+                        || ty.composite().is_some()
+                        || ty.base().is_some()
+                        || ty.is_shell())) =>
+        {
+            DropTypeLookup::Resolved(id)
+        }
         _ => DropTypeLookup::WrongKind,
     }
 }

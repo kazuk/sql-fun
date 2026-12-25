@@ -1,6 +1,7 @@
+use crate::catalog_objects::Type;
+use crate::context::FrozenCatalog;
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
-use crate::context::{FrozenCatalog, type_info::TypeEntry};
 use crate::sem::OwnershipIdentity;
 mod aggregate_info;
 mod builtin_casts;
@@ -139,7 +140,7 @@ struct BuiltinTypeName {
 
 #[derive(Debug, Default)]
 struct BuiltinTypes {
-    definitions: TrieMap<TypeDefinition>,
+    definitions: TrieMap<Type>,
     array_names: Vec<(FullName, FullName)>,
 }
 
@@ -233,12 +234,12 @@ mod builtin_type_conversion_tests {
                 let loaded = context.get_type(&lookup).expect("type lookup");
                 assert_eq!(loaded.category(&context), record.category);
                 assert_eq!(
-                    TypeReference::dynamic(loaded).collation_capability(&context),
+                    TypeReference::concrete_type_ref(&lookup, false).collation_capability(&context),
                     record.collatable,
                 );
                 let json = serde_json::to_string(loaded).unwrap();
                 let restored: TypeDefinition = serde_json::from_str(&json).unwrap();
-                assert_eq!(restored, *loaded);
+                assert_eq!(restored, definition);
                 assert_eq!(restored.category(&context), record.category);
             }
         }
@@ -296,7 +297,7 @@ impl BaseContext {
         let mut types = TypeMap::default();
         for (_, definition) in builtin_type_data.definitions.iter() {
             if let Some(name) = definition.full_name() {
-                types.store_definition(name, definition.clone(), None);
+                types.insert(name, definition.clone());
             }
         }
         let search_path = Self::setup_search_path(context_args, metadata)?;
@@ -418,7 +419,7 @@ impl BaseContext {
                     builtin_types_path.display()
                 )));
             }
-            let type_definition = TypeDefinition::from(&builtin_type);
+            let type_definition = Type::new(TypeDefinition::from(&builtin_type), None);
             let full_name = type_definition.full_name().expect("catalog type identity");
             if builtin_type_data
                 .definitions
@@ -449,7 +450,6 @@ mod read_builtin_types_tests {
     use crate::{
         context::base_context::BaseContext,
         names::FullName,
-        sem::TypeReference,
         test_helpers::{TestParseContext, type_catalog as test_helpers},
     };
 
@@ -477,9 +477,9 @@ mod read_builtin_types_tests {
         for (schema, expected) in [("one", true), ("two", false)] {
             let name = FullName::with_schema(schema, "custom");
             let loaded = types.definitions.get(&name.to_string()).unwrap();
-            assert!(loaded.creation_location(&context).is_none());
+            assert!(loaded.creation_location(|_| None).is_none());
             assert_eq!(
-                TypeReference::dynamic(loaded).collation_capability(&context),
+                loaded.collation_capability_in(&context, &mut Default::default()),
                 Some(expected)
             );
         }
@@ -504,7 +504,7 @@ impl BaseContext {
 mod test_metadata;
 
 impl FrozenCatalog for BaseContext {
-    fn type_entry(&self, name: &FullName) -> Option<&TypeEntry> {
+    fn type_entry(&self, name: &FullName) -> Option<&Type> {
         self.types.get(name)
     }
 }
@@ -514,7 +514,7 @@ impl TypeInfoRead for BaseContext {
         self.types.effective_id(name)
     }
 
-    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &Type)> {
         self.types.declaration(id)
     }
 
@@ -533,7 +533,7 @@ impl TypeInfoRead for BaseContext {
         self.types.definition_named(name)?;
         Some(self.masters.type_ordered(name) || self.binary_ordered_types.contains(name))
     }
-    fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
+    fn get_type_impl(&self, key: &FullName) -> Option<&Type> {
         tracing::info!("get type {key}");
         self.types.definition_named(key)
     }

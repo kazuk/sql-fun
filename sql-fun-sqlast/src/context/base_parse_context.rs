@@ -1,3 +1,4 @@
+use crate::catalog_objects::Type;
 use crate::context::ForeignTableInfoRead;
 use crate::context::{
     ExtensionInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead, ViewDeleteInfoRead,
@@ -15,8 +16,8 @@ use crate::{
     context::{
         AccessMethodInfoRead, CastInfoRead, ConflictInfoRead, ConversionInfoRead,
         EventTriggerInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead, FunctionInfoRead,
-        GetSourcePathWithSpanOpt, IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead,
-        RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
+        GetSourcePathWithSpan, GetSourcePathWithSpanOpt, IndexInfoRead, OperatorFamilyInfoRead,
+        OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
         TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
         TextSearchTemplateInfoRead, TransformationInfoRead, TriggerInfoRead, TypeInfoRead,
         ViewInfoRead,
@@ -25,8 +26,7 @@ use crate::{
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
         CreateFunction, CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection,
-        Kind, LanguageDefinition, OperatorDefinition, SourcePathWithSpan, TypeDefinition,
-        TypeReference, ViewLike,
+        Kind, LanguageDefinition, OperatorDefinition, SourcePathWithSpan, TypeReference, ViewLike,
         search_path::{
             expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
             expand_type_search_path,
@@ -259,13 +259,13 @@ pub trait BaseParseContext:
     }
 
     /// get type by name
-    fn get_type(&self, key: &FullName) -> Option<&TypeDefinition> {
+    fn get_type(&self, key: &FullName) -> Option<&Type> {
         self.get_declared_type(key)
             .filter(|definition| !definition.is_shell())
     }
 
     /// Look up a declared type, including an incomplete PostgreSQL shell.
-    fn get_declared_type(&self, key: &FullName) -> Option<&TypeDefinition> {
+    fn get_declared_type(&self, key: &FullName) -> Option<&Type> {
         expand_type_search_path(self, key, |k| self.get_type_impl(k))
     }
 
@@ -417,14 +417,18 @@ pub trait BaseParseContext:
     /// Generated array aliases use the effective element type's origin.
     /// Definitions without originating SQL return no location.
     fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
-        if let Some(array) = self.array_type_by_catalog_name(name) {
-            let definition = match array {
+        let definition = if let Some(array) = self.array_type_by_catalog_name(name) {
+            match array {
                 TypeReference::Bound(bound) => self.type_definition_impl(bound.id())?,
                 _ => self.get_type_impl(array.full_name()?)?,
-            };
-            return definition.creation_location(self);
-        }
-        self.get_type_impl(name)?.creation_location(self)
+            }
+        } else {
+            self.get_type_impl(name)?
+        };
+        definition.creation_location(|id| {
+            self.get_table_by_id(id)
+                .map(|(_, table)| table.get_source_path_with_span())
+        })
     }
 
     /// Canonicalize a concrete reference through the search path; preserve owned definitions.

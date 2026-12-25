@@ -15,7 +15,7 @@ use crate::{
         ColumnNullabilityConstraint, ColumnReferenceExpr, CommonType, Constraint, CreateTable,
         DeclarationCollation, DistinctExpr, IndexStorageChange, IndexStorageParameter,
         ScalarAnalysisContext, SemScalarExpr, TableExpression, TableId, TriggerGranularity,
-        TriggerIdentity, TypeDefinition, TypeReference, WithTypmod,
+        TriggerIdentity, TypeReference, WithTypmod,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -2011,7 +2011,13 @@ impl AlterObjSubCommand {
             None => None,
         };
         let definition = match &bound {
-            Some(ty) if ty.is_array() != Some(true) => ty.definition_from_catalog(context),
+            Some(ty) if ty.is_array() != Some(true) => {
+                if let Some(ty) = ty.definition_from_catalog(context) {
+                    ty.composite()
+                } else {
+                    None
+                }
+            }
             _ => None,
         };
         let failure = match table {
@@ -2025,7 +2031,7 @@ impl AlterObjSubCommand {
             }
             Some(child) if !child.parents().is_empty() => Some("typed tables cannot inherit"),
             Some(child) => match definition {
-                Some(TypeDefinition::CompositeType(def))
+                Some(def)
                     if def
                         .name()
                         .is_none_or(|name| context.foreign_table(name).is_none()) =>

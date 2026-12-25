@@ -14,27 +14,24 @@ use ::sql_fun_server_api::payloads::{
     DescribeTypeStorage,
 };
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, dependency::DependencyIdentity},
+    catalog_objects::Type,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::FullName,
     sem::{
         BuiltinTypeDefinition, CompositeFieldDefinition, CreateCompositeType, CreateDomain,
-        DeclarationCollation, TableId, TypeCategory, TypeDefinition, TypeReference, TypeStorage,
+        DeclarationCollation, TableId, TypeCategory, TypeReference, TypeStorage,
     },
 };
 use std::collections::HashSet;
 
-pub(super) struct TypeTarget<'a> {
-    catalog: &'a dyn BaseParseContext,
+pub(super) struct TypeTarget<'a, C: ParseContext> {
+    catalog: &'a C,
     name: &'a FullName,
-    definition: &'a TypeDefinition,
+    definition: &'a Type,
 }
 
-impl<'a> TypeTarget<'a> {
-    pub(super) const fn new(
-        catalog: &'a dyn BaseParseContext,
-        name: &'a FullName,
-        definition: &'a TypeDefinition,
-    ) -> Self {
+impl<'a, C: ParseContext> TypeTarget<'a, C> {
+    pub(super) const fn new(catalog: &'a C, name: &'a FullName, definition: &'a Type) -> Self {
         Self {
             catalog,
             name,
@@ -43,13 +40,12 @@ impl<'a> TypeTarget<'a> {
     }
 
     fn array_element(&self) -> Option<TypeReference> {
-        match self.definition {
-            TypeDefinition::Array(array) => Some(array.element().clone()),
-            TypeDefinition::Builtin(_) => self
-                .catalog
+        if self.definition.builtin().is_some() {
+            self.catalog
                 .array_type_by_catalog_name(self.name)
-                .map(|array| array.element_type()),
-            _ => None,
+                .map(|array| array.element_type())
+        } else {
+            self.definition.array_element().cloned()
         }
     }
 
@@ -79,16 +75,25 @@ impl<'a> TypeTarget<'a> {
     }
 
     fn form(&self) -> DescribeTypeForm {
-        match self.definition {
-            TypeDefinition::Builtin(definition) => self.builtin_form(definition),
-            TypeDefinition::Base(definition) => self.base_form(definition),
-            TypeDefinition::Shell(_) => DescribeTypeForm::Shell,
-            TypeDefinition::Enum(_) => DescribeTypeForm::Enum,
-            TypeDefinition::CompositeType(_) => DescribeTypeForm::Composite,
-            TypeDefinition::Domain(domain) => self.domain_form(domain),
-            TypeDefinition::Array(array) => self.array_form(array.element()),
-            TypeDefinition::TableRef(relation, _) => self.relation_row_form(*relation),
-            TypeDefinition::ImplicitComposite(_) => DescribeTypeForm::ImplicitComposite,
+        let ty = self.definition;
+        if let Some(definition) = ty.builtin() {
+            self.builtin_form(definition)
+        } else if let Some(definition) = ty.base() {
+            self.base_form(definition)
+        } else if ty.is_shell() {
+            DescribeTypeForm::Shell
+        } else if ty.enum_definition().is_some() {
+            DescribeTypeForm::Enum
+        } else if ty.composite().is_some() {
+            DescribeTypeForm::Composite
+        } else if let Some(domain) = ty.domain() {
+            self.domain_form(domain)
+        } else if let Some(element) = ty.array_element() {
+            self.array_form(element)
+        } else if let Some(relation) = ty.table_id() {
+            self.relation_row_form(*relation)
+        } else {
+            DescribeTypeForm::ImplicitComposite
         }
     }
 
@@ -168,13 +173,15 @@ impl<'a> TypeTarget<'a> {
     }
 
     fn referenced_types(&self) -> Vec<TypeReference> {
-        match self.definition {
-            TypeDefinition::Domain(domain) => domain.base_type().cloned().into_iter().collect(),
-            TypeDefinition::CompositeType(composite) => composite
+        if let Some(domain) = self.definition.domain() {
+            domain.base_type().cloned().into_iter().collect()
+        } else if let Some(composite) = self.definition.composite() {
+            composite
                 .fields()
                 .filter_map(CompositeFieldDefinition::get_type)
-                .collect(),
-            _ => self.array_element().into_iter().collect(),
+                .collect()
+        } else {
+            self.array_element().into_iter().collect()
         }
     }
 }
@@ -187,15 +194,17 @@ fn collation(declaration: &DeclarationCollation) -> Option<DescribeTypeCollation
     ))
 }
 
-impl DescribeTarget for TypeTarget<'_> {
+impl<C: ParseContext> DescribeTarget for TypeTarget<'_, C> {
     type Attributes = DescribeTypeAttributes;
     type Children = DescribeTypeChildren;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        match self.definition {
-            TypeDefinition::Builtin(_) => DescribeMetadata::Absent,
-            TypeDefinition::TableRef(relation, _) => self.relation_row_creation(*relation),
-            _ => DescribeMetadata::NotRetained,
+        if self.definition.builtin().is_some() {
+            DescribeMetadata::Absent
+        } else if let Some(relation) = self.definition.table_id() {
+            self.relation_row_creation(*relation)
+        } else {
+            DescribeMetadata::NotRetained
         }
     }
 
@@ -225,31 +234,32 @@ impl DescribeTarget for TypeTarget<'_> {
             privileges,
         );
         // The catalog retains only a subset of these SQL definitions.
-        Ok(match self.definition {
-            TypeDefinition::Base(_) | TypeDefinition::Domain(_) => {
+        Ok(
+            if self.definition.base().is_some() || self.definition.domain().is_some() {
                 DescribeMetadata::Partial(attributes)
-            }
-            _ => DescribeMetadata::Present(attributes),
-        })
+            } else {
+                DescribeMetadata::Present(attributes)
+            },
+        )
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        Ok(match self.definition {
-            TypeDefinition::Enum(definition) => {
+        Ok(
+            if let Some(definition) = self.definition.enum_definition() {
                 DescribeMetadata::Present(DescribeTypeChildren::enumeration(definition.labels()))
-            }
-            TypeDefinition::CompositeType(composite) => {
+            } else if let Some(composite) = self.definition.composite() {
                 DescribeMetadata::Present(self.composite_children(composite))
-            }
-            // Domain constraints and builtin structural children are not retained.
-            TypeDefinition::Domain(_) | TypeDefinition::Builtin(_) => DescribeMetadata::NotRetained,
-            _ => DescribeMetadata::Absent,
-        })
+            } else if self.definition.domain().is_some() || self.definition.builtin().is_some() {
+                DescribeMetadata::NotRetained
+            } else {
+                DescribeMetadata::Absent
+            },
+        )
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let mut seen = HashSet::new();
-        let references = if let TypeDefinition::TableRef(relation, _) = self.definition {
+        let references = if let Some(relation) = self.definition.table_id() {
             self.relation_reference(*relation)
                 .map(DescribeReference::Object)
                 .into_iter()
@@ -269,7 +279,7 @@ impl DescribeTarget for TypeTarget<'_> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        if !matches!(self.definition, TypeDefinition::CompositeType(_)) {
+        if self.definition.composite().is_none() {
             return DescribeMetadata::NotRetained;
         }
         let Some(id) = self.catalog.type_id_impl(self.name) else {

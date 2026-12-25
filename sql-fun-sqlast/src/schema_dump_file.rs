@@ -1,7 +1,8 @@
+use crate::catalog_objects::Type;
 use crate::{
     context::{FrozenBaseContext, TypeId, TypeInfoRead},
     names::FullName,
-    sem::{AnalysisError, AnalysisProblem, SemAst, TypeDefinition, TypeReference},
+    sem::{AnalysisError, AnalysisProblem, SemAst, TypeReference},
 };
 
 /// Error for reading schema dump
@@ -146,7 +147,7 @@ impl TypeInfoRead for ParsedSchemaDump {
         self.base_context().type_id_impl(name)
     }
 
-    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &Type)> {
         self.base_context().type_declaration_impl(id)
     }
 
@@ -166,7 +167,7 @@ impl TypeInfoRead for ParsedSchemaDump {
         self.base_context().builtin_type_ordered(name)
     }
 
-    fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
+    fn get_type_impl(&self, key: &FullName) -> Option<&Type> {
         self.base_context().get_type_impl(key)
     }
 

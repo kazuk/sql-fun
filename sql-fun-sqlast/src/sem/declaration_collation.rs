@@ -3,8 +3,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, CatalogNameLookup, TypeDefinition, TypeReference,
-        problem::CollateProblem,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, TypeReference, problem::CollateProblem,
     },
 };
 
@@ -45,7 +44,9 @@ impl DeclarationCollation {
             (Some(name), None) | (None, Some(name)) => name,
         };
         let mut current = ty;
-        while let Some(TypeDefinition::Domain(domain)) = current.definition_from_catalog(context) {
+        while let Some(definition) = current.definition_from_catalog(context)
+            && let Some(domain) = definition.domain()
+        {
             if let Some(name) = domain.declaration_collation().explicit_name() {
                 return name == explicit;
             }

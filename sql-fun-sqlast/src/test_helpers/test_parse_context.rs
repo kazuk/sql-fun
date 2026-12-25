@@ -1,3 +1,4 @@
+use crate::catalog_objects::Type;
 use crate::context::ForeignTableBinding;
 use crate::context::{
     ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ServerCatalog, WrapperCatalog,
@@ -87,7 +88,7 @@ pub struct TestContext<Constraints> {
     cast_declarations: HashMap<TypeReference, HashMap<TypeReference, CastDefinition>>,
     operator_op_results: HashMap<(OperatorName, bool, bool), Option<OperatorDefinition>>,
     search_path: Vec<SchemaName>,
-    type_definitions: HashMap<FullName, TypeDefinition>,
+    type_definitions: HashMap<FullName, Type>,
     forbid_type_enumeration: bool,
     ordered_types: HashSet<FullName>,
     array_elements: HashMap<TypeReference, TypeReference>,
@@ -280,7 +281,7 @@ impl TestParseContext {
         type_definition: &TypeDefinition,
     ) {
         self.type_definitions
-            .insert(type_name.clone(), type_definition.clone());
+            .insert(type_name.clone(), Type::new(type_definition.clone(), None));
     }
 
     pub(crate) fn set_array_element(&mut self, array: &TypeReference, element: &TypeReference) {
@@ -489,7 +490,7 @@ impl<Constraints: std::fmt::Debug> TypeInfoRead for TestContext<Constraints> {
         }
     }
 
-    fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
+    fn get_type_impl(&self, key: &FullName) -> Option<&Type> {
         self.type_definitions.get(key)
     }
 
@@ -1003,7 +1004,7 @@ impl TypeInfoWrite for TestParseContext {
         todo!()
     }
 
-    fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition) {
+    fn replace_type_settings(&mut self, name: &FullName, definition: &Type) {
         let _ = (name, definition);
     }
 

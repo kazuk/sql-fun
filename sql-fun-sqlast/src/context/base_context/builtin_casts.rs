@@ -156,6 +156,7 @@ impl BaseContextBaseContext {
 #[cfg(test)]
 mod test_implicit_array_cast_nullability {
     use crate::{
+        catalog_objects::Type,
         context::{BaseParseContext, FrozenBaseContext, SchemaFileContext},
         names::ColumnName,
         sem::cast_resolution::CastResolution,
@@ -175,10 +176,12 @@ mod test_implicit_array_cast_nullability {
         let target = PgBuiltInType::int4();
         for ty in [&source_type, &target] {
             let name = ty.full_name().unwrap();
-            catalog.types.store_definition(
+            catalog.types.insert(
                 name,
-                TypeDefinition::builtin_with_category(name, None, None),
-                None,
+                Type::new(
+                    TypeDefinition::builtin_with_category(name, None, None),
+                    None,
+                ),
             );
         }
         let mut conversions = std::collections::HashMap::new();

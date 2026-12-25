@@ -1,5 +1,6 @@
 //! SQL analysis diagnostic adapters.
 
+use crate::catalog_objects::ResolvedType;
 pub use ::sql_fun_core::analysis_problem::{
     AlterColumnProblem, AnalysisProblem, ArrayProblem, CallArgumentProblem, CheckProblem,
     CollateProblem, ColumnAttributeProblem, CreationProblem, DeleteProblem, DeleteProblemKind,
@@ -39,6 +40,11 @@ impl From<&TableName> for diagnostic::TableName {
 }
 impl From<&SemTypeReference> for diagnostic::TypeReference {
     fn from(value: &SemTypeReference) -> Self {
+        Self::new(&value.to_string())
+    }
+}
+impl From<ResolvedType<'_>> for diagnostic::TypeDefinition {
+    fn from(value: ResolvedType<'_>) -> Self {
         Self::new(&value.to_string())
     }
 }

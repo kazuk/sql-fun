@@ -1,8 +1,9 @@
 use crate::catalog_objects::Table;
+use crate::catalog_objects::Type;
 use crate::context::{FrozenBaseContext, ParseContext, TypeInfoRead};
 use crate::names::FullName;
 use crate::sem::TableId;
-use crate::sem::{CreateSequence, SequenceId, TypeDefinition, TypeReference};
+use crate::sem::{CreateSequence, SequenceId, TypeReference};
 use crate::test_helpers::TestParseContext;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -33,7 +34,7 @@ impl TypeInfoRead for CountingRoot {
         self.base.builtin_type_ordered(name)
     }
 
-    fn get_type_impl(&self, name: &FullName) -> Option<&TypeDefinition> {
+    fn get_type_impl(&self, name: &FullName) -> Option<&Type> {
         assert_eq!(
             self.probes.fetch_add(1, Ordering::Relaxed),
             0,

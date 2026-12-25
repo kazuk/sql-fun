@@ -1,3 +1,4 @@
+mod event_trigger;
 pub(in crate::context) mod fdw;
 mod language;
 pub(in crate::context) mod routine_catalog;
@@ -5,6 +6,7 @@ pub(in crate::context) mod server;
 pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
+pub(crate) use self::event_trigger::EventTriggerCatalog;
 pub(in crate::context) use self::language::LanguageCatalog;
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
@@ -140,6 +142,13 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         // The retained definition owns the object's semantic history.
         self.replace(key, Slot::Dropped(Box::new(definition), deletion));
         self.deleted(key)
+    }
+
+    pub(in crate::context) fn is_locally_masked(&self, key: &K) -> bool {
+        matches!(
+            self.slots.get(&key.to_string()),
+            Some(Slot::Moved | Slot::Dropped(_, _))
+        )
     }
 
     pub(in crate::context) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {

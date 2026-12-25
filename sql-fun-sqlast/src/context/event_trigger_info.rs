@@ -11,7 +11,11 @@ pub trait EventTriggerInfoRead {
 /// Store event trigger definitions in the analysis catalog.
 pub trait EventTriggerInfoWrite {
     /// Replace a resolved definition, moving its dependencies on rename.
-    fn replace_event_trigger(&mut self, old: &str, definition: &EventTriggerDefinition);
+    fn replace_event_trigger(
+        &mut self,
+        old: &str,
+        definition: &EventTriggerDefinition,
+    ) -> Result<(), AnalysisError>;
     /// Remove a resolved trigger and its dependencies.
     fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError>;
     /// Apply a validated declaration to this catalog layer.

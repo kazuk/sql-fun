@@ -2,8 +2,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Function,
     context::{
-        EventTriggerInfoRead, FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead,
-        RoleInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead,
+        TableInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -141,10 +141,7 @@ impl OwnershipInfoRead for SchemaCatalog {
         }
         if (kind == ObjectKind::SCHEMA && self.schemas.get(local_name).is_some_and(Option::is_none))
             || (kind == ObjectKind::EVENT_TRIGGER
-                && self
-                    .event_triggers
-                    .get(local_name)
-                    .is_some_and(Option::is_none))
+                && self.event_triggers.is_locally_masked(local_name))
         {
             return Vec::new();
         }
@@ -457,13 +454,7 @@ impl SchemaFileContext {
         owner: &OwnerSpecification,
     ) {
         let name = identity.name().name().as_str();
-        if let Some(mut definition) = self.event_trigger(name).cloned() {
-            definition.change_owner(owner);
-            self.inner
-                .catalog
-                .event_triggers
-                .insert(name.to_owned(), Some(definition));
-        } else {
+        if !self.inner.catalog.event_triggers.change_owner(name, owner) {
             self.retain_owner_override(identity, owner);
         }
     }

@@ -236,8 +236,7 @@ impl EventTriggerChange {
             EventTriggerAction::Rename(name) => updated.rename(name),
             EventTriggerAction::Drop(_) => return context.remove_event_trigger(self),
         }
-        context.replace_event_trigger(target.name(), &updated);
-        Ok(())
+        context.replace_event_trigger(target.name(), &updated)
     }
 
     pub(crate) fn analyze_and_apply<C: ParseContext>(

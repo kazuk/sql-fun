@@ -124,7 +124,11 @@ impl OwnershipInfoRead for SchemaCatalog {
             let Some(id) = self.foreign_data_wrappers.id(local_name) else {
                 return Vec::new();
             };
-            return self.wrapper_ownership(id).cloned().into_iter().collect();
+            return self
+                .exact_ownership(&OwnershipIdentity::foreign_data_wrapper(id))
+                .cloned()
+                .into_iter()
+                .collect();
         }
         if (kind == ObjectKind::SCHEMA && self.schemas.get(local_name).is_some_and(Option::is_none))
             || (kind == ObjectKind::EVENT_TRIGGER
@@ -422,7 +426,7 @@ impl SchemaFileContext {
     fn wrapper_definition(&self, id: ForeignDataWrapperId) -> OwnedObjectDefinition {
         self.inner
             .catalog
-            .wrapper_ownership(id)
+            .exact_ownership(&OwnershipIdentity::foreign_data_wrapper(id))
             .expect("resolved wrapper has an ownership definition")
             .clone()
     }
@@ -825,12 +829,8 @@ impl SchemaFileContext {
         identity: &OwnershipIdentityLegacy,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        let name = identity.name();
-        if let Some(mut definition) = self
-            .ownership_definitions(identity.kind(), name)
-            .into_iter()
-            .find(|definition| matches!(definition.identity(), OwnershipIdentity::Legacy(key) if key == identity))
-        {
+        let key = OwnershipIdentity::Legacy(identity.clone());
+        if let Some(mut definition) = self.inner.catalog.exact_ownership(&key).cloned() {
             definition.append_privilege(declaration);
             self.inner.catalog.ownership.insert(&definition);
         }

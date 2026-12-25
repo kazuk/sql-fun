@@ -912,8 +912,8 @@ impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext<Constraints> {
-    fn wrapper_ownership(&self, id: ForeignDataWrapperId) -> Option<&OwnedObjectDefinition> {
-        self.ownership.wrapper(id)
+    fn exact_ownership(&self, identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
+        self.ownership.get(identity)
     }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
         Some(&self.foreign_data_wrappers)
@@ -1552,7 +1552,12 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
             let Some(id) = self.foreign_data_wrappers.id(name.name().as_str()) else {
                 return Vec::new();
             };
-            return self.ownership.wrapper(id).cloned().into_iter().collect();
+            return self
+                .ownership
+                .get(&OwnershipIdentity::foreign_data_wrapper(id))
+                .cloned()
+                .into_iter()
+                .collect();
         }
         let supplied = self.ownership.definitions(kind, name);
         if supplied.is_empty() {

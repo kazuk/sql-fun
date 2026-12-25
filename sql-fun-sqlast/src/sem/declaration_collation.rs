@@ -1,6 +1,5 @@
 use crate::{
     ast::Dialect,
-    catalog_objects::Type,
     context::ParseContext,
     names::FullName,
     sem::{
@@ -45,9 +44,8 @@ impl DeclarationCollation {
             (Some(name), None) | (None, Some(name)) => name,
         };
         let mut current = ty;
-        while let Some(domain) = current
-            .definition_from_catalog(context)
-            .and_then(Type::as_domain)
+        while let Some(definition) = current.definition_from_catalog(context)
+            && let Some(domain) = definition.as_domain()
         {
             if let Some(name) = domain.declaration_collation().explicit_name() {
                 return name == explicit;

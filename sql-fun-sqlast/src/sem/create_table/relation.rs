@@ -2010,9 +2010,13 @@ impl AlterObjSubCommand {
             Some(ty) => context.resolve_bound_type(ty),
             None => None,
         };
-        let definition = match &bound {
-            Some(ty) if ty.is_array() != Some(true) => ty.definition_from_catalog(context),
-            _ => None,
+        let definition = if let Some(ty) = &bound
+            && ty.is_array() != Some(true)
+            && let Some(ty) = ty.definition_from_catalog(context)
+        {
+            ty.as_composite()
+        } else {
+            None
         };
         let failure = match table {
             None => Some("missing typed table"),
@@ -2024,7 +2028,7 @@ impl AlterObjSubCommand {
                 }
             }
             Some(child) if !child.parents().is_empty() => Some("typed tables cannot inherit"),
-            Some(child) => match definition.and_then(|ty| ty.as_composite()) {
+            Some(child) => match definition {
                 Some(def)
                     if def
                         .name()

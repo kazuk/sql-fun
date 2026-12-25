@@ -1,7 +1,38 @@
 use crate::sem::CreateForeignDataWrapper;
 
+/// Identity of one wrapper creation across catalog layers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ForeignDataWrapperId(u64);
+impl ForeignDataWrapperId {
+    pub(super) fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("wrapper identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return Self(previous),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Read analyzed foreign-data wrappers by their database-wide identifier.
 pub trait ForeignDataWrapperInfoRead {
+    /// Resolve the effective binding for dependency registration.
+    fn foreign_data_wrapper_id(&self, _name: &str) -> Option<ForeignDataWrapperId> {
+        None
+    }
+    /// Resolve a live dependency for diagnostics and description.
+    fn foreign_data_wrapper_by_id(
+        &self,
+        _id: ForeignDataWrapperId,
+    ) -> Option<&CreateForeignDataWrapper> {
+        None
+    }
     /// Look up a visible wrapper. Builtin-only catalogs contain no wrappers.
     fn foreign_data_wrapper(&self, _name: &str) -> Option<&CreateForeignDataWrapper> {
         None

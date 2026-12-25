@@ -18,6 +18,88 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// Pending changes across the frozen layers of one source schema.
+pub(crate) struct SchemaMove<'a> {
+    source: &'a str,
+    bindings: HashSet<(FullName, Option<String>)>,
+}
+impl SchemaMove<'_> {
+    fn apply(
+        catalog: &mut SchemaCatalog,
+        source: &DependencyIdentity,
+        old: &str,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let mut plan = SchemaMove {
+            source: old,
+            bindings: HashSet::new(),
+        };
+        plan.include_layer(catalog);
+
+        for (name, method) in &plan.bindings {
+            if method.is_none()
+                && catalog.get_table_impl(name).is_some()
+                && catalog
+                    .get_table_impl(&name.replace_schema(namespace))
+                    .is_some()
+            {
+                return Err(RekeyError::OccupiedDestination.into());
+            }
+        }
+
+        catalog.move_schema_types(source, old, namespace)?;
+        for identity in catalog.registered_schema_routines(old) {
+            let destination = identity.with_name(&identity.name().replace_schema(namespace));
+            catalog.move_schema_routine(identity, destination)?;
+        }
+        for (name, method) in plan.bindings {
+            let replacement = name.replace_schema(namespace);
+            if let Some(method) = method {
+                catalog.move_access_method_keys(&name, &replacement, &method);
+            } else {
+                catalog.move_schema_entry(&name, &replacement)?;
+                catalog.move_named_bindings(&name, &replacement);
+            }
+        }
+        Ok(())
+    }
+
+    fn include(&mut self, name: &FullName, method: Option<&str>) {
+        if name
+            .schema()
+            .is_some_and(|schema| schema.as_str() == self.source)
+        {
+            self.bindings
+                .insert((name.clone(), method.map(str::to_owned)));
+        }
+    }
+    pub(super) fn include_layer(&mut self, catalog: &SchemaCatalog) {
+        use crate::context::schema_file_context::defined_keys;
+        catalog.base.prepare_schema_move(self);
+        for (key, kind) in catalog.objects.iter() {
+            let name: FullName = key.parse().expect("canonical relation key");
+            if catalog.has_local_relation(&name, *kind) {
+                self.include(&name, None);
+            }
+        }
+        for name in defined_keys(&catalog.collations.entries)
+            .chain(catalog.conversions.names())
+            .chain(defined_keys(&catalog.text_search_parsers))
+            .chain(defined_keys(&catalog.text_search_templates))
+            .chain(defined_keys(&catalog.text_search_configurations))
+            .chain(defined_keys(&catalog.text_search_dictionaries))
+        {
+            self.include(name, None);
+        }
+        for (name, class) in &catalog.operator_classes {
+            self.include(name, Some(class.access_method()));
+        }
+        for key in defined_keys(&catalog.operator_families) {
+            self.include(key.name(), Some(key.method()));
+        }
+        catalog.local_operators(&mut |name, _, _| self.include(name, None));
+    }
+}
 impl SchemaFileContext {
     pub(super) fn rename_schema(mut self, statement: &RenameSchema) -> Result<Self, AnalysisError> {
         if !statement.is_applicable() {
@@ -41,37 +123,8 @@ impl SchemaFileContext {
         let source = DependencyIdentity::Schema(old.to_owned());
         let target = DependencyIdentity::Schema(new.to_owned());
         let namespace = SchemaName::from(new);
-        let mut keys = HashSet::new();
-        catalog.visit_schema_keys(&mut |name, method| {
-            if name.schema().is_some_and(|schema| schema.as_str() == old) {
-                keys.insert((name.clone(), method.map(str::to_owned)));
-            }
-        });
-        for (name, method) in &keys {
-            if method.is_none()
-                && catalog.get_table_impl(name).is_some()
-                && catalog
-                    .get_table_impl(&name.replace_schema(&namespace))
-                    .is_some()
-            {
-                return Err(RekeyError::OccupiedDestination.into());
-            }
-        }
         let catalog = &mut self.inner.catalog;
-        catalog.move_schema_types(&source, old, &namespace)?;
-        for identity in catalog.registered_schema_routines(old) {
-            let destination = identity.with_name(&identity.name().replace_schema(&namespace));
-            catalog.move_schema_routine(identity, destination)?;
-        }
-        for (name, method) in keys {
-            let replacement = name.replace_schema(&namespace);
-            if let Some(method) = method {
-                catalog.move_access_method_keys(&name, &replacement, &method);
-            } else {
-                catalog.move_schema_entry(&name, &replacement)?;
-                catalog.move_named_bindings(&name, &replacement);
-            }
-        }
+        SchemaMove::apply(catalog, &source, old, &namespace)?;
         catalog.move_schema_dependencies(&source, &target, new);
         catalog.rename_extension_member(ObjectKind::SCHEMA, &original, &destination);
         catalog.schemas.insert(old, None);
@@ -86,10 +139,10 @@ impl SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
-            IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead,
-            OwnershipInfoRead, ParseContext, SchemaFileContext, SequenceInfoRead, TableInfoRead,
-            TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
+            BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignDataWrapperInfoRead,
+            ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead,
+            OperatorInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, SequenceInfoRead,
+            TableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
             TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
             dependency::DependencyIdentity,
         },
@@ -161,11 +214,11 @@ mod tests {
     }
 
     #[test]
-    fn enumeration_follows_schema_bindings_across_layers() -> testresult::TestResult {
+    fn schema_move_preserves_global_wrapper_across_layers() -> testresult::TestResult {
         let parent = schema_postgres(
             "CREATE SCHEMA src;
-             CREATE FOREIGN DATA WRAPPER wrapper;
-             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+             CREATE FOREIGN DATA WRAPPER src;
+             CREATE SERVER srv FOREIGN DATA WRAPPER src;
              CREATE FOREIGN TABLE src.ft(i integer) SERVER srv;
              CREATE SEQUENCE src.seq;
              CREATE TABLE src.t(i integer);
@@ -189,8 +242,15 @@ mod tests {
             .id();
         let dependent = DependencyIdentity::foreign_table(foreign);
         let server = DependencyIdentity::foreign_server("srv");
+        let wrapper = parent.foreign_data_wrapper_id("src").unwrap();
         let assert_moved = |context: &SchemaFileContext| {
             assert!(context.problems().is_empty(), "{:?}", context.problems());
+            assert_eq!(context.foreign_data_wrapper_id("src"), Some(wrapper));
+            assert!(
+                context
+                    .dependency_targets(&server)
+                    .contains(&DependencyIdentity::foreign_data_wrapper(wrapper))
+            );
             let binding = context.foreign_table_binding(foreign).unwrap();
             assert_eq!(binding.name(), &ft);
             assert_eq!(binding.definition().name(), &old_ft);

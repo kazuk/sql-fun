@@ -1,12 +1,12 @@
 //! Type catalog bindings and local projections for listing and cast resolution.
-#[cfg(not(test))]
 use crate::context::NamedCatalogKind;
+use crate::context::{NamedObject, NamedObjectQuery};
 use crate::{
     context::{
         FrozenBaseContext, TypeId, TypeInfoRead,
         schema_file_context::{
             TypeDeletion,
-            layered_map::{Definition, LayeredCatalogMap, Slot},
+            layered_map::{Definition, LayeredCatalogMap},
         },
     },
     names::{FullName, TableName},
@@ -169,18 +169,15 @@ impl TypeMap {
 }
 impl TypeMap {
     pub(in crate::context) fn masks_type(&self, name: &FullName) -> bool {
-        matches!(
-            self.slots.get(&name.to_string()),
-            Some(Slot::Moved | Slot::Dropped(..))
-        )
+        self.masks_local_key(&name.to_string())
     }
-    #[cfg(not(test))]
-    pub(in crate::context) fn visit_listed_types(
-        &self,
-        visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName),
+    pub(in crate::context) fn list_types<'a>(
+        &'a self,
+        query: &NamedObjectQuery<'_>,
+        results: &mut Vec<NamedObject<'a>>,
     ) {
         for name in self.keys.values() {
-            visit(NamedCatalogKind::Type, name);
+            query.select(results, NamedCatalogKind::Type, name);
         }
     }
     pub(in crate::context) fn cast_candidates(&self) -> impl Iterator<Item = TypeReference> + '_ {

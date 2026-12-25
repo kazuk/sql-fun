@@ -1,4 +1,5 @@
 use crate::context::ForeignTableBinding;
+use crate::context::{ForeignDataWrapperId, WrapperCatalog};
 use crate::sem::ForeignActions;
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
@@ -64,7 +65,7 @@ pub struct TestContext<Constraints> {
     text_search_configurations: HashMap<FullName, TextSearchConfigurationDefinition>,
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
     event_triggers: HashMap<String, EventTriggerDefinition>,
-    foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
+    foreign_data_wrappers: WrapperCatalog,
     foreign_tables: HashMap<FullName, ForeignTableDefinition>,
     foreign_servers: HashMap<String, ForeignServerDefinition>,
     user_mappings: std::collections::HashSet<UserMappingIdentity>,
@@ -825,6 +826,15 @@ impl crate::context::EventTriggerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Constraints> {
+    fn foreign_data_wrapper_id(&self, name: &str) -> Option<ForeignDataWrapperId> {
+        self.foreign_data_wrappers.id(name)
+    }
+    fn foreign_data_wrapper_by_id(
+        &self,
+        id: ForeignDataWrapperId,
+    ) -> Option<&CreateForeignDataWrapper> {
+        self.foreign_data_wrappers.by_id(id)
+    }
     fn foreign_data_wrapper(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
         self.foreign_data_wrappers.get(name)
     }
@@ -832,8 +842,7 @@ impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Con
 
 impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
-        self.foreign_data_wrappers
-            .insert(definition.name().to_owned(), definition.clone());
+        self.foreign_data_wrappers.insert(definition);
         self
     }
 }
@@ -901,7 +910,11 @@ impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
     }
 }
 
-impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext<Constraints> {}
+impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext<Constraints> {
+    fn wrappers(&self) -> Option<&WrapperCatalog> {
+        Some(&self.foreign_data_wrappers)
+    }
+}
 
 impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {

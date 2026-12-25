@@ -170,10 +170,7 @@ mod test_catalog_application {
 
     use crate::{
         ast::ObjectKind,
-        context::{
-            BaseParseContext, ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext,
-            dependency::DependencyIdentity,
-        },
+        context::{ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{FdwRoutineOutcome, OwnerSpecification, SemAst},
         test_helpers::{
@@ -288,8 +285,8 @@ mod test_catalog_application {
         assert!(
             result
                 .context()
-                .dependency_targets(&DependencyIdentity::foreign_data_wrapper("rejected"))
-                .is_empty()
+                .foreign_data_wrapper_id("rejected")
+                .is_none()
         );
         Ok(())
     }

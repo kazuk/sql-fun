@@ -1,5 +1,6 @@
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
+use crate::context::{WrapperCatalog, schema_file_context::schema_rename::SchemaMove};
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -260,6 +261,12 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn prepare_schema_move(&self, plan: &mut SchemaMove<'_>) {
+        plan.include_layer(self);
+    }
+    fn wrappers(&self) -> Option<&WrapperCatalog> {
+        Some(&self.foreign_data_wrappers)
+    }
     fn routines(&self) -> Option<&RoutineCatalog> {
         Some(&self.functions)
     }

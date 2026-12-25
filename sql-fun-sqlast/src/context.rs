@@ -13,6 +13,7 @@ mod diagnostic;
 mod event_trigger_info;
 mod foreign_data_wrapper_info;
 pub use event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite};
+pub(crate) use schema_file_context::layered_map::fdw::WrapperCatalog;
 mod foreign_table_info;
 pub use foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite};
 mod foreign_server_info;
@@ -54,11 +55,16 @@ pub(crate) mod operator_lookup;
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
-    base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
+    base_parse_context::{
+        BaseParseContext, ListingKind, NamedCatalogKind, NamedObject, NamedObjectQuery,
+        OperatorSignatureVisitor,
+    },
     cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead},
     conflict_info::ConflictInfoRead,
     diagnostic::DiagnosticContext,
-    foreign_data_wrapper_info::{ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite},
+    foreign_data_wrapper_info::{
+        ForeignDataWrapperId, ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite,
+    },
     foreign_server_info::{ForeignServerInfoRead, ForeignServerInfoWrite},
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite},

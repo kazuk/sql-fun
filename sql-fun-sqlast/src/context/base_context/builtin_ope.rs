@@ -1,10 +1,11 @@
 use crate::{
     TrieMap,
+    catalog_objects::Operator,
     context::{base_context::deserialize_from_path, type_info::TypeMap},
     names::{FullName, OperatorName},
     sem::{
-        AnalysisError, BinaryOperatorDefinition, OperatorDefinition, OperatorIdentity,
-        OperatorLinks, TypeReference, UnaryOperatorDefinition,
+        AnalysisError, BinaryOperatorDefinition, OperatorIdentity, OperatorLinks, TypeReference,
+        UnaryOperatorDefinition,
     },
 };
 use std::{collections::HashMap, path::Path};
@@ -98,7 +99,7 @@ impl PgBuiltinOperators {
     pub(super) fn load_binary<P>(
         path: P,
         types: &TypeMap,
-    ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
+    ) -> Result<TrieMap<Operator>, AnalysisError>
     where
         P: AsRef<Path>,
     {
@@ -124,7 +125,7 @@ impl PgBuiltinOperators {
             }
             master.insert(
                 &OperatorName::from_parts(Some("pg_catalog"), k).to_name_string(),
-                OperatorDefinition::binary(&overloads),
+                Operator::binary(&overloads),
             );
         }
         assert!(!master.is_empty());
@@ -134,7 +135,7 @@ impl PgBuiltinOperators {
     pub(super) fn load_left_unary<P>(
         path: P,
         types: &TypeMap,
-    ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
+    ) -> Result<TrieMap<Operator>, AnalysisError>
     where
         P: AsRef<Path>,
     {
@@ -151,7 +152,7 @@ impl PgBuiltinOperators {
             }
             master.insert(
                 &OperatorName::from_parts(Some("pg_catalog"), k).to_name_string(),
-                OperatorDefinition::left_unary(&overloads),
+                Operator::left_unary(&overloads),
             );
         }
         Ok(master)
@@ -160,7 +161,7 @@ impl PgBuiltinOperators {
     pub(super) fn load_right_unary<P>(
         path: P,
         types: &TypeMap,
-    ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
+    ) -> Result<TrieMap<Operator>, AnalysisError>
     where
         P: AsRef<Path>,
     {
@@ -184,7 +185,7 @@ impl PgBuiltinOperators {
             }
             master.insert(
                 &OperatorName::from_parts(Some("pg_catalog"), k).to_name_string(),
-                OperatorDefinition::right_unary(&overloads),
+                Operator::right_unary(&overloads),
             );
         }
         Ok(master)

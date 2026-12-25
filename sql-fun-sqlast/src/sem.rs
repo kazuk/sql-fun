@@ -279,7 +279,9 @@ pub use self::{
         AlterOperatorFamily, CreateOperatorFamily, DropOperatorFamily, OperatorFamily,
         OperatorFamilyKey, OperatorFamilyMember,
     },
-    operators::{BinaryOperatorDefinition, OperatorDefinition, UnaryOperatorDefinition},
+    operators::{
+        BinaryOperatorDefinition, OperatorDefinition, OperatorKind, UnaryOperatorDefinition,
+    },
     ownership::{
         OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy, Role,
     },

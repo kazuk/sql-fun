@@ -17,7 +17,7 @@ use ::sql_fun_sqlast::{
         AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateFunction,
         CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTrigger,
         ForeignTableDefinition, Kind as RelationKind, LanguageDefinition, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OverloadVariant, RuleIdentity,
+        OperatorFamily, OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
         TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
         TypeReference, UnaryOperatorDefinition, ViewLike,
     },
@@ -275,25 +275,38 @@ fn operator<'a>(
         return Ok(None);
     }
     let operator = OperatorName::from_full_name(name);
-    match catalog.get_operator_op(&operator, !left.is_absent(), !right.is_absent()) {
-        Some(OperatorDefinition::Binary(overloads)) => unique(overloads.iter().filter(|entry| {
-            left.matches(entry.left_arg_type(), catalog)
-                && right.matches(entry.right_arg_type(), catalog)
-        }))
+    let Some(group) = catalog.get_operator_op(&operator, !left.is_absent(), !right.is_absent())
+    else {
+        return Ok(None);
+    };
+    match group.kind() {
+        OperatorKind::Binary => unique(
+            group
+                .as_binary()
+                .expect("binary kind has binary overloads")
+                .iter()
+                .filter(|entry| {
+                    left.matches(entry.left_arg_type(), catalog)
+                        && right.matches(entry.right_arg_type(), catalog)
+                }),
+        )
         .map(|entry| entry.map(|entry| ResolvedTarget::BinaryOperator(name, entry))),
-        Some(OperatorDefinition::LeftUnary(overloads)) => unique(
-            overloads
+        OperatorKind::LeftUnary => unique(
+            group
+                .as_left_unary()
+                .expect("left unary kind has left unary overloads")
                 .iter()
                 .filter(|entry| left.matches(entry.arg_type(), catalog)),
         )
         .map(|entry| entry.map(|entry| ResolvedTarget::LeftUnaryOperator(name, entry))),
-        Some(OperatorDefinition::RightUnary(overloads)) => unique(
-            overloads
+        OperatorKind::RightUnary => unique(
+            group
+                .as_right_unary()
+                .expect("right unary kind has right unary overloads")
                 .iter()
                 .filter(|entry| right.matches(entry.arg_type(), catalog)),
         )
         .map(|entry| entry.map(|entry| ResolvedTarget::RightUnaryOperator(name, entry))),
-        None => Ok(None),
     }
 }
 

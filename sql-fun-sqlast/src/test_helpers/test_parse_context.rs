@@ -4,7 +4,7 @@ mod conflict_info;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::{Cast, Table, Type},
+    catalog_objects::{Cast, Operator, Table, Type},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, ForeignDataWrapperId, ForeignServerBinding,
@@ -77,7 +77,7 @@ pub struct TestContext<Constraints> {
     conflict_arbiters: Vec<InsertArbiter>,
     metadata: Option<::sql_fun_core::SqlFunMetadata>,
     cast_declarations: HashMap<TypeReference, HashMap<TypeReference, Cast>>,
-    operator_op_results: HashMap<(OperatorName, bool, bool), Option<OperatorDefinition>>,
+    operator_op_results: HashMap<(OperatorName, bool, bool), Option<Operator>>,
     search_path: Vec<SchemaName>,
     type_definitions: HashMap<FullName, Type>,
     forbid_type_enumeration: bool,
@@ -518,6 +518,7 @@ impl TestParseContext {
         has_right: bool,
         result: Option<&OperatorDefinition>,
     ) {
+        let result = result.cloned().map(Operator::from_definition);
         // Test catalogs model builtin declarations in pg_catalog. Keep the supplied
         // key as well for exact-read mocks and SQLite's local operator namespace.
         if let Some(name) = operator_name.full_name() {
@@ -528,12 +529,10 @@ impl TestParseContext {
             };
             let name = OperatorName::from_full_name(&name);
             self.operator_op_results
-                .insert((name, has_left, has_right), result.cloned());
+                .insert((name, has_left, has_right), result.clone());
         }
-        self.operator_op_results.insert(
-            (operator_name.clone(), has_left, has_right),
-            result.cloned(),
-        );
+        self.operator_op_results
+            .insert((operator_name.clone(), has_left, has_right), result);
     }
 
     /// setup [OperatorInfoRead::get_operator_op] result
@@ -563,7 +562,7 @@ impl<Constraints: std::fmt::Debug> OperatorInfoRead for TestContext<Constraints>
         name: &OperatorName,
         has_left: bool,
         has_right: bool,
-    ) -> Option<&OperatorDefinition> {
+    ) -> Option<&Operator> {
         self.operator_op_results
             .get(&(name.clone(), has_left, has_right))?
             .as_ref()

@@ -5,7 +5,7 @@ use crate::{
     names::{OperatorName, SchemaName},
     sem::{
         BinaryOperatorDefinition, CommonType, OperatorClasses, OperatorDefinition,
-        OperatorFamilyKey, OperatorFamilyStrategy, OperatorIdentity, TypeReference,
+        OperatorFamilyKey, OperatorFamilyStrategy, OperatorIdentity, OperatorKind, TypeReference,
         UnaryOperatorDefinition, operator_search_keys,
     },
 };
@@ -85,17 +85,18 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
     ) -> Option<(OperatorIdentity, &'a TypeReference)> {
         operator_search_keys(self.0, name)
             .into_iter()
-            .find_map(
-                |key| match self.0.get_operator_op(&key, left.is_some(), true)? {
-                    OperatorDefinition::Binary(entries) => {
-                        self.exact_binary(&key, entries, left?, right)
+            .find_map(|key| {
+                let operator = self.0.get_operator_op(&key, left.is_some(), true)?;
+                match operator.kind() {
+                    OperatorKind::Binary => {
+                        self.exact_binary(&key, operator.as_binary()?, left?, right)
                     }
-                    OperatorDefinition::RightUnary(entries) => {
-                        self.exact_prefix(&key, entries, right)
+                    OperatorKind::RightUnary => {
+                        self.exact_prefix(&key, operator.as_right_unary()?, right)
                     }
-                    OperatorDefinition::LeftUnary(_) => None,
-                },
-            )
+                    OperatorKind::LeftUnary => None,
+                }
+            })
     }
 
     fn exact_binary(
@@ -178,19 +179,25 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
             (false, false) => return None,
         };
         for (position, key) in operator_search_keys(self.0, name).into_iter().enumerate() {
-            match (&mut visible, self.0.get_operator_op(&key, left, right)) {
-                (OperatorDefinition::Binary(out), Some(OperatorDefinition::Binary(entries))) => {
-                    self.append_visible_binary(out, entries, &mut first_schema, position, &key)
+            let Some(operator) = self.0.get_operator_op(&key, left, right) else {
+                continue;
+            };
+            match &mut visible {
+                OperatorDefinition::Binary(out) => {
+                    if let Some(entries) = operator.as_binary() {
+                        self.append_visible_binary(out, entries, &mut first_schema, position, &key)
+                    }
                 }
-                (
-                    OperatorDefinition::LeftUnary(out),
-                    Some(OperatorDefinition::LeftUnary(entries)),
-                )
-                | (
-                    OperatorDefinition::RightUnary(out),
-                    Some(OperatorDefinition::RightUnary(entries)),
-                ) => self.append_visible_unary(out, entries, &mut first_schema, position, &key),
-                _ => {}
+                OperatorDefinition::LeftUnary(out) => {
+                    if let Some(entries) = operator.as_left_unary() {
+                        self.append_visible_unary(out, entries, &mut first_schema, position, &key)
+                    }
+                }
+                OperatorDefinition::RightUnary(out) => {
+                    if let Some(entries) = operator.as_right_unary() {
+                        self.append_visible_unary(out, entries, &mut first_schema, position, &key)
+                    }
+                }
             }
         }
         if visible.is_empty() {

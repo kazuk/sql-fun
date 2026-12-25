@@ -50,11 +50,11 @@ use self::{
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
 #[cfg(test)]
-use crate::sem::CastDefinition;
+use crate::sem::{CastDefinition, OperatorKind};
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Table},
+    catalog_objects::{Cast, Operator, Table},
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -82,14 +82,14 @@ use crate::{
         DropExtension, DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
         EventTriggerDefinition, ExtensionMembershipChange, ForeignTableDefinition, ImplicitChange,
         IndexId, InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
-        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, RenameSchema, Role,
-        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
-        SourcePathWithSpan, TableId, TextSearchConfigurationDefinition,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, TypeReferences,
-        VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
+        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
+        OperatorLinks, OverloadVariant as SemOverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
+        RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
+        TextSearchConfigurationDefinition, TextSearchDictionaryDefinition,
+        TextSearchParserDefinition, TextSearchTemplateDefinition, TransformDefinition,
+        TransformIdentity, TriggerIdentity, TypeReference, TypeReferences, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
         ViewUpdateSupport, infer_from_catalog,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class,
@@ -248,10 +248,10 @@ pub(super) struct SchemaCatalog {
         TypeReference,
         std::collections::HashMap<TypeReference, Option<Cast>>,
     >,
-    binary_operators: TrieMap<OperatorDefinition>,
+    binary_operators: TrieMap<Operator>,
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
-    left_unary_operators: TrieMap<OperatorDefinition>,
-    right_unary_operators: TrieMap<OperatorDefinition>,
+    left_unary_operators: TrieMap<Operator>,
+    right_unary_operators: TrieMap<Operator>,
     indexes: LayeredCatalogMap<FullName, CreateIndex>,
     objects: TrieMap<Kind>,
     sql_source_file: SourceFileHandle,
@@ -884,7 +884,7 @@ impl OperatorInfoRead for SchemaCatalog {
         name: &OperatorName,
         has_left: bool,
         has_right: bool,
-    ) -> Option<&OperatorDefinition> {
+    ) -> Option<&Operator> {
         if !name.is_valid() {
             return None;
         }
@@ -2468,7 +2468,8 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_create_operator(mut self, statement: &CreateOperator) -> Result<Self, AnalysisError> {
-        let Some((identity, mut definition)) = statement.definition() else {
+        let Some((identity, mut definition)) = Operator::from_create_operator(statement, &self)
+        else {
             return Ok(self);
         };
         let name = identity.name().to_name_string();
@@ -2476,14 +2477,15 @@ impl ParseContext for SchemaFileContext {
             .inner
             .catalog
             .get_operator_op(identity.name(), identity.binary(), true);
-        match (&mut definition, previous) {
-            (OperatorDefinition::Binary(new), Some(OperatorDefinition::Binary(old))) => {
+        if let Some(previous) = previous {
+            if let (Some(new), Some(old)) = (definition.as_binary_mut(), previous.as_binary()) {
                 new.extend_from_slice(old)
             }
-            (OperatorDefinition::RightUnary(new), Some(OperatorDefinition::RightUnary(old))) => {
+            if let (Some(new), Some(old)) =
+                (definition.as_right_unary_mut(), previous.as_right_unary())
+            {
                 new.extend_from_slice(old)
             }
-            _ => {}
         }
         if identity.binary() {
             self.inner
@@ -3297,19 +3299,19 @@ impl SchemaFileContext {
         );
     }
 
-    pub(crate) fn set_test_operator(&mut self, name: &str, operator: OperatorDefinition) {
+    pub(crate) fn set_test_operator(&mut self, name: &str, operator: Operator) {
         let name = OperatorName::from_parts(Some("pg_catalog"), name).to_name_string();
-        match operator {
-            OperatorDefinition::Binary(_) => {
+        match operator.kind() {
+            OperatorKind::Binary => {
                 self.inner.catalog.binary_operators.insert(&name, operator);
             }
-            OperatorDefinition::LeftUnary(_) => {
+            OperatorKind::LeftUnary => {
                 self.inner
                     .catalog
                     .left_unary_operators
                     .insert(&name, operator);
             }
-            OperatorDefinition::RightUnary(_) => {
+            OperatorKind::RightUnary => {
                 self.inner
                     .catalog
                     .right_unary_operators

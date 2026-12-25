@@ -1,6 +1,7 @@
 //! Move catalog bindings without changing the SQL that defined the objects.
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Operator,
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
         ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
@@ -11,10 +12,7 @@ use crate::{
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
     names::{FullName, OperatorName, SchemaName},
-    sem::{
-        AnalysisError, Kind, OperatorDefinition, OperatorFamilyKey, OwnershipIdentity,
-        RenameSchema, TypeReference,
-    },
+    sem::{AnalysisError, Kind, OperatorFamilyKey, OwnershipIdentity, RenameSchema, TypeReference},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -624,17 +622,11 @@ impl SchemaCatalog {
         for (left, right) in [(true, true), (true, false), (false, true)] {
             if let Some(definition) = self.get_operator_op(&operator, left, right).cloned() {
                 let (map, empty) = if !left {
-                    (
-                        &mut self.right_unary_operators,
-                        OperatorDefinition::right_unary(&[]),
-                    )
+                    (&mut self.right_unary_operators, Operator::right_unary(&[]))
                 } else if !right {
-                    (
-                        &mut self.left_unary_operators,
-                        OperatorDefinition::left_unary(&[]),
-                    )
+                    (&mut self.left_unary_operators, Operator::left_unary(&[]))
                 } else {
-                    (&mut self.binary_operators, OperatorDefinition::binary(&[]))
+                    (&mut self.binary_operators, Operator::binary(&[]))
                 };
                 map.insert(&key, empty);
                 map.insert(&destination, definition);

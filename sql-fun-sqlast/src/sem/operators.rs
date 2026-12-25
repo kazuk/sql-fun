@@ -254,7 +254,66 @@ pub enum OperatorDefinition {
     RightUnary(Vec<UnaryOperatorDefinition>),
 }
 
+/// Operand placement of an operator group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperatorKind {
+    /// Both operands are present.
+    Binary,
+    /// Only the left operand is present.
+    LeftUnary,
+    /// Only the right operand is present.
+    RightUnary,
+}
+
 impl OperatorDefinition {
+    /// Operand placement shared by these overloads.
+    #[must_use]
+    pub const fn kind(&self) -> OperatorKind {
+        match self {
+            Self::Binary(_) => OperatorKind::Binary,
+            Self::LeftUnary(_) => OperatorKind::LeftUnary,
+            Self::RightUnary(_) => OperatorKind::RightUnary,
+        }
+    }
+
+    /// Borrow the binary overloads if present.
+    #[must_use]
+    pub const fn as_binary(&self) -> Option<&[BinaryOperatorDefinition]> {
+        self.binary_overloads()
+    }
+
+    pub(crate) const fn as_binary_mut(&mut self) -> Option<&mut Vec<BinaryOperatorDefinition>> {
+        match self {
+            Self::Binary(entries) => Some(entries),
+            _ => None,
+        }
+    }
+
+    /// Borrow the left unary overloads if present.
+    #[must_use]
+    pub const fn as_left_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
+        match self {
+            Self::LeftUnary(entries) => Some(entries.as_slice()),
+            _ => None,
+        }
+    }
+
+    /// Borrow the right unary overloads if present.
+    #[must_use]
+    pub const fn as_right_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
+        match self {
+            Self::RightUnary(entries) => Some(entries.as_slice()),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn as_right_unary_mut(&mut self) -> Option<&mut Vec<UnaryOperatorDefinition>> {
+        match self {
+            Self::RightUnary(entries) => Some(entries),
+            _ => None,
+        }
+    }
+
     pub(crate) fn visit_operands(
         &self,
         mut visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),

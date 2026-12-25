@@ -127,11 +127,11 @@ impl DropSchema {
         let mut seen = HashSet::new();
         let mut applicable = true;
         for name in names {
-            if context.schema_definition(name).is_some() {
+            if let Some(id) = context.schema_id(name) {
                 self.targets.push(SchemaTarget::resolved(name));
                 if seen.insert(name) {
                     roots.push(DependencyRegistration::schema_removal(
-                        name,
+                        id,
                         DependencyKind::Normal,
                     ));
                 }
@@ -200,7 +200,9 @@ mod tests {
             assert!(removed.get_table_impl(&table).is_none());
             assert!(
                 removed
-                    .registered_dependents(&DependencyIdentity::Schema(name.into()))
+                    .registered_dependents(&DependencyIdentity::Schema(
+                        parent.schema_id(name).unwrap()
+                    ))
                     .is_empty()
             );
             assert!(
@@ -213,7 +215,9 @@ mod tests {
         assert!(fresh.problems().is_empty());
         assert!(
             !fresh
-                .registered_dependents(&DependencyIdentity::Schema("a".into()))
+                .registered_dependents(&DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&fresh, "a").unwrap()
+                ))
                 .is_empty()
         );
         assert!(parent.get_view_impl(&view).is_some());
@@ -242,7 +246,9 @@ mod tests {
         assert!(fresh.extension_membership_history(&member).is_empty());
         assert!(
             fresh
-                .dependency_targets(&DependencyIdentity::Schema("app".into()))
+                .dependency_targets(&DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&fresh, "app").unwrap()
+                ))
                 .is_empty()
         );
         assert_eq!(original.extension_membership(&member), Some("bundle"));

@@ -206,7 +206,12 @@ mod tests {
         assert_normal_edge(&recreated, &template, &replacement);
         assert_eq!(
             recreated.dependency_targets(&template),
-            &[replacement, DependencyIdentity::Schema("public".into())]
+            &[
+                replacement,
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&recreated, "public").unwrap()
+                )
+            ]
         );
         for callback in &callbacks {
             assert!(recreated.direct_dependents(callback).is_empty());

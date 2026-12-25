@@ -222,10 +222,12 @@ macro_rules! forward_catalog_reads {
             fn schema_comment(&self, name: &str) -> Option<&str> {
                 crate::context::OwnershipInfoRead::schema_comment(self.$catalog(), name)
             }
-            fn schema_definition(&self, name: &str) -> Option<&crate::sem::CreateSchema> {
-                crate::context::OwnershipInfoRead::schema_definition(self.$catalog(), name)
+            fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
+                crate::context::OwnershipInfoRead::schema_entry(self.$catalog(), name)
             }
-
+            fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
+                crate::context::OwnershipInfoRead::schema_key(self.$catalog(), id)
+            }
             fn ownership_definitions(
                 &self,
                 kind: crate::ast::ObjectKind,
@@ -714,6 +716,13 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TextSearchConfigurationInfoRead for $context {
+            fn text_search_configuration_key(
+                &self,
+                id: crate::sem::TextSearchConfigurationId,
+            ) -> Option<&crate::names::FullName> {
+                self.$catalog().text_search_configuration_key(id)
+            }
+
             fn text_search_configuration_by_id(
                 &self,
                 id: crate::sem::TextSearchConfigurationId,
@@ -792,9 +801,6 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::BaseParseContext for $context {
-            fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {
-                self.$catalog().visit_schema_keys(visit);
-            }
             fn local_operators(&self, visit: &mut crate::context::OperatorSignatureVisitor<'_>) {
                 self.$catalog().local_operators(visit);
             }
@@ -806,15 +812,11 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().local_routines(visit);
             }
 
-            #[cfg(not(test))]
-    fn local_named_objects(
+            fn named_summaries(
                 &self,
-                visit: &mut dyn FnMut(
-                    crate::context::NamedCatalogKind<'_>,
-                    &crate::names::FullName,
-                ),
-            ) {
-                self.$catalog().local_named_objects(visit);
+                query: &crate::context::NamedQuery<'_>,
+            ) -> Vec<crate::context::NamedSummary<'_>> {
+                self.$catalog().named_summaries(query)
             }
 
             fn language_definition(

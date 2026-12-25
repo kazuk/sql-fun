@@ -13,9 +13,9 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    context::{BaseParseContext, CastInfoRead, FrozenBaseContext, NamedCatalogKind},
+    context::{BaseParseContext, CastInfoRead, FrozenBaseContext, NamedCategory, NamedQuery},
     names::{FullName, SchemaName},
-    sem::{FunctionParam, Kind, TypeReference},
+    sem::{FunctionParam, TypeReference},
 };
 
 impl Session<'_, '_> {
@@ -62,23 +62,63 @@ fn summaries(
     summaries.into_iter().map(|(_, summary)| summary).collect()
 }
 
+const fn named_kind(category: NamedCategory) -> ListObjectKind {
+    match category {
+        NamedCategory::AccessMethod => ListObjectKind::AccessMethod,
+        NamedCategory::Extension => ListObjectKind::Extension,
+        NamedCategory::ForeignDataWrapper => ListObjectKind::ForeignDataWrapper,
+        NamedCategory::ForeignServer => ListObjectKind::ForeignServer,
+        NamedCategory::Index => ListObjectKind::Index,
+        NamedCategory::Language => ListObjectKind::Language,
+        NamedCategory::MaterializedView => ListObjectKind::MaterializedView,
+        NamedCategory::OperatorClass => ListObjectKind::OperatorClass,
+        NamedCategory::OperatorFamily => ListObjectKind::OperatorFamily,
+        NamedCategory::Rule => ListObjectKind::Rule,
+        NamedCategory::Schema => ListObjectKind::Schema,
+        NamedCategory::Sequence => ListObjectKind::Sequence,
+        NamedCategory::Table => ListObjectKind::Table,
+        NamedCategory::TextSearchConfiguration => ListObjectKind::TextSearchConfiguration,
+        NamedCategory::TextSearchDictionary => ListObjectKind::TextSearchDictionary,
+        NamedCategory::TextSearchParser => ListObjectKind::TextSearchParser,
+        NamedCategory::TextSearchTemplate => ListObjectKind::TextSearchTemplate,
+        NamedCategory::Trigger => ListObjectKind::Trigger,
+        NamedCategory::Type => ListObjectKind::Type,
+        NamedCategory::View => ListObjectKind::View,
+    }
+}
+
 fn named_summaries(
     catalog: &FrozenBaseContext,
     args: &ListObjectArgs,
     dialect: Dialect,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
-    catalog.local_named_objects(&mut |kind_identity, name| {
-        let kind = named_kind(kind_identity);
-        if selected(args, kind, name) {
-            let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
-            let resource_id = named_resource_id(kind_identity, kind.resource_token(), name);
-            summaries.push((
-                name.clone(),
-                ObjectSummary::new(qualified_name, String::new(), resource_id),
-            ));
-        }
-    });
+    let query = NamedQuery {
+        categories: NamedCategory::ALL
+            .iter()
+            .copied()
+            .filter(|category| {
+                args.object_kinds().is_empty()
+                    || args.object_kinds().contains(&named_kind(*category))
+            })
+            .collect(),
+        schema: args.schema(),
+        prefix: args.name_prefix(),
+        contains: args.name_contains(),
+    };
+    if !args.object_kinds().is_empty() && query.categories.is_empty() {
+        return;
+    }
+    for item in catalog.named_summaries(&query) {
+        let kind = named_kind(item.category());
+        let name = item.name;
+        let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
+        let resource_id = named_resource_id(item.kind, kind.resource_token(), &name);
+        summaries.push((
+            name,
+            ObjectSummary::new(qualified_name, String::new(), resource_id),
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -347,32 +387,6 @@ fn cast_summaries(
                 ),
             ));
         }
-    }
-}
-
-const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
-    use ListObjectKind as Wire;
-    match kind {
-        NamedCatalogKind::Extension => Wire::Extension,
-        NamedCatalogKind::ForeignDataWrapper => Wire::ForeignDataWrapper,
-        NamedCatalogKind::ForeignServer => Wire::ForeignServer,
-        NamedCatalogKind::AccessMethod => Wire::AccessMethod,
-        NamedCatalogKind::TextSearchTemplate => Wire::TextSearchTemplate,
-        NamedCatalogKind::TextSearchParser => Wire::TextSearchParser,
-        NamedCatalogKind::TextSearchConfiguration => Wire::TextSearchConfiguration,
-        NamedCatalogKind::TextSearchDictionary => Wire::TextSearchDictionary,
-        NamedCatalogKind::Rule(..) => Wire::Rule,
-        NamedCatalogKind::Trigger(..) => Wire::Trigger,
-        NamedCatalogKind::OperatorClass(..) => Wire::OperatorClass,
-        NamedCatalogKind::OperatorFamily(..) => Wire::OperatorFamily,
-        NamedCatalogKind::Schema => Wire::Schema,
-        NamedCatalogKind::Language => Wire::Language,
-        NamedCatalogKind::Type | NamedCatalogKind::Relation(Kind::CompositeType) => Wire::Type,
-        NamedCatalogKind::Relation(Kind::Table | Kind::ForeignTable) => Wire::Table,
-        NamedCatalogKind::Relation(Kind::View) => Wire::View,
-        NamedCatalogKind::Relation(Kind::MaterializedView) => Wire::MaterializedView,
-        NamedCatalogKind::Relation(Kind::Sequence) => Wire::Sequence,
-        NamedCatalogKind::Relation(Kind::Index) => Wire::Index,
     }
 }
 

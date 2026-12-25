@@ -1430,7 +1430,7 @@ mod registered_view_drop_tests {
             assert_eq!(
                 catalog.dependency_targets(&sequence_id),
                 &[
-                    DependencyIdentity::Schema("public".into()),
+                    DependencyIdentity::Schema(catalog.schema_id("public").unwrap()),
                     owner_id.clone()
                 ]
             );

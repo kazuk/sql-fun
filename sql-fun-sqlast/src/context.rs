@@ -54,7 +54,10 @@ pub(crate) mod operator_lookup;
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
-    base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
+    base_parse_context::{
+        BaseParseContext, NamedCatalogKind, NamedCategory, NamedQuery, NamedSummary,
+        OperatorSignatureVisitor,
+    },
     cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead},
     conflict_info::ConflictInfoRead,
     diagnostic::DiagnosticContext,
@@ -66,7 +69,7 @@ pub use self::{
     object_info::{ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead},
     operator_family_info::{OperatorFamilyInfoRead, OperatorFamilyInfoWrite},
     operator_info::OperatorInfoRead,
-    ownership_info::{OwnershipInfoRead, RoleInfoRead},
+    ownership_info::{OwnershipInfoRead, RoleInfoRead, SchemaEntry, SchemaId},
     rule_info::{RuleInfoRead, RuleInfoWrite},
     schema_file_context::SchemaFileContext,
     search_path::SearchPathRead,
@@ -1021,3 +1024,6 @@ mod test_parameter_hint_initialization {
 
 #[cfg(test)]
 pub(crate) use self::frozen_base_context::forward_catalog_reads;
+
+#[cfg(test)]
+pub(crate) use base_context::BootstrapSchemas;

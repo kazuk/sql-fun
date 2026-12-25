@@ -266,7 +266,7 @@ mod tests {
     )]
     fn rejected_membership_preserves_child_and_parent(#[case] sql: &str) -> testresult::TestResult {
         let parent = fixture()?;
-        let baseline = fixture()?;
+        let baseline = parent.clone();
         let child = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
         assert_eq!(child.problems().len(), 1);
         for catalog in [&parent as &dyn BaseParseContext, &child] {
@@ -340,7 +340,9 @@ mod tests {
             catalog.dependency_targets(dictionary),
             &[
                 template.clone(),
-                DependencyIdentity::Schema(name.schema().unwrap().as_str().into())
+                DependencyIdentity::Schema(
+                    catalog.schema_id(name.schema().unwrap().as_str()).unwrap()
+                )
             ]
         );
         let edges = catalog.direct_dependencies(dictionary);

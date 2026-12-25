@@ -775,8 +775,12 @@ fn set_schema_transfers_namespace_dependencies() -> testresult::TestResult {
     assert!(context.dependency_targets(&owned).contains(&owner));
     for object in [DependencyIdentity::Table(id), owned] {
         let targets = context.dependency_targets(&object);
-        assert!(targets.contains(&DependencyIdentity::Schema("dst".into())));
-        assert!(!targets.contains(&DependencyIdentity::Schema("src".into())));
+        assert!(targets.contains(&DependencyIdentity::Schema(
+            crate::context::OwnershipInfoRead::schema_id(&context, "dst").unwrap()
+        )));
+        assert!(!targets.contains(&DependencyIdentity::Schema(
+            crate::context::OwnershipInfoRead::schema_id(&context, "src").unwrap()
+        )));
     }
     let context = apply(context, "DROP SCHEMA src CASCADE")?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());

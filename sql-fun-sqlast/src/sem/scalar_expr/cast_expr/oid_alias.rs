@@ -1073,7 +1073,7 @@ mod test_oid_alias_binding {
         };
         check(&context, "pg_catalog", Some("pg_catalog"))?;
         check(&context, "pg_toast", Some("pg_toast"))?;
-        check(&context, "public", None)?;
+        check(&context, "public", Some("public"))?;
         check(&context, r#""App.Data""#, Some("App.Data"))?;
         check(&context, r#""app.data""#, None)?;
         check(&context, "absent", None)?;
@@ -1142,7 +1142,13 @@ mod test_oid_alias_binding {
             Some(FullName::with_schema("app", "!!"))
         );
         assert!(references.operators[1].operands().left().is_none());
-        assert_eq!(references.namespaces, [FullName::from_local_name("app")]);
+        assert_eq!(
+            references.namespaces,
+            [
+                FullName::from_local_name("app"),
+                FullName::from_local_name("pg_catalog")
+            ]
+        );
         assert_eq!(references.roles, [FullName::from_local_name("Alias Role")]);
         assert_eq!(
             references.dictionaries,

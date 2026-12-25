@@ -121,16 +121,10 @@ pub trait BaseParseContext:
     /// Enumerate retained routine definitions supplied by this layer.
     fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &CreateFunction)) {}
 
-    /// Scan this layer's named objects for external listing and inspection.
-    /// Cost grows with the layer size. Internal analysis must use targeted lookups.
-    fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        #[cfg(test)]
-        panic!("This API is for external use only");
+    /// Project matching local objects for the server listing.
+    fn named_summaries(&self, _query: &NamedQuery<'_>) -> Vec<NamedSummary<'_>> {
+        Vec::new()
     }
-
-    /// Visit candidate schema keys across layers, including the method for access-method objects.
-    /// Callers check visibility against the effective catalog.
-    fn visit_schema_keys(&self, _visit: &mut dyn FnMut(&FullName, Option<&str>)) {}
 
     /// Return the validated declaration for a visible procedural language.
     fn language_definition(&self, _name: &FullName) -> Option<&LanguageDefinition> {
@@ -566,5 +560,156 @@ fn relation_name_at(
         Some(key.clone())
     } else {
         None
+    }
+}
+
+/// Selectable categories of named catalog objects.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NamedCategory {
+    /// Access method.
+    AccessMethod,
+    /// Extension.
+    Extension,
+    /// Foreign data wrapper.
+    ForeignDataWrapper,
+    /// Foreign server.
+    ForeignServer,
+    /// Index.
+    Index,
+    /// Language.
+    Language,
+    /// Materialized view.
+    MaterializedView,
+    /// Operator class.
+    OperatorClass,
+    /// Operator family.
+    OperatorFamily,
+    /// Rule.
+    Rule,
+    /// Schema.
+    Schema,
+    /// Sequence.
+    Sequence,
+    /// Table.
+    Table,
+    /// Text search configuration.
+    TextSearchConfiguration,
+    /// Text search dictionary.
+    TextSearchDictionary,
+    /// Text search parser.
+    TextSearchParser,
+    /// Text search template.
+    TextSearchTemplate,
+    /// Trigger.
+    Trigger,
+    /// Type.
+    Type,
+    /// View.
+    View,
+}
+
+impl NamedCategory {
+    /// All categories supported by the named listing.
+    pub const ALL: &[Self] = &[
+        Self::AccessMethod,
+        Self::Extension,
+        Self::ForeignDataWrapper,
+        Self::ForeignServer,
+        Self::Index,
+        Self::Language,
+        Self::MaterializedView,
+        Self::OperatorClass,
+        Self::OperatorFamily,
+        Self::Rule,
+        Self::Schema,
+        Self::Sequence,
+        Self::Table,
+        Self::TextSearchConfiguration,
+        Self::TextSearchDictionary,
+        Self::TextSearchParser,
+        Self::TextSearchTemplate,
+        Self::Trigger,
+        Self::Type,
+        Self::View,
+    ];
+}
+
+/// Selection criteria for a layer-local listing.
+#[derive(Default)]
+pub struct NamedQuery<'a> {
+    /// Empty selects every named category.
+    pub categories: Vec<NamedCategory>,
+    /// Exact namespace filter.
+    pub schema: Option<&'a str>,
+    /// Required local name prefix.
+    pub prefix: Option<&'a str>,
+    /// Required local name fragment.
+    pub contains: Option<&'a str>,
+}
+
+/// Presentation identity for one matching object.
+pub struct NamedSummary<'a> {
+    /// Kind and resource qualifiers.
+    pub kind: NamedCatalogKind<'a>,
+    /// Current display and sort name.
+    pub name: FullName,
+}
+
+impl NamedSummary<'_> {
+    /// Category used by listing filters.
+    pub const fn category(&self) -> NamedCategory {
+        category(self.kind)
+    }
+}
+
+pub(super) struct Listing<'a, 'q> {
+    pub(super) query: &'q NamedQuery<'q>,
+    pub(super) items: Vec<NamedSummary<'a>>,
+}
+impl<'a> Listing<'a, '_> {
+    pub(super) fn include(&mut self, kind: NamedCatalogKind<'a>, name: &FullName) {
+        let local = name.name().as_str();
+        let schema = if kind == NamedCatalogKind::Schema {
+            Some(local)
+        } else {
+            name.schema().map(|s| s.as_str())
+        };
+        let q = self.query;
+        if (q.categories.is_empty() || q.categories.contains(&category(kind)))
+            && q.schema.is_none_or(|s| schema == Some(s))
+            && q.prefix.is_none_or(|p| local.starts_with(p))
+            && q.contains.is_none_or(|c| local.contains(c))
+        {
+            self.items.push(NamedSummary {
+                kind,
+                name: name.clone(),
+            });
+        }
+    }
+}
+const fn category(kind: NamedCatalogKind<'_>) -> NamedCategory {
+    match kind {
+        NamedCatalogKind::Extension => NamedCategory::Extension,
+        NamedCatalogKind::ForeignDataWrapper => NamedCategory::ForeignDataWrapper,
+        NamedCatalogKind::ForeignServer => NamedCategory::ForeignServer,
+        NamedCatalogKind::AccessMethod => NamedCategory::AccessMethod,
+        NamedCatalogKind::TextSearchTemplate => NamedCategory::TextSearchTemplate,
+        NamedCatalogKind::TextSearchParser => NamedCategory::TextSearchParser,
+        NamedCatalogKind::TextSearchConfiguration => NamedCategory::TextSearchConfiguration,
+        NamedCatalogKind::TextSearchDictionary => NamedCategory::TextSearchDictionary,
+        NamedCatalogKind::Rule(..) => NamedCategory::Rule,
+        NamedCatalogKind::Trigger(..) => NamedCategory::Trigger,
+        NamedCatalogKind::OperatorClass(..) => NamedCategory::OperatorClass,
+        NamedCatalogKind::OperatorFamily(..) => NamedCategory::OperatorFamily,
+        NamedCatalogKind::Schema => NamedCategory::Schema,
+        NamedCatalogKind::Language => NamedCategory::Language,
+        NamedCatalogKind::Type | NamedCatalogKind::Relation(Kind::CompositeType) => {
+            NamedCategory::Type
+        }
+        NamedCatalogKind::Relation(Kind::Table | Kind::ForeignTable) => NamedCategory::Table,
+        NamedCatalogKind::Relation(Kind::View) => NamedCategory::View,
+        NamedCatalogKind::Relation(Kind::MaterializedView) => NamedCategory::MaterializedView,
+        NamedCatalogKind::Relation(Kind::Sequence) => NamedCategory::Sequence,
+        NamedCatalogKind::Relation(Kind::Index) => NamedCategory::Index,
     }
 }

@@ -49,7 +49,7 @@ pub enum DependencyIdentity {
     /// An inspectable reference with no catalog object to remove.
     Opaque(OpaqueIdentity),
     /// An exact PostgreSQL namespace.
-    Schema(String),
+    Schema(super::SchemaId),
     /// An installed database extension.
     Extension(String),
     /// A relation identified by its canonical name.
@@ -451,7 +451,9 @@ impl DependencyIdentity {
 
     pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
         match self {
-            Self::Schema(name) => context.schema_is_system_required(name),
+            Self::Schema(id) => context
+                .schema_key(*id)
+                .is_some_and(|name| context.schema_is_system_required(name)),
             Self::Operator(identity) => context.operator_is_system_required(identity),
             Self::Language(name) => LanguageDefinition::is_system_required(name),
             Self::Collation(name) => context
@@ -482,8 +484,10 @@ impl DependencyIdentity {
         context: &impl ParseContext,
     ) -> Option<sql_fun_core::analysis_problem::FullName> {
         let name = match self {
-            Self::Schema(name)
-            | Self::Extension(name)
+            Self::Schema(id) => {
+                return Some((&FullName::from_local_name(context.schema_key(*id)?)).into());
+            }
+            Self::Extension(name)
             | Self::AccessMethod(name)
             | Self::EventTrigger(name)
             | Self::ForeignDataWrapper(name)

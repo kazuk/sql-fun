@@ -24,6 +24,10 @@ each statement's own semantic/application boundaries. It does not make arbitrary
 utility grammar inside CREATE SCHEMA supported. SQLite's attached-database
 namespaces do not implement PostgreSQL CREATE SCHEMA semantics.
 
+PostgreSQL analysis starts with the `public` schema already present. Use
+`CREATE SCHEMA IF NOT EXISTS public` if your SQL also runs on databases
+where that schema may be absent.
+
 See [DROP SCHEMA](drop-schema.md) for removal and same-name recreation.
 See [ALTER SCHEMA](alter-schema.md) for renaming an existing schema.
 

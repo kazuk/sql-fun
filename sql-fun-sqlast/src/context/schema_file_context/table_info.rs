@@ -1292,14 +1292,15 @@ impl SchemaFileContext {
         let row = *plan.row();
         let catalog = &mut self.inner.catalog;
         catalog.rekey_table(&original, destination)?;
-        let namespace = DependencyIdentity::Schema(
-            original
-                .schema()
-                .expect("qualified table")
-                .as_str()
-                .to_owned(),
-        );
-        catalog.unregister_dependency(&namespace, &DependencyIdentity::Table(id));
+        if let Some(schema) = crate::context::OwnershipInfoRead::schema_id(
+            &**catalog,
+            original.schema().expect("qualified table").as_str(),
+        ) {
+            catalog.unregister_dependency(
+                &DependencyIdentity::Schema(schema),
+                &DependencyIdentity::Table(id),
+            );
+        }
         catalog.register_namespace(
             destination,
             DependentTable::registration(id, DependencyKind::Normal),

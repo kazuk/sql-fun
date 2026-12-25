@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn detaching_an_inherited_member_keeps_its_ordinary_dependencies() -> testresult::TestResult {
         let parent = member_fixture()?;
-        let baseline = member_fixture()?;
+        let baseline = parent.clone();
         let name = FullName::with_schema("public", "script_member");
         let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
         let parser = DependencyIdentity::TextSearchParser(name.clone());
@@ -201,7 +201,7 @@ mod tests {
         #[case] drop_sql: &str,
     ) -> testresult::TestResult {
         let parent = member_fixture()?;
-        let baseline = member_fixture()?;
+        let baseline = parent.clone();
         let name = FullName::with_schema("public", "existing");
         let other = FullName::with_schema("other", "existing");
         let parser = DependencyIdentity::TextSearchParser(name.clone());
@@ -274,7 +274,7 @@ mod tests {
         #[case] sql: &str,
     ) -> testresult::TestResult {
         let parent = member_fixture()?;
-        let baseline = member_fixture()?;
+        let baseline = parent.clone();
         let child = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
         assert_eq!(child.problems().len(), 1, "{:?}", child.problems());
         assert_unchanged(&child, &baseline);
@@ -304,7 +304,7 @@ mod tests {
         };
         let mut expected = callbacks.to_vec();
         expected.push(DependencyIdentity::Schema(
-            name.schema().unwrap().as_str().into(),
+            catalog.schema_id(name.schema().unwrap().as_str()).unwrap(),
         ));
         assert_eq!(catalog.dependency_targets(parser), expected);
         let edges = catalog.direct_dependencies(parser);

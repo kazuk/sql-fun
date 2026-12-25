@@ -33,3 +33,7 @@ Dependency checks for routines, operators, operator classes and families,
 collations, conversions and text search objects can still use the original
 qualified name. See [#1721](https://github.com/kazuk/sql-fun/issues/1721)
 and [#1800](https://github.com/kazuk/sql-fun/issues/1800).
+
+After a schema rename, diagnostics for a text search configuration may
+show its original name. A cascading drop can target that old name.
+See [#1840](https://github.com/kazuk/sql-fun/issues/1840).

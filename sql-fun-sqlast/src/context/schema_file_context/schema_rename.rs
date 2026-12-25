@@ -3,7 +3,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
-        ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
+        IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
         SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
         TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
         TypeInfoRead, ViewInfoRead,
@@ -26,7 +26,7 @@ impl SchemaFileContext {
         let old = statement.original();
         let new = statement.destination();
         let catalog = &self.inner.catalog;
-        let Some(schema) = catalog.schema_definition(old).cloned() else {
+        let Some(id) = catalog.schema_id(old) else {
             return AnalysisError::raise_unexpected_none("bound schema rename");
         };
         let original = FullName::from_local_name(old);
@@ -38,20 +38,14 @@ impl SchemaFileContext {
             .to_sql(Dialect::postgres())
             .map_err(|error| AnalysisError::unexpected_input_error(&error.to_string()))?;
         let comment = catalog.schema_comment(old).map(str::to_owned);
-        let source = DependencyIdentity::Schema(old.to_owned());
-        let target = DependencyIdentity::Schema(new.to_owned());
+        let source = DependencyIdentity::Schema(id);
         let namespace = SchemaName::from(new);
-        let mut keys = HashSet::new();
-        catalog.visit_schema_keys(&mut |name, method| {
-            if name.schema().is_some_and(|schema| schema.as_str() == old) {
-                keys.insert((name.clone(), method.map(str::to_owned)));
-            }
-        });
-        for (name, method) in &keys {
-            if method.is_none()
-                && catalog.get_table_impl(name).is_some()
+        let members = catalog.registered_dependents(&source).to_vec();
+        for member in &members {
+            if let DependencyIdentity::Table(id) = member.dependent()
+                && let Some((key, _)) = catalog.get_table_by_id(*id)
                 && catalog
-                    .get_table_impl(&name.replace_schema(&namespace))
+                    .get_table_impl(&key.replace_schema(&namespace))
                     .is_some()
             {
                 return Err(RekeyError::OccupiedDestination.into());
@@ -63,19 +57,11 @@ impl SchemaFileContext {
             let destination = identity.with_name(&identity.name().replace_schema(&namespace));
             catalog.move_schema_routine(identity, destination)?;
         }
-        for (name, method) in keys {
-            let replacement = name.replace_schema(&namespace);
-            if let Some(method) = method {
-                catalog.move_access_method_keys(&name, &replacement, &method);
-            } else {
-                catalog.move_schema_entry(&name, &replacement)?;
-                catalog.move_named_bindings(&name, &replacement);
-            }
+        for member in members {
+            catalog.move_schema_member(member.dependent(), &namespace)?;
         }
-        catalog.move_schema_dependencies(&source, &target, new);
         catalog.rename_extension_member(ObjectKind::SCHEMA, &original, &destination);
-        catalog.schemas.insert(old, None);
-        catalog.schemas.insert(new, Some(schema));
+        catalog.schemas.rekey(&old.to_owned(), &new.to_owned())?;
         catalog.schema_comments.insert(&old_key, None);
         catalog.schema_comments.insert(&new_key, comment);
         Ok(self)
@@ -362,10 +348,15 @@ mod tests {
             "CREATE EXTENSION bundle; CREATE SCHEMA src; ALTER EXTENSION bundle ADD SCHEMA src;",
         )?
         .freeze();
-        let context = apply(
-            child(parent),
-            "ALTER SCHEMA src RENAME TO dst; CREATE SCHEMA src; DROP EXTENSION bundle CASCADE;",
+        let original = parent.schema_id("src").unwrap();
+        let renamed = apply(
+            child(parent.clone()),
+            "ALTER SCHEMA src RENAME TO dst; CREATE SCHEMA src;",
         )?;
+        assert_eq!(renamed.schema_id("dst"), Some(original));
+        assert_ne!(renamed.schema_id("src"), Some(original));
+        assert_eq!(parent.schema_id("src"), Some(original));
+        let context = apply(renamed, "DROP EXTENSION bundle CASCADE;")?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         assert!(context.schema_definition("src").is_some());
         assert!(context.schema_definition("dst").is_none());
@@ -533,6 +524,9 @@ impl SchemaCatalog {
             };
             let name = name.clone();
             let replacement = name.replace_schema(namespace);
+            if self.object_kind(&name) == Some(Kind::composite_type()) {
+                self.move_schema_entry(&name, &replacement)?;
+            }
             self.types.rekey(&name, &replacement)?;
             self.rename_generated_array(&replacement);
             self.rename_extension_member(kind, &name, &replacement);
@@ -540,22 +534,128 @@ impl SchemaCatalog {
         Ok(())
     }
 
-    fn move_schema_dependencies(
+    fn move_schema_member(
         &mut self,
-        source: &DependencyIdentity,
-        target: &DependencyIdentity,
-        new: &str,
-    ) {
-        for owner in self.dependency_targets(source).to_vec() {
-            if matches!(owner, DependencyIdentity::Extension(_)) {
-                self.unregister_dependency(&owner, source);
-                self.register_dependency(
-                    owner,
-                    DependencyRegistration::schema_removal(new, DependencyKind::ExtensionMember),
-                );
+        member: &DependencyIdentity,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        use DependencyIdentity as D;
+        let key = match member {
+            D::TextSearchConfiguration(id) => {
+                if let Some(key) = self.text_search_configuration_key(*id).cloned() {
+                    self.move_named_bindings(&key, &key.replace_schema(namespace));
+                }
+                return Ok(());
             }
+            D::Table(id) => self.get_table_by_id(*id).map(|(name, _)| name.clone()),
+            D::View(id) => self.get_view_by_id(*id).map(|(name, _)| name.clone()),
+            D::Sequence(id) => self.get_sequence_by_id(*id).map(|(name, _)| name.clone()),
+            D::ForeignTable(id) => self
+                .foreign_table_binding(*id)
+                .map(|binding| binding.name().clone()),
+            D::OperatorClass(name, method) => {
+                self.move_access_method_keys(name, &name.replace_schema(namespace), method);
+                return self.move_named_edges(member, name, namespace);
+            }
+            D::OperatorFamily(key) => {
+                self.move_access_method_keys(
+                    key.name(),
+                    &key.name().replace_schema(namespace),
+                    key.method(),
+                );
+                return self.move_named_edges(member, key.name(), namespace);
+            }
+            D::Operator(identity) => {
+                if let Some(name) = identity.name().full_name() {
+                    self.move_operator_bindings(&name, &name.replace_schema(namespace));
+                    self.move_named_edges(member, &name, namespace)?;
+                }
+                return Ok(());
+            }
+            D::Conversion(name)
+            | D::Collation(name)
+            | D::TextSearchParser(name)
+            | D::TextSearchDictionary(name)
+            | D::TextSearchTemplate(name) => {
+                self.move_named_bindings(name, &name.replace_schema(namespace));
+                return self.move_named_edges(member, name, namespace);
+            }
+            _ => return Ok(()),
+        };
+        if let Some(name) = key {
+            let indexes = self
+                .indexes_for_relation(&name)
+                .into_iter()
+                .map(|index| index.id())
+                .collect::<Vec<_>>();
+            for id in indexes {
+                if let Some(key) = self.index_name_by_id(id).cloned() {
+                    self.relocate_index(&key, &key.replace_schema(namespace))?;
+                }
+            }
+            self.move_schema_entry(&name, &name.replace_schema(namespace))?;
         }
-        self.rekey_dependency_target(source, target);
+        Ok(())
+    }
+
+    fn move_named_edges(
+        &mut self,
+        member: &DependencyIdentity,
+        name: &FullName,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        use super::{
+            conversion_info::DependentConversion,
+            dependency::{
+                DependentCollation, DependentOperator, DependentOperatorClass,
+                DependentOperatorFamily,
+            },
+            text_search_dictionary_info::DependentTextSearchDictionary,
+            text_search_parser_info::DependentTextSearchParser,
+            text_search_template_info::DependentTextSearchTemplate,
+        };
+        use DependencyIdentity as D;
+        let new = name.replace_schema(namespace);
+        let registration = |kind| match member {
+            D::Conversion(_) => DependentConversion::registration(&new, kind),
+            D::Collation(_) => DependentCollation::registration(&new, kind),
+            D::TextSearchDictionary(_) => DependentTextSearchDictionary::registration(&new, kind),
+            D::TextSearchParser(_) => DependentTextSearchParser::registration(&new, kind),
+            D::TextSearchTemplate(_) => DependentTextSearchTemplate::registration(&new, kind),
+            D::OperatorFamily(key) => DependentOperatorFamily::registration(
+                &OperatorFamilyKey::new(new.clone(), key.method()),
+                kind,
+            ),
+            D::OperatorClass(_, method) => DependentOperatorClass::registration(&new, method, kind),
+            D::Operator(identity) => {
+                let operands = identity.operands();
+                let renamed = std::sync::Arc::new(crate::sem::OperatorIdentity::from_signature(
+                    OperatorName::from_full_name(&new),
+                    operands.left().cloned(),
+                    operands.right().clone(),
+                ));
+                DependencyRegistration::new(
+                    D::Operator(renamed.clone()),
+                    kind,
+                    std::sync::Arc::new(DependentOperator::new(renamed)),
+                )
+            }
+            _ => unreachable!("name-based schema member"),
+        };
+        self.rekey_dependency_target(member, registration(DependencyKind::Normal).dependent());
+        for target in self.dependency_targets(member).to_vec() {
+            let Some(edge) = self
+                .registered_dependents(&target)
+                .iter()
+                .find(|edge| edge.dependent() == member)
+            else {
+                return AnalysisError::raise_unexpected_none("schema member registration");
+            };
+            let replacement = registration(edge.kind());
+            self.unregister_dependency(&target, member);
+            self.register_dependency(target, replacement);
+        }
+        Ok(())
     }
 
     fn move_access_method_keys(&mut self, old: &FullName, new: &FullName, method: &str) {
@@ -587,7 +687,7 @@ impl SchemaCatalog {
             self.conversions.move_binding(old, new, definition);
             self.rename_extension_member(ObjectKind::CONVERSION, old, new);
         }
-        self.move_operator_bindings(old, new);
+
         if let Some(value) = self.collation_definition(old).cloned() {
             move_binding(&mut self.collations.entries, old, new, value);
             self.rename_extension_member(ObjectKind::COLLATION, old, new);

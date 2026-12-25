@@ -353,18 +353,18 @@ impl SchemaCatalog {
     ) {
         if Dialect::from(self.metadata()) == Dialect::postgres()
             && let Some(schema) = name.schema()
+            && let Some(id) = crate::context::OwnershipInfoRead::schema_id(self, schema.as_str())
         {
-            self.register_dependency(
-                DependencyIdentity::Schema(schema.as_str().to_owned()),
-                registration,
-            );
+            self.register_dependency(DependencyIdentity::Schema(id), registration);
         }
     }
 
     pub(super) fn register_installation_schema(&mut self, name: &str, schema: Option<&str>) {
-        if let Some(schema) = schema {
+        if let Some(schema) = schema
+            && let Some(id) = crate::context::OwnershipInfoRead::schema_id(self, schema)
+        {
             self.register_dependency(
-                DependencyIdentity::Schema(schema.to_owned()),
+                DependencyIdentity::Schema(id),
                 DependencyRegistration::extension_removal(name, DependencyKind::Normal),
             );
         }
@@ -458,7 +458,7 @@ impl SchemaFileContext {
         let name = member.name();
         match member.kind() {
             ObjectKind::SCHEMA => Some(DependencyRegistration::schema_removal(
-                name.name().as_str(),
+                crate::context::OwnershipInfoRead::schema_id(self, name.name().as_str())?,
                 DependencyKind::ExtensionMember,
             )),
             ObjectKind::FOREIGN_TABLE => {

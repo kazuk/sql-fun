@@ -18,21 +18,27 @@ use crate::{
 };
 
 impl TextSearchConfigurationInfoRead for SchemaCatalog {
+    fn text_search_configuration_key(&self, id: TextSearchConfigurationId) -> Option<&FullName> {
+        // #1840 will replace this existing local ID scan with a layered map lookup.
+        if let Some((key, _)) = self
+            .text_search_configurations
+            .iter()
+            .find(|(_, entry)| entry.as_ref().is_some_and(|value| value.id() == id))
+        {
+            return Some(key);
+        }
+        let key = self.base.text_search_configuration_key(id)?;
+        if self.text_search_configurations.contains_key(key) {
+            return None;
+        }
+        Some(key)
+    }
+
     fn text_search_configuration_by_id(
         &self,
         id: TextSearchConfigurationId,
     ) -> Option<&TextSearchConfigurationDefinition> {
-        if let Some(local) = self
-            .text_search_configurations
-            .values()
-            .flatten()
-            .find(|entry| entry.id() == id)
-        {
-            return Some(local);
-        }
-        let inherited = self.base.text_search_configuration_by_id(id)?;
-        self.text_search_configuration(inherited.name())
-            .filter(|entry| entry.id() == id)
+        self.text_search_configuration(self.text_search_configuration_key(id)?)
     }
 
     fn text_search_configuration(
@@ -195,7 +201,9 @@ mod tests {
         );
         assert_eq!(
             detached.dependency_targets(&member),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&detached, "public").unwrap()
+            )]
         );
         assert!(detached.direct_dependents(&owner).is_empty());
         assert!(detached.direct_dependents(&member).is_empty());

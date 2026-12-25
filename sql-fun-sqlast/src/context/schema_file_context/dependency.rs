@@ -2793,7 +2793,9 @@ mod type_dependency_tests {
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert_eq!(
             child.dependency_targets(routine.dependent()),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+            )]
         );
         assert!(
             !child
@@ -3197,14 +3199,14 @@ impl CatalogDependent for DependentOperator {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentSchema(String);
+pub(super) struct DependentSchema(crate::context::SchemaId);
 
 impl DependencyRegistration {
-    pub(crate) fn schema_removal(name: &str, kind: DependencyKind) -> Self {
+    pub(crate) fn schema_removal(id: crate::context::SchemaId, kind: DependencyKind) -> Self {
         Self::new(
-            DependencyIdentity::Schema(name.to_owned()),
+            DependencyIdentity::Schema(id),
             kind,
-            Arc::new(DependentSchema(name.to_owned())),
+            Arc::new(DependentSchema(id)),
         )
     }
 }
@@ -3219,18 +3221,31 @@ impl CatalogDependent for DependentSchema {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
+        let Some((name, entry)) = context
+            .inner
+            .catalog
+            .schemas
+            .by_id(self.0)
+            .map(|(key, value)| (key.clone(), value.clone()))
+        else {
+            return Ok(());
+        };
         let member =
-            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(&self.0));
+            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(&name));
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        let key = FullName::from_local_name(&self.0)
+        let key = FullName::from_local_name(&name)
             .to_sql(Dialect::postgres())
             .map_err(|error| AnalysisError::unexpected_input_error(&error.to_string()))?;
         context.inner.catalog.schema_comments.insert(&key, None);
-        context.inner.catalog.schemas.insert(&self.0, None);
+        context
+            .inner
+            .catalog
+            .schemas
+            .remove(&name, entry, source.source_span().cloned());
         Ok(())
     }
 }
@@ -3337,7 +3352,9 @@ mod test_schema_removal {
                 catalog.text_search_configuration(&config).unwrap().id(),
             ),
         ];
-        let schema = DependencyIdentity::Schema("app".into());
+        let schema = DependencyIdentity::Schema(
+            crate::context::OwnershipInfoRead::schema_id(&catalog, "app").unwrap(),
+        );
         for identity in &identities {
             assert!(catalog.dependency_targets(identity).contains(&schema));
         }
@@ -3423,8 +3440,12 @@ mod test_schema_removal {
         assert!(!parent.schema_is_system_required("information_schema"));
         let nodes = [
             DependencyIdentity::Extension("mixed".into()),
-            DependencyIdentity::Schema("peer".into()),
-            DependencyIdentity::Schema("pg_catalog".into()),
+            DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&parent, "peer").unwrap(),
+            ),
+            DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&parent, "pg_catalog").unwrap(),
+            ),
         ];
         for sql in [
             "DROP EXTENSION mixed RESTRICT",
@@ -3507,7 +3528,9 @@ mod test_schema_removal {
             installed.problems()
         );
         let parent = installed.freeze();
-        let schema = DependencyIdentity::Schema("app".into());
+        let schema = DependencyIdentity::Schema(
+            crate::context::OwnershipInfoRead::schema_id(&parent, "app").unwrap(),
+        );
         let before = FullName::with_schema("app", "before_join");
         let table = DependencyIdentity::Table(parent.get_table_impl(&before).unwrap().id());
         let restricted = apply(child(parent.clone()), "DROP EXTENSION bundle")?;
@@ -3629,7 +3652,9 @@ mod test_collation_removal {
         assert_eq!(
             project.dependency_targets(&DependencyIdentity::Extension("locale_probe".into())),
             [
-                DependencyIdentity::Schema("public".into()),
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&project, "public").unwrap()
+                ),
                 DependencyIdentity::collation(&name)
             ]
         );
@@ -4495,7 +4520,10 @@ mod test_operator_family_removal {
                     targets,
                     &[
                         DependencyIdentity::AccessMethod("btree".into()),
-                        DependencyIdentity::Schema("public".into())
+                        DependencyIdentity::Schema(
+                            crate::context::OwnershipInfoRead::schema_id(&recreated, "public")
+                                .unwrap()
+                        )
                     ]
                 );
             } else {
@@ -4589,7 +4617,11 @@ impl DependentOperatorClass {
         ))
     }
 
-    fn registration(name: &FullName, method: &str, kind: DependencyKind) -> DependencyRegistration {
+    pub(super) fn registration(
+        name: &FullName,
+        method: &str,
+        kind: DependencyKind,
+    ) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::OperatorClass(name.clone(), method.to_owned()),
             kind,

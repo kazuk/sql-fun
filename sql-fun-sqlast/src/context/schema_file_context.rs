@@ -240,7 +240,7 @@ pub(super) struct SchemaCatalog {
     extension_memberships:
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     variables: TrieMap<SemScalarExpr>,
-    schemas: TrieMap<Option<CreateSchema>>,
+    schemas: LayeredCatalogMap<String, super::SchemaEntry>,
     sequences: LayeredCatalogMap<FullName, CreateSequence>,
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     schema_comments: TrieMap<Option<String>>,
@@ -372,7 +372,7 @@ impl SchemaCatalog {
             installed_extensions: std::collections::HashMap::new(),
             extension_memberships: std::collections::HashMap::new(),
             variables: TrieMap::default(),
-            schemas: TrieMap::default(),
+            schemas: LayeredCatalogMap::new(base),
             sequences: LayeredCatalogMap::new(base),
             schema_comments: TrieMap::default(),
             comments: TrieMap::default(),
@@ -1627,67 +1627,67 @@ fn defined_keys<K, V>(
 }
 
 impl SchemaCatalog {
-    fn visit_local_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        for (key, schema) in self.schemas.iter() {
-            if schema.is_some() {
-                visit(NamedCatalogKind::Schema, &FullName::from_local_name(&key));
-            }
-        }
+    fn list_objects<'a>(
+        &'a self,
+        listing: &mut crate::context::base_parse_context::Listing<'a, '_>,
+    ) {
+        self.schemas
+            .list_unqualified(NamedCatalogKind::Schema, listing);
         for name in defined_keys(&self.languages) {
-            visit(NamedCatalogKind::Language, name);
+            listing.include(NamedCatalogKind::Language, name);
         }
-        self.visit_relation_names(visit);
-        self.visit_extension_names(visit);
+        self.list_relations(listing);
+        self.list_extensions(listing);
         for name in defined_keys(&self.foreign_data_wrappers) {
-            visit(
+            listing.include(
                 NamedCatalogKind::ForeignDataWrapper,
                 &FullName::from_local_name(name),
             );
         }
         for name in defined_keys(&self.foreign_servers) {
-            visit(
+            listing.include(
                 NamedCatalogKind::ForeignServer,
                 &FullName::from_local_name(name),
             );
         }
         for name in defined_keys(&self.access_methods) {
-            visit(
+            listing.include(
                 NamedCatalogKind::AccessMethod,
                 &FullName::from_local_name(name),
             );
         }
         for name in defined_keys(&self.text_search_parsers) {
-            visit(NamedCatalogKind::TextSearchParser, name);
+            listing.include(NamedCatalogKind::TextSearchParser, name);
         }
         for name in defined_keys(&self.text_search_templates) {
-            visit(NamedCatalogKind::TextSearchTemplate, name);
+            listing.include(NamedCatalogKind::TextSearchTemplate, name);
         }
         for name in defined_keys(&self.text_search_configurations) {
-            visit(NamedCatalogKind::TextSearchConfiguration, name);
+            listing.include(NamedCatalogKind::TextSearchConfiguration, name);
         }
         for name in defined_keys(&self.text_search_dictionaries) {
-            visit(NamedCatalogKind::TextSearchDictionary, name);
+            listing.include(NamedCatalogKind::TextSearchDictionary, name);
         }
         for identity in defined_keys(&self.rules) {
             if let Some(name) = identity.current_target(self) {
-                visit(NamedCatalogKind::Rule(name), identity.name());
+                listing.include(NamedCatalogKind::Rule(name), identity.name());
             }
         }
         for identity in defined_keys(&self.triggers) {
-            visit(
+            listing.include(
                 NamedCatalogKind::Trigger(identity.current_relation(self)),
                 identity.name(),
             );
         }
         for (name, class) in &self.operator_classes {
-            visit(NamedCatalogKind::OperatorClass(class.access_method()), name);
+            listing.include(NamedCatalogKind::OperatorClass(class.access_method()), name);
         }
         for key in defined_keys(&self.operator_families) {
-            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
+            listing.include(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
     }
 
-    fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+    fn list_relations(&self, listing: &mut crate::context::base_parse_context::Listing<'_, '_>) {
         for (key, kind) in self.objects.iter() {
             let name: FullName = key.parse().expect("canonical relation key");
             if self.renamed_relations.contains(&name)
@@ -1695,23 +1695,23 @@ impl SchemaCatalog {
             {
                 continue;
             }
-            visit(NamedCatalogKind::Relation(*kind), &name);
+            listing.include(NamedCatalogKind::Relation(*kind), &name);
         }
     }
 
-    fn visit_extension_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+    fn list_extensions(&self, listing: &mut crate::context::base_parse_context::Listing<'_, '_>) {
         for (name, _) in self.extensions.iter() {
             if self.dropped_extensions.contains(&name) {
                 continue;
             }
-            visit(
+            listing.include(
                 NamedCatalogKind::Extension,
                 &FullName::from_local_name(&name),
             );
         }
         for name in self.installed_extensions.keys() {
             if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
-                visit(
+                listing.include(
                     NamedCatalogKind::Extension,
                     &FullName::from_local_name(name),
                 );
@@ -1721,20 +1721,6 @@ impl SchemaCatalog {
 }
 
 impl BaseParseContext for SchemaCatalog {
-    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
-        self.base.visit_schema_keys(visit);
-        self.visit_local_names(&mut |kind, name| match kind {
-            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
-                visit(name, Some(method))
-            }
-            _ => visit(name, None),
-        });
-        self.local_operators(&mut |name, _, _| visit(name, None));
-        for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
-            visit(name, None);
-        }
-    }
-
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         // A layer can retain inherited siblings beside its own declarations.
         // Comparing signatures with the parent would also drop a local recreation.
@@ -1756,10 +1742,17 @@ impl BaseParseContext for SchemaCatalog {
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
         self.functions.visit_definitions(visit);
     }
-    #[cfg(not(test))]
-    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        self.visit_local_names(visit);
-        self.types.visit_listed_types(visit);
+    fn named_summaries(
+        &self,
+        query: &crate::context::NamedQuery<'_>,
+    ) -> Vec<crate::context::NamedSummary<'_>> {
+        let mut listing = crate::context::base_parse_context::Listing {
+            query,
+            items: Vec::new(),
+        };
+        self.list_objects(&mut listing);
+        self.types.list_types(&mut listing);
+        listing.items
     }
 
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
@@ -2739,10 +2732,10 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        self.inner
-            .catalog
-            .schemas
-            .insert(name, Some(create_schema.clone()));
+        self.inner.catalog.schemas.insert(
+            &name.to_owned(),
+            super::SchemaEntry::new(create_schema.clone()),
+        );
         let identity =
             OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
         // A reused name begins a new membership history, even in a staged child layer.

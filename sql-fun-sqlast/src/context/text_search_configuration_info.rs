@@ -5,6 +5,11 @@ use crate::{
 
 /// Reads from the effective text search configuration catalog.
 pub trait TextSearchConfigurationInfoRead {
+    /// Current catalog key of a visible configuration, including schema renames.
+    fn text_search_configuration_key(&self, id: TextSearchConfigurationId) -> Option<&FullName> {
+        Some(self.text_search_configuration_by_id(id)?.name())
+    }
+
     /// Resolve a publication only while it remains visible.
     fn text_search_configuration_by_id(
         &self,

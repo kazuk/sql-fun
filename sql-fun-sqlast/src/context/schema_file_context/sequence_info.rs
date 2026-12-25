@@ -524,7 +524,9 @@ mod drop_sequence_tests {
         assert!(parent.registered_dependents(&sequence).is_empty());
         assert_eq!(
             parent.dependency_targets(&sequence),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&parent, "public").unwrap()
+            )]
         );
         assert_eq!(
             parent
@@ -768,9 +770,10 @@ impl SchemaCatalog {
         self.sequences.rekey(old, new)?;
         if old.schema() != new.schema()
             && let Some(schema) = old.schema()
+            && let Some(id) = crate::context::OwnershipInfoRead::schema_id(self, schema.as_str())
         {
             self.unregister_dependency(
-                &DependencyIdentity::Schema(schema.as_str().to_owned()),
+                &DependencyIdentity::Schema(id),
                 &DependencyIdentity::Sequence(definition.id()),
             );
         }
@@ -908,8 +911,12 @@ mod sequence_dependency_lifecycle_tests {
         let new = FullName::with_schema("public", "counter");
         let id = parent.get_sequence_impl(&old).unwrap().id();
         let sequence = DependencyIdentity::Sequence(id);
-        let source = DependencyIdentity::Schema("app".into());
-        let destination = DependencyIdentity::Schema("public".into());
+        let source = DependencyIdentity::Schema(
+            crate::context::OwnershipInfoRead::schema_id(&parent, "app").unwrap(),
+        );
+        let destination = DependencyIdentity::Schema(
+            crate::context::OwnershipInfoRead::schema_id(&parent, "public").unwrap(),
+        );
         let peer = DependencyIdentity::Extension("peer".into());
         let moved = apply(
             child(parent.clone()),
@@ -1397,7 +1404,12 @@ mod sequence_dependency_lifecycle_tests {
         let late = ColumnDefault(consumers_id, ColumnName::from("late"));
         assert_eq!(
             context.dependency_targets(&sequence),
-            &[DependencyIdentity::Schema("public".into()), source.clone()]
+            &[
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
+                ),
+                source.clone()
+            ]
         );
         assert_eq!(
             context.registered_dependents(&source)[0].kind(),
@@ -1431,7 +1443,12 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(child.problems().len(), 1);
         assert_eq!(
             child.dependency_targets(&sequence),
-            &[DependencyIdentity::Schema("public".into()), source.clone()]
+            &[
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                ),
+                source.clone()
+            ]
         );
         for sql in [
             "ALTER SEQUENCE items_id_seq OWNED BY items.other",
@@ -1447,7 +1464,9 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(
             child.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema("public".into()),
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                ),
                 reassigned.clone()
             ]
         );
@@ -1460,7 +1479,12 @@ mod sequence_dependency_lifecycle_tests {
         );
         assert_eq!(
             base.dependency_targets(&sequence),
-            &[DependencyIdentity::Schema("public".into()), source.clone()]
+            &[
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&base, "public").unwrap()
+                ),
+                source.clone()
+            ]
         );
         assert_eq!(
             serial::sequence_targets(base.dependency_targets(&external)),
@@ -1473,7 +1497,9 @@ mod sequence_dependency_lifecycle_tests {
             .into_context();
         assert_eq!(
             detached.dependency_targets(&sequence),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&detached, "public").unwrap()
+            )]
         );
         assert_eq!(detached.registered_dependents(&sequence).len(), 3);
 

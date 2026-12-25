@@ -461,7 +461,10 @@ impl SchemaCatalog {
         schema: &str,
     ) -> Vec<std::sync::Arc<OwnershipIdentity>> {
         let mut routines = Vec::new();
-        for edge in self.registered_dependents(&DependencyIdentity::Schema(schema.to_owned())) {
+        let Some(id) = self.schema_id(schema) else {
+            return routines;
+        };
+        for edge in self.registered_dependents(&DependencyIdentity::Schema(id)) {
             if let DependencyIdentity::Routine(identity) = edge.dependent()
                 && edge.kind() == DependencyKind::Normal
                 && identity

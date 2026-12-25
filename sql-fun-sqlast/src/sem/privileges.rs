@@ -704,7 +704,10 @@ impl ResolvedTargets {
         }
     }
     fn expand_sequences(&mut self, schema: &str, context: &impl ParseContext) {
-        for edge in context.registered_dependents(&DependencyIdentity::Schema(schema.to_owned())) {
+        let Some(id) = context.schema_id(schema) else {
+            return;
+        };
+        for edge in context.registered_dependents(&DependencyIdentity::Schema(id)) {
             if let DependencyIdentity::Sequence(id) = edge.dependent()
                 && edge.kind() == DependencyKind::Normal
                 && let Some((key, _)) = context.get_sequence_by_id(*id)

@@ -24,10 +24,6 @@ pub(super) struct ConversionLayer {
 }
 
 impl ConversionLayer {
-    pub(super) fn names(&self) -> impl Iterator<Item = &FullName> {
-        self.definitions.keys()
-    }
-
     pub(super) fn move_binding(
         &mut self,
         old: &FullName,
@@ -219,7 +215,9 @@ mod tests {
             child.dependency_targets(&conversion),
             &[
                 replacement.clone(),
-                DependencyIdentity::Schema("public".into())
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                )
             ]
         );
         assert_eq!(
@@ -317,7 +315,12 @@ mod tests {
         assert_eq!(child.default_conversion(&key), Some(&name));
         assert_eq!(
             child.dependency_targets(&conversion),
-            &[target.clone(), DependencyIdentity::Schema("public".into())]
+            &[
+                target.clone(),
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                )
+            ]
         );
         Ok(())
     }
@@ -351,7 +354,12 @@ mod tests {
         assert_eq!(child.extension_membership(&identity), None);
         assert_eq!(
             child.dependency_targets(&conversion),
-            &[routine.clone(), DependencyIdentity::Schema("public".into())]
+            &[
+                routine.clone(),
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                )
+            ]
         );
         assert_eq!(
             child.direct_dependencies(&conversion)[..1],
@@ -375,7 +383,12 @@ mod tests {
         )?;
         assert_eq!(
             child.dependency_targets(&conversion),
-            &[routine, DependencyIdentity::Schema("public".into())]
+            &[
+                routine,
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                )
+            ]
         );
         assert!(child.conversion(&name).is_some());
         assert_eq!(child.extension_membership(&identity), None);

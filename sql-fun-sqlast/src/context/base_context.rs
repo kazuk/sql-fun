@@ -1,4 +1,3 @@
-#[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
 use crate::sem::OwnershipIdentity;
@@ -48,7 +47,7 @@ use std::{fs::File, io::BufReader, path::Path};
 /// Builtin schema information initialized from the selected metadata.
 #[derive(Debug)]
 pub struct BaseContext {
-    bootstrap_schemas: std::collections::HashMap<String, CreateSchema>,
+    bootstrap_schemas: BootstrapSchemas,
     configured_roles: ConfiguredRoles,
     context_args: SqlFunArgs,
     metadata: SqlFunMetadata,
@@ -78,23 +77,43 @@ struct CatalogMetadata {
 }
 
 impl CatalogMetadata {
-    fn bootstrap_schemas(
-        &self,
-        dialect: Dialect,
-    ) -> std::collections::HashMap<String, CreateSchema> {
+    fn bootstrap_schemas(&self, dialect: Dialect) -> BootstrapSchemas {
+        BootstrapSchemas::new(
+            dialect,
+            self.scope.as_str() == Some("bootstrap-pg_catalog-and-information_schema"),
+        )
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct BootstrapSchemas(
+    super::schema_file_context::layered_map::LayeredCatalogMap<String, super::SchemaEntry>,
+);
+
+impl BootstrapSchemas {
+    pub(crate) fn new(dialect: Dialect, information_schema: bool) -> Self {
         if dialect != Dialect::postgres() {
-            return Default::default();
+            return Self(Default::default());
         }
-        let names: &[&str] = match self.scope.as_str() {
-            Some("bootstrap-pg_catalog-and-information_schema") => {
-                &["pg_catalog", "pg_toast", "information_schema"]
-            }
-            _ => &["pg_catalog", "pg_toast"],
+        let names: &[&str] = if information_schema {
+            &["pg_catalog", "pg_toast", "public", "information_schema"]
+        } else {
+            &["pg_catalog", "pg_toast", "public"]
         };
-        names
-            .iter()
-            .map(|&name| (name.to_owned(), CreateSchema::new(name, &[])))
-            .collect()
+        let mut schemas = super::schema_file_context::layered_map::LayeredCatalogMap::default();
+        for &name in names {
+            schemas.insert(
+                &name.to_owned(),
+                super::SchemaEntry::new(CreateSchema::new(name, &[])),
+            );
+        }
+        Self(schemas)
+    }
+    pub(crate) fn get(&self, name: &str) -> Option<&super::SchemaEntry> {
+        self.0.get(&name.to_owned())
+    }
+    pub(crate) fn key(&self, id: super::SchemaId) -> Option<&String> {
+        Some(self.0.by_id(id)?.0)
     }
 }
 
@@ -105,12 +124,13 @@ mod test_catalog_metadata {
     #[rstest::rstest]
     #[case::missing("{}")]
     #[case::unknown(r#"{"scope":"custom"}"#)]
-    fn keeps_only_pinned_schemas_without_builtin_scope(#[case] json: &str) {
+    fn keeps_default_schemas_without_builtin_scope(#[case] json: &str) {
         let metadata: CatalogMetadata = serde_json::from_str(json).unwrap();
         let schemas = metadata.bootstrap_schemas(Dialect::postgres());
-        assert!(schemas.contains_key("pg_catalog"));
-        assert!(schemas.contains_key("pg_toast"));
-        assert!(!schemas.contains_key("information_schema"));
+        assert!(schemas.get("public").is_some());
+        assert!(schemas.get("pg_catalog").is_some());
+        assert!(schemas.get("pg_toast").is_some());
+        assert!(schemas.get("information_schema").is_none());
     }
 }
 
@@ -827,21 +847,28 @@ impl BaseParseContext for BaseContext {
         }
     }
 
-    #[cfg(not(test))]
-    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        for name in self.bootstrap_schemas.keys() {
-            visit(NamedCatalogKind::Schema, &FullName::from_local_name(name));
-        }
+    fn named_summaries(
+        &self,
+        query: &crate::context::NamedQuery<'_>,
+    ) -> Vec<crate::context::NamedSummary<'_>> {
+        let mut listing = crate::context::base_parse_context::Listing {
+            query,
+            items: Vec::new(),
+        };
+        self.bootstrap_schemas
+            .0
+            .list_unqualified(NamedCatalogKind::Schema, &mut listing);
         for class in self.masters.operator_classes() {
-            visit(
+            listing.include(
                 NamedCatalogKind::OperatorClass(class.access_method()),
                 &class.qualified_name(),
             );
         }
         for key in self.operator_families.keys() {
-            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
+            listing.include(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
-        self.types.visit_listed_types(visit);
+        self.types.list_types(&mut listing);
+        listing.items
     }
 
     fn sqlite_relation_identity(&self, _name: &FullName) -> Option<FullName> {
@@ -935,13 +962,15 @@ impl crate::context::RoleInfoRead for BaseContext {
     }
 }
 impl crate::context::OwnershipInfoRead for BaseContext {
-    fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
+    fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
         self.bootstrap_schemas.get(name)
     }
-
+    fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
+        self.bootstrap_schemas.key(id)
+    }
     fn schema_is_system_required(&self, name: &str) -> bool {
         // pg_namespace.dat bootstrap OIDs 11 and 99. initdb also ships unpinned schemas.
-        self.bootstrap_schemas.contains_key(name) && matches!(name, "pg_catalog" | "pg_toast")
+        self.bootstrap_schemas.get(name).is_some() && matches!(name, "pg_catalog" | "pg_toast")
     }
 
     fn schema_routine_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {

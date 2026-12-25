@@ -46,9 +46,21 @@ pub trait OwnershipInfoRead {
         None
     }
 
-    /// Retained schema DDL by exact global schema name.
-    fn schema_definition(&self, _name: &str) -> Option<&CreateSchema> {
+    /// Effective schema binding by current name.
+    fn schema_entry(&self, _name: &str) -> Option<&SchemaEntry> {
         None
+    }
+    /// Current key of a visible schema.
+    fn schema_key(&self, _id: SchemaId) -> Option<&String> {
+        None
+    }
+    /// Resolve a schema for dependency registration.
+    fn schema_id(&self, name: &str) -> Option<SchemaId> {
+        Some(self.schema_entry(name)?.id)
+    }
+    /// Retained schema DDL by exact global schema name.
+    fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
+        Some(&self.schema_entry(name)?.definition)
     }
 
     /// Retained routine DDL, one definition per exact input signature.
@@ -71,5 +83,37 @@ pub trait OwnershipInfoRead {
         _name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
         Vec::new()
+    }
+}
+
+/// Stable identity of one schema creation across catalog layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SchemaId(u64);
+
+/// Schema identity and original DDL, independent of the current binding.
+#[derive(Clone, Debug)]
+pub struct SchemaEntry {
+    pub(super) id: SchemaId,
+    pub(super) definition: CreateSchema,
+}
+
+impl SchemaEntry {
+    pub(super) fn new(definition: CreateSchema) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        let id = loop {
+            let next = current
+                .checked_add(1)
+                .expect("schema identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break current,
+                Err(observed) => current = observed,
+            }
+        };
+        Self {
+            id: SchemaId(id),
+            definition,
+        }
     }
 }

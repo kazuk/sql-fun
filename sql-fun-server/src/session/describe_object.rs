@@ -235,11 +235,13 @@ mod test_sqlite_description {
         );
         let catalog = schema.base_context();
         let mut id = None;
-        catalog.local_named_objects(&mut |kind, name| {
+        for item in catalog.named_summaries(&Default::default()) {
+            let kind = item.kind;
+            let name = &item.name;
             if matches!(kind, NamedCatalogKind::Trigger(_)) {
                 id = Some(named_resource_id(kind, "trigger", name));
             }
-        });
+        }
         let id = id.unwrap();
         assert_eq!(id, "trigger:!:main.audit%3Aid");
         let Ok(response) = describe(catalog, &id) else {
@@ -272,7 +274,8 @@ mod test_sqlite_description {
     fn sqlite_catalog_excludes_postgres_global_objects() {
         let project = SchemaProject::new();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
-        catalog.base_context().local_named_objects(&mut |kind, _| {
+        for item in catalog.base_context().named_summaries(&Default::default()) {
+            let kind = item.kind;
             assert!(!matches!(
                 kind,
                 NamedCatalogKind::TextSearchDictionary
@@ -284,7 +287,7 @@ mod test_sqlite_description {
                     | NamedCatalogKind::ForeignDataWrapper
                     | NamedCatalogKind::ForeignServer
             ));
-        });
+        }
         let Err(error) = describe(
             catalog.base_context(),
             "text-search-dictionary:public.words",
@@ -379,7 +382,9 @@ mod test_sqlite_description {
         let catalog = catalog.base_context();
         let mut resource_id = None;
         let mut trigger_id = None;
-        catalog.local_named_objects(&mut |kind, name| {
+        for item in catalog.named_summaries(&Default::default()) {
+            let kind = item.kind;
+            let name = &item.name;
             if matches!(kind, NamedCatalogKind::Relation(Kind::View)) {
                 assert!(resource_id.is_none());
                 resource_id = Some(named_resource_id(kind, "view", name));
@@ -388,7 +393,7 @@ mod test_sqlite_description {
                 assert!(trigger_id.is_none());
                 trigger_id = Some(named_resource_id(kind, "trigger", name));
             }
-        });
+        }
         let Err(error) = describe(catalog, "index:main.item%2Eids") else {
             panic!("a SQLite view must not resolve through an index ID");
         };

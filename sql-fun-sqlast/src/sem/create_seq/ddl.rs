@@ -337,7 +337,9 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema("public".into()),
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
+                ),
                 view_column.clone()
             ]
         );
@@ -351,7 +353,9 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema("public".into()),
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
+                ),
                 view_column.clone()
             ]
         );
@@ -363,7 +367,9 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema("public".into()),
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
+                ),
                 view_column.clone()
             ]
         );
@@ -388,7 +394,9 @@ mod owning_column_tests {
             apply_ownership_sql(context, "ALTER SEQUENCE counter OWNED BY NONE")?.into_context();
         assert_eq!(
             context.dependency_targets(&sequence),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
+            )]
         );
         assert!(context.registered_dependents(&view_column).is_empty());
         Ok(())

@@ -7,10 +7,9 @@ use crate::{
     },
     names::{FullName, TableName},
     sem::{
-        AlterOwner, AlterSequence, AnalysisError, CreateFunction, CreateSchema,
-        ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
-        OwnerSpecification, OwnershipIdentity, Role, RoleMembershipDeclaration, TypeDefinition,
-        ownership::model_definitions,
+        AlterOwner, AlterSequence, AnalysisError, CreateFunction, ObjectPrivilegeChange,
+        ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
+        Role, RoleMembershipDeclaration, TypeDefinition, ownership::model_definitions,
     },
 };
 
@@ -90,12 +89,11 @@ impl OwnershipInfoRead for SchemaCatalog {
         }
     }
 
-    fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
-        if let Some(definition) = self.schemas.get(name) {
-            definition.as_ref()
-        } else {
-            self.base.schema_definition(name)
-        }
+    fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
+        self.schemas.get(&name.to_owned())
+    }
+    fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
+        Some(self.schemas.by_id(id)?.0)
     }
     fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
         self.functions.definitions(name)
@@ -119,7 +117,7 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         let local_name = name.name().as_str();
-        if (kind == ObjectKind::SCHEMA && self.schemas.get(local_name).is_some_and(Option::is_none))
+        if (kind == ObjectKind::SCHEMA && self.schema_entry(local_name).is_none())
             || (kind == ObjectKind::EVENT_TRIGGER
                 && self
                     .event_triggers
@@ -527,12 +525,12 @@ mod test_ownership_preserves_shared_type_identity_and_serialization {
 impl SchemaFileContext {
     fn change_schema_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
         let name = identity.name();
-        if let Some(mut definition) = self.schema_definition(name.name().as_str()).cloned() {
-            definition.change_owner(owner);
+        if let Some(mut entry) = self.schema_entry(name.name().as_str()).cloned() {
+            entry.definition.change_owner(owner);
             self.inner
                 .catalog
                 .schemas
-                .insert(name.name().as_str(), Some(definition));
+                .insert(&name.name().as_str().to_owned(), entry);
         } else {
             self.retain_owner_override(identity, owner);
         }
@@ -740,12 +738,12 @@ impl SchemaFileContext {
         name: &FullName,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        if let Some(mut definition) = self.schema_definition(name.name().as_str()).cloned() {
-            definition.append_privilege(declaration);
+        if let Some(mut entry) = self.schema_entry(name.name().as_str()).cloned() {
+            entry.definition.append_privilege(declaration);
             self.inner
                 .catalog
                 .schemas
-                .insert(name.name().as_str(), Some(definition));
+                .insert(&name.name().as_str().to_owned(), entry);
         }
     }
 

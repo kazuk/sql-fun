@@ -547,7 +547,12 @@ mod rename_tests {
         );
         assert_eq!(
             child.dependency_targets(&destination),
-            &[DependencyIdentity::Schema("public".into()), owner.clone()]
+            &[
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                ),
+                owner.clone()
+            ]
         );
         assert_eq!(
             child.registered_dependents(&owner)[0].dependent(),
@@ -610,7 +615,9 @@ mod rename_tests {
         let replacement = next.get_sequence_impl(&old).unwrap().id();
         assert_eq!(
             next.dependency_targets(&DependencyIdentity::Sequence(replacement)),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&next, "public").unwrap()
+            )]
         );
         assert_eq!(next.registered_dependents(&destination).len(), 2);
         assert_eq!(next.get_sequence_by_id(id).unwrap().0, &final_name);
@@ -641,7 +648,9 @@ mod rename_tests {
         let key = DependencyIdentity::Sequence(original.id());
         assert_eq!(
             parent.dependency_targets(&key),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&parent, "public").unwrap()
+            )]
         );
         assert!(parent.registered_dependents(&key).is_empty());
 
@@ -660,7 +669,9 @@ mod rename_tests {
         assert!(!replacement.same_catalog_identity(original));
         assert_eq!(
             child.dependency_targets(&key),
-            &[DependencyIdentity::Schema("public".into())]
+            &[DependencyIdentity::Schema(
+                crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+            )]
         );
         assert!(child.registered_dependents(&key).is_empty());
         let child_serial = child.serial_sequences_for_table(child.get_table_impl(&table).unwrap());
@@ -921,7 +932,12 @@ mod owning_column_tests {
         assert_eq!(context.problems()[0].code(), "sequence_ownership_mismatch");
         assert_eq!(
             context.dependency_targets(&identity),
-            &[DependencyIdentity::Schema("public".into()), previous]
+            &[
+                DependencyIdentity::Schema(
+                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
+                ),
+                previous
+            ]
         );
         let sequence = context.get_sequence_impl(&name).unwrap();
         assert_eq!(sequence.alter_statements().len(), 2);

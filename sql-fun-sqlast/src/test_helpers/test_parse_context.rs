@@ -53,6 +53,7 @@ use std::collections::{HashMap, HashSet};
 /// ParseContext implementation for tests
 #[derive(Clone, Debug, Default)]
 pub struct TestContext<Constraints> {
+    schemas: std::sync::OnceLock<crate::context::BootstrapSchemas>,
     lint_configuration: ::sql_fun_core::LintConfigurations,
     rules: HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
@@ -1236,6 +1237,7 @@ impl ParseContext for TestParseContext {
         self.parameter_type_hints = Default::default();
         self.report_failure_after = None;
         FrozenBaseContext::new(TestContext {
+            schemas: self.schemas,
             lint_configuration: self.lint_configuration,
             rules: self.rules,
             ownership: self.ownership,
@@ -1524,7 +1526,24 @@ impl<Constraints: std::fmt::Debug> crate::context::RoleInfoRead for TestContext<
         self.ownership.role(name)
     }
 }
+impl<Constraints: std::fmt::Debug> TestContext<Constraints> {
+    fn bootstrap_schemas(&self) -> &crate::context::BootstrapSchemas {
+        self.schemas.get_or_init(|| {
+            crate::context::BootstrapSchemas::new(Dialect::from(self.metadata()), false)
+        })
+    }
+}
+
 impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestContext<Constraints> {
+    fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
+        self.bootstrap_schemas().get(name)
+    }
+    fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
+        self.bootstrap_schemas().key(id)
+    }
+    fn schema_is_system_required(&self, name: &str) -> bool {
+        matches!(name, "pg_catalog" | "pg_toast") && self.schema_entry(name).is_some()
+    }
     fn ownership_definitions(
         &self,
         kind: ObjectKind,

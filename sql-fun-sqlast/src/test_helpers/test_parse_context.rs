@@ -9,12 +9,12 @@ use crate::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, ForeignDataWrapperId, ForeignServerBinding,
         ForeignServerId, ForeignTableBinding, FrozenBaseContext, FunctionInfoRead,
-        FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan,
-        OperatorInfoRead, OwnershipCatalog, ParameterTypeHints, ParseContext, RuleInfoRead,
-        SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService,
-        TableInfoRead, TableInfoWrite, TransformationInfoWrite, TriggerInventoryMember,
-        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
-        WrapperCatalog,
+        FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead, MappingCatalog,
+        MutSourcePathWithSpan, OperatorInfoRead, OwnershipCatalog, ParameterTypeHints,
+        ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead, SequenceInfoWrite,
+        ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite, TransformationInfoWrite,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
+        ViewInfoWrite, WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -63,7 +63,7 @@ pub struct TestContext<Constraints> {
     foreign_data_wrappers: WrapperCatalog,
     foreign_tables: HashMap<FullName, ForeignTableDefinition>,
     foreign_servers: ServerCatalog,
-    user_mappings: std::collections::HashSet<UserMappingIdentity>,
+    user_mappings: MappingCatalog,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
     activation_triggers: HashMap<FullName, Vec<TriggerInventoryMember>>,
     partition_trigger_clones: HashMap<TriggerIdentity, Vec<TriggerIdentity>>,
@@ -795,10 +795,10 @@ impl crate::context::ForeignTableInfoWrite for TestParseContext {
 }
 impl crate::context::ForeignServerInfoWrite for TestParseContext {
     fn register_user_mapping(&mut self, key: &UserMappingIdentity) {
-        self.user_mappings.insert(key.clone());
+        self.user_mappings.insert(key);
     }
     fn remove_user_mapping(&mut self, key: &UserMappingIdentity) {
-        self.user_mappings.remove(key);
+        self.user_mappings.remove(key, self.source.as_ref());
     }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
         let id = self.foreign_servers.insert(definition);
@@ -919,6 +919,9 @@ impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext
     }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
         Some(&self.foreign_data_wrappers)
+    }
+    fn mappings(&self) -> Option<&MappingCatalog> {
+        Some(&self.user_mappings)
     }
     fn servers(&self) -> Option<&ServerCatalog> {
         Some(&self.foreign_servers)

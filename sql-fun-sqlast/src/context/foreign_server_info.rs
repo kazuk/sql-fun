@@ -13,6 +13,9 @@ impl ForeignServerId {
             Some(&OwnerSpecification::current_user()),
         )
     }
+    pub(super) const fn raw(self) -> u64 {
+        self.0
+    }
     fn allocate() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);

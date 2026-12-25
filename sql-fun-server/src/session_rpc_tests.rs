@@ -192,6 +192,8 @@ async fn connection_end_invalidates_its_live_collections(
     replacement.finish().await.unwrap();
 }
 
+// Removed mismatch_retains_actual_content_for_a_retry_after_dump_removal after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
+
 #[tokio::test(flavor = "multi_thread")]
 async fn fatal_schema_errors_are_rpc_failures_without_a_context() {
     let project = SchemaProject::new();
@@ -881,6 +883,8 @@ async fn unnamed_keys_have_no_sql_index_resources() {
     connection.finish().await.unwrap();
 }
 
+// Removed describe_table_dependencies_follow_default_changes after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
+
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_reports_invalid_missing_and_masked_resources() {
     let project = SchemaProject::new();
@@ -1265,6 +1269,8 @@ async fn describe_installed_extension_without_sql_declaration() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+// Removed describe_extension_round_trips_declarations_and_membership after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
 
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_text_search_template_by_listed_id() {
@@ -1732,6 +1738,8 @@ async fn describe_access_method_respects_selected_context() {
     connection.finish().await.unwrap();
 }
 
+// Removed describe_foreign_data_wrapper_by_listed_id after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
+
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_sequence_round_trips_listed_identities_and_retained_metadata() {
     let project = SchemaProject::new();
@@ -2016,6 +2024,8 @@ async fn describe_procedure_selects_only_the_listed_signature() {
     connection.finish().await.unwrap();
 }
 
+// Removed describe_foreign_servers_by_listed_id after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
+
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_text_search_dictionary_by_listed_id() {
     let (_project, mut request) = text_search_template_request();
@@ -2097,6 +2107,8 @@ async fn describe_text_search_dictionary_by_listed_id() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+// Removed describe_cast_by_listed_id after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
 
 async fn assert_dropped_cast_hidden(
     connection: &mut heavy::Connection,

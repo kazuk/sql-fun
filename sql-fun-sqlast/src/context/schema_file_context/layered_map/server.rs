@@ -67,18 +67,20 @@ mod tests {
     use crate::{
         context::{ForeignServerInfoRead, ParseContext, ServerCatalog},
         test_helpers::{
-            ownership::apply_located_ownership_sql,
-            schema_creation::{child, postgres},
+            ownership::{apply_located_ownership_sql, ownership_context},
+            schema_creation::child,
+            statements::schema_postgres,
         },
     };
 
     #[test]
     fn inherited_deletion_retains_server_and_drop_location() -> testresult::TestResult {
-        let parent = postgres(
+        let parent = schema_postgres(
             "CREATE EXTENSION servers;
              CREATE FOREIGN DATA WRAPPER w;
              CREATE SERVER s FOREIGN DATA WRAPPER w;
              ALTER EXTENSION servers ADD SERVER s;",
+            ownership_context(),
         )?
         .freeze();
         let original = parent.foreign_server("s").unwrap();

@@ -110,15 +110,15 @@ impl CreateFunction {
         }
         let name = FullName::from_ast_name(ast.name())?;
         let mut outcome = FunctionDeclarationOutcome::default();
-        let name = match postgres_creation_schema(context, name.schema()) {
-            Some(schema) => name.replace_schema(&schema),
+        let (name, schema_id) = match postgres_creation_schema(context, name.schema()) {
+            Some((schema, id)) => (name.replace_schema(&schema), Some(id)),
             None => {
                 outcome.reject(
                     &name,
                     "no existing target schema for aggregate".to_owned(),
                     context,
                 )?;
-                name
+                (name, None)
             }
         };
         let params = parameters
@@ -188,6 +188,7 @@ impl CreateFunction {
             );
             context.report_analysis_problem(conflict)?;
         }
+        definition.schema_id = schema_id;
         definition.aggregate_support = Some(Box::new(bindings));
         definition.outcome = outcome;
         Ok(definition)

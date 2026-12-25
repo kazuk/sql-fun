@@ -1,19 +1,28 @@
 //! Move catalog bindings without changing the SQL that defined the objects.
+use crate::context::schema_file_context::{
+    conversion_info::DependentConversion,
+    dependency::{
+        DependentCollation, DependentOperator, DependentOperatorClass, DependentOperatorFamily,
+    },
+    text_search_dictionary_info::DependentTextSearchDictionary,
+    text_search_parser_info::DependentTextSearchParser,
+    text_search_template_info::DependentTextSearchTemplate,
+};
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
-        IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        BaseParseContext, ConflictInfoRead, ConversionInfoRead, IndexInfoRead,
+        OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead, TableInfoRead,
+        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
+        TextSearchTemplateInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, Kind, OperatorDefinition, OperatorFamilyKey, OperatorIdentity,
-        OwnershipIdentity, RenameSchema, TypeDefinition, TypeReference,
+        AnalysisError, ForeignTableId, IndexId, Kind, OperatorDefinition, OperatorFamilyKey,
+        OperatorIdentity, OwnershipIdentity, RenameSchema, SequenceId, TableId,
+        TextSearchConfigurationId, TypeDefinition, TypeReference, ViewId,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -26,7 +35,7 @@ impl SchemaFileContext {
         let old = statement.original();
         let new = statement.destination();
         let catalog = &self.inner.catalog;
-        let Some(id) = catalog.schema_id(old) else {
+        let Some(id) = statement.schema_id() else {
             return AnalysisError::raise_unexpected_none("bound schema rename");
         };
         let original = FullName::from_local_name(old);
@@ -52,16 +61,12 @@ impl SchemaFileContext {
             }
         }
         let catalog = &mut self.inner.catalog;
-        catalog.move_schema_types(&source, old, &namespace)?;
-        for identity in catalog.registered_schema_routines(old) {
-            let destination = identity.with_name(&identity.name().replace_schema(&namespace));
-            catalog.move_schema_routine(identity, destination)?;
-        }
+        catalog.move_schema_types(&members, &namespace)?;
         for member in members {
             catalog.move_schema_member(member.dependent(), &namespace)?;
         }
         catalog.rename_extension_member(ObjectKind::SCHEMA, &original, &destination);
-        catalog.schemas.rekey(&old.to_owned(), &new.to_owned())?;
+        catalog.schemas.rename_schema(id, new)?;
         catalog.schema_comments.insert(&old_key, None);
         catalog.schema_comments.insert(&new_key, comment);
         Ok(self)
@@ -80,7 +85,7 @@ mod tests {
             dependency::DependencyIdentity,
         },
         names::{FullName, OperatorName},
-        sem::OperatorFamilyKey,
+        sem::{OperatorDefinition, OperatorFamilyKey},
         test_helpers::schema_creation::{apply, child, postgres},
         test_helpers::{
             heavy::selected_root::selected_root, ownership::ownership_context,
@@ -396,6 +401,8 @@ mod tests {
             CREATE PROCEDURE src.p() LANGUAGE SQL AS 'SELECT 1';
             CREATE AGGREGATE src.total(integer) (SFUNC=pg_catalog.int4pl, STYPE=integer, INITCOND='0');
             CREATE OPERATOR src.%% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=pg_catalog.int4pl);
+            CREATE OPERATOR src.%% (LEFTARG=bigint, RIGHTARG=bigint, FUNCTION=pg_catalog.int8pl);
+            CREATE OPERATOR src.%% (RIGHTARG=integer, FUNCTION=pg_catalog.int4um);
             CREATE FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean) RETURNS integer AS 'callback_fixture' LANGUAGE C;
             CREATE DEFAULT CONVERSION src.conv FOR 'KOI8R' TO 'WIN1251' FROM public.callback;",
             child(selected_root()?),
@@ -463,12 +470,20 @@ mod tests {
                     .is_some(),
                 visible
             );
-            assert_eq!(
-                context
-                    .get_operator_op(&OperatorName::from_full_name(&name("%%")), true, true)
-                    .is_some(),
-                visible
-            );
+            let operator = OperatorName::from_full_name(&name("%%"));
+            let binary = context.get_operator_op(&operator, true, true);
+            let prefix = context.get_operator_op(&operator, false, true);
+            if visible {
+                assert!(
+                    matches!(binary,Some(OperatorDefinition::Binary(entries)) if entries.len()==2)
+                );
+                assert!(
+                    matches!(prefix,Some(OperatorDefinition::RightUnary(entries)) if entries.len()==1)
+                );
+            } else {
+                assert!(binary.is_none());
+                assert!(prefix.is_none());
+            }
             for routine in ["p", "total", "f"] {
                 assert_eq!(
                     !context.routine_definitions(&name(routine)).is_empty(),
@@ -484,50 +499,43 @@ mod tests {
 impl SchemaCatalog {
     fn move_schema_types(
         &mut self,
-        source: &DependencyIdentity,
-        old: &str,
+        members: &[DependencyRegistration],
         namespace: &SchemaName,
     ) -> Result<(), AnalysisError> {
-        // Named types depend directly on the schema. Row types depend on their relation.
+        // Named types belong directly to the schema. Relation row types
+        // are internal dependents of the member relation.
         let mut types = HashSet::new();
-        for edge in self.registered_dependents(source) {
-            match edge.dependent() {
-                DependencyIdentity::Type(TypeReference::Bound(reference)) => {
-                    types.insert(reference.id());
-                }
-                owner @ (DependencyIdentity::Table(_)
-                | DependencyIdentity::View(_)
-                | DependencyIdentity::ForeignTable(_)) => {
-                    for row in self.registered_dependents(owner) {
-                        if let DependencyIdentity::Type(TypeReference::Bound(reference)) =
+        for edge in members {
+            let member = edge.dependent();
+            if let DependencyIdentity::Type(TypeReference::Bound(reference)) = member {
+                types.insert(reference.id());
+            } else if matches!(
+                member,
+                DependencyIdentity::Table(_)
+                    | DependencyIdentity::View(_)
+                    | DependencyIdentity::ForeignTable(_)
+            ) {
+                for row in self.registered_dependents(member) {
+                    if row.kind() == DependencyKind::Internal
+                        && let DependencyIdentity::Type(TypeReference::Bound(reference)) =
                             row.dependent()
-                            && !reference.is_array()
-                        {
-                            types.insert(reference.id());
-                        }
+                        && !reference.is_array()
+                    {
+                        types.insert(reference.id());
                     }
                 }
-                _ => {}
             }
         }
         for id in types {
-            let Some((name, definition)) = self.type_declaration_impl(id) else {
-                continue;
-            };
-            if name.schema().is_none_or(|schema| schema.as_str() != old) {
-                continue;
-            }
-            let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+            let (name, replacement, entry) = self.types.move_to_schema(id, namespace)?;
+            let kind = if matches!(entry.definition(), TypeDefinition::Domain(_)) {
                 ObjectKind::DOMAIN
             } else {
                 ObjectKind::TYPE
             };
-            let name = name.clone();
-            let replacement = name.replace_schema(namespace);
-            if self.object_kind(&name) == Some(Kind::composite_type()) {
-                self.move_schema_entry(&name, &replacement)?;
+            if matches!(entry.definition(), TypeDefinition::CompositeType(_)) {
+                self.publish_moved_name(&name, &replacement, Kind::CompositeType);
             }
-            self.types.rekey(&name, &replacement)?;
             self.rename_generated_array(&replacement);
             self.rename_extension_member(kind, &name, &replacement);
         }
@@ -540,108 +548,115 @@ impl SchemaCatalog {
         namespace: &SchemaName,
     ) -> Result<(), AnalysisError> {
         use DependencyIdentity as D;
-        let key = match member {
-            D::TextSearchConfiguration(id) => {
-                if let Some(key) = self.text_search_configuration_key(*id).cloned() {
-                    self.move_named_bindings(&key, &key.replace_schema(namespace));
-                }
-                return Ok(());
-            }
-            D::Table(id) => self.get_table_by_id(*id).map(|(name, _)| name.clone()),
-            D::View(id) => self.get_view_by_id(*id).map(|(name, _)| name.clone()),
-            D::Sequence(id) => self.get_sequence_by_id(*id).map(|(name, _)| name.clone()),
-            D::ForeignTable(id) => self
-                .foreign_table_binding(*id)
-                .map(|binding| binding.name().clone()),
-            D::OperatorClass(name, method) => {
-                self.move_access_method_keys(name, &name.replace_schema(namespace), method);
-                return self.move_named_edges(member, name, namespace);
-            }
-            D::OperatorFamily(key) => {
-                self.move_access_method_keys(
-                    key.name(),
-                    &key.name().replace_schema(namespace),
-                    key.method(),
-                );
-                return self.move_named_edges(member, key.name(), namespace);
-            }
-            D::Operator(identity) => {
-                if let Some(name) = identity.name().full_name() {
-                    self.move_operator_bindings(&name, &name.replace_schema(namespace));
-                    self.move_named_edges(member, &name, namespace)?;
-                }
-                return Ok(());
-            }
-            D::Conversion(name)
-            | D::Collation(name)
-            | D::TextSearchParser(name)
-            | D::TextSearchDictionary(name)
-            | D::TextSearchTemplate(name) => {
-                self.move_named_bindings(name, &name.replace_schema(namespace));
-                return self.move_named_edges(member, name, namespace);
-            }
-            _ => return Ok(()),
-        };
-        if let Some(name) = key {
-            let indexes = self
-                .indexes_for_relation(&name)
-                .into_iter()
-                .map(|index| index.id())
-                .collect::<Vec<_>>();
-            for id in indexes {
-                if let Some(key) = self.index_name_by_id(id).cloned() {
-                    self.relocate_index(&key, &key.replace_schema(namespace))?;
-                }
-            }
-            self.move_schema_entry(&name, &name.replace_schema(namespace))?;
+        match member {
+            D::Table(id) => self.move_table(*id, namespace),
+            D::View(id) => self.move_view(*id, namespace),
+            D::Sequence(id) => self.move_sequence(*id, namespace),
+            D::ForeignTable(id) => self.move_foreign_table(*id, namespace),
+            D::Routine(identity) => self.move_routine(identity, namespace),
+            D::TextSearchConfiguration(id) => self.move_configuration(*id, namespace),
+            D::OperatorClass(name, method) => self.move_class(name, method, namespace),
+            D::OperatorFamily(key) => self.move_family(key, namespace),
+            D::Operator(identity) => self.move_operator(identity, namespace),
+            D::Conversion(name) => self.move_conversion(name, namespace),
+            D::Collation(name) => self.move_collation(name, namespace),
+            D::TextSearchParser(name) => self.move_parser(name, namespace),
+            D::TextSearchTemplate(name) => self.move_template(name, namespace),
+            D::TextSearchDictionary(name) => self.move_dictionary(name, namespace),
+            _ => Ok(()),
+        }
+    }
+
+    fn move_routine(
+        &mut self,
+        identity: &std::sync::Arc<OwnershipIdentity>,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let destination = identity.with_name(&identity.name().replace_schema(namespace));
+        self.move_schema_routine(identity.clone(), destination)
+    }
+
+    fn move_indexes(
+        &mut self,
+        ids: Vec<IndexId>,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        for id in ids {
+            let (old, new, index) = self.indexes.move_to_schema(id, namespace)?;
+            let unnamed = index.is_unnamed_key();
+            self.renamed_relations.insert(old);
+            self.publish_index_name(&new, unnamed);
         }
         Ok(())
+    }
+
+    fn move_table(&mut self, id: TableId, namespace: &SchemaName) -> Result<(), AnalysisError> {
+        let indexes = self
+            .indexes_for_table_id(id)
+            .into_iter()
+            .map(|index| index.id())
+            .collect();
+        self.move_indexes(indexes, namespace)?;
+        let (old, new) = self.tables.move_to_schema(id, namespace)?;
+        self.publish_moved_name(&old, &new, Kind::Table);
+        self.rename_extension_member(ObjectKind::TABLE, &old, &new);
+        Ok(())
+    }
+
+    fn move_view(&mut self, id: ViewId, namespace: &SchemaName) -> Result<(), AnalysisError> {
+        let indexes = self
+            .indexes_for_view(id)
+            .into_iter()
+            .map(|index| index.id())
+            .collect();
+        self.move_indexes(indexes, namespace)?;
+        let (old, new, view) = self.views.move_to_schema(id, namespace)?;
+        let (kind, object) = if let Some(materialized) = view.materialized_definition() {
+            self.materialized_spaces.shift_remove(&old);
+            self.materialized_spaces
+                .insert(new.clone(), materialized.tablespace().map(str::to_owned));
+            (Kind::MaterializedView, ObjectKind::MATERIALIZED_VIEW)
+        } else {
+            (Kind::View, ObjectKind::VIEW)
+        };
+        self.publish_moved_name(&old, &new, kind);
+        self.rename_extension_member(object, &old, &new);
+        Ok(())
+    }
+
+    fn move_sequence(
+        &mut self,
+        id: SequenceId,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let (old, new, _) = self.sequences.move_to_schema(id, namespace)?;
+        self.publish_moved_name(&old, &new, Kind::Sequence);
+        self.rename_extension_member(ObjectKind::SEQUENCE, &old, &new);
+        Ok(())
+    }
+
+    fn move_foreign_table(
+        &mut self,
+        id: ForeignTableId,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let (old, new, _) = self.foreign_tables.move_to_schema(id, namespace)?;
+        self.publish_moved_name(&old, &new, Kind::ForeignTable);
+        self.rename_extension_member(ObjectKind::FOREIGN_TABLE, &old, &new);
+        Ok(())
+    }
+
+    fn publish_moved_name(&mut self, old: &FullName, new: &FullName, kind: Kind) {
+        self.renamed_relations.insert(old.clone());
+        self.renamed_relations.remove(new);
+        self.objects.insert(&new.to_string(), kind);
     }
 
     fn move_named_edges(
         &mut self,
         member: &DependencyIdentity,
-        name: &FullName,
-        namespace: &SchemaName,
+        registration: impl Fn(DependencyKind) -> DependencyRegistration,
     ) -> Result<(), AnalysisError> {
-        use crate::context::schema_file_context::{
-            conversion_info::DependentConversion,
-            dependency::{
-                DependentCollation, DependentOperator, DependentOperatorClass,
-                DependentOperatorFamily,
-            },
-            text_search_dictionary_info::DependentTextSearchDictionary,
-            text_search_parser_info::DependentTextSearchParser,
-            text_search_template_info::DependentTextSearchTemplate,
-        };
-        use DependencyIdentity as D;
-        let new = name.replace_schema(namespace);
-        let registration = |kind| match member {
-            D::Conversion(_) => DependentConversion::registration(&new, kind),
-            D::Collation(_) => DependentCollation::registration(&new, kind),
-            D::TextSearchDictionary(_) => DependentTextSearchDictionary::registration(&new, kind),
-            D::TextSearchParser(_) => DependentTextSearchParser::registration(&new, kind),
-            D::TextSearchTemplate(_) => DependentTextSearchTemplate::registration(&new, kind),
-            D::OperatorFamily(key) => DependentOperatorFamily::registration(
-                &OperatorFamilyKey::new(new.clone(), key.method()),
-                kind,
-            ),
-            D::OperatorClass(_, method) => DependentOperatorClass::registration(&new, method, kind),
-            D::Operator(identity) => {
-                let operands = identity.operands();
-                let renamed = std::sync::Arc::new(OperatorIdentity::from_signature(
-                    OperatorName::from_full_name(&new),
-                    operands.left().cloned(),
-                    operands.right().clone(),
-                ));
-                DependencyRegistration::new(
-                    D::Operator(renamed.clone()),
-                    kind,
-                    std::sync::Arc::new(DependentOperator::new(renamed)),
-                )
-            }
-            _ => unreachable!("name-based schema member"),
-        };
         self.rekey_dependency_target(member, registration(DependencyKind::Normal).dependent());
         for target in self.dependency_targets(member).to_vec() {
             let Some(edge) = self
@@ -658,120 +673,195 @@ impl SchemaCatalog {
         Ok(())
     }
 
-    fn move_access_method_keys(&mut self, old: &FullName, new: &FullName, method: &str) {
-        if let Some(class) = self.operator_class_definition(old, method).cloned() {
-            self.operator_classes
-                .retain(|(name, item)| name != old || item.access_method() != method);
-            self.removed_operator_classes
-                .insert((old.clone(), method.to_owned()));
-            self.removed_operator_classes
-                .remove(&(new.clone(), method.to_owned()));
-            self.operator_classes.push((new.clone(), class));
-            let member =
-                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, old, method);
-            self.move_extension_member(member.clone(), member.with_name(new));
-        }
-        let key = OperatorFamilyKey::new(old.clone(), method);
-        if let Some(family) = self.operator_family(&key).cloned() {
-            self.operator_families.insert(key, None);
-            self.operator_families
-                .insert(OperatorFamilyKey::new(new.clone(), method), Some(family));
-            let member =
-                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
-            self.move_extension_member(member.clone(), member.with_name(new));
-        }
+    fn move_class(
+        &mut self,
+        old: &FullName,
+        method: &str,
+        ns: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let new = old.replace_schema(ns);
+        let class = self
+            .operator_class_definition(old, method)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        self.operator_classes
+            .retain(|(name, item)| name != old || item.access_method() != method);
+        self.removed_operator_classes
+            .insert((old.clone(), method.to_owned()));
+        self.removed_operator_classes
+            .remove(&(new.clone(), method.to_owned()));
+        self.operator_classes.push((new.clone(), class));
+        let member = OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, old, method);
+        self.move_extension_member(member.clone(), member.with_name(&new));
+        self.move_named_edges(
+            &DependencyIdentity::OperatorClass(old.clone(), method.to_owned()),
+            |kind| DependentOperatorClass::registration(&new, method, kind),
+        )
     }
 
-    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) {
-        if let Some(definition) = self.conversion(old).cloned() {
-            self.conversions.move_binding(old, new, definition);
-            self.rename_extension_member(ObjectKind::CONVERSION, old, new);
-        }
-
-        if let Some(value) = self.collation_definition(old).cloned() {
-            move_binding(&mut self.collations.entries, old, new, value);
-            self.rename_extension_member(ObjectKind::COLLATION, old, new);
-        }
-        if let Some(value) = self.text_search_parser(old).cloned() {
-            move_binding(&mut self.text_search_parsers, old, new, value);
-            self.rename_extension_member(ObjectKind::TEXT_SEARCH_PARSER, old, new);
-        }
-        if let Some(value) = self.text_search_template(old).cloned() {
-            move_binding(&mut self.text_search_templates, old, new, value);
-            self.rename_extension_member(ObjectKind::TEXT_SEARCH_TEMPLATE, old, new);
-        }
-        if let Some(value) = self.text_search_configuration(old).cloned() {
-            move_binding(&mut self.text_search_configurations, old, new, value);
-            self.rename_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, old, new);
-        }
-        if let Some(value) = self.text_search_dictionary(old).cloned() {
-            move_binding(&mut self.text_search_dictionaries, old, new, value);
-            self.rename_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, old, new);
-        }
+    fn move_family(
+        &mut self,
+        key: &OperatorFamilyKey,
+        ns: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let new = key.name().replace_schema(ns);
+        let family = self
+            .operator_family(key)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        self.operator_families.insert(key.clone(), None);
+        self.operator_families.insert(
+            OperatorFamilyKey::new(new.clone(), key.method()),
+            Some(family),
+        );
+        let member = OwnershipIdentity::with_access_method(
+            ObjectKind::OPERATOR_FAMILY,
+            key.name(),
+            key.method(),
+        );
+        self.move_extension_member(member.clone(), member.with_name(&new));
+        self.move_named_edges(&DependencyIdentity::OperatorFamily(key.clone()), |kind| {
+            DependentOperatorFamily::registration(
+                &OperatorFamilyKey::new(new.clone(), key.method()),
+                kind,
+            )
+        })
     }
-
-    fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {
-        let operator = OperatorName::from_full_name(old);
-        let key = operator.to_name_string();
-        let destination = OperatorName::from_full_name(new).to_name_string();
-        for (left, right) in [(true, true), (true, false), (false, true)] {
-            if let Some(definition) = self.get_operator_op(&operator, left, right).cloned() {
-                let (map, empty) = if !left {
-                    (
-                        &mut self.right_unary_operators,
-                        OperatorDefinition::right_unary(&[]),
-                    )
-                } else if !right {
-                    (
-                        &mut self.left_unary_operators,
-                        OperatorDefinition::left_unary(&[]),
-                    )
-                } else {
-                    (&mut self.binary_operators, OperatorDefinition::binary(&[]))
-                };
-                map.insert(&key, empty);
-                map.insert(&destination, definition);
-            }
-        }
-    }
-
-    fn move_schema_entry(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
-        let Some(kind) = self.object_kind(old) else {
-            return Ok(());
-        };
-        if kind == Kind::composite_type() {
-            self.renamed_relations.insert(old.clone());
-            self.renamed_relations.remove(new);
-            self.objects.insert(&new.to_string(), kind);
-            return Ok(());
-        }
-        if kind == Kind::index() {
-            return self.relocate_index(old, new);
-        }
-        let object = if self.get_table_impl(old).is_some() {
-            self.rekey_table(old, new)?;
-            ObjectKind::TABLE
-        } else if let Some(view) = self.get_view_impl(old).cloned() {
-            self.rekey_view(old, new)?;
-            if view.is_materialized() {
-                ObjectKind::MATERIALIZED_VIEW
-            } else {
-                ObjectKind::VIEW
-            }
-        } else if self.get_sequence_impl(old).is_some() {
-            self.sequences.rekey(old, new)?;
-            ObjectKind::SEQUENCE
-        } else if self.foreign_table(old).is_some() {
-            self.foreign_tables.rekey(old, new)?;
-            ObjectKind::FOREIGN_TABLE
-        } else {
-            return Ok(());
-        };
-        self.rename_extension_member(object, old, new);
-        self.renamed_relations.insert(old.clone());
-        self.renamed_relations.remove(new);
-        self.objects.insert(&new.to_string(), kind);
+    fn move_configuration(
+        &mut self,
+        id: TextSearchConfigurationId,
+        ns: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let old = self
+            .text_search_configuration_key(id)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        let new = old.replace_schema(ns);
+        let value = self
+            .text_search_configuration(&old)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        move_binding(&mut self.text_search_configurations, &old, &new, value);
+        self.rename_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, &old, &new);
         Ok(())
+    }
+
+    fn move_dictionary(&mut self, old: &FullName, ns: &SchemaName) -> Result<(), AnalysisError> {
+        let new = old.replace_schema(ns);
+        let value = self
+            .text_search_dictionary(old)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        move_binding(&mut self.text_search_dictionaries, old, &new, value);
+        self.rename_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, old, &new);
+        self.move_named_edges(
+            &DependencyIdentity::TextSearchDictionary(old.clone()),
+            |kind| DependentTextSearchDictionary::registration(&new, kind),
+        )
+    }
+
+    fn move_template(&mut self, old: &FullName, ns: &SchemaName) -> Result<(), AnalysisError> {
+        let new = old.replace_schema(ns);
+        let value = self
+            .text_search_template(old)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        move_binding(&mut self.text_search_templates, old, &new, value);
+        self.rename_extension_member(ObjectKind::TEXT_SEARCH_TEMPLATE, old, &new);
+        self.move_named_edges(
+            &DependencyIdentity::TextSearchTemplate(old.clone()),
+            |kind| DependentTextSearchTemplate::registration(&new, kind),
+        )
+    }
+
+    fn move_parser(&mut self, old: &FullName, ns: &SchemaName) -> Result<(), AnalysisError> {
+        let new = old.replace_schema(ns);
+        let value = self
+            .text_search_parser(old)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        move_binding(&mut self.text_search_parsers, old, &new, value);
+        self.rename_extension_member(ObjectKind::TEXT_SEARCH_PARSER, old, &new);
+        self.move_named_edges(&DependencyIdentity::TextSearchParser(old.clone()), |kind| {
+            DependentTextSearchParser::registration(&new, kind)
+        })
+    }
+
+    fn move_collation(&mut self, old: &FullName, ns: &SchemaName) -> Result<(), AnalysisError> {
+        let new = old.replace_schema(ns);
+        let value = self
+            .collation_definition(old)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        move_binding(&mut self.collations.entries, old, &new, value);
+        self.rename_extension_member(ObjectKind::COLLATION, old, &new);
+        self.move_named_edges(&DependencyIdentity::Collation(old.clone()), |kind| {
+            DependentCollation::registration(&new, kind)
+        })
+    }
+
+    fn move_conversion(&mut self, old: &FullName, ns: &SchemaName) -> Result<(), AnalysisError> {
+        let new = old.replace_schema(ns);
+        let value = self
+            .conversion(old)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        self.conversions.move_binding(old, &new, value);
+        self.rename_extension_member(ObjectKind::CONVERSION, old, &new);
+        self.move_named_edges(&DependencyIdentity::Conversion(old.clone()), |kind| {
+            DependentConversion::registration(&new, kind)
+        })
+    }
+
+    fn move_operator(
+        &mut self,
+        identity: &OperatorIdentity,
+        ns: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let old = identity
+            .name()
+            .full_name()
+            .ok_or(RekeyError::MissingSource)?;
+        let new = old.replace_schema(ns);
+        let dest = OperatorName::from_full_name(&new);
+        let mut source = self
+            .get_operator_op(identity.name(), identity.binary(), true)
+            .ok_or(RekeyError::MissingSource)?
+            .clone();
+        let mut target = self
+            .get_operator_op(&dest, identity.binary(), true)
+            .cloned()
+            .unwrap_or_else(|| {
+                if identity.binary() {
+                    OperatorDefinition::binary(&[])
+                } else {
+                    OperatorDefinition::right_unary(&[])
+                }
+            });
+        identity.move_overload(&mut source, &mut target)?;
+        let map = if identity.binary() {
+            &mut self.binary_operators
+        } else {
+            &mut self.right_unary_operators
+        };
+        map.insert(&identity.name().to_name_string(), source);
+        map.insert(&dest.to_name_string(), target);
+        if let Some(member) = identity.extension_member() {
+            self.move_extension_member(member.clone(), member.with_name(&new));
+        }
+        let operands = identity.operands();
+        let renamed = std::sync::Arc::new(OperatorIdentity::from_signature(
+            dest,
+            operands.left().cloned(),
+            operands.right().clone(),
+        ));
+        self.move_named_edges(&DependencyIdentity::operator(identity), |kind| {
+            DependencyRegistration::new(
+                DependencyIdentity::Operator(renamed.clone()),
+                kind,
+                std::sync::Arc::new(DependentOperator::new(renamed.clone())),
+            )
+        })
     }
 }
 

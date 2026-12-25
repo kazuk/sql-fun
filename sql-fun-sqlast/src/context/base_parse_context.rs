@@ -121,8 +121,17 @@ pub trait BaseParseContext:
     /// Enumerate retained routine definitions supplied by this layer.
     fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &CreateFunction)) {}
 
-    /// Project matching local objects for the server listing.
+    /// Project matching local objects for an external server listing.
+    ///
+    /// This traverses local objects and types even with filters. Cost grows with
+    /// the layer size. Internal analysis must use targeted catalog operations.
+    ///
+    /// # Panics
+    /// Panics in this crate's unit tests to detect internal use.
     fn named_summaries(&self, _query: &NamedQuery<'_>) -> Vec<NamedSummary<'_>> {
+        #[cfg(test)]
+        panic!("This is an external-facing API. Internal use is prohibited.");
+        #[cfg(not(test))]
         Vec::new()
     }
 
@@ -636,6 +645,7 @@ impl NamedCategory {
 
 /// Selection criteria for a layer-local listing.
 #[derive(Default)]
+#[cfg_attr(test, expect(dead_code, reason = "Catalog listing is external-only"))]
 pub struct NamedQuery<'a> {
     /// Empty selects every named category.
     categories: Vec<NamedCategory>,
@@ -684,10 +694,12 @@ impl<'a> NamedSummary<'a> {
     }
 }
 
+#[cfg(not(test))]
 pub(super) struct Listing<'a, 'q> {
     query: &'q NamedQuery<'q>,
     items: Vec<NamedSummary<'a>>,
 }
+#[cfg(not(test))]
 impl<'a, 'q> Listing<'a, 'q> {
     pub(super) const fn new(query: &'q NamedQuery<'q>) -> Self {
         Self {

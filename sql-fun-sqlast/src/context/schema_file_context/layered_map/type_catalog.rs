@@ -1,5 +1,7 @@
 //! Type catalog bindings and local projections for listing and cast resolution.
+#[cfg(not(test))]
 use crate::context::NamedCatalogKind;
+#[cfg(not(test))]
 use crate::context::base_parse_context::Listing;
 use crate::{
     context::{
@@ -54,14 +56,10 @@ impl TypeMap {
         name: &FullName,
         definition: TypeDefinition,
         id: Option<TypeId>,
-    ) {
-        self.insert(
-            name,
-            TypeEntry {
-                id: id.unwrap_or_else(TypeId::allocate),
-                definition,
-            },
-        );
+    ) -> TypeId {
+        let id = id.unwrap_or_else(TypeId::allocate);
+        self.insert(name, TypeEntry { id, definition });
+        id
     }
     pub(in crate::context) fn bind(&self, reference: TypeReference) -> TypeReference {
         let TypeReference::Unresolved(name) = &reference else {
@@ -143,28 +141,28 @@ impl TypeMap {
         &mut self,
         name: &FullName,
         create_enum: &CreateEnum,
-    ) {
+    ) -> TypeId {
         self.store_definition(
             name,
             TypeDefinition::from(&create_enum.with_name(name)),
             None,
-        );
+        )
     }
 
     pub(in crate::context) fn insert_create_composite_type(
         &mut self,
         name: &FullName,
         create_comp_type: &CreateCompositeType,
-    ) {
-        self.store_definition(name, TypeDefinition::from(create_comp_type), None);
+    ) -> TypeId {
+        self.store_definition(name, TypeDefinition::from(create_comp_type), None)
     }
 
     pub(in crate::context) fn insert_create_domain(
         &mut self,
         name: &FullName,
         create_domain: &CreateDomain,
-    ) {
-        self.store_definition(name, TypeDefinition::from(create_domain), None);
+    ) -> TypeId {
+        self.store_definition(name, TypeDefinition::from(create_domain), None)
     }
 }
 impl TypeMap {
@@ -174,6 +172,7 @@ impl TypeMap {
             Some(Slot::Moved | Slot::Dropped(..))
         )
     }
+    #[cfg(not(test))]
     pub(in crate::context) fn list_types(&self, listing: &mut Listing<'_, '_>) {
         for name in self.keys.values() {
             listing.include(NamedCatalogKind::Type, name);

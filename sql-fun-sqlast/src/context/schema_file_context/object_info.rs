@@ -1,4 +1,5 @@
 use crate::context::OwnershipInfoRead;
+use crate::context::SchemaId;
 use std::sync::Arc;
 
 use crate::{
@@ -347,37 +348,52 @@ mod test_sqlite_view_storage {
 }
 
 impl SchemaCatalog {
+    pub(super) fn member_schema(&self, member: &DependencyIdentity) -> Option<SchemaId> {
+        self.dependency_targets(member)
+            .iter()
+            .find_map(|target| match target {
+                DependencyIdentity::Schema(id) => Some(*id),
+                _ => None,
+            })
+    }
+    pub(super) fn unregister_namespace(&mut self, member: &DependencyIdentity) {
+        if let Some(id) = self.member_schema(member) {
+            self.unregister_dependency(&DependencyIdentity::Schema(id), member);
+        }
+    }
     pub(super) fn register_namespace(
         &mut self,
-        name: &FullName,
+        schema: SchemaId,
         registration: DependencyRegistration,
     ) {
-        if Dialect::from(self.metadata()) == Dialect::postgres()
-            && let Some(schema) = name.schema()
-            && let Some(id) = OwnershipInfoRead::schema_id(self, schema.as_str())
-        {
-            self.register_dependency(DependencyIdentity::Schema(id), registration);
-        }
+        self.register_dependency(DependencyIdentity::Schema(schema), registration);
     }
 
-    pub(super) fn register_installation_schema(&mut self, name: &str, schema: Option<&str>) {
-        if let Some(schema) = schema
-            && let Some(id) = OwnershipInfoRead::schema_id(self, schema)
-        {
-            self.register_dependency(
-                DependencyIdentity::Schema(id),
-                DependencyRegistration::extension_removal(name, DependencyKind::Normal),
+    pub(super) fn register_installation_schema(&mut self, name: &str, schema: SchemaId) {
+        self.register_namespace(
+            schema,
+            DependencyRegistration::extension_removal(name, DependencyKind::Normal),
+        );
+    }
+
+    pub(super) fn create_sequence(
+        &mut self,
+        schema: Option<SchemaId>,
+        name: &FullName,
+        definition: &CreateSequence,
+    ) {
+        if let Some(schema) = schema {
+            self.register_namespace(
+                schema,
+                OwnedSequence::registration(definition.id(), DependencyKind::Normal),
             );
         }
+        self.store_sequence(name, definition);
     }
-
     pub(super) fn store_sequence(&mut self, name: &FullName, definition: &CreateSequence) {
         self.renamed_relations.remove(name);
         self.sequences.insert(name, definition.clone());
-        self.register_namespace(
-            name,
-            OwnedSequence::registration(definition.id(), DependencyKind::Normal),
-        );
+
         self.register_sequence_owner(definition);
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
@@ -406,7 +422,7 @@ impl SchemaCatalog {
         Ok(())
     }
 
-    fn publish_index_name(&mut self, name: &FullName, unnamed: bool) {
+    pub(super) fn publish_index_name(&mut self, name: &FullName, unnamed: bool) {
         self.renamed_relations.remove(name);
         if !unnamed {
             self.objects.insert(&name.to_string(), Kind::index());
@@ -552,9 +568,11 @@ impl SchemaFileContext {
             .catalog
             .installed_extensions
             .insert(name.to_owned(), schema.map(str::to_owned));
-        self.inner
-            .catalog
-            .register_installation_schema(name, schema);
+        if let Some(schema) = schema
+            && let Some(id) = self.schema_id(schema)
+        {
+            self.inner.catalog.register_installation_schema(name, id);
+        }
         self.inner.active_extension = Some(name.to_owned());
     }
 

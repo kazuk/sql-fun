@@ -652,11 +652,12 @@ impl crate::context::OperatorFamilyInfoWrite for TestParseContext {
         self,
         _class: &OperatorClassDefinition,
         _family: &OperatorFamily,
+        _: SchemaId,
     ) -> Self {
         self
     }
 
-    fn publish_operator_family(self, _family: &OperatorFamily) -> Self {
+    fn publish_operator_family(self, _family: &OperatorFamily, _: Option<SchemaId>) -> Self {
         self
     }
 }
@@ -1093,7 +1094,7 @@ impl TransformationInfoWrite for TestParseContext {
 }
 
 impl ParseContext for TestParseContext {
-    fn install_collation(self, _: &CollationDefinition) -> Self {
+    fn install_collation(self, _: SchemaId, _: &CollationDefinition) -> Self {
         unimplemented!()
     }
     fn apply_drop_operator_class(self, _: &DropOperatorClass) -> Result<Self, AnalysisError> {

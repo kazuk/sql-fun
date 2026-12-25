@@ -66,6 +66,7 @@ mod create_enum_type;
 mod create_event_trigger;
 mod create_foreign_data_wrapper;
 pub use crate::ast::event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode};
+use crate::context::SchemaId;
 pub use create_event_trigger::EventTriggerChange;
 pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, EventTriggerEvent};
 pub use create_table::relation::InheritanceProblem;
@@ -1126,6 +1127,7 @@ impl ProblemLikeError {
 /// Analyzed CREATE EXTENSION statement.
 #[derive(Debug, Clone)]
 pub struct CreateExtension {
+    schema_id: Option<SchemaId>,
     if_not_exists: bool,
 
     name: String,
@@ -1133,6 +1135,9 @@ pub struct CreateExtension {
 }
 
 impl CreateExtension {
+    pub(crate) const fn schema_id(&self) -> Option<SchemaId> {
+        self.schema_id
+    }
     /// Whether CREATE EXTENSION specified IF NOT EXISTS.
     #[must_use]
     pub const fn if_not_exists(&self) -> bool {
@@ -1147,6 +1152,7 @@ impl CreateExtension {
         Self {
             if_not_exists: false,
             name: name.to_owned(),
+            schema_id: None,
             schema: None,
         }
     }
@@ -1174,6 +1180,9 @@ impl CreateExtension {
         TContext: ParseContext,
     {
         let mut extension = Self::from_name(ast.name()).with_if_not_exists(ast.if_not_exists());
+        if let Some(schema) = ast.schema() {
+            extension.schema_id = context.schema_id(schema);
+        }
         extension.schema = ast.schema().map(str::to_owned);
         let context = context.apply_create_extension(&extension)?;
         Ok(AstAndContextPair::new(

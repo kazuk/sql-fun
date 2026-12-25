@@ -1,5 +1,6 @@
 //! PostgreSQL text search configuration declaration analysis and application.
 
+use crate::context::SchemaId;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::Literal,
@@ -24,6 +25,7 @@ pub struct TextSearchConfigurationId(u64);
 /// Catalog entry for a PostgreSQL text search configuration.
 #[derive(Clone, Debug)]
 pub struct TextSearchConfigurationDefinition {
+    schema_id: SchemaId,
     name: FullName,
     id: TextSearchConfigurationId,
     protected: bool,
@@ -31,6 +33,9 @@ pub struct TextSearchConfigurationDefinition {
 }
 
 impl TextSearchConfigurationDefinition {
+    pub(crate) const fn schema_id(&self) -> SchemaId {
+        self.schema_id
+    }
     pub(crate) fn for_snapshot(&self, builtin: bool) -> Self {
         let mut entry = self.clone();
         entry.protected = builtin && self.name == FullName::with_schema("pg_catalog", "simple");
@@ -49,6 +54,7 @@ impl TextSearchConfigurationDefinition {
     pub(super) fn with_mappings(&self, mappings: MappingState) -> Self {
         Self {
             name: self.name.clone(),
+            schema_id: self.schema_id,
             id: self.id,
             protected: self.protected,
             mappings,
@@ -136,7 +142,7 @@ impl CreateTextSearchConfiguration {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let target = resolve_target(syntax, context);
-        let name = target.as_ref().ok().cloned();
+        let name = target.as_ref().ok().map(|(name, _)| name.clone());
         let (sources, validation) = analyze_sources(syntax, context);
         let applicability =
             target.and_then(|target| finish_definition(target, context, validation?));
@@ -252,7 +258,7 @@ type Rejection = (TextSearchConfigurationFailure, Box<AnalysisProblem>);
 fn resolve_target(
     syntax: &OptionDeclaration,
     context: &impl ParseContext,
-) -> Result<FullName, Rejection> {
+) -> Result<(FullName, SchemaId), Rejection> {
     let target = postgres_local_name(syntax.name().parts(), context).map_err(|error| {
         TextSearchConfigurationFailure::from_name_error(
             &error,
@@ -260,18 +266,19 @@ fn resolve_target(
         )
         .problem(error.to_string(), None)
     })?;
-    let schema = postgres_creation_schema(context, target.schema()).ok_or_else(|| {
-        let message = target.schema().map_or_else(
-            || "no schema selected for text search configuration creation".to_owned(),
-            |schema| format!("schema {schema} does not exist"),
-        );
-        TextSearchConfigurationFailure::MissingCreationSchema.problem(message, None)
-    })?;
-    Ok(target.replace_schema(&schema))
+    let (schema, schema_id) =
+        postgres_creation_schema(context, target.schema()).ok_or_else(|| {
+            let message = target.schema().map_or_else(
+                || "no schema selected for text search configuration creation".to_owned(),
+                |schema| format!("schema {schema} does not exist"),
+            );
+            TextSearchConfigurationFailure::MissingCreationSchema.problem(message, None)
+        })?;
+    Ok((target.replace_schema(&schema), schema_id))
 }
 
 fn finish_definition(
-    name: FullName,
+    (name, schema_id): (FullName, SchemaId),
     context: &impl ParseContext,
     mappings: MappingState,
 ) -> Result<TextSearchConfigurationDefinition, Rejection> {
@@ -287,6 +294,7 @@ fn finish_definition(
         ));
     }
     Ok(TextSearchConfigurationDefinition {
+        schema_id,
         name,
         id: TextSearchConfigurationId::allocate(),
         protected: false,

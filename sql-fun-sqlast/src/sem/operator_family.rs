@@ -11,6 +11,7 @@ pub use alter::AlterOperatorFamily;
 
 use std::{collections::HashMap, sync::Arc};
 
+use crate::context::SchemaId;
 use crate::{
     ast::{Name, operator_family::CreateOperatorFamily as Syntax},
     context::{BaseParseContext, ParseContext},
@@ -315,14 +316,14 @@ pub(crate) fn require_index_method(
 pub(crate) fn creation_name(
     name: &Name,
     context: &mut impl ParseContext,
-) -> Result<Option<FullName>, AnalysisError> {
+) -> Result<Option<(FullName, SchemaId)>, AnalysisError> {
     let name = FullName::from_ast_name(name)?;
     if name.catalog().is_some() {
         report_family_problem(context, "cross-database operator family or class reference")?;
         return Ok(None);
     }
-    if let Some(schema) = postgres_creation_schema(context, name.schema()) {
-        return Ok(Some(name.replace_schema(&schema)));
+    if let Some((schema, id)) = postgres_creation_schema(context, name.schema()) {
+        return Ok(Some((name.replace_schema(&schema), id)));
     }
     let problem = name.schema().map_or_else(
         || "no schema selected for operator family or class creation".to_owned(),
@@ -335,13 +336,16 @@ pub(crate) fn creation_name(
 /// An analyzed standalone operator family declaration.
 #[derive(Clone, Debug)]
 pub struct CreateOperatorFamily {
-    definition: Option<OperatorFamily>,
+    definition: Option<(OperatorFamily, SchemaId)>,
 }
 
 impl CreateOperatorFamily {
     /// Definition supplied by an applicable declaration.
     pub const fn definition(&self) -> Option<&OperatorFamily> {
-        self.definition.as_ref()
+        match &self.definition {
+            Some((definition, _)) => Some(definition),
+            None => None,
+        }
     }
 
     pub(crate) fn analyze(
@@ -352,7 +356,7 @@ impl CreateOperatorFamily {
         if !require_index_method(method, context)? {
             return Ok(Self { definition: None });
         }
-        let Some(name) = creation_name(syntax.name(), context)? else {
+        let Some((name, id)) = creation_name(syntax.name(), context)? else {
             return Ok(Self { definition: None });
         };
         let key = OperatorFamilyKey::new(name, method);
@@ -367,13 +371,13 @@ impl CreateOperatorFamily {
             return Ok(Self { definition: None });
         }
         Ok(Self {
-            definition: Some(OperatorFamily::new(key)),
+            definition: Some((OperatorFamily::new(key), id)),
         })
     }
 
     pub(crate) fn apply<C: ParseContext>(&self, context: C) -> C {
-        if let Some(definition) = self.definition() {
-            context.publish_operator_family(definition)
+        if let Some((definition, id)) = &self.definition {
+            context.publish_operator_family(definition, Some(*id))
         } else {
             context
         }

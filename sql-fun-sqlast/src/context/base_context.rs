@@ -1,8 +1,12 @@
+#[cfg(not(test))]
 use crate::context::NamedCatalogKind;
+#[cfg(not(test))]
 use crate::context::NamedQuery;
+#[cfg(not(test))]
 use crate::context::NamedSummary;
 use crate::context::SchemaEntry;
 use crate::context::SchemaId;
+#[cfg(not(test))]
 use crate::context::base_parse_context::Listing;
 use crate::context::schema_file_context::layered_map::LayeredCatalogMap;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
@@ -851,6 +855,7 @@ impl BaseParseContext for BaseContext {
         }
     }
 
+    #[cfg(not(test))]
     fn named_summaries(&self, query: &NamedQuery<'_>) -> Vec<NamedSummary<'_>> {
         let mut listing = Listing::new(query);
         self.bootstrap_schemas

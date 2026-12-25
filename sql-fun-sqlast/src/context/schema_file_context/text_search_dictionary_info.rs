@@ -40,7 +40,9 @@ impl TextSearchDictionaryInfoWrite for SchemaFileContext {
             DependencyIdentity::TextSearchTemplate(definition.template().clone()),
             action.clone(),
         );
-        self.inner.catalog.register_namespace(name, action);
+        self.inner
+            .catalog
+            .register_namespace(definition.schema_id(), action);
         self.record_named_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, name);
         self
     }

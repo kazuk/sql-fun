@@ -1,6 +1,9 @@
+use crate::context::SchemaEntry;
+use crate::context::SchemaId;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
 use crate::sem::TableId;
+use crate::sem::search_path::qualified_namespace;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -183,10 +186,10 @@ mod test_type_deletion {
     }
 }
 impl SchemaCatalog {
-    pub(super) fn register_type_namespace(&mut self, name: &FullName) {
-        if let Some(id) = self.type_id_impl(name) {
+    pub(super) fn register_type_namespace(&mut self, schema: Option<SchemaId>, id: TypeId) {
+        if let Some(schema) = schema {
             self.register_namespace(
-                name,
+                schema,
                 DependentNamedType::registration(id, DependencyKind::Normal),
             );
         }
@@ -260,6 +263,9 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn deleted_schema(&self, name: &str) -> Option<(&SchemaEntry, &Option<SourcePathWithSpan>)> {
+        self.schemas.deleted(&name.to_owned())
+    }
     fn routines(&self) -> Option<&RoutineCatalog> {
         Some(&self.functions)
     }
@@ -549,7 +555,8 @@ impl TypeInfoWrite for SchemaFileContext {
     ) {
         self.inner.catalog.vacate_generated_array_name(name);
         self.inner.catalog.renamed_relations.remove(name);
-        self.inner
+        let id = self
+            .inner
             .catalog
             .types
             .insert_create_composite_type(name, create_comp_type);
@@ -565,13 +572,15 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .register_composite_collations(name, create_comp_type);
-        self.inner.catalog.register_type_namespace(name);
+        let schema = qualified_namespace(self, name);
+        self.inner.catalog.register_type_namespace(schema, id);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 
     fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner
+        let id = self
+            .inner
             .catalog
             .types
             .insert_create_domain(name, create_domain);
@@ -588,7 +597,8 @@ impl TypeInfoWrite for SchemaFileContext {
                 .register_domain_collation(name, collation);
         }
         self.inner.catalog.register_array_dependency(name);
-        self.inner.catalog.register_type_namespace(name);
+        let schema = qualified_namespace(self, name);
+        self.inner.catalog.register_type_namespace(schema, id);
         self.record_named_extension_member(ObjectKind::DOMAIN, name);
     }
 
@@ -596,14 +606,15 @@ impl TypeInfoWrite for SchemaFileContext {
         let id = self.type_id_impl(name);
         let catalog = &mut self.inner.catalog;
         catalog.vacate_generated_array_name(name);
-        catalog.types.store_definition(name, definition.clone(), id);
+        let id = catalog.types.store_definition(name, definition.clone(), id);
         if let Some(options) = definition.base_type_options()
             && let Some(Some(reference)) = options.element()
         {
             catalog.register_named_type_base(name, reference);
         }
         if definition.is_shell() {
-            self.inner.catalog.register_type_namespace(name);
+            let schema = qualified_namespace(self, name);
+            self.inner.catalog.register_type_namespace(schema, id);
             self.record_named_extension_member(ObjectKind::TYPE, name);
         } else if definition.has_postgres_array_type() {
             self.inner.catalog.register_array_dependency(name);
@@ -655,12 +666,14 @@ impl TypeInfoWrite for SchemaFileContext {
 
     fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
         self.inner.catalog.vacate_generated_array_name(name);
-        self.inner
+        let id = self
+            .inner
             .catalog
             .types
             .insert_create_enum(name, create_enum);
         self.inner.catalog.register_array_dependency(name);
-        self.inner.catalog.register_type_namespace(name);
+        let schema = qualified_namespace(self, name);
+        self.inner.catalog.register_type_namespace(schema, id);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 }

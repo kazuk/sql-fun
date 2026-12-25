@@ -669,9 +669,14 @@ impl RelationAlteration {
                 };
                 let action = AlterObjSubCommand::rename_to(&TableName::from(destination.clone()));
                 let mut change = AlterView::new(Some(id), None, &[action], source);
-                if let Some(reason) =
-                    Self::view_destination(context, name, &destination, view, schema_move)
-                {
+                if let Some(reason) = Self::view_destination(
+                    context,
+                    name,
+                    &destination,
+                    view,
+                    schema_move,
+                    &mut change,
+                ) {
                     let conflict = match &reason {
                         ViewAlterRejection::Occupied(conflict) => conflict,
                         _ => &target,
@@ -711,12 +716,16 @@ impl RelationAlteration {
         destination: &FullName,
         view: &ViewLike,
         schema_move: bool,
+        change: &mut AlterView,
     ) -> Option<ViewAlterRejection> {
         if schema_move && name == destination {
             return None;
         }
-        if schema_move && postgres_creation_schema(context, destination.schema()).is_none() {
-            return Some(ViewAlterRejection::MissingSchema(destination.clone()));
+        if schema_move {
+            let Some((_, schema)) = postgres_creation_schema(context, destination.schema()) else {
+                return Some(ViewAlterRejection::MissingSchema(destination.clone()));
+            };
+            change.set_destination_schema(schema);
         }
         if context.object_kind(destination).is_some()
             || context.get_type_impl(destination).is_some()

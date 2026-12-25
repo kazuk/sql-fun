@@ -138,7 +138,7 @@ impl AlterOperatorFamily {
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(syntax, &mut context)?;
         let context = if let Some(family) = &statement.updated {
-            context.publish_operator_family(family)
+            context.publish_operator_family(family, None)
         } else {
             context
         };
@@ -214,8 +214,10 @@ mod test_operator_family_layers {
             );
         }
         let key = OperatorFamilyKey::new(FullName::with_schema("public", "ops"), "btree");
+        use crate::context::OwnershipInfoRead;
+        let schema_id = base.schema_id("public");
         let parent = schema_layer(Path::new("operator-family-parent.sql"), &base.freeze())
-            .publish_operator_family(&OperatorFamily::new(key.clone()));
+            .publish_operator_family(&OperatorFamily::new(key.clone()), schema_id);
         let parent = apply(
             parent,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler; \

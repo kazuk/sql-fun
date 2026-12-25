@@ -5,7 +5,9 @@ mod drop;
 pub use alter::AlterOperator;
 pub use drop::{CascadeRemoval, CascadeTarget, DropOperator, DropOperatorTarget};
 
+use crate::context::SchemaId;
 use crate::sem::OperatorLookupService;
+use crate::sem::search_path::postgres_creation_schema;
 use crate::{
     StringSpan,
     ast::{
@@ -13,7 +15,7 @@ use crate::{
         create_operator::{self as ast, OperatorOption, OperatorOptionValue},
     },
     context::{BaseParseContext, OperatorInfoRead, ParseContext},
-    names::{FullName, OperatorName, SchemaName},
+    names::{FullName, OperatorName},
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, ExactFunction,
         OperatorDefinition, OwnershipIdentity, TypeReference, UnaryOperatorDefinition,
@@ -216,6 +218,37 @@ impl OperatorIdentity {
             }
             OperatorDefinition::LeftUnary(_) => {}
         }
+    }
+
+    pub(crate) fn move_overload(
+        &self,
+        source: &mut OperatorDefinition,
+        target: &mut OperatorDefinition,
+    ) -> Result<(), AnalysisError> {
+        match (source, target) {
+            (OperatorDefinition::Binary(from), OperatorDefinition::Binary(to)) => {
+                Self::transfer_overload(from, to, |entry| {
+                    self.left.as_ref() == Some(entry.left_arg_type())
+                        && &self.right == entry.right_arg_type()
+                })
+            }
+            (OperatorDefinition::RightUnary(from), OperatorDefinition::RightUnary(to)) => {
+                Self::transfer_overload(from, to, |entry| &self.right == entry.arg_type())
+            }
+            _ => AnalysisError::raise_unexpected_none("operator arity"),
+        }
+    }
+
+    fn transfer_overload<T>(
+        from: &mut Vec<T>,
+        to: &mut Vec<T>,
+        matches: impl Fn(&T) -> bool,
+    ) -> Result<(), AnalysisError> {
+        let Some(index) = from.iter().position(matches) else {
+            return AnalysisError::raise_unexpected_none("bound operator overload");
+        };
+        to.push(from.remove(index));
+        Ok(())
     }
 
     pub(crate) fn remove_from(&self, definition: &mut OperatorDefinition) {
@@ -425,6 +458,7 @@ impl OperatorLinks {
 /// An analyzed CREATE OPERATOR declaration.
 #[derive(Clone, Debug)]
 pub struct CreateOperator {
+    schema_id: Option<SchemaId>,
     identity: Option<OperatorIdentity>,
     implementation: Option<ExactFunction>,
     links: OperatorLinks,
@@ -432,6 +466,9 @@ pub struct CreateOperator {
 }
 
 impl CreateOperator {
+    pub(crate) const fn schema_id(&self) -> SchemaId {
+        self.schema_id.expect("validated operator")
+    }
     /// Whether the declaration can be published in the analysis catalog.
     pub const fn applicable(&self) -> bool {
         self.applicable
@@ -497,6 +534,7 @@ impl CreateOperator {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut analysis = Declaration {
+            schema_id: None,
             context,
             applicable: true,
         };
@@ -526,6 +564,7 @@ impl CreateOperator {
             identity,
             implementation,
             links,
+            schema_id: analysis.schema_id,
             applicable: analysis.applicable,
         })
     }
@@ -542,6 +581,7 @@ fn builtin(name: &str) -> TypeReference {
 }
 
 struct Declaration<'a, C> {
+    schema_id: Option<SchemaId>,
     context: &'a mut C,
     applicable: bool,
 }
@@ -576,7 +616,9 @@ impl<C: ParseContext> Declaration<'_, C> {
                 )?;
                 return Ok(None);
             }
-            self.creation_name(&name, None)?
+            let (name, id) = self.creation_name(&name, None)?.unzip();
+            self.schema_id = id;
+            name
         } else {
             None
         };
@@ -696,25 +738,12 @@ impl<C: ParseContext> Declaration<'_, C> {
         &mut self,
         name: &FullName,
         span: Option<StringSpan>,
-    ) -> Result<Option<FullName>, AnalysisError> {
-        let exists = |schema: &SchemaName| {
-            matches!(
-                schema.as_str(),
-                "public" | "pg_catalog" | "information_schema"
-            ) || self.context.schema_definition(schema.as_str()).is_some()
-        };
+    ) -> Result<Option<(FullName, SchemaId)>, AnalysisError> {
+        if let Some((schema, id)) = postgres_creation_schema(self.context, name.schema()) {
+            return Ok(Some((name.replace_schema(&schema), id)));
+        }
         if let Some(schema) = name.schema() {
-            if exists(schema) {
-                return Ok(Some(name.clone()));
-            }
             self.reject(&format!("schema {schema} does not exist"), span)?;
-        } else if let Some(schema) = self
-            .context
-            .get_search_path()
-            .iter()
-            .find(|schema| exists(schema))
-        {
-            return Ok(Some(name.replace_schema(schema)));
         } else {
             self.reject("no existing schema selected for operator creation", span)?;
         }
@@ -928,7 +957,7 @@ impl<C: ParseContext> Declaration<'_, C> {
                 self.reject("the referenced operator name is invalid", option.location())?;
                 return Ok(None);
             }
-            let Some(name) = self.creation_name(&name, option.location())? else {
+            let Some((name, _)) = self.creation_name(&name, option.location())? else {
                 return Ok(None);
             };
             identity.related(OperatorName::from_full_name(&name), commutator)

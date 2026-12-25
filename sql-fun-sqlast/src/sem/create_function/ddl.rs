@@ -1,8 +1,10 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::context::SchemaId;
 use crate::context::TypeId;
 use crate::sem::create_function::FunctionDeclarationOutcome;
 use crate::sem::create_function::ImplicitShell;
+use crate::sem::search_path::postgres_creation_schema;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
@@ -10,7 +12,7 @@ use crate::{
         ddl::{Function as AstFunction, FunctionOption as AstFunctionOption},
     },
     context::ParseContext,
-    names::{FullName, SchemaName},
+    names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateFunction,
         FunctionOverloadCollection, FunctionParam, FunctionVolatility, LanguageDefinition,
@@ -335,7 +337,9 @@ impl CreateFunction {
             declaration.reject(function, reason, context)?;
             return Ok(None);
         }
-        let Some(name) = Self::shell_creation_name(name, function, declaration, context)? else {
+        let Some((name, schema_id)) =
+            Self::shell_creation_name(name, function, declaration, context)?
+        else {
             return Ok(None);
         };
         if !context.permits_type_creation(&name)? {
@@ -348,6 +352,7 @@ impl CreateFunction {
         let id = TypeId::allocate();
         let definition = TypeDefinition::shell(TypeReference::concrete_type_ref(&name, false));
         *declaration = FunctionDeclarationOutcome::Applicable(Some(Box::new(ImplicitShell {
+            schema_id,
             id,
             definition,
         })));
@@ -359,24 +364,12 @@ impl CreateFunction {
         function: &FullName,
         declaration: &mut FunctionDeclarationOutcome,
         context: &mut impl ParseContext,
-    ) -> Result<Option<FullName>, AnalysisError> {
-        let schema_exists = |schema: &SchemaName| {
-            matches!(
-                schema.as_str(),
-                "public" | "pg_catalog" | "information_schema"
-            ) || context.schema_definition(schema.as_str()).is_some()
-        };
+    ) -> Result<Option<(FullName, SchemaId)>, AnalysisError> {
+        if let Some((schema, id)) = postgres_creation_schema(context, name.schema()) {
+            return Ok(Some((name.replace_schema(&schema), id)));
+        }
         if let Some(schema) = name.schema() {
-            if schema_exists(schema) {
-                return Ok(Some(name.clone()));
-            }
             declaration.reject(function, format!("schema {schema} does not exist"), context)?;
-        } else if let Some(schema) = context
-            .get_search_path()
-            .iter()
-            .find(|schema| schema_exists(schema))
-        {
-            return Ok(Some(name.replace_schema(schema)));
         } else {
             declaration.reject(
                 function,

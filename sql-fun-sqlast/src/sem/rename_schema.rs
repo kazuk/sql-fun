@@ -2,7 +2,7 @@ use crate::sem::problem::CreationProblem;
 use crate::{
     StringSpan,
     ast::{self, ObjectKind},
-    context::ParseContext,
+    context::{ParseContext, SchemaId},
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, OwnershipIdentity, SemAst,
@@ -15,12 +15,16 @@ use crate::{
 pub struct RenameSchema {
     original: FullName,
     destination: String,
-    resolved: bool,
+    resolved: Option<SchemaId>,
     applicable: bool,
     source: Option<SourcePathWithSpan>,
 }
 
 impl RenameSchema {
+    pub(crate) const fn schema_id(&self) -> Option<SchemaId> {
+        self.resolved
+    }
+
     /// Requested source schema.
     pub fn original(&self) -> &str {
         self.original.name().as_str()
@@ -45,7 +49,7 @@ impl RenameSchema {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if self.resolved {
+        if self.resolved.is_some() {
             visitor.schema_namespace(&self.original)?;
         }
         Ok(())
@@ -56,14 +60,15 @@ impl RenameSchema {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let original = FullName::from_local_name(ast.original());
-        let request = RequestedIdentity::new(
-            &OwnershipIdentity::named(ObjectKind::SCHEMA, &original),
-            &[],
-        );
-        let target = request.resolve(context);
-        let resolved = target.identity().is_some();
+        let resolved = context.schema_id(ast.original());
         let source = context.get_source_path_with_span().cloned();
-        let applicable = if !resolved {
+        let applicable = if resolved.is_none() {
+            let request = RequestedIdentity::new(
+                &OwnershipIdentity::named(ObjectKind::SCHEMA, &original),
+                &[],
+            );
+
+            let target = request.resolve(context);
             context.report_analysis_problem(AnalysisProblem::ownership_target(&target))?;
             false
         } else if context.schema_definition(ast.destination()).is_some() {

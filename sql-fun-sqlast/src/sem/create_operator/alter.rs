@@ -53,6 +53,7 @@ impl AlterOperator {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut analysis = Declaration {
+            schema_id: None,
             context,
             applicable: true,
         };

@@ -1,3 +1,4 @@
+use crate::context::SchemaId;
 use crate::sem::{OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, TypeReference};
 
 /// Read access to the effective operator family catalog.
@@ -39,8 +40,10 @@ pub trait OperatorFamilyInfoWrite: Sized {
         self,
         class: &OperatorClassDefinition,
         family: &OperatorFamily,
+        schema_id: SchemaId,
     ) -> Self;
 
-    /// Publish a validated complete family snapshot.
-    fn publish_operator_family(self, family: &OperatorFamily) -> Self;
+    /// Publish a validated complete family snapshot. Supply the creation schema
+    /// for a new family. Updates preserve the existing namespace edge.
+    fn publish_operator_family(self, family: &OperatorFamily, schema_id: Option<SchemaId>) -> Self;
 }

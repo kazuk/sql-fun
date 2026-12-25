@@ -1,3 +1,4 @@
+use crate::context::SchemaId;
 use crate::{
     ast::Dialect,
     context::{BaseParseContext, ParseContext},
@@ -70,26 +71,15 @@ where
 pub(crate) fn postgres_creation_schema(
     context: &impl BaseParseContext,
     requested: Option<&SchemaName>,
-) -> Option<SchemaName> {
-    let exists = |schema: &SchemaName| {
-        matches!(
-            schema.as_str(),
-            "public" | "pg_catalog" | "information_schema"
-        ) || context.schema_definition(schema.as_str()).is_some()
-    };
-
-    if let Some(schema) = requested {
-        if exists(schema) {
-            Some(schema.clone())
-        } else {
-            None
-        }
-    } else {
+) -> Option<(SchemaName, SchemaId)> {
+    let resolve = |schema: &SchemaName| {
         context
-            .get_search_path()
-            .iter()
-            .find(|schema| exists(schema))
-            .cloned()
+            .schema_id(schema.as_str())
+            .map(|id| (schema.clone(), id))
+    };
+    match requested {
+        Some(schema) => resolve(schema),
+        None => context.get_search_path().iter().find_map(resolve),
     }
 }
 
@@ -204,5 +194,18 @@ pub(crate) fn postgres_local_name<'a>(
             Ok(FullName::with_schema(schema, local))
         }
         _ => Err(DatabaseNameError::InvalidName),
+    }
+}
+
+// Some declarations accept qualified names from partial catalogs. Bind only
+// the supplied namespace, without searching the path or allocating an ID.
+pub(crate) fn qualified_namespace(
+    context: &impl BaseParseContext,
+    name: &FullName,
+) -> Option<SchemaId> {
+    if Dialect::from(context.metadata()) == Dialect::postgres() {
+        context.schema_id(name.schema()?.as_str())
+    } else {
+        None
     }
 }

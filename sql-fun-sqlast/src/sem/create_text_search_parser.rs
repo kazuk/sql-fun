@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::context::SchemaId;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
@@ -21,11 +22,15 @@ use crate::{
 /// Catalog identity and resolved routines for a PostgreSQL text search parser.
 #[derive(Clone, Debug)]
 pub struct TextSearchParserDefinition {
+    schema_id: SchemaId,
     name: FullName,
     callbacks: BTreeMap<TextSearchParserCallbackKind, OwnershipIdentity>,
 }
 
 impl TextSearchParserDefinition {
+    pub(crate) const fn schema_id(&self) -> SchemaId {
+        self.schema_id
+    }
     /// Qualified parser name.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -221,7 +226,7 @@ impl CreateTextSearchParser {
     ) -> Result<Self, AnalysisError> {
         let target = creation_name(syntax.name(), context);
         let (options, first_error) = AnalyzedParserOptions::analyze(syntax, context);
-        let name = target.as_ref().ok().cloned();
+        let name = target.as_ref().ok().map(|(name, _)| name.clone());
         let applicability = target.and_then(|name| match first_error {
             Some(error) => Err(error),
             None => finish_definition(name, &options, context),
@@ -268,7 +273,7 @@ struct ValidationError {
 }
 
 fn finish_definition(
-    name: FullName,
+    (name, schema_id): (FullName, SchemaId),
     options: &AnalyzedParserOptions,
     context: &impl ParseContext,
 ) -> Result<TextSearchParserDefinition, ValidationError> {
@@ -281,6 +286,7 @@ fn finish_definition(
         });
     }
     Ok(TextSearchParserDefinition {
+        schema_id,
         name,
         callbacks: options.bindings.clone(),
     })
@@ -382,14 +388,17 @@ fn bind_callback(
     failure
 }
 
-fn creation_name(written: &Name, context: &impl ParseContext) -> Result<FullName, ValidationError> {
+fn creation_name(
+    written: &Name,
+    context: &impl ParseContext,
+) -> Result<(FullName, SchemaId), ValidationError> {
     let name = postgres_local_name(written.parts(), context).map_err(|error| ValidationError {
         failure: Failure::from_name_error(&error, Failure::InvalidTarget),
         message: error.to_string(),
         location: None,
     })?;
-    if let Some(schema) = postgres_creation_schema(context, name.schema()) {
-        return Ok(name.replace_schema(&schema));
+    if let Some((schema, schema_id)) = postgres_creation_schema(context, name.schema()) {
+        return Ok((name.replace_schema(&schema), schema_id));
     }
     Err(ValidationError {
         failure: Failure::MissingSchema,

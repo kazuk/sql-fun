@@ -1,5 +1,6 @@
 //! PostgreSQL text search template declaration analysis and application.
 
+use crate::context::SchemaId;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
@@ -19,12 +20,16 @@ use crate::{
 /// Catalog identity and resolved routines for a PostgreSQL text search template.
 #[derive(Clone, Debug)]
 pub struct TextSearchTemplateDefinition {
+    schema_id: SchemaId,
     name: FullName,
     init: Option<OwnershipIdentity>,
     lexize: OwnershipIdentity,
 }
 
 impl TextSearchTemplateDefinition {
+    pub(crate) const fn schema_id(&self) -> SchemaId {
+        self.schema_id
+    }
     /// Qualified template name.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -171,7 +176,7 @@ impl CreateTextSearchTemplate {
             options.push(outcome);
         }
 
-        let name = target.as_ref().ok().cloned();
+        let name = target.as_ref().ok().map(|(name, _)| name.clone());
         let applicability = target.and_then(|name| match first_error {
             Some(error) => Err(error),
             None => finish_definition(name, init, lexize, context),
@@ -322,7 +327,7 @@ struct ValidationError {
 }
 
 fn finish_definition(
-    name: FullName,
+    (name, schema_id): (FullName, SchemaId),
     init: Option<OwnershipIdentity>,
     lexize: Option<OwnershipIdentity>,
     context: &impl ParseContext,
@@ -339,7 +344,12 @@ fn finish_definition(
             location: None,
         });
     }
-    Ok(TextSearchTemplateDefinition { name, init, lexize })
+    Ok(TextSearchTemplateDefinition {
+        schema_id,
+        name,
+        init,
+        lexize,
+    })
 }
 
 fn analyze_option(
@@ -433,14 +443,17 @@ fn bind_callback(
     failure
 }
 
-fn creation_name(written: &Name, context: &impl ParseContext) -> Result<FullName, ValidationError> {
+fn creation_name(
+    written: &Name,
+    context: &impl ParseContext,
+) -> Result<(FullName, SchemaId), ValidationError> {
     let name = postgres_local_name(written.parts(), context).map_err(|error| ValidationError {
         failure: Failure::from_name_error(&error, Failure::InvalidTarget),
         message: error.to_string(),
         location: None,
     })?;
-    if let Some(schema) = postgres_creation_schema(context, name.schema()) {
-        return Ok(name.replace_schema(&schema));
+    if let Some((schema, schema_id)) = postgres_creation_schema(context, name.schema()) {
+        return Ok((name.replace_schema(&schema), schema_id));
     }
     Err(ValidationError {
         failure: Failure::MissingSchema,

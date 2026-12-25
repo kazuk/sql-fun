@@ -1,4 +1,5 @@
-use crate::context::OwnershipInfoRead;
+use crate::context::SchemaId;
+use crate::sem::search_path::qualified_namespace;
 use crate::sem::{RemovalCause, SequenceId, SourcePathWithSpan, TableId};
 use std::collections::HashSet;
 
@@ -277,9 +278,12 @@ impl SequenceInfoWrite for SchemaFileContext {
         )? {
             return Ok(self);
         }
-        self.inner
-            .catalog
-            .store_sequence(&name, &create_sequence.with_catalog_name(&name));
+        let schema = qualified_namespace(&self, &name);
+        self.inner.catalog.create_sequence(
+            schema,
+            &name,
+            &create_sequence.with_catalog_name(&name),
+        );
         self.record_named_extension_member(ObjectKind::SEQUENCE, &name);
         Ok(self)
     }
@@ -757,7 +761,13 @@ impl SchemaFileContext {
         let old = old.clone();
         let mut updated = sequence.with_catalog_name(new);
         updated.apply_alter(statement)?;
-        self.inner.catalog.relocate_sequence(&old, new, &updated)
+        let schema = match statement.schema_move() {
+            Some(change) => change.schema_id(),
+            None => None,
+        };
+        self.inner
+            .catalog
+            .relocate_sequence(&old, new, &updated, schema)
     }
 }
 
@@ -767,15 +777,14 @@ impl SchemaCatalog {
         old: &FullName,
         new: &FullName,
         definition: &CreateSequence,
+        schema: Option<SchemaId>,
     ) -> Result<(), AnalysisError> {
         self.sequences.rekey(old, new)?;
-        if old.schema() != new.schema()
-            && let Some(schema) = old.schema()
-            && let Some(id) = OwnershipInfoRead::schema_id(self, schema.as_str())
-        {
-            self.unregister_dependency(
-                &DependencyIdentity::Schema(id),
-                &DependencyIdentity::Sequence(definition.id()),
+        if let Some(schema) = schema {
+            self.unregister_namespace(&DependencyIdentity::Sequence(definition.id()));
+            self.register_namespace(
+                schema,
+                OwnedSequence::registration(definition.id(), DependencyKind::Normal),
             );
         }
         self.renamed_relations.insert(old.clone());

@@ -549,8 +549,11 @@ impl ForeignTableDefinition {
         } else {
             FullName::new(&None, &self.name.schema().cloned(), to.name())
         };
-        if moving && postgres_creation_schema(context, destination.schema()).is_none() {
-            return Ok(Err(ForeignAlterProblem::missing_schema(&destination)));
+        if moving {
+            let Some((_, id)) = postgres_creation_schema(context, destination.schema()) else {
+                return Ok(Err(ForeignAlterProblem::missing_schema(&destination)));
+            };
+            self.schema_id = Some(id);
         }
         if !(moving && self.name == destination)
             && (context.object_kind(&destination).is_some()

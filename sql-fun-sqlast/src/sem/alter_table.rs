@@ -1,4 +1,5 @@
 use crate::ast::AlterRelationKind;
+use crate::context::SchemaId;
 use crate::sem::AlterForeignTable;
 use crate::sem::SemAst;
 use crate::sem::{InheritanceChange, PartitionChange, TableId, TypedTableChange};
@@ -31,6 +32,7 @@ use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub(crate) struct TableSchemaMove {
+    schema_id: SchemaId,
     row: TypeId,
     array: Option<FullName>,
     indexes: Vec<(IndexId, FullName, FullName)>,
@@ -44,7 +46,8 @@ impl TableSchemaMove {
         original: &FullName,
         destination: &FullName,
     ) -> Result<Option<Self>, AnalysisError> {
-        let Some(schema) = postgres_creation_schema(context, destination.schema()) else {
+        let Some((schema, schema_id)) = postgres_creation_schema(context, destination.schema())
+        else {
             context.report_analysis_problem(AnalysisProblem::query_analysis(
                 QueryAnalysisStage::Analysis,
                 &format!("schema {} does not exist", destination.schema().unwrap()),
@@ -69,6 +72,7 @@ impl TableSchemaMove {
             return Ok(None);
         }
         let mut plan = Self {
+            schema_id,
             row,
             array,
             indexes: Vec::new(),
@@ -757,6 +761,8 @@ pub enum ViewAlterRejection {
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub struct AlterView {
     #[getter(skip)]
+    destination_schema: Option<SchemaId>,
+    #[getter(skip)]
     rejected: Option<Box<(ViewAlterRejection, Statement)>>,
     #[getter(skip)]
     bulk_targets: Option<Vec<ViewId>>,
@@ -769,6 +775,12 @@ pub struct AlterView {
 }
 
 impl AlterView {
+    pub(crate) const fn destination_schema(&self) -> Option<SchemaId> {
+        self.destination_schema
+    }
+    pub(super) const fn set_destination_schema(&mut self, id: SchemaId) {
+        self.destination_schema = Some(id);
+    }
     /// Whether this statement can update the catalog, independent of diagnostics.
     pub fn can_apply(&self) -> bool {
         self.rejected.is_none() && self.replica_identity_applicability() != Some(false)
@@ -864,6 +876,7 @@ impl AlterView {
             view,
             rejected: None,
             bulk_targets: None,
+            destination_schema: None,
             ineligible_relation: ineligible_relation.cloned(),
             commands: commands.to_vec(),
             source_location: source.cloned(),

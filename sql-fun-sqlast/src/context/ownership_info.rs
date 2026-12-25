@@ -60,7 +60,7 @@ pub trait OwnershipInfoRead {
     }
     /// Retained schema DDL by exact global schema name.
     fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
-        Some(&self.schema_entry(name)?.definition)
+        Some(self.schema_entry(name)?.definition())
     }
 
     /// Retained routine DDL, one definition per exact input signature.
@@ -100,6 +100,9 @@ pub struct SchemaEntry {
 impl SchemaEntry {
     pub(super) const fn id(&self) -> SchemaId {
         self.id
+    }
+    pub(super) const fn definition(&self) -> &CreateSchema {
+        &self.definition
     }
     pub(super) const fn definition_mut(&mut self) -> &mut CreateSchema {
         &mut self.definition

@@ -5,7 +5,7 @@ use crate::{
         ddl::FunctionOption,
         deparse::{SqlEmit, SqlWriter},
     },
-    context::ParseContext,
+    context::{ParseContext, SchemaId},
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, CreateFunction, OwnershipIdentity,
@@ -175,13 +175,17 @@ impl ProcedureAction {
         }
     }
 
-    fn validate(&self, context: &impl ParseContext) -> Option<AnalysisProblem> {
+    fn validate(
+        &self,
+        context: &impl ParseContext,
+        destination_schema: &mut Option<SchemaId>,
+    ) -> Option<AnalysisProblem> {
         match self {
             Self::Attributes(attributes) => Self::validate_attributes(attributes),
             Self::AddDependency(name) | Self::RemoveDependency(name) => {
                 Self::validate_extension(name, context)
             }
-            Self::SetSchema(schema) => Self::validate_schema(schema, context),
+            Self::SetSchema(schema) => Self::validate_schema(schema, context, destination_schema),
             Self::Rename(_) => None,
         }
     }
@@ -207,8 +211,13 @@ impl ProcedureAction {
         }
     }
 
-    fn validate_schema(schema: &str, context: &impl ParseContext) -> Option<AnalysisProblem> {
-        if context.schema_definition(schema).is_some() {
+    fn validate_schema(
+        schema: &str,
+        context: &impl ParseContext,
+        destination_schema: &mut Option<SchemaId>,
+    ) -> Option<AnalysisProblem> {
+        *destination_schema = context.schema_id(schema);
+        if destination_schema.is_some() {
             return None;
         }
         let missing =
@@ -252,6 +261,7 @@ impl ProcedureAction {
 /// Analyzed statement including any rejected lookup or change.
 #[derive(Clone, Debug)]
 pub struct AlterProcedure {
+    destination_schema: Option<SchemaId>,
     target: OwnershipLookup,
     action: ProcedureAction,
     destination: Option<FullName>,
@@ -260,6 +270,9 @@ pub struct AlterProcedure {
 }
 
 impl AlterProcedure {
+    pub(crate) const fn destination_schema(&self) -> Option<SchemaId> {
+        self.destination_schema
+    }
     fn new(
         target: OwnershipLookup,
         action: ProcedureAction,
@@ -271,6 +284,7 @@ impl AlterProcedure {
             action,
             problem,
             destination: None,
+            destination_schema: None,
             source: source.cloned(),
         }
     }
@@ -311,12 +325,14 @@ impl AlterProcedure {
         )?;
         let target = request.resolve_procedure(ast.target(), context);
         let action = ProcedureAction::try_from(ast.change())?;
+        let mut destination_schema = None;
         let problem = if target.identity().is_none() {
             Some(AnalysisProblem::ownership_target(&target))
         } else {
-            action.validate(context)
+            action.validate(context, &mut destination_schema)
         };
         let mut statement = Self::new(target, action, problem, context.get_source_path_with_span());
+        statement.destination_schema = destination_schema;
         if statement.applicable() {
             statement.validate_destination(context);
         }

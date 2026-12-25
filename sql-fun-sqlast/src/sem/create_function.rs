@@ -1,5 +1,6 @@
 mod aggregate;
 pub use self::aggregate::AggregateSupport;
+use crate::context::SchemaId;
 use crate::sem::{AnalysisError, traversal::SemanticVisitor};
 mod ddl;
 use crate::{
@@ -59,6 +60,7 @@ impl ProcedureMetadata {
 /// Analyzed CREATE FUNCTION statement.
 #[derive(Debug, Clone)]
 pub struct CreateFunction {
+    schema_id: Option<SchemaId>,
     replace: bool,
     language: Option<OwnershipLookup>,
     outcome: FunctionDeclarationOutcome,
@@ -86,6 +88,7 @@ enum FunctionDeclarationOutcome {
 
 #[derive(Debug, Clone)]
 struct ImplicitShell {
+    schema_id: SchemaId,
     id: TypeId,
     definition: TypeDefinition,
 }
@@ -115,6 +118,12 @@ impl CreateFunction {
         self.outcome.shell().map(|shell| &shell.definition)
     }
 
+    pub(crate) const fn schema_id(&self) -> Option<SchemaId> {
+        self.schema_id
+    }
+    pub(crate) fn implicit_shell_schema(&self) -> Option<SchemaId> {
+        self.outcome.shell().map(|shell| shell.schema_id)
+    }
     pub(crate) fn implicit_shell_id(&self) -> Option<TypeId> {
         self.outcome.shell().map(|shell| shell.id)
     }
@@ -232,6 +241,7 @@ impl CreateFunction {
             object_kind: ObjectKind::from(20),
             procedure: None,
             name: name.clone(),
+            schema_id: None,
             overloads: overloads.clone(),
             returning_columdef: returning_columns.clone(),
         }

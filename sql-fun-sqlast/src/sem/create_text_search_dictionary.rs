@@ -1,5 +1,6 @@
 //! PostgreSQL text search dictionary declaration analysis and application.
 
+use crate::context::SchemaId;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::Literal,
@@ -19,11 +20,15 @@ use crate::{
 /// Catalog identity of a PostgreSQL text search dictionary and its template.
 #[derive(Clone, Debug)]
 pub struct TextSearchDictionaryDefinition {
+    schema_id: SchemaId,
     name: FullName,
     template: FullName,
 }
 
 impl TextSearchDictionaryDefinition {
+    pub(crate) const fn schema_id(&self) -> SchemaId {
+        self.schema_id
+    }
     /// Qualified dictionary name.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -258,13 +263,14 @@ fn resolve_definition(
         )
         .problem(error.to_string(), None)
     })?;
-    let schema = postgres_creation_schema(context, target.schema()).ok_or_else(|| {
-        let message = target.schema().map_or_else(
-            || "no schema selected for text search dictionary creation".to_owned(),
-            |schema| format!("schema {schema} does not exist"),
-        );
-        TextSearchDictionaryFailure::MissingCreationSchema.problem(message, None)
-    })?;
+    let (schema, schema_id) =
+        postgres_creation_schema(context, target.schema()).ok_or_else(|| {
+            let message = target.schema().map_or_else(
+                || "no schema selected for text search dictionary creation".to_owned(),
+                |schema| format!("schema {schema} does not exist"),
+            );
+            TextSearchDictionaryFailure::MissingCreationSchema.problem(message, None)
+        })?;
     let name = target.replace_schema(&schema);
     *resolved_name = Some(name.clone());
     let template = select_template(syntax, context, resolved_template)?;
@@ -280,6 +286,7 @@ fn resolve_definition(
         ));
     }
     Ok(TextSearchDictionaryDefinition {
+        schema_id,
         name,
         template: template.name().clone(),
     })

@@ -168,13 +168,9 @@ impl SchemaFileContext {
         let action = DependencyRegistration::extension_removal(name, DependencyKind::Normal);
         self.inner
             .catalog
-            .clear_dependency_sources_matching(action.dependent(), |kind| {
-                kind == DependencyKind::Normal
+            .clear_matching_edges(action.dependent(), |target, kind| {
+                kind == DependencyKind::Normal && matches!(target, DependencyIdentity::Extension(_))
             });
-        let schema = self.extension_schema(name).map(str::to_owned);
-        self.inner
-            .catalog
-            .register_installation_schema(name, schema.as_deref());
         for requirement in requires {
             self.register_dependency(
                 DependencyIdentity::Extension(requirement.clone()),
@@ -3283,13 +3279,26 @@ mod test_schema_removal {
         };
         let removed = apply(layer, r#"DROP SCHEMA "a.b""#)?;
         assert!(removed.schema_definition("a.b").is_none());
-        let fresh = apply(removed, r#"CREATE SCHEMA "a.b""#)?;
+        let key = "a.b".to_owned();
+        let removed = removed.freeze();
+        let layer = child(removed.clone());
+        let (deleted, source) = layer.inner.catalog.schemas.deleted(&key).unwrap();
+        assert!(deleted.definition().owner().is_some());
+        let source = source.as_ref().unwrap();
+        use crate::test_helpers::source_span;
+        let expected = source_span();
+        assert_eq!(source.source_path(), expected.source_path());
+        assert_eq!(source.span(), expected.span());
+        let fresh = apply(layer, r#"CREATE SCHEMA "a.b""#)?;
+        assert!(fresh.inner.catalog.schemas.deleted(&key).is_none());
+        assert!(child(removed).inner.catalog.schemas.deleted(&key).is_some());
         let definition = fresh.schema_definition("a.b").unwrap();
         assert!(definition.owner().is_none());
         assert!(definition.privilege_declarations().is_empty());
         let frozen = fresh.freeze();
         assert_eq!(frozen.schema_comment("a.b"), None);
         let fresh = child(frozen);
+        assert!(fresh.inner.catalog.schemas.deleted(&key).is_none());
         let updated = apply(fresh, r#"COMMENT ON SCHEMA "a.b" IS 'new'"#)?;
         assert_eq!(updated.freeze().schema_comment("a.b"), Some("new"));
         Ok(())
@@ -5791,11 +5800,19 @@ impl SchemaCatalog {
         identity: &DependencyIdentity,
         matches: impl Fn(DependencyKind) -> bool,
     ) {
+        self.clear_matching_edges(identity, |_, kind| matches(kind));
+    }
+
+    pub(super) fn clear_matching_edges(
+        &mut self,
+        identity: &DependencyIdentity,
+        matches: impl Fn(&DependencyIdentity, DependencyKind) -> bool,
+    ) {
         for target in self.dependency_targets(identity).to_vec() {
             if self
                 .registered_dependents(&target)
                 .iter()
-                .any(|edge| edge.dependent() == identity && matches(edge.kind()))
+                .any(|edge| edge.dependent() == identity && matches(&target, edge.kind()))
             {
                 self.unregister_dependency(&target, identity);
             }

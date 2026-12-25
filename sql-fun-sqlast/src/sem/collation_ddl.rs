@@ -1,5 +1,6 @@
 //! Resolve standalone PostgreSQL collation DDL before changing the effective catalog.
 
+use crate::context::SchemaId;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -29,7 +30,7 @@ use crate::{
 pub struct CreateCollation {
     target: Option<FullName>,
     source: Option<CatalogNameLookup>,
-    definition: Option<CollationDefinition>,
+    definition: Option<(CollationDefinition, SchemaId)>,
     failure: Option<Box<AnalysisProblem>>,
     if_not_exists: bool,
 }
@@ -51,7 +52,10 @@ impl CreateCollation {
     }
     /// Definition to install, absent for rejected or skipped declarations.
     pub const fn definition(&self) -> Option<&CollationDefinition> {
-        self.definition.as_ref()
+        match &self.definition {
+            Some((definition, _)) => Some(definition),
+            None => None,
+        }
     }
     /// Rejection reason, absent on success or IF NOT EXISTS skip.
     pub fn failure(&self) -> Option<&AnalysisProblem> {
@@ -88,7 +92,7 @@ impl CreateCollation {
     ) -> Result<(), Box<AnalysisProblem>> {
         let target =
             postgres_local_name(ast.name().parts(), context).map_err(|e| invalid(e.to_string()))?;
-        let schema = postgres_creation_schema(context, target.schema())
+        let (schema, schema_id) = postgres_creation_schema(context, target.schema())
             .ok_or_else(|| invalid(format!("no creation schema for {target}")))?;
         let name = target.replace_schema(&schema);
         self.target = Some(name.clone());
@@ -124,7 +128,7 @@ impl CreateCollation {
                 ))));
             }
         } else {
-            self.definition = Some(definition)
+            self.definition = Some((definition, schema_id))
         }
         Ok(())
     }
@@ -135,8 +139,8 @@ impl CreateCollation {
         mut context: C,
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(ast, if_not_exists, &mut context)?;
-        if let Some(definition) = statement.definition() {
-            context = context.install_collation(definition);
+        if let Some((definition, id)) = &statement.definition {
+            context = context.install_collation(*id, definition);
         }
         Ok(AstAndContextPair::new(
             SemAst::CreateCollation(Box::new(statement)),

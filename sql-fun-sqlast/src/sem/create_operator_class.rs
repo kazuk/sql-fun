@@ -1,5 +1,6 @@
 //! PostgreSQL operator class declaration and atomic catalog application.
 
+use crate::context::SchemaId;
 use crate::{
     ast::{
         TypeName,
@@ -27,7 +28,7 @@ pub struct CreateOperatorClass {
     family: Option<OperatorFamilyKey>,
     members: Vec<MemberAnalysis>,
     failures: Vec<ClassFailure>,
-    change: Option<(OperatorClassDefinition, OperatorFamily)>,
+    change: Option<(OperatorClassDefinition, OperatorFamily, SchemaId)>,
 }
 
 /// A declaration outcome that prevents catalog publication.
@@ -72,7 +73,7 @@ struct BoundMemberAnalysis {
 impl CreateOperatorClass {
     /// Definition published by an applicable declaration.
     pub fn definition(&self) -> Option<&OperatorClassDefinition> {
-        self.change.as_ref().map(|(definition, _)| definition)
+        self.change.as_ref().map(|(definition, _, _)| definition)
     }
 
     /// Name as written in the declaration.
@@ -124,10 +125,11 @@ impl CreateOperatorClass {
         syntax: &Syntax,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
+        let target = creation_name(syntax.name(), context)?;
         let method = syntax.access_method();
         let mut statement = Self {
             syntax: syntax.clone(),
-            name: creation_name(syntax.name(), context)?,
+            name: target.as_ref().map(|(name, _)| name.clone()),
             method_kind: context.access_method(method).map(|method| method.kind()),
             input_type: context
                 .canonicalize_type_ref(&TypeReference::from_ast(syntax.input_type())?)
@@ -145,7 +147,7 @@ impl CreateOperatorClass {
             report_family_problem(context, "operator class input type does not exist")?;
             statement.failures.push(ClassFailure::InputType);
         }
-        let Some(name) = statement.name.clone() else {
+        let Some((name, schema_id)) = target else {
             statement.failures.push(ClassFailure::Namespace);
             return Ok(statement);
         };
@@ -197,14 +199,14 @@ impl CreateOperatorClass {
                 storage,
                 context,
             );
-            statement.change = Some((class, family));
+            statement.change = Some((class, family, schema_id));
         }
         Ok(statement)
     }
 
     pub(crate) fn apply<C: ParseContext>(&self, context: C) -> C {
-        if let Some((class, family)) = &self.change {
-            context.publish_operator_class(class, family)
+        if let Some((class, family, id)) = &self.change {
+            context.publish_operator_class(class, family, *id)
         } else {
             context
         }

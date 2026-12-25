@@ -1,3 +1,5 @@
+use crate::context::SchemaId;
+use crate::sem::search_path::qualified_namespace;
 use crate::{
     ast::ObjectKind,
     context::{
@@ -250,6 +252,13 @@ impl FunctionInfoWrite for SchemaFileContext {
                 "ALTER PROCEDURE definition missing from catalog",
             );
         };
+        let schema = match statement.destination_schema() {
+            Some(id) => Some(id),
+            None => self
+                .inner
+                .catalog
+                .member_schema(&DependencyIdentity::Routine(identity.clone().into())),
+        };
         let mut target = identity.clone();
         if let Some(destination) = statement.destination() {
             if destination == identity.name() {
@@ -264,7 +273,8 @@ impl FunctionInfoWrite for SchemaFileContext {
         }
         statement.apply_to(&mut definition);
         let catalog = &mut self.inner.catalog;
-        catalog.register_routine_dependencies(target.clone(), &definition)?;
+
+        catalog.register_routine_dependencies(schema, target.clone(), &definition)?;
         catalog.functions.insert(target.name(), &definition);
         Ok(self)
     }
@@ -361,17 +371,23 @@ impl FunctionInfoWrite for SchemaFileContext {
             definition.set_shell_or_base_creation_location(create_function.source());
             let catalog = &mut self.inner.catalog;
             catalog.vacate_generated_array_name(name);
-            catalog
-                .types
-                .store_definition(name, definition, create_function.implicit_shell_id());
-            self.inner.catalog.register_type_namespace(name);
+            let id = catalog.types.store_definition(
+                name,
+                definition,
+                create_function.implicit_shell_id(),
+            );
+            catalog.register_type_namespace(create_function.implicit_shell_schema(), id);
             self.record_named_extension_member(ObjectKind::TYPE, name);
         }
+        let schema = match create_function.schema_id() {
+            Some(id) => Some(id),
+            None => qualified_namespace(&self, name),
+        };
         for candidate in candidates {
             let identity = candidate.ownership_identity(name);
             self.inner
                 .catalog
-                .register_routine_dependencies(identity, &candidate)?;
+                .register_routine_dependencies(schema, identity, &candidate)?;
             self.inner.catalog.functions.insert(name, &candidate);
         }
         for member in new_members {
@@ -508,6 +524,7 @@ impl SchemaCatalog {
 
     fn register_routine_dependencies(
         &mut self,
+        schema: Option<SchemaId>,
         identity: OwnershipIdentity,
         routine: &CreateFunction,
     ) -> Result<(), AnalysisError> {
@@ -523,7 +540,9 @@ impl SchemaCatalog {
         self.clear_dependency_sources_matching(&dependent, |kind| {
             kind != DependencyKind::ExtensionMember
         });
-        self.register_namespace(identity.name(), edge.clone());
+        if let Some(id) = schema {
+            self.register_namespace(id, edge.clone());
+        }
         for extension in routine.procedure_extensions() {
             if self.extension_membership(&identity) != Some(extension.as_str()) {
                 self.register_dependency(

@@ -2,6 +2,7 @@
 
 use ::sql_fun_core::analysis_problem::{ConversionProblem, DuplicateDefaultConversion};
 
+use crate::context::SchemaId;
 use crate::{
     AstAndContextPair,
     ast::conversion::CreateConversion as Syntax,
@@ -16,6 +17,7 @@ use crate::{
 /// Catalog definition of a PostgreSQL encoding conversion.
 #[derive(Clone, Debug)]
 pub struct ConversionDefinition {
+    schema_id: SchemaId,
     name: FullName,
     encodings: EncodingPair,
     callback: Vec<String>,
@@ -23,6 +25,9 @@ pub struct ConversionDefinition {
 }
 
 impl ConversionDefinition {
+    pub(crate) const fn schema_id(&self) -> SchemaId {
+        self.schema_id
+    }
     /// Qualified conversion name.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -124,9 +129,10 @@ impl CreateConversion {
     ) -> Result<Self, AnalysisError> {
         let applicability = resolve_target(syntax, context)
             .and_then(|name| conversion_encodings(syntax, context).map(|pair| (name, pair)))
-            .and_then(|(name, encodings)| {
+            .and_then(|((name, schema_id), encodings)| {
                 check_duplicate(&name, encodings, syntax.is_default(), context)?;
                 Ok(ConversionDefinition {
+                    schema_id,
                     name,
                     encodings,
                     callback: syntax.function().parts().to_vec(),
@@ -160,13 +166,13 @@ impl CreateConversion {
 fn resolve_target(
     syntax: &Syntax,
     context: &impl ParseContext,
-) -> Result<FullName, ConversionFailure> {
+) -> Result<(FullName, SchemaId), ConversionFailure> {
     let written = syntax.name().parts();
     let name = postgres_local_name(written, context)
         .map_err(|_| ConversionFailure::InvalidName(written.join(".")))?;
-    let schema = postgres_creation_schema(context, name.schema())
+    let (schema, schema_id) = postgres_creation_schema(context, name.schema())
         .ok_or_else(|| ConversionFailure::MissingSchema(name.clone()))?;
-    Ok(name.replace_schema(&schema))
+    Ok((name.replace_schema(&schema), schema_id))
 }
 
 fn conversion_encodings(

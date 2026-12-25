@@ -1,4 +1,6 @@
-use crate::context::OwnershipInfoRead;
+use crate::sem::search_path::qualified_namespace;
+
+use crate::names::SchemaName;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -257,6 +259,17 @@ impl TableDefinitionCollection {
             .remove(key, table, source)
             .expect("resolved table");
         self.constraints.update(key, removed, false);
+    }
+
+    pub(super) fn move_to_schema(
+        &mut self,
+        id: TableId,
+        namespace: &SchemaName,
+    ) -> Result<(FullName, FullName), RekeyError> {
+        let (old, new, table) = self.definitions.move_to_schema(id, namespace)?;
+        self.constraints.update(&old, table, false);
+        self.constraints.update(&new, table, true);
+        Ok((old, new))
     }
 
     pub(super) fn rekey(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
@@ -1293,17 +1306,9 @@ impl SchemaFileContext {
         let row = *plan.row();
         let catalog = &mut self.inner.catalog;
         catalog.rekey_table(&original, destination)?;
-        if let Some(schema) = OwnershipInfoRead::schema_id(
-            &**catalog,
-            original.schema().expect("qualified table").as_str(),
-        ) {
-            catalog.unregister_dependency(
-                &DependencyIdentity::Schema(schema),
-                &DependencyIdentity::Table(id),
-            );
-        }
+        catalog.unregister_namespace(&DependencyIdentity::Table(id));
         catalog.register_namespace(
-            destination,
+            *plan.schema_id(),
             DependentTable::registration(id, DependencyKind::Normal),
         );
         catalog.renamed_relations.insert(original.clone());
@@ -1323,7 +1328,7 @@ impl SchemaFileContext {
                 .expect("bound sequence")
                 .1
                 .clone();
-            catalog.relocate_sequence(old, new, &sequence)?;
+            catalog.relocate_sequence(old, new, &sequence, Some(*plan.schema_id()))?;
         }
         for kind in [ObjectKind::TABLE, ObjectKind::TYPE] {
             catalog.rename_extension_member(kind, &original, destination);
@@ -1436,7 +1441,10 @@ impl SchemaFileContext {
             self.store_created_index(&index)?;
         }
         for sequence in alter_table.addition_sequences() {
-            self.inner.catalog.store_sequence(sequence.name(), sequence);
+            let schema = qualified_namespace(self, sequence.name());
+            self.inner
+                .catalog
+                .create_sequence(schema, sequence.name(), sequence);
         }
         self.apply_registered_constraint_changes(alter_table, table.id())?;
         self.register_new_foreign_keys(&table, Some(&previous_table));
@@ -1876,10 +1884,12 @@ impl TableInfoWrite for SchemaFileContext {
 
     fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
         self.inner.catalog.store_table(name, create_table);
-        self.inner.catalog.register_namespace(
-            name,
-            DependentTable::registration(create_table.id(), DependencyKind::Normal),
-        );
+        if let Some(schema) = qualified_namespace(self, name) {
+            self.inner.catalog.register_namespace(
+                schema,
+                DependentTable::registration(create_table.id(), DependencyKind::Normal),
+            );
+        }
         self.record_named_extension_member(ObjectKind::TABLE, name);
     }
 }

@@ -1,3 +1,5 @@
+use crate::context::SchemaId;
+use crate::sem::search_path::qualified_namespace;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -175,6 +177,7 @@ impl SchemaFileContext {
         key: &FullName,
         destination: &TableName,
         view: &ViewLike,
+        schema: Option<SchemaId>,
     ) -> Result<(), AnalysisError> {
         let old = TableName::from(key.clone());
         let new = destination.full_name();
@@ -205,7 +208,12 @@ impl SchemaFileContext {
         let catalog = &mut self.inner.catalog;
         updates.commit(catalog);
         for (original, sequence, target) in moves {
-            catalog.relocate_sequence(&original, &target, &sequence.with_catalog_name(&target))?;
+            catalog.relocate_sequence(
+                &original,
+                &target,
+                &sequence.with_catalog_name(&target),
+                schema,
+            )?;
         }
         let kind = if view.is_materialized() {
             ObjectKind::MATERIALIZED_VIEW
@@ -221,6 +229,13 @@ impl SchemaFileContext {
         }
         catalog.rekey_view(key, new)?;
         catalog.store_view(new, view)?;
+        if let Some(schema) = schema {
+            catalog.unregister_namespace(&DependencyIdentity::view(view.id()));
+            catalog.register_namespace(
+                schema,
+                DependentView::registration(view.id(), DependencyKind::Normal),
+            );
+        }
         catalog.rename_generated_array(new);
         Ok(())
     }
@@ -282,11 +297,6 @@ impl SchemaCatalog {
             self.clear_dependency_sources(&default);
         }
         self.clear_view_query_dependencies(id);
-
-        self.register_namespace(
-            name,
-            DependentView::registration(id, DependencyKind::Normal),
-        );
         self.register_view_query_dependencies(id, targets.into_vec(), view.access_method());
         for (column, targets) in defaults {
             self.register_view_default_dependencies(id, column.clone(), targets.into_vec());
@@ -351,7 +361,9 @@ impl SchemaCatalog {
                 self.update_operator_dependent(&operator, &CascadeTarget::View(id), None);
             }
         }
-        self.clear_dependency_sources_matching(&relation, |kind| kind == DependencyKind::Normal);
+        self.clear_matching_edges(&relation, |target, kind| {
+            kind == DependencyKind::Normal && !matches!(target, DependencyIdentity::Schema(_))
+        });
     }
 
     pub(super) fn clear_view_default_dependencies(&mut self, view: &ViewLike) {
@@ -658,7 +670,7 @@ impl ViewInfoWrite for SchemaFileContext {
         }
         for command in alter_view.commands() {
             if let AlterObjSubCommand::RenameTo(destination) = command {
-                self.relocate_view(&key, destination, &view)?;
+                self.relocate_view(&key, destination, &view, alter_view.destination_schema())?;
                 return Ok(self);
             }
             match command {
@@ -721,6 +733,12 @@ impl ViewInfoWrite for SchemaFileContext {
                 }
                 let view = ViewLike::from(create_table_as);
                 self.inner.catalog.store_view(&name, &view)?;
+                if let Some(schema) = qualified_namespace(&self, &name) {
+                    self.inner.catalog.register_namespace(
+                        schema,
+                        DependentView::registration(view.id(), DependencyKind::Normal),
+                    );
+                }
                 self.record_named_extension_member(ObjectKind::MATERIALIZED_VIEW, &name);
                 Ok(self)
             }
@@ -768,6 +786,12 @@ impl ViewInfoWrite for SchemaFileContext {
                 ViewLike::from(create_view)
             };
         self.inner.catalog.store_view(&name, &definition)?;
+        if is_new && let Some(schema) = qualified_namespace(&self, &name) {
+            self.inner.catalog.register_namespace(
+                schema,
+                DependentView::registration(definition.id(), DependencyKind::Normal),
+            );
+        }
         if is_new {
             let kind = if create_view.is_materialized() {
                 ObjectKind::MATERIALIZED_VIEW

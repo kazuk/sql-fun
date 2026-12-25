@@ -228,7 +228,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         catalog.store_type_definition(table.name(), TypeDefinition::CompositeType(row));
         if previous.is_none() {
             for sequence in table.sequences() {
-                catalog.store_sequence(sequence.name(), sequence);
+                catalog.create_sequence(table.schema_id(), sequence.name(), sequence);
             }
         }
         catalog.ensure_generated_array(table.name());
@@ -258,7 +258,9 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             DependencyKind::Normal,
             Arc::new(table.id()),
         );
-        catalog.register_namespace(table.name(), action.clone());
+        if let Some(schema) = table.schema_id() {
+            catalog.register_namespace(schema, action.clone());
+        }
         for target in targets
             .into_vec()
             .into_iter()

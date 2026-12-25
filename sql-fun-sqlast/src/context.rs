@@ -162,7 +162,7 @@ where
     Self: Sized,
 {
     /// Install a validated PostgreSQL collation.
-    fn install_collation(self, definition: &CollationDefinition) -> Self;
+    fn install_collation(self, schema_id: SchemaId, definition: &CollationDefinition) -> Self;
     /// Apply a preflighted DROP COLLATION.
     fn apply_drop_collation(self, drop: &DropCollation) -> Result<Self, AnalysisError>;
     /// Apply a validated DROP OPERATOR CLASS.

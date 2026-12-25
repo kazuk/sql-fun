@@ -1,11 +1,13 @@
 pub(in crate::context) mod routine_catalog;
 pub(in crate::context) mod type_catalog;
+#[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::context::OwnershipInfoRead;
 use crate::context::SchemaEntry;
 use crate::context::SchemaId;
+#[cfg(not(test))]
 use crate::context::base_parse_context::Listing;
-use crate::names::FullName;
+use crate::names::{FullName, SchemaName};
 use crate::sem::SourcePathWithSpan;
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
@@ -154,13 +156,38 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         let Some(value) = self.get(old) else {
             return Err(RekeyError::MissingSource);
         };
+        self.move_value(old, new, value.clone())
+    }
+
+    fn move_value(&mut self, old: &K, new: &K, value: V) -> Result<(), RekeyError> {
         if self.get(new).is_some() {
             return Err(RekeyError::OccupiedDestination);
         }
-        let value = value.clone();
         self.replace(old, Slot::Moved);
         self.insert(new, value);
         Ok(())
+    }
+}
+
+impl LayeredCatalogMap<String, SchemaEntry> {
+    pub(super) fn rename_schema(&mut self, id: SchemaId, new: &str) -> Result<(), RekeyError> {
+        let (old, value) = self.by_id(id).ok_or(RekeyError::MissingSource)?;
+        self.move_value(&old.clone(), &new.to_owned(), value.clone())
+    }
+}
+
+impl<V: Definition<FullName>> LayeredCatalogMap<FullName, V> {
+    pub(super) fn move_to_schema(
+        &mut self,
+        id: V::Id,
+        namespace: &SchemaName,
+    ) -> Result<(FullName, FullName, &V), RekeyError> {
+        let (old, value) = self.by_id(id).ok_or(RekeyError::MissingSource)?;
+        let old = old.clone();
+        let new = old.replace_schema(namespace);
+        self.move_value(&old, &new, value.clone())?;
+        let moved = self.get(&new).expect("newly installed binding");
+        Ok((old, new, moved))
     }
 }
 
@@ -217,6 +244,12 @@ mod tests {
 impl Definition<String> for SchemaEntry {
     type Id = SchemaId;
     type Deletion = Option<SourcePathWithSpan>;
+    fn inherited_deletion<'a>(
+        base: &'a FrozenBaseContext,
+        key: &String,
+    ) -> Option<(&'a Self, &'a Self::Deletion)> {
+        base.deleted_schema(key)
+    }
     fn identity(&self) -> Self::Id {
         self.id()
     }
@@ -228,6 +261,7 @@ impl Definition<String> for SchemaEntry {
     }
 }
 
+#[cfg(not(test))]
 impl<V: Definition<String>> LayeredCatalogMap<String, V> {
     pub(in crate::context) fn list_unqualified(
         &self,

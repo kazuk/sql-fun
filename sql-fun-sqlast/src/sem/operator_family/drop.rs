@@ -138,7 +138,9 @@ mod tests {
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler; CREATE EXTENSION probe;",
         )?;
         for family in families.values() {
-            context = context.publish_operator_family(family);
+            use crate::sem::search_path::qualified_namespace;
+            let schema = qualified_namespace(&context, family.key().name());
+            context = context.publish_operator_family(family, schema);
         }
         let custom = OperatorFamilyKey::new(FullName::with_schema("public", "custom"), "btree");
         let protected =

@@ -1,7 +1,9 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
+use crate::context::SchemaEntry;
 use crate::context::TypeId;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
+use crate::sem::SourcePathWithSpan;
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,
@@ -13,6 +15,9 @@ use crate::context::type_info::TypeEntry;
 
 /// Only internal catalog providers can be frozen.
 pub(crate) trait FrozenCatalog: BaseParseContext {
+    fn deleted_schema(&self, _name: &str) -> Option<(&SchemaEntry, &Option<SourcePathWithSpan>)> {
+        None
+    }
     fn routines(&self) -> Option<&RoutineCatalog> {
         None
     }
@@ -79,6 +84,12 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
 pub struct FrozenBaseContext(Arc<dyn FrozenCatalog + Send + Sync>);
 
 impl FrozenBaseContext {
+    pub(super) fn deleted_schema(
+        &self,
+        name: &str,
+    ) -> Option<(&SchemaEntry, &Option<SourcePathWithSpan>)> {
+        self.0.deleted_schema(name)
+    }
     pub(super) fn routines(&self) -> Option<&RoutineCatalog> {
         self.0.routines()
     }
@@ -812,6 +823,7 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().local_routines(visit);
             }
 
+            #[cfg(not(test))]
             fn named_summaries(
                 &self,
                 query: &crate::context::NamedQuery<'_>,

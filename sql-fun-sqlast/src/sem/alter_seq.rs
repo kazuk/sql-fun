@@ -1,3 +1,4 @@
+use crate::context::SchemaId;
 use crate::sem::TableId;
 use crate::sem::traversal::SemanticVisitor;
 use crate::{
@@ -230,13 +231,19 @@ pub struct SequenceSchemaMove {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SequenceSchemaMoveOutcome {
-    Move,
+    Move(SchemaId),
     SameSchema,
     Skipped,
     Rejected,
 }
 
 impl SequenceSchemaMove {
+    pub(crate) const fn schema_id(&self) -> Option<SchemaId> {
+        match self.outcome {
+            SequenceSchemaMoveOutcome::Move(id) => Some(id),
+            _ => None,
+        }
+    }
     /// Whether this request was accepted, including accepted no-ops.
     pub const fn applicable(&self) -> bool {
         !matches!(self.outcome, SequenceSchemaMoveOutcome::Rejected)
@@ -244,9 +251,11 @@ impl SequenceSchemaMove {
 
     pub(crate) const fn catalog_keys(&self) -> Option<(SequenceId, &FullName)> {
         match (&self.lookup, &self.destination, self.outcome) {
-            (SequenceLookup::Resolved(id), Some(destination), SequenceSchemaMoveOutcome::Move) => {
-                Some((*id, destination))
-            }
+            (
+                SequenceLookup::Resolved(id),
+                Some(destination),
+                SequenceSchemaMoveOutcome::Move(_),
+            ) => Some((*id, destination)),
             _ => None,
         }
     }
@@ -294,11 +303,10 @@ impl SequenceSchemaMove {
     ) -> Result<SequenceSchemaMoveOutcome, AnalysisError> {
         use SequenceSchemaMoveOutcome::{Move, Rejected, SameSchema};
 
+        let resolved = postgres_creation_schema(context, Some(schema));
         let problem = if owned {
             Some(SequenceProblem::MoveOwned(source.into()))
-        } else if !schema.is_pg_temp_or_toast()
-            && postgres_creation_schema(context, Some(schema)).is_none()
-        {
+        } else if !schema.is_pg_temp_or_toast() && resolved.is_none() {
             Some(SequenceProblem::MoveSchemaMissing(schema.as_str().into()))
         } else if schema.is_pg_temp_or_toast()
             || source.schema().is_some_and(SchemaName::is_pg_temp_or_toast)
@@ -318,7 +326,7 @@ impl SequenceSchemaMove {
             return Ok(SameSchema);
         }
         if context.permits_relation_creation(destination, Kind::sequence(), false, false)? {
-            Ok(Move)
+            Ok(Move(resolved.expect("validated destination schema").1))
         } else {
             Ok(Rejected)
         }

@@ -2,9 +2,15 @@ use self::{
     cast_info::DependentCast,
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
+#[cfg(not(test))]
+use crate::context::NamedCatalogKind;
+#[cfg(not(test))]
 use crate::context::NamedQuery;
+#[cfg(not(test))]
 use crate::context::NamedSummary;
 use crate::context::SchemaEntry;
+use crate::context::SchemaId;
+#[cfg(not(test))]
 use crate::context::base_parse_context::Listing;
 use crate::context::{
     InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
@@ -19,10 +25,10 @@ use crate::{
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
-        MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead,
-        OperatorSignatureVisitor, OwnershipInfoRead, ParameterTypeHints, ParseContext,
-        RuleInfoRead, RuleInfoWrite, SearchPathRead, SourceAccessService, TableInfoRead,
-        TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
+        MutSourcePathWithSpan, OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor,
+        OwnershipInfoRead, ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite,
+        SearchPathRead, SourceAccessService, TableInfoRead, TriggerInfoRead,
+        TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
             DependencyRemovalSource, OperatorFamilySortIdentity,
@@ -1189,6 +1195,7 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         mut self,
         class: &OperatorClassDefinition,
         family: &OperatorFamily,
+        schema_id: SchemaId,
     ) -> Self {
         let dependent = DependencyIdentity::OperatorClass(
             FullName::with_schema(class.schema(), class.name()),
@@ -1205,9 +1212,7 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
                 .catalog
                 .register_type_action(reference, edge.clone());
         }
-        self.inner
-            .catalog
-            .register_namespace(&class.qualified_name(), edge);
+        self.inner.catalog.register_namespace(schema_id, edge);
         self.register_dependency(
             DependencyIdentity::OperatorFamily(family.key().clone()),
             DependencyRegistration::new(dependent, DependencyKind::Owned, action),
@@ -1221,10 +1226,14 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
             .catalog
             .operator_classes
             .push((class.qualified_name(), class.clone()));
-        self.publish_operator_family(family)
+        self.publish_operator_family(family, Some(schema_id))
     }
 
-    fn publish_operator_family(mut self, family: &OperatorFamily) -> Self {
+    fn publish_operator_family(
+        mut self,
+        family: &OperatorFamily,
+        schema_id: Option<SchemaId>,
+    ) -> Self {
         let key = family.key();
         let creating = self.operator_family(key).is_none();
         self.inner.catalog.store_operator_family(family);
@@ -1234,7 +1243,7 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
                 DependentOperatorFamily::registration(key, DependencyKind::Owned),
             );
             self.inner.catalog.register_namespace(
-                key.name(),
+                schema_id.expect("new operator family"),
                 DependentOperatorFamily::registration(key, DependencyKind::Normal),
             );
             self.record_extension_member(&OwnershipIdentity::with_access_method(
@@ -1621,6 +1630,7 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
     }
 }
 
+#[cfg(not(test))]
 fn defined_keys<K, V>(
     entries: &std::collections::HashMap<K, Option<V>>,
 ) -> impl Iterator<Item = &K> {
@@ -1630,6 +1640,7 @@ fn defined_keys<K, V>(
         .map(|(key, _)| key)
 }
 
+#[cfg(not(test))]
 impl SchemaCatalog {
     fn list_objects<'a>(&'a self, listing: &mut Listing<'a, '_>) {
         self.schemas
@@ -1743,6 +1754,7 @@ impl BaseParseContext for SchemaCatalog {
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
         self.functions.visit_definitions(visit);
     }
+    #[cfg(not(test))]
     fn named_summaries(&self, query: &NamedQuery<'_>) -> Vec<NamedSummary<'_>> {
         let mut listing = Listing::new(query);
         self.list_objects(&mut listing);
@@ -2313,11 +2325,11 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
-    fn install_collation(mut self, definition: &CollationDefinition) -> Self {
+    fn install_collation(mut self, schema_id: SchemaId, definition: &CollationDefinition) -> Self {
         self.inner.catalog.collations.install(definition);
         let name = definition.qualified_name();
         self.inner.catalog.register_namespace(
-            &name,
+            schema_id,
             dependency::DependentCollation::registration(&name, DependencyKind::Normal),
         );
         self.record_named_extension_member(ObjectKind::COLLATION, &name);
@@ -2515,9 +2527,9 @@ impl ParseContext for SchemaFileContext {
                 .catalog
                 .register_type_action(reference, edge.clone());
         }
-        if let Some(qualified) = identity.name().full_name() {
-            self.inner.catalog.register_namespace(&qualified, edge);
-        }
+        self.inner
+            .catalog
+            .register_namespace(statement.schema_id(), edge);
         let links = statement.links();
         self.inner
             .catalog
@@ -2700,9 +2712,9 @@ impl ParseContext for SchemaFileContext {
             .catalog
             .extensions
             .insert(name, create_extension.clone());
-        self.inner
-            .catalog
-            .register_installation_schema(name, create_extension.schema());
+        if let Some(id) = create_extension.schema_id() {
+            self.inner.catalog.register_installation_schema(name, id);
+        }
         Ok(self)
     }
 

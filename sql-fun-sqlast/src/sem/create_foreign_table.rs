@@ -1,6 +1,8 @@
 //! Foreign-table binding and catalog publication decisions.
 mod alter;
+use crate::context::SchemaId;
 use crate::names::AliasName;
+use crate::sem::search_path::qualified_namespace;
 use crate::sem::{ColumnRename, OwnerSpecification};
 use crate::sem::{Constraint, ConstraintNames, CreateSequence, Kind, SemScalarExpr};
 use crate::sem::{
@@ -50,6 +52,7 @@ impl ForeignTableId {
 /// An independently stored foreign relation.
 #[derive(Debug, Clone)]
 pub struct ForeignTableDefinition {
+    schema_id: Option<SchemaId>,
     id: ForeignTableId,
     name: FullName,
     server: Result<ForeignServerDefinition, String>,
@@ -66,6 +69,9 @@ pub struct ForeignTableDefinition {
     column_options: ForeignColumnOptions,
 }
 impl ForeignTableDefinition {
+    pub(crate) const fn schema_id(&self) -> Option<SchemaId> {
+        self.schema_id
+    }
     /// Direct partition parent, distinct from INHERITS parents.
     pub fn partition_parent(&self) -> Option<&DependencyIdentity> {
         self.partition.as_ref()?.parent_ids().first()
@@ -226,6 +232,7 @@ impl CreateForeignTable {
             );
         }
         let mut table = ForeignTableDefinition {
+            schema_id: qualified_namespace(context, &name),
             id: ForeignTableId::allocate(),
             name: name.clone(),
             server,

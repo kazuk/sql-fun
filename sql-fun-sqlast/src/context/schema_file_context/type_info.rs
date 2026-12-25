@@ -1,6 +1,6 @@
-use crate::context::WrapperCatalog;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
+use crate::context::{ServerCatalog, WrapperCatalog};
 use crate::sem::OwnedObjectDefinition;
 use crate::sem::TableId;
 use crate::{
@@ -274,6 +274,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
         Some(&self.foreign_data_wrappers)
+    }
+    fn servers(&self) -> Option<&ServerCatalog> {
+        Some(&self.foreign_servers)
     }
     fn routines(&self) -> Option<&RoutineCatalog> {
         Some(&self.functions)

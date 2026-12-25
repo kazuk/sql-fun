@@ -2,11 +2,11 @@ use self::{
     cast_info::DependentCast,
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
-use crate::context::WrapperCatalog;
 use crate::context::{
     InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
     trigger_info::DependentTrigger,
 };
+use crate::context::{ServerCatalog, WrapperCatalog};
 use crate::sem::ForeignTableDefinition;
 use crate::sem::IndexId;
 use crate::sem::TableId;
@@ -36,9 +36,9 @@ use crate::{
         CreateExtension, CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema,
         CreateSequence, CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation,
         DropExtension, DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
-        EventTriggerDefinition, ExtensionMembershipChange, ForeignServerDefinition, ImplicitChange,
-        InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        EventTriggerDefinition, ExtensionMembershipChange, ImplicitChange, InsertConflict, Kind,
+        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration, RuleIdentity, SemAst,
         SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
@@ -207,7 +207,7 @@ pub(super) struct SchemaCatalog {
     event_triggers: std::collections::HashMap<String, Option<EventTriggerDefinition>>,
     foreign_data_wrappers: WrapperCatalog,
     foreign_tables: LayeredCatalogMap<FullName, ForeignTableDefinition>,
-    foreign_servers: std::collections::HashMap<String, Option<ForeignServerDefinition>>,
+    foreign_servers: ServerCatalog,
     user_mappings: foreign_data_info::UserMappings,
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
@@ -342,7 +342,7 @@ impl SchemaCatalog {
             event_triggers: Default::default(),
             foreign_data_wrappers: WrapperCatalog::new(base),
             foreign_tables: LayeredCatalogMap::new(base),
-            foreign_servers: Default::default(),
+            foreign_servers: ServerCatalog::new(base),
             user_mappings: Default::default(),
             configured_roles: metadata.into(),
             base: base.clone(),
@@ -1639,12 +1639,7 @@ impl SchemaCatalog {
         }
         self.visit_relation_names(visit);
         self.visit_extension_names(visit);
-        for name in defined_keys(&self.foreign_servers) {
-            visit(
-                NamedCatalogKind::ForeignServer,
-                &FullName::from_local_name(name),
-            );
-        }
+        self.foreign_servers.list(visit);
         for name in defined_keys(&self.access_methods) {
             visit(
                 NamedCatalogKind::AccessMethod,
@@ -2618,6 +2613,11 @@ impl ParseContext for SchemaFileContext {
                 .foreign_data_wrappers
                 .by_id(*id)
                 .is_none()
+        {
+            return;
+        }
+        if let Some(OwnershipIdentity::ForeignServer(id)) = change.member()
+            && self.inner.catalog.foreign_servers.by_id(*id).is_none()
         {
             return;
         }

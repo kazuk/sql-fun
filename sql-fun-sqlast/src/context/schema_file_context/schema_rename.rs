@@ -88,11 +88,11 @@ mod tests {
     use crate::{
         context::{
             BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignDataWrapperInfoRead,
-            ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead,
-            OperatorInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, SequenceInfoRead,
-            TableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
-            TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
-            dependency::DependencyIdentity,
+            ForeignServerInfoRead, ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead,
+            OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead, ParseContext,
+            SchemaFileContext, SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
+            TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+            TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, OperatorName},
         sem::OperatorFamilyKey,
@@ -189,7 +189,7 @@ mod tests {
             .unwrap()
             .id();
         let dependent = DependencyIdentity::foreign_table(foreign);
-        let server = DependencyIdentity::foreign_server("srv");
+        let server = DependencyIdentity::foreign_server(parent.foreign_server("srv").unwrap().id());
         let wrapper = parent.foreign_data_wrapper_id("src").unwrap();
         let assert_moved = |context: &SchemaFileContext| {
             assert!(context.problems().is_empty(), "{:?}", context.problems());

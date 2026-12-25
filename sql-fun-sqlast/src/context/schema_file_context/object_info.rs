@@ -6,8 +6,8 @@ use crate::{
     catalog_objects::Table,
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
-        ExtensionDefinition, ExtensionInfoRead, ForeignServerInfoRead, ForeignTableInfoRead,
-        ObjectInfoRead, SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
+        ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
+        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
         TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
         TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
@@ -457,6 +457,7 @@ impl SchemaFileContext {
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
         match member {
+            OwnershipIdentity::ForeignServer(id) => Some(DependentForeignData::server_member(*id)),
             OwnershipIdentity::ForeignDataWrapper(id) => {
                 Some(DependentForeignData::wrapper_member(*id))
             }
@@ -484,7 +485,6 @@ impl SchemaFileContext {
             }
             ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
             ObjectKind::EVENT_TRIGGER => self.event_trigger_member(name),
-            ObjectKind::FOREIGN_SERVER => self.foreign_server_member(name),
             ObjectKind::ACCESS_METHOD => self.access_method_member(name),
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
@@ -535,11 +535,6 @@ impl SchemaFileContext {
         Some(DependentTextSearchParser::registration(
             self.text_search_parser(name)?.name(),
             DependencyKind::ExtensionMember,
-        ))
-    }
-    fn foreign_server_member(&self, name: &FullName) -> Option<DependencyRegistration> {
-        Some(DependentForeignData::server_member(
-            self.foreign_server(name.name().as_str())?.name(),
         ))
     }
     fn type_member(&self, name: &FullName) -> Option<DependencyRegistration> {

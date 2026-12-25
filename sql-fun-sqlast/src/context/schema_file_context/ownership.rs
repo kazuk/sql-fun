@@ -1,9 +1,8 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        EventTriggerInfoRead, ForeignDataWrapperId, FrozenCatalog, GetSourcePathWithSpanOpt,
-        OwnershipInfoRead, RoleInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead,
-        ViewInfoRead,
+        EventTriggerInfoRead, FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead,
+        RoleInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -130,15 +129,20 @@ impl OwnershipInfoRead for SchemaCatalog {
                 .into_iter()
                 .collect();
         }
+        if kind == ObjectKind::FOREIGN_SERVER {
+            let Some(server) = self.foreign_servers.get(local_name) else {
+                return Vec::new();
+            };
+            return self
+                .exact_ownership(&OwnershipIdentity::ForeignServer(server.id()))
+                .cloned()
+                .into_iter()
+                .collect();
+        }
         if (kind == ObjectKind::SCHEMA && self.schemas.get(local_name).is_some_and(Option::is_none))
             || (kind == ObjectKind::EVENT_TRIGGER
                 && self
                     .event_triggers
-                    .get(local_name)
-                    .is_some_and(Option::is_none))
-            || (kind == ObjectKind::FOREIGN_SERVER
-                && self
-                    .foreign_servers
                     .get(local_name)
                     .is_some_and(Option::is_none))
         {
@@ -414,20 +418,22 @@ impl SchemaFileContext {
         let owner = alteration.owner();
         match identity {
             OwnershipIdentity::Legacy(key) => self.change_legacy_owner(key, owner)?,
-            OwnershipIdentity::ForeignDataWrapper(id) => self.change_wrapper_owner(*id, owner),
+            OwnershipIdentity::ForeignDataWrapper(_) | OwnershipIdentity::ForeignServer(_) => {
+                self.change_foreign_owner(identity, owner)
+            }
         }
         Ok(self)
     }
-    fn change_wrapper_owner(&mut self, id: ForeignDataWrapperId, owner: &OwnerSpecification) {
-        let mut definition = self.wrapper_definition(id);
+    fn change_foreign_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
+        let mut definition = self.foreign_definition(identity);
         definition.change_owner(owner);
         self.inner.catalog.ownership.insert(&definition);
     }
-    fn wrapper_definition(&self, id: ForeignDataWrapperId) -> OwnedObjectDefinition {
+    fn foreign_definition(&self, identity: &OwnershipIdentity) -> OwnedObjectDefinition {
         self.inner
             .catalog
-            .exact_ownership(&OwnershipIdentity::foreign_data_wrapper(id))
-            .expect("resolved wrapper has an ownership definition")
+            .exact_ownership(identity)
+            .expect("resolved foreign object has an ownership definition")
             .clone()
     }
     fn change_legacy_owner(
@@ -717,19 +723,19 @@ impl SchemaFileContext {
         for identity in change.targets() {
             match identity {
                 OwnershipIdentity::Legacy(key) => self.append_legacy_privilege(key, declaration),
-                OwnershipIdentity::ForeignDataWrapper(id) => {
-                    self.append_wrapper_privilege(*id, declaration)
+                OwnershipIdentity::ForeignDataWrapper(_) | OwnershipIdentity::ForeignServer(_) => {
+                    self.append_foreign_privilege(identity, declaration)
                 }
             }
         }
         self
     }
-    fn append_wrapper_privilege(
+    fn append_foreign_privilege(
         &mut self,
-        id: ForeignDataWrapperId,
+        identity: &OwnershipIdentity,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        let mut definition = self.wrapper_definition(id);
+        let mut definition = self.foreign_definition(identity);
         definition.append_privilege(declaration);
         self.inner.catalog.ownership.insert(&definition);
     }

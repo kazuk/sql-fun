@@ -14,6 +14,7 @@ mod event_trigger_info;
 mod foreign_data_wrapper_info;
 pub use event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite};
 pub(crate) use schema_file_context::layered_map::fdw::WrapperCatalog;
+pub(crate) use schema_file_context::layered_map::server::ServerCatalog;
 mod foreign_table_info;
 pub use foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite};
 mod foreign_server_info;
@@ -62,7 +63,7 @@ pub use self::{
     foreign_data_wrapper_info::{
         ForeignDataWrapperId, ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite,
     },
-    foreign_server_info::{ForeignServerInfoRead, ForeignServerInfoWrite},
+    foreign_server_info::{ForeignServerId, ForeignServerInfoRead, ForeignServerInfoWrite},
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite},
     index_info::IndexInfoRead,

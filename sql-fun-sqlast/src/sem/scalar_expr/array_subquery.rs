@@ -3,11 +3,9 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, InputTypeConstraint, ParameterConstraints, ParseContext,
         PgBuiltInType, ResolvedTypes, ScalarConstExpr, SelectStatement, SemScalarExpr,
-        TypeReference,
-        parameter_resolution::ParameterResolution,
-        problem::ArrayProblem,
+        SemanticVisitor, SemanticVisitorMut, TypeReference,
+        parameter_resolution::ParameterResolution, problem::ArrayProblem,
         scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -45,7 +43,7 @@ mod test_correlated_binding_and_serialized_query_survive_analysis {
     use crate::{
         ast::Dialect,
         sem::{PgBuiltInType, SemScalarExpr},
-        test_helpers::query::{expression as projection, resolve},
+        test_helpers::{expression as projection, resolve},
     };
 
     #[test]
@@ -95,16 +93,13 @@ impl ArraySubqueryExpr {
 
 #[cfg(test)]
 mod test_invalid_output_shape_retains_query_and_empty_domain {
-    use crate::test_helpers::query_array_subquery::reports_width_problem;
+    use crate::test_helpers::reports_width_problem;
 
     use crate::{
         ast::Dialect,
         parse_statements,
         sem::{PgBuiltInType, SemAst},
-        test_helpers::{
-            create_cache_context,
-            query::{catalog, expression as projection, resolve},
-        },
+        test_helpers::{catalog, create_cache_context, expression as projection, resolve},
     };
 
     #[rstest::rstest]
@@ -166,7 +161,7 @@ impl ArraySubqueryExpr {
 mod test_array_query_retains_child_type_domain_identity {
     use crate::{
         ast::Dialect,
-        test_helpers::query::{expression as projection, resolve},
+        test_helpers::{expression as projection, resolve},
     };
 
     #[rstest::rstest]
@@ -231,9 +226,7 @@ impl ArraySubqueryExpr {
 
 #[cfg(test)]
 mod test_deferred_star_checks_final_output_width {
-    use crate::test_helpers::{
-        query::expression as projection, query_array_subquery as test_helpers,
-    };
+    use crate::{test_helpers, test_helpers::expression as projection};
 
     #[rstest::rstest]
     #[case::one("singleton", true)]
@@ -272,14 +265,14 @@ mod test_child_parameters_are_visited_and_finalized {
         ast::Dialect,
         context::ParseContext,
         sem::{AnalysisError, PgBuiltInType, SemScalarExpr, TypeReference},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     use std::collections::BTreeMap;
 
     struct Parameters(Vec<Option<TypeReference>>);
 
-    impl crate::sem::traversal::SemanticVisitorMut for Parameters {
+    impl crate::sem::SemanticVisitorMut for Parameters {
         fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
             if matches!(value, SemScalarExpr::Param(_)) {
                 self.0.push(value.get_type());
@@ -390,7 +383,7 @@ struct UnknownOutput<'a, C: ParseContext> {
     depth: usize,
 }
 
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for UnknownOutput<'_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for UnknownOutput<'_, C> {
     fn enter_query(&mut self) {
         self.depth += 1;
     }

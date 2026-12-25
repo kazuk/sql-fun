@@ -2,23 +2,22 @@
 
 mod alter;
 mod drop;
-pub use alter::AlterOperator;
-pub use drop::{CascadeRemoval, CascadeTarget, DropOperator, DropOperatorTarget};
 
-use crate::sem::OperatorLookupService;
+pub use self::{
+    alter::AlterOperator,
+    drop::{CascadeRemoval, CascadeTarget, DropOperator, DropOperatorTarget},
+};
+
 use crate::{
-    StringSpan,
-    ast::{
-        Literal, ObjectKind,
-        create_operator::{self as ast, OperatorOption, OperatorOptionValue},
-    },
+    StringSpan, ast,
+    ast::{Literal, ObjectKind, OperatorOption, OperatorOptionValue},
     context::{BaseParseContext, OperatorInfoRead, ParseContext},
     names::{FullName, OperatorName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, ExactFunction,
-        OperatorDefinition, OwnershipIdentity, TypeReference, UnaryOperatorDefinition,
-        operators::OperatorDependents, search_path::expand_operator_search_path,
-        traversal::SemanticVisitor,
+        OperatorDefinition, OperatorLookupService, OwnershipIdentity, SemanticVisitor,
+        TypeReference, UnaryOperatorDefinition, operators::OperatorDependents,
+        search_path::expand_operator_search_path,
     },
 };
 
@@ -947,10 +946,7 @@ mod test_operator_declarations {
         context::{OperatorInfoRead, ParseContext},
         names::OperatorName,
         sem::{OperatorDefinition, OperatorIdentity, PgBuiltInType, SemAst},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[test]

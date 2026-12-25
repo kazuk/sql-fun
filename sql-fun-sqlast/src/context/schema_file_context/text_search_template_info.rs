@@ -100,15 +100,16 @@ mod tests {
             AnalysisError, CreateFunction, FunctionOverloadCollection, FunctionParam,
             OverloadVariant, OwnershipIdentity, TypeReference,
         },
-        test_helpers::{TestParseContext, schema_creation, search_path::search_path},
+        test_helpers,
+        test_helpers::{TestParseContext, search_path},
     };
 
     fn fixture() -> Result<FrozenBaseContext, AnalysisError> {
         let mut inventory = TestParseContext::default();
         inventory.set_search_path(&search_path(&["public", "other"]));
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
-        let parent = schema_creation::apply(
-            schema_creation::child(inventory.freeze()),
+        let parent = test_helpers::apply(
+            test_helpers::schema_creation_child(inventory.freeze()),
             "CREATE SCHEMA other;
              CREATE EXTENSION template_owner;
              CREATE EXTENSION dictionary_owner;
@@ -155,8 +156,8 @@ mod tests {
         }
         assert_normal_edge(&parent, &dictionary, &template);
 
-        let detached = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let detached = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER EXTENSION template_owner DROP TEXT SEARCH TEMPLATE public.shared;
              DROP EXTENSION template_owner;",
         )?;
@@ -173,8 +174,8 @@ mod tests {
         }
         assert_normal_edge(&detached, &dictionary, &template);
 
-        let removed = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let removed = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP EXTENSION template_owner CASCADE;",
         )?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
@@ -191,7 +192,7 @@ mod tests {
         }
         assert_visible(&removed, &[&other], &[&other_dictionary]);
 
-        let recreated = schema_creation::apply(
+        let recreated = test_helpers::apply(
             removed,
             "CREATE TEXT SEARCH TEMPLATE public.shared (LEXIZE = public.replacement);",
         )?;
@@ -315,7 +316,8 @@ mod tests {
             (definitions, dictionaries, edges, extensions)
         };
         let before = inspect(&parent);
-        let rejected = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
+        let rejected =
+            test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), sql)?;
         assert_eq!(rejected.problems().len(), 1);
         assert_eq!(inspect(&rejected), before);
         assert_eq!(inspect(&parent), before);
@@ -332,7 +334,7 @@ mod tests {
         let mut inventory = TestParseContext::default();
         let internal = TypeReference::from_master_type_name("internal");
         inventory.setup_type(internal.clone());
-        let mut catalog = schema_creation::child(inventory.freeze());
+        let mut catalog = test_helpers::schema_creation_child(inventory.freeze());
         for (name, arity) in [(init, 1), (lexize, 4)] {
             let param = FunctionParam::new_input_param(&None, &Some(internal.clone()), &None);
             let overload =
@@ -343,7 +345,7 @@ mod tests {
             routine.set_builtin_properties(false, false);
             catalog.inner.catalog.functions.insert(&name, &routine);
         }
-        let catalog = schema_creation::apply(
+        let catalog = test_helpers::apply(
             catalog,
             &format!(
                 "CREATE TEXT SEARCH TEMPLATE public.probe (INIT = pg_catalog.{init}, LEXIZE = pg_catalog.{lexize});"
@@ -376,15 +378,15 @@ mod tests {
         for name in ["internal", "int4", "int8"] {
             inventory.setup_type(TypeReference::from_master_type_name(name));
         }
-        let mut catalog = schema_creation::apply(
-            schema_creation::child(inventory.freeze()),
+        let mut catalog = test_helpers::apply(
+            test_helpers::schema_creation_child(inventory.freeze()),
             "CREATE TABLE public.extension_root (id integer);
              CREATE SEQUENCE public.extension_root_id_seq OWNED BY public.extension_root.id;
              CREATE FUNCTION public.lexize_cb(internal, internal, internal, internal)
                  RETURNS internal AS 'fixture' LANGUAGE C;",
         )?;
         catalog.enter_extension_script("template_owner", Some("public"));
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             catalog,
             "CREATE TEXT SEARCH TEMPLATE public.member (LEXIZE = public.lexize_cb);",
         )?;
@@ -392,8 +394,8 @@ mod tests {
         let name = FullName::with_schema("public", "member");
         let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, &name);
         assert_eq!(parent.extension_membership(&member), Some("template_owner"));
-        let removed = schema_creation::apply(
-            schema_creation::child(parent.freeze()),
+        let removed = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.freeze()),
             "ALTER EXTENSION template_owner ADD SEQUENCE public.extension_root_id_seq;
              DROP TABLE public.extension_root CASCADE;",
         )?;

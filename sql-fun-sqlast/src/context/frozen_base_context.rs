@@ -1,15 +1,16 @@
-use crate::catalog_objects::Table;
-use crate::catalog_objects::Type;
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
-use crate::context::TypeId;
-use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
-use crate::context::{ServerCatalog, WrapperCatalog};
-use crate::sem::TableId;
 use crate::{
-    context::{BaseContext, BaseParseContext},
+    catalog_objects::{Table, Type},
+    context::{
+        BaseContext, BaseParseContext, ServerCatalog, TypeId, WrapperCatalog,
+        schema_file_context::layered_map::routine_catalog::RoutineCatalog,
+    },
     names::FullName,
-    sem::{CreateSequence, OwnedObjectDefinition, OwnershipIdentity, SequenceId, TypeReference},
+    sem::{
+        CreateSequence, OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId,
+        TypeReference,
+    },
 };
 use std::sync::Arc;
 
@@ -150,7 +151,7 @@ mod test_frozen_root {
     use crate::{
         context::{BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, SearchPathRead},
         names::FullName,
-        test_helpers::heavy::selected_root as heavy,
+        test_helpers::heavy,
     };
 
     #[test]
@@ -955,7 +956,8 @@ mod test_type_lookup_cost {
     use crate::{
         context::{BaseParseContext, ParseContext},
         names::FullName,
-        test_helpers::{counted_root as test_helpers, schema_layer},
+        test_helpers,
+        test_helpers::schema_layer,
     };
     use std::{path::Path, sync::atomic::Ordering};
 

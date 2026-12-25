@@ -3,9 +3,8 @@ use crate::{
     context::ParseContext,
     names::TableName,
     sem::{
-        AnalysisError, AnalysisProblem, CursorInfo, SemScalarExpr,
-        problem::DeleteProblemKind,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        AnalysisError, AnalysisProblem, CursorInfo, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, problem::DeleteProblemKind,
     },
 };
 
@@ -151,7 +150,7 @@ mod test_resolves_portal_in_current_context {
         parse_statements,
         sem::{CursorInfo, SemAst},
         test_helpers::{
-            create_cache_context, delete::catalog, statements::resolve_cursor as resolve,
+            create_cache_context, delete_catalog as catalog, resolve_cursor as resolve,
         },
     };
 

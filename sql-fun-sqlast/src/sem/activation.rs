@@ -1,7 +1,7 @@
 //! Resolved PostgreSQL trigger and rewrite-rule activation changes.
 
 use crate::{
-    ast::{AlterCommand, AlterRelation, AlterRelationKind, ddl::AlterOperation},
+    ast::{AlterCommand, AlterOperation, AlterRelation, AlterRelationKind},
     catalog_objects::Table,
     context::{
         InternalTriggerIdentity, ParseContext, TriggerInventoryMember, TriggerInventoryScope,
@@ -134,8 +134,10 @@ impl ActivationChange {
         let AlterCommand::Postgres(command) = command else {
             return None;
         };
-        use ActivationMode::{Always, Disabled, Ordinary, Replica};
-        use ActivationSelector::{AllTriggers, Rule, Trigger, UserTriggers};
+        use self::{
+            ActivationMode::{Always, Disabled, Ordinary, Replica},
+            ActivationSelector::{AllTriggers, Rule, Trigger, UserTriggers},
+        };
         let name = command.name();
         let (selector, mode) = match command.operation() {
             AlterOperation::EnableTrigger => (Trigger(name.clone()), Ordinary),
@@ -175,17 +177,18 @@ mod test_foreign_trigger_activation {
         context::{ParseContext, TriggerInfoRead},
         names::FullName,
         sem::{ActivationMode, TriggerIdentity},
-        test_helpers::{schema_creation, trigger},
+        test_helpers,
     };
     // Follow the same trigger across a frozen parent and a mutable catalog layer.
     #[test]
     fn foreign_trigger_follows_bound_target_across_layers() -> testresult::TestResult {
-        use crate::sem::PgBuiltInType;
-        use crate::{context::ForeignTableInfoRead, test_helpers::statements::schema_postgres};
-        let mut base = trigger::catalog(Dialect::postgres());
+        use crate::{
+            context::ForeignTableInfoRead, sem::PgBuiltInType, test_helpers::schema_postgres,
+        };
+        let mut base = test_helpers::trigger_catalog(Dialect::postgres());
         base.setup_type(PgBuiltInType::int4());
         let root = base.freeze();
-        let mut context = trigger::layer(&root);
+        let mut context = test_helpers::trigger_layer(&root);
         for sql in [
             "CREATE FOREIGN DATA WRAPPER wrapper",
             "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
@@ -193,7 +196,7 @@ mod test_foreign_trigger_activation {
         ] {
             context = schema_postgres(sql, context)?;
         }
-        let initial = trigger::apply(
+        let initial = test_helpers::trigger_apply(
             "CREATE TRIGGER audit BEFORE UPDATE OF i ON remote_items EXECUTE FUNCTION audit_fn()",
             context,
         )?
@@ -211,20 +214,20 @@ mod test_foreign_trigger_activation {
                 .foreign_table_id(),
             Some(table.id())
         );
-        let child = schema_creation::apply(
-            schema_creation::child(initial.freeze()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(initial.freeze()),
             "ALTER FOREIGN TABLE remote_items DISABLE TRIGGER audit",
         )?;
         assert_eq!(
             child.trigger(&identity).unwrap().activation(),
             ActivationMode::Disabled
         );
-        let child = schema_creation::apply(child, "ALTER TABLE remote_items ENABLE TRIGGER USER")?;
+        let child = test_helpers::apply(child, "ALTER TABLE remote_items ENABLE TRIGGER USER")?;
         assert_eq!(
             child.trigger(&identity).unwrap().activation(),
             ActivationMode::Ordinary
         );
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "ALTER FOREIGN TABLE remote_items RENAME COLUMN i TO n",
         )?;
@@ -234,7 +237,7 @@ mod test_foreign_trigger_activation {
                 .as_str(),
             "n"
         );
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "ALTER FOREIGN TABLE remote_items DROP COLUMN n CASCADE",
         )?;
@@ -506,20 +509,21 @@ mod test_activation {
         context::{ParseContext, RuleInfoRead, TableInfoRead, TriggerInfoRead},
         names::{ColumnName, FullName},
         sem::{ActivationMode, RuleIdentity, TriggerIdentity},
-        test_helpers::{ownership::ownership_statement, schema_creation, trigger},
+        test_helpers,
+        test_helpers::ownership_statement,
     };
 
     #[test]
     fn rule_changes_preserve_frozen_layers_and_reject_a_partial_alter() -> testresult::TestResult {
-        let initial = schema_creation::postgres(
+        let initial = test_helpers::postgres(
             "CREATE TABLE items (id integer);
              CREATE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING",
         )?;
         let name = FullName::with_schema("public", "items");
         let identity = RuleIdentity::new(&name, "audit");
         let parent = initial.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER TABLE items DISABLE RULE audit, ENABLE REPLICA RULE audit",
         )?;
         assert_eq!(
@@ -530,7 +534,7 @@ mod test_activation {
             child.rule(&identity).unwrap().activation(),
             ActivationMode::Replica
         );
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "ALTER TABLE items ENABLE ALWAYS RULE audit, DISABLE RULE missing",
         )?;
@@ -550,14 +554,14 @@ mod test_activation {
     fn column_validation_and_activation_share_statement_applicability(
         #[case] subcommands: &str,
     ) -> testresult::TestResult {
-        let initial = schema_creation::postgres(
+        let initial = test_helpers::postgres(
             "CREATE TABLE items (id integer);
              CREATE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING",
         )?;
         let name = FullName::with_schema("public", "items");
         let identity = RuleIdentity::new(&name, "audit");
         let mut context =
-            schema_creation::apply(initial, &format!("ALTER TABLE items {subcommands}"))?;
+            test_helpers::apply(initial, &format!("ALTER TABLE items {subcommands}"))?;
         assert_eq!(
             context.rule(&identity).unwrap().activation(),
             ActivationMode::Disabled
@@ -568,7 +572,7 @@ mod test_activation {
         else {
             panic!("expected ALTER TABLE");
         };
-        let statement = schema_creation::analyze_alter(&mut context, &syntax)?;
+        let statement = test_helpers::analyze_alter(&mut context, &syntax)?;
         assert!(!context.discard_diagnostics().is_empty());
         assert!(context.problems().is_empty());
         assert!(
@@ -593,7 +597,7 @@ mod test_activation {
     #[test]
     fn rule_replacement_preserves_mode_and_recreation_restores_ordinary() -> testresult::TestResult
     {
-        let initial = schema_creation::postgres(
+        let initial = test_helpers::postgres(
             "CREATE TABLE items (id integer);
              CREATE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING;
              ALTER TABLE items DISABLE RULE audit;
@@ -604,7 +608,7 @@ mod test_activation {
             initial.rule(&identity).unwrap().activation(),
             ActivationMode::Disabled
         );
-        let recreated = schema_creation::apply(
+        let recreated = test_helpers::apply(
             initial,
             "DROP RULE audit ON items; CREATE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING",
         )?;
@@ -617,26 +621,26 @@ mod test_activation {
 
     #[test]
     fn generated_looking_constraint_trigger_is_user_defined() -> testresult::TestResult {
-        let root = trigger::catalog(Dialect::postgres()).freeze();
-        let context = trigger::apply(
+        let root = test_helpers::trigger_catalog(Dialect::postgres()).freeze();
+        let context = test_helpers::trigger_apply(
             r#"CREATE CONSTRAINT TRIGGER "RI_ConstraintTrigger_c_1" AFTER UPDATE ON items
                FOR EACH ROW EXECUTE FUNCTION audit_fn()"#,
-            trigger::layer(&root),
+            test_helpers::trigger_layer(&root),
         )?
         .into_context();
         let id = TriggerIdentity::postgres(
             &FullName::with_schema("public", "items"),
             &FullName::with_schema("public", "RI_ConstraintTrigger_c_1"),
         );
-        let context = schema_creation::apply(
-            schema_creation::child(context.freeze()),
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(context.freeze()),
             "ALTER TABLE items DISABLE TRIGGER USER",
         )?;
         assert_eq!(
             context.trigger(&id).unwrap().activation(),
             ActivationMode::Disabled
         );
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             r#"ALTER TABLE items ENABLE ALWAYS TRIGGER "RI_ConstraintTrigger_c_1""#,
         )?;
@@ -649,13 +653,13 @@ mod test_activation {
 
     #[test]
     fn named_trigger_uses_exact_identity_and_retains_association() -> testresult::TestResult {
-        let root = trigger::catalog(Dialect::postgres()).freeze();
-        let initial = trigger::apply(
+        let root = test_helpers::trigger_catalog(Dialect::postgres()).freeze();
+        let initial = test_helpers::trigger_apply(
             "CREATE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
-            trigger::layer(&root),
+            test_helpers::trigger_layer(&root),
         )?;
-        let child = schema_creation::apply(
-            schema_creation::child(initial.into_context().freeze()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(initial.into_context().freeze()),
             "ALTER TABLE items ENABLE ALWAYS TRIGGER audit",
         )?;
         let name = FullName::with_schema("public", "items");
@@ -669,12 +673,12 @@ mod test_activation {
             child.get_table_impl(&name).unwrap().triggers().names(),
             &[trigger_name]
         );
-        let child = schema_creation::apply(child, "ALTER TABLE items DISABLE TRIGGER USER")?;
+        let child = test_helpers::apply(child, "ALTER TABLE items DISABLE TRIGGER USER")?;
         assert_eq!(
             child.trigger(&identity).unwrap().activation(),
             ActivationMode::Disabled
         );
-        let child = trigger::apply(
+        let child = test_helpers::trigger_apply(
             "CREATE OR REPLACE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
             child,
         )?
@@ -683,11 +687,11 @@ mod test_activation {
             child.trigger(&identity).unwrap().activation(),
             ActivationMode::Ordinary
         );
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "ALTER TABLE items DISABLE TRIGGER audit; DROP TRIGGER audit ON items",
         )?;
-        let child = trigger::apply(
+        let child = test_helpers::trigger_apply(
             "CREATE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
             child,
         )?

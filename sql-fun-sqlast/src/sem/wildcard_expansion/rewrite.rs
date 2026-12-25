@@ -7,10 +7,7 @@ mod source;
 pub use self::error::WildcardRewriteError;
 use self::source::{SourcePlans, ordinal_reference, typed_record_reference};
 use crate::{
-    ast::{
-        Expr, Name, Statement, Target,
-        projection::{ProjectionReplacements, ProjectionScopes},
-    },
+    ast::{Expr, Name, ProjectionReplacements, ProjectionScopes, Statement, Target},
     context::ParseContext,
     sem::{
         WildcardExpansion, WildcardExpansionCollection,
@@ -52,9 +49,10 @@ mod tests {
         ast::Dialect,
         context::ParseContext,
         sem::{SemAst, WildcardExpansionCollection},
+        test_helpers,
         test_helpers::{
-            create_cache_context, wildcard as test_helpers,
-            wildcard::{ResultShapeAssertions, catalog, expansions, rewritten, statement},
+            ResultShapeAssertions, create_cache_context, expansions, rewritten,
+            wildcard_catalog as catalog, wildcard_statement as statement,
         },
     };
 

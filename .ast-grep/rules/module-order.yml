@@ -1,0 +1,11 @@
+id: module-order
+language: Rust
+severity: error
+message: Declare file modules before imports and re-exports.
+rule:
+  kind: mod_item
+  not:
+    has: {kind: declaration_list}
+  follows:
+    kind: use_declaration
+    stopBy: end

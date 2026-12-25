@@ -4,7 +4,8 @@ use crate::{
     ast::Dialect,
     parse_statements,
     sem::{ParseContext, PgBuiltInType, SemAst, TypeReference},
-    test_helpers::{case_parameters as test_helpers, create_cache_context},
+    test_helpers,
+    test_helpers::create_cache_context,
 };
 
 use std::collections::BTreeMap;
@@ -17,7 +18,7 @@ fn searched_conditions_require_boolean(#[case] sql: &str) -> testresult::TestRes
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::case_parameters_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -42,7 +43,7 @@ fn null_test_does_not_choose_an_input_type(#[case] sql: &str) -> testresult::Tes
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::case_parameters_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -65,7 +66,7 @@ fn simple_case_keeps_the_resolved_comparison(#[case] sql: &str) -> testresult::T
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::case_parameters_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -110,7 +111,7 @@ fn failures_retain_case_and_allow_next_statement(#[case] sql: &str) -> testresul
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::case_parameters_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -165,7 +166,7 @@ fn sqlite_does_not_use_postgres_condition_constraints(#[case] sql: &str) -> test
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::sqlite()).next().unwrap()?,
-        test_helpers::sqlite_context(),
+        test_helpers::case_parameters_sqlite_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -211,7 +212,7 @@ fn typed_sqlite_results_preserve_operands(
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::sqlite()).next().unwrap()?,
-        test_helpers::sqlite_context(),
+        test_helpers::case_parameters_sqlite_context(),
         &mut cache_context,
     )?;
     assert!(analyzed.context().problems().is_empty());
@@ -326,7 +327,7 @@ fn known_results_use_ordered_common_types(
         &parse_statements(&format!("SELECT {expression}"), Dialect::postgres())
             .next()
             .unwrap()?,
-        test_helpers::context(),
+        test_helpers::case_parameters_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -357,7 +358,7 @@ fn deferred_array_results_keep_parameter_requirements() -> testresult::TestResul
         )
         .next()
         .unwrap()?,
-        test_helpers::context(),
+        test_helpers::case_parameters_context(),
         &mut cache_context,
     )?;
     assert!(analyzed.context().problems().is_empty());
@@ -406,7 +407,7 @@ fn incompatible_known_results_keep_specific_diagnostic(
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::case_parameters_context(),
         &mut cache_context,
     )?;
     let problems = analyzed.context().problems();

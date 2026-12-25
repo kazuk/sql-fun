@@ -1,6 +1,8 @@
-use crate::engine_specific::TursoCustomTypeFeature;
-use crate::sem::AnalysisError;
-use crate::syn::sqlite::{Expr, Name, Type};
+use crate::{
+    engine_specific::TursoCustomTypeFeature,
+    sem::AnalysisError,
+    syn::sqlite::{Expr, Name, Type},
+};
 
 /// create type statement
 #[derive(derive_getters::Getters, Debug)]
@@ -31,7 +33,7 @@ impl CreateTypeStatement {
     }
 }
 
-use turso_parser::ast::CreateTypeBody as CreateTypeBodyIn;
+use ::turso_parser::ast::CreateTypeBody as CreateTypeBodyIn;
 
 #[derive(derive_getters::Getters, Debug)]
 pub struct CreateCustomType {
@@ -102,7 +104,7 @@ impl From<CreateTypeBodyIn> for CreateTypeBody {
     }
 }
 
-use turso_parser::ast::TypeField as TypeFieldIn;
+use ::turso_parser::ast::TypeField as TypeFieldIn;
 
 #[derive(derive_getters::Getters, Debug)]
 pub struct TypeField {
@@ -119,7 +121,7 @@ impl From<TypeFieldIn> for TypeField {
     }
 }
 
-use turso_parser::ast::TypeParam as TypeParamIn;
+use ::turso_parser::ast::TypeParam as TypeParamIn;
 
 /// type parameter
 #[derive(derive_getters::Getters, Debug)]
@@ -137,7 +139,7 @@ impl From<TypeParamIn> for TypeParam {
     }
 }
 
-use turso_parser::ast::TypeOperator as TypeOperatorIn;
+use ::turso_parser::ast::TypeOperator as TypeOperatorIn;
 
 /// type operator
 #[derive(derive_getters::Getters, Debug)]

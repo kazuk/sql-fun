@@ -11,10 +11,8 @@ use crate::{
     sem::{
         AccessKind, AnalysisError, AnalysisProblem, ColumnDefinition, DmlTarget, FromClause,
         ParseContext, QueryCte, ResultColumnCollection, SelectStatement, SemScalarExpr,
-        TypeReference,
-        cast_resolution::CastResolution,
+        SemanticVisitor, SemanticVisitorMut, TypeReference, cast_resolution::CastResolution,
         problem::UpdateProblemKind,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -417,7 +415,7 @@ impl<C: ParseContext> SemanticVisitorMut for AssignmentChecker<'_, C> {
 mod test_assignment_cast_nullability {
     use crate::{
         sem::{PgBuiltInType, SemScalarExpr},
-        test_helpers::cast_catalog::analyze_with_nullable_assignment,
+        test_helpers::analyze_with_nullable_assignment,
     };
 
     #[rstest::rstest]

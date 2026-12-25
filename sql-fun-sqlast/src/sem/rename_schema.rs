@@ -1,4 +1,3 @@
-use crate::sem::problem::CreationProblem;
 use crate::{
     StringSpan,
     ast::{self, ObjectKind},
@@ -6,7 +5,8 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, OwnershipIdentity, SemAst,
-        SourcePathWithSpan, ownership::RequestedIdentity, traversal::SemanticVisitor,
+        SemanticVisitor, SourcePathWithSpan, ownership::RequestedIdentity,
+        problem::CreationProblem,
     },
 };
 

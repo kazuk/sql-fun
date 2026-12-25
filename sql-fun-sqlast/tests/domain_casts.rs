@@ -1,9 +1,10 @@
 //! Domain coercions retain nominal results through the public analysis boundary.
+
 // Shared support lives below tests/ to avoid an extra Cargo test target.
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use crate::test_helpers::heavy::domain_casts as heavy;
+use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
     context::BaseParseContext,
     sem::{QueryNameResolution, SemScalarExpr, TypeReference},
@@ -50,7 +51,7 @@ fn explicit_cast_retains_domain_binding(
     #[case] target: &str,
 ) -> testresult::TestResult {
     // Real builtin conversions, including I/O casts, are the contract here.
-    let analyzed = heavy::analyze(version, &format!("SELECT {expression}"))?;
+    let analyzed = heavy::domain_casts_analyze(version, &format!("SELECT {expression}"))?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -82,7 +83,7 @@ fn invalid_cast_keeps_target_lookup_and_argument(
     #[case] expression: &str,
     #[case] code: &str,
 ) -> testresult::TestResult {
-    let analyzed = heavy::analyze(version, &format!("SELECT {expression}"))?;
+    let analyzed = heavy::domain_casts_analyze(version, &format!("SELECT {expression}"))?;
     assert!(
         analyzed
             .context()

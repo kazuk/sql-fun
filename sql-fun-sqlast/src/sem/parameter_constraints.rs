@@ -6,9 +6,11 @@ mod environment;
 mod memo;
 mod structural;
 
-pub(crate) use self::call::{array_cast_ranks, local_binding_domains};
-pub(crate) use self::memo::ConstraintMemo;
-pub(crate) use self::structural::TypeProjection;
+pub(crate) use self::{
+    call::{array_cast_ranks, local_binding_domains},
+    memo::ConstraintMemo,
+    structural::TypeProjection,
+};
 use crate::sem::CommonType;
 
 use crate::{
@@ -630,7 +632,9 @@ impl ConstraintGraph {
 
 #[cfg(test)]
 mod test_distinct_inputs_and_gaps_remain_independent {
-    use crate::{ast::Dialect, context::ParseContext, test_helpers::public_analysis::analyze};
+    use crate::{
+        ast::Dialect, context::ParseContext, test_helpers::public_analysis_analyze as analyze,
+    };
 
     #[test]
     fn distinct_inputs_and_gaps_remain_independent() {

@@ -1,0 +1,9 @@
+id: private-module
+language: Rust
+severity: error
+message: Use a private module and explicitly re-export the required items.
+rule:
+  kind: mod_item
+  has:
+    kind: visibility_modifier
+    has: {kind: crate}

@@ -7,11 +7,11 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, ColumnReferenceExpr, CommonType,
         IndirectionExpr, InsertTarget, ParameterConstraints, PgBuiltInType, QueryProblem,
-        ResolvedTypes, SemScalarExpr, TypeReference,
+        ResolvedTypes, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         create_comp_type::{CompositeFieldCollection, CompositeFieldDefinition},
         parameter_resolution::ParameterResolution,
         source_flag::SourceFlag,
-        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
+        traversal::ColumnReferenceKind,
     },
 };
 
@@ -262,7 +262,7 @@ impl ResultColumnCollection {
 
 #[cfg(test)]
 mod test_composite_value_expansion_is_not_a_source_wildcard {
-    use crate::{context::ParseContext, test_helpers::query::table_function_query};
+    use crate::{context::ParseContext, test_helpers::table_function_query};
 
     #[rstest::rstest]
     #[case::direct("SELECT (pair_fun()).*")]
@@ -277,7 +277,7 @@ mod test_composite_value_expansion_is_not_a_source_wildcard {
 mod test_expands_composite_expression_targets {
     use crate::{
         sem::{PgBuiltInType, SemScalarExpr},
-        test_helpers::query::table_function_query,
+        test_helpers::table_function_query,
     };
 
     #[rstest::rstest]
@@ -343,9 +343,8 @@ mod test_expands_composite_expression_targets {
 mod test_projection_star_keeps_its_column_expansion {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::{
-            query::expression, query_whole_rows as test_helpers, query_whole_rows::catalog_query,
-        },
+        test_helpers,
+        test_helpers::{catalog_query, expression},
     };
 
     #[test]
@@ -417,9 +416,7 @@ impl ResultColumnCollection {
 
 #[cfg(test)]
 mod test_unresolved_composite_star_retains_its_base_for_parameter_inference {
-    use crate::{
-        context::ParseContext, sem::PgBuiltInType, test_helpers::query::table_function_query,
-    };
+    use crate::{context::ParseContext, sem::PgBuiltInType, test_helpers::table_function_query};
 
     #[test]
     fn unresolved_composite_star_retains_its_base_for_parameter_inference() {

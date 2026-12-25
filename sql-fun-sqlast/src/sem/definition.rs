@@ -153,7 +153,9 @@ macro_rules! definition_newtype {
     };
 }
 
-pub(super) use {definition_enum, definition_newtype, definition_struct};
+pub(super) use definition_enum;
+pub(super) use definition_newtype;
+pub(super) use definition_struct;
 
 impl<T: Definition, const N: usize> Definition for [T; N] {
     fn serialize_definition<S: Serializer>(

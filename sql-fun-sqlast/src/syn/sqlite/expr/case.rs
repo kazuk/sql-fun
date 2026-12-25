@@ -1,6 +1,6 @@
 #[cfg(feature = "sqlite")]
 use crate::syn::sqlite::expr::Expr;
-use turso_parser::ast::Expr as ExprIn;
+use ::turso_parser::ast::Expr as ExprIn;
 
 /// case when
 #[derive(Clone, Debug)]

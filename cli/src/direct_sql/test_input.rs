@@ -193,7 +193,7 @@ mod tests {
 
 #[cfg(test)]
 mod test_selection {
-    use crate::{direct_sql::test_input::TestInputs, test_helpers::direct_sql::StructuredFile};
+    use crate::{direct_sql::test_input::TestInputs, test_helpers::StructuredFile};
 
     #[rstest::rstest]
     fn selected_cases_use_existing_structured_formats(

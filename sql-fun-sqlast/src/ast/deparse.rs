@@ -5,7 +5,6 @@ mod dml;
 mod expression;
 mod lexical;
 mod query;
-
 #[cfg(test)]
 mod simple_tests;
 mod statement;

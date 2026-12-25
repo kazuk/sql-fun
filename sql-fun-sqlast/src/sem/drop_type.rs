@@ -212,12 +212,12 @@ mod tests {
     use crate::{
         context::{BaseParseContext, ObjectInfoRead, ParseContext, TypeInfoRead},
         names::FullName,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[test]
     fn replaces_inherited_type_with_a_fresh_identity_and_source() -> testresult::TestResult {
-        use crate::test_helpers::{ownership::apply_located_ownership_sql, schema_layer};
+        use crate::test_helpers::{apply_located_ownership_sql, schema_layer};
         use std::path::Path;
 
         let name = FullName::with_schema("public", "item");

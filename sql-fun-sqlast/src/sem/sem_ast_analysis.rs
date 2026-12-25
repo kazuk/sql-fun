@@ -1,6 +1,5 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::CreateForeignTable;
 use crate::{
     AstAndContextPair, CacheContext,
     ast::{Statement as AstStatement, StatementNode as AstStatementNode},
@@ -10,17 +9,18 @@ use crate::{
         AlterSequence, AlterTextSearchConfiguration, AnalysisError, AnalysisProblem, Comment,
         CreateAccessMethod, CreateCollation, CreateCompositeType, CreateConversion, CreateDomain,
         CreateEnum, CreateEventTrigger, CreateExtension, CreateForeignDataWrapper,
-        CreateForeignServer, CreateFunction, CreateIndex, CreateLanguage, CreateOperator,
-        CreateOperatorClass, CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence,
-        CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
-        CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
-        CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
-        DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropProcedure, DropRule,
-        DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView,
-        EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange, InsertStatement,
-        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, ProcedureCall,
-        RelationAlteration, RenameSchema, RoleMembershipDeclaration, SelectStatement, SemAst,
-        SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
+        CreateForeignServer, CreateForeignTable, CreateFunction, CreateIndex, CreateLanguage,
+        CreateOperator, CreateOperatorClass, CreateOperatorFamily, CreateRule, CreateSchema,
+        CreateSequence, CreateTable, CreateTableAs, CreateTextSearchConfiguration,
+        CreateTextSearchDictionary, CreateTextSearchParser, CreateTextSearchTemplate,
+        CreateTransform, CreateTrigger, CreateView, DeleteStatement, DropCast, DropCollation,
+        DropExtension, DropFunction, DropIndex, DropOperator, DropOperatorClass,
+        DropOperatorFamily, DropProcedure, DropRule, DropSchema, DropSequence, DropTable,
+        DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
+        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
+        ParameterConstraints, ProcedureCall, RelationAlteration, RenameSchema,
+        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
+        UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -593,8 +593,7 @@ mod tests {
         context::{BaseContext, FrozenBaseContext, MutSourcePathWithSpan, SchemaFileContext},
         parse_statements,
         sem::SourcePathWithSpan,
-        test_helpers::context_args,
-        test_helpers::source_span,
+        test_helpers::{context_args, source_span},
     };
     use ::sql_fun_core::SqlFunArgs;
     use ::testresult::TestResult;

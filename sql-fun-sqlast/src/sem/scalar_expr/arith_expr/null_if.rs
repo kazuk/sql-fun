@@ -1,8 +1,6 @@
 use crate::sem::{
-    AnalysisError, SemScalarExpr, TypeReference,
-    parameter_resolution::ParameterResolution,
-    scalar_expr::SemScalarExprNode,
-    traversal::{SemanticVisitor, SemanticVisitorMut},
+    AnalysisError, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
+    parameter_resolution::ParameterResolution, scalar_expr::SemScalarExprNode,
 };
 
 use crate::sem::scalar_expr::arith_expr::ArithExpr;

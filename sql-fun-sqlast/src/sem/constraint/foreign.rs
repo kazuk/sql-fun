@@ -5,8 +5,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyIndexScope,
-        ForeignKeyTarget, ImplicitChange, IndexId, SupportingIndex, TableId,
-        traversal::SemanticVisitor,
+        ForeignKeyTarget, ImplicitChange, IndexId, SemanticVisitor, SupportingIndex, TableId,
     },
 };
 
@@ -55,7 +54,7 @@ impl ForeignKeyConstraint {
 
 #[cfg(test)]
 mod test_foreign_key_reference_traversal {
-    use crate::test_helpers::deprecated_lint;
+    use crate::test_helpers;
 
     #[rstest::rstest]
     // Timed-out test create_explicit was removed in 65f5ccbb13e0.
@@ -73,8 +72,8 @@ mod test_foreign_key_reference_traversal {
         #[case] sql: &str,
         #[case] occurred: bool,
     ) -> testresult::TestResult {
-        let config = deprecated_lint::target("table", "items", Some("id"));
-        let mut pair = deprecated_lint::analyze(sql, &config)?;
+        let config = test_helpers::target("table", "items", Some("id"));
+        let mut pair = test_helpers::deprecated_lint_analyze(sql, &config)?;
         let observations = pair.lint_deprecated()?;
         assert_eq!(
             observations.entries()[0].occurred(),
@@ -359,21 +358,23 @@ mod test_foreign_key_attributes_and_dependencies {
     use crate::{
         context::{ParseContext, TableInfoRead},
         names::ColumnName,
-        test_helpers::foreign_keys as fk,
+        test_helpers,
     };
 
     #[rstest::rstest]
-    #[case::create(fk::Declaration::create())]
-    #[case::alter(fk::Declaration::alter())]
-    fn table_foreign_key_attributes_survive_catalog_reads(#[case] declaration: fk::Declaration) {
+    #[case::create(test_helpers::Declaration::create())]
+    #[case::alter(test_helpers::Declaration::alter())]
+    fn table_foreign_key_attributes_survive_catalog_reads(
+        #[case] declaration: test_helpers::Declaration,
+    ) {
         use crate::ast::{Deferrability, Validity};
         let context = declaration.bind(
-            fk::parents(),
+            test_helpers::parents(),
             "child",
             "parent(id) MATCH FULL ON DELETE CASCADE ON UPDATE SET NULL DEFERRABLE INITIALLY DEFERRED",
         );
         let table = context
-            .get_table_impl(fk::name("a", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         let constraint = table.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert_eq!(constraint.source_columns(), &[ColumnName::from("id")]);
@@ -403,15 +404,22 @@ mod test_foreign_key_attributes_and_dependencies {
 
     #[test]
     fn create_foreign_key_column_renames_update_owned_and_incoming_columns() {
-        let context = fk::Declaration::create().bind(fk::parents(), "child", "parent(id)");
+        let context = test_helpers::Declaration::create().bind(
+            test_helpers::parents(),
+            "child",
+            "parent(id)",
+        );
         let parent = context.freeze();
-        let context = fk::apply(
-            fk::child(&parent),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_child(&parent),
             "ALTER TABLE a.parent RENAME COLUMN id TO renamed",
         );
-        let context = fk::apply(context, "ALTER TABLE a.child RENAME COLUMN id TO parent_id");
+        let context = test_helpers::foreign_keys_apply(
+            context,
+            "ALTER TABLE a.child RENAME COLUMN id TO parent_id",
+        );
         let child = context
-            .get_table_impl(fk::name("a", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         let constraint = child.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert_eq!(
@@ -423,7 +431,7 @@ mod test_foreign_key_attributes_and_dependencies {
             Some([ColumnName::from("renamed")].as_slice())
         );
         let original = parent
-            .get_table_impl(fk::name("a", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         assert_eq!(
             original
@@ -434,19 +442,22 @@ mod test_foreign_key_attributes_and_dependencies {
                 .source_columns(),
             &[ColumnName::from("id")]
         );
-        let context = fk::apply(context, "SELECT parent_id FROM a.child");
+        let context = test_helpers::foreign_keys_apply(context, "SELECT parent_id FROM a.child");
         assert!(context.problems().is_empty(), "{:?}", context.problems());
     }
 
     #[test]
     fn delete_column_subset_survives_create_and_rename() {
-        let context = fk::apply(
-            fk::parents(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::parents(),
             "CREATE TABLE a.child(id integer, extra integer, CONSTRAINT fk FOREIGN KEY(id) REFERENCES parent(id) ON DELETE SET NULL (id))",
         );
-        let context = fk::apply(context, "ALTER TABLE a.child RENAME COLUMN id TO parent_id");
+        let context = test_helpers::foreign_keys_apply(
+            context,
+            "ALTER TABLE a.child RENAME COLUMN id TO parent_id",
+        );
         let child = context
-            .get_table_impl(fk::name("a", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         let constraint = child.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert_eq!(

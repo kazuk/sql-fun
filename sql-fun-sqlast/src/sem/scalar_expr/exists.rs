@@ -1,7 +1,6 @@
 use crate::sem::{
-    AnalysisError, PgBuiltInType, SelectStatement, TypeReference,
-    scalar_expr::SemScalarExprNode,
-    traversal::{SemanticVisitor, SemanticVisitorMut},
+    AnalysisError, PgBuiltInType, SelectStatement, SemanticVisitor, SemanticVisitorMut,
+    TypeReference, scalar_expr::SemScalarExprNode,
 };
 
 /// An EXISTS predicate whose result is non-null boolean, independently of its
@@ -24,7 +23,7 @@ mod test_retains_correlated_query_and_serialized_predicate {
     use crate::{
         ast::Dialect,
         sem::{AnalysisError, PgBuiltInType, SemScalarExpr},
-        test_helpers::query::{expression as projection, resolve},
+        test_helpers::{expression as projection, resolve},
     };
 
     #[derive(Default)]
@@ -34,7 +33,7 @@ mod test_retains_correlated_query_and_serialized_predicate {
         ambiguous: usize,
     }
 
-    impl crate::sem::traversal::SemanticVisitorMut for Bindings {
+    impl crate::sem::SemanticVisitorMut for Bindings {
         fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
             use crate::sem::ColumnReferenceExpr;
             match value {
@@ -121,9 +120,7 @@ impl SemScalarExprNode for ExistsExpr {
 
 #[cfg(test)]
 mod test_exists_is_non_null_boolean {
-    use crate::{
-        ast::Dialect, names::ColumnName, sem::PgBuiltInType, test_helpers::query::resolve,
-    };
+    use crate::{ast::Dialect, names::ColumnName, sem::PgBuiltInType, test_helpers::resolve};
 
     #[rstest::rstest]
     #[case::null("SELECT EXISTS (SELECT NULL) AS found")]
@@ -184,13 +181,13 @@ mod test_child_parameter_is_independent_of_boolean_result {
         context::ParseContext,
         names::ColumnName,
         sem::{AnalysisError, PgBuiltInType, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[derive(Default)]
     struct Parameters(Vec<u32>);
 
-    impl crate::sem::traversal::SemanticVisitorMut for Parameters {
+    impl crate::sem::SemanticVisitorMut for Parameters {
         fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
             if let SemScalarExpr::Param(parameter) = value {
                 self.0.push(parameter.position());

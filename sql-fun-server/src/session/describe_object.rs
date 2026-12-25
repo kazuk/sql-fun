@@ -22,22 +22,25 @@ mod trigger;
 mod type_definition;
 mod view;
 
-use self::access_method::AccessMethodTarget;
-use self::text_search_dictionary::TextSearchDictionaryTarget;
-use self::text_search_template::TextSearchTemplateTarget;
+use self::{
+    access_method::AccessMethodTarget, text_search_dictionary::TextSearchDictionaryTarget,
+    text_search_template::TextSearchTemplateTarget,
+};
 
 use self::{
     extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget,
     foreign_server::ForeignServerTarget, index::IndexTarget, sequence::SequenceTarget,
     table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
 };
-use crate::json_rpc::JsonRpcError;
-use crate::session::{
-    describe_resolution::{ResolvedTarget, resolve},
-    facade::Session,
-    resource_id::{
-        ResourceKey, RoutineKind, cast_id, name_order, named_resource_id, operator_id,
-        resource_name, resource_type, routine_id,
+use crate::{
+    json_rpc::JsonRpcError,
+    session::{
+        describe_resolution::{ResolvedTarget, resolve},
+        facade::Session,
+        resource_id::{
+            ResourceKey, RoutineKind, cast_id, name_order, named_resource_id, operator_id,
+            resource_name, resource_type, routine_id,
+        },
     },
 };
 use ::sql_fun_server_api::{
@@ -210,10 +213,11 @@ fn describe(
     })
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_description {
     use crate::{
-        schema_cache::test_helpers::SchemaProject,
+        schema_cache::SchemaProject,
         session::{describe_object::describe, resource_id::named_resource_id},
         test_helpers::sqlite_schema,
     };
@@ -836,7 +840,7 @@ fn routine_reference(
 mod tests {
     use crate::{
         json_rpc::JsonRpcError,
-        schema_cache::test_helpers::SchemaProject,
+        schema_cache::SchemaProject,
         session::describe_object::{DescribeTarget, assemble, describe, describe_with, reference},
     };
     use ::sql_fun_server_api::payloads::{

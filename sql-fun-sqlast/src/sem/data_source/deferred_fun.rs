@@ -3,9 +3,9 @@ use crate::{
     names::{AliasName, ColumnName},
     sem::{
         AliasSpec, AnalysisError, ColumnCollection, ColumnReferenceExpr, DataSource, FuncCallExpr,
-        Nullable, SemScalarExpr, TableFunctionProblem, TypeReference, WithTypmod,
+        Nullable, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TableFunctionProblem,
+        TypeReference, WithTypmod,
         data_source::{ColumnCandidates, TableFunctionOutput},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -85,7 +85,7 @@ impl DeferredTableFunction {
 mod test_deferred_out_columns_receive_argument_types {
     use crate::{
         sem::TypeReference,
-        test_helpers::{call_arguments::resolve, query::expression},
+        test_helpers::{call_arguments_resolve as resolve, expression},
     };
 
     #[test]

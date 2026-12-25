@@ -1,7 +1,6 @@
 //! Owned DDL syntax. Catalog bindings are obtained only during resolution.
 
 mod postgres_helpers;
-
 #[path = "deparse/ddl.rs"]
 mod sql_emission;
 

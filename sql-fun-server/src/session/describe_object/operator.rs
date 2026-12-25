@@ -1,13 +1,11 @@
 //! Describe a resolved operator without selecting another overload.
 
-use crate::session::{
-    describe_resolution::ResolvedTarget,
-    resource_id::{name_order, operator_name},
-};
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{
-        DescribeTarget, operator_reference, related_references, type_reference,
+    session::{
+        describe_object::{DescribeTarget, operator_reference, related_references, type_reference},
+        describe_resolution::ResolvedTarget,
+        resource_id::{name_order, operator_name},
     },
 };
 use ::sql_fun_server_api::payloads::{

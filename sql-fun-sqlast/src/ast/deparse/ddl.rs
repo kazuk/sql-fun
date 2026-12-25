@@ -523,7 +523,7 @@ impl SqlEmit for AlterRelation {
 
 #[cfg(test)]
 mod test_deparse_relation_rename {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[rstest::rstest]
     #[case::table("ALTER TABLE public.demo RENAME TO _demo")]
@@ -682,7 +682,8 @@ impl AlterCommand {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_alter_command_emission {
     use crate::{ast::Dialect, parse_statements};
 

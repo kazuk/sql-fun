@@ -7,9 +7,9 @@ use std::{
     sync::{LazyLock, Mutex, Once},
 };
 
-use sql_fun_codegen::{QueryFunctionBase, QueryFunctionForGenerate, QueryFunctionKind};
-use sql_fun_core::{SqlFunArgs, SqlFunArgsError};
-use syn::{ItemFn, parse_macro_input};
+use ::sql_fun_codegen::{QueryFunctionBase, QueryFunctionForGenerate, QueryFunctionKind};
+use ::sql_fun_core::{SqlFunArgs, SqlFunArgsError};
+use ::syn::{ItemFn, parse_macro_input};
 
 static TRACING_INIT: Once = Once::new();
 

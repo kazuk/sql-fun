@@ -2,20 +2,19 @@
 
 #[expect(clippy::use_self)]
 mod generated;
-mod syn_ext;
-
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
-
-use itertools::Itertools;
-use sql_fun_core::IVec;
-
-use crate::StringSpan;
+mod syn_ext;
 
 pub use self::{
     generated::*,
     syn_ext::{ListOpt, Opt},
 };
+
+use ::itertools::Itertools;
+use ::sql_fun_core::IVec;
+
+use crate::StringSpan;
 
 impl ScanToken {
     /// return true when self is identifier

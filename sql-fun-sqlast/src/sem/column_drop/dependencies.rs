@@ -10,8 +10,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, DropDependency, DropDependencyDecision, DropDependencyKind,
-        DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr, TableId, TriggerReferences,
-        WholeRowExpr, traversal::SemanticVisitorMut,
+        DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr, SemanticVisitorMut, TableId,
+        TriggerReferences, WholeRowExpr,
     },
 };
 

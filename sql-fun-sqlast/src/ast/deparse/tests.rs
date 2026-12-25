@@ -2,9 +2,7 @@
 
 use crate::{
     ast::{CteDefinition, Dialect, HaveWithClause},
-    test_helpers::{
-        assert_postgres_structure, deparse::statement, on_small_stack, small_stack_regression,
-    },
+    test_helpers::{assert_postgres_structure, on_small_stack, small_stack_regression, statement},
 };
 
 #[rstest::rstest]

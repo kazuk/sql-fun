@@ -1,11 +1,8 @@
-use crate::names::LocalName;
-use crate::sem::cte::SearchCycleCte;
+use crate::{names::LocalName, sem::cte::SearchCycleCte};
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    ast::{
-        Cte, CteBody, Dialect, With, recursive_cte::cte_key, validation::ContainsInvalidCteClause,
-    },
+    ast::{ContainsInvalidCteClause, Cte, CteBody, Dialect, With, cte_key},
     context::ParseContext,
     sem::{
         AnalysisError, AnalysisProblem, CreateRule as SemCreateRule, CteStatement, DeleteStatement,
@@ -345,7 +342,7 @@ mod test_recursive_ctes {
         ast::Dialect,
         context::ParseContext,
         sem::{CteStatement, PgBuiltInType},
-        test_helpers::query::{output_type, resolve},
+        test_helpers::{output_type, resolve},
     };
 
     #[test]

@@ -1,7 +1,9 @@
 //! Public common AST inspection without parser or catalog dependencies.
 
-use ::sql_fun_sqlast::ast::{Dialect, StatementKind};
-use ::sql_fun_sqlast::parse_statements;
+use ::sql_fun_sqlast::{
+    ast::{Dialect, StatementKind},
+    parse_statements,
+};
 
 #[rstest::rstest]
 #[case::select(

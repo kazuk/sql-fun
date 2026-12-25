@@ -2,8 +2,7 @@ use crate::{
     names::{AliasName, FullName},
     sem::{
         AliasSpec, AnalysisError, ColumnCollection, DataSource, Nullable, SemScalarExpr,
-        data_source::TableFunctionOutput,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        SemanticVisitor, SemanticVisitorMut, data_source::TableFunctionOutput,
     },
 };
 

@@ -4,8 +4,7 @@ use crate::{
     names::TableName,
     sem::{
         AnalysisError, AnalysisProblem, CursorInfo, ResolutionFailure, SemScalarExpr,
-        problem::UpdateProblemKind,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        SemanticVisitor, SemanticVisitorMut, problem::UpdateProblemKind,
     },
 };
 
@@ -144,7 +143,7 @@ mod test_resolves_portal_in_current_context {
         context::ParseContext,
         names::{FullName, TableName},
         sem::CursorInfo,
-        test_helpers::{statements::resolve_cursor as resolve, update::catalog},
+        test_helpers::{resolve_cursor as resolve, update_catalog as catalog},
     };
 
     #[rstest::rstest]

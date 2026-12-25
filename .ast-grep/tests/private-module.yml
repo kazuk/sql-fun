@@ -1,0 +1,10 @@
+id: private-module
+valid:
+  - 'mod private;'
+  - 'pub mod exposed;'
+  - 'pub(super) mod heavy;'
+  - 'pub(in crate::a) mod nested;'
+  - 'pub(crate) use self::child::Item;'
+invalid:
+  - 'pub(crate) mod child;'
+  - 'pub ( /* scope */ crate ) mod other {}'

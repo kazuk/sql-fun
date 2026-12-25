@@ -6,8 +6,9 @@ mod test_helpers;
 
 use ::sql_fun_sqlast::ast::{CteDefinition, Dialect, HaveWithClause, StatementKind};
 
-use crate::test_helpers::common_ast_mutation::{
-    cte_names, parse_statement, query_definition, recursive_definition,
+use crate::test_helpers::{
+    common_ast_mutation_query_definition as query_definition, cte_names, parse_statement,
+    recursive_definition,
 };
 
 #[rstest::rstest]

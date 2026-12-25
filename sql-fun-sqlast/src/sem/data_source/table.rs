@@ -1,13 +1,15 @@
+#[cfg(test)]
+mod tests;
+
 use crate::{
     catalog_objects::Table,
     context::ParseContext,
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
-        AliasSpec, AnalysisError, AnalysisProblem, DataSource, Nullable, SemScalarExpr, TableId,
-        WildcardTypedRecord,
+        AliasSpec, AnalysisError, AnalysisProblem, DataSource, Nullable, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, TableId, WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
         scalar_expr::{ColumnReferenceExpr, SystemColumnRef},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -141,9 +143,6 @@ impl TableDataSource {
         )
     }
 }
-
-#[cfg(test)]
-mod tests;
 
 impl TableDataSource {
     pub(crate) fn walk<V: SemanticVisitorMut>(

@@ -1,13 +1,12 @@
-use crate::context::ParseContext as _;
-use crate::test_helpers::schema_layer;
+use crate::{context::ParseContext as _, test_helpers::schema_layer};
 
-use crate::ast::ObjectKind;
-use crate::context::SchemaFileContext;
-use crate::names::FullName;
-use crate::sem::{
-    CastContext, CastDefinition, OwnershipIdentity, TypeReference, cast::CastFunction,
+use crate::{
+    ast::ObjectKind,
+    context::SchemaFileContext,
+    names::FullName,
+    sem::{CastContext, CastDefinition, CastFunction, OwnershipIdentity, TypeReference},
+    test_helpers::TestParseContext,
 };
-use crate::test_helpers::TestParseContext;
 use std::path::Path;
 
 pub(crate) fn named_type(name: &str) -> TypeReference {

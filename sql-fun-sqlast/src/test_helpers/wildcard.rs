@@ -1,7 +1,6 @@
-use crate::context::ParseContext;
-use crate::context::TableInfoRead;
 use crate::{
     ast::{Dialect, Statement},
+    context::{ParseContext, TableInfoRead},
     names::{ColumnName, FullName, OperatorName, SchemaName, TableName},
     parse_statements,
     sem::{

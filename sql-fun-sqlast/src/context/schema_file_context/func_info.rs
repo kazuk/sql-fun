@@ -14,7 +14,7 @@ use crate::{
     sem::{
         AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction, DropProcedure,
         ExtensionMembershipChange, FunctionOverloadCollection, OverloadVariant, OwnershipIdentity,
-        OwnershipIdentityLegacy, traversal::TypeReferences,
+        OwnershipIdentityLegacy, TypeReferences,
     },
 };
 
@@ -165,7 +165,7 @@ mod test_expression_classification {
     use crate::{
         context::{BaseParseContext, FunctionInfoRead, ParseContext},
         names::FullName,
-        test_helpers::{ownership::apply_ownership_sql, sampling::schema_context},
+        test_helpers::{apply_ownership_sql, schema_context},
     };
 
     #[rstest::rstest]
@@ -178,7 +178,7 @@ mod test_expression_classification {
         #[case] argument: &str,
         #[case] returns_set: bool,
     ) -> testresult::TestResult {
-        use crate::test_helpers::function_overloads as test_helpers;
+        use crate::test_helpers;
 
         let analyzed =
             test_helpers::analyze_vector(&format!("SELECT vf({argument})"), parameters, result)?;
@@ -398,10 +398,7 @@ mod test_drop_procedure {
             BaseParseContext, OwnershipInfoRead, ParseContext, dependency::DependencyIdentity,
         },
         names::FullName,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
     use std::path::Path;
 
@@ -556,7 +553,7 @@ mod test_alter_procedure {
         context::OwnershipInfoRead,
         names::FullName,
         sem::{OwnershipIdentity, PgBuiltInType, ProcedureAttribute, ProcedureSetting},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -714,10 +711,7 @@ mod test_parallel_safety_catalog_transition {
             AlterFunction, FunctionVolatility, OwnershipIdentity, ParallelSafety, PgBuiltInType,
             SemAst, SourcePathWithSpan,
         },
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement, schema_layer},
     };
 
     // The schema application path must retain the analyzed statement and publish
@@ -873,13 +867,14 @@ mod test_drop_function {
         context::{FunctionInfoRead, MutSourcePathWithSpan, ParseContext, ViewInfoRead},
         names::FullName,
         sem::{OwnershipIdentity, PgBuiltInType, SemAst, SourcePathWithSpan, ViewDropCause},
-        test_helpers::{ownership::apply_ownership_sql, schema_layer, serial, source_span},
+        test_helpers,
+        test_helpers::{apply_ownership_sql, schema_layer, source_span},
     };
 
     #[test]
     fn rejected_drop_is_atomic_and_cascade_retains_shared_provenance() -> testresult::TestResult {
         let context = apply_ownership_sql(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
         )?
         .into_context();
@@ -956,7 +951,7 @@ mod test_drop_function {
         };
         assert!(std::sync::Arc::ptr_eq(initiator, cause));
         assert!(child.get_view_impl(&view).is_none());
-        serial::assert_view_sequence_cascade(&parent, &child, &view);
+        test_helpers::assert_view_sequence_cascade(&parent, &child, &view);
         assert!(parent.get_view_impl(&view).is_some());
         assert!(parent.routines().unwrap().deleted(&identity).is_none());
         assert!(
@@ -997,7 +992,7 @@ mod test_replacement_preserves_routine_privileges {
     use crate::{
         context::OwnershipInfoRead,
         names::FullName,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]

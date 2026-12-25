@@ -110,7 +110,7 @@ impl JsonTable {
 
 #[cfg(test)]
 mod test_json_table_version {
-    use crate::test_helpers::query::source_namespace_statement_at_version;
+    use crate::test_helpers::source_namespace_statement_at_version;
 
     #[test]
     fn reports_json_table_for_pre_17_targets() {

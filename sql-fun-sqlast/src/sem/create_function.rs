@@ -1,17 +1,17 @@
 mod aggregate;
-pub use self::aggregate::AggregateSupport;
-use crate::sem::{AnalysisError, traversal::SemanticVisitor};
 mod ddl;
+
+pub use self::aggregate::AggregateSupport;
 use crate::{
     ast::ObjectKind,
     context::TypeId,
     names::FullName,
     sem::{
-        AlterFunction, ColumnCollection, FunctionOverloadCollection, FunctionVolatility,
-        LanguageDefinition, ObjectPrivilegeDeclaration, OverloadVariant, OwnerSpecification,
-        OwnershipIdentity, OwnershipLookup, ParallelSafety, ParseContext, ProcedureAttribute,
-        ProcedureSetting, SourcePathWithSpan, TypeDefinition, TypeReference,
-        type_system::ArgumentBindingCollection,
+        AlterFunction, AnalysisError, ColumnCollection, FunctionOverloadCollection,
+        FunctionVolatility, LanguageDefinition, ObjectPrivilegeDeclaration, OverloadVariant,
+        OwnerSpecification, OwnershipIdentity, OwnershipLookup, ParallelSafety, ParseContext,
+        ProcedureAttribute, ProcedureSetting, SemanticVisitor, SourcePathWithSpan, TypeDefinition,
+        TypeReference, type_system::ArgumentBindingCollection,
     },
 };
 

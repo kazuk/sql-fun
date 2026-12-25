@@ -8,40 +8,41 @@
 
 #![allow(dead_code)]
 
-pub(crate) mod client_type;
-pub(crate) mod conversion;
-pub(crate) mod create_access_method;
-pub(crate) mod create_aggregate;
-pub(crate) mod create_cast;
-pub(crate) mod create_language;
-pub(crate) mod create_operator;
-pub(crate) mod create_operator_class;
-pub(crate) mod create_transform;
+mod client_type;
+mod conversion;
+
+mod create_aggregate;
+mod create_cast;
+mod create_language;
+mod create_operator;
+mod create_operator_class;
+mod create_transform;
 mod create_type;
-pub(crate) mod ddl;
+mod ddl;
 mod default_privileges;
-pub(crate) mod deparse;
+mod deparse;
 mod do_statement;
-pub(crate) mod document;
+mod document;
 mod drop_behavior;
-pub(crate) mod drop_cast;
-pub(crate) mod event_trigger;
-pub(crate) mod extension_membership;
+mod drop_cast;
+
+mod event_trigger;
+mod extension_membership;
 mod foreign_data_wrapper;
 mod foreign_server;
 mod foreign_table;
-pub(crate) mod mapping;
+mod mapping;
 mod mutation;
 mod notify;
-pub(crate) mod operator_family;
-pub(crate) mod option_declaration;
+mod operator_family;
+mod option_declaration;
 mod options;
-pub(crate) mod postgres;
-pub(crate) mod privileges;
-pub(crate) mod projection;
+mod postgres;
+mod privileges;
+mod projection;
 mod public;
 mod query_construction;
-pub(crate) mod recursive_cte;
+mod recursive_cte;
 mod returning_options;
 mod rows_from;
 mod rule;
@@ -50,15 +51,30 @@ mod sqlite;
 mod traversal;
 mod trigger;
 mod user_mapping;
-pub(crate) mod validation;
-
-pub use self::create_type::{EnumChange, EnumPosition, EnumValueAddition, EnumValueRename};
+mod validation;
 
 pub(crate) use self::{
-    create_operator::{AlterOperator, CreateOperator, DropOperator},
+    client_type::{ClientBuiltin, ClientTypeHint, ClientTypeName, ClientTypePath},
+    conversion::CreateConversion,
+    create_aggregate::{AggregateOption, AggregateOptionValue, CreateAggregate},
+    create_cast::{CastContext, CastMethod, CreateCast},
+    create_language::CreateLanguage,
+    create_operator::{
+        AlterOperator, CreateOperator, DropOperator, OperatorOption, OperatorOptionValue,
+        OperatorSignature, valid_operator_token,
+    },
+    create_operator_class::{
+        CreateOperatorClass, OperatorClassFunction, OperatorClassMember, OperatorClassOperator,
+    },
+    create_transform::CreateTransform,
     create_type::{AlterEnum, AlterTypeSettings, BaseTypeOption, CreateType},
-    ddl::{CompositeType, Domain, Function, Index, Schema, TableAs},
-    deparse::render_full_name,
+    ddl::{
+        AlterColumnType, AlterConstraintFlags, AlterDefinition, AlterOperation, CompositeField,
+        CompositeType, Domain, Function, FunctionOption, FunctionParameter, GenericAction,
+        GenericOption, Index, ParameterMode, PostgresAlterCommand, ReplicaIdentity, Schema,
+        TableAs,
+    },
+    deparse::{SqlEmit, SqlWriter, render_full_name},
     document::{
         CmdType, JsonAggregate, JsonArgument, JsonArray, JsonArrayAggregate, JsonArrayQuery,
         JsonBehavior, JsonBehaviorType, JsonColumn, JsonEncoding, JsonExprOp, JsonFormat,
@@ -68,11 +84,29 @@ pub(crate) use self::{
         MergeMatchKind, MergeWhen, MultiAssignment, OverridingKind, Xml, XmlColumn, XmlExprOp,
         XmlOptionType, XmlSerialize, XmlTable,
     },
+    drop_cast::DropCast,
+    event_trigger::{Change, EventTrigger, EventTriggerFilter},
     extension_membership::ExtensionMembership,
+    mapping::{Action, Mapping},
     notify::Notify,
-    privileges::{ObjectPrivileges, RoleMembership},
+    operator_family::{
+        AlterOperatorFamily, AlterOperatorFamilyAction, CreateOperatorFamily,
+        DropAccessMethodObject, OperatorFamilyDropMember, OperatorFamilyMemberKind,
+    },
+    option_declaration::{DeclarationOption, DeclarationOptionValue, OptionDeclaration},
+    privileges::{
+        ObjectPrivileges, PrivilegeAction, PrivilegeTarget, PrivilegeTargetKind, PrivilegeTargets,
+        RoleMembership,
+    },
+    projection::{
+        ProjectionError as ProjectionProjectionError, ProjectionReplacements, ProjectionScope,
+        ProjectionScopes, ScopedSource, ScopedSourceEdit,
+    },
+    recursive_cte::cte_key,
+    validation::ContainsInvalidCteClause,
 };
 pub use self::{
+    create_type::{EnumChange, EnumPosition, EnumValueAddition, EnumValueRename},
     default_privileges::{
         DefaultPrivilegeOption, DefaultPrivileges, PrivilegeGrantee, PrivilegeObject,
         PrivilegeSpecification,
@@ -91,12 +125,14 @@ pub use self::{
     public::{CommonTableExpression, Statement, StatementKind, WithClause},
     user_mapping::{UserMapping, UserMappingOperation},
 };
+pub(crate) use crate::create_access_method::CreateAccessMethod;
+
 use crate::{
     StringSpan,
     ast::projection::ProjectionError,
     syn::{self, Opt, ScanToken},
 };
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 // Syntax retention intentionally precedes semantic support for some SQL clauses.
 // Construction tests cover these fields even when resolution does not consume them.
@@ -382,7 +418,7 @@ pub(crate) enum StatementNode {
         reason = "CREATE LANGUAGE interpretation is deferred to #1246"
     )]
     CreateLanguage(Box<create_language::CreateLanguage>),
-    CreateAccessMethod(Box<create_access_method::CreateAccessMethod>),
+    CreateAccessMethod(Box<CreateAccessMethod>),
     CreateOperatorClass(Box<create_operator_class::CreateOperatorClass>),
     CreateOperatorFamily(Box<operator_family::CreateOperatorFamily>),
     AlterOperatorFamily(Box<operator_family::AlterOperatorFamily>),
@@ -416,9 +452,9 @@ pub(crate) enum StatementNode {
     DefaultPrivileges(DefaultPrivileges),
     ObjectPrivileges(ObjectPrivileges),
     RoleMembership(RoleMembership),
-    AlterEventTrigger(event_trigger::Change),
-    DropEventTrigger(event_trigger::Change),
-    CreateEventTrigger(event_trigger::EventTrigger),
+    AlterEventTrigger(Change),
+    DropEventTrigger(Change),
+    CreateEventTrigger(EventTrigger),
     ForeignDataWrapper(ForeignDataWrapper),
     ForeignServer(ForeignServer),
     UserMapping(UserMapping),
@@ -431,7 +467,7 @@ impl StatementNode {
         Self::UserMapping(value)
     }
 
-    const fn create_event_trigger(value: event_trigger::EventTrigger) -> Self {
+    const fn create_event_trigger(value: EventTrigger) -> Self {
         Self::CreateEventTrigger(value)
     }
 
@@ -550,10 +586,10 @@ impl StatementNode {
         Self::Merge(value)
     }
 
-    const fn alter_event_trigger(value: event_trigger::Change) -> Self {
+    const fn alter_event_trigger(value: Change) -> Self {
         Self::AlterEventTrigger(value)
     }
-    const fn drop_event_trigger(value: event_trigger::Change) -> Self {
+    const fn drop_event_trigger(value: Change) -> Self {
         Self::DropEventTrigger(value)
     }
     const fn create_trigger(value: CreateTrigger) -> Self {
@@ -627,7 +663,7 @@ impl StatementNode {
         Self::CreateCast(Box::new(value))
     }
 
-    fn create_access_method(value: create_access_method::CreateAccessMethod) -> Self {
+    fn create_access_method(value: CreateAccessMethod) -> Self {
         Self::CreateAccessMethod(Box::new(value))
     }
 

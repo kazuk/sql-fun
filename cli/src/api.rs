@@ -3,16 +3,16 @@ mod test_helpers;
 
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
-use anyhow::Context;
-use serde_json::Value;
-use sql_fun_client::{
+use ::anyhow::Context;
+use ::serde_json::Value;
+use ::sql_fun_client::{
     ConnectionOptions, JsonRpcResponse, TcpJsonRpcClientAsync,
     payloads::{
         AnalyzeQueryArgs, EchoArgs, InitializeSchemaArgs, ReadCollectionArgs,
         ReleaseCollectionArgs, ReportLintExpectationsArgs,
     },
 };
-use tokio::{
+use ::tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     sync::{Mutex, watch},
 };

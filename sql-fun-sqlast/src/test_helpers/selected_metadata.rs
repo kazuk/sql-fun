@@ -5,8 +5,7 @@ use crate::context::FrozenBaseContext;
 use crate::context::SchemaFileContext;
 #[cfg(feature = "sqlite")]
 use ::sql_fun_core::SqlFunArgs;
-use ::sql_fun_core::SqlFunMetadata;
-use ::sql_fun_core::SqlFunMetadataCollection;
+use ::sql_fun_core::{SqlFunMetadata, SqlFunMetadataCollection};
 use std::path::Path;
 
 #[cfg(feature = "sqlite")]

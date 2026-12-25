@@ -1,12 +1,8 @@
-use crate::sem::CommonType;
-use crate::sem::cast_resolution::CastResolution;
 use crate::sem::{
-    AnalysisError, AnalysisProblem, InputTypeConstraint, ParameterConstraints, ParseContext,
-    PgBuiltInType, ResolvedTypes, SemScalarExpr, TypeReference,
-    parameter_resolution::ParameterResolution,
-    problem::TruthTestProblem,
-    scalar_expr::SemScalarExprNode,
-    traversal::{SemanticVisitor, SemanticVisitorMut},
+    AnalysisError, AnalysisProblem, CommonType, InputTypeConstraint, ParameterConstraints,
+    ParseContext, PgBuiltInType, ResolvedTypes, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+    TypeReference, cast_resolution::CastResolution, parameter_resolution::ParameterResolution,
+    problem::TruthTestProblem, scalar_expr::SemScalarExprNode,
 };
 
 /// A SQL truth predicate with its analyzed operand and boolean coercion.
@@ -66,19 +62,19 @@ impl TruthTestExpr {
 
 #[cfg(test)]
 mod test_resolve {
-    use crate::test_helpers::truth_test as test_helpers;
+    use crate::test_helpers;
 
     use crate::sem::SemScalarExpr;
 
     use crate::sem::{CastContext, ParseContext, PgBuiltInType};
 
-    use crate::test_helpers::query::expression;
+    use crate::test_helpers::expression;
 
-    use crate::test_helpers::statements::query_postgres as query;
+    use crate::test_helpers::query_postgres as query;
 
-    use crate::test_helpers::truth_test::context;
+    use crate::test_helpers::truth_test_context as context;
 
-    use crate::test_helpers::truth_test::schema;
+    use crate::test_helpers::truth_test_schema as schema;
 
     use std::collections::BTreeMap;
 
@@ -342,11 +338,11 @@ mod test_parameter_constraints {
 
     use crate::sem::{CastContext, ParseContext, PgBuiltInType};
 
-    use crate::test_helpers::query::expression;
+    use crate::test_helpers::expression;
 
-    use crate::test_helpers::statements::query_postgres as query;
+    use crate::test_helpers::query_postgres as query;
 
-    use crate::test_helpers::truth_test::context;
+    use crate::test_helpers::truth_test_context as context;
 
     use std::collections::BTreeMap;
 

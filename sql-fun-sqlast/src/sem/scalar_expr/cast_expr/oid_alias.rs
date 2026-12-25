@@ -8,11 +8,10 @@ use crate::{
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, AnalysisProblem, Kind, OperatorIdentity, OperatorLookupService,
-        OwnershipIdentity, ParseContext, SemScalarExpr, SequenceId, TableId, TypeReference, ViewId,
-        WithTypmod,
+        OwnershipIdentity, ParseContext, SemScalarExpr, SemanticVisitor, SequenceId, TableId,
+        TypeReference, ViewId, WithTypmod,
         ownership::RequestedIdentity,
         search_path::{expand_relation_search_path, expand_search_path_inst, postgres_database},
-        traversal::SemanticVisitor,
     },
     syn::{ListOpt, Opt, Token},
 };
@@ -545,11 +544,11 @@ mod test_oid_alias_binding {
         names::{FullName, SchemaName},
         sem::{
             AnalysisError, AnalysisProblem, CatalogNameLookup, IndexId, OperatorIdentity,
-            OwnershipIdentity, PgBuiltInType, ScalarConstExpr, SemScalarExpr, SequenceId, TableId,
-            TypeReference, traversal::SemanticVisitor,
+            OwnershipIdentity, PgBuiltInType, ScalarConstExpr, SemScalarExpr, SemanticVisitor,
+            SequenceId, TableId, TypeReference,
         },
         test_helpers::{
-            oid_alias::catalog, ownership::apply_ownership_sql, schema_layer, source_span,
+            apply_ownership_sql, oid_alias_catalog as catalog, schema_layer, source_span,
         },
     };
 
@@ -1048,13 +1047,10 @@ mod test_oid_alias_binding {
     #[case::postgres18("18")]
     #[case::postgres19("19")]
     fn regnamespace_uses_effective_catalog(#[case] version: &str) -> testresult::TestResult {
-        use crate::{
-            context::SchemaFileContext,
-            test_helpers::{heavy::selected_root::postgres_root, schema_creation},
-        };
-        let context = schema_creation::child(postgres_root(version)?);
+        use crate::{context::SchemaFileContext, test_helpers, test_helpers::heavy};
+        let context = test_helpers::schema_creation_child(heavy::postgres_root(version)?);
         let context = apply_ownership_sql(context, r#"CREATE SCHEMA "App.Data""#)?.into_context();
-        let context = schema_creation::child(context.freeze());
+        let context = test_helpers::schema_creation_child(context.freeze());
         let target = TypeReference::from_master_type_name("regnamespace");
         let check = |context: &SchemaFileContext,
                      literal: &str,

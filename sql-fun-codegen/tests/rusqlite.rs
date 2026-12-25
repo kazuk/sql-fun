@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, mpsc::Receiver};
 
-use rusqlite::Connection;
+use ::rusqlite::Connection;
 
 #[derive(derive_builder::Builder)]
 #[expect(dead_code)]

@@ -1,8 +1,7 @@
 //! Real-process argument and help checks for server idle configuration.
 
-mod test_helpers {
-    pub(super) mod heavy;
-}
+#[path = "test_helpers/idle.rs"]
+mod test_helpers;
 
 use self::test_helpers::heavy;
 

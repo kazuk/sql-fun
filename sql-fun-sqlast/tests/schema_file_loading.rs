@@ -6,12 +6,14 @@ mod test_helpers;
 
 use ::sql_fun_sqlast::ParseDumpFileError;
 
-use crate::test_helpers::schema_file_loading::{
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::is_sqlite_syntax;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::load_sqlite;
+use crate::test_helpers::{
     SchemaFileLoader, assert_fatal_file_leaves_base_reusable, assert_loaded_schema_and_provenance,
     assert_recoverable_problem_is_per_file, is_postgres_syntax, load_postgres, write_schema_file,
 };
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::schema_file_loading::{is_sqlite_syntax, load_sqlite};
 
 #[rstest::rstest]
 #[case::postgres(
@@ -38,7 +40,7 @@ fn direct_loader_keeps_catalog_and_file_provenance(
     #[case] table: &str,
     #[case] sql: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let base = test_helpers::heavy::schema_file_loading::selected_frozen_base(fixture)?;
+    let base = test_helpers::heavy::selected_frozen_base(fixture)?;
     let file = write_schema_file(sql)?;
 
     assert_loaded_schema_and_provenance(loader, &base, &file, sql, schema, table)?;
@@ -70,7 +72,7 @@ fn loader_returns_recoverable_problems_on_only_their_file(
     #[case] problem_sql: &str,
     #[case] clean_sql: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let base = test_helpers::heavy::schema_file_loading::selected_frozen_base(fixture)?;
+    let base = test_helpers::heavy::selected_frozen_base(fixture)?;
     let problem_file = write_schema_file(problem_sql)?;
     let clean_file = write_schema_file(clean_sql)?;
 
@@ -106,7 +108,7 @@ fn fatal_syntax_does_not_publish_partial_file_or_invalidate_base(
     #[case] fatal_sql: &str,
     #[case] followup_sql: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let base = test_helpers::heavy::schema_file_loading::selected_frozen_base(fixture)?;
+    let base = test_helpers::heavy::selected_frozen_base(fixture)?;
     let fatal_file = write_schema_file(fatal_sql)?;
     let followup_file = write_schema_file(followup_sql)?;
 

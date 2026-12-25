@@ -161,10 +161,8 @@ mod tests {
         },
         names::FullName,
         sem::{DropSchema, OwnershipIdentity, SchemaTarget},
-        test_helpers::{
-            public_analysis,
-            schema_creation::{apply, child, postgres},
-        },
+        test_helpers,
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[rstest::rstest]
@@ -252,8 +250,10 @@ mod tests {
     #[test]
     fn missing_target_rejects_even_when_problems_are_consumed() -> testresult::TestResult {
         let mut context = postgres("CREATE SCHEMA keep")?;
-        let statement =
-            public_analysis::statement("DROP SCHEMA keep, absent CASCADE", Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(
+            "DROP SCHEMA keep, absent CASCADE",
+            Dialect::postgres(),
+        );
         let StatementNode::DropSchema(ast) = statement.node() else {
             panic!("expected DROP SCHEMA")
         };

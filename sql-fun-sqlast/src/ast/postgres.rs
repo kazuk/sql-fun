@@ -1,22 +1,24 @@
+mod ddl;
+mod query;
+
 use crate::{
     StringSpan,
     ast::{
         Access, AlterCommand, AlterEnum, AlterFunction, AlterOwner, AlterProcedure, AlterRelation,
         AlterRelationKind, AlterSequence, AlterTypeSettings, BooleanExpr, BooleanOperator, Call,
-        CallKind, Case, CaseArm, Cast, CastTarget, Collate, Comment, CompositeType, CreateOperator,
-        CreateRule, CreateTrigger, CreateType, CurrentOf, DefaultPrivileges, Delete,
-        DomainConstraintTarget, DropBehavior, DropCollation, DropExtension, DropFunction,
-        DropIndex, DropMaterializedView, DropProcedure, DropRule, DropSchema, DropSequence,
-        DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
-        ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name,
-        NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges,
-        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, ProcedureChange, Query,
-        RenameSchema, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery,
-        SubqueryKind, SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest,
-        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
-        UserMapping, VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption,
-        Window,
-        create_access_method::CreateAccessMethod,
+        CallKind, Case, CaseArm, Cast, CastTarget, Change as EventTriggerChange, Collate, Comment,
+        CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
+        DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropCollation,
+        DropExtension, DropFunction, DropIndex, DropMaterializedView, DropProcedure, DropRule,
+        DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType,
+        EventTrigger, Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer,
+        ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest,
+        ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind,
+        Order, Parameter, ProcedureChange, Query, RenameSchema, Role, RoleMembership, Sequence,
+        Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
+        TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
+        TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
+        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
         create_language::CreateLanguage,
@@ -27,11 +29,11 @@ use crate::{
         do_statement::DoStatement,
         document::DocumentExpr,
         drop_cast::DropCast,
-        event_trigger::{Change as EventTriggerChange, EventTrigger},
         mapping::Mapping,
         operator_family::{AlterOperatorFamily, CreateOperatorFamily, DropAccessMethodObject},
         option_declaration::OptionDeclaration,
     },
+    create_access_method::CreateAccessMethod,
     error::AnalysisError,
     stack::with_stack,
     syn::{
@@ -39,9 +41,6 @@ use crate::{
         String as SynString,
     },
 };
-
-mod ddl;
-mod query;
 
 use ::sql_fun_core::IVec;
 
@@ -90,9 +89,7 @@ impl Name {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        ast::Name, names::FullName, test_helpers::type_syntax::build_string_node_list_opt,
-    };
+    use crate::{ast::Name, names::FullName, test_helpers::build_string_node_list_opt};
 
     #[test]
     fn test_try_from_nodelistopt_two_elements() {
@@ -174,13 +171,15 @@ mod range_var_tests {
 
 #[cfg(test)]
 mod sql_name_conversion_tests {
+    #[cfg(feature = "sqlite")]
+    use crate::syn::sqlite::Stmt;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::SqliteSynBuilder;
     use crate::{
         ast::{Dialect, Name},
         names::FullName,
         test_helpers::SynBuilder,
     };
-    #[cfg(feature = "sqlite")]
-    use crate::{syn::sqlite::Stmt, test_helpers::SqliteSynBuilder};
 
     #[rstest::rstest]
     #[case::dot(FullName::with_schema("a.b", "c"))]

@@ -1,5 +1,4 @@
-use crate::syn::sqlite::expr::Expr;
-use crate::{engine_specific::TursoArrayFeature, sem::AnalysisError};
+use crate::{engine_specific::TursoArrayFeature, sem::AnalysisError, syn::sqlite::expr::Expr};
 
 /// array expression
 #[derive(Clone, Debug)]

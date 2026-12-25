@@ -105,7 +105,7 @@ mod tests {
 
 #[cfg(test)]
 mod test_selection {
-    use crate::{direct_sql::input::SqlInputs, test_helpers::direct_sql::StructuredFile};
+    use crate::{direct_sql::input::SqlInputs, test_helpers::StructuredFile};
     #[rstest::rstest]
     fn formats_preserve_scalar_and_array_identity(
         #[values("json", "toml", "yaml")] format: &str,

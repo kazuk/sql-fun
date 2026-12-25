@@ -1,15 +1,14 @@
-use crate::sem::{AnalysisProblem, ColumnCollection, TableExpression, traversal::SemanticVisitor};
-use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
-use crate::{ast::ddl::AlterDefinition, names::FullName};
 use crate::{
-    ast::{Expr as AstExpr, GeneratedColumnMode},
-    names::{ColumnName, TableName},
+    ast::{AlterDefinition, Expr as AstExpr, GeneratedColumnMode},
+    names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
-        ParseContext, ScalarAnalysisContext, SemScalarExpr, traversal::SemanticVisitorMut,
+        AnalysisError, AnalysisProblem, ColumnCollection, ColumnConstraint, ColumnConstraintKind,
+        ColumnConstraintTrait, ColumnRename, ForeignAction, ForeignAlterProblem, ParseContext,
+        ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TableExpression,
+        create_foreign_table::ActionResult,
     },
 };
-use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 use std::borrow::Cow;
 
 /// generated column / computed column constraint

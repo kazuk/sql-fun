@@ -4,8 +4,8 @@ use crate::{
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnCollection, ColumnReferenceExpr,
         DataSource, Nullable, OverloadVariant, QueryName, QueryNameResolution, SemScalarExpr,
-        TableFunctionProblem, TypeReference, WildcardTypedRecord, WithClause, WithTypmod,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        SemanticVisitor, SemanticVisitorMut, TableFunctionProblem, TypeReference,
+        WildcardTypedRecord, WithClause, WithTypmod,
     },
 };
 

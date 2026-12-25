@@ -1,9 +1,8 @@
-use crate::sem::CommonType;
-use crate::sem::OperatorLookupService;
 use crate::{
     names::OperatorName,
     sem::{
-        AnalysisError, ParseContext, PgBuiltInType, SemScalarExpr,
+        AnalysisError, CommonType, OperatorLookupService, ParseContext, PgBuiltInType,
+        SemScalarExpr,
         scalar_expr::arith_expr::{
             AllBinaryCallSite, UndefinedOperatorAllCallSite, binary::BinaryCastCandidate,
         },
@@ -38,9 +37,8 @@ mod test_build_op_all {
             TypeReference,
             scalar_expr::{ArrayExpr, ScalarConstExpr},
         },
-        test_helpers::{
-            TestParseContext, create_cache_context, quantified, quantified_all as test_helpers,
-        },
+        test_helpers,
+        test_helpers::{TestParseContext, create_cache_context},
     };
 
     #[rstest::rstest]
@@ -242,7 +240,7 @@ mod test_build_op_all {
         #[values(false, true)] left_coercion: bool,
         #[values(false, true)] nonnull: bool,
     ) -> testresult::TestResult {
-        let mut context = quantified::domains();
+        let mut context = test_helpers::domains();
         let target = if domain == "amount[]" {
             "public.amount".parse::<TypeReference>()?
         } else if coercion {
@@ -358,7 +356,7 @@ mod test_build_op_all {
         #[case] failure: Option<&str>,
     ) -> testresult::TestResult {
         let mut cache_context = create_cache_context();
-        let context = test_helpers::schema()?;
+        let context = test_helpers::quantified_all_schema()?;
         let analyzed = SemAst::from_ast(
             &parse_statements(&format!("SELECT {expression}"), Dialect::postgres())
                 .next()
@@ -465,7 +463,7 @@ mod test_build_op_all {
 
     #[test]
     fn dynamic_array_keeps_element_operator() -> testresult::TestResult {
-        let context = quantified::context();
+        let context = test_helpers::quantified_context();
         let element = PgBuiltInType::int4();
         let array = TypeReference::dynamic(&TypeDefinition::array(&element));
         let left = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));

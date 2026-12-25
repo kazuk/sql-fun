@@ -1,15 +1,14 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::names::LocalName;
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, ColumnConstraint as AstColumnConstraint, ForeignKeyAction,
+        AlterCommand as AstAlterCommand, AlterDefinition as AstAlterDefinition,
+        ColumnConstraint as AstColumnConstraint, ForeignKeyAction,
         ForeignReference as AstForeignReference, TableConstraint as AstTableConstraint,
-        ddl::AlterDefinition as AstAlterDefinition,
     },
     catalog_objects::Table,
     context::ParseContext,
-    names::{ColumnName, FullName, SchemaName, TableName},
+    names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection,
         ColumnNullabilityConstraint, Constraint, CreateTable, ForeignKeyConstraint,
@@ -285,16 +284,17 @@ mod test_analyze_alter_obj_add_constraint {
         ast::CreateTableMode,
         names::{FullName, TableName},
         sem::{Constraint, CreateTable, SourcePathWithSpan},
-        test_helpers::{TestParseContext, foreign_keys, source_span, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, source_span, test_context},
     };
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     fn test_analyze_alter_obj_add_constraint(
         mut test_context: TestParseContext,
         source_span: SourcePathWithSpan,
     ) -> TestResult {
-        let constraint = foreign_keys::synthetic_primary_constraint();
+        let constraint = test_helpers::synthetic_primary_constraint();
         let table_name = TableName::from(FullName::with_schema("public", "table1"));
         let create_table = CreateTable::new(
             &table_name,
@@ -311,35 +311,48 @@ mod test_analyze_alter_obj_add_constraint {
 
 #[cfg(test)]
 mod test_analyze {
-    use crate::{sem::Constraint, test_helpers::foreign_keys as fk};
+    use crate::{sem::Constraint, test_helpers};
 
     #[rstest::rstest]
     #[case::explicit("parent(id)")]
     fn direct_analysis_retains_the_matched_catalog_key(
         #[case] reference: &str,
     ) -> testresult::TestResult {
-        let mut context = fk::apply(fk::parents(), "CREATE TABLE a.child(id integer)");
-        let syntax = fk::postgres_table_constraint(&format!(
+        let mut context = test_helpers::foreign_keys_apply(
+            test_helpers::parents(),
+            "CREATE TABLE a.child(id integer)",
+        );
+        let syntax = test_helpers::postgres_table_constraint(&format!(
             "ALTER TABLE a.child ADD FOREIGN KEY(id) REFERENCES {reference}"
         ));
-        let result = Constraint::from_ast_table(&syntax, &mut context, &fk::name("a", "child"))?;
+        let result = Constraint::from_ast_table(
+            &syntax,
+            &mut context,
+            &test_helpers::foreign_keys_name("a", "child"),
+        )?;
         let result = result.as_foreign_key().unwrap();
-        assert_eq!(result.target_table(&context), Some(fk::name("a", "parent")));
+        assert_eq!(
+            result.target_table(&context),
+            Some(test_helpers::foreign_keys_name("a", "parent"))
+        );
         assert_eq!(
             result.target_columns(),
             Some(&[crate::names::ColumnName::from("id")][..])
         );
-        fk::reversed_path(&mut context);
-        assert_eq!(result.target_table(&context), Some(fk::name("a", "parent")));
+        test_helpers::reversed_path(&mut context);
+        assert_eq!(
+            result.target_table(&context),
+            Some(test_helpers::foreign_keys_name("a", "parent"))
+        );
         assert!(context.problems().is_empty());
         Ok(())
     }
     #[test]
     fn common_ast_expands_omitted_columns_from_the_bound_parent() {
         use crate::context::TableInfoRead;
-        let context = fk::bind(fk::parents(), "child", "parent", true);
+        let context = test_helpers::bind(test_helpers::parents(), "child", "parent", true);
         let table = context
-            .get_table_impl(fk::name("a", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         let constraint = table.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert_eq!(
@@ -348,7 +361,7 @@ mod test_analyze {
         );
         assert_eq!(
             constraint.target_table(&context),
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
         assert!(context.problems().is_empty());
     }
@@ -596,7 +609,8 @@ mod temporal_foreign_key_tests {
         context::{ParseContext, TableInfoRead},
         names::{ColumnName, FullName, SchemaName},
         sem::{TypeCategory, TypeDefinition, TypeReference},
-        test_helpers::{TestParseContext, foreign_keys},
+        test_helpers,
+        test_helpers::TestParseContext,
     };
 
     #[test]
@@ -609,12 +623,12 @@ mod temporal_foreign_key_tests {
             &range,
             &TypeDefinition::builtin_with_category(&range, TypeCategory::try_from('R').ok(), None),
         );
-        let context = foreign_keys::apply(
-            foreign_keys::child(&base.freeze()),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_child(&base.freeze()),
             "CREATE TABLE a.parent (a daterange, b daterange,
              CONSTRAINT span_key PRIMARY KEY (a, b WITHOUT OVERLAPS))",
         );
-        let context = foreign_keys::apply(
+        let context = test_helpers::foreign_keys_apply(
             context,
             "CREATE TABLE a.child (a daterange, b daterange,
              CONSTRAINT span_reference FOREIGN KEY (a, PERIOD b) REFERENCES a.parent)",
@@ -643,7 +657,7 @@ mod temporal_foreign_key_tests {
             .unwrap();
         assert_eq!(
             reference.target_table(&context),
-            Some(foreign_keys::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
         assert_eq!(reference.temporal_key(), Some(Some("span_key")));
     }

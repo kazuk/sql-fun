@@ -718,11 +718,13 @@ mod test_lexical_emit {
             },
         },
         parse_statements,
-        test_helpers::deparse::render,
+        test_helpers::render,
     };
 
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::deparse_lexical::{declared_types, sqlite_statement};
+    use crate::test_helpers::declared_types;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::sqlite_statement;
 
     #[rstest::rstest]
     #[case::quoted_component(vec!["select".to_owned(), "a\"b".to_owned()], Dialect::postgres(), "\"select\".\"a\"\"b\"")]

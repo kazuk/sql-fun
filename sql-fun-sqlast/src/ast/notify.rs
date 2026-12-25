@@ -34,7 +34,7 @@ impl TryFrom<&syn::NotifyStmt> for Notify {
 
 #[cfg(test)]
 mod test_conversion {
-    use crate::{ast::Notify, syn, test_helpers::notify::postgres_notify_syntax};
+    use crate::{ast::Notify, syn, test_helpers::postgres_notify_syntax};
 
     #[rstest::rstest]
     #[case::unquoted("NOTIFY MiXeD", "mixed", None)]

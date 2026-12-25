@@ -1,8 +1,5 @@
 use crate::{
-    ast::{
-        Expr, Name, TryFromWithTokens, TypeName,
-        ddl::{FunctionParameter, ParameterMode},
-    },
+    ast::{Expr, FunctionParameter, Name, ParameterMode, TryFromWithTokens, TypeName},
     sem::AnalysisError,
     syn::{KeywordKindOpt, ScanToken, ScanTokenBuilder, Token, TokenOpt},
     test_helpers::SynBuilder,

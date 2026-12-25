@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use crate::sem::create_trigger::TriggerRelation;
 use crate::{
     ast::Dialect,
     context::{
@@ -10,7 +9,7 @@ use crate::{
     names::FullName,
     sem::{
         ActivationMode, AnalysisError, CreateTrigger, IndexId, TableId, TriggerIdentity,
-        TriggerReferences,
+        TriggerReferences, TriggerRelation,
     },
 };
 

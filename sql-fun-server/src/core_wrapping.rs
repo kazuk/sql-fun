@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
-use sql_fun_core::{PostgresEngineVersion, SqlDialect};
-use sql_fun_server_api::payloads::{EngineDialect, EngineVersion};
+use ::sql_fun_core::{PostgresEngineVersion, SqlDialect};
+use ::sql_fun_server_api::payloads::{EngineDialect, EngineVersion};
 
 pub struct CoreDialect(SqlDialect);
 

@@ -290,12 +290,13 @@ impl ProcedureCall {
 mod tests {
     use crate::{
         sem::{ProcedureBinding, SemAst},
-        test_helpers::{common_types, schema_creation, statements::resolve_postgres},
+        test_helpers,
+        test_helpers::resolve_postgres,
     };
 
     #[test]
     fn retains_supplied_order_and_declaration_modes() -> ::testresult::TestResult {
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE PROCEDURE public.p(IN x integer, OUT y integer) LANGUAGE sql AS 'SELECT x'",
         )?;
         let SemAst::Call(call) =
@@ -330,7 +331,7 @@ mod tests {
 
     #[test]
     fn retains_failed_target_and_arguments() -> ::testresult::TestResult {
-        let mut context = schema_creation::postgres("")?;
+        let mut context = test_helpers::postgres("")?;
         let SemAst::Call(call) = resolve_postgres("CALL missing(1, y => NULL)", &mut context)?
         else {
             panic!("expected CALL")
@@ -346,7 +347,7 @@ mod tests {
         use crate::sem::{ParseContext, PgBuiltInType};
         use std::collections::BTreeMap;
 
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE PROCEDURE public.p(x integer) LANGUAGE sql AS 'SELECT 1'",
         )?;
         let SemAst::Call(call) = resolve_postgres("CALL public.p($1)", &mut context)? else {
@@ -364,10 +365,12 @@ mod tests {
 
     #[test]
     fn later_schema_can_supply_a_better_overload() -> ::testresult::TestResult {
-        use crate::names::{FullName, SchemaName};
-        use crate::sem::ParseContext;
+        use crate::{
+            names::{FullName, SchemaName},
+            sem::ParseContext,
+        };
 
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE SCHEMA other; CREATE PROCEDURE other.p(x text) LANGUAGE sql AS 'SELECT 1'; \
              CREATE PROCEDURE public.p(x integer) LANGUAGE sql AS 'SELECT 1'",
         )?;
@@ -387,7 +390,7 @@ mod tests {
     #[case::nested("CALL public.p(($1::integer + 1)::integer)")]
     fn collects_typed_arguments(#[case] sql: &str) -> ::testresult::TestResult {
         use crate::sem::ParseContext;
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE PROCEDURE public.p(x integer) LANGUAGE sql AS 'SELECT 1'",
         )?;
         let SemAst::Call(call) = resolve_postgres(sql, &mut context)? else {
@@ -404,7 +407,7 @@ mod tests {
     #[test]
     fn inferred_named_outputs_keep_modes() -> ::testresult::TestResult {
         use crate::sem::FunctionParam;
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE PROCEDURE public.p(INOUT x integer, OUT y text) LANGUAGE sql AS 'SELECT x, x::text'",
         )?;
         let SemAst::Call(call) = resolve_postgres("CALL p(y => $2, x => $1)", &mut context)? else {
@@ -442,8 +445,8 @@ mod tests {
             sem::{ParseContext, PgBuiltInType},
         };
         use std::collections::BTreeMap;
-        let mut context = schema_creation::apply(
-            schema_creation::child(common_types::context().freeze()),
+        let mut context = test_helpers::apply(
+            test_helpers::schema_creation_child(test_helpers::common_types_context().freeze()),
             "CREATE SCHEMA other; CREATE FUNCTION other.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'; CREATE PROCEDURE public.f(integer) LANGUAGE sql AS 'SELECT 1'; CREATE PROCEDURE public.f(bigint) LANGUAGE sql AS 'SELECT 1'",
         )?;
         context.set_search_path(&[SchemaName::from("other"), SchemaName::from("public")]);
@@ -478,7 +481,7 @@ mod tests {
     #[test]
     fn unresolved_choice_preserves_qualified_candidates() -> ::testresult::TestResult {
         use crate::names::FullName;
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE PROCEDURE public.p(integer) LANGUAGE sql AS 'SELECT 1'; \
              CREATE PROCEDURE public.p(text) LANGUAGE sql AS 'SELECT 1'",
         )?;

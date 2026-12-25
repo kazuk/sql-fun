@@ -1,6 +1,6 @@
 use std::{io::Read, ops::Range, sync::Arc, time::Duration};
 
-use tokio::sync::{Mutex, mpsc::Permit};
+use ::tokio::sync::{Mutex, mpsc::Permit};
 
 pub struct BufferChunk {
     chunk: Box<[u8]>,
@@ -526,8 +526,8 @@ mod eof_tests {
 
 #[cfg(test)]
 mod read_request_test {
+    use ::testresult::TestResult;
     use std::{io::Cursor, time::Duration};
-    use testresult::TestResult;
 
     use crate::buffers::JsonLinesStreamReader;
 

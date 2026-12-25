@@ -1,27 +1,23 @@
-use crate::catalog_objects::Type;
-use crate::context::FrozenCatalog;
-use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
-use crate::context::{ServerCatalog, WrapperCatalog};
-use crate::sem::OwnedObjectDefinition;
-use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Type,
     context::{
-        BaseParseContext, ExtensionInfoRead, GetSourcePathWithSpanOpt, TypeId, TypeInfoRead,
-        TypeInfoWrite,
+        BaseParseContext, ExtensionInfoRead, FrozenCatalog, GetSourcePathWithSpanOpt,
+        ServerCatalog, TypeId, TypeInfoRead, TypeInfoWrite, WrapperCatalog,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext, dependency::DependentNamedType,
-            table_rename::RenameUpdates,
+            layered_map::routine_catalog::RoutineCatalog, table_rename::RenameUpdates,
         },
     },
     error::AnalysisError,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         CreateCompositeType, CreateDomain, CreateEnum, DropType, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, RemovalCause, SourcePathWithSpan, TypeDefinition, TypeReference,
+        OwnedObjectDefinition, OwnershipIdentity, RemovalCause, SourcePathWithSpan, TableId,
+        TypeDefinition, TypeReference,
     },
 };
 
@@ -126,14 +122,12 @@ impl SchemaCatalog {
 }
 #[cfg(test)]
 mod test_type_deletion {
-    use crate::context::schema_file_context::layered_map::Definition;
     use crate::{
-        context::{ParseContext, TypeInfoRead},
+        context::{ParseContext, TypeInfoRead, schema_file_context::layered_map::Definition},
         names::FullName,
         sem::RemovalCause,
         test_helpers::{
-            ownership::apply_located_ownership_sql,
-            schema_creation::{apply, child, postgres},
+            apply, apply_located_ownership_sql, postgres, schema_creation_child as child,
         },
     };
     use std::path::Path;
@@ -413,8 +407,7 @@ mod creation_location_tests {
         context::{BaseParseContext, ParseContext, TypeInfoRead},
         names::FullName,
         test_helpers::{
-            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
-            schema_layer,
+            apply_located_ownership_sql, apply_ownership_sql, ownership_context, schema_layer,
         },
     };
     use std::path::Path;
@@ -693,12 +686,12 @@ mod drop_type_extension_tests {
         context::{CastInfoRead, ExtensionInfoRead, ParseContext, TypeInfoRead},
         names::FullName,
         sem::{OwnershipIdentity, TypeReference},
-        test_helpers::schema_creation,
+        test_helpers,
     };
 
     #[test]
     fn type_drop_follows_cast_membership_across_catalog_layers() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE EXTENSION ext;
              CREATE TYPE public.src AS ENUM ('ok');
              CREATE TYPE public.dst AS ENUM ('ok');
@@ -713,8 +706,8 @@ mod drop_type_extension_tests {
         let member = OwnershipIdentity::cast(&[Some(src.clone()), Some(dst.clone())]);
         let parent = parent.freeze();
 
-        let restricted = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let restricted = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE public.dst RESTRICT;",
         )?;
         assert_eq!(restricted.problems()[0].code(), "drop_type_dependency");
@@ -723,8 +716,8 @@ mod drop_type_extension_tests {
         assert_eq!(restricted.extension_membership(&member), Some("ext"));
         assert!(restricted.extension_exists("ext"));
 
-        let cascaded = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let cascaded = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE public.dst CASCADE;",
         )?;
         assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
@@ -745,19 +738,22 @@ mod drop_type_extension_tests {
 
 #[cfg(test)]
 mod type_rename_tests {
-    use crate::context::TableInfoRead;
     use crate::{
         catalog_objects::Type,
-        context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
+        context::{
+            BaseParseContext, ParseContext, TableInfoRead, TypeInfoRead,
+            dependency::DependencyIdentity,
+        },
         names::FullName,
         sem::{SemAst, TypeReference},
-        test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
 
     #[test]
     fn failed_binding_stays_failed_after_a_declaration_is_created() -> testresult::TestResult {
-        let parent = schema_creation::postgres("")?.freeze();
-        let context = schema_creation::child(parent);
+        let parent = test_helpers::postgres("")?.freeze();
+        let context = test_helpers::schema_creation_child(parent);
         let name = FullName::with_schema("public", "later");
         let written = TypeReference::from_full_name(name);
         let analyzed = apply_ownership_sql(context, "SELECT NULL::public.later")?;
@@ -799,8 +795,8 @@ mod type_rename_tests {
         #[case] range: bool,
         #[case] multirange: bool,
     ) -> testresult::TestResult {
-        use crate::test_helpers::heavy::selected_root::selected_root;
-        let context = schema_creation::child(selected_root()?);
+        use crate::test_helpers::heavy;
+        let context = test_helpers::schema_creation_child(heavy::selected_root()?);
         let reference = context
             .resolve_bound_type(&TypeReference::from_master_type_name(name))
             .unwrap();
@@ -825,8 +821,8 @@ mod type_rename_tests {
 
     #[test]
     fn type_identity_survives_copy_up_rename_and_old_name_reuse() -> testresult::TestResult {
-        let parent = schema_creation::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?.freeze();
-        let child = schema_creation::child(parent.clone());
+        let parent = test_helpers::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?.freeze();
+        let child = test_helpers::schema_creation_child(parent.clone());
         let mood = FullName::with_schema("public", "mood");
         let state = FullName::with_schema("public", "state");
         let original = parent.type_id_impl(&mood).unwrap();
@@ -861,7 +857,7 @@ mod type_rename_tests {
         assert_ne!(reference, replacement);
         assert_eq!(reference.array_type().element_type(), reference);
         assert!(serde_json::to_value(&reference).is_err());
-        let independent = schema_creation::postgres("CREATE TYPE public.state AS ENUM ('ok');")?;
+        let independent = test_helpers::postgres("CREATE TYPE public.state AS ENUM ('ok');")?;
         assert_eq!(reference.effective_name(&independent), None);
         assert_eq!(reference.bound_definition(&independent), None);
         assert_ne!(
@@ -871,7 +867,7 @@ mod type_rename_tests {
         assert_eq!(parent.type_id_impl(&mood), Some(original));
         assert_eq!(parent.type_id_impl(&state), None);
         assert_eq!(parent.type_reference_name(&replacement), None);
-        let sibling = schema_creation::child(parent.clone()).freeze();
+        let sibling = test_helpers::schema_creation_child(parent.clone()).freeze();
         let frozen_child = child.freeze();
         assert_eq!(parent.type_reference_name(&reference), Some(&mood));
         assert_eq!(sibling.type_reference_name(&reference), Some(&mood));
@@ -881,11 +877,11 @@ mod type_rename_tests {
 
     #[test]
     fn shell_at_reused_name_has_a_new_identity_in_child_catalog() -> testresult::TestResult {
-        let parent = schema_creation::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?.freeze();
+        let parent = test_helpers::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?.freeze();
         let mood = FullName::with_schema("public", "mood");
         let state = FullName::with_schema("public", "state");
         let original = parent.type_id_impl(&mood).unwrap();
-        let child = schema_creation::child(parent.clone());
+        let child = test_helpers::schema_creation_child(parent.clone());
         let child =
             apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
         let child = apply_ownership_sql(child, "CREATE TYPE public.mood")?.into_context();
@@ -897,10 +893,10 @@ mod type_rename_tests {
 
     #[test]
     fn replacing_inherited_view_preserves_generated_array_binding() -> testresult::TestResult {
-        let parent = schema_creation::postgres("CREATE VIEW public.v AS SELECT 1 AS id;")?.freeze();
+        let parent = test_helpers::postgres("CREATE VIEW public.v AS SELECT 1 AS id;")?.freeze();
         let array = FullName::with_schema("public", "_v");
         let original = parent.array_type_by_catalog_name(&array).unwrap();
-        let child = schema_creation::child(parent.clone());
+        let child = test_helpers::schema_creation_child(parent.clone());
         let result =
             apply_ownership_sql(child, "CREATE OR REPLACE VIEW public.v AS SELECT 2 AS id")?;
         assert!(result.context().problems().is_empty());
@@ -927,8 +923,8 @@ mod type_rename_tests {
         if inherited {
             schema.push_str(declaration);
         }
-        let parent = schema_creation::postgres(&schema)?.freeze();
-        let mut child = schema_creation::child(parent.clone());
+        let parent = test_helpers::postgres(&schema)?.freeze();
+        let mut child = test_helpers::schema_creation_child(parent.clone());
         if !inherited {
             child = apply_ownership_sql(child, declaration)?.into_context();
         }
@@ -973,7 +969,7 @@ mod type_rename_tests {
 
     #[test]
     fn rejected_rename_preserves_catalog_and_history() -> testresult::TestResult {
-        let original = schema_creation::postgres(
+        let original = test_helpers::postgres(
             "CREATE TYPE public.mood AS ENUM ('ok');
              CREATE TYPE public.target AS ENUM ('other');
              ALTER TYPE public.mood RENAME TO state;",
@@ -987,7 +983,7 @@ mod type_rename_tests {
             .to_vec();
         assert_eq!(history.len(), 1);
         let original = original.freeze();
-        let child = schema_creation::child(original.clone());
+        let child = test_helpers::schema_creation_child(original.clone());
         let result = apply_ownership_sql(child, "ALTER TYPE public.state RENAME TO target")?;
         assert!(matches!(result.ast(), SemAst::RenameType(rename)
             if rename.rejection() == Some("type rename destination already exists")));
@@ -1017,7 +1013,7 @@ mod type_rename_tests {
 
     #[test]
     fn retained_base_type_element_follows_renamed_type() -> testresult::TestResult {
-        let context = table_rename::table_layer(true)?;
+        let context = test_helpers::table_layer(true)?;
         let context =
             apply_ownership_sql(context, "CREATE TYPE public.label AS ENUM ('ok')")?.into_context();
         let context = apply_ownership_sql(context, "CREATE TYPE public.custom")?.into_context();
@@ -1046,7 +1042,7 @@ mod type_rename_tests {
 
     #[test]
     fn old_name_reuse_preserves_bound_references_and_dependencies() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TYPE public.mood AS ENUM ('a');
              CREATE DOMAIN public.feeling AS public.mood;
              CREATE TABLE public.items (m public.mood, ms public.mood[]);
@@ -1119,8 +1115,8 @@ mod shell_membership_tests {
         ast::ObjectKind,
         context::{ExtensionInfoRead, TypeInfoRead, TypeInfoWrite},
         names::FullName,
-        sem::{OwnershipIdentity, TypeDefinition, pg_type::TypeCategory},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        sem::{OwnershipIdentity, TypeCategory, TypeDefinition},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]

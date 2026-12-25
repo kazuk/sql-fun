@@ -281,11 +281,11 @@ function run_proc_macro_tests() {
 function run_fmt() {
   if (( FMT_CHECK == 1 )); then
     echo "== Checking formatting"
-    cargo fmt --check
+    cargo fmt -- --check --config imports_granularity=Crate
     cargo sort --workspace --check --check-format
   else
     echo "== Formatting sources"
-    cargo fmt
+    cargo fmt -- --config imports_granularity=Crate
     cargo sort --workspace
   fi
 }

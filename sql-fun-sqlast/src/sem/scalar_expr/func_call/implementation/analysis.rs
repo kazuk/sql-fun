@@ -162,7 +162,8 @@ mod test_analyze_scalar_expr_reports_missing_function {
             FromClause, FunctionParam, OverloadVariant, PgBuiltInType, ScalarAnalysisContext,
             SemScalarExpr, WithClause,
         },
-        test_helpers::{TestParseContext, function_syntax, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, test_context},
     };
 
     use ::testresult::TestResult;
@@ -173,7 +174,7 @@ mod test_analyze_scalar_expr_reports_missing_function {
     ) -> TestResult {
         test_context.set_get_search_path_result(&[SchemaName::from("public")]);
 
-        let syntax = function_syntax::call("missing_func")?;
+        let syntax = test_helpers::call("missing_func")?;
         let with_clause = WithClause::default();
         let from_clause = FromClause::default();
         let expr = SemScalarExpr::from_ast(
@@ -213,7 +214,7 @@ mod test_analyze_scalar_expr_reports_missing_function {
         let overload = OverloadVariant::new(&Some(int4.clone()), &params, false, false);
         test_context.setup_function("test_func", std::slice::from_ref(&overload));
 
-        let syntax = function_syntax::call("test_func")?;
+        let syntax = test_helpers::call("test_func")?;
         let with_clause = WithClause::default();
         let from_clause = FromClause::default();
         let expr = SemScalarExpr::from_ast(
@@ -243,8 +244,7 @@ mod test_supplied_argument_binding {
         names::FullName,
         sem::{PgBuiltInType, QueryNameResolution, ScalarConstExpr, SemScalarExpr},
         test_helpers::{
-            call_arguments::{call, resolve},
-            query::expression,
+            call_arguments_call as call, call_arguments_resolve as resolve, expression,
         },
     };
 
@@ -374,9 +374,8 @@ mod test_named_arguments_retain_typed_rows {
         context::ViewInfoRead,
         names::FullName,
         sem::{PgBuiltInType, TypeReference},
-        test_helpers::{
-            query::expression, query_whole_rows as test_helpers, query_whole_rows::catalog_query,
-        },
+        test_helpers,
+        test_helpers::{catalog_query, expression},
     };
 
     #[test]
@@ -905,9 +904,8 @@ mod test_function_argument_constraints {
     use crate::{
         context::ParseContext,
         names::AliasName,
-        sem::TypeReference,
-        sem::{AnalysisError, PgBuiltInType, SelectStatement, SemScalarExpr},
-        test_helpers::{call_arguments::resolve, query::expression},
+        sem::{AnalysisError, PgBuiltInType, SelectStatement, SemScalarExpr, TypeReference},
+        test_helpers::{call_arguments_resolve as resolve, expression},
     };
 
     #[test]
@@ -955,7 +953,7 @@ mod test_function_argument_constraints {
             Some("c")
         );
         struct Parameters(Vec<u32>);
-        impl crate::sem::traversal::SemanticVisitorMut for Parameters {
+        impl crate::sem::SemanticVisitorMut for Parameters {
             fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
                 if let SemScalarExpr::Param(value) = expression {
                     self.0.push(value.position());
@@ -1090,7 +1088,7 @@ mod test_retains_function_modifiers_after_inference_without_duplicate_operands {
     use crate::{
         ast::Dialect,
         sem::{AnalysisError, PgBuiltInType, QueryNameResolution, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[test]
@@ -1106,7 +1104,7 @@ mod test_retains_function_modifiers_after_inference_without_duplicate_operands {
             functions: usize,
             parameters: Vec<u32>,
         }
-        impl crate::sem::traversal::SemanticVisitorMut for Calls {
+        impl crate::sem::SemanticVisitorMut for Calls {
             fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
                 if let SemScalarExpr::Param(parameter) = expression {
                     self.parameters.push(parameter.position());
@@ -1152,7 +1150,7 @@ mod test_retains_function_modifiers_after_inference_without_duplicate_operands {
         let (mut query, context) = resolve("SELECT absent($1)", Dialect::postgres(), true).unwrap();
         assert_eq!(context.reported_problem_count(), 1);
         struct Bindings(usize);
-        impl crate::sem::traversal::SemanticVisitorMut for Bindings {
+        impl crate::sem::SemanticVisitorMut for Bindings {
             fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
                 if let SemScalarExpr::Constrained(value) = expression
                     && let Some(binding) = value.function_binding()

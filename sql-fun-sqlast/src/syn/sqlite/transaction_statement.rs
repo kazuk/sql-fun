@@ -73,7 +73,7 @@ impl ReleaseStatement {
     }
 }
 
-use turso_parser::ast::TransactionType as TransactionTypeIn;
+use ::turso_parser::ast::TransactionType as TransactionTypeIn;
 
 /// transaction type
 #[derive(Debug)]

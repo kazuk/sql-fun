@@ -1,6 +1,6 @@
 use crate::syn::sqlite::{Expr, Set, SortedColumn};
 
-use turso_parser::ast::Upsert as UpsertIn;
+use ::turso_parser::ast::Upsert as UpsertIn;
 
 /// upsert statement
 #[derive(derive_getters::Getters, Debug)]
@@ -20,7 +20,7 @@ impl From<UpsertIn> for Upsert {
     }
 }
 
-use turso_parser::ast::UpsertIndex as UpsertIndexIn;
+use ::turso_parser::ast::UpsertIndex as UpsertIndexIn;
 
 /// upsert index clause
 #[derive(derive_getters::Getters, Debug)]
@@ -38,7 +38,7 @@ impl From<UpsertIndexIn> for UpsertIndex {
     }
 }
 
-use turso_parser::ast::UpsertDo as UpsertDoIn;
+use ::turso_parser::ast::UpsertDo as UpsertDoIn;
 
 /// do clause
 #[derive(Debug)]

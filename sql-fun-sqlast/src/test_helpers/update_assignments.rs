@@ -1,9 +1,11 @@
 use crate::test_helpers::update::catalog as test_helpers_catalog;
 
-use crate::ast::Dialect;
-use crate::names::ColumnName;
-use crate::sem::{ColumnDefinition, PgBuiltInType};
-use crate::test_helpers::{TestParseContext, source_span};
+use crate::{
+    ast::Dialect,
+    names::ColumnName,
+    sem::{ColumnDefinition, PgBuiltInType},
+    test_helpers::{TestParseContext, source_span},
+};
 
 pub(crate) fn catalog() -> TestParseContext {
     let mut context = test_helpers_catalog(Dialect::postgres());

@@ -116,7 +116,7 @@ impl Downloader {
 
 #[cfg(test)]
 mod test_download {
-    use crate::{init::theme::download::Downloader, test_helpers::theme::ThemeFixture};
+    use crate::{init::theme::download::Downloader, test_helpers::ThemeFixture};
 
     #[rstest::rstest]
     #[case::curl(true)]

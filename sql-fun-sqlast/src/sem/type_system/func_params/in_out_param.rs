@@ -54,7 +54,7 @@ mod test_output_field_definition {
             CompositeFieldDefinition, FunctionParam, TypeReference,
             type_system::func_params::in_out_param::FunctionParamInOut,
         },
-        test_helpers::dynamic_types,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -77,7 +77,7 @@ mod test_output_field_definition {
         let param_type = if !has_type {
             None
         } else if owned_array {
-            Some(dynamic_types::record(&scalar).array_type())
+            Some(test_helpers::record(&scalar).array_type())
         } else {
             Some(scalar)
         };

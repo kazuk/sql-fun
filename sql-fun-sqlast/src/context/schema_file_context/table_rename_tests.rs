@@ -1,12 +1,15 @@
 //! Enduring SQL-to-catalog rename contracts with explicit metadata.
 
 #[cfg(feature = "sqlite")]
-use crate::{context::ViewInfoRead, names::FullName as NamesFullName};
+use crate::context::ViewInfoRead;
+#[cfg(feature = "sqlite")]
+use crate::names::FullName as NamesFullName;
 use crate::{
     context::{GetSourcePathWithSpan, ObjectInfoRead, ParseContext, TableInfoRead, TypeInfoRead},
     names::SchemaName,
     sem::{ColumnConstraint, QueryMetadata, SemAst, TypeReference},
-    test_helpers::{ownership::apply_ownership_sql, table_rename as test_helpers},
+    test_helpers,
+    test_helpers::apply_ownership_sql,
 };
 
 #[rstest::rstest]
@@ -22,12 +25,15 @@ fn renamed_table_updates_retained_base_type_element(
         "CREATE TYPE public.custom (INPUT = custom_in, OUTPUT = custom_out, SUBSCRIPT = pg_catalog.jsonb_subscript_handler, ELEMENT = {element})"
     );
     let context = apply_ownership_sql(context, &create)?.into_context();
-    let custom = test_helpers::name("custom");
+    let custom = test_helpers::table_rename_name("custom");
     let definition = context.get_type_impl(&custom).unwrap();
     let original_identity = definition.type_reference().cloned();
-    let old_element =
-        TypeReference::bind_catalog_name(&context, &test_helpers::name("before_name"), array)
-            .unwrap();
+    let old_element = TypeReference::bind_catalog_name(
+        &context,
+        &test_helpers::table_rename_name("before_name"),
+        array,
+    )
+    .unwrap();
     assert_eq!(
         definition.base_type_options().unwrap().element(),
         Some(Some(&old_element))
@@ -39,9 +45,12 @@ fn renamed_table_updates_retained_base_type_element(
     )?
     .into_context();
     let definition = context.get_type_impl(&custom).unwrap();
-    let new_element =
-        TypeReference::bind_catalog_name(&context, &test_helpers::name("after_name"), array)
-            .unwrap();
+    let new_element = TypeReference::bind_catalog_name(
+        &context,
+        &test_helpers::table_rename_name("after_name"),
+        array,
+    )
+    .unwrap();
     assert_eq!(definition.type_reference(), original_identity.as_ref());
     assert_eq!(
         definition.base_type_options().unwrap().element(),
@@ -58,8 +67,8 @@ fn renamed_table_replaces_the_catalog_identity(
     #[values(false, true)] inherited: bool,
 ) -> testresult::TestResult {
     let context = test_helpers::table_layer(inherited)?;
-    let old = test_helpers::name("before_name");
-    let new = test_helpers::name("after_name");
+    let old = test_helpers::table_rename_name("before_name");
+    let new = test_helpers::table_rename_name("after_name");
     let original_source = context
         .get_table_impl(&old)
         .unwrap()
@@ -138,13 +147,13 @@ fn rejected_or_skipped_rename_preserves_the_catalog(
     assert!(
         result
             .context()
-            .get_table_impl(&test_helpers::name("before_name"))
+            .get_table_impl(&test_helpers::table_rename_name("before_name"))
             .is_some()
     );
     assert!(
         result
             .context()
-            .get_table_impl(&test_helpers::name("after_name"))
+            .get_table_impl(&test_helpers::table_rename_name("after_name"))
             .is_none()
     );
     test_helpers::assert_select(result.into_context(), "SELECT id FROM before_name")?;
@@ -155,41 +164,41 @@ fn rejected_or_skipped_rename_preserves_the_catalog(
 fn freeze_repeated_renames_and_old_name_reuse_preserve_parent() -> testresult::TestResult {
     let context = test_helpers::table_layer(false)?;
     let parent = context.freeze();
-    let original_name = test_helpers::name("before_name");
+    let original_name = test_helpers::table_rename_name("before_name");
     let original = parent.get_table_impl(&original_name).unwrap().id();
     let row_type = parent.get_type_impl(&original_name).unwrap();
-    let context = test_helpers::child(&parent);
+    let context = test_helpers::table_rename_child(&parent);
     let context = apply_ownership_sql(context, "ALTER TABLE before_name RENAME TO middle_name")?
         .into_context();
     let context =
         apply_ownership_sql(context, "CREATE TABLE before_name(other integer)")?.into_context();
     let frozen = context.freeze();
-    let context = test_helpers::child(&frozen);
+    let context = test_helpers::table_rename_child(&frozen);
     let context = apply_ownership_sql(context, "ALTER TABLE middle_name RENAME TO after_name")?
         .into_context();
     assert!(
         parent
-            .get_table_impl(&test_helpers::name("before_name"))
+            .get_table_impl(&test_helpers::table_rename_name("before_name"))
             .is_some()
     );
     assert!(
         parent
-            .get_table_impl(&test_helpers::name("after_name"))
+            .get_table_impl(&test_helpers::table_rename_name("after_name"))
             .is_none()
     );
     assert!(
         context
-            .get_table_impl(&test_helpers::name("middle_name"))
+            .get_table_impl(&test_helpers::table_rename_name("middle_name"))
             .is_none()
     );
     assert!(
         context
-            .get_table_impl(&test_helpers::name("before_name"))
+            .get_table_impl(&test_helpers::table_rename_name("before_name"))
             .unwrap()
             .has_column(&crate::names::ColumnName::from("other"))
     );
     let (current_name, current_table) = context.get_table_by_id(original).unwrap();
-    assert_eq!(current_name, &test_helpers::name("after_name"));
+    assert_eq!(current_name, &test_helpers::table_rename_name("after_name"));
     assert_eq!(current_table.id(), original);
     let replacement = context.get_table_impl(&original_name).unwrap().id();
     assert_ne!(replacement, original);
@@ -213,7 +222,7 @@ fn freeze_repeated_renames_and_old_name_reuse_preserve_parent() -> testresult::T
 #[test]
 fn destination_stays_in_the_bound_schema_and_preserves_quoted_names() -> testresult::TestResult {
     let context = apply_ownership_sql(
-        test_helpers::context(),
+        test_helpers::table_rename_context(),
         r#"CREATE TABLE public.before_name(id integer)"#,
     )?
     .into_context();
@@ -227,7 +236,7 @@ fn destination_stays_in_the_bound_schema_and_preserves_quoted_names() -> testres
             .into_context();
     assert!(
         context
-            .get_table_impl(&test_helpers::name("After.Name"))
+            .get_table_impl(&test_helpers::table_rename_name("After.Name"))
             .is_some()
     );
     assert!(
@@ -248,7 +257,7 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
         names::TableName,
     };
     let context = apply_ownership_sql(
-        test_helpers::context(),
+        test_helpers::table_rename_context(),
         "CREATE TABLE before_name(id integer CONSTRAINT before_name_pkey PRIMARY KEY)",
     )?
     .into_context();
@@ -263,12 +272,12 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
     let context = apply_ownership_sql(context, create)?.into_context();
     let parent = context.freeze();
     let context = apply_ownership_sql(
-        test_helpers::child(&parent),
+        test_helpers::table_rename_child(&parent),
         "ALTER TABLE before_name RENAME TO after_name",
     )?
     .into_context();
-    let old = TableName::from(test_helpers::name("before_name"));
-    let new = TableName::from(test_helpers::name("after_name"));
+    let old = TableName::from(test_helpers::table_rename_name("before_name"));
+    let new = TableName::from(test_helpers::table_rename_name("after_name"));
     assert!(context.indexes_for_table(&old).is_empty());
     assert_eq!(context.indexes_for_table(&new).len(), 1);
     assert_eq!(
@@ -278,19 +287,19 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
     assert!(context.sequences_owned_by(&old).is_empty());
     assert_eq!(
         context
-            .get_sequence_impl(&test_helpers::name("before_sequence"))
+            .get_sequence_impl(&test_helpers::table_rename_name("before_sequence"))
             .unwrap()
             .owned_by(&context),
         Some(new.full_name())
     );
     let view = context
-        .get_view_impl(&test_helpers::name("preserved"))
+        .get_view_impl(&test_helpers::table_rename_name("preserved"))
         .unwrap()
         .ordinary_definition()
         .unwrap();
     let creation = view.creation_location().expect("original view declaration");
     let original = parent
-        .get_view_impl(&test_helpers::name("preserved"))
+        .get_view_impl(&test_helpers::table_rename_name("preserved"))
         .unwrap()
         .ordinary_definition()
         .unwrap()
@@ -300,7 +309,10 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
     assert_eq!(creation.span(), original.span());
     assert!(view.alter_statements().is_empty());
     let metadata = QueryMetadata::from_statement(&context, &SemAst::select(view.query()))?;
-    assert_eq!(metadata.relations(), &[test_helpers::name("after_name")]);
+    assert_eq!(
+        metadata.relations(),
+        &[test_helpers::table_rename_name("after_name")]
+    );
     test_helpers::assert_select(context, "SELECT id FROM preserved")?;
     Ok(())
 }
@@ -308,9 +320,9 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
 #[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_case_insensitive_rename_survives_layers_and_repeated_renames() -> testresult::TestResult {
-    use crate::test_helpers::table_rename::apply_sqlite;
+    use crate::test_helpers::table_rename_apply_sqlite as apply_sqlite;
     let context = apply_sqlite(
-        test_helpers::sqlite_context(),
+        test_helpers::table_rename_sqlite_context(),
         "CREATE TABLE Before_Name(id INTEGER)",
     )?
     .into_context();
@@ -321,7 +333,7 @@ fn sqlite_case_insensitive_rename_survives_layers_and_repeated_renames() -> test
     .into_context();
     let parent = context.freeze();
     let context = apply_sqlite(
-        test_helpers::child(&parent),
+        test_helpers::table_rename_child(&parent),
         "ALTER TABLE BEFORE_NAME RENAME TO After_Name",
     )?
     .into_context();
@@ -378,7 +390,7 @@ fn old_name_can_be_reused_without_resurrecting_the_table(
 ) -> testresult::TestResult {
     let parent = test_helpers::table_layer(false)?.freeze();
     let context = apply_ownership_sql(
-        test_helpers::child(&parent),
+        test_helpers::table_rename_child(&parent),
         "ALTER TABLE before_name RENAME TO after_name",
     )?
     .into_context();
@@ -386,7 +398,7 @@ fn old_name_can_be_reused_without_resurrecting_the_table(
     assert!(context.problems().is_empty());
     assert!(
         context
-            .get_table_impl(&test_helpers::name("before_name"))
+            .get_table_impl(&test_helpers::table_rename_name("before_name"))
             .is_none()
     );
     test_helpers::assert_select(context, "SELECT id FROM after_name")?;
@@ -397,7 +409,7 @@ fn old_name_can_be_reused_without_resurrecting_the_table(
 fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresult::TestResult {
     use crate::{context::FunctionInfoRead, names::ColumnName};
     let context = apply_ownership_sql(
-        test_helpers::context(),
+        test_helpers::table_rename_context(),
         "CREATE TABLE before_name(id integer CONSTRAINT before_key PRIMARY KEY)",
     )?
     .into_context();
@@ -411,12 +423,12 @@ fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresul
     assert!(context.problems().is_empty());
     let parent = context.freeze();
     let context = apply_ownership_sql(
-        test_helpers::child(&parent),
+        test_helpers::table_rename_child(&parent),
         "ALTER TABLE before_name RENAME TO after_name",
     )?
     .into_context();
     let child = context
-        .get_table_impl(&test_helpers::name("dependent"))
+        .get_table_impl(&test_helpers::table_rename_name("dependent"))
         .unwrap();
     let column = child.get_column_def(&ColumnName::from("id")).unwrap();
     let fk = column
@@ -426,7 +438,7 @@ fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresul
         .unwrap();
     assert_eq!(
         fk.primary_key_table(&context).unwrap().full_name(),
-        &test_helpers::name("after_name")
+        &test_helpers::table_rename_name("after_name")
     );
     assert_eq!(
         child
@@ -435,10 +447,10 @@ fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresul
             .get_type()
             .unwrap()
             .effective_name(&context),
-        Some(&test_helpers::name("after_name"))
+        Some(&test_helpers::table_rename_name("after_name"))
     );
     let overloads = context
-        .get_function_impl(&test_helpers::name("retain_row"))
+        .get_function_impl(&test_helpers::table_rename_name("retain_row"))
         .unwrap();
     assert_eq!(
         overloads
@@ -448,7 +460,7 @@ fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresul
             .as_ref()
             .unwrap()
             .effective_name(&context),
-        Some(&test_helpers::name("after_name"))
+        Some(&test_helpers::table_rename_name("after_name"))
     );
     test_helpers::assert_select(context, "SELECT (row_value).id FROM dependent")?;
     Ok(())
@@ -471,13 +483,13 @@ fn trigger_and_rule_identities_follow_the_owning_table() -> testresult::TestResu
     assert!(context.problems().is_empty());
     let parent = context.freeze();
     let context = apply_ownership_sql(
-        test_helpers::child(&parent),
+        test_helpers::table_rename_child(&parent),
         "ALTER TABLE before_name RENAME TO after_name",
     )?
     .into_context();
-    let old = test_helpers::name("before_name");
-    let new = test_helpers::name("after_name");
-    let trigger_name = test_helpers::name("audit");
+    let old = test_helpers::table_rename_name("before_name");
+    let new = test_helpers::table_rename_name("after_name");
+    let trigger_name = test_helpers::table_rename_name("audit");
     assert!(
         context
             .trigger(&TriggerIdentity::postgres(&old, &trigger_name))
@@ -521,36 +533,48 @@ fn ownership_follows_the_table_without_resurrecting_the_old_identity() -> testre
     .into_context();
     let parent = context.freeze();
     let context = apply_ownership_sql(
-        test_helpers::child(&parent),
+        test_helpers::table_rename_child(&parent),
         "ALTER TABLE before_name RENAME TO after_name",
     )?
     .into_context();
     assert!(
         context
-            .ownership_definitions(ObjectKind::TABLE, &test_helpers::name("before_name"))
+            .ownership_definitions(
+                ObjectKind::TABLE,
+                &test_helpers::table_rename_name("before_name")
+            )
             .is_empty()
     );
     assert!(
         context
-            .ownership_definitions(ObjectKind::TYPE, &test_helpers::name("before_name"))
+            .ownership_definitions(
+                ObjectKind::TYPE,
+                &test_helpers::table_rename_name("before_name")
+            )
             .is_empty()
     );
     assert!(
         context
-            .get_table_impl(&test_helpers::name("after_name"))
+            .get_table_impl(&test_helpers::table_rename_name("after_name"))
             .unwrap()
             .owner()
             .is_some()
     );
     assert_eq!(
         context
-            .ownership_definitions(ObjectKind::TABLE, &test_helpers::name("after_name"))
+            .ownership_definitions(
+                ObjectKind::TABLE,
+                &test_helpers::table_rename_name("after_name")
+            )
             .len(),
         1
     );
     assert_eq!(
         parent
-            .ownership_definitions(ObjectKind::TABLE, &test_helpers::name("before_name"))
+            .ownership_definitions(
+                ObjectKind::TABLE,
+                &test_helpers::table_rename_name("before_name")
+            )
             .len(),
         1
     );
@@ -561,7 +585,7 @@ fn ownership_follows_the_table_without_resurrecting_the_old_identity() -> testre
 fn set_schema_preserves_table_identity_across_name_reuse() -> testresult::TestResult {
     use crate::names::FullName;
     let context = test_helpers::table_layer(true)?;
-    let old = test_helpers::name("before_name");
+    let old = test_helpers::table_rename_name("before_name");
     let new = FullName::with_schema("archive", "before_name");
     let id = context.get_table_impl(&old).unwrap().id();
     let row = context.type_id_impl(&old).unwrap();
@@ -586,10 +610,10 @@ fn set_schema_moves_owned_objects_and_keeps_default_references() -> testresult::
     use crate::{
         context::{IndexInfoRead, SequenceInfoRead},
         names::FullName,
-        test_helpers::serial,
+        test_helpers,
     };
 
-    let mut context = serial::context();
+    let mut context = test_helpers::serial_context();
     for sql in [
         "CREATE SCHEMA archive",
         "CREATE SEQUENCE public.free",
@@ -602,12 +626,12 @@ fn set_schema_moves_owned_objects_and_keeps_default_references() -> testresult::
     }
     let parent = context.freeze();
     let context = apply_ownership_sql(
-        test_helpers::child(&parent),
+        test_helpers::table_rename_child(&parent),
         "ALTER TABLE t SET SCHEMA archive",
     )?
     .into_context();
     for local in ["t_i_seq", "t_j_seq", "owned"] {
-        let old = test_helpers::name(local);
+        let old = test_helpers::table_rename_name(local);
         let new = FullName::with_schema("archive", local);
         let id = parent.get_sequence_impl(&old).unwrap().id();
         assert!(context.get_sequence_impl(&old).is_none());
@@ -615,7 +639,7 @@ fn set_schema_moves_owned_objects_and_keeps_default_references() -> testresult::
         assert_eq!(context.get_sequence_by_id(id).unwrap().0, &new);
     }
     for local in ["ix", "t_pkey"] {
-        let old = test_helpers::name(local);
+        let old = test_helpers::table_rename_name(local);
         let new = FullName::with_schema("archive", local);
         let id = parent.get_index_impl(&old).unwrap().id();
         assert!(context.get_index_impl(&old).is_none());
@@ -624,17 +648,19 @@ fn set_schema_moves_owned_objects_and_keeps_default_references() -> testresult::
     }
     assert!(
         context
-            .get_sequence_impl(&test_helpers::name("free"))
+            .get_sequence_impl(&test_helpers::table_rename_name("free"))
             .is_some()
     );
-    let row = parent.type_id_impl(&test_helpers::name("t")).unwrap();
+    let row = parent
+        .type_id_impl(&test_helpers::table_rename_name("t"))
+        .unwrap();
     assert_eq!(
         context.generated_array_name_impl(row),
         Some(&FullName::with_schema("archive", "_t"))
     );
     assert!(
         context
-            .array_type_by_catalog_name(&test_helpers::name("_t"))
+            .array_type_by_catalog_name(&test_helpers::table_rename_name("_t"))
             .is_none()
     );
     Ok(())
@@ -646,12 +672,9 @@ fn set_schema_moves_owned_objects_and_keeps_default_references() -> testresult::
 #[case::array("CREATE TYPE archive._t AS ENUM ('x')")]
 #[case::row("CREATE TYPE archive.t AS ENUM ('x')")]
 fn set_schema_rejection_preserves_all_bindings(#[case] blocker: &str) -> testresult::TestResult {
-    use crate::{
-        context::{IndexInfoRead, SequenceInfoRead},
-        test_helpers::serial,
-    };
+    use crate::context::{IndexInfoRead, SequenceInfoRead};
 
-    let mut context = serial::context();
+    let mut context = test_helpers::serial_context();
     for sql in [
         "CREATE SCHEMA archive",
         "CREATE TABLE t(i serial CONSTRAINT t_pkey PRIMARY KEY)",
@@ -659,14 +682,14 @@ fn set_schema_rejection_preserves_all_bindings(#[case] blocker: &str) -> testres
     ] {
         context = apply_ownership_sql(context, sql)?.into_context();
     }
-    let old = test_helpers::name("t");
+    let old = test_helpers::table_rename_name("t");
     let table = context.get_table_impl(&old).unwrap().id();
     let index = context
-        .get_index_impl(&test_helpers::name("t_pkey"))
+        .get_index_impl(&test_helpers::table_rename_name("t_pkey"))
         .unwrap()
         .id();
     let sequence = context
-        .get_sequence_impl(&test_helpers::name("t_i_seq"))
+        .get_sequence_impl(&test_helpers::table_rename_name("t_i_seq"))
         .unwrap()
         .id();
     let count = context.problems().len();
@@ -686,14 +709,14 @@ fn set_schema_rejection_preserves_all_bindings(#[case] blocker: &str) -> testres
     assert!(definition.alter_statements().is_empty());
     assert_eq!(
         context
-            .get_index_impl(&test_helpers::name("t_pkey"))
+            .get_index_impl(&test_helpers::table_rename_name("t_pkey"))
             .unwrap()
             .id(),
         index
     );
     assert_eq!(
         context.get_sequence_by_id(sequence).unwrap().0,
-        &test_helpers::name("t_i_seq")
+        &test_helpers::table_rename_name("t_i_seq")
     );
     test_helpers::assert_select(context, "SELECT i FROM public.t")?;
     Ok(())
@@ -710,13 +733,13 @@ fn set_schema_preserves_occupied_array_alias(
     #[case] moving: &str,
     #[case] existing: &str,
 ) -> testresult::TestResult {
-    use crate::{names::FullName, test_helpers::schema_creation::postgres};
+    use crate::{names::FullName, test_helpers::postgres};
 
     let context = postgres(&format!(
         "CREATE SCHEMA archive; CREATE TABLE archive.{existing}(i integer);
          CREATE TABLE public.{moving}(i integer);"
     ))?;
-    let original = test_helpers::name(moving);
+    let original = test_helpers::table_rename_name(moving);
     let destination = FullName::with_schema("archive", moving);
     let table = context.get_table_impl(&original).unwrap().id();
     let element = context
@@ -752,7 +775,7 @@ fn set_schema_transfers_namespace_dependencies() -> testresult::TestResult {
             dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName},
-        test_helpers::schema_creation::{apply, postgres},
+        test_helpers::{apply, postgres},
     };
 
     let context = postgres(
@@ -813,7 +836,7 @@ fn set_schema_preserves_children(
     use crate::{
         context::dependency::DependencyIdentity,
         names::FullName,
-        test_helpers::schema_creation::{apply, postgres},
+        test_helpers::{apply, postgres},
     };
 
     let context = postgres(&format!("CREATE SCHEMA src; CREATE SCHEMA dst; {ddl}"))?;
@@ -851,7 +874,7 @@ fn set_schema_uses_current_index_key_in_a_frozen_catalog() -> testresult::TestRe
     use crate::{
         context::IndexInfoRead,
         names::FullName,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     let parent = postgres(
@@ -912,7 +935,7 @@ fn returning_to_vacated_names_restores_row_type_and_constraint_bindings() -> tes
     use crate::{
         context::BaseParseContext,
         names::FullName,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
     let parent = postgres(
         "CREATE SCHEMA archive;
@@ -948,10 +971,7 @@ fn returning_to_vacated_names_restores_row_type_and_constraint_bindings() -> tes
 
 #[test]
 fn type_rename_reaches_scalar_and_array_column_owners() -> testresult::TestResult {
-    use crate::{
-        context::dependency::DependencyIdentity, names::FullName,
-        test_helpers::schema_creation::postgres,
-    };
+    use crate::{context::dependency::DependencyIdentity, names::FullName, test_helpers::postgres};
     let context = postgres(
         "CREATE TYPE public.mood AS ENUM ('happy');
         CREATE TABLE public.scalar_owner (v public.mood);

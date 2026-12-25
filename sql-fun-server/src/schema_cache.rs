@@ -1,7 +1,11 @@
 mod extension_script;
+#[cfg(test)]
+mod test_helpers;
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
-pub(crate) mod test_helpers;
+pub(crate) use self::test_helpers::SchemaProject;
 
 use crate::file_hash_cache::ReadToken;
 
@@ -952,6 +956,3 @@ impl SchemaCacheService {
             .await
     }
 }
-
-#[cfg(test)]
-mod tests;

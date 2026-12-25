@@ -1,15 +1,13 @@
 //! SQLite validates the rewritten namespaces before committing a schema rename.
 
-use crate::context::dependency::DependencyIdentity;
-use crate::sem::TableId;
 use crate::{
     ast::Dialect,
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, CreateTrigger,
-        QueryProblem, SemScalarExpr, ViewId, ViewLike,
-        traversal::{ColumnRenamer, SemanticVisitorMut},
+        QueryProblem, SemScalarExpr, SemanticVisitorMut, TableId, ViewId, ViewLike,
+        traversal::ColumnRenamer,
     },
 };
 use std::collections::HashMap;

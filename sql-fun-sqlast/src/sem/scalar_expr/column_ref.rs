@@ -1,5 +1,3 @@
-use crate::sem::ForeignTableId;
-use crate::sem::TableId;
 mod cte_column_ref;
 mod invalid_column_ref;
 mod merge_record_column_ref;
@@ -25,19 +23,19 @@ pub use self::{
     table_func_col_ref::TableFunctionColumnRef,
     view_column_ref::ViewColumnRef,
 };
+
+use crate::sem::{ForeignTableId, TableId};
+
 use crate::{
     ast::{Expr, Name},
     context::{BaseParseContext, ParseContext},
     names::{AliasName, ColumnName, CteName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, DeleteRowColumn,
-        DeleteRowVersion, SemScalarExpr, TypeReference, ViewId, WildcardQualifiers,
-        WildcardRewriteError,
-        data_source::MergeRecordRole,
-        definition::DefinitionRef,
-        query_access::AccessColumn as QueryAccessAccessColumn,
-        scalar_expr::SemScalarExprNode,
-        traversal::{ColumnReferenceKind, SemanticVisitor},
+        DeleteRowVersion, SemScalarExpr, SemanticVisitor, TypeReference, ViewId,
+        WildcardQualifiers, WildcardRewriteError, data_source::MergeRecordRole,
+        definition::DefinitionRef, query_access::AccessColumn as QueryAccessAccessColumn,
+        scalar_expr::SemScalarExprNode, traversal::ColumnReferenceKind,
     },
 };
 

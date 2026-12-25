@@ -7,13 +7,13 @@ use crate::{
         AlterObjSubCommand, CheckColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
         Constraint, PgBuiltInType, SemScalarExpr,
     },
-    test_helpers::{checks, foreign_keys, serial, statements},
+    test_helpers,
 };
 
 #[test]
 fn create_retains_all_checks_and_late_column_bindings() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE public.bounds(a integer, CHECK(a < b), b integer, CONSTRAINT named CHECK(bounds.b IS NULL), CHECK(NULL), CHECK('yes'))",
     )?;
     let table = pair.ast().as_create_table().unwrap();
@@ -22,7 +22,7 @@ fn create_retains_all_checks_and_late_column_bindings() -> testresult::TestResul
     let check = table.constraint("named").unwrap().as_check().unwrap();
     assert_eq!(check.expression().get_type(), Some(PgBuiltInType::bool()));
     assert_eq!(
-        checks::table_columns(check.expression())?,
+        test_helpers::table_columns(check.expression())?,
         [(table.id(), ColumnName::from("b"))]
     );
     assert!(
@@ -73,8 +73,8 @@ fn rejected_create_retains_expression_and_does_not_publish(
     } else {
         "a integer, CHECK"
     };
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         &format!("CREATE TABLE public.bounds({declaration}({expression}))"),
     )?;
     let table = pair.ast().as_create_table().unwrap();
@@ -120,7 +120,8 @@ fn rejected_create_retains_expression_and_does_not_publish(
             .get_table_impl(&FullName::with_schema("public", "bounds"))
             .is_none()
     );
-    let pair = checks::apply(context, "CREATE TABLE public.later(a integer, CHECK(true))")?;
+    let pair =
+        test_helpers::checks_apply(context, "CREATE TABLE public.later(a integer, CHECK(true))")?;
     assert!(
         pair.context()
             .get_table_impl(&FullName::with_schema("public", "later"))
@@ -131,11 +132,11 @@ fn rejected_create_retains_expression_and_does_not_publish(
 
 #[test]
 fn alter_retains_options_unnamed_checks_and_atomic_rejection() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE public.bounds(a integer, b integer)",
     )?;
-    let pair = checks::apply(
+    let pair = test_helpers::checks_apply(
         pair.into_context(),
         "ALTER TABLE public.bounds ADD CONSTRAINT ordered CHECK(a < b) NO INHERIT NOT VALID, ADD CHECK(NULL), ADD CHECK(true)",
     )?;
@@ -149,7 +150,7 @@ fn alter_retains_options_unnamed_checks_and_atomic_rejection() -> testresult::Te
     assert!(check.not_valid());
     assert!(!check.validated());
     assert_eq!(check.enforced(), None);
-    let pair = checks::apply(
+    let pair = test_helpers::checks_apply(
         pair.into_context(),
         "ALTER TABLE public.bounds ADD CONSTRAINT valid CHECK(a IS NULL), ADD CONSTRAINT invalid CHECK(a)",
     )?;
@@ -171,8 +172,8 @@ fn alter_retains_options_unnamed_checks_and_atomic_rejection() -> testresult::Te
 
 #[test]
 fn duplicate_check_names_retain_rejected_semantics() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE public.bounds(a integer, CONSTRAINT repeated CHECK(true), CONSTRAINT repeated CHECK(false))",
     )?;
     let table = pair.ast().as_create_table().unwrap();
@@ -188,17 +189,17 @@ fn duplicate_check_names_retain_rejected_semantics() -> testresult::TestResult {
 
 #[test]
 fn check_bindings_follow_renames_without_changing_frozen_layers() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE bounds(a integer, b integer, CONSTRAINT ordered CHECK(a < b))",
     )?;
     let frozen = pair.into_context().freeze();
-    let context = statements::layer(&frozen, std::path::Path::new("renames.sql"));
-    let pair = checks::apply(
+    let context = test_helpers::statements_layer(&frozen, std::path::Path::new("renames.sql"));
+    let pair = test_helpers::checks_apply(
         context,
         "ALTER TABLE public.bounds RENAME COLUMN a TO first",
     )?;
-    let pair = checks::apply(
+    let pair = test_helpers::checks_apply(
         pair.into_context(),
         "ALTER TABLE public.bounds RENAME TO renamed",
     )?;
@@ -209,7 +210,7 @@ fn check_bindings_follow_renames_without_changing_frozen_layers() -> testresult:
     let check = table.constraint("ordered").unwrap().as_check().unwrap();
     assert_eq!(check.table_id(), Some(table.id()));
     assert!(
-        checks::table_columns(check.expression())?
+        test_helpers::table_columns(check.expression())?
             .contains(&(table.id(), ColumnName::from("first")))
     );
     let original = frozen
@@ -217,7 +218,7 @@ fn check_bindings_follow_renames_without_changing_frozen_layers() -> testresult:
         .unwrap();
     let original_check = original.constraint("ordered").unwrap().as_check().unwrap();
     assert!(
-        checks::table_columns(original_check.expression())?
+        test_helpers::table_columns(original_check.expression())?
             .contains(&(table.id(), ColumnName::from("a")))
     );
     assert!(original.get_column_def(&ColumnName::from("a")).is_some());
@@ -233,7 +234,7 @@ fn sqlite_truth_values_are_not_postgres_boolean_coercions(
     #[case] expression: &str,
 ) -> testresult::TestResult {
     let sql = format!("CREATE TABLE bounds(a integer, b integer, CHECK({expression}))");
-    let pair = checks::apply(checks::context(Dialect::sqlite()), &sql)?;
+    let pair = test_helpers::checks_apply(test_helpers::checks_context(Dialect::sqlite()), &sql)?;
     let table = pair.ast().as_create_table().unwrap();
     assert!(table.checks().next().unwrap().can_apply());
     assert!(
@@ -248,12 +249,12 @@ fn sqlite_truth_values_are_not_postgres_boolean_coercions(
 
 #[test]
 fn legacy_constraint_entry_point_retains_completed_bindings() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE bounds(a integer, b integer)",
     )?;
     let mut context = pair.into_context();
-    let syntax = foreign_keys::postgres_table_constraint(
+    let syntax = test_helpers::postgres_table_constraint(
         "ALTER TABLE bounds ADD CONSTRAINT ordered CHECK(a < b) NO INHERIT NOT VALID",
     );
     let requested = TableName::from(FullName::from_local_name("bounds"));
@@ -277,8 +278,8 @@ fn legacy_constraint_entry_point_retains_completed_bindings() -> testresult::Tes
 
 #[test]
 fn create_not_valid_is_retained_but_effectively_validated() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE bounds(a integer, CONSTRAINT positive CHECK(a < 10) NOT VALID)",
     )?;
     let check = pair
@@ -303,11 +304,11 @@ fn create_not_valid_is_retained_but_effectively_validated() -> testresult::TestR
 #[test]
 fn duplicate_names_within_one_alter_are_inapplicable_before_application() -> testresult::TestResult
 {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE bounds(a integer)",
     )?;
-    let pair = checks::apply(
+    let pair = test_helpers::checks_apply(
         pair.into_context(),
         "ALTER TABLE bounds ADD CONSTRAINT repeated CHECK(true), ADD CONSTRAINT repeated CHECK(false)",
     )?;
@@ -337,8 +338,8 @@ fn duplicate_names_within_one_alter_are_inapplicable_before_application() -> tes
 
 #[test]
 fn missing_alter_target_is_a_completed_failed_binding() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "ALTER TABLE missing ADD CHECK(true)",
     )?;
     let alter = pair.ast().alter_table_statement().unwrap();
@@ -366,8 +367,8 @@ fn whole_row_lookup_preserves_column_qualification(
     #[case] expression: &str,
     #[case] binding: &str,
 ) -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         &format!("CREATE TABLE bounds({columns}, CHECK({expression}))"),
     )?;
     let check = pair
@@ -403,8 +404,8 @@ fn whole_row_lookup_preserves_column_qualification(
 fn duplicate_keys_sharing_a_check_name_allow_later_statement_recovery(
     #[case] declarations: &str,
 ) -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         &format!("CREATE TABLE bounds({declarations})"),
     )?;
     assert!(
@@ -418,7 +419,7 @@ fn duplicate_keys_sharing_a_check_name_allow_later_statement_recovery(
             .iter()
             .any(|problem| problem.code() == "conflicting_creation")
     );
-    let pair = checks::apply(
+    let pair = test_helpers::checks_apply(
         pair.into_context(),
         "CREATE TABLE later(a integer, CHECK(true))",
     )?;
@@ -432,8 +433,8 @@ fn duplicate_keys_sharing_a_check_name_allow_later_statement_recovery(
 
 #[test]
 fn inline_checks_preserve_ownership_order_options_and_serialization() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE bounds(a integer CONSTRAINT ordered CHECK(a < b) NO INHERIT DEFAULT 1 CHECK(NULL), b integer)",
     )?;
     let table = pair.ast().as_create_table().unwrap();
@@ -451,7 +452,7 @@ fn inline_checks_preserve_ownership_order_options_and_serialization() -> testres
     assert_eq!(first.enforced(), None);
     assert_eq!(constraints[0].column_name(), &ColumnName::from("a"));
     assert_eq!(
-        checks::table_columns(first.expr())?,
+        test_helpers::table_columns(first.expr())?,
         [
             (table.id(), ColumnName::from("a")),
             (table.id(), ColumnName::from("b"))
@@ -501,12 +502,12 @@ fn inline_checks_preserve_ownership_order_options_and_serialization() -> testres
 fn inline_duplicate_names_retain_rejected_declarations(
     #[case] columns: &str,
 ) -> testresult::TestResult {
-    let context = checks::apply(
-        checks::context(Dialect::postgres()),
+    let context = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE parent(id integer PRIMARY KEY)",
     )?
     .into_context();
-    let pair = checks::apply(context, &format!("CREATE TABLE bounds({columns})"))?;
+    let pair = test_helpers::checks_apply(context, &format!("CREATE TABLE bounds({columns})"))?;
     assert!(
         !pair
             .ast()
@@ -530,18 +531,21 @@ fn inline_duplicate_names_retain_rejected_declarations(
 
 #[test]
 fn inline_cross_column_bindings_follow_renames_and_keep_frozen_layer() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE bounds(a integer CHECK(a < b), b integer)",
     )?;
     let frozen = pair.into_context().freeze();
-    let context = statements::layer(&frozen, std::path::Path::new("inline-renames.sql"));
-    let pair = checks::apply(context, "ALTER TABLE bounds RENAME COLUMN b TO upper_bound")?;
-    let pair = checks::apply(
+    let context =
+        test_helpers::statements_layer(&frozen, std::path::Path::new("inline-renames.sql"));
+    let pair =
+        test_helpers::checks_apply(context, "ALTER TABLE bounds RENAME COLUMN b TO upper_bound")?;
+    let pair = test_helpers::checks_apply(
         pair.into_context(),
         "ALTER TABLE bounds RENAME COLUMN a TO lower_bound",
     )?;
-    let pair = checks::apply(pair.into_context(), "ALTER TABLE bounds RENAME TO renamed")?;
+    let pair =
+        test_helpers::checks_apply(pair.into_context(), "ALTER TABLE bounds RENAME TO renamed")?;
     let table = pair
         .context()
         .get_table_impl(&FullName::with_schema("public", "renamed"))
@@ -555,7 +559,7 @@ fn inline_cross_column_bindings_follow_renames_and_keep_frozen_layer() -> testre
     );
     let check = column.constraints()[0].as_check().unwrap();
     assert_eq!(
-        checks::table_columns(check.expr())?,
+        test_helpers::table_columns(check.expr())?,
         [
             (table.id(), ColumnName::from("lower_bound")),
             (table.id(), ColumnName::from("upper_bound"))
@@ -581,7 +585,7 @@ fn sqlite_inline_checks_keep_sqlite_truth_rules(
     #[case] expression: &str,
 ) -> testresult::TestResult {
     let sql = format!("CREATE TABLE bounds(a integer CHECK({expression}), b integer)");
-    let pair = checks::apply(checks::context(Dialect::sqlite()), &sql)?;
+    let pair = test_helpers::checks_apply(test_helpers::checks_context(Dialect::sqlite()), &sql)?;
     let table = pair.ast().as_create_table().unwrap();
     let check = table
         .get_column_def(&ColumnName::from("a"))
@@ -602,11 +606,11 @@ fn sqlite_inline_checks_keep_sqlite_truth_rules(
 
 #[test]
 fn legacy_inline_entry_point_binds_existing_row_and_retains_options() -> testresult::TestResult {
-    let pair = checks::apply(
-        checks::context(Dialect::postgres()),
+    let pair = test_helpers::checks_apply(
+        test_helpers::checks_context(Dialect::postgres()),
         "CREATE TABLE bounds(a integer, b integer)",
     )?;
-    let syntax = foreign_keys::postgres_constraint(
+    let syntax = test_helpers::postgres_constraint(
         "ALTER TABLE bounds ADD CONSTRAINT ordered CHECK(a < b) NO INHERIT",
     );
     let syntax = TableConstraint::try_from_with_tokens(&syntax, &::sql_fun_core::IVec::default())?;
@@ -632,13 +636,13 @@ fn standalone_column_analysis_includes_its_own_declared_row(
     #[case] expression: &str,
     #[case] applicable: bool,
 ) -> testresult::TestResult {
-    let syntax = checks::postgres_column(&format!(
+    let syntax = test_helpers::postgres_column(&format!(
         "CREATE TABLE bounds(a integer CHECK({expression}))"
     ));
     let syntax = AstColumn::try_from_with_tokens(&syntax, &::sql_fun_core::IVec::default())?;
     let (column, _) = ColumnDefinition::from_ast_and_report(
         &syntax,
-        checks::context(Dialect::postgres()),
+        test_helpers::checks_context(Dialect::postgres()),
         &TableName::from(FullName::with_schema("public", "bounds")),
     )?;
     assert_eq!(column.declaration_can_apply(), applicable);
@@ -651,8 +655,8 @@ fn standalone_column_analysis_includes_its_own_declared_row(
 
 #[test]
 fn rejected_inline_check_does_not_publish_serial_dependencies() -> testresult::TestResult {
-    let pair = checks::apply(
-        serial::context(),
+    let pair = test_helpers::checks_apply(
+        test_helpers::serial_context(),
         "CREATE TABLE bounds(a serial CHECK(missing IS NULL))",
     )?;
     assert!(

@@ -14,8 +14,13 @@ mod panic_policy;
 mod pending_future;
 mod pid_file;
 mod schema_cache;
+#[cfg(test)]
+mod serve_client_tests;
+#[cfg(test)]
+mod serve_connections_tests;
 mod session;
-
+#[cfg(test)]
+mod session_rpc_tests;
 #[cfg(test)]
 mod test_helpers;
 
@@ -40,15 +45,15 @@ use self::{
     json_rpc::{JsonRpcRequest, JsonRpcResponse},
 };
 
-use clap::Parser;
-use pid_file::PidFile;
-use serde_json::json;
-use sql_fun_server_api::payloads::EchoArgs;
-use std::{net::SocketAddr, sync::LazyLock, time::Duration};
-use tokio::{
+use self::pid_file::PidFile;
+use ::clap::Parser;
+use ::serde_json::json;
+use ::sql_fun_server_api::payloads::EchoArgs;
+use ::tokio::{
     io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
 };
+use std::{net::SocketAddr, sync::LazyLock, time::Duration};
 
 /// service for user
 #[derive(clap::Parser, Clone)]
@@ -112,9 +117,6 @@ async fn serve_connections(args: &Args, listener: TcpListener) -> Result<(), Ser
         }
     }
 }
-
-#[cfg(test)]
-mod serve_connections_tests;
 
 /// API implementation
 pub struct Api {
@@ -283,12 +285,6 @@ async fn serve_client_with_api(
         )
         .await
 }
-
-#[cfg(test)]
-mod serve_client_tests;
-
-#[cfg(test)]
-mod session_rpc_tests;
 
 /// server error
 #[derive(thiserror::Error, Debug)]

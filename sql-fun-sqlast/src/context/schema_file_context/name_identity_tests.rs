@@ -14,7 +14,7 @@ fn distinct_names_survive_exact_lookup_and_layering(
 ) -> testresult::TestResult {
     let left = FullName::with_schema("a.b", "c");
     let right = FullName::with_schema("a", "b.c");
-    let mut context = test_helpers::context();
+    let mut context = test_helpers::name_identity_context();
     context = test_helpers::declare(context, kind, &left, "left_marker")?;
     if inherited {
         context = schema_layer(std::path::Path::new("child.sql"), &context.freeze());
@@ -32,7 +32,7 @@ fn distinct_names_survive_exact_lookup_and_layering(
 fn duplicate_child_preserves_both_qualified_parent_tables() -> testresult::TestResult {
     let left = FullName::with_schema("a.b", "c");
     let right = FullName::with_schema("a", "b.c");
-    let mut context = test_helpers::context();
+    let mut context = test_helpers::name_identity_context();
     context = test_helpers::declare(context, "table", &left, "parent_marker")?;
     context = test_helpers::declare(context, "table", &right, "other_marker")?;
     let parent = context.freeze();
@@ -48,7 +48,7 @@ fn duplicate_child_preserves_both_qualified_parent_tables() -> testresult::TestR
 
 #[test]
 fn comment_targets_preserve_quoted_names_and_function_signatures() -> testresult::TestResult {
-    let mut context = test_helpers::context();
+    let mut context = test_helpers::name_identity_context();
     for sql in [
         r#"COMMENT ON TABLE "a.b".c IS 'left'"#,
         r#"COMMENT ON TABLE a."b.c" IS 'right'"#,
@@ -81,4 +81,4 @@ fn comment_targets_preserve_quoted_names_and_function_signatures() -> testresult
     Ok(())
 }
 
-use crate::test_helpers::name_identity as test_helpers;
+use crate::test_helpers;

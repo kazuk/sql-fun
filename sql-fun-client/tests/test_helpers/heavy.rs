@@ -1,6 +1,8 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
 
 /// Prebuilds the actual server for each test process, then owns one isolated server
 /// namespace. Cargo's build cache is shared; process/service fixtures are not.

@@ -38,10 +38,10 @@ impl OverloadConstraint {
 
 #[cfg(test)]
 mod test_operand_domains {
-    use crate::sem::parameter_constraints::{
-        InputTypeConstraint, OverloadConstraint, SignatureAlternative,
+    use crate::sem::{
+        ConstraintMemo, PgBuiltInType,
+        parameter_constraints::{InputTypeConstraint, OverloadConstraint, SignatureAlternative},
     };
-    use crate::sem::{ConstraintMemo, PgBuiltInType};
     #[rstest::rstest]
     #[case::independent([0, 1], true)]
     #[case::same_operand([0, 0], false)]
@@ -105,10 +105,10 @@ impl ConstraintMemo {
 
 #[cfg(test)]
 mod test_compatibility {
-    use crate::sem::parameter_constraints::{
-        InputTypeConstraint, OverloadConstraint, SignatureAlternative,
+    use crate::sem::{
+        ConstraintMemo, PgBuiltInType,
+        parameter_constraints::{InputTypeConstraint, OverloadConstraint, SignatureAlternative},
     };
-    use crate::sem::{ConstraintMemo, PgBuiltInType};
     #[test]
     fn compatibility_observes_domain_mutation_and_exclusions() {
         let int = InputTypeConstraint::exact(&PgBuiltInType::int4());

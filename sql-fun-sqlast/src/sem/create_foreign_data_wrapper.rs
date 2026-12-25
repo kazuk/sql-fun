@@ -12,9 +12,9 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, SemAst, TypeReference,
+        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, SemAst, SemanticVisitor,
+        TypeReference,
         search_path::{DatabaseNameError, postgres_local_name},
-        traversal::SemanticVisitor,
     },
 };
 
@@ -165,10 +165,7 @@ mod test_catalog_application {
         context::{ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{FdwRoutineOutcome, OwnerSpecification, OwnershipIdentity, SemAst},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[test]

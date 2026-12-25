@@ -301,9 +301,7 @@ pub(super) fn describe_query(
 
 #[cfg(test)]
 mod test_describe_query {
-    use crate::{
-        schema_cache::test_helpers::SchemaProject, session::describe_object::view::describe_query,
-    };
+    use crate::{schema_cache::SchemaProject, session::describe_object::view::describe_query};
     use ::sql_fun_sqlast::{
         PostgresDialect,
         context::{BaseContext, ViewInfoRead},

@@ -1,21 +1,22 @@
-use crate::catalog_objects::Type;
-use crate::context::FrozenCatalog;
-#[cfg(not(test))]
-use crate::context::NamedCatalogKind;
-use crate::sem::OwnershipIdentity;
 mod aggregate_info;
 mod builtin_casts;
 mod builtin_fun;
 mod builtin_ope;
+#[cfg(test)]
+mod test_metadata;
 
 pub use self::{
     builtin_casts::PgBuiltinCasts, builtin_fun::PgBuiltInFunctions, builtin_ope::PgBuiltinOperators,
 };
-use crate::sem::pg_type::{PhysicalTypeLayout, TypeStorage};
+
+#[cfg(not(test))]
+use crate::context::NamedCatalogKind;
+use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
+
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Table},
+    catalog_objects::{Cast, Table, Type},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -30,21 +31,17 @@ use crate::{
         CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTrigger,
         DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
         OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition, Role,
-        SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
-        TypeReference, ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport,
-        conflict_info::infer_from_catalog,
-        conflict_masters::{
-            lookup_collation as conflict_masters_lookup_collation,
-            lookup_operator_class as conflict_masters_lookup_operator_class,
-        },
-        operator_family::seed as operator_family_seed,
-        ownership::model_definitions,
+        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
+        PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
+        TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
+        ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
+        infer_from_catalog, load_operator_families,
+        lookup_collation as conflict_masters_lookup_collation,
+        lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
     },
 };
+use ::serde::de::DeserializeOwned;
 use ::sql_fun_core::{PostgresBuiltinPaths, SqlFunArgs, SqlFunMetadata};
-use serde::de::DeserializeOwned;
 use std::{fs::File, io::BufReader, path::Path};
 
 /// Builtin schema information initialized from the selected metadata.
@@ -119,7 +116,7 @@ struct BuiltinTypeInfo {
     name: String,
     #[serde(default)]
     category: Option<SemTypeCategory>,
-    #[serde(deserialize_with = "crate::sem::pg_type::deserialize_collatable")]
+    #[serde(deserialize_with = "crate::sem::deserialize_collatable")]
     collatable: Option<bool>,
     length: Option<i16>,
     alignment: Option<char>,
@@ -313,7 +310,7 @@ impl BaseContext {
         let operator_families = if Dialect::from(metadata) == Dialect::sqlite() {
             Default::default()
         } else {
-            operator_family_seed::load(&paths.operator_families()?, |reference| {
+            load_operator_families(&paths.operator_families()?, |reference| {
                 types.bind_signature_reference(reference)
             })?
         };
@@ -370,7 +367,7 @@ impl BaseContext {
 #[cfg(test)]
 mod test_required_masters {
 
-    use crate::{ast::Dialect, test_helpers::conflict_masters as test_helpers};
+    use crate::{ast::Dialect, test_helpers};
 
     #[test]
     fn postgres_base_requires_masters() {
@@ -445,9 +442,8 @@ impl BaseContext {
 #[cfg(test)]
 mod read_builtin_types_tests {
     use crate::{
-        context::base_context::BaseContext,
-        names::FullName,
-        test_helpers::{TestParseContext, type_catalog as test_helpers},
+        context::base_context::BaseContext, names::FullName, test_helpers,
+        test_helpers::TestParseContext,
     };
 
     #[rstest::rstest]
@@ -496,9 +492,6 @@ impl BaseContext {
         Ok(search_path)
     }
 }
-
-#[cfg(test)]
-mod test_metadata;
 
 impl FrozenCatalog for BaseContext {
     fn type_entry(&self, name: &FullName) -> Option<&Type> {
@@ -713,7 +706,8 @@ impl crate::context::AccessMethodInfoRead for BaseContext {
 mod test_access_method_capabilities {
     use crate::{
         context::{AccessMethodInfoRead, FrozenBaseContext, ParseContext},
-        test_helpers::{conflict_masters::Masters, schema_creation},
+        test_helpers,
+        test_helpers::Masters,
     };
 
     #[test]
@@ -726,16 +720,16 @@ mod test_access_method_capabilities {
         let base = FrozenBaseContext::from(base);
         assert_eq!(base.access_method_can_exclude("method_probe"), Some(true));
 
-        let mut install = schema_creation::child(base);
+        let mut install = test_helpers::schema_creation_child(base);
         install.enter_extension_script("ext_probe", Some("public"));
-        let installed = schema_creation::apply(
+        let installed = test_helpers::apply(
             install,
             "CREATE ACCESS METHOD method_probe TYPE INDEX HANDLER hashhandler;",
         )?
         .freeze();
         assert_eq!(installed.access_method_can_exclude("method_probe"), None);
-        let child = schema_creation::apply(
-            schema_creation::child(installed.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(installed.clone()),
             "DROP EXTENSION ext_probe CASCADE;
              CREATE ACCESS METHOD method_probe TYPE TABLE HANDLER heap_tableam_handler;",
         )?

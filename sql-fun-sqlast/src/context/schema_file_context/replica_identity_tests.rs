@@ -4,18 +4,18 @@ use crate::{
     context::{BaseParseContext, IndexInfoRead, ParseContext, ViewInfoRead},
     names::FullName,
     sem::{ReplicaIdentity, ReplicaIdentityOutcome, problem::ReplicaIdentityProblem},
-    test_helpers::column_attributes as catalog,
+    test_helpers,
 };
 
 #[rstest::rstest]
 #[case::identity_first("REPLICA IDENTITY USING INDEX uk, ADD CONSTRAINT uk UNIQUE (id)")]
 #[case::constraint_first("ADD CONSTRAINT uk UNIQUE (id), REPLICA IDENTITY USING INDEX uk")]
 fn identity_binds_the_staged_constraint_index(#[case] actions: &str) -> testresult::TestResult {
-    use crate::{ast::Dialect, sem::AlterTable, test_helpers::public_analysis};
+    use crate::{ast::Dialect, sem::AlterTable, test_helpers};
 
-    let context = catalog::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
+    let context = test_helpers::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
     let sql = format!("ALTER TABLE t {actions}");
-    let syntax = public_analysis::statement(&sql, Dialect::postgres());
+    let syntax = test_helpers::public_analysis_statement(&sql, Dialect::postgres());
     let analyzed = AlterTable::analyze(&syntax, context)?;
     let statement = analyzed.ast().alter_table_statement().unwrap();
     let index = FullName::with_schema("public", "uk");
@@ -25,15 +25,18 @@ fn identity_binds_the_staged_constraint_index(#[case] actions: &str) -> testresu
     assert_eq!(change.outcome(), ReplicaIdentityOutcome::applicable());
     assert!(analyzed.context().get_index_impl(&index).is_none());
 
-    let applied = catalog::apply(analyzed.into_context(), &sql)?;
+    let applied = test_helpers::column_attributes_apply(analyzed.into_context(), &sql)?;
     assert!(applied.context().get_index_impl(&index).is_some());
-    let table = applied.context().get_table(&catalog::table_name()).unwrap();
+    let table = applied
+        .context()
+        .get_table(&test_helpers::table_name())
+        .unwrap();
     assert_eq!(
         table.replica_identity(),
         &ReplicaIdentity::using_index(Some(&index))
     );
 
-    let rejected = catalog::apply(
+    let rejected = test_helpers::column_attributes_apply(
         applied.into_context(),
         "ALTER TABLE t REPLICA IDENTITY FULL, ALTER COLUMN id DROP NOT NULL",
     )?;
@@ -43,7 +46,7 @@ fn identity_binds_the_staged_constraint_index(#[case] actions: &str) -> testresu
     );
     let table = rejected
         .context()
-        .get_table(&catalog::table_name())
+        .get_table(&test_helpers::table_name())
         .unwrap();
     assert_eq!(
         table.replica_identity(),
@@ -54,8 +57,8 @@ fn identity_binds_the_staged_constraint_index(#[case] actions: &str) -> testresu
 
 #[test]
 fn rejected_identity_discards_the_staged_constraint_index() -> testresult::TestResult {
-    let context = catalog::seed("CREATE TABLE t (id integer, payload integer)", "17")?;
-    let rejected = catalog::apply(
+    let context = test_helpers::seed("CREATE TABLE t (id integer, payload integer)", "17")?;
+    let rejected = test_helpers::column_attributes_apply(
         context,
         "ALTER TABLE t ADD CONSTRAINT uk UNIQUE (id), ALTER COLUMN payload SET NOT NULL, \
          REPLICA IDENTITY USING INDEX uk",
@@ -71,16 +74,16 @@ fn rejected_identity_discards_the_staged_constraint_index() -> testresult::TestR
     assert_eq!(change.resolved_index(), Some(&index));
     assert!(rejected.context().get_index_impl(&index).is_none());
     assert_eq!(
-        catalog::column(rejected.context(), "payload").is_not_null(),
+        test_helpers::column(rejected.context(), "payload").is_not_null(),
         Some(false)
     );
     let table = rejected
         .context()
-        .get_table(&catalog::table_name())
+        .get_table(&test_helpers::table_name())
         .unwrap();
     assert!(table.alter_statements().is_empty());
     assert_eq!(table.replica_identity(), &ReplicaIdentity::default());
-    let retry = catalog::apply(
+    let retry = test_helpers::column_attributes_apply(
         rejected.into_context(),
         "ALTER TABLE t ADD CONSTRAINT uk UNIQUE (id)",
     )?;
@@ -90,7 +93,7 @@ fn rejected_identity_discards_the_staged_constraint_index() -> testresult::TestR
 
 #[test]
 fn replica_identity_replaces_and_clears_the_selected_index() -> testresult::TestResult {
-    let mut context = catalog::seed(
+    let mut context = test_helpers::seed(
         "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY, payload integer)",
         "17",
     )?;
@@ -98,10 +101,10 @@ fn replica_identity_replaces_and_clears_the_selected_index() -> testresult::Test
         "CREATE UNIQUE INDEX t_other ON t (id) INCLUDE (payload)",
         "ALTER TABLE t REPLICA IDENTITY USING INDEX t_key",
     ] {
-        context = catalog::apply(context, sql)?.into_context();
+        context = test_helpers::column_attributes_apply(context, sql)?.into_context();
         assert!(context.problems().is_empty(), "{:?}", context.problems());
     }
-    let name = catalog::table_name();
+    let name = test_helpers::table_name();
     assert_eq!(
         context.get_table(&name).unwrap().replica_identity(),
         &ReplicaIdentity::using_index(Some(&FullName::with_schema("public", "t_key"))),
@@ -125,7 +128,7 @@ fn replica_identity_replaces_and_clears_the_selected_index() -> testresult::Test
             ReplicaIdentity::default(),
         ),
     ] {
-        context = catalog::apply(context, sql)?.into_context();
+        context = test_helpers::column_attributes_apply(context, sql)?.into_context();
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         assert_eq!(
             context.get_table(&name).unwrap().replica_identity(),
@@ -137,10 +140,13 @@ fn replica_identity_replaces_and_clears_the_selected_index() -> testresult::Test
 
 #[test]
 fn rejected_action_preserves_identity_for_subsequent_analysis() -> testresult::TestResult {
-    let context = catalog::seed("CREATE TABLE t (id integer)", "17")?;
-    let context =
-        catalog::apply(context, "CREATE UNIQUE INDEX nullable_key ON t (id)")?.into_context();
-    let rejected = catalog::apply(
+    let context = test_helpers::seed("CREATE TABLE t (id integer)", "17")?;
+    let context = test_helpers::column_attributes_apply(
+        context,
+        "CREATE UNIQUE INDEX nullable_key ON t (id)",
+    )?
+    .into_context();
+    let rejected = test_helpers::column_attributes_apply(
         context,
         "ALTER TABLE t REPLICA IDENTITY FULL, REPLICA IDENTITY USING INDEX nullable_key",
     )?;
@@ -156,9 +162,12 @@ fn rejected_action_preserves_identity_for_subsequent_analysis() -> testresult::T
         ReplicaIdentityOutcome::rejected(ReplicaIdentityProblem::nullable_key()),
     );
     assert_eq!(rejected.context().problems().len(), 1);
-    let next = catalog::apply(rejected.into_context(), "SELECT id FROM t")?;
+    let next = test_helpers::column_attributes_apply(rejected.into_context(), "SELECT id FROM t")?;
     assert!(next.ast().select_statement().is_some());
-    let table = next.context().get_table(&catalog::table_name()).unwrap();
+    let table = next
+        .context()
+        .get_table(&test_helpers::table_name())
+        .unwrap();
     assert_eq!(table.replica_identity(), &ReplicaIdentity::default());
     assert!(table.alter_statements().is_empty());
     Ok(())
@@ -166,19 +175,22 @@ fn rejected_action_preserves_identity_for_subsequent_analysis() -> testresult::T
 
 #[test]
 fn dropping_a_selected_constraint_index_clears_only_the_child_layer() -> testresult::TestResult {
-    let context = catalog::seed(
+    let context = test_helpers::seed(
         "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY)",
         "17",
     )?;
-    let context =
-        catalog::apply(context, "ALTER TABLE t REPLICA IDENTITY USING INDEX t_key")?.into_context();
+    let context = test_helpers::column_attributes_apply(
+        context,
+        "ALTER TABLE t REPLICA IDENTITY USING INDEX t_key",
+    )?
+    .into_context();
     let parent = context.freeze();
-    let result = catalog::apply(
-        catalog::child(parent.clone()),
+    let result = test_helpers::column_attributes_apply(
+        test_helpers::column_attributes_child(parent.clone()),
         "ALTER TABLE t DROP CONSTRAINT t_key",
     )?;
     assert!(result.context().problems().is_empty());
-    let name = catalog::table_name();
+    let name = test_helpers::table_name();
     let table = result.context().get_table(&name).unwrap();
     assert_eq!(
         table.replica_identity(),
@@ -195,15 +207,18 @@ fn dropping_a_selected_constraint_index_clears_only_the_child_layer() -> testres
 fn table_rename_preserves_the_selected_index() -> testresult::TestResult {
     use crate::names::TableName;
 
-    let context = catalog::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
-    let context =
-        catalog::apply(context, "CREATE UNIQUE INDEX \"IdentityKey\" ON t ((id))")?.into_context();
-    let context = catalog::apply(
+    let context = test_helpers::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
+    let context = test_helpers::column_attributes_apply(
+        context,
+        "CREATE UNIQUE INDEX \"IdentityKey\" ON t ((id))",
+    )?
+    .into_context();
+    let context = test_helpers::column_attributes_apply(
         context,
         "ALTER TABLE t REPLICA IDENTITY USING INDEX \"IdentityKey\"",
     )?
     .into_context();
-    let result = catalog::apply(context, "ALTER TABLE t RENAME TO renamed")?;
+    let result = test_helpers::column_attributes_apply(context, "ALTER TABLE t RENAME TO renamed")?;
     assert!(
         result.context().problems().is_empty(),
         "{:?}",
@@ -223,7 +238,7 @@ fn table_rename_preserves_the_selected_index() -> testresult::TestResult {
 
 #[test]
 fn selected_key_stays_not_null_after_a_rejected_alter() -> testresult::TestResult {
-    let mut context = catalog::seed(
+    let mut context = test_helpers::seed(
         "CREATE TABLE t (id integer NOT NULL, payload integer NOT NULL)",
         "17",
     )?;
@@ -232,20 +247,23 @@ fn selected_key_stays_not_null_after_a_rejected_alter() -> testresult::TestResul
         "ALTER TABLE t REPLICA IDENTITY USING INDEX selected",
         "ALTER TABLE t ALTER COLUMN payload DROP NOT NULL",
     ] {
-        context = catalog::apply(context, sql)?.into_context();
+        context = test_helpers::column_attributes_apply(context, sql)?.into_context();
         assert!(context.problems().is_empty(), "{:?}", context.problems());
     }
-    let rejected = catalog::apply(context, "ALTER TABLE t ALTER COLUMN id DROP NOT NULL")?;
+    let rejected = test_helpers::column_attributes_apply(
+        context,
+        "ALTER TABLE t ALTER COLUMN id DROP NOT NULL",
+    )?;
     assert_eq!(
         rejected.context().problems()[0].code(),
         "alter_column_replica_identity"
     );
     assert_eq!(
-        catalog::column(rejected.context(), "id").is_not_null(),
+        test_helpers::column(rejected.context(), "id").is_not_null(),
         Some(true)
     );
     assert_eq!(
-        catalog::column(rejected.context(), "payload").is_not_null(),
+        test_helpers::column(rejected.context(), "payload").is_not_null(),
         Some(false)
     );
     Ok(())
@@ -256,10 +274,10 @@ fn materialized_view_modes_follow_the_bound_catalog_layer() -> testresult::TestR
     use crate::{
         names::{SchemaName, ViewName},
         sem::{Kind, SemAst},
-        test_helpers::column_rename,
+        test_helpers,
     };
 
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE public.origin(id integer NOT NULL)",
         "CREATE MATERIALIZED VIEW public.summary AS SELECT id FROM public.origin",
         "CREATE MATERIALIZED VIEW other.summary AS SELECT id FROM public.origin",
@@ -271,7 +289,7 @@ fn materialized_view_modes_follow_the_bound_catalog_layer() -> testresult::TestR
         Some(&ReplicaIdentity::default())
     );
     let frozen = context.freeze();
-    let mut context = catalog::child(frozen.clone());
+    let mut context = test_helpers::column_attributes_child(frozen.clone());
     context.set_search_path(&[SchemaName::from("other"), SchemaName::from("public")]);
     for (sql, mode) in [
         (
@@ -287,7 +305,7 @@ fn materialized_view_modes_follow_the_bound_catalog_layer() -> testresult::TestR
             ReplicaIdentity::default(),
         ),
     ] {
-        let result = catalog::apply(context, sql)?;
+        let result = test_helpers::column_attributes_apply(context, sql)?;
         let SemAst::AlterView(statement) = result.ast() else {
             panic!("expected materialized-view alteration");
         };
@@ -335,10 +353,10 @@ fn materialized_view_index_failure_is_atomic_without_delivering_diagnostics()
         context::ViewInfoWrite,
         names::ViewName,
         sem::{Kind, ReplicaIdentityChange, SemAst},
-        test_helpers::{column_rename, ownership::ownership_statement, source_span},
+        test_helpers::{ownership_statement, source_span},
     };
 
-    let mut context = column_rename::schema(&[
+    let mut context = test_helpers::schema(&[
         "CREATE TABLE public.origin(id integer NOT NULL)",
         "CREATE MATERIALIZED VIEW public.summary AS SELECT id FROM public.origin",
         "CREATE UNIQUE INDEX summary_id ON public.summary (id)",
@@ -375,7 +393,7 @@ fn materialized_view_index_failure_is_atomic_without_delivering_diagnostics()
     assert_eq!(statement.replica_identity_applicability(), Some(false));
     let context = context.apply_alter_view(&statement)?;
     assert!(context.problems().is_empty());
-    let next = catalog::apply(context, "SELECT id FROM public.summary")?;
+    let next = test_helpers::column_attributes_apply(context, "SELECT id FROM public.summary")?;
     assert!(next.ast().select_statement().is_some());
     let view = ViewName::from_full_name(&FullName::with_schema("public", "summary"));
     assert_eq!(
@@ -397,9 +415,9 @@ fn materialized_view_retains_index_diagnostic_precedence(
     #[case] expected: ReplicaIdentityProblem,
     #[case] bound: bool,
 ) -> testresult::TestResult {
-    use crate::{sem::SemAst, test_helpers::column_rename};
+    use crate::sem::SemAst;
 
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE public.origin(id integer NOT NULL)",
         "CREATE MATERIALIZED VIEW public.summary AS SELECT id FROM public.origin",
         "CREATE UNIQUE INDEX origin_idx ON public.origin (id)",
@@ -409,7 +427,7 @@ fn materialized_view_retains_index_diagnostic_precedence(
         "CREATE UNIQUE INDEX expression_idx ON public.summary ((1))",
         "CREATE UNIQUE INDEX partial_idx ON public.summary (id) WHERE id IS NOT NULL",
     ])?;
-    let result = catalog::apply(
+    let result = test_helpers::column_attributes_apply(
         context,
         &format!("ALTER MATERIALIZED VIEW public.summary REPLICA IDENTITY USING INDEX {index}"),
     )?;

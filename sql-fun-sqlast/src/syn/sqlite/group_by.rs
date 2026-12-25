@@ -1,4 +1,4 @@
-use turso_parser::ast::GroupBy as GroupByIn;
+use ::turso_parser::ast::GroupBy as GroupByIn;
 
 use crate::syn::sqlite::Expr;
 

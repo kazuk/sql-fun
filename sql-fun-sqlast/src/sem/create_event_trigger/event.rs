@@ -1,4 +1,4 @@
-use crate::{ast::event_trigger::EventTriggerFilter, sem::create_event_trigger::tags};
+use crate::{ast::EventTriggerFilter, sem::create_event_trigger::tags};
 
 /// PostgreSQL event on which an event trigger is declared.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

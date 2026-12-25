@@ -2,20 +2,18 @@
 
 use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
 
-use crate::sem::ColumnCollection;
-use crate::sem::TableId;
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Expr as AstExpr,
-        ddl::{AlterColumnType as AstAlterColumnType, AlterDefinition as AstAlterDefinition},
+        AlterColumnType as AstAlterColumnType, AlterCommand as AstAlterCommand,
+        AlterDefinition as AstAlterDefinition, AlterRelation as AstAlterRelation, Expr as AstExpr,
     },
     context::{ParseContext, TableInfoRead},
     names::{ColumnName, FullName, TableName},
     sem::{
         ActivationChange, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        CastContext, ColumnAttributeAction, ColumnDefinition, CommonType, DeclarationCollation,
-        ScalarAnalysisContext, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
-        WithTypmod, problem::AlterColumnProblem, traversal::SemanticVisitor,
+        CastContext, ColumnAttributeAction, ColumnCollection, ColumnDefinition, CommonType,
+        DeclarationCollation, ScalarAnalysisContext, SemAst, SemScalarExpr, SemanticVisitor,
+        SourcePathWithSpan, TableId, TypeReference, WithTypmod, problem::AlterColumnProblem,
     },
 };
 
@@ -98,11 +96,7 @@ impl ColumnTypeConversion {
 
 #[cfg(test)]
 mod default_conversion_tests {
-    use crate::{
-        ast::Dialect,
-        sem::AlterTable,
-        test_helpers::{alter_column_type, public_analysis},
-    };
+    use crate::{ast::Dialect, sem::AlterTable, test_helpers};
 
     #[rstest::rstest]
     #[case::null("NULL", true)]
@@ -112,8 +106,8 @@ mod default_conversion_tests {
         #[case] default: &str,
         #[case] valid: bool,
     ) -> testresult::TestResult {
-        let context = alter_column_type::declared_default(default)?;
-        let statement = public_analysis::statement(
+        let context = test_helpers::declared_default(default)?;
+        let statement = test_helpers::public_analysis_statement(
             "ALTER TABLE defaults ALTER COLUMN a TYPE boolean USING true",
             Dialect::postgres(),
         );
@@ -385,7 +379,7 @@ mod analysis_tests {
         context::BaseParseContext,
         names::{ColumnName, FullName, TableName},
         sem::{AlterTable, PgBuiltInType},
-        test_helpers::{alter_column_type, public_analysis},
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -458,8 +452,8 @@ mod analysis_tests {
         #[case] applicable: bool,
         #[case] code: Option<&str>,
     ) -> testresult::TestResult {
-        let statement = public_analysis::statement(sql, Dialect::postgres());
-        let pair = AlterTable::analyze(&statement, alter_column_type::context())?;
+        let statement = test_helpers::public_analysis_statement(sql, Dialect::postgres());
+        let pair = AlterTable::analyze(&statement, test_helpers::alter_column_type_context())?;
         let analysis = pair.ast().alter_table_statement().unwrap();
         assert_eq!(analysis.validate_analysis().is_ok(), applicable);
 
@@ -499,11 +493,11 @@ mod analysis_tests {
 
     #[test]
     fn absent_if_exists_skips_operand_and_type_resolution() -> testresult::TestResult {
-        let statement = public_analysis::statement(
+        let statement = test_helpers::public_analysis_statement(
             "ALTER TABLE IF EXISTS absent ALTER COLUMN a TYPE missing USING unknown_column",
             Dialect::postgres(),
         );
-        let result = AlterTable::analyze(&statement, alter_column_type::context())?;
+        let result = AlterTable::analyze(&statement, test_helpers::alter_column_type_context())?;
         let alter = result.ast().alter_table_statement().unwrap();
         assert!(
             alter.commands()[0]
@@ -523,8 +517,8 @@ mod analysis_tests {
         #[case] sql: &str,
         #[case] valid: bool,
     ) -> testresult::TestResult {
-        let statement = public_analysis::statement(sql, Dialect::postgres());
-        let result = AlterTable::analyze(&statement, alter_column_type::with_default())?;
+        let statement = test_helpers::public_analysis_statement(sql, Dialect::postgres());
+        let result = AlterTable::analyze(&statement, test_helpers::with_default())?;
         let change = result.ast().alter_table_statement().unwrap().commands()[0]
             .column_type_change()
             .unwrap();
@@ -567,11 +561,7 @@ impl<C: ParseContext> SemanticVisitor for UsingExpression<'_, C> {
 
 #[cfg(test)]
 mod using_expression_tests {
-    use crate::{
-        ast::Dialect,
-        sem::AlterTable,
-        test_helpers::{alter_column_type, public_analysis},
-    };
+    use crate::{ast::Dialect, sem::AlterTable, test_helpers};
 
     #[rstest::rstest]
     #[case::noncollatable("a COLLATE \"C\"", false)]
@@ -582,11 +572,11 @@ mod using_expression_tests {
         #[case] operand: &str,
         #[case] valid: bool,
     ) -> testresult::TestResult {
-        let statement = public_analysis::statement(
+        let statement = test_helpers::public_analysis_statement(
             &format!("ALTER TABLE t ALTER COLUMN a TYPE bigint USING {operand}"),
             Dialect::postgres(),
         );
-        let result = AlterTable::analyze(&statement, alter_column_type::context())?;
+        let result = AlterTable::analyze(&statement, test_helpers::alter_column_type_context())?;
         let alter = result.ast().alter_table_statement().unwrap();
         let change = alter.commands()[0].column_type_change().unwrap();
         assert!(change.value().can_assign());
@@ -683,16 +673,16 @@ mod relation_tests {
     use crate::{
         ast::Dialect,
         sem::{AlterTable, PgBuiltInType},
-        test_helpers::{alter_column_type, public_analysis},
+        test_helpers,
     };
 
     #[test]
     fn multiple_changes_bind_using_to_the_original_row() -> testresult::TestResult {
-        let statement = public_analysis::statement(
+        let statement = test_helpers::public_analysis_statement(
             "ALTER TABLE t ALTER COLUMN a TYPE boolean USING true, ALTER COLUMN b TYPE bigint USING a",
             Dialect::postgres(),
         );
-        let result = AlterTable::analyze(&statement, alter_column_type::context())?;
+        let result = AlterTable::analyze(&statement, test_helpers::alter_column_type_context())?;
         let alter = result.ast().alter_table_statement().unwrap();
         assert!(alter.validate_analysis().is_ok());
         let second = alter.commands()[1].column_type_change().unwrap();
@@ -704,11 +694,11 @@ mod relation_tests {
 
     #[test]
     fn mixed_attributes_keep_their_analyzed_outcomes() -> testresult::TestResult {
-        let statement = public_analysis::statement(
+        let statement = test_helpers::public_analysis_statement(
             "ALTER TABLE t ALTER COLUMN a SET NOT NULL, ALTER COLUMN a TYPE bigint USING b::bigint, ALTER COLUMN a DROP NOT NULL",
             Dialect::postgres(),
         );
-        let result = AlterTable::analyze(&statement, alter_column_type::context())?;
+        let result = AlterTable::analyze(&statement, test_helpers::alter_column_type_context())?;
         let alter = result.ast().alter_table_statement().unwrap();
         assert!(alter.validate_analysis().is_ok());
         assert_eq!(alter.commands().len(), 3);

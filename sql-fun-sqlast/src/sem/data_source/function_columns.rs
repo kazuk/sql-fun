@@ -112,7 +112,7 @@ impl TableFunctionOutput {
 mod test_typed_record_parameter_is_warning_free_in_the_controlled_context {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::query::{output_type, table_function_query},
+        test_helpers::{output_type, table_function_query},
     };
 
     #[test]
@@ -309,7 +309,7 @@ impl TableFunctionOutput {
 mod test_retains_failed_or_ambiguous_binding {
     use crate::{
         sem::{AnalysisError, ColumnReferenceExpr, SemScalarExpr},
-        test_helpers::query::table_function_query,
+        test_helpers::table_function_query,
     };
 
     #[rstest::rstest]
@@ -331,7 +331,7 @@ mod test_retains_failed_or_ambiguous_binding {
             ambiguous: bool,
             found: bool,
         }
-        impl crate::sem::traversal::SemanticVisitorMut for BindingFailure {
+        impl crate::sem::SemanticVisitorMut for BindingFailure {
             fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
                 if let SemScalarExpr::ColumnRef(reference) = value {
                     if self.ambiguous {

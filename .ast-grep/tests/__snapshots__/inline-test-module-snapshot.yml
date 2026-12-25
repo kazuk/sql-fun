@@ -1,0 +1,62 @@
+id: inline-test-module
+snapshots:
+  "#[cfg(any(test, unix))] mod local {}":
+    labels:
+    - source: mod local {}
+      style: primary
+      start: 24
+      end: 36
+    - source: "{}"
+      style: secondary
+      start: 34
+      end: 36
+  "#[cfg(test)] fn other() {} mod tests { #[test] fn verifies() {} }":
+    labels:
+    - source: "mod tests { #[test] fn verifies() {} }"
+      style: primary
+      start: 27
+      end: 65
+    - source: "{ #[test] fn verifies() {} }"
+      style: secondary
+      start: 37
+      end: 65
+  "#[cfg(test)] mod helpers { fn unrelated() {} }":
+    labels:
+    - source: mod helpers { fn unrelated() {} }
+      style: primary
+      start: 13
+      end: 46
+    - source: "{ fn unrelated() {} }"
+      style: secondary
+      start: 25
+      end: 46
+  "#[cfg(unix)] mod tests {}":
+    labels:
+    - source: mod tests {}
+      style: primary
+      start: 13
+      end: 25
+    - source: "{}"
+      style: secondary
+      start: 23
+      end: 25
+  "mod tests { #[test] fn verifies() {} }":
+    labels:
+    - source: "mod tests { #[test] fn verifies() {} }"
+      style: primary
+      start: 0
+      end: 38
+    - source: "{ #[test] fn verifies() {} }"
+      style: secondary
+      start: 10
+      end: 38
+  "pub mod child {}":
+    labels:
+    - source: pub mod child {}
+      style: primary
+      start: 0
+      end: 16
+    - source: "{}"
+      style: secondary
+      start: 14
+      end: 16

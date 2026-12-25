@@ -5,9 +5,8 @@ use crate::{
     ast::Dialect as AstDialect,
     parse_statements,
     sem::SemAst,
-    test_helpers::{
-        create_cache_context, heavy::selected_metadata as heavy, selected_metadata as test_helpers,
-    },
+    test_helpers,
+    test_helpers::{create_cache_context, heavy},
 };
 
 #[test]

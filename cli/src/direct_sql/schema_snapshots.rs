@@ -4,8 +4,7 @@ use crate::{
     analysis::request_typed,
     direct_sql::{expectation::Difference, report::Case, snapshot_difference::SnapshotChange},
 };
-use std::collections::BTreeSet;
-use std::time::Instant;
+use std::{collections::BTreeSet, time::Instant};
 
 use ::anyhow::Context;
 use ::serde::Deserialize;

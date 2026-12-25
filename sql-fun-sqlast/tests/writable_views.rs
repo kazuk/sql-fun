@@ -5,15 +5,14 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use ::sql_fun_sqlast::context::RuleInfoRead;
-use sql_fun_core::analysis_problem::{InsertProblemKind, UpdateProblemKind};
-use sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
+use ::sql_fun_core::analysis_problem::{InsertProblemKind, UpdateProblemKind};
+use ::sql_fun_sqlast::{
+    context::{BaseParseContext, ParseContext, RuleInfoRead},
     names::ViewName,
     sem::{RuleIdentity, ViewWriteEvaluation},
 };
 
-use crate::test_helpers::heavy::writable_views as heavy;
+use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::names::FullName;
 
 const AUTOMATIC: &str = r"
@@ -718,7 +717,7 @@ fn evaluation_service_reads_definition_options_and_retained_defaults()
 #[test]
 fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
 -> Result<(), Box<dyn std::error::Error>> {
-    use sql_fun_sqlast::context::BaseParseContext;
+    use ::sql_fun_sqlast::context::BaseParseContext;
 
     let schema = heavy::ViewSchema::postgres(
         "CREATE TABLE public.items(id integer); CREATE VIEW public.v AS SELECT DISTINCT id FROM public.items; CREATE RULE r AS ON INSERT TO public.v DO INSTEAD NOTHING;",

@@ -7,17 +7,14 @@ use crate::{
     },
     names::{ColumnName, FullName},
     sem::{DropTable, OwnershipIdentity, TypeReference},
-    test_helpers::{
-        public_analysis,
-        schema_creation::{apply, child, postgres},
-        serial,
-    },
+    test_helpers,
+    test_helpers::{apply, postgres, schema_creation_child as child},
 };
 
 #[test]
 fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testresult::TestResult {
     let parent = apply(
-        serial::context(),
+        test_helpers::serial_context(),
         "CREATE TABLE public.items (id serial PRIMARY KEY);
          CREATE INDEX items_id_idx ON public.items(id);
          CREATE TABLE public.uses_items (id integer REFERENCES public.items,
@@ -48,8 +45,10 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
     let mut context = child(parent.clone());
     let deletion = SourcePathWithSpan::new("drop.sql", &StringSpan::new(23, 31));
     context.set_source_path_with_span(&deletion);
-    let statement =
-        public_analysis::statement("DROP TABLE public.items CASCADE", Dialect::postgres());
+    let statement = test_helpers::public_analysis_statement(
+        "DROP TABLE public.items CASCADE",
+        Dialect::postgres(),
+    );
     let StatementNode::DropTable(ast) = statement.node() else {
         panic!("expected DROP TABLE");
     };
@@ -167,7 +166,7 @@ fn multi_target_restrict_accounts_for_internal_foreign_keys_and_is_atomic() -> t
 fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
 -> testresult::TestResult {
     let mut parent = apply(
-        serial::context(),
+        test_helpers::serial_context(),
         "CREATE EXTENSION ext WITH SCHEMA public;
          CREATE EXTENSION ext_consumer;
          CREATE TABLE public.items (id serial);
@@ -298,7 +297,7 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
 #[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_drop_masks_inherited_identity_and_allows_recreation() -> testresult::TestResult {
-    use crate::test_helpers::schema_creation::{apply_sqlite, sqlite_context};
+    use crate::test_helpers::{apply_sqlite, sqlite_context};
     let parent = apply_sqlite(sqlite_context(), "CREATE TABLE main.t(id)")?.freeze();
     let name = FullName::with_schema("main", "t");
     let id = parent.get_table_impl(&name).unwrap().id();

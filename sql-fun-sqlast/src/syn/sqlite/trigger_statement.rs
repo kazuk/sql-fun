@@ -2,7 +2,7 @@ use crate::syn::sqlite::{
     Expr, FromClause, Name, QualifiedName, ResolveType, ResultColumn, Select, Set, Upsert,
 };
 
-use turso_parser::ast::TriggerTime as TriggerTimeIn;
+use ::turso_parser::ast::TriggerTime as TriggerTimeIn;
 
 /// trigger time option
 #[derive(Debug)]
@@ -25,7 +25,7 @@ impl From<TriggerTimeIn> for TriggerTime {
     }
 }
 
-use turso_parser::ast::TriggerEvent as TriggerEventIn;
+use ::turso_parser::ast::TriggerEvent as TriggerEventIn;
 
 /// trigger event value
 #[derive(Debug)]
@@ -131,7 +131,7 @@ impl TriggerCmdDelete {
     }
 }
 
-use turso_parser::ast::TriggerCmd as TriggerCmdIn;
+use ::turso_parser::ast::TriggerCmd as TriggerCmdIn;
 
 /// trigger command
 #[derive(Debug)]

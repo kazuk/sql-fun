@@ -1,11 +1,11 @@
 //! PostgreSQL constraint-change analysis.
 
-use sql_fun_core::{PostgresVersion, analysis_problem::AlterConstraintReason};
+use ::sql_fun_core::{PostgresVersion, analysis_problem::AlterConstraintReason};
 
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Deferrability,
-        ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
+        AlterCommand as AstAlterCommand, AlterDefinition, AlterOperation,
+        AlterRelation as AstAlterRelation, Deferrability, PostgresAlterCommand,
     },
     catalog_objects::Table,
     context::{
@@ -15,8 +15,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnConstraint,
-        ColumnConstraintTrait, ColumnDefinition, Constraint, SemAst, SourcePathWithSpan,
-        problem::AlterColumnProblem, traversal::SemanticVisitor,
+        ColumnConstraintTrait, ColumnDefinition, Constraint, SemAst, SemanticVisitor,
+        SourcePathWithSpan, problem::AlterColumnProblem,
     },
 };
 
@@ -464,7 +464,7 @@ impl AlterConstraint {
         action: &ConstraintAction,
         skipped: bool,
     ) -> Result<ConstraintChangeOutcome, AnalysisError> {
-        use ConstraintChangeOutcome::{NoOp, Rejected, Valid};
+        use self::ConstraintChangeOutcome::{NoOp, Rejected, Valid};
         match target {
             ConstraintTarget::NoTable => return Ok(if skipped { NoOp } else { Rejected }),
             ConstraintTarget::Missing
@@ -531,14 +531,14 @@ mod tests {
             AlterObjSubCommand, AlterTable, ConstraintAction, ConstraintChangeOutcome,
             ConstraintTarget,
         },
-        test_helpers::foreign_keys as fk,
+        test_helpers,
     };
 
     #[test]
     fn inline_fk_retains_deferrability_and_drop_retains_index_without_applying()
     -> testresult::TestResult {
-        let context = fk::apply(
-            fk::parents(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::parents(),
             "CREATE TABLE a.child (id integer CONSTRAINT child_fk REFERENCES a.parent(id) DEFERRABLE INITIALLY DEFERRED)",
         );
         let statement = parse_statements(
@@ -552,7 +552,10 @@ mod tests {
         let AlterObjSubCommand::ChangeConstraint(change) = &alter.commands()[0] else {
             panic!("expected constraint change");
         };
-        assert_eq!(change.table().as_ref(), Some(&fk::name("a", "child")));
+        assert_eq!(
+            change.table().as_ref(),
+            Some(&test_helpers::foreign_keys_name("a", "child"))
+        );
         assert!(matches!(change.target(), ConstraintTarget::Inline(_)));
         let ConstraintAction::Alter(Some(deferrability)) = change.action() else {
             panic!("expected effective deferrability");
@@ -589,7 +592,7 @@ mod tests {
         assert!(parent.constraint("parent_pk").is_some());
         assert!(parent.alter_statements().is_empty());
 
-        let context = fk::apply(
+        let context = test_helpers::foreign_keys_apply(
             context,
             "ALTER TABLE a.parent DROP CONSTRAINT parent_pk CASCADE",
         );
@@ -602,17 +605,23 @@ mod tests {
     #[test]
     fn successive_constraint_changes_keep_history_and_ignore_noops() -> testresult::TestResult {
         let name = FullName::with_schema("a", "child");
-        let context = fk::apply(
-            fk::parents(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::parents(),
             "CREATE TABLE a.child (id integer CONSTRAINT child_fk REFERENCES a.parent(id))",
         );
-        let context = fk::apply(
+        let context = test_helpers::foreign_keys_apply(
             context,
             "ALTER TABLE a.child ALTER CONSTRAINT child_fk DEFERRABLE INITIALLY DEFERRED",
         );
-        let context = fk::apply(context, "ALTER TABLE a.child VALIDATE CONSTRAINT child_fk");
-        let context = fk::apply(context, "ALTER TABLE a.child DROP CONSTRAINT child_fk");
-        let context = fk::apply(
+        let context = test_helpers::foreign_keys_apply(
+            context,
+            "ALTER TABLE a.child VALIDATE CONSTRAINT child_fk",
+        );
+        let context = test_helpers::foreign_keys_apply(
+            context,
+            "ALTER TABLE a.child DROP CONSTRAINT child_fk",
+        );
+        let context = test_helpers::foreign_keys_apply(
             context,
             "ALTER TABLE a.child DROP CONSTRAINT IF EXISTS child_fk",
         );

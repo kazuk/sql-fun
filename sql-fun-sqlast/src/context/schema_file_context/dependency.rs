@@ -1,9 +1,6 @@
-use crate::catalog_objects::Type;
-use crate::sem::TableId;
-use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::Table,
+    catalog_objects::{Table, Type},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
         OperatorFamilyInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
@@ -28,12 +25,12 @@ use crate::{
     names::{ColumnName, FullName, OperatorName},
     sem::{
         AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop,
-        ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTableAs,
-        DropDependency, DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
-        ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SequenceId, TableExpression,
-        TypeReference, ViewId,
-        traversal::{ColumnReferenceKind, SemanticVisitor},
+        ColumnReferenceKind, ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule,
+        CreateTableAs, DropDependency, DropDependencyKind, DropFunction, DropOperator,
+        ExtensionMembershipChange, ForeignKeyColumnConstraint, ForeignTableId, IndexId,
+        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent,
+        RuleIdentity, SemanticVisitor, SequenceId, TableExpression, TableId,
+        TextSearchConfigurationId, TypeReference, ViewId,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -418,7 +415,7 @@ mod test_routine_reference_registration {
             CreateFunction, FunctionOverloadCollection, FunctionParam, OverloadVariant,
             PgBuiltInType, RuleIdentity, TypeReference,
         },
-        test_helpers::schema_creation,
+        test_helpers,
     };
 
     #[test]
@@ -426,7 +423,7 @@ mod test_routine_reference_registration {
         use crate::{
             context::ViewInfoWrite,
             sem::{CreateTableAs, CreateView, SemAst},
-            test_helpers::sampling::{context, handler, query},
+            test_helpers::{handler, sampling_context as context, sampling_query as query},
         };
 
         let mut metadata = context();
@@ -448,7 +445,7 @@ mod test_routine_reference_registration {
         );
         let view = FullName::with_schema("public", "v");
         let snapshot = FullName::with_schema("public", "snapshot");
-        let mut catalog = schema_creation::postgres("CREATE TABLE public.sampled(id integer);
+        let mut catalog = test_helpers::postgres("CREATE TABLE public.sampled(id integer);
              CREATE FUNCTION public.custom_sample(x integer, y text) RETURNS integer LANGUAGE sql AS 'SELECT x';")?
             .apply_create_view(&CreateView::new(&view, &first, &[], &None, false))?
             .apply_create_table_as(&CreateTableAs::new(
@@ -492,7 +489,7 @@ mod test_routine_reference_registration {
         )?;
         assert!(catalog.direct_dependents(&bernoulli).is_empty());
         assert!(!catalog.direct_dependencies(&owner).contains(&updated[0]));
-        catalog = schema_creation::apply(catalog, "DROP MATERIALIZED VIEW public.snapshot;")?;
+        catalog = test_helpers::apply(catalog, "DROP MATERIALIZED VIEW public.snapshot;")?;
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
         assert!(catalog.direct_dependents(&custom).is_empty());
         assert!(catalog.direct_dependencies(&materialized).is_empty());
@@ -509,13 +506,13 @@ mod test_routine_reference_registration {
         builtin.set_builtin_properties(false, false);
         let builtin_target = DependencyIdentity::Routine(builtin.ownership_identity(&abs).into());
 
-        let mut catalog = schema_creation::postgres(
+        let mut catalog = test_helpers::postgres(
             "CREATE FUNCTION public.probe(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
              CREATE FUNCTION public.probe(x text) RETURNS integer LANGUAGE sql AS 'SELECT 0';
              CREATE VIEW public.v AS SELECT 1::integer AS n;",
         )?;
         catalog.inner.catalog.functions.insert(&abs, &builtin);
-        let catalog = schema_creation::apply(
+        let catalog = test_helpers::apply(
             catalog,
             "ALTER VIEW public.v ALTER COLUMN n SET DEFAULT pg_catalog.abs(public.probe(1::integer));",
         )?;
@@ -540,8 +537,8 @@ mod test_routine_reference_registration {
         assert!(catalog.direct_dependents(&sibling).is_empty());
 
         let parent = catalog.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER VIEW public.v ALTER COLUMN n SET DEFAULT public.probe(NULL::text);",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -555,7 +552,7 @@ mod test_routine_reference_registration {
         assert!(child.dependency_targets(&default).contains(&sibling));
 
         let removed =
-            schema_creation::apply(child, "ALTER VIEW public.v ALTER COLUMN n DROP DEFAULT;")?;
+            test_helpers::apply(child, "ALTER VIEW public.v ALTER COLUMN n DROP DEFAULT;")?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert!(removed.direct_dependents(&sibling).is_empty());
         assert!(removed.direct_dependencies(&default).is_empty());
@@ -573,14 +570,14 @@ mod test_routine_reference_registration {
             CreateFunction::new(&name, &FunctionOverloadCollection::new(&[overload]), &None);
         let target = DependencyIdentity::Routine(routine.ownership_identity(&name).into());
 
-        let mut catalog = schema_creation::postgres(
+        let mut catalog = test_helpers::postgres(
             "CREATE SCHEMA alternate;
              CREATE FUNCTION alternate.identity(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
              CREATE FUNCTION public.rows_fn(x integer) RETURNS SETOF integer LANGUAGE sql AS 'SELECT x';
              CREATE TABLE public.source (n integer);",
         )?;
         catalog.inner.catalog.functions.insert(&name, &routine);
-        let catalog = schema_creation::apply(
+        let catalog = test_helpers::apply(
             catalog,
             "CREATE RULE capture AS ON INSERT TO public.source
                DO ALSO SELECT identity(NEW.n), identity(NEW.n)
@@ -632,7 +629,7 @@ mod test_routine_reference_registration {
         );
         assert!(catalog.direct_dependents(&alternate).is_empty());
 
-        let rejected = schema_creation::apply(
+        let rejected = test_helpers::apply(
             catalog,
             "CREATE OR REPLACE RULE capture AS ON SELECT TO public.source DO ALSO SELECT 1;",
         )?;
@@ -1249,7 +1246,7 @@ mod type_dependency_tests {
         },
         names::{ColumnName, FullName},
         sem::{PgBuiltInType, TypeReference},
-        test_helpers::{checks, oid_alias, query, schema_creation},
+        test_helpers,
     };
 
     fn named_type(name: &str, array: bool) -> DependencyIdentity {
@@ -1286,7 +1283,7 @@ mod type_dependency_tests {
     fn cast_routine_edge_is_replaced_in_child_catalog() -> testresult::TestResult {
         use crate::{ast::ObjectKind, sem::OwnershipIdentity};
 
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE a AS ENUM ('x');
              CREATE TYPE b AS ENUM ('x');
              CREATE FUNCTION convert(a) RETURNS b LANGUAGE sql AS 'SELECT NULL';
@@ -1317,8 +1314,8 @@ mod type_dependency_tests {
 
         assert_edge(&parent, &cast, &original, DependencyKind::Normal);
         assert!(parent.direct_dependents(&sibling).is_empty());
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP CAST (a AS b);",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1326,23 +1323,23 @@ mod type_dependency_tests {
         assert!(child.direct_dependents(&original).is_empty());
 
         let child =
-            schema_creation::apply(child, "CREATE CAST (a AS b) WITH FUNCTION replacement(a);")?;
+            test_helpers::apply(child, "CREATE CAST (a AS b) WITH FUNCTION replacement(a);")?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert_edge(&child, &cast, &replacement, DependencyKind::Normal);
         assert!(child.direct_dependents(&original).is_empty());
         assert_edge(&parent, &cast, &original, DependencyKind::Normal);
         assert!(parent.direct_dependents(&replacement).is_empty());
 
-        let rejected = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE CAST (a AS b) WITH FUNCTION replacement(a);",
         )?;
         assert_eq!(rejected.problems().len(), 1);
         assert_edge(&rejected, &cast, &original, DependencyKind::Normal);
         assert!(rejected.direct_dependents(&replacement).is_empty());
 
-        let cascaded = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let cascaded = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE b CASCADE;",
         )?;
         assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
@@ -1354,7 +1351,7 @@ mod type_dependency_tests {
 
     #[test]
     fn retained_type_bindings_are_visible_in_both_directions() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE DOMAIN d AS mood;
              CREATE TYPE c AS (\"X\" d);
@@ -1412,9 +1409,9 @@ mod type_dependency_tests {
             sem::OperatorIdentity,
             test_helpers::heavy,
         };
-        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
+        let mut context = test_helpers::schema_creation_child(heavy::selected_root()?);
         context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
-        let parent = schema_creation::apply(context,
+        let parent = test_helpers::apply(context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
              CREATE OPERATOR public.<# (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4lt);
              CREATE OPERATOR public.<# (LEFTARG=bigint, RIGHTARG=bigint, FUNCTION=pg_catalog.int8lt);
@@ -1462,8 +1459,8 @@ mod type_dependency_tests {
                     .any(|edge| edge.dependent() == &view)
             );
         }
-        let child = schema_creation::apply(
-            schema_creation::child(parent.freeze()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.freeze()),
             "CREATE OR REPLACE VIEW v AS SELECT id, true AS found FROM items ORDER BY 1 USING OPERATOR(public.<#);",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1475,7 +1472,7 @@ mod type_dependency_tests {
                 .any(|edge| edge.target() == &membership)
         );
         assert!(child.direct_dependents(&membership).is_empty());
-        let dropped = schema_creation::apply(child, "DROP VIEW v;")?;
+        let dropped = test_helpers::apply(child, "DROP VIEW v;")?;
         assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
         assert!(dropped.direct_dependencies(&view).is_empty());
         assert!(
@@ -1497,9 +1494,9 @@ mod type_dependency_tests {
         };
 
         // Use real builtin metadata to check system-required operator registration.
-        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
+        let mut context = test_helpers::schema_creation_child(heavy::selected_root()?);
         context.set_search_path(&[SchemaName::from("public")]);
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             context,
             "CREATE SCHEMA ops;
              CREATE FUNCTION ops.sum(int, int) RETURNS int LANGUAGE SQL AS 'SELECT 1';
@@ -1567,16 +1564,16 @@ mod type_dependency_tests {
         }
 
         let parent = parent.freeze();
-        let rejected = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE OR REPLACE VIEW v AS SELECT 'bad'::text AS id;",
         )?;
         assert!(!rejected.problems().is_empty());
         assert_edge(&rejected, &view, &builtin, DependencyKind::Normal);
         assert_edge(&rejected, &view, &binary, DependencyKind::Normal);
 
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE OR REPLACE VIEW v AS SELECT 1::int AS id;
              ALTER VIEW v ALTER COLUMN id DROP DEFAULT;
              DROP RULE r ON items;",
@@ -1594,7 +1591,7 @@ mod type_dependency_tests {
 
     #[test]
     fn operator_type_edges_follow_exact_overloads_across_layers() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE FUNCTION match_array(mood[], mood[]) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
              CREATE FUNCTION match_scalar(integer) RETURNS mood LANGUAGE SQL AS 'SELECT NULL::mood';
@@ -1620,8 +1617,8 @@ mod type_dependency_tests {
         assert_eq!(parent.direct_dependencies(&binary).len(), 2);
         assert_eq!(parent.direct_dependencies(&prefix).len(), 2);
 
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP OPERATOR === (mood[], mood[]);",
         )?;
         assert!(child.direct_dependencies(&binary).is_empty());
@@ -1647,15 +1644,15 @@ mod type_dependency_tests {
             context::{ConflictInfoRead, OperatorFamilyInfoRead},
             names::{OperatorName, SchemaName},
             sem::{OperatorFamilyKey, OperatorIdentity, PgBuiltInType},
-            test_helpers::conflict_masters::Masters,
+            test_helpers::Masters,
         };
 
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::bool());
         builtin.setup_type(PgBuiltInType::int4());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             context,
             &format!("CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              {declaration}
@@ -1677,7 +1674,7 @@ mod type_dependency_tests {
             .unwrap();
         let integer = PgBuiltInType::int4().bind_if_known(&parent);
         let parent = parent.freeze();
-        let child = schema_creation::apply(schema_creation::child(parent.clone()), drop)?;
+        let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), drop)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         let class = FullName::with_schema("public", "mood_ops");
         let view = FullName::with_schema("public", "consumer");
@@ -1694,16 +1691,14 @@ mod type_dependency_tests {
 
     #[test]
     fn operator_class_type_edges_are_removed_with_the_inherited_class() -> testresult::TestResult {
-        use crate::{
-            names::SchemaName, sem::PgBuiltInType, test_helpers::conflict_masters::Masters,
-        };
+        use crate::{names::SchemaName, sem::PgBuiltInType, test_helpers::Masters};
 
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::bool());
         builtin.setup_type(PgBuiltInType::int4());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
@@ -1729,8 +1724,8 @@ mod type_dependency_tests {
         );
         assert_edge(&parent, &storage_class, &target, DependencyKind::Normal);
 
-        let dropped = checks::apply(
-            schema_creation::child(parent.clone()),
+        let dropped = test_helpers::checks_apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP OPERATOR === (mood[], mood[]) CASCADE",
         )?;
         let child = dropped.into_context();
@@ -1750,7 +1745,7 @@ mod type_dependency_tests {
     #[test]
     fn type_cascade_removes_ordinary_and_generated_columns_from_inherited_table()
     -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (
                  x integer,
@@ -1761,8 +1756,8 @@ mod type_dependency_tests {
         )?
         .freeze();
         let name = FullName::with_schema("public", "t");
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE mood CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1782,7 +1777,7 @@ mod type_dependency_tests {
     fn column_cascade_plans_constraints_indexes_and_views() -> testresult::TestResult {
         use crate::context::IndexInfoRead;
 
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (reasons mood[], x integer CHECK (reasons IS NULL),
                  CONSTRAINT reasons_ok CHECK (reasons IS NULL));
@@ -1792,8 +1787,8 @@ mod type_dependency_tests {
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE mood CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1832,7 +1827,7 @@ mod type_dependency_tests {
 
     #[test]
     fn type_cascade_reindexes_surviving_unnamed_inline_checks() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TYPE remaining AS ENUM ('ok');
              CREATE TABLE t (x integer
@@ -1862,8 +1857,8 @@ mod type_dependency_tests {
             DependencyKind::Normal,
         );
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE mood CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1882,7 +1877,7 @@ mod type_dependency_tests {
     #[test]
     fn column_cascade_removes_key_constraints_and_retains_other_columns() -> testresult::TestResult
     {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (x mood, y integer, CONSTRAINT t_pk PRIMARY KEY (x, y));
              CREATE TABLE u (x mood, y integer, CONSTRAINT u_fk FOREIGN KEY (x, y) REFERENCES t(x, y));
@@ -1891,8 +1886,8 @@ mod type_dependency_tests {
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE mood CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1928,7 +1923,7 @@ mod type_dependency_tests {
 
     #[test]
     fn type_cascade_removes_named_checks_from_inherited_table() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (
                  x integer CONSTRAINT inline_mood CHECK (NULL::mood[] IS NULL),
@@ -1938,8 +1933,8 @@ mod type_dependency_tests {
         )?
         .freeze();
         let name = FullName::with_schema("public", "t");
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE mood CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1968,7 +1963,7 @@ mod type_dependency_tests {
     #[case::cascade("CASCADE")]
     fn dropped_expression_releases_sequence(#[case] behavior: &str) -> testresult::TestResult {
         use crate::context::SequenceInfoRead;
-        let parent = schema_creation::apply(oid_alias::catalog(),
+        let parent = test_helpers::apply(test_helpers::oid_alias_catalog(),
             "CREATE SEQUENCE s;
              CREATE TABLE t (a integer, g boolean GENERATED ALWAYS AS ('s'::regclass IS NOT NULL) STORED);",
         )?.freeze();
@@ -1980,8 +1975,8 @@ mod type_dependency_tests {
             .unwrap()
             .id();
         let owner = DependencyIdentity::GeneratedColumn(id, "g".into());
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER TABLE t ALTER COLUMN g DROP EXPRESSION;",
         )?;
         assert!(
@@ -1992,7 +1987,7 @@ mod type_dependency_tests {
         );
         assert!(child.direct_dependencies(&owner).is_empty());
         assert!(child.direct_dependents(&target).is_empty());
-        let child = schema_creation::apply(child, &format!("DROP SEQUENCE s {behavior}"))?;
+        let child = test_helpers::apply(child, &format!("DROP SEQUENCE s {behavior}"))?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert!(child.get_sequence_impl(&sequence).is_none());
         assert!(
@@ -2015,7 +2010,7 @@ mod type_dependency_tests {
 
     #[test]
     fn declaration_survives_rejected_and_applied_check_removal() -> testresult::TestResult {
-        let catalog = schema_creation::postgres(
+        let catalog = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (x mood[], CONSTRAINT c CHECK (NULL::mood[] IS NULL));",
         )?;
@@ -2027,7 +2022,7 @@ mod type_dependency_tests {
         let target = catalog.bind_type_dependency(&named_type("mood", true));
         let check = DependencyIdentity::Constraint(id, "c".to_owned());
         let column = DependencyIdentity::TableColumn(id, "x".into());
-        let catalog = schema_creation::apply(
+        let catalog = test_helpers::apply(
             catalog,
             "ALTER TABLE t DROP CONSTRAINT c, ADD COLUMN x integer",
         )?;
@@ -2043,7 +2038,7 @@ mod type_dependency_tests {
                 .count(),
             1
         );
-        let catalog = schema_creation::apply(catalog, "ALTER TABLE t DROP CONSTRAINT c")?;
+        let catalog = test_helpers::apply(catalog, "ALTER TABLE t DROP CONSTRAINT c")?;
         assert!(catalog.direct_dependencies(&check).is_empty());
         assert_edge(&catalog, &column, &target, DependencyKind::Normal);
         assert!(
@@ -2058,7 +2053,7 @@ mod type_dependency_tests {
     #[test]
     fn table_default_replacement_tracks_the_selected_overload() -> testresult::TestResult {
         use crate::context::OwnershipInfoRead;
-        let catalog = schema_creation::postgres(
+        let catalog = test_helpers::postgres(
             "CREATE FUNCTION public.probe(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
              CREATE FUNCTION public.probe(x text) RETURNS integer LANGUAGE sql AS 'SELECT 0';
              CREATE TABLE t (x integer);
@@ -2074,7 +2069,7 @@ mod type_dependency_tests {
         let first = DependencyIdentity::Routine(first.ownership_identity(&probe).into());
         let second = DependencyIdentity::Routine(second.ownership_identity(&probe).into());
         assert_edge(&catalog, &owner, &first, DependencyKind::Normal);
-        let changed = schema_creation::apply(
+        let changed = test_helpers::apply(
             catalog,
             "ALTER TABLE t ALTER COLUMN x SET DEFAULT public.probe(NULL::text)",
         )?;
@@ -2089,7 +2084,7 @@ mod type_dependency_tests {
 
     #[test]
     fn table_expression_dependencies_follow_inherited_edits() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (
                  x integer DEFAULT CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END,
@@ -2111,8 +2106,8 @@ mod type_dependency_tests {
             assert_edge(&parent, dependent, &target, DependencyKind::Normal);
         }
 
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER TABLE t ALTER COLUMN x SET DEFAULT 7;
              ALTER TABLE t DROP CONSTRAINT mood_check;
              ALTER TABLE t RENAME COLUMN g TO renamed;",
@@ -2142,14 +2137,14 @@ mod type_dependency_tests {
         );
         assert!(child.table_dependency_targets(id).unwrap().contains(&bound));
         let child =
-            schema_creation::apply(child, "ALTER TABLE t ALTER COLUMN renamed DROP EXPRESSION")?;
+            test_helpers::apply(child, "ALTER TABLE t ALTER COLUMN renamed DROP EXPRESSION")?;
         assert!(!child.table_dependency_targets(id).unwrap().contains(&bound));
         Ok(())
     }
 
     #[test]
     fn rule_reference_edges_follow_bound_columns_across_catalog_layers() -> testresult::TestResult {
-        let base = schema_creation::postgres(
+        let base = test_helpers::postgres(
             "CREATE TABLE public.source (a integer, b integer);
              CREATE TABLE public.sink (a integer, b integer);
              CREATE RULE audit AS ON INSERT TO public.source
@@ -2174,8 +2169,8 @@ mod type_dependency_tests {
         assert_edge(&base, &dependent, &output, DependencyKind::Normal);
         assert_eq!(base.direct_dependencies(&dependent).len(), 3);
 
-        let renamed = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let renamed = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "ALTER TABLE public.sink RENAME COLUMN a TO renamed;",
         )?;
         let renamed_output = DependencyIdentity::TableColumn(sink.id(), "renamed".into());
@@ -2188,7 +2183,7 @@ mod type_dependency_tests {
         );
         assert!(renamed.direct_dependents(&output).is_empty());
 
-        let removed = schema_creation::apply(renamed, "DROP TABLE public.sink CASCADE;")?;
+        let removed = test_helpers::apply(renamed, "DROP TABLE public.sink CASCADE;")?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert!(removed.rule(&rule).is_none());
         assert!(
@@ -2200,8 +2195,8 @@ mod type_dependency_tests {
         assert!(removed.direct_dependents(&renamed_output).is_empty());
         assert_edge(&base, &dependent, &output, DependencyKind::Normal);
 
-        let replaced = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let replaced = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "CREATE OR REPLACE RULE audit AS ON INSERT TO public.source
                  DO ALSO (DELETE FROM public.sink; INSERT INTO public.sink DEFAULT VALUES;);",
         )?;
@@ -2221,10 +2216,10 @@ mod type_dependency_tests {
 
     #[test]
     fn view_reference_edges_distinguish_whole_rows_and_exact_columns() -> testresult::TestResult {
-        let mut builtin = query::catalog();
+        let mut builtin = test_helpers::catalog();
         builtin.setup_type(TypeReference::from_master_type_name("oid"));
-        let catalog = schema_creation::apply(
-            schema_creation::child(builtin.freeze()),
+        let catalog = test_helpers::apply(
+            test_helpers::schema_creation_child(builtin.freeze()),
             "CREATE TABLE public.source (a integer, b integer);
              CREATE TABLE public.inner_source (a integer, b integer);
              CREATE VIEW public.whole_row AS SELECT s.* IS NULL AS item FROM public.source s;
@@ -2290,11 +2285,12 @@ mod type_dependency_tests {
             ast::{Dialect, StatementNode},
             context::TypeInfoWrite,
             sem::DropType,
-            test_helpers::{heavy::selected_root::selected_root, public_analysis},
+            test_helpers,
+            test_helpers::heavy,
         };
 
-        let parent = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        let parent = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE TYPE public.mood AS ENUM ('ok');
              CREATE TABLE public.t (x integer);
              CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
@@ -2331,8 +2327,8 @@ mod type_dependency_tests {
         assert_edge(&parent, &rule_identity, &owner, DependencyKind::Owned);
         assert_eq!(parent.direct_dependencies(&rule_identity).len(), 2);
 
-        let renamed = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let renamed = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER TABLE public.t DISABLE RULE audit;
              ALTER TABLE public.t RENAME COLUMN x TO y;
              ALTER TABLE public.t RENAME TO renamed;",
@@ -2342,8 +2338,8 @@ mod type_dependency_tests {
         assert_edge(&renamed, &rule_identity, &target, DependencyKind::Normal);
         assert!(renamed.rule(rule).is_some());
 
-        let explicitly_dropped = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let explicitly_dropped = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP RULE audit ON public.t;",
         )?;
         assert!(explicitly_dropped.problems().is_empty());
@@ -2355,12 +2351,14 @@ mod type_dependency_tests {
         );
         assert_eq!(explicitly_dropped.direct_dependents(&target).len(), 1);
 
-        let statement =
-            public_analysis::statement("DROP TYPE public.mood RESTRICT", Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(
+            "DROP TYPE public.mood RESTRICT",
+            Dialect::postgres(),
+        );
         let StatementNode::DropType(syntax) = statement.node() else {
             panic!("DROP TYPE");
         };
-        let mut restricted = schema_creation::child(parent.clone());
+        let mut restricted = test_helpers::schema_creation_child(parent.clone());
         restricted.begin_parameter_type_analysis();
         let drop = DropType::analyze(syntax, &mut restricted)?;
         assert_eq!(
@@ -2383,8 +2381,8 @@ mod type_dependency_tests {
             &[rule.as_ref().clone()]
         );
 
-        let cascaded = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let cascaded = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TRIGGER audit ON public.t; DROP TYPE public.mood CASCADE;",
         )?;
         assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
@@ -2395,8 +2393,8 @@ mod type_dependency_tests {
         assert!(cascaded.direct_dependents(&target).is_empty());
         assert!(parent.rule(rule).is_some());
 
-        let dropped = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let dropped = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TABLE public.t RESTRICT; DROP TYPE public.mood RESTRICT;
              CREATE TABLE public.t (x integer);
              CREATE RULE audit AS ON UPDATE TO public.t DO NOTHING;",
@@ -2416,8 +2414,8 @@ mod type_dependency_tests {
         );
         assert_edge(&parent, &rule_identity, &owner, DependencyKind::Owned);
 
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE OR REPLACE RULE audit AS ON UPDATE TO public.t DO ALSO SELECT 1;
              DROP TRIGGER audit ON public.t;",
         )?;
@@ -2450,13 +2448,13 @@ mod type_dependency_tests {
             ast::ObjectKind,
             context::TriggerInfoRead,
             sem::{OwnershipIdentity, TriggerIdentity},
-            test_helpers::heavy::selected_root::selected_root,
+            test_helpers::heavy,
         };
 
         let table_name = FullName::with_schema("public", "t");
         let trigger_name = FullName::with_schema("public", "audit");
-        let parent = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        let parent = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE TYPE public.mood AS ENUM ('ok');
              CREATE TABLE public.t (x integer);
              CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
@@ -2479,7 +2477,8 @@ mod type_dependency_tests {
         assert_edge(&parent, &trigger, &routine, DependencyKind::Normal);
         assert_edge(&parent, &trigger, &target, DependencyKind::Normal);
 
-        let child = schema_creation::apply(schema_creation::child(parent.clone()), removal)?;
+        let child =
+            test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), removal)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert!(child.trigger(&identity).is_none());
         if let Some(table) = child.get_table_impl(&table_name) {
@@ -2507,7 +2506,7 @@ mod type_dependency_tests {
             ast::ObjectKind,
             context::TriggerInfoRead,
             sem::{OwnershipIdentity, TriggerIdentity, ViewInsertSupport},
-            test_helpers::heavy::selected_root::selected_root,
+            test_helpers::heavy,
         };
 
         let view_name = FullName::with_schema("public", "v");
@@ -2515,8 +2514,8 @@ mod type_dependency_tests {
         let routine = DependencyIdentity::Routine(
             OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &function_name, &[]).into(),
         );
-        let parent = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        let parent = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
              CREATE VIEW public.v AS SELECT 1 AS x;
              CREATE TRIGGER audit INSTEAD OF INSERT ON public.v FOR EACH ROW
@@ -2530,7 +2529,7 @@ mod type_dependency_tests {
         assert_edge(&parent, &trigger, &routine, DependencyKind::Normal);
         assert_edge(&parent, &trigger, &owner, DependencyKind::Owned);
 
-        let mut child = schema_creation::child(parent.clone());
+        let mut child = test_helpers::schema_creation_child(parent.clone());
         assert!(
             ViewInsertSupport::analyze(&mut child, &view_name)?
                 .unwrap()
@@ -2566,15 +2565,15 @@ mod type_dependency_tests {
             ast::ObjectKind,
             context::TriggerInfoRead,
             sem::{OwnershipIdentity, TriggerIdentity},
-            test_helpers::heavy::selected_root::selected_root,
+            test_helpers::heavy,
         };
 
         let original = FullName::with_schema("public", "t");
         let renamed = FullName::with_schema("public", "renamed");
         let audit = FullName::with_schema("public", "audit");
         let replacement = FullName::with_schema("public", "replacement");
-        let parent = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        let parent = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE TYPE public.mood AS ENUM ('ok');
              CREATE TYPE public.tone AS ENUM ('ok');
              CREATE TABLE public.t (x integer);
@@ -2593,8 +2592,8 @@ mod type_dependency_tests {
             )
         };
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER TABLE public.t RENAME COLUMN x TO y;
              ALTER TABLE public.t RENAME TO renamed;
              ALTER TABLE ONLY public.renamed DISABLE TRIGGER audit;",
@@ -2604,7 +2603,7 @@ mod type_dependency_tests {
             child.direct_dependencies(&trigger),
             parent.direct_dependencies(&trigger)
         );
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "CREATE OR REPLACE TRIGGER audit BEFORE UPDATE OF y ON public.renamed FOR EACH ROW
                  WHEN (NULL::public.tone[] IS NULL) EXECUTE FUNCTION public.replacement();",
@@ -2632,7 +2631,7 @@ mod type_dependency_tests {
             assert_edge(&parent, &trigger, &retired, DependencyKind::Normal);
         }
 
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "CREATE OR REPLACE TRIGGER audit BEFORE UPDATE ON public.renamed
                  EXECUTE FUNCTION public.absent();",
@@ -2644,7 +2643,7 @@ mod type_dependency_tests {
             &routine(&replacement),
             DependencyKind::Normal,
         );
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "DROP TABLE public.renamed RESTRICT;
              CREATE TABLE public.renamed (y integer);
@@ -2663,10 +2662,10 @@ mod type_dependency_tests {
     #[test]
     fn type_cascade_removes_view_and_its_rules_reached_through_multiple_edges()
     -> testresult::TestResult {
-        use crate::test_helpers::heavy::selected_root::selected_root;
+        use crate::test_helpers::heavy;
 
-        let parent = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        let parent = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             r#"CREATE TYPE public.mood AS ENUM ('ok');
              CREATE VIEW public.v AS SELECT NULL::public.mood AS value;
              CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v
@@ -2692,8 +2691,8 @@ mod type_dependency_tests {
         }
 
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE public.mood CASCADE;",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -2712,7 +2711,7 @@ mod type_dependency_tests {
 
     #[test]
     fn cast_dependencies_distinguish_direction_and_array_from_element() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TYPE tone AS ENUM ('ok');
              CREATE CAST (mood[] AS tone) WITH INOUT;",
@@ -2730,8 +2729,8 @@ mod type_dependency_tests {
             .clone();
         assert_edge(&parent, &cast, &array, DependencyKind::Normal);
         assert_edge(&parent, &cast, &scalar, DependencyKind::Normal);
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE CAST (tone AS mood) WITH INOUT;",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -2756,7 +2755,7 @@ mod type_dependency_tests {
 
     #[test]
     fn retained_base_element_and_routine_default_register_types() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TYPE wrapped;
              CREATE TYPE wrapped (INPUT = input_fn, OUTPUT = output_fn, INTERNALLENGTH = 4, ELEMENT = mood);
@@ -2782,8 +2781,8 @@ mod type_dependency_tests {
             &array,
             DependencyKind::Normal,
         );
-        let child = schema_creation::apply(
-            schema_creation::child(context.freeze()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(context.freeze()),
             "CREATE OR REPLACE FUNCTION f(integer DEFAULT 7) RETURNS integer LANGUAGE SQL AS 'SELECT $1';",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -2804,7 +2803,7 @@ mod type_dependency_tests {
     fn element_cascade_masks_the_inherited_base_type_and_array() -> testresult::TestResult {
         use crate::context::TypeInfoRead;
 
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TYPE wrapped;
              CREATE TYPE wrapped (INPUT = input_fn, OUTPUT = output_fn, INTERNALLENGTH = 4, ELEMENT = mood);",
@@ -2813,8 +2812,8 @@ mod type_dependency_tests {
         let name = FullName::with_schema("public", "wrapped");
         let array = FullName::with_schema("public", "_wrapped");
         let id = parent.type_id_impl(&name).unwrap();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE mood CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -2830,7 +2829,7 @@ mod type_dependency_tests {
     {
         use crate::context::{CastInfoRead, TypeInfoRead};
 
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE source AS ENUM ('ok');
              CREATE TYPE target AS ENUM ('ok');
              CREATE CAST (source[] AS target) WITH INOUT;
@@ -2847,8 +2846,8 @@ mod type_dependency_tests {
         let target = TypeReference::bound(target_id, false);
         let integer = PgBuiltInType::int4().bind_if_known(&parent);
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP TYPE target CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -2867,7 +2866,7 @@ mod type_dependency_tests {
     ) -> testresult::TestResult {
         use crate::context::OwnershipInfoRead;
 
-        let parent = schema_creation::postgres(&format!(
+        let parent = test_helpers::postgres(&format!(
             "{declaration}
              CREATE FUNCTION f(integer DEFAULT CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END)
                  RETURNS integer LANGUAGE SQL AS 'SELECT $1';
@@ -2878,15 +2877,15 @@ mod type_dependency_tests {
         let parent = parent.freeze();
         let name = FullName::with_schema("public", "f");
         let view = FullName::with_schema("public", "v");
-        let restricted = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let restricted = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             &format!("{drop} RESTRICT"),
         )?;
         assert!(!restricted.problems().is_empty());
         assert_eq!(restricted.routine_definitions(&name).len(), 2);
         assert!(restricted.get_view_impl(&view).is_some());
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             &format!("{drop} CASCADE"),
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -2900,7 +2899,7 @@ mod type_dependency_tests {
         assert!(child.get_view_impl(&view).is_none());
         assert_eq!(parent.routine_definitions(&name).len(), 2);
         assert!(parent.get_view_impl(&view).is_some());
-        let recreated = schema_creation::apply(
+        let recreated = test_helpers::apply(
             child,
             "CREATE FUNCTION f(integer) RETURNS integer LANGUAGE SQL AS 'SELECT $1'",
         )?;
@@ -2915,7 +2914,7 @@ mod type_dependency_tests {
 
     #[test]
     fn routine_replacement_updates_only_its_exact_outgoing_edges() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE VIEW v AS SELECT 1 AS x;
              CREATE FUNCTION f(v) RETURNS v LANGUAGE SQL AS 'SELECT $1';
              CREATE FUNCTION f(v[]) RETURNS v[] LANGUAGE SQL AS 'SELECT $1';",
@@ -2929,8 +2928,8 @@ mod type_dependency_tests {
             .find(|edge| matches!(edge.dependent(), DependencyIdentity::Routine(_)))
             .expect("routine overload");
 
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE OR REPLACE FUNCTION f(v) RETURNS v LANGUAGE SQL AS 'SELECT $1';
              DROP FUNCTION f(v);
              DROP VIEW v;",
@@ -2961,7 +2960,7 @@ mod type_dependency_tests {
     fn view_cascade_removes_routine_using_its_array_type() -> testresult::TestResult {
         use crate::context::OwnershipInfoRead;
 
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE VIEW v AS SELECT 1 AS x;
              CREATE FUNCTION f(v[]) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
              DROP VIEW v CASCADE;",
@@ -2982,7 +2981,7 @@ mod type_dependency_tests {
 
     #[test]
     fn unrelated_alter_keeps_the_inherited_registration() -> testresult::TestResult {
-        let base = schema_creation::postgres(
+        let base = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (value mood);",
         )?
@@ -2998,8 +2997,8 @@ mod type_dependency_tests {
             .iter()
             .find(|edge| edge.dependent() == &column)
             .expect("inherited column registration");
-        let after = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let after = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "ALTER TABLE t REPLICA IDENTITY FULL;",
         )?;
         let retained = after
@@ -3008,7 +3007,7 @@ mod type_dependency_tests {
             .find(|edge| edge.dependent() == &column)
             .expect("effective column registration");
         assert!(std::ptr::eq(original, retained));
-        let after = schema_creation::apply(after, "ALTER TABLE t ADD COLUMN other mood;")?;
+        let after = test_helpers::apply(after, "ALTER TABLE t ADD COLUMN other mood;")?;
         let added = DependencyIdentity::TableColumn(id, "other".into());
         assert_edge(&after, &column, &target, DependencyKind::Normal);
         assert_edge(&after, &added, &target, DependencyKind::Normal);
@@ -3018,12 +3017,13 @@ mod type_dependency_tests {
 
     #[test]
     fn renamed_registration_actions_use_the_new_relation() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (value mood);
              ALTER TABLE t RENAME TO renamed;",
         )?;
-        let alteration = checks::apply(context, "ALTER TABLE renamed REPLICA IDENTITY FULL")?;
+        let alteration =
+            test_helpers::checks_apply(context, "ALTER TABLE renamed REPLICA IDENTITY FULL")?;
         let (statement, mut context) = alteration.into_parts();
         let name = FullName::with_schema("public", "renamed");
         let id = context.get_table_impl(&name).unwrap().id();
@@ -3060,15 +3060,17 @@ mod type_dependency_tests {
 
     #[test]
     fn composite_rename_updates_type_dependency_removal_owner() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TYPE prior AS (value mood);
              CREATE TABLE removals (id integer);",
         )?
         .freeze();
-        let context = schema_creation::child(context);
-        let context = checks::apply(context, "ALTER TYPE prior RENAME TO renamed")?.into_context();
-        let alteration = checks::apply(context, "ALTER TABLE removals REPLICA IDENTITY FULL")?;
+        let context = test_helpers::schema_creation_child(context);
+        let context = test_helpers::checks_apply(context, "ALTER TYPE prior RENAME TO renamed")?
+            .into_context();
+        let alteration =
+            test_helpers::checks_apply(context, "ALTER TABLE removals REPLICA IDENTITY FULL")?;
         let (statement, mut context) = alteration.into_parts();
         let name = FullName::with_schema("public", "renamed");
         let relation = DependencyIdentity::Relation(name.clone());
@@ -3096,7 +3098,7 @@ mod type_dependency_tests {
 
     #[test]
     fn child_rename_and_view_removal_mask_inherited_edges() -> testresult::TestResult {
-        let base = schema_creation::postgres(
+        let base = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
              CREATE TABLE t (value mood);
              CREATE VIEW v AS SELECT value FROM t;",
@@ -3115,8 +3117,8 @@ mod type_dependency_tests {
                 .id(),
             "value".into(),
         );
-        let child = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "ALTER TABLE t RENAME COLUMN value TO next;
              ALTER TABLE t RENAME TO renamed;
              DROP VIEW v;",
@@ -3233,14 +3235,13 @@ impl CatalogDependent for DependentSchema {
 
 #[cfg(test)]
 mod test_schema_removal {
-    use crate::context::SchemaFileContext;
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead,
-            ViewInfoRead, dependency::DependencyIdentity,
+            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext,
+            SchemaFileContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::FullName,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[rstest::rstest]
@@ -3278,9 +3279,7 @@ mod test_schema_removal {
     fn schema_contents(
         attach_first: bool,
     ) -> Result<SchemaFileContext, Box<dyn std::error::Error>> {
-        use crate::test_helpers::{
-            heavy::selected_root::selected_root, statements::schema_postgres,
-        };
+        use crate::test_helpers::{heavy, schema_postgres};
         let mut catalog = schema_postgres("CREATE EXTENSION bundle;
             CREATE SCHEMA app;
             CREATE FOREIGN DATA WRAPPER wrapper;
@@ -3291,7 +3290,7 @@ mod test_schema_removal {
             CREATE FUNCTION public.next_token(internal, internal, internal) RETURNS internal AS 'prsd_nexttoken' LANGUAGE internal;
             CREATE FUNCTION public.end_token(internal) RETURNS void AS 'prsd_end' LANGUAGE internal;
             CREATE FUNCTION public.token_types(internal) RETURNS internal AS 'prsd_lextype' LANGUAGE internal;
-            CREATE TEXT SEARCH TEMPLATE public.simple (LEXIZE = public.lex);", child(selected_root()?))?;
+            CREATE TEXT SEARCH TEMPLATE public.simple (LEXIZE = public.lex);", child(heavy::selected_root()?))?;
         if attach_first {
             catalog = apply(catalog, "ALTER EXTENSION bundle ADD SCHEMA app")?;
         }
@@ -3309,12 +3308,14 @@ mod test_schema_removal {
     fn schema_contents_have_one_removal_per_identity(
         #[case] attach_first: bool,
     ) -> testresult::TestResult {
-        use crate::context::{
-            ForeignTableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
-            TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-            dependency::DependencyDropAnalysis,
+        use crate::{
+            context::{
+                ForeignTableInfoRead, TextSearchConfigurationInfoRead,
+                TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+                dependency::DependencyDropAnalysis,
+            },
+            test_helpers::graph,
         };
-        use crate::test_helpers::language::graph;
 
         let mut catalog = schema_contents(attach_first)?;
         let name = |local| FullName::with_schema("app", local);
@@ -3401,10 +3402,10 @@ mod test_schema_removal {
         use crate::{
             ast::ObjectKind,
             sem::OwnershipIdentity,
-            test_helpers::{heavy::selected_root::selected_root, language::graph},
+            test_helpers::{graph, heavy},
         };
         let installed = apply(
-            child(selected_root()?),
+            child(heavy::selected_root()?),
             "CREATE EXTENSION mixed;
             CREATE SCHEMA peer;
             ALTER EXTENSION mixed ADD SCHEMA peer;
@@ -3599,14 +3600,15 @@ mod test_collation_removal {
         },
         names::{ColumnName, FullName, SchemaName},
         sem::OwnershipIdentity,
-        test_helpers::{conflict_masters::collation_removal_context, schema_creation},
+        test_helpers,
+        test_helpers::collation_removal_context,
     };
 
     #[test]
     fn extension_script_collation_is_protected_and_cascades_to_columns() -> testresult::TestResult {
         let mut script = collation_removal_context();
         script.enter_extension_script("locale_probe", Some("public"));
-        let installed = schema_creation::apply(
+        let installed = test_helpers::apply(
             script,
             "CREATE COLLATION public.script_locale (locale='C');
              CREATE COLLATION IF NOT EXISTS public.locale_probe (locale='C');",
@@ -3614,8 +3616,8 @@ mod test_collation_removal {
         .freeze();
         let name = FullName::with_schema("public", "script_locale");
         let member = OwnershipIdentity::named(ObjectKind::COLLATION, &name);
-        let project = schema_creation::apply(
-            schema_creation::child(installed),
+        let project = test_helpers::apply(
+            test_helpers::schema_creation_child(installed),
             "CREATE TABLE public.items (keep integer, payload text COLLATE public.script_locale);
              DROP COLLATION public.script_locale CASCADE;",
         )?;
@@ -3629,7 +3631,7 @@ mod test_collation_removal {
                 DependencyIdentity::collation(&name)
             ]
         );
-        let removed = schema_creation::apply(project, "DROP EXTENSION locale_probe CASCADE;")?;
+        let removed = test_helpers::apply(project, "DROP EXTENSION locale_probe CASCADE;")?;
         assert_eq!(removed.problems().len(), 1);
         assert!(removed.collation_definition(&name).is_none());
         assert!(
@@ -3650,7 +3652,7 @@ mod test_collation_removal {
     // Exercise membership, dependency planning and removal across frozen layers.
     #[test]
     fn extension_drop_applies_bound_collation_dependencies() -> testresult::TestResult {
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             collation_removal_context(),
             "CREATE EXTENSION locale_probe;
              CREATE TABLE public.items (keep text DEFAULT ('a' COLLATE locale_probe), payload text COLLATE locale_probe);
@@ -3684,8 +3686,8 @@ mod test_collation_removal {
             std::slice::from_ref(&collation)
         );
 
-        let rejected = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP EXTENSION locale_probe RESTRICT;",
         )?;
         assert_eq!(rejected.problems()[0].code(), "drop_extension_dependency");
@@ -3701,8 +3703,8 @@ mod test_collation_removal {
             parent.dependency_targets(&payload)
         );
 
-        let detached = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let detached = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER EXTENSION locale_probe DROP COLLATION public.locale_probe;
              DROP EXTENSION locale_probe RESTRICT;",
         )?;
@@ -3725,9 +3727,9 @@ mod test_collation_removal {
                 .all(|edge| edge.dependent() != &extension)
         );
 
-        let mut child = schema_creation::child(parent.clone());
+        let mut child = test_helpers::schema_creation_child(parent.clone());
         child.set_search_path(&[SchemaName::from("public"), SchemaName::from("other")]);
-        let removed = schema_creation::apply(child, "DROP EXTENSION locale_probe CASCADE;")?;
+        let removed = test_helpers::apply(child, "DROP EXTENSION locale_probe CASCADE;")?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert_eq!(removed.extension_membership(&member), None);
         assert!(removed.collation_definition(&name).is_none());
@@ -3782,7 +3784,7 @@ mod test_collation_removal {
         let collation =
             DependencyIdentity::collation(&FullName::with_schema("public", "locale_probe"));
         let other = FullName::with_schema("other", "locale_probe");
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             collation_removal_context(),
             "CREATE TABLE public.items (keep text DEFAULT ('a' COLLATE public.locale_probe),
                  payload text COLLATE public.locale_probe);",
@@ -3791,8 +3793,8 @@ mod test_collation_removal {
         let table_id = parent.get_table_impl(&table).unwrap().id();
         let payload = DependencyIdentity::TableColumn(table_id, "payload".into());
         let default = DependencyIdentity::ColumnDefault(table_id, "keep".into());
-        let altered = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let altered = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER TABLE public.items ADD COLUMN added text COLLATE other.locale_probe;
              ALTER TABLE public.items RENAME COLUMN payload TO renamed;
              ALTER TABLE public.items ALTER COLUMN keep SET DEFAULT ('b' COLLATE other.locale_probe);",
@@ -3839,7 +3841,7 @@ mod test_collation_removal {
         let other_collation = DependencyIdentity::collation(&other);
         // The default alone blocks RESTRICT. CASCADE can apply the existing
         // per-column default action while leaving the view definition in place.
-        let with_default = schema_creation::apply(
+        let with_default = test_helpers::apply(
             collation_removal_context(),
             "CREATE VIEW public.payload_view AS SELECT 'value' AS value;
              CREATE EXTENSION defaults_probe;
@@ -3855,8 +3857,8 @@ mod test_collation_removal {
         let with_default = with_default.freeze();
         let view_id = with_default.get_view_impl(&view).unwrap().id();
         let view_default = DependencyIdentity::ViewColumnDefault(view_id, "value".into());
-        let restricted = schema_creation::apply(
-            schema_creation::child(with_default.clone()),
+        let restricted = test_helpers::apply(
+            test_helpers::schema_creation_child(with_default.clone()),
             "DROP EXTENSION defaults_probe RESTRICT;",
         )?;
         assert_eq!(restricted.problems()[0].code(), "drop_extension_dependency");
@@ -3865,8 +3867,8 @@ mod test_collation_removal {
                 .dependency_targets(&view_default)
                 .contains(&other_collation)
         );
-        let cascaded = schema_creation::apply(
-            schema_creation::child(with_default.clone()),
+        let cascaded = test_helpers::apply(
+            test_helpers::schema_creation_child(with_default.clone()),
             "DROP EXTENSION defaults_probe CASCADE;",
         )?;
         assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
@@ -3943,10 +3945,7 @@ mod test_access_method_removal {
         },
         names::{FullName, SchemaName},
         sem::{AccessMethodKind, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
-        test_helpers::{
-            conflict_masters::Masters,
-            schema_creation::{apply, child, postgres},
-        },
+        test_helpers::{Masters, apply, postgres, schema_creation_child as child},
     };
 
     #[test]
@@ -4261,7 +4260,8 @@ mod test_operator_family_removal {
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
-        test_helpers::{conflict_masters::Masters, schema_creation},
+        test_helpers,
+        test_helpers::Masters,
     };
     use std::sync::Arc;
 
@@ -4270,9 +4270,9 @@ mod test_operator_family_removal {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::bool());
         builtin.setup_type(PgBuiltInType::int4());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let context = schema_creation::apply(context,
+        let context = test_helpers::apply(context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
              CREATE SCHEMA other;
@@ -4291,8 +4291,8 @@ mod test_operator_family_removal {
         let class = FullName::with_schema("public", "cls");
         let index = FullName::with_schema("public", "ix");
         let parent = context.freeze();
-        let rejected = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP OPERATOR FAMILY public.family USING btree RESTRICT;",
         )?;
         assert_eq!(rejected.problems().len(), 1);
@@ -4303,10 +4303,10 @@ mod test_operator_family_removal {
                 .is_some()
         );
         assert!(rejected.get_index_impl(&index).is_some());
-        let mut child = schema_creation::child(parent.clone());
+        let mut child = test_helpers::schema_creation_child(parent.clone());
         child.set_search_path(&[SchemaName::from("public")]);
         let removed =
-            schema_creation::apply(child, "DROP OPERATOR FAMILY family USING btree CASCADE;")?;
+            test_helpers::apply(child, "DROP OPERATOR FAMILY family USING btree CASCADE;")?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert!(removed.operator_family(&key).is_none());
         assert!(removed.operator_families().iter().all(|f| f.key() != &key));
@@ -4327,7 +4327,7 @@ mod test_operator_family_removal {
         );
         assert!(parent.operator_family(&key).is_some());
         let recreated =
-            schema_creation::apply(removed, "CREATE OPERATOR FAMILY public.family USING btree;")?;
+            test_helpers::apply(removed, "CREATE OPERATOR FAMILY public.family USING btree;")?;
         assert_eq!(recreated.operator_family(&key).unwrap().member_count(), 0);
         Ok(())
     }
@@ -4341,9 +4341,9 @@ mod test_operator_family_removal {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::bool());
         builtin.setup_type(PgBuiltInType::int4());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let mut context = schema_creation::apply(
+        let mut context = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
@@ -4355,7 +4355,7 @@ mod test_operator_family_removal {
              CREATE OPERATOR FAMILY public.consumer USING gist;",
         )?;
         context.enter_extension_script("family_probe", Some("public"));
-        let install = schema_creation::apply(
+        let install = test_helpers::apply(
             context,
             "CREATE OPERATOR CLASS public.family FOR TYPE integer USING btree
                  AS OPERATOR 3 === (integer, integer);",
@@ -4384,14 +4384,14 @@ mod test_operator_family_removal {
             ))
         });
         assert_eq!(install.extension_membership(&member), Some("family_probe"));
-        let detached = schema_creation::apply(
-            schema_creation::child(install),
+        let detached = test_helpers::apply(
+            test_helpers::schema_creation_child(install),
             "ALTER EXTENSION family_probe DROP OPERATOR FAMILY public.family USING btree;",
         )?;
         assert!(detached.problems().is_empty(), "{:?}", detached.problems());
         assert_eq!(detached.extension_membership(&member), None);
         assert!(detached.operator_family(&key).is_some());
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             detached,
             "ALTER EXTENSION family_probe ADD OPERATOR FAMILY family USING btree;
              ALTER OPERATOR FAMILY public.consumer USING gist
@@ -4425,7 +4425,7 @@ mod test_operator_family_removal {
         assert!(parent.dependency_targets(&family).contains(&extension));
         assert!(parent.dependency_targets(&extension).contains(&family));
 
-        let child = schema_creation::apply(schema_creation::child(parent.clone()), drop)?;
+        let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), drop)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
 
         let child = child.freeze();
@@ -4469,8 +4469,8 @@ mod test_operator_family_removal {
             assert!(child.dependency_targets(removed).is_empty(), "{removed:?}");
         }
 
-        let recreated = schema_creation::apply(
-            schema_creation::child(child),
+        let recreated = test_helpers::apply(
+            test_helpers::schema_creation_child(child),
             "CREATE OPERATOR FAMILY public.family USING btree;",
         )?;
         assert!(
@@ -5037,10 +5037,7 @@ mod test_index_access_method {
         },
         names::{FullName, SchemaName},
         sem::PgBuiltInType,
-        test_helpers::{
-            conflict_masters::Masters,
-            schema_creation::{apply, child},
-        },
+        test_helpers::{Masters, apply, schema_creation_child as child},
     };
 
     #[rstest::rstest]
@@ -5150,10 +5147,7 @@ mod test_index_operator_classes {
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
-        test_helpers::{
-            heavy,
-            schema_creation::{apply, child},
-        },
+        test_helpers::{apply, heavy, schema_creation_child as child},
     };
 
     #[rstest::rstest]
@@ -5173,8 +5167,8 @@ mod test_index_operator_classes {
             ast::{StatementNode, TryFromWithTokens},
             context::TableInfoRead,
             names::{ColumnName, TableName},
-            sem::{CreateTable, PgBuiltInType, TypeCategory, TypeDefinition, TypeReference},
-            test_helpers::{SynBuilder, conflict_masters::Masters, source_span},
+            sem::{CreateTable, PgBuiltInType, TypeCategory, TypeReference},
+            test_helpers::{Masters, SynBuilder, source_span},
         };
         let mut builtin = Masters::new().context().with_postgres_version("18");
         builtin.setup_type(PgBuiltInType::int4());
@@ -5283,9 +5277,7 @@ mod test_index_operator_classes {
     fn default_class_cascade_removes_adopted_constraint(
         #[case] kind: &str,
     ) -> testresult::TestResult {
-        use crate::{
-            context::TableInfoRead, sem::PgBuiltInType, test_helpers::conflict_masters::Masters,
-        };
+        use crate::{context::TableInfoRead, sem::PgBuiltInType, test_helpers::Masters};
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
         let mut context = child(builtin.freeze());
@@ -5343,7 +5335,7 @@ mod test_index_operator_classes {
 
     #[test]
     fn selected_classes_follow_index_identity_across_catalog_layers() -> testresult::TestResult {
-        let mut context = child(heavy::selected_root::selected_root()?);
+        let mut context = child(heavy::selected_root()?);
         context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
         let context = apply(context, "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
             CREATE OPERATOR FAMILY public.f USING btree;
@@ -5520,28 +5512,29 @@ impl SchemaFileContext {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod sqlite_fk_registration {
     use crate::{
         ast::Dialect,
         context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
         names::{ColumnName, FullName},
         sem::ColumnConstraintTrait,
-        test_helpers::checks,
+        test_helpers,
     };
 
     #[test]
     fn unnamed_references_survive_successive_parent_column_renames() -> testresult::TestResult {
-        let mut context = checks::context(Dialect::sqlite());
+        let mut context = test_helpers::checks_context(Dialect::sqlite());
         for sql in [
             "CREATE TABLE parent(id integer PRIMARY KEY)",
             "CREATE TABLE other_parent(id integer PRIMARY KEY)",
             "CREATE TABLE child(a integer REFERENCES parent(id),
-                                b integer REFERENCES parent(id),
-                                c integer REFERENCES other_parent(id),
-                                d integer, FOREIGN KEY(d) REFERENCES parent(id))",
+                            b integer REFERENCES parent(id),
+                            c integer REFERENCES other_parent(id),
+                            d integer, FOREIGN KEY(d) REFERENCES parent(id))",
         ] {
-            context = checks::apply(context, sql)?.into_context();
+            context = test_helpers::checks_apply(context, sql)?.into_context();
             assert!(context.problems().is_empty(), "{:?}", context.problems());
         }
         let parent = FullName::with_schema("public", "parent");
@@ -5560,7 +5553,7 @@ mod sqlite_fk_registration {
             ),
         ] {
             if let Some(sql) = sql {
-                context = checks::apply(context, sql)?.into_context();
+                context = test_helpers::checks_apply(context, sql)?.into_context();
                 assert!(context.problems().is_empty(), "{:?}", context.problems());
             }
             let table = context.get_table_impl(&child).unwrap();
@@ -5795,7 +5788,8 @@ mod tests {
         },
         names::{ColumnName, FullName, TableName},
         sem::{AnalysisError, CreateTable, TypeReference},
-        test_helpers::{SynBuilder, checks, schema_creation, schema_layer, source_span},
+        test_helpers,
+        test_helpers::{SynBuilder, schema_layer, source_span},
     };
 
     #[rstest::rstest]
@@ -5815,10 +5809,10 @@ mod tests {
             context::{IndexInfoRead, ObjectInfoRead},
             names::{FullName, TableName},
             sem::ReplicaIdentity,
-            test_helpers::column_attributes as catalog,
+            test_helpers,
         };
 
-        let mut context = catalog::seed(
+        let mut context = test_helpers::seed(
             "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY, \
              CONSTRAINT occupied CHECK (TRUE))",
             "17",
@@ -5828,7 +5822,7 @@ mod tests {
             "ALTER TABLE t REPLICA IDENTITY USING INDEX t_key",
             "ALTER INDEX t_key SET (fillfactor = 85)",
         ] {
-            let result = catalog::apply(context, sql)?;
+            let result = test_helpers::column_attributes_apply(context, sql)?;
             assert!(
                 result.context().problems().is_empty(),
                 "{sql}: {:?}",
@@ -5838,11 +5832,11 @@ mod tests {
         }
         let old = FullName::with_schema("public", "t_key");
         let new = FullName::with_schema("public", "New.Key");
-        let table = catalog::table_name();
+        let table = test_helpers::table_name();
         let child_table = TableName::from(FullName::with_schema("public", "child"));
         let parent = context.freeze();
-        let rejected = catalog::apply(
-            catalog::child(parent.clone()),
+        let rejected = test_helpers::column_attributes_apply(
+            test_helpers::column_attributes_child(parent.clone()),
             "ALTER INDEX t_key RENAME TO occupied",
         )?;
         assert!(!rejected.ast().as_alter_index().unwrap().is_applicable());
@@ -5856,8 +5850,8 @@ mod tests {
                 .is_some()
         );
 
-        let renamed = catalog::apply(
-            catalog::child(parent.clone()),
+        let renamed = test_helpers::column_attributes_apply(
+            test_helpers::column_attributes_child(parent.clone()),
             r#"ALTER INDEX t_key RENAME TO "New.Key""#,
         )?;
         let statement = renamed.ast().as_alter_index().unwrap();
@@ -5906,9 +5900,10 @@ mod tests {
             &ReplicaIdentity::using_index(Some(&old))
         );
 
-        let result = catalog::apply(context, "CREATE INDEX t_key ON t (id)")?;
+        let result =
+            test_helpers::column_attributes_apply(context, "CREATE INDEX t_key ON t (id)")?;
         assert!(result.context().get_index(&old).is_some());
-        let dropped = catalog::apply(
+        let dropped = test_helpers::column_attributes_apply(
             result.into_context(),
             r#"ALTER TABLE t DROP CONSTRAINT "New.Key" CASCADE"#,
         )?;
@@ -5927,12 +5922,12 @@ mod tests {
 
     #[test]
     fn qualified_index_move_preserves_inherited_identity() -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE items (id integer)",
         )?
         .into_context();
-        let parent = checks::apply(context, "CREATE INDEX ix ON items (id)")?
+        let parent = test_helpers::checks_apply(context, "CREATE INDEX ix ON items (id)")?
             .into_context()
             .freeze();
         let old = FullName::with_schema("public", "ix");
@@ -5954,8 +5949,8 @@ mod tests {
     #[test]
     fn dropping_an_owned_index_masks_a_frozen_definition() -> testresult::TestResult {
         use crate::context::schema_file_context::dependency::OwnedIndex;
-        let base = checks::apply(
-            checks::context(Dialect::postgres()),
+        let base = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE items (id integer CONSTRAINT items_pk PRIMARY KEY)",
         )?
         .into_context()
@@ -5965,7 +5960,7 @@ mod tests {
         let id = base.get_table_impl(&table).unwrap().id();
         let owner = DependencyIdentity::Constraint(id, "items_pk".to_owned());
         let dependent = DependencyIdentity::Index(base.get_index_impl(&index).unwrap().id());
-        let context = checks::apply(
+        let context = test_helpers::checks_apply(
             schema_layer(std::path::Path::new("alter.sql"), &base),
             "ALTER TABLE items DROP CONSTRAINT items_pk",
         )?
@@ -5983,7 +5978,7 @@ mod tests {
         let sibling = schema_layer(std::path::Path::new("sibling.sql"), &base);
         assert_eq!(sibling.get_index_by_id(original).unwrap().name(), &index);
         let removed = context.freeze();
-        let mut recreated = checks::apply(
+        let mut recreated = test_helpers::checks_apply(
             schema_layer(std::path::Path::new("recreate.sql"), &removed),
             "CREATE INDEX items_pk ON items (id)",
         )?
@@ -6001,8 +5996,8 @@ mod tests {
         )?;
         assert_eq!(recreated.get_index_by_id(fresh).unwrap().name(), &index);
         let context = schema_layer(std::path::Path::new("other.sql"), &removed);
-        let context =
-            checks::apply(context, "CREATE TABLE items_pk (other integer)")?.into_context();
+        let context = test_helpers::checks_apply(context, "CREATE TABLE items_pk (other integer)")?
+            .into_context();
         assert!(context.get_table(&TableName::from(index.clone())).is_some());
         assert!(context.get_index_impl(&index).is_none());
         assert!(
@@ -6020,8 +6015,8 @@ mod tests {
 
     #[test]
     fn ownership_follows_table_rename_and_same_name_replacement() -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE items (id integer, code integer, CONSTRAINT items_key UNIQUE (id))",
         )?
         .into_context();
@@ -6037,7 +6032,8 @@ mod tests {
         );
 
         let context =
-            checks::apply(context, "ALTER TABLE items RENAME TO renamed_items")?.into_context();
+            test_helpers::checks_apply(context, "ALTER TABLE items RENAME TO renamed_items")?
+                .into_context();
         assert_eq!(
             context.dependency_targets(&dependent),
             &[owner.clone(), DependencyIdentity::Table(id)]
@@ -6047,14 +6043,15 @@ mod tests {
             &dependent
         );
 
-        let context = checks::apply(context, "CREATE TABLE items (id integer)")?.into_context();
+        let context =
+            test_helpers::checks_apply(context, "CREATE TABLE items (id integer)")?.into_context();
         let replacement_table = context.get_table_impl(&original).unwrap();
         let replacement_owner =
             DependencyIdentity::Constraint(replacement_table.id(), "items_key".to_owned());
         assert_ne!(owner, replacement_owner);
         assert!(context.registered_dependents(&replacement_owner).is_empty());
 
-        let replacement = checks::apply(
+        let replacement = test_helpers::checks_apply(
             context,
             "ALTER TABLE renamed_items DROP CONSTRAINT items_key, ADD CONSTRAINT items_key UNIQUE (code)",
         )?;
@@ -6085,7 +6082,7 @@ mod tests {
             &[owner.clone(), DependencyIdentity::Table(id)]
         );
 
-        let context = checks::apply(
+        let context = test_helpers::checks_apply(
             context,
             "ALTER TABLE renamed_items DROP CONSTRAINT items_key",
         )?
@@ -6098,13 +6095,14 @@ mod tests {
 
     #[test]
     fn rejected_mixed_alter_preserves_owned_index_and_source_history() -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE items (id integer, CONSTRAINT items_key UNIQUE (id))",
         )?
         .into_context();
         let context =
-            checks::apply(context, "ALTER TABLE items ADD COLUMN code integer")?.into_context();
+            test_helpers::checks_apply(context, "ALTER TABLE items ADD COLUMN code integer")?
+                .into_context();
         let table = TableName::from(FullName::with_schema("public", "items"));
         let id = context.get_table(&table).unwrap().id();
         let owner = DependencyIdentity::Constraint(id, "items_key".to_owned());
@@ -6114,7 +6112,7 @@ mod tests {
         let prior_history = prior_table.alter_statements();
         assert_eq!(prior_history.len(), 1);
         let prior_source = prior_history[0].source_span().clone();
-        let rejected = checks::apply(
+        let rejected = test_helpers::checks_apply(
             context,
             "ALTER TABLE items DROP CONSTRAINT items_key, ADD COLUMN code integer",
         )?;
@@ -6147,7 +6145,8 @@ mod tests {
         assert_eq!(history[0].source_span().span(), prior_source.span());
 
         let context =
-            checks::apply(context, "ALTER TABLE items DROP CONSTRAINT items_key")?.into_context();
+            test_helpers::checks_apply(context, "ALTER TABLE items DROP CONSTRAINT items_key")?
+                .into_context();
         let definition = context.get_table(&table).unwrap();
         assert!(definition.constraint("items_key").is_none());
         assert_eq!(definition.alter_statements().len(), 2);
@@ -6167,7 +6166,7 @@ mod tests {
     fn unnamed_primary_key_owns_both_foreign_key_bindings(
         #[case] ddl: &str,
     ) -> testresult::TestResult {
-        let context = schema_creation::postgres(&format!(
+        let context = test_helpers::postgres(&format!(
             "{ddl}; CREATE UNIQUE INDEX alternative ON parent(id);
              CREATE TABLE child(id integer, CONSTRAINT implicit_fk FOREIGN KEY(id) REFERENCES parent,
              CONSTRAINT explicit_fk FOREIGN KEY(id) REFERENCES parent(id));"
@@ -6186,9 +6185,8 @@ mod tests {
                 &[DependencyIdentity::Index(key.id())]
             );
         }
-        let context = schema_creation::apply(context, "DROP INDEX alternative RESTRICT")?;
-        let context =
-            schema_creation::apply(context, "ALTER TABLE parent DROP COLUMN id RESTRICT")?;
+        let context = test_helpers::apply(context, "DROP INDEX alternative RESTRICT")?;
+        let context = test_helpers::apply(context, "ALTER TABLE parent DROP COLUMN id RESTRICT")?;
         assert_eq!(
             context
                 .get_table_impl(&child)
@@ -6197,7 +6195,7 @@ mod tests {
                 .count(),
             2
         );
-        let context = schema_creation::apply(context, "ALTER TABLE parent DROP COLUMN id CASCADE")?;
+        let context = test_helpers::apply(context, "ALTER TABLE parent DROP COLUMN id CASCADE")?;
         assert_eq!(
             context
                 .get_table_impl(&child)
@@ -6227,7 +6225,7 @@ mod tests {
         #[case] columns: &str,
         #[case] first_name: Option<&str>,
     ) -> testresult::TestResult {
-        let context = schema_creation::postgres(&format!(
+        let context = test_helpers::postgres(&format!(
             "CREATE TABLE parent({columns}); CREATE TABLE child(id integer, CONSTRAINT fk FOREIGN KEY(id) REFERENCES parent(a));"
         ))?;
         let parent = FullName::with_schema("public", "parent");
@@ -6259,7 +6257,7 @@ mod tests {
 
     #[test]
     fn distinct_initial_timing_keeps_separate_indexes() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TABLE t(a integer UNIQUE DEFERRABLE INITIALLY DEFERRED, UNIQUE(a) DEFERRABLE INITIALLY IMMEDIATE);",
         )?;
         let indexes = context.indexes_for_relation(&FullName::with_schema("public", "t"));
@@ -6274,7 +6272,7 @@ mod tests {
     fn same_statement_self_reference_keeps_first_generated_index(
         #[case] keys: &str,
     ) -> testresult::TestResult {
-        let context = schema_creation::postgres(&format!(
+        let context = test_helpers::postgres(&format!(
             "CREATE TABLE t(a integer, b integer, {keys},
              CONSTRAINT fk FOREIGN KEY(a,b) REFERENCES t(a,b));"
         ))?;
@@ -6296,15 +6294,18 @@ mod tests {
     #[test]
     fn explicit_and_implicit_references_use_distinct_supporting_indexes() -> testresult::TestResult
     {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE parent (id integer)",
         )?
         .into_context();
-        let context = checks::apply(context, "CREATE UNIQUE INDEX a_parent_unique ON parent(id)")?
-            .into_context();
+        let context = test_helpers::checks_apply(
+            context,
+            "CREATE UNIQUE INDEX a_parent_unique ON parent(id)",
+        )?
+        .into_context();
         let child = FullName::with_schema("public", "child");
-        let mut context = checks::apply(
+        let mut context = test_helpers::checks_apply(
             context,
             "ALTER TABLE parent ADD CONSTRAINT z_parent_pk PRIMARY KEY(id)",
         )?
@@ -6357,7 +6358,7 @@ mod tests {
                 )],
             );
         }
-        let rejected = checks::apply(
+        let rejected = test_helpers::checks_apply(
             context,
             "ALTER TABLE parent DROP CONSTRAINT z_parent_pk CASCADE, ADD COLUMN id integer",
         )?;
@@ -6374,7 +6375,7 @@ mod tests {
         assert!(original.constraint("fk_implicit").is_some());
         assert!(original.alter_statements().is_empty());
 
-        let restricted = checks::apply(
+        let restricted = test_helpers::checks_apply(
             context,
             "ALTER TABLE parent DROP CONSTRAINT z_parent_pk RESTRICT",
         )?;
@@ -6386,7 +6387,7 @@ mod tests {
                 .validate_analysis()
                 .is_err()
         );
-        let context = checks::apply(
+        let context = test_helpers::checks_apply(
             restricted.into_context(),
             "ALTER TABLE parent DROP CONSTRAINT z_parent_pk CASCADE",
         )?
@@ -6401,15 +6402,15 @@ mod tests {
     #[test]
     fn supporting_index_excludes_deferrable_partial_and_expression_keys() -> testresult::TestResult
     {
-        let mut context = checks::context(Dialect::postgres());
+        let mut context = test_helpers::checks_context(Dialect::postgres());
         for sql in [
             "CREATE TABLE parent (id integer, payload integer, CONSTRAINT parent_pk PRIMARY KEY (id) DEFERRABLE, CONSTRAINT parent_unique UNIQUE (payload) DEFERRABLE)",
             "CREATE UNIQUE INDEX parent_partial ON parent (id) WHERE payload IS NOT NULL",
             "CREATE UNIQUE INDEX parent_expression ON parent ((id IS NULL))",
         ] {
-            context = checks::apply(context, sql)?.into_context();
+            context = test_helpers::checks_apply(context, sql)?.into_context();
         }
-        context = checks::apply(
+        context = test_helpers::checks_apply(
             context,
             "CREATE TABLE rejected (id integer CONSTRAINT fk REFERENCES parent(id))",
         )?
@@ -6421,12 +6422,12 @@ mod tests {
             "foreign_key_target_not_immediate"
         );
 
-        context = checks::apply(
+        context = test_helpers::checks_apply(
             context,
             "CREATE UNIQUE INDEX parent_include ON parent (id) INCLUDE (payload)",
         )?
         .into_context();
-        context = checks::apply(
+        context = test_helpers::checks_apply(
             context,
             "CREATE TABLE child (id integer CONSTRAINT fk REFERENCES parent(id))",
         )?
@@ -6447,7 +6448,7 @@ mod tests {
         );
         assert_eq!(context.problems().len(), 1);
 
-        context = checks::apply(
+        context = test_helpers::checks_apply(
             context,
             "CREATE TABLE rejected (id integer CONSTRAINT fk REFERENCES parent)",
         )?
@@ -6458,7 +6459,7 @@ mod tests {
             context.problems().last().unwrap().code(),
             "foreign_key_target_not_immediate"
         );
-        context = checks::apply(
+        context = test_helpers::checks_apply(
             context, "CREATE TABLE rejected (id integer, CONSTRAINT fk FOREIGN KEY (id) REFERENCES parent(payload))",
         )?.into_context();
         assert!(context.get_table(&rejected).is_none());
@@ -6473,7 +6474,7 @@ mod tests {
     #[test]
     fn replacement_and_owner_rename_preserve_only_the_new_foreign_key_edge()
     -> testresult::TestResult {
-        let mut context = checks::context(Dialect::postgres());
+        let mut context = test_helpers::checks_context(Dialect::postgres());
         for sql in [
             "CREATE TABLE old_parent (id integer CONSTRAINT old_pk PRIMARY KEY)",
             "CREATE TABLE new_parent (id integer CONSTRAINT new_pk PRIMARY KEY)",
@@ -6481,7 +6482,7 @@ mod tests {
             "ALTER TABLE child DROP CONSTRAINT fk, ADD CONSTRAINT fk FOREIGN KEY (id) REFERENCES new_parent(id)",
             "ALTER TABLE child RENAME TO renamed_child",
         ] {
-            context = checks::apply(context, sql)?.into_context();
+            context = test_helpers::checks_apply(context, sql)?.into_context();
         }
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let old = FullName::with_schema("public", "old_pk");
@@ -6505,7 +6506,7 @@ mod tests {
         );
         assert_eq!(context.dependency_targets(&fk), std::slice::from_ref(&new));
         assert_eq!(context.registered_dependents(&new)[0].dependent(), &fk);
-        let restricted = checks::apply(
+        let restricted = test_helpers::checks_apply(
             context,
             "ALTER TABLE new_parent DROP CONSTRAINT new_pk RESTRICT",
         )?;
@@ -6517,7 +6518,7 @@ mod tests {
                 .validate_analysis()
                 .is_err()
         );
-        let context = checks::apply(
+        let context = test_helpers::checks_apply(
             restricted.into_context(),
             "ALTER TABLE new_parent DROP CONSTRAINT new_pk CASCADE",
         )?
@@ -6530,13 +6531,13 @@ mod tests {
 
     #[test]
     fn same_statement_dropped_index_is_excluded_from_self_reference() -> testresult::TestResult {
-        let mut context = checks::context(Dialect::postgres());
+        let mut context = test_helpers::checks_context(Dialect::postgres());
         for sql in [
             "CREATE TABLE items (id integer CONSTRAINT a_old_pk PRIMARY KEY)",
             "CREATE UNIQUE INDEX z_remaining ON items(id)",
             "ALTER TABLE items DROP CONSTRAINT a_old_pk, ADD CONSTRAINT fk FOREIGN KEY (id) REFERENCES items(id)",
         ] {
-            context = checks::apply(context, sql)?.into_context();
+            context = test_helpers::checks_apply(context, sql)?.into_context();
         }
         let table = FullName::with_schema("public", "items");
         assert!(context.problems().is_empty(), "{:?}", context.problems());
@@ -6565,12 +6566,12 @@ mod tests {
         #[case] parent: &str,
         #[case] code: &str,
     ) -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             &format!("CREATE TABLE parent ({parent})"),
         )?
         .into_context();
-        let result = checks::apply(
+        let result = test_helpers::checks_apply(
             context,
             "CREATE TABLE child (id integer CONSTRAINT fk REFERENCES parent)",
         )?;
@@ -6589,7 +6590,8 @@ mod tests {
         let context = result.into_context();
         assert_eq!(context.problems().last().unwrap().code(), code);
         assert!(context.get_table(&TableName::from(child.clone())).is_none());
-        let context = checks::apply(context, "CREATE TABLE child (id integer)")?.into_context();
+        let context =
+            test_helpers::checks_apply(context, "CREATE TABLE child (id integer)")?.into_context();
         assert!(context.get_table(&TableName::from(child)).is_some());
         Ok(())
     }
@@ -6631,7 +6633,7 @@ mod tests {
             }
         }
 
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE TYPE public.free AS ENUM ('value');
              CREATE TYPE public.used AS ENUM ('value');",
         )?;
@@ -6656,8 +6658,8 @@ mod tests {
                 Arc::new(UnsupportedRemoval),
             ),
         );
-        let context = checks::apply(
-            schema_creation::child(context.freeze()),
+        let context = test_helpers::checks_apply(
+            test_helpers::schema_creation_child(context.freeze()),
             "DROP TYPE public.free, public.used CASCADE",
         )?
         .into_context();
@@ -6674,8 +6676,8 @@ mod tests {
     #[test]
     fn restrict_and_failed_mixed_alter_preserve_registered_dependencies() -> testresult::TestResult
     {
-        let mut context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let mut context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE items (id integer, CONSTRAINT positive CHECK (id = 1), CONSTRAINT second CHECK (id = 1), CONSTRAINT indirect CHECK (id = 1))",
         )?
         .into_context();
@@ -6726,7 +6728,7 @@ mod tests {
             "ALTER TABLE items DROP CONSTRAINT positive RESTRICT",
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT missing",
         ] {
-            let applied = checks::apply(context, sql)?;
+            let applied = test_helpers::checks_apply(context, sql)?;
             assert!(
                 applied
                     .ast()
@@ -6743,7 +6745,7 @@ mod tests {
             assert_eq!(context.registered_dependents(&owned).len(), 1);
             assert_eq!(removals.load(Ordering::Relaxed), 0);
         }
-        let applied = checks::apply(
+        let applied = test_helpers::checks_apply(
             context,
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT second RESTRICT",
         )?;
@@ -6765,7 +6767,7 @@ mod tests {
         assert_eq!(context.registered_dependents(&second).len(), 1);
         assert_eq!(removals.load(Ordering::Relaxed), 0);
 
-        let applied = checks::apply(
+        let applied = test_helpers::checks_apply(
             context,
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT indirect",
         )?;
@@ -6789,7 +6791,7 @@ mod tests {
         assert_eq!(context.registered_dependents(&owned).len(), 1);
         assert_eq!(removals.load(Ordering::Relaxed), 0);
 
-        context = checks::apply(
+        context = test_helpers::checks_apply(
             context,
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE",
         )?

@@ -164,8 +164,7 @@ impl ViewMergeSupport {
 
 #[cfg(test)]
 mod tests {
-    use crate::names::ColumnName;
-    use crate::test_helpers::merge_views::column_definition as definition;
+    use crate::{names::ColumnName, test_helpers::merge_views_column_definition as definition};
 
     use crate::sem::merge_statement::view_support::{ViewMergeSupport, ViewMergeTriggers};
 

@@ -1,10 +1,11 @@
 use crate::{
     ast::{Access, Expr, Slice},
     sem::{
-        AnalysisError, ParseContext, ScalarAnalysisContext, SemScalarExpr, TypeReference,
+        AnalysisError, ParseContext, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, TypeReference,
         parameter_resolution::ParameterResolution,
         scalar_expr::indirect::{IndirectionExpr, array_index::ArrayIndex},
-        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
+        traversal::ColumnReferenceKind,
     },
 };
 

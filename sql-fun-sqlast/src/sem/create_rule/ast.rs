@@ -7,8 +7,7 @@ use crate::{
         AliasSpec, AnalysisError, CreateRule as SemCreateRule, DataSource, FromClause,
         PgBuiltInType, ResolutionFailure, ResultColumn, ResultColumnCollection,
         RuleEvent as SemRuleEvent, RuleIdentity, ScalarAnalysisContext, SemAst, SemScalarExpr,
-        ViewColumnLineage, ViewLike, WithClause, problem::RuleProblem,
-        traversal::SemanticVisitorMut,
+        SemanticVisitorMut, ViewColumnLineage, ViewLike, WithClause, problem::RuleProblem,
     },
 };
 
@@ -137,11 +136,7 @@ impl SemCreateRule {
 
 #[cfg(test)]
 mod test_resolves_complete_statement_without_applying {
-    use crate::{
-        context::RuleInfoRead,
-        sem::RuleEvent,
-        test_helpers::{rule as test_helpers, statements},
-    };
+    use crate::{context::RuleInfoRead, sem::RuleEvent, test_helpers};
 
     #[rstest::rstest]
     #[case::nothing(
@@ -227,8 +222,8 @@ mod test_resolves_complete_statement_without_applying {
         #[case] event: RuleEvent,
         #[case] actions: usize,
     ) -> testresult::TestResult {
-        let mut context = test_helpers::catalog();
-        let statement = statements::resolve_postgres(sql, &mut context)?;
+        let mut context = test_helpers::rule_catalog();
+        let statement = test_helpers::resolve_postgres(sql, &mut context)?;
         let rule = statement.rule().unwrap();
         assert_eq!(rule.event(), event);
         assert_eq!(rule.actions().len(), actions);
@@ -442,12 +437,13 @@ mod test_modifier_capable_results_have_an_explicit_semantic_boundary {
             ColumnDefinition as SemColumnDefinition, CreateTable as SemCreateTable, CreateView,
             RuleIdentity, TypeReference, ViewLike,
         },
-        test_helpers::{rule as test_helpers, source_span, statements},
+        test_helpers,
+        test_helpers::source_span,
     };
 
     #[test]
     fn modifier_capable_results_have_an_explicit_semantic_boundary() -> testresult::TestResult {
-        let mut context = test_helpers::catalog();
+        let mut context = test_helpers::rule_catalog();
         let name = FullName::with_schema("public", "sized");
         let column = SemColumnDefinition::new(
             &Some(NamesColumnName::from("id")),
@@ -466,13 +462,13 @@ mod test_modifier_capable_results_have_an_explicit_semantic_boundary {
             &source_span(),
         );
         context.set_get_table_impl_result(&name, &Some(table));
-        let query = statements::resolve_postgres("SELECT id FROM sized", &mut context)?
+        let query = test_helpers::resolve_postgres("SELECT id FROM sized", &mut context)?
             .into_select_statemtnt()
             .unwrap();
         let name = FullName::with_schema("public", "sized_view");
         let view = CreateView::new(&name, &query, &[], &None, false);
         context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
-        let unresolved = statements::resolve_postgres(r#"CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO sized_view DO INSTEAD SELECT id FROM sized"#, &mut context).unwrap();
+        let unresolved = test_helpers::resolve_postgres(r#"CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO sized_view DO INSTEAD SELECT id FROM sized"#, &mut context).unwrap();
         assert!(matches!(
             unresolved,
             crate::sem::SemAst::UnresolvedStatement

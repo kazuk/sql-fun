@@ -2,7 +2,8 @@
 
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
-use crate::test_helpers::common_ast_deparse::{
+
+use crate::test_helpers::{
     Carrier, assert_cte_attributes, assert_parameter_slots, parse_owned, query_definition,
     source_sql,
 };

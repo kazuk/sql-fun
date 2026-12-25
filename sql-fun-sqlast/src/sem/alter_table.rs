@@ -1,8 +1,11 @@
-use crate::ast::AlterRelationKind;
-use crate::sem::AlterForeignTable;
-use crate::sem::SemAst;
-use crate::sem::{InheritanceChange, PartitionChange, TableId, TypedTableChange};
 mod ddl;
+
+use crate::{
+    ast::AlterRelationKind,
+    sem::{
+        AlterForeignTable, InheritanceChange, PartitionChange, SemAst, TableId, TypedTableChange,
+    },
+};
 
 use crate::{
     AstAndContextPair, StringSpan,
@@ -17,10 +20,9 @@ use crate::{
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
         CreateTable, CreateView, DefaultColumnConstraint, IndexStorageChange, Kind,
         OwnerSpecification, ParseContext, ReplicaIdentityChange, ReplicaIdentityOutcome,
-        RowSecurityChange, RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan,
+        RowSecurityChange, RowSecurityOutcome, SemScalarExpr, SemanticVisitor, SourcePathWithSpan,
         TableAlterRequest, ViewId,
         problem::{CreationProblem, ViewProblem},
-        traversal::SemanticVisitor,
     },
 };
 
@@ -28,7 +30,7 @@ use crate::{
     context::TypeId,
     sem::{IndexId, SequenceId, search_path::postgres_creation_schema},
 };
-use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub(crate) struct TableSchemaMove {
@@ -331,12 +333,7 @@ impl AlterTable {
 
 #[cfg(test)]
 mod analysis_only_tests {
-    use crate::{
-        ast::Dialect,
-        context::BaseParseContext,
-        sem::AlterTable,
-        test_helpers::{column_attributes, public_analysis},
-    };
+    use crate::{ast::Dialect, context::BaseParseContext, sem::AlterTable, test_helpers};
 
     #[rstest::rstest]
     #[case::applicable("ALTER TABLE t ALTER COLUMN a SET NOT NULL", true)]
@@ -345,8 +342,8 @@ mod analysis_only_tests {
         #[case] sql: &str,
         #[case] applicable: bool,
     ) -> testresult::TestResult {
-        let context = column_attributes::seed("CREATE TABLE t(a integer)", "17")?;
-        let statement = public_analysis::statement(sql, Dialect::postgres());
+        let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+        let statement = test_helpers::public_analysis_statement(sql, Dialect::postgres());
         let result = AlterTable::analyze(&statement, context)?;
         assert_eq!(
             result
@@ -359,10 +356,10 @@ mod analysis_only_tests {
         );
         let table = result
             .context()
-            .get_table(&column_attributes::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(
-            column_attributes::column(result.context(), "a").is_not_null(),
+            test_helpers::column(result.context(), "a").is_not_null(),
             Some(false)
         );
         assert!(table.alter_statements().is_empty());
@@ -1083,7 +1080,7 @@ impl AlterObjSubCommand {
 
 #[cfg(test)]
 mod test_alter_column_reference_traversal {
-    use crate::test_helpers::deprecated_lint;
+    use crate::test_helpers;
 
     #[rstest::rstest]
     #[case::not_null(
@@ -1128,8 +1125,8 @@ mod test_alter_column_reference_traversal {
         #[case] name: &str,
         #[case] occurred: bool,
     ) -> testresult::TestResult {
-        let config = deprecated_lint::target(kind, name, Some("legacy"));
-        let mut pair = deprecated_lint::analyze(sql, &config)?;
+        let config = test_helpers::target(kind, name, Some("legacy"));
+        let mut pair = test_helpers::deprecated_lint_analyze(sql, &config)?;
         let observations = pair.lint_deprecated()?;
         assert_eq!(
             observations.entries()[0].occurred(),

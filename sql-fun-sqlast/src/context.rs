@@ -12,21 +12,15 @@ pub mod dependency;
 mod diagnostic;
 mod event_trigger_info;
 mod foreign_data_wrapper_info;
-use crate::catalog_objects::Type;
-pub use event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite};
-pub(crate) use schema_file_context::layered_map::fdw::WrapperCatalog;
-pub(crate) use schema_file_context::layered_map::server::ServerCatalog;
-mod foreign_table_info;
-pub use foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite};
 mod foreign_server_info;
+mod foreign_table_info;
 mod frozen_base_context;
-pub(crate) use frozen_base_context::FrozenCatalog;
 mod function_info;
 mod index_info;
 mod object_info;
 mod operator_family_info;
 mod operator_info;
-pub(crate) mod ownership;
+mod ownership;
 mod ownership_info;
 mod rule_info;
 mod schema_file_context;
@@ -38,35 +32,32 @@ mod text_search_configuration_info;
 mod text_search_dictionary_info;
 mod text_search_parser_info;
 mod text_search_template_info;
-pub use conversion_info::{ConversionInfoRead, ConversionInfoWrite};
 mod transformation_info;
 mod trigger_info;
-pub(crate) use trigger_info::{bind_trigger_relation, trigger_relation_name};
 mod type_hint;
 mod type_info;
 mod view_info;
 
-pub(crate) use self::schema_file_context::{
-    DependentOperator, DependentOperatorClass, DependentOperatorFamily, IndexRenameTargetUpdate,
-    OwnedIndex,
-};
-use crate::sem::TypeReference;
-
-pub(crate) mod operator_lookup;
-
+#[cfg(test)]
+pub(crate) use self::frozen_base_context::forward_catalog_reads;
+#[cfg(test)]
+pub(crate) use self::ownership::OwnershipCatalog;
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
     base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
     cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead},
     conflict_info::ConflictInfoRead,
+    conversion_info::{ConversionInfoRead, ConversionInfoWrite},
     diagnostic::DiagnosticContext,
+    event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite},
     foreign_data_wrapper_info::{
         ForeignDataWrapperId, ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite,
     },
     foreign_server_info::{
         ForeignServerBinding, ForeignServerId, ForeignServerInfoRead, ForeignServerInfoWrite,
     },
+    foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite},
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite},
     index_info::IndexInfoRead,
@@ -105,11 +96,20 @@ pub use self::{
     },
 };
 pub(crate) use self::{
-    conflict_masters::ConflictMasters, cursor_bindings::CursorBindings,
+    conflict_masters::ConflictMasters,
+    cursor_bindings::CursorBindings,
+    frozen_base_context::FrozenCatalog,
+    schema_file_context::{
+        DependentOperator, DependentOperatorClass, DependentOperatorFamily,
+        IndexRenameTargetUpdate, OwnedIndex,
+        layered_map::{fdw::WrapperCatalog, server::ServerCatalog},
+    },
+    trigger_info::{bind_trigger_relation, trigger_relation_name},
     type_hint::ParameterTypeHints,
 };
 
-use crate::sem::cast::CreateCast;
+use crate::{catalog_objects::Type, sem::TypeReference};
+
 use crate::{
     AstAndContextPair, CacheContext, StringSpan,
     ast::Dialect,
@@ -117,18 +117,17 @@ use crate::{
     names::{FullName, SchemaName, TableName},
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
-        Comment, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
-        CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast,
-        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
+        Comment, CreateCast, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
+        CreateFunction, CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo,
+        DropCast, DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
         DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
         LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
-        RenameSchema, Role, RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement,
-        SemScalarExpr, VariableSet, parameter_resolution::ParameterResolution,
-        problem::CreationProblem,
+        ParameterResolution, RenameSchema, Role, RoleMembershipDeclaration, SamplingMethodLookup,
+        SelectStatement, SemScalarExpr, VariableSet, problem::CreationProblem,
     },
 };
 
-use sql_fun_core::analysis_problem::AnalysisProblem;
+use ::sql_fun_core::analysis_problem::AnalysisProblem;
 
 /// Common environment for SQL analysis and mutable schema loading.
 ///
@@ -791,7 +790,7 @@ mod type_declaration_name_tests {
     use crate::{
         context::ParseContext,
         names::FullName,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]
@@ -823,7 +822,7 @@ mod test_subsequent_analysis_replaces_context_constraints {
         context::ParseContext,
         parse_statements,
         sem::SemAst,
-        test_helpers::{create_cache_context, public_analysis::analyze},
+        test_helpers::{create_cache_context, public_analysis_analyze as analyze},
     };
 
     #[test]
@@ -907,7 +906,7 @@ mod test_diagnostic_sink_failure_still_aborts_parameter_analysis {
         ast::Dialect,
         parse_statements,
         sem::SemAst,
-        test_helpers::{create_cache_context, public_analysis::context},
+        test_helpers::{create_cache_context, public_analysis_context as context},
     };
 
     #[test]
@@ -934,7 +933,8 @@ mod test_rejected_serial_does_not_publish_objects {
     use crate::{
         context::{SequenceInfoRead, TableInfoRead},
         names::FullName,
-        test_helpers::{ownership::apply_ownership_sql, serial},
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
 
     #[rstest::rstest]
@@ -948,7 +948,7 @@ mod test_rejected_serial_does_not_publish_objects {
         #[case] expected_code: &str,
     ) -> testresult::TestResult {
         let pair = apply_ownership_sql(
-            serial::context(),
+            test_helpers::serial_context(),
             &format!("CREATE TABLE users(id {declaration})"),
         )?;
         assert!(
@@ -982,7 +982,7 @@ mod test_rejected_serial_does_not_publish_objects {
     #[test]
     fn index_conflict_leaves_no_serial_sequence() -> testresult::TestResult {
         let pair = apply_ownership_sql(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE TABLE users(id serial CONSTRAINT users_id_seq PRIMARY KEY)",
         )?;
         let context = pair.into_context();
@@ -1012,7 +1012,7 @@ mod test_parameter_hint_initialization {
     use crate::{
         context::{ParameterTypeHintWrite, ParseContext},
         sem::PgBuiltInType,
-        test_helpers::type_hint::context,
+        test_helpers::type_hint_context as context,
     };
 
     #[test]
@@ -1024,6 +1024,3 @@ mod test_parameter_hint_initialization {
         assert_eq!(context.parameter(2).get_type(), None);
     }
 }
-
-#[cfg(test)]
-pub(crate) use self::frozen_base_context::forward_catalog_reads;

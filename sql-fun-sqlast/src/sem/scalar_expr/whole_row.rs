@@ -1,13 +1,12 @@
-use crate::sem::ForeignTableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, ColumnRename,
-        QueryProblem, SemScalarExpr, TableId, TypeDefinition, TypeReference, ViewId,
-        scalar_expr::indirect::IndirectionExpr,
-        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
+        ForeignTableId, QueryProblem, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TableId,
+        TypeDefinition, TypeReference, ViewId, scalar_expr::indirect::IndirectionExpr,
+        traversal::ColumnReferenceKind,
     },
 };
 

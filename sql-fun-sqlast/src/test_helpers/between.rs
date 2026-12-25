@@ -117,7 +117,7 @@ impl Bindings {
     }
 }
 
-impl crate::sem::traversal::SemanticVisitorMut for Bindings {
+impl crate::sem::SemanticVisitorMut for Bindings {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         if let Some(binding) = expression.operator_binding() {
             assert!(binding.resolution().is_resolved());

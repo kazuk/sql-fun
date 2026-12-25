@@ -1,10 +1,8 @@
 use crate::sem::{
     AnalysisError, AnalysisProblem, CommonType, ParameterConstraints, ParseContext, ResolvedTypes,
-    SemScalarExpr, TypeReference,
-    parameter_resolution::ParameterResolution,
-    problem::MinMaxProblem,
+    SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
+    parameter_resolution::ParameterResolution, problem::MinMaxProblem,
     scalar_expr::SemScalarExprNode,
-    traversal::{SemanticVisitor, SemanticVisitorMut},
 };
 
 /// PostgreSQL GREATEST or LEAST, retaining analyzed operands and output constraints.

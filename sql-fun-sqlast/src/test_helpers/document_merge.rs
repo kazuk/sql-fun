@@ -1,8 +1,10 @@
 use crate::context::MutSourcePathWithSpan as _;
 
-use crate::names::{ColumnName, SchemaName};
-use crate::sem::{ColumnDefinition, PgBuiltInType};
-use crate::test_helpers::{TestParseContext, source_span};
+use crate::{
+    names::{ColumnName, SchemaName},
+    sem::{ColumnDefinition, PgBuiltInType},
+    test_helpers::{TestParseContext, source_span},
+};
 pub(crate) fn catalog(version: u32) -> TestParseContext {
     let metadata = ::serde_json::from_value(::serde_json::json!({"engine":"postgres", "dialect":"postgres", "version":version.to_string(), "search_path":["public"]})).unwrap();
     let mut context = TestParseContext::default().with_metadata(&metadata);

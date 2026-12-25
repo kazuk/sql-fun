@@ -3,14 +3,14 @@ use crate::{
     parse_statements,
     sem::{ParseContext, PgBuiltInType, SemAst, SemScalarExpr},
     test_helpers::{
-        create_cache_context,
-        membership::{composite_schema, context, expression, schema},
-        statements::query_in_context as query,
+        composite_schema, create_cache_context, membership_context as context,
+        membership_expression as expression, membership_schema as schema,
+        query_in_context as query,
     },
 };
 
 #[cfg(feature = "sqlite")]
-use crate::test_helpers::membership::context_for;
+use crate::test_helpers::context_for;
 
 use std::collections::BTreeMap;
 

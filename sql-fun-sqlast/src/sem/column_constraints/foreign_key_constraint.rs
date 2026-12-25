@@ -7,8 +7,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
-        ForeignKeyIndexScope, ForeignKeyTarget, IndexId, SupportingIndex, TableId, TypeReference,
-        traversal::SemanticVisitor,
+        ForeignKeyIndexScope, ForeignKeyTarget, IndexId, SemanticVisitor, SupportingIndex, TableId,
+        TypeReference,
     },
 };
 
@@ -114,22 +114,22 @@ mod test_foreign_key_binding {
         ast::ForeignKeyAction,
         names::{ColumnName, FullName},
         sem::{ColumnConstraint, PgBuiltInType},
-        test_helpers::foreign_keys as fk,
+        test_helpers,
     };
 
     #[test]
     fn retains_the_bound_inline_reference() {
-        let context = fk::bind(
-            fk::parents(),
+        let context = test_helpers::bind(
+            test_helpers::parents(),
             "child",
             "parent(id) ON DELETE CASCADE NOT DEFERRABLE",
             false,
         );
-        let constraint = fk::inline(&context, &FullName::with_schema("a", "child"));
+        let constraint = test_helpers::inline(&context, &FullName::with_schema("a", "child"));
         assert!(constraint.primary_key_table_id().is_some());
         assert_eq!(
             constraint.primary_key_table(&context),
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
         assert_eq!(
             constraint.primary_key_column(),

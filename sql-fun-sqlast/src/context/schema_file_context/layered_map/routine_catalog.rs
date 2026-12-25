@@ -1,7 +1,10 @@
 //! Storage and overload selection for declared routines.
-use crate::context::schema_file_context::layered_map::{Definition, LayeredCatalogMap, Slot};
 use crate::{
-    context::{FrozenBaseContext, OwnershipInfoRead, dependency::DependencyRemovalSource},
+    context::{
+        FrozenBaseContext, OwnershipInfoRead,
+        dependency::DependencyRemovalSource,
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap, Slot},
+    },
     names::FullName,
     sem::{
         AnalysisError, CreateFunction, OwnershipIdentity, RemovalCause, SourcePathWithSpan,
@@ -77,9 +80,9 @@ impl fmt::Display for RoutineKey {
 
 #[cfg(test)]
 mod test_routine_key {
-    use crate::context::schema_file_context::layered_map::routine_catalog::RoutineKey;
     use crate::{
         ast::ObjectKind,
+        context::schema_file_context::layered_map::routine_catalog::RoutineKey,
         names::FullName,
         sem::{OwnershipIdentity, TypeReference},
     };
@@ -328,15 +331,16 @@ impl RoutineCatalog {
 
 #[cfg(test)]
 mod test_routine_catalog {
-    use crate::context::schema_file_context::layered_map::routine_catalog::RoutineKey;
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, ParseContext, TypeInfoRead},
+        context::{
+            OwnershipInfoRead, ParseContext, TypeInfoRead,
+            schema_file_context::layered_map::routine_catalog::RoutineKey,
+        },
         names::FullName,
         sem::{OwnershipIdentity, RemovalCause, TypeReference},
         test_helpers::{
-            ownership::apply_located_ownership_sql,
-            schema_creation::{apply, child, postgres},
+            apply, apply_located_ownership_sql, postgres, schema_creation_child as child,
         },
     };
 

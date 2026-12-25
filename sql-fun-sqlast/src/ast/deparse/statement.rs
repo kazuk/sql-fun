@@ -368,7 +368,7 @@ impl SqlEmit for DropView {
 
 #[cfg(test)]
 mod test_drop_view_emit {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[rstest::rstest]
     #[case::default_restrict("DROP VIEW v")]

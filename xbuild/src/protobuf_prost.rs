@@ -5,8 +5,8 @@ mod message_type_field;
 use std::path::PathBuf;
 
 use crate::Args;
+use ::askama::Template;
 use ::convert_case::{Case, Casing};
-use askama::Template;
 
 use self::{
     enum_type_value::EnumTypeValue, message_type::MessageType, message_type_field::MessageTypeField,

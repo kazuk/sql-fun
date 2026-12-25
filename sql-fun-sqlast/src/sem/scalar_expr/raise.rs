@@ -65,12 +65,13 @@ impl SemScalarExpr {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_from_ast_raise {
     use crate::{
         ast::Dialect,
         sem::{RaiseExpr, SemScalarExpr},
-        test_helpers::trigger as test_helpers,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -99,8 +100,8 @@ mod test_from_ast_raise {
             assert_eq!(error.to_string(), "42");
         }
 
-        let mut context = test_helpers::catalog(Dialect::sqlite());
-        let statement = test_helpers::resolve(&sql, &mut context)?;
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
+        let statement = test_helpers::trigger_resolve(&sql, &mut context)?;
         assert_eq!(context.reported_problem_count(), 0);
         let Some(SemScalarExpr::Raise(raise)) = statement.trigger().unwrap().predicate() else {
             panic!("expected analyzed RAISE predicate");
@@ -137,8 +138,8 @@ mod test_from_ast_raise {
                 .contains("trigger-program")
         );
 
-        let mut context = test_helpers::catalog(Dialect::sqlite());
-        let statement = test_helpers::resolve(sql, &mut context)?;
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
+        let statement = test_helpers::trigger_resolve(sql, &mut context)?;
         assert_eq!(context.reported_problem_count(), 1);
         assert_eq!(
             context.reported_problems()[0].code(),
@@ -152,7 +153,7 @@ mod test_from_ast_raise {
             .expression()
             .unwrap();
         assert!(matches!(expression, SemScalarExpr::Unexpected(_)));
-        let next = test_helpers::resolve("SELECT 1", &mut context)?;
+        let next = test_helpers::trigger_resolve("SELECT 1", &mut context)?;
         assert!(next.result_columns().is_some());
         Ok(())
     }

@@ -1,7 +1,7 @@
 //! Row-security target validation and independent table-state operations.
 
 use crate::{
-    ast::{AlterCommand, AlterRelation, Dialect, ddl::AlterOperation},
+    ast::{AlterCommand, AlterOperation, AlterRelation, Dialect},
     context::ParseContext,
     names::{FullName, TableName},
     sem::{

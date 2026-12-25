@@ -4,11 +4,8 @@ use ::sql_fun_core::analysis_problem::PrivilegeProblem;
 
 use crate::{
     ast::{
-        DropBehavior, ObjectKind, PrivilegeGrantee,
-        privileges::{
-            ObjectPrivileges, PrivilegeAction, PrivilegeTarget, PrivilegeTargetKind,
-            PrivilegeTargets, RoleMembership,
-        },
+        DropBehavior, ObjectKind, ObjectPrivileges, PrivilegeAction, PrivilegeGrantee,
+        PrivilegeTarget, PrivilegeTargetKind, PrivilegeTargets, RoleMembership,
     },
     context::{
         ParseContext,
@@ -364,7 +361,7 @@ mod test_large_object_oid_conversion {
 
     use crate::{
         sem::SemAst,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     // Exercise parser normalization as well as OID input. In-range int32
@@ -726,7 +723,7 @@ mod routine_privileges {
     use crate::{
         context::{OwnershipInfoRead, ParseContext},
         names::FullName,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[test]
@@ -781,21 +778,18 @@ mod routine_privileges {
 
 #[cfg(test)]
 mod sequence_privileges {
-    use crate::context::ParseContext;
-    use crate::sem::privileges::ResolvedTargets;
     use crate::{
         ast::ObjectKind,
+        context::ParseContext,
         names::FullName,
-        sem::OwnershipIdentity,
-        test_helpers::{
-            schema_creation::{apply, child},
-            serial,
-        },
+        sem::{OwnershipIdentity, privileges::ResolvedTargets},
+        test_helpers,
+        test_helpers::{apply, schema_creation_child as child},
     };
     #[test]
     fn schema_targets_follow_generated_sequence_moves_and_name_reuse() -> testresult::TestResult {
         let parent = apply(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE SCHEMA dst; CREATE TABLE public.items(id serial);",
         )?
         .freeze();

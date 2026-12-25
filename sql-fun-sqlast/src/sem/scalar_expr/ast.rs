@@ -1,5 +1,3 @@
-use crate::sem::CommonType;
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     CacheContext, StringSpan,
     ast::{
@@ -11,12 +9,13 @@ use crate::{
     names::{AliasName, ColumnName, FullName, OperatorName},
     sem::{
         AnalysisError, AnalysisProblem, ArithExpr, ArrayExpr, CaseExpr, CoalesceExpr, CollateExpr,
-        ColumnReferenceExpr, DistinctExpr, FuncCallExpr, FunctionModifiers, IndirectionExpr,
-        MembershipExpr, MinMaxExpr, PgBuiltInType, QueryNameResolution, QueryOrder, QueryProblem,
-        ReferenceCapture, ResolutionFailure, ResolvedOperator, ResultColumnCollection,
-        ScalarAnalysisContext, ScalarConstExpr, SelectStatement, SemScalarExpr, SqlValueExpr,
-        SqliteCaseBuilder, TruthTestExpr, TypeReference, UpdateValue, problem::RuleProblem,
-        query::ClauseBinding, scalar_expr::TypeCastExpr, with_stack,
+        ColumnReferenceExpr, CommonType, DistinctExpr, FuncCallExpr, FunctionModifiers,
+        IndirectionExpr, MembershipExpr, MinMaxExpr, PgBuiltInType, QueryNameResolution,
+        QueryOrder, QueryProblem, ReferenceCapture, ResolutionFailure, ResolvedOperator,
+        ResultColumnCollection, ScalarAnalysisContext, ScalarConstExpr, SelectStatement,
+        SemScalarExpr, SqlValueExpr, SqliteCaseBuilder, TruthTestExpr, TypeReference, UpdateValue,
+        cast_resolution::CastResolution, problem::RuleProblem, query::ClauseBinding,
+        scalar_expr::TypeCastExpr, with_stack,
     },
 };
 
@@ -212,7 +211,7 @@ impl SemScalarExpr {
 
 #[cfg(test)]
 mod test_row_star_in_scalar_argument_reports_placement {
-    use crate::test_helpers::query::table_function_query;
+    use crate::test_helpers::table_function_query;
 
     #[test]
     fn row_star_in_scalar_argument_reports_placement() {
@@ -260,7 +259,7 @@ impl SemScalarExpr {
 
 #[cfg(test)]
 mod test_every_row_field_retains_its_completed_binding {
-    use crate::{ast::Dialect, names::ColumnName, test_helpers::query::resolve};
+    use crate::{ast::Dialect, names::ColumnName, test_helpers::resolve};
 
     #[test]
     fn every_row_field_retains_its_completed_binding() {
@@ -442,7 +441,8 @@ impl SemScalarExpr {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod blob_literal_tests {
     use crate::{
         ast::{Dialect, Literal},
@@ -632,10 +632,7 @@ mod operator_resolution_tests {
     use crate::{
         names::OperatorName,
         sem::{PgBuiltInType, QueryNameResolution},
-        test_helpers::{
-            operator_names::{addition_context, analyze},
-            query::expression,
-        },
+        test_helpers::{addition_context, expression, operator_names_analyze as analyze},
     };
 
     #[rstest::rstest]
@@ -734,11 +731,12 @@ impl SemScalarExpr {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_pattern_resolution {
     use crate::{
         ast::Dialect,
-        test_helpers::{membership::context_for, pattern::query},
+        test_helpers::{context_for, pattern_query as query},
     };
 
     #[rstest::rstest]
@@ -841,7 +839,7 @@ impl SemScalarExpr {
 
 #[cfg(test)]
 mod test_named_row_cast_does_not_accept_mismatched_field_count {
-    use crate::test_helpers::query::source_namespace_statement;
+    use crate::test_helpers::source_namespace_statement;
 
     #[test]
     fn named_row_cast_does_not_accept_mismatched_field_count() {
@@ -1146,9 +1144,8 @@ mod test_enforces_argument_limit {
         parse_statements,
         sem::SemAst,
         test_helpers::{
-            create_cache_context as test_helpers_create_cache_context,
-            grouping::groupings,
-            query::{grouping_table_context, resolve},
+            create_cache_context as test_helpers_create_cache_context, grouping_table_context,
+            groupings, resolve,
         },
     };
 
@@ -1413,10 +1410,7 @@ impl SemScalarExpr {
 #[cfg(test)]
 mod test_grouping_prefers_the_selected_source_over_an_output_alias {
 
-    use crate::{
-        names::FullName,
-        test_helpers::{query::source_namespace_statement, query_source_namespace as test_helpers},
-    };
+    use crate::{names::FullName, test_helpers, test_helpers::source_namespace_statement};
 
     #[test]
     fn grouping_prefers_the_selected_source_over_an_output_alias() {
@@ -1440,7 +1434,7 @@ mod test_binds_aliases_and_ordinals {
     use crate::{
         ast::Dialect,
         sem::QueryGrouping,
-        test_helpers::query::{output_index, resolve},
+        test_helpers::{output_index, resolve},
     };
 
     #[rstest::rstest]

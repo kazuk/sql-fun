@@ -2,18 +2,16 @@
 
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Column as AstColumn,
-        ColumnConstraint as AstColumnConstraint, ConstraintExtras as AstConstraintExtras,
-        CteBody as AstCteBody, DefaultPrivileges as AstDefaultPrivileges, Delete as AstDelete,
-        Dialect as AstDialect, ForeignTable as AstForeignTable, GeneratedColumnMode,
+        AlterCommand as AstAlterCommand, AlterConstraintFlags as AstAlterConstraintFlags,
+        AlterDefinition as AstAlterDefinition, AlterRelation as AstAlterRelation,
+        Column as AstColumn, ColumnConstraint as AstColumnConstraint,
+        ConstraintExtras as AstConstraintExtras, CteBody as AstCteBody,
+        DefaultPrivileges as AstDefaultPrivileges, Delete as AstDelete, Dialect as AstDialect,
+        Domain as AstDomain, ForeignTable as AstForeignTable, GeneratedColumnMode,
         Insert as AstInsert, Merge as AstMerge, PrivilegeObject as AstPrivilegeObject,
         Query as AstQuery, ReturningOption as AstReturningOption,
         StatementNode as AstStatementNode, Table as AstTable,
         TableConstraint as AstTableConstraint, Update as AstUpdate, With as AstWith,
-        ddl::{
-            AlterConstraintFlags as AstAlterConstraintFlags, AlterDefinition as AstAlterDefinition,
-            Domain as AstDomain,
-        },
     },
     context::ParseContext,
     engine_specific::{Postgres18Feature, Postgres18Syntax},
@@ -365,7 +363,8 @@ impl EngineFeatureValidation {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod sqlite_feature_tests {
     use crate::{
         ast::{Dialect, StatementNode},

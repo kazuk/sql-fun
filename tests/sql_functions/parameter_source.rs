@@ -1,7 +1,7 @@
 //! Compile source bindings through every PostgreSQL query shape and fragment path.
 
 use crate::IdWithName;
-use ::std::future::Future;
+use std::future::Future;
 use ::tokio_postgres::Client;
 
 struct Dto {

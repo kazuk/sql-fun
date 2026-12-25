@@ -40,7 +40,7 @@ mod test_analyze_constraint {
     use crate::{
         names::ColumnName,
         sem::{ColumnConstraint, PgBuiltInType},
-        test_helpers::foreign_keys as fk,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -50,19 +50,19 @@ mod test_analyze_constraint {
         #[case] target: &str,
         #[case] resolved: bool,
     ) -> testresult::TestResult {
-        let context = fk::parents();
-        let syntax = fk::postgres_column_constraint(&format!(
+        let context = test_helpers::parents();
+        let syntax = test_helpers::postgres_column_constraint(&format!(
             "ALTER TABLE a.child ADD FOREIGN KEY(id) REFERENCES {target}(id) ON UPDATE CASCADE"
         ));
         let (constraint, mut context) = ColumnConstraint::from_ast_and_report(
             &syntax,
             context,
-            &fk::name("a", "child"),
+            &test_helpers::foreign_keys_name("a", "child"),
             &ColumnName::from("id"),
         )?;
         let constraint = constraint.as_foreign_key().expect("foreign-key constraint");
         let expected = if resolved {
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         } else {
             None
         };
@@ -76,28 +76,33 @@ mod test_analyze_constraint {
         } else {
             assert_eq!(context.problems()[0].code(), "table_not_found");
         }
-        fk::reversed_path(&mut context);
+        test_helpers::reversed_path(&mut context);
         assert_eq!(constraint.primary_key_table(&context), expected);
         Ok(())
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_analyze_constraint_sqlite {
     use crate::{
         names::{ColumnName, FullName},
         sem::ColumnConstraint,
-        test_helpers::foreign_keys as fk,
+        test_helpers,
     };
 
     #[test]
     fn direct_sqlite_analysis_retains_the_canonical_target() -> testresult::TestResult {
-        let context = fk::apply_sqlite(fk::sqlite_context(), "CREATE TABLE Parent(id PRIMARY KEY)");
-        let syntax = fk::sqlite_column_constraint("CREATE TABLE child(id REFERENCES PARENT(id))");
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            test_helpers::foreign_keys_sqlite_context(),
+            "CREATE TABLE Parent(id PRIMARY KEY)",
+        );
+        let syntax =
+            test_helpers::sqlite_column_constraint("CREATE TABLE child(id REFERENCES PARENT(id))");
         let (result, context) = ColumnConstraint::from_ast_and_report(
             &syntax,
             context,
-            &fk::name("main", "child"),
+            &test_helpers::foreign_keys_name("main", "child"),
             &ColumnName::from("id"),
         )?;
         assert_eq!(

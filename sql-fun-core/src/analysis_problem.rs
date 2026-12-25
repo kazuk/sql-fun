@@ -1,4 +1,5 @@
 //! Presentation-neutral SQL analysis diagnostics.
+
 mod alter_column;
 mod array;
 mod call_argument;

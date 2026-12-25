@@ -1,7 +1,9 @@
 // Share the existing isolated real-server lifecycle fixture and guarded cleanup.
+mod check_submission;
 #[allow(dead_code)]
 #[path = "../../../sql-fun-client/tests/test_helpers/heavy.rs"]
-pub(crate) mod lifecycle;
+mod lifecycle;
+pub(crate) use self::check_submission::analyze_recovered_catalog;
 
 /// Starts an actual isolated server and connects over the normal authenticated
 /// transport. Each test owns its server; only Cargo's build cache is shared.

@@ -1,0 +1,26 @@
+id: import-root
+valid:
+  - "use self /* child */ ::child::Item;"
+  - "use crate::*;"
+  - "use ::serde as serialization;"
+  - 'use self::{alpha::{A, B}, beta::C};'
+  - 'pub use crate::{first::*, second::{Item as Alias, sub::Other}};'
+  - 'pub(crate) use ::serde::{Serialize, de::*};'
+  - 'pub(super) use std::fmt::Debug as Format;'
+  - 'pub(self) use {self::child::A, {::serde::*, crate::B}};'
+  - 'pub(in crate::a) use self::child::*;'
+  - 'macro_rules! local { () => {} } pub(crate) use local;'
+  - 'macro_rules! local { () => {} } pub(super) use {local, crate::X};'
+invalid:
+  - 'use child::Item;'
+  - 'pub use serde::Serialize;'
+  - 'pub(crate) use child::Item as Local;'
+  - 'pub(super) use child::*;'
+  - 'pub(self) use child::{X, Y};'
+  - 'pub(in crate::a) use {crate::A, child::B};'
+  - 'use {bad::*, self::ok::C};'
+  - 'use {std::fmt, {crate::X, bad::Y as Z}};'
+  - 'use ::std::fmt;'
+  - 'use local;'
+  - 'macro_rules! local { () => {} } pub(crate) use other;'
+  - 'mod other { macro_rules! local { () => {} } } pub(crate) use local;'

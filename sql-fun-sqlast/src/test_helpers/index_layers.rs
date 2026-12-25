@@ -1,13 +1,17 @@
-use crate::ast::{IndexExpression, ddl::Index};
-use crate::catalog_objects::Table;
-use crate::context::ParseContext as _;
-use crate::sem::AnalysisError;
-use crate::test_helpers::schema_layer;
+use crate::{
+    ast::{Index, IndexExpression},
+    catalog_objects::Table,
+    context::ParseContext as _,
+    sem::AnalysisError,
+    test_helpers::schema_layer,
+};
 
-use crate::context::SchemaFileContext;
-use crate::names::{FullName, SchemaName, TableName};
-use crate::sem::{CreateIndex, IndexElementCollection};
-use crate::test_helpers::TestParseContext;
+use crate::{
+    context::SchemaFileContext,
+    names::{FullName, SchemaName, TableName},
+    sem::{CreateIndex, IndexElementCollection},
+    test_helpers::TestParseContext,
+};
 use std::path::Path;
 
 pub(crate) fn index(schema: &str, table: &str, name: &str) -> CreateIndex {
@@ -113,8 +117,10 @@ pub(crate) fn index_statement() -> Result<Index, AnalysisError> {
 pub(crate) fn analyze_index_elements(
     elements: &[IndexExpression],
 ) -> Result<(IndexElementCollection, TestParseContext), AnalysisError> {
-    use crate::sem::{AliasSpec, DataSource, FromClause, ScalarAnalysisContext, WithClause};
-    use crate::test_helpers::{merge_views::column_definition, source_span};
+    use crate::{
+        sem::{AliasSpec, DataSource, FromClause, ScalarAnalysisContext, WithClause},
+        test_helpers::{merge_views::column_definition, source_span},
+    };
 
     let table = FullName::with_schema("public", "items");
     let mut context = TestParseContext::default();

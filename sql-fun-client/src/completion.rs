@@ -1,6 +1,6 @@
 use crate::{
     JsonRpcError, StreamingCollection, TcpJsonRpcClientAsyncError,
-    async_tokio::streaming::RequestSender,
+    async_tokio::RequestSender,
     payloads::{CollectionHandle, CollectionPage, CollectionReference, CollectionTraversal},
 };
 use std::{collections::HashMap, fmt::Write, future::Future, pin::Pin};

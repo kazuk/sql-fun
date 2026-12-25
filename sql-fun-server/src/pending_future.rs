@@ -3,8 +3,8 @@ use std::{
     task::{Context, Poll},
 };
 
-use futures_core::future::BoxFuture;
-use futures_util::{FutureExt, future::Shared};
+use ::futures_core::future::BoxFuture;
+use ::futures_util::{FutureExt, future::Shared};
 
 /// pending future
 #[derive(Clone, Debug)]

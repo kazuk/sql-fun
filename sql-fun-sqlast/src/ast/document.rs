@@ -1,11 +1,8 @@
 mod analysis;
 mod deparse;
-
-mod projection_walk;
-
 #[path = "postgres/document.rs"]
 mod postgres;
-
+mod projection_walk;
 #[path = "document_validation.rs"]
 mod validation;
 

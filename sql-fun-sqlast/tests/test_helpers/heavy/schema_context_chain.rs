@@ -1,7 +1,8 @@
-use crate::test_helpers::heavy;
-use crate::test_helpers::schema_context_chain::{load_layer, load_schema};
-use ::sql_fun_sqlast::ParsedSchemaDump;
-use ::sql_fun_sqlast::context::BaseContext;
+use crate::test_helpers::{
+    heavy,
+    schema_context_chain::{load_layer, load_schema},
+};
+use ::sql_fun_sqlast::{ParsedSchemaDump, context::BaseContext};
 
 use ::sql_fun_sqlast::{PostgresDialect, context::FrozenBaseContext};
 use std::path::Path;

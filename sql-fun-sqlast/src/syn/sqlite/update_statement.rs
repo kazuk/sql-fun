@@ -87,7 +87,7 @@ mod test_update_conversion {
     }
 }
 
-use turso_parser::ast::Set as SetIn;
+use ::turso_parser::ast::Set as SetIn;
 
 /// set clause of update statement
 #[derive(derive_getters::Getters, Debug)]

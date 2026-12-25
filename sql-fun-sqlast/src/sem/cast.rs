@@ -1,18 +1,15 @@
 use crate::catalog_objects::Type;
 use std::sync::Arc;
 
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     ast::{
+        CastContext as AstCastContext, CastMethod as AstCastMethod, CreateCast as AstCreateCast,
         ObjectKind, ObjectTarget, TypeName,
-        create_cast::{
-            CastContext as AstCastContext, CastMethod as AstCastMethod, CreateCast as AstCreateCast,
-        },
     },
     context::ParseContext,
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, TypeReference,
-        ownership::RequestedIdentity,
+        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, SemanticVisitor,
+        TypeReference, ownership::RequestedIdentity,
     },
 };
 
@@ -580,10 +577,7 @@ mod application_tests {
         context::ParseContext,
         names::FullName,
         sem::{TypeReference, cast_resolution::CastResolution},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[rstest::rstest]

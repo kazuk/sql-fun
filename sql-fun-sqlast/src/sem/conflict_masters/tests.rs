@@ -4,7 +4,7 @@ use crate::{
     context::{BaseParseContext, ConflictInfoRead, SchemaFileContext},
     names::{FullName, SchemaName},
     sem::{CatalogNameLookup, ParseContext, conflict_masters::lookup_collation},
-    test_helpers::conflict_masters as test_helpers,
+    test_helpers,
 };
 
 #[test]

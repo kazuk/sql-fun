@@ -160,8 +160,7 @@ impl ViewSchema {
         &self,
         name: &::sql_fun_sqlast::names::FullName,
     ) -> Result<FrozenBaseContext, String> {
-        use ::sql_fun_sqlast::context::BaseParseContext;
-        use ::sql_fun_sqlast::context::ViewInfoWrite;
+        use ::sql_fun_sqlast::context::{BaseParseContext, ViewInfoWrite};
 
         let view = self
             .context()

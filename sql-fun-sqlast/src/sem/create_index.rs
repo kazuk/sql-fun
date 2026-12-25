@@ -1,30 +1,26 @@
-use crate::sem::{CatalogNameLookup, TableId};
 mod arbiter;
 mod ddl;
-pub(super) use self::ddl::ConstraintIndex;
 mod settings;
 mod target;
 
+pub(super) use self::ddl::ConstraintIndex;
 pub(crate) use self::target::IndexTargetBehavior;
-pub use self::target::IndexTargetBinding;
+pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
 
-pub use self::settings::IndexStorageValue;
+use crate::sem::{CatalogNameLookup, TableId};
 
 use crate::{
     catalog_objects::Table,
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
-        SourcePathWithSpan,
+        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan,
         problem::IndexProblemKind,
-        traversal::{
-            ColumnReferenceKind, ColumnRenamer, RelationRenamer, SemanticVisitor,
-            SemanticVisitorMut, optional,
-        },
+        traversal::{ColumnReferenceKind, ColumnRenamer, RelationRenamer, optional},
     },
 };
 
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 /// Index item sort order
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]

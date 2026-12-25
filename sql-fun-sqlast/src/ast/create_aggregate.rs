@@ -8,7 +8,7 @@ use crate::{
     error::AnalysisError,
     syn::{self, ListOpt, Opt, ScanToken},
 };
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 #[derive(Clone, Debug)]
 pub(crate) struct CreateAggregate {

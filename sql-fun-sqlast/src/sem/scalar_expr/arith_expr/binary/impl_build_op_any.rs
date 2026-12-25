@@ -1,9 +1,8 @@
-use crate::sem::CommonType;
-use crate::sem::OperatorLookupService;
 use crate::{
     names::OperatorName,
     sem::{
-        AnalysisError, ParseContext, PgBuiltInType, SemScalarExpr,
+        AnalysisError, CommonType, OperatorLookupService, ParseContext, PgBuiltInType,
+        SemScalarExpr,
         scalar_expr::arith_expr::{
             AnyBinaryCallSite, UndefinedOperatorAnyCallSite, binary::BinaryCastCandidate,
         },
@@ -37,9 +36,8 @@ mod test_build_op_any {
             PgBuiltInType, SemAst, SemScalarExpr, TypeDefinition, TypeReference,
             scalar_expr::{ArrayExpr, ScalarConstExpr},
         },
-        test_helpers::{
-            TestParseContext, create_cache_context, quantified, quantified_any as test_helpers,
-        },
+        test_helpers,
+        test_helpers::{TestParseContext, create_cache_context},
     };
 
     #[rstest::rstest]
@@ -136,7 +134,7 @@ mod test_build_op_any {
         #[case] domain: &str,
         #[case] coercion: bool,
     ) -> testresult::TestResult {
-        let mut context = quantified::domains();
+        let mut context = test_helpers::domains();
         let target = if domain == "amount[]" {
             "public.amount".parse::<TypeReference>()?
         } else if coercion {
@@ -222,7 +220,7 @@ mod test_build_op_any {
         #[case] failure: Option<&str>,
     ) -> testresult::TestResult {
         let mut cache_context = create_cache_context();
-        let context = test_helpers::schema()?;
+        let context = test_helpers::quantified_any_schema()?;
         let analyzed = SemAst::from_ast(
             &parse_statements(&format!("SELECT {expression}"), Dialect::postgres())
                 .next()

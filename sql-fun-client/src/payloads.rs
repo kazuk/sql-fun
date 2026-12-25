@@ -17,15 +17,6 @@ mod report_lint_expectations;
 mod tokenize_sql;
 mod traversal;
 
-pub use self::list_object::{
-    ListObjectArgs, ListObjectKind, ObjectSummary, ResourceId, ResourceName,
-    decode_resource_component, decode_resource_id, decode_resource_name, encode_resource_component,
-    encode_resource_name,
-};
-pub use self::tokenize_sql::{SqlToken, TokenCategory, TokenizeSqlArgs};
-
-pub use self::traversal::{CollectionPage, CollectionReference, CollectionTraversal};
-
 pub use self::{
     analyze_query::{
         AccessKind, AnalyzeQueryArgs, AnalyzeQueryInput, AnalyzeQueryItem, AnalyzeQueryResponse,
@@ -83,8 +74,15 @@ pub use self::{
     initialize_schema::{
         EngineDialect, EngineVersion, ExtensionSpec, InitializeSchemaArgs, SchemaContext,
     },
+    list_object::{
+        ListObjectArgs, ListObjectKind, ObjectSummary, ResourceId, ResourceName,
+        decode_resource_component, decode_resource_id, decode_resource_name,
+        encode_resource_component, encode_resource_name,
+    },
     object_kind::ObjectKind,
     report_lint_expectations::{ReportLintExpectationsArgs, ReportLintExpectationsResponse},
+    tokenize_sql::{SqlToken, TokenCategory, TokenizeSqlArgs},
+    traversal::{CollectionPage, CollectionReference, CollectionTraversal},
 };
 
 use std::path::PathBuf;
@@ -128,7 +126,7 @@ pub struct TextPosition {
 
 #[cfg(test)]
 mod test_text_position {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::payloads::TextPosition;
 

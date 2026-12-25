@@ -1,5 +1,10 @@
-pub(crate) mod results;
-pub(crate) mod session;
+mod results;
+mod session;
+
+pub(crate) use self::{
+    results::{column_access_response, diagnostic_response},
+    session::{SessionInputs, context, peer, renderer},
+};
 
 pub(crate) struct StructuredFile(::tempfile::NamedTempFile);
 impl StructuredFile {

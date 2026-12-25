@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use crate::{
     context::{BaseParseContext, ParseContext},
     names::{ColumnName, FullName},
@@ -488,9 +491,6 @@ impl FunctionOverloadCollection {
         Some((selection, rank))
     }
 }
-
-#[cfg(test)]
-mod tests;
 
 impl FunctionOverloadCollection {
     pub(crate) fn call_signatures(

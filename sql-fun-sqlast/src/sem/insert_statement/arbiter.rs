@@ -1,7 +1,6 @@
-use crate::sem::definition::Catalog;
 use crate::{
     names::{ColumnName, FullName, TableName},
-    sem::Constraint,
+    sem::{Constraint, definition::Catalog},
 };
 
 /// The completed lookup outcome for an explicit ON CONSTRAINT reference.

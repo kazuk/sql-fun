@@ -1,11 +1,11 @@
 //! Stage dependent metadata before committing one catalog identity transition.
 
-use crate::context::dependency::DependencyIdentity;
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Table,
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
+        dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},

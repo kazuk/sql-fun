@@ -4,8 +4,7 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use crate::test_helpers::heavy::qualified_columns as heavy;
-use crate::test_helpers::qualified_columns::assert_problem_code;
+use crate::test_helpers::{assert_problem_code, heavy};
 use ::sql_fun_sqlast::{context::BaseParseContext, names::FullName};
 
 #[rstest::rstest]
@@ -19,7 +18,7 @@ fn binds_canonical_table_identity(
     #[case] schema: &str,
     #[case] table: &str,
 ) -> testresult::TestResult {
-    let analyzed = heavy::analyze(sql, Some("chosen"))?;
+    let analyzed = heavy::qualified_columns_analyze(sql, Some("chosen"))?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -42,7 +41,7 @@ fn binds_canonical_table_identity(
 
 #[test]
 fn same_named_relations_keep_distinct_qualified_bindings() -> testresult::TestResult {
-    let analyzed = heavy::analyze("SELECT a.t.id, b.t.id FROM a.t, b.t", None)?;
+    let analyzed = heavy::qualified_columns_analyze("SELECT a.t.id, b.t.id FROM a.t, b.t", None)?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -92,7 +91,7 @@ fn retains_failed_qualified_lookup(
     #[case] sql: &str,
     #[case] code: &str,
 ) -> testresult::TestResult {
-    let analyzed = heavy::analyze(sql, Some("chosen"))?;
+    let analyzed = heavy::qualified_columns_analyze(sql, Some("chosen"))?;
     assert_problem_code(analyzed.context(), code);
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let result = query.result_columns().get_column_at(0).unwrap();
@@ -109,7 +108,7 @@ fn retains_failed_qualified_lookup(
 
 #[test]
 fn omitted_database_settings_leave_catalog_qualifier_unknown() -> testresult::TestResult {
-    let analyzed = heavy::analyze("SELECT chosen.a.t.id FROM a.t", None)?;
+    let analyzed = heavy::qualified_columns_analyze("SELECT chosen.a.t.id FROM a.t", None)?;
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let failure = query
         .result_columns()
@@ -195,7 +194,7 @@ fn related_database_does_not_resolve_or_publish_wrapper() -> testresult::TestRes
 #[case::update("UPDATE a.u SET id = a.u.id RETURNING a.u.id")]
 #[case::delete("DELETE FROM a.u WHERE a.u.id = 1 RETURNING a.u.id")]
 fn dml_consumes_the_same_qualified_bindings(#[case] sql: &str) -> testresult::TestResult {
-    let analyzed = heavy::analyze(sql, Some("chosen"))?;
+    let analyzed = heavy::qualified_columns_analyze(sql, Some("chosen"))?;
     let ast = analyzed.ast();
     let columns = if let Some(statement) = ast.as_insert() {
         statement.result_columns()
@@ -220,7 +219,7 @@ fn dml_consumes_the_same_qualified_bindings(#[case] sql: &str) -> testresult::Te
 
 #[test]
 fn missing_column_retains_the_selected_relation() -> testresult::TestResult {
-    let analyzed = heavy::analyze("SELECT a.t.absent FROM a.t", None)?;
+    let analyzed = heavy::qualified_columns_analyze("SELECT a.t.absent FROM a.t", None)?;
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let result = query.result_columns().get_column_at(0).unwrap();
     assert_eq!(

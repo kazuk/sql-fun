@@ -2,10 +2,8 @@ use crate::{
     ast::Dialect,
     sem::{
         AnalysisError, InputTypeConstraint, ParseContext, PgBuiltInType, SemScalarExpr,
-        TypeReference,
-        parameter_resolution::ParameterResolution,
-        scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        SemanticVisitor, SemanticVisitorMut, TypeReference,
+        parameter_resolution::ParameterResolution, scalar_expr::SemScalarExprNode,
     },
 };
 
@@ -232,7 +230,7 @@ impl NullTestExpr {
 mod test_null_test_infers_any {
     use crate::{
         ast::Dialect, context::ParseContext, sem::PgBuiltInType,
-        test_helpers::public_analysis::analyze,
+        test_helpers::public_analysis_analyze as analyze,
     };
 
     use std::collections::BTreeMap;

@@ -1,6 +1,5 @@
 use crate::context::{BaseContext, FrozenBaseContext};
-use ::sql_fun_core::SqlFunArgs;
-use ::sql_fun_core::SqlFunMetadataCollection;
+use ::sql_fun_core::{SqlFunArgs, SqlFunMetadataCollection};
 use std::path::Path;
 
 /// Load real builtin metadata per call to verify the selected analysis environment.

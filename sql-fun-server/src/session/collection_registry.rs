@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::{
     collections::HashMap,
     num::NonZeroUsize,
@@ -5,8 +8,7 @@ use std::{
 };
 
 use ::serde_json::Value;
-use ::sql_fun_server_api::Collection;
-use sql_fun_server_api::payloads::CollectionHandle;
+use ::sql_fun_server_api::{Collection, payloads::CollectionHandle};
 
 static HANDLE_IDS: HandleIdAllocator = HandleIdAllocator::new();
 
@@ -114,9 +116,6 @@ impl<'ctx> CollectionRegistry<'ctx> {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;
 
 /// Type erasure keeps concrete storage and JSON mappings out of the registry.
 trait CollectionSource {

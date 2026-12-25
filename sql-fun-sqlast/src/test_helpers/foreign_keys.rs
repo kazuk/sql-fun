@@ -1,12 +1,15 @@
 //! Small explicit catalog and SQL fixtures for foreign-key binding contracts.
 
 #[cfg(feature = "sqlite")]
-use crate::{
-    ast::Dialect,
-    parse_statements,
-    sem::SemAst,
-    test_helpers::{column_definition::parse_create_table, create_cache_context},
-};
+use crate::ast::Dialect;
+#[cfg(feature = "sqlite")]
+use crate::parse_statements;
+#[cfg(feature = "sqlite")]
+use crate::sem::SemAst;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::column_definition::parse_create_table;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::create_cache_context;
 
 use crate::{
     ast::{

@@ -1,7 +1,6 @@
 //! `PostgreSQL` parsing through the public statement iterator.
 
-use ::sql_fun_sqlast::ast::Dialect;
-use ::sql_fun_sqlast::parse_statements;
+use ::sql_fun_sqlast::{ast::Dialect, parse_statements};
 
 #[rstest::rstest]
 #[case::unsupported_statement("VACUUM items")]

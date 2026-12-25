@@ -1,37 +1,44 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use crate::sem::ColumnConstraintTrait;
-use crate::sem::TableExpression;
+mod column_def;
 mod ddl;
 mod generated_sequences;
-pub(crate) mod relation;
-pub use self::column_def::{ColumnCollation, ColumnDefinition};
-pub(crate) use self::generated_sequences::GeneratedSequences;
-pub use self::relation::{
-    InheritanceChange, PartitionChange, PartitionChild, RangeComponent, TablePartitionBound,
-    TypedTableChange,
+mod relation;
+
+#[cfg(test)]
+pub(crate) use self::relation::InheritedRow;
+pub use self::{
+    column_def::{ColumnCollation, ColumnDefinition},
+    relation::{
+        InheritanceChange, InheritanceProblem, PartitionChange, PartitionChild, RangeComponent,
+        TablePartitionBound, TypedTableChange,
+    },
 };
+pub(crate) use self::{
+    generated_sequences::GeneratedSequences,
+    relation::{Relation, Strategy},
+};
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::{
     ast::{CreateTableMode, Dialect},
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, CheckConstraint,
-        ColumnAttributeAction, ColumnConstraint, ColumnDrop, ColumnDropOutcome,
-        ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
+        ColumnAttributeAction, ColumnConstraint, ColumnConstraintTrait, ColumnDrop,
+        ColumnDropOutcome, ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
         DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr,
         InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity,
-        RuleIdentity, RuleReferences, SemScalarExpr, SequenceId, SourcePathWithSpan,
-        SystemColumnRef, TriggerReferences, TypeReference,
+        RuleIdentity, RuleReferences, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        SequenceId, SourcePathWithSpan, SystemColumnRef, TableExpression, TriggerReferences,
+        TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
-        traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
+        traversal::RelationRenamer,
     },
 };
 use std::collections::{HashMap, HashSet};
-
-mod column_def;
 
 /// columns in table
 #[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -326,7 +333,7 @@ impl ColumnCollection {
 mod test_table_row_returns_do_not_inherit_storage_constraints {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::query::{output_type, table_function_query},
+        test_helpers::{output_type, table_function_query},
     };
 
     #[test]
@@ -548,7 +555,8 @@ mod test_create_table_clone {
         context::{BaseParseContext, TableInfoWrite},
         names::ColumnName,
         sem::ParseContext,
-        test_helpers::{TestParseContext, schema_layer, table_clone as test_helpers},
+        test_helpers,
+        test_helpers::{TestParseContext, schema_layer},
     };
     use std::path::Path;
 
@@ -1158,10 +1166,7 @@ impl CreateTable {
 
 #[cfg(test)]
 mod test_rename_owned_index {
-    use crate::{
-        context::BaseParseContext, names::FullName, sem::ReplicaIdentity,
-        test_helpers::column_attributes as catalog,
-    };
+    use crate::{context::BaseParseContext, names::FullName, sem::ReplicaIdentity, test_helpers};
 
     #[rstest::rstest]
     #[case::owned(Some("t_key"), true)]
@@ -1172,7 +1177,7 @@ mod test_rename_owned_index {
         #[case] constraint: Option<&str>,
         #[case] applicable: bool,
     ) -> testresult::TestResult {
-        let context = catalog::seed(
+        let context = test_helpers::seed(
             "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY, CONSTRAINT checked CHECK (TRUE))",
             "17",
         )?;
@@ -1181,17 +1186,20 @@ mod test_rename_owned_index {
         } else {
             "t_key"
         };
-        let context =
-            catalog::apply(context, "CREATE UNIQUE INDEX standalone ON t (id)")?.into_context();
+        let context = test_helpers::column_attributes_apply(
+            context,
+            "CREATE UNIQUE INDEX standalone ON t (id)",
+        )?
+        .into_context();
         let old = FullName::with_schema("public", selected);
         let new = FullName::with_schema("public", "renamed");
-        let result = catalog::apply(
+        let result = test_helpers::column_attributes_apply(
             context,
             &format!("ALTER TABLE t REPLICA IDENTITY USING INDEX {selected}"),
         )?;
         let mut table = result
             .context()
-            .get_table(&catalog::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap()
             .clone();
         let original = table.clone();
@@ -1675,16 +1683,14 @@ impl CreateTable {
 #[cfg(test)]
 mod test_create_result_and_catalog_retain_composite_and_unnamed_foreign_keys {
     use crate::{
-        context::TableInfoRead,
-        names::ColumnName,
-        test_helpers::{foreign_keys as fk, ownership::apply_ownership_sql},
+        context::TableInfoRead, names::ColumnName, test_helpers, test_helpers::apply_ownership_sql,
     };
 
     #[test]
     fn create_result_and_catalog_retain_composite_and_unnamed_foreign_keys()
     -> testresult::TestResult {
-        let context = fk::apply(
-            fk::context(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
             "CREATE TABLE a.parent(x integer, y integer, PRIMARY KEY(x,y), UNIQUE(y,x))",
         );
         let pair = apply_ownership_sql(
@@ -1704,7 +1710,7 @@ mod test_create_result_and_catalog_retain_composite_and_unnamed_foreign_keys {
         );
         let context = pair.into_context();
         let child = context
-            .get_table_impl(fk::name("a", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         assert_eq!(child.foreign_keys().count(), 3);
         assert_eq!(
@@ -1966,7 +1972,7 @@ impl CreateTable {
 
 #[cfg(test)]
 mod test_primary_key_columns {
-    use crate::{context::TableInfoRead, names::ColumnName, test_helpers::foreign_keys as fk};
+    use crate::{context::TableInfoRead, names::ColumnName, test_helpers};
 
     #[rstest::rstest]
     #[case::unnamed_inline("id integer PRIMARY KEY", vec![ColumnName::from("id")])]
@@ -1979,13 +1985,13 @@ mod test_primary_key_columns {
         #[case] definition: &str,
         #[case] expected: Vec<ColumnName>,
     ) {
-        let context = fk::apply(
-            fk::context(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
             &format!("CREATE TABLE a.parent({definition})"),
         );
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let table = context
-            .get_table_impl(fk::name("a", "parent").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "parent").full_name())
             .unwrap();
         let actual: Vec<_> = table.primary_key_columns().into_iter().cloned().collect();
         assert_eq!(actual, expected);
@@ -2106,14 +2112,14 @@ impl ColumnCollection {
 
 #[cfg(test)]
 mod test_foreign_key_reference_columns {
-    use crate::{
-        context::TableInfoRead,
-        test_helpers::{foreign_keys as fk, ownership::apply_ownership_sql},
-    };
+    use crate::{context::TableInfoRead, test_helpers, test_helpers::apply_ownership_sql};
 
     #[test]
     fn omitted_reference_columns_require_a_postgres_primary_key() -> testresult::TestResult {
-        let context = fk::apply(fk::context(), "CREATE TABLE a.parent(id integer)");
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
+            "CREATE TABLE a.parent(id integer)",
+        );
         let pair = apply_ownership_sql(
             context,
             "CREATE TABLE a.child(parent_id integer, FOREIGN KEY(parent_id) REFERENCES parent)",
@@ -2130,7 +2136,7 @@ mod test_foreign_key_reference_columns {
         );
         assert!(
             context
-                .get_table_impl(fk::name("a", "child").full_name())
+                .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
                 .is_none()
         );
         Ok(())
@@ -2139,13 +2145,16 @@ mod test_foreign_key_reference_columns {
     #[cfg(feature = "sqlite")]
     #[test]
     fn sqlite_foreign_key_source_columns_ignore_ascii_case() -> testresult::TestResult {
-        let context = fk::apply_sqlite(fk::sqlite_context(), "CREATE TABLE parent(id PRIMARY KEY)");
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            test_helpers::foreign_keys_sqlite_context(),
+            "CREATE TABLE parent(id PRIMARY KEY)",
+        );
         let sql =
             r#"CREATE TABLE child("ID", CONSTRAINT fk FOREIGN KEY("id") REFERENCES parent(id))"#;
-        let context = fk::apply_sqlite(context, sql);
+        let context = test_helpers::foreign_keys_apply_sqlite(context, sql);
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let child = context
-            .get_table_impl(fk::name("main", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("main", "child").full_name())
             .unwrap();
         assert!(
             child

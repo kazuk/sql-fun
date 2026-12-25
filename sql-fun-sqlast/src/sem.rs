@@ -1,5 +1,6 @@
 #![doc = include_str!("sem.md")]
 
+mod activation;
 mod alter_column;
 mod alter_column_definition;
 mod alter_column_type;
@@ -12,85 +13,44 @@ mod alter_seq;
 mod alter_table;
 mod analysis_state;
 mod ast;
-pub(crate) mod transform;
-pub use transform::{CreateTransform, TransformDefinition, TransformIdentity, TransformRoutine};
-pub(crate) mod cast;
-pub(crate) mod cast_resolution;
-pub use cast::CreateCast;
-mod collation_ddl;
-pub use collation_ddl::{CreateCollation, DropCollation};
-mod conversion_encoding;
-mod create_conversion;
-mod create_language;
-pub use conversion_encoding::{DefaultConversionKey, Encoding, EncodingPair};
-pub use create_conversion::{ConversionDefinition, ConversionFailure, CreateConversion};
-pub use create_language::{CreateLanguage, LanguageDefinition};
+mod cast;
+mod cast_resolution;
 mod client_type;
+mod collation_ddl;
 mod column_addition;
 mod column_constraints;
-mod table_expression;
-pub(crate) use table_expression::TableExpression;
 mod column_drop;
 mod column_rename;
 mod common_type;
-pub(crate) mod conflict_info;
-pub(crate) mod conflict_masters;
+mod conflict_info;
+mod conflict_masters;
 mod constraint;
+mod conversion_encoding;
 mod create_access_method;
-mod create_operator_class;
-mod mapping;
-pub use mapping::{AlterTextSearchConfiguration, MappingFailure, MappingOperation, MappingState};
-mod create_text_search_configuration;
-mod create_text_search_dictionary;
-mod create_text_search_parser;
-mod create_text_search_template;
-pub use create_operator_class::{ClassFailure, CreateOperatorClass};
-mod drop_operator_class;
-pub(crate) mod operator_family;
-pub use drop_operator_class::DropOperatorClass;
-pub use operator_family::DropOperatorFamily;
-pub use operator_family::{
-    AlterOperatorFamily, CreateOperatorFamily, OperatorFamily, OperatorFamilyKey,
-    OperatorFamilyMember,
-};
 mod create_base_type;
-pub use self::create_base_type::{
-    BaseTypeDeclaration, BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange,
-    RejectedBaseType,
-};
-pub use self::create_comp_type::CompositeFieldDefinition;
-pub use self::pg_type::{BaseTypeOptions, PhysicalTypeLayout, ShellTypeDefinition, TypeStorage};
 mod create_comp_type;
+mod create_conversion;
 mod create_domain;
 mod create_enum_type;
 mod create_event_trigger;
 mod create_foreign_data_wrapper;
-pub use crate::ast::event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode};
-pub use create_event_trigger::EventTriggerChange;
-pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, EventTriggerEvent};
-pub use create_table::relation::InheritanceProblem;
-mod create_foreign_table;
-pub use create_foreign_table::{
-    AlterForeignTable, CreateForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem,
-    ForeignOperation, ForeignOptionChange, ForeignTableDefinition, ForeignTableId,
-    MissingForeignServer,
-};
 mod create_foreign_server;
+mod create_foreign_table;
 mod create_function;
-mod create_operator;
-mod user_mapping;
-pub use create_operator::{
-    AlterOperator, CascadeRemoval, CascadeTarget, CreateOperator, DropOperator, DropOperatorTarget,
-    EstimatorSetting, OperatorIdentity, OperatorLinks, OperatorOperands,
-};
 mod create_index;
+mod create_language;
+mod create_operator;
+mod create_operator_class;
 mod create_rule;
 mod create_schema;
 mod create_seq;
 mod create_table;
-pub(crate) use create_table::relation::Strategy as PartitionStrategy;
 mod create_table_as;
-pub(crate) mod create_trigger;
+mod create_text_search_configuration;
+mod create_text_search_dictionary;
+mod create_text_search_parser;
+mod create_text_search_template;
+mod create_trigger;
 mod create_view;
 mod cte;
 mod cursor_info;
@@ -101,94 +61,79 @@ mod definition;
 mod delete_statement;
 mod deprecated_lint;
 mod dml_target;
-pub(crate) mod drop_function;
-mod drop_procedure;
-pub use dml_target::{DmlTarget, DmlViewTarget};
-pub use drop_procedure::DropProcedure;
 mod drop_cast;
 mod drop_extension;
+mod drop_function;
 mod drop_index;
+mod drop_operator_class;
+mod drop_procedure;
+mod drop_rule_ast;
 mod drop_schema;
 mod drop_sequence;
-mod drop_type;
-mod rename_schema;
-pub use self::drop_extension::DropExtension;
-pub use self::drop_index::{DropIndex, DropIndexTarget};
-pub use self::drop_schema::{DropSchema, SchemaTarget};
-pub use self::drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget};
-pub use self::rename_schema::RenameSchema;
-pub use drop_cast::DropCast;
-pub use drop_type::DropType;
-mod drop_view;
-pub use self::drop_view::{DropView, DropViewLookup, DropViewTarget};
-mod extension_membership;
-pub use extension_membership::{ExtensionMembershipChange, ExtensionMembershipRejection};
-
-pub(crate) use drop_function::RemovalCause;
-pub use drop_function::{DropFunction, RemovalCause as ViewDropCause};
-mod drop_rule_ast;
 mod drop_trigger;
+mod drop_type;
+mod drop_view;
 mod engine_features;
+mod extension_membership;
 mod foreign_key_target;
 mod from_clause;
 mod insert_statement;
+mod mapping;
 mod merge_statement;
 mod name_analysis;
 mod object_info;
-pub use self::pg_type::BoundTypeReference;
-pub use crate::context::operator_lookup::OperatorLookupService;
+mod operator_family;
 mod operators;
 mod overload_rank;
-mod privileges;
-pub use self::privileges::{
-    DeclaredPrivilege, ObjectPrivilegeChange, ObjectPrivilegeDeclaration, PrivilegeOperation,
-    PrivilegeRole, RoleMembershipDeclaration,
-};
-mod activation;
-pub(crate) mod ownership;
+mod ownership;
 mod parameter_constraints;
-pub(crate) mod parameter_resolution;
-pub(crate) mod pg_type;
+mod parameter_resolution;
+mod pg_type;
+mod privileges;
 pub mod problem;
+mod procedure_call;
 mod query;
 mod query_access;
 mod query_metadata;
 mod relation_alteration;
-pub use self::relation_alteration::{TableAlterRequest, TypeRename};
+mod rename_schema;
 mod replica_identity;
 mod resolution;
 mod resolved_types;
 mod row_security;
-pub use activation::{
-    ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome, ActivationSelector,
-};
-mod procedure_call;
 mod sampling_method;
 mod scalar_expr;
-pub use self::procedure_call::{ProcedureBinding, ProcedureCall, ProcedureCandidate};
-pub(crate) mod search_path;
+mod search_path;
 mod select_statement;
 mod sem_ast_analysis;
 mod source_flag;
 mod sqlite_maintenance;
+mod table_expression;
 mod top_level_statement;
-pub use sqlite_maintenance::{
-    AnalyzeTarget, OptimizeIndexSelection, OptimizeIndexTarget, ReindexSelection, ReindexTarget,
-    RejectedMaintenance, SqliteMaintenance, VacuumOperation,
-};
-pub(crate) mod traversal;
-pub use self::deprecated_lint::{DeprecatedObservation, DeprecatedObservations};
-pub(crate) mod type_system;
+mod transform;
+mod traversal;
+mod type_system;
 mod update_statement;
+mod user_mapping;
 mod variable_set;
 mod view_definition;
 mod view_like;
-pub(crate) mod view_write;
+mod view_write;
 mod wildcard_expansion;
 mod with_typmod;
+
 #[cfg(test)]
-pub(crate) use self::conflict_info::infer_from_catalog;
+pub(crate) use self::parameter_resolution::inference_runs;
+#[cfg(test)]
+pub(crate) use self::search_path::search_schemas;
 pub use self::{
+    activation::{
+        ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome, ActivationSelector,
+    },
+    alter_column::{
+        AlterColumnAttributes, ColumnAttributeAction, ColumnAttributeBinding,
+        ColumnAttributeOption, ColumnStatisticsTarget,
+    },
     alter_column_definition::AlterColumnDefinition,
     alter_column_type::{AlterColumnType, ColumnTypeConversion},
     alter_constraint::{
@@ -196,19 +141,84 @@ pub use self::{
         DropConstraintOptions,
     },
     alter_function::{AlterFunction, FunctionVolatility, ParallelSafety},
+    alter_index::{
+        AlterIndex, IndexAlteration, IndexStatisticsChange, IndexStorageChange,
+        IndexStorageParameter, IndexTarget,
+    },
+    alter_owner::{AlterOwner, OwnershipArgumentFailure, OwnershipLookup},
     alter_procedure::{AlterProcedure, ProcedureAction, ProcedureAttribute, ProcedureSetting},
+    alter_seq::{
+        AlterSequence, SequenceDependency, SequenceLookup, SequenceRename, SequenceSchemaMove,
+    },
+    alter_table::{AlterTable, AlterView, ViewAlterRejection},
+    analysis_state::AnalysisState,
+    cast::{CastContext, CastDefinition, CastMethod, CreateCast, ResolvedCast},
+    cast_resolution::CastResolution,
+    client_type::parse_client_type,
+    collation_ddl::{CreateCollation, DropCollation},
+    column_addition::ColumnAddition,
+    column_constraints::{
+        AttrDeferrabilityColumnConstraint, AttrDeferredColumnConstraint,
+        AttrImmediateColumnConstraint, CheckColumnConstraint, CollateColumnConstraint,
+        ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnNullabilityConstraint,
+        DefaultColumnConstraint, ExclusionColumnConstraint, ForeignKeyColumnConstraint,
+        GeneratedColumnConstraint, IdentityColumnConstraint, PrimaryKeyColumnConstraint,
+        UniqueColumnConstraint,
+    },
     column_drop::{
         ColumnDrop, ColumnDropOutcome, DropDependency, DropDependencyDecision, DropDependencyKind,
         DropKnowledgeGap,
     },
     column_rename::ColumnRename,
+    conflict_info::{CatalogNameLookup, ConflictArbiterInference},
+    conflict_masters::{
+        CatalogTypeIdentity, CollationDefinition, CollationIdentity, DatabaseCollation,
+        OperatorClassDefinition, OperatorFamilyIdentity,
+    },
+    constraint::{CheckConstraint, Constraint, PrimaryKeyConstraint},
+    conversion_encoding::{DefaultConversionKey, Encoding, EncodingPair},
     create_access_method::{AccessMethodDefinition, CreateAccessMethod},
+    create_base_type::{
+        BaseTypeDeclaration, BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange,
+        RejectedBaseType,
+    },
+    create_comp_type::{CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType},
+    create_conversion::{ConversionDefinition, ConversionFailure, CreateConversion},
+    create_domain::CreateDomain,
+    create_enum_type::{CreateEnum, EnumLabelAlteration},
+    create_event_trigger::{
+        CreateEventTrigger, EventTriggerChange, EventTriggerDefinition, EventTriggerEvent,
+    },
     create_foreign_data_wrapper::{CreateForeignDataWrapper, FdwRoutineBinding, FdwRoutineOutcome},
     create_foreign_server::{
         CreateForeignServer, ForeignServerDeclaration, ForeignServerDefinition,
         ServerWrapperResolution,
     },
+    create_foreign_table::{
+        AlterForeignTable, CreateForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem,
+        ForeignOperation, ForeignOptionChange, ForeignTableDefinition, ForeignTableId,
+        MissingForeignServer,
+    },
+    create_function::{AggregateSupport, CreateFunction},
+    create_index::{
+        CreateIndex, IndexElement, IndexElementWithOrder, IndexId, IndexStorageValue,
+        IndexTargetBinding, SortOrder,
+    },
+    create_language::{CreateLanguage, LanguageDefinition},
+    create_operator::{
+        AlterOperator, CascadeRemoval, CascadeTarget, CreateOperator, DropOperator,
+        DropOperatorTarget, EstimatorSetting, OperatorIdentity, OperatorLinks, OperatorOperands,
+    },
+    create_operator_class::{ClassFailure, CreateOperatorClass},
     create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity, RuleReferences},
+    create_schema::CreateSchema,
+    create_seq::{CreateSequence, SequenceId},
+    create_table::{
+        ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable,
+        InheritanceChange, InheritanceProblem, PartitionChange, PartitionChild, RangeComponent,
+        TableId, TablePartitionBound, TypedTableChange,
+    },
+    create_table_as::CreateTableAs,
     create_text_search_configuration::{
         ConfigurationCopy, ConfigurationSource, CreateTextSearchConfiguration,
         TextSearchConfigurationDefinition, TextSearchConfigurationFailure,
@@ -230,36 +240,131 @@ pub use self::{
         TriggerEventColumn, TriggerFunction, TriggerGranularity, TriggerIdentity,
         TriggerReferences, TriggerTiming, TriggerTransition,
     },
+    create_view::CreateView,
+    cte::{CteStatement, WithClause},
     cursor_info::CursorInfo,
+    data_source::{
+        AliasSpec, DataSource, DataSourceRowFunctions, DataSourceRowsFromFunc,
+        DeferredTableFunction, JoinKind, JsonTableSource, MergeRecordDataSource, MergeRecordRole,
+        Nullable, SamplingInput, TableSampleSource, XmlTableSource,
+    },
     declaration_collation::DeclarationCollation,
+    def_elem::DefElemKey,
+    delete_statement::{
+        DeleteCursor, DeleteRowColumn, DeleteRowVersion, DeleteStatement, ViewDeleteSupport,
+    },
+    deprecated_lint::{DeprecatedObservation, DeprecatedObservations},
+    dml_target::{DmlTarget, DmlViewTarget},
+    drop_cast::DropCast,
+    drop_extension::DropExtension,
+    drop_function::{DropFunction, RemovalCause as ViewDropCause},
+    drop_index::{DropIndex, DropIndexTarget},
+    drop_operator_class::DropOperatorClass,
+    drop_procedure::DropProcedure,
+    drop_schema::{DropSchema, SchemaTarget},
+    drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget},
     drop_trigger::DropTrigger,
+    drop_type::DropType,
+    drop_view::{DropView, DropViewLookup, DropViewTarget},
+    extension_membership::{ExtensionMembershipChange, ExtensionMembershipRejection},
+    from_clause::FromClause,
+    insert_statement::{
+        InsertArbiter, InsertArbiterLookup, InsertConflict, InsertConstraintKind,
+        InsertConstraintLookup, InsertInferenceModifiers, InsertSource, InsertStatement,
+        InsertTarget, InsertValue, ViewInsertSupport, ViewSourceArbiter,
+    },
+    mapping::{AlterTextSearchConfiguration, MappingFailure, MappingOperation, MappingState},
     merge_statement::{
         MergeAction, MergeInsert, MergeMatchKind, MergeStatement, MergeUpdate, MergeWhen,
         ViewMergeSupport, ViewMergeTriggers,
     },
+    object_info::Kind,
+    operator_family::{
+        AlterOperatorFamily, CreateOperatorFamily, DropOperatorFamily, OperatorFamily,
+        OperatorFamilyKey, OperatorFamilyMember,
+    },
+    operators::{BinaryOperatorDefinition, OperatorDefinition, UnaryOperatorDefinition},
+    ownership::{
+        OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy, Role,
+    },
+    parameter_constraints::{InputTypeConstraint, ParameterConstraint, ParameterConstraints},
+    pg_type::{
+        ArrayTypeDefinition, BaseTypeOptions, BoundTypeReference, BuiltinTypeDefinition,
+        PgBuiltInType, PhysicalTypeLayout, ShellTypeDefinition, TypeCategory, TypeDefinition,
+        TypeKind, TypeReference, TypeStorage,
+    },
+    privileges::{
+        DeclaredPrivilege, ObjectPrivilegeChange, ObjectPrivilegeDeclaration, PrivilegeOperation,
+        PrivilegeRole, RoleMembershipDeclaration,
+    },
+    problem::{AnalysisProblem, ParameterConstraintProblem, QueryProblem, TableFunctionProblem},
+    procedure_call::{ProcedureBinding, ProcedureCall, ProcedureCandidate},
+    query::{
+        FunctionModifiers, QueryCte, QueryFrame, QueryFrameBound, QueryGrouping, QueryLock,
+        QueryName, QueryNameResolution, QueryOrder, QueryWindow, ResolvedOperator, SelectClauses,
+        SelectDestination, SemanticQuery, SemanticValues,
+    },
     query_access::{AccessObjectKind, AccessRecord, QueryAccess},
     query_metadata::QueryMetadata,
+    relation_alteration::{TableAlterRequest, TypeRename},
+    rename_schema::RenameSchema,
     replica_identity::{ReplicaIdentity, ReplicaIdentityChange, ReplicaIdentityOutcome},
     resolved_types::ResolvedTypes,
     row_security::{RowSecurityAction, RowSecurityChange, RowSecurityOutcome},
-    scalar_expr::DocumentScalarExpr,
+    sampling_method::{SamplingMethod, SamplingMethodLookup},
+    scalar_expr::{
+        ArithExpr, ArrayExpr, ArraySubqueryExpr, ArraySubscript, ArraySubscripts, BooleanExpr,
+        CaseExpr, CaseWhen, CoalesceExpr, CollateExpr, ColumnReferenceExpr, ConstrainedExpr,
+        CteColumnRef, DistinctExpr, DocumentScalarExpr, ExistsExpr, FuncCallArgs, FuncCallExpr,
+        FunctionBinding, GroupingArgument, GroupingExpr, ImplicitCastExpr, IndirectionExpr,
+        MembershipComparison, MembershipExpr, MergeRecordColumnRef, MinMaxExpr, NamedArgExpr,
+        NullTestExpr, OutputColumnRef, ParamRef, QualifiedColumnFailure, RaiseExpr,
+        ScalarAnalysisContext, ScalarConstExpr, SemScalarExpr, SqlValueExpr, SqliteLikeExpr,
+        SubLinkExpr, SubQueryColumnRef, SystemColumnRef, TableColumnRef, TruthTestExpr,
+        TypeCastExpr, WholeRowExpr,
+    },
+    select_statement::{
+        ResultColumnCollection, SelectStatement, SetOperationKind, SetOperationQuery,
+    },
+    sqlite_maintenance::{
+        AnalyzeTarget, OptimizeIndexSelection, OptimizeIndexTarget, ReindexSelection,
+        ReindexTarget, RejectedMaintenance, SqliteMaintenance, VacuumOperation,
+    },
+    transform::{CreateTransform, TransformDefinition, TransformIdentity, TransformRoutine},
+    type_system::{
+        ExactFunction, FunctionOverloadCollection, FunctionParam, OverloadVariant,
+        SimpleInferResult,
+    },
+    update_statement::{
+        UpdateAssignment, UpdateCursor, UpdateQueryValue, UpdateStatement, UpdateValue,
+        ViewUpdateSupport,
+    },
     user_mapping::{
         MappingEffect, MappingTarget, UnresolvedMapping, UserMappingChange, UserMappingIdentity,
     },
+    variable_set::{SearchPathAssignment, SearchPathValue, VariableSet},
     view_definition::{ViewCheckOption, ViewColumnLineage, ViewOption},
+    view_like::{ViewId, ViewLike},
     view_write::{ViewAssignmentColumn, ViewWriteEvaluation, ViewWriteSupport},
+    wildcard_expansion::{WildcardExpansion, WildcardExpansionCollection, WildcardRewriteError},
     with_typmod::WithTypmod,
 };
 pub(crate) use self::{
     alter_table::AlterObjSubCommand,
+    cast::CastFunction,
     common_type::CommonType,
+    conflict_info::infer_from_catalog,
+    conflict_masters::{OperatorClasses, lookup_collation, lookup_operator_class},
     constraint::{ConstraintNames, ForeignKeyConstraint, UniqueConstraint},
     create_index::{IndexElementCollection, IndexTargetBehavior},
+    create_table::Strategy as PartitionStrategy,
+    create_trigger::TriggerRelation,
     data_source::{
         DeclaredOutput, JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput,
         WildcardProjection, XmlNamespace, XmlOperand, XmlTableColumn,
     },
     delete_statement::{DeleteDestination, DeletePredicate},
+    drop_function::RemovalCause,
     engine_features::EngineFeatureValidation,
     foreign_key_target::{ForeignKeyIndexScope, ForeignKeyTarget, SupportingIndex},
     insert_statement::{
@@ -267,152 +372,50 @@ pub(crate) use self::{
         InsertValueCollection,
     },
     merge_statement::{MergeDestination, MergeWhenCollection},
+    operator_family::{OperatorFamilyStrategy, load_operator_families},
     overload_rank::OverloadRank,
+    ownership::model_definitions,
     parameter_constraints::{
         ConstraintGraph, ConstraintMemo, SignatureAlternative, array_cast_ranks,
     },
+    parameter_resolution::{ParameterResolution, Signature},
+    pg_type::deserialize_collatable,
     relation_alteration::RelationAlteration,
     resolution::ResolutionFailure,
     scalar_expr::{
-        DocumentFormat, DocumentOption, SqliteCaseBuilder, WholeRowFields,
-        grouping::ReferenceCapture,
+        DocumentFormat, DocumentOption, ReferenceCapture, SqliteCaseBuilder, WholeRowFields,
+    },
+    search_path::{
+        expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
+        expand_type_search_path, operator_search_keys,
     },
     select_statement::{ResultColumn, SelectStatementNode},
+    table_expression::TableExpression,
+    traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, TypeReferences},
     update_statement::{UpdateAssignmentCollection, UpdateDestination, UpdatePredicate},
     wildcard_expansion::{
         WildcardQualifier, WildcardQualifiers, WildcardRowsFunction, WildcardRowsProjection,
         WildcardRowsSource, WildcardRowsSources, WildcardSourceProjection, WildcardTypedRecord,
     },
 };
-pub use crate::AstAndContextPair;
-pub use crate::ast::create_access_method::AccessMethodKind;
 pub(crate) use crate::stack::with_stack;
+pub use crate::{
+    AstAndContextPair,
+    create_access_method::AccessMethodKind,
+    error::AnalysisError,
+    event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode},
+    operator_lookup::OperatorLookupService,
+};
+pub use ::sql_fun_core::AccessKind;
+
 use crate::{
     StringSpan,
     ast::{Comment as AstComment, DropBehavior, Extension as AstExtension, ObjectKind},
     context::{AlterTableApplicationError, ParseContext},
     names::FullName,
-    sem::traversal::{SemanticVisitor, SemanticVisitorMut},
 };
-pub use ::sql_fun_core::AccessKind;
+
 use std::{fmt::Debug, path::Path};
-pub use {
-    self::{
-        alter_column::{
-            AlterColumnAttributes, ColumnAttributeAction, ColumnAttributeBinding,
-            ColumnAttributeOption, ColumnStatisticsTarget,
-        },
-        alter_index::{
-            AlterIndex, IndexAlteration, IndexStatisticsChange, IndexStorageChange,
-            IndexStorageParameter, IndexTarget,
-        },
-        alter_owner::{AlterOwner, OwnershipArgumentFailure, OwnershipLookup},
-        alter_seq::{
-            AlterSequence, SequenceDependency, SequenceLookup, SequenceRename, SequenceSchemaMove,
-        },
-        alter_table::{AlterTable, AlterView, ViewAlterRejection},
-        analysis_state::AnalysisState,
-        cast::{CastContext, CastDefinition, CastMethod, ResolvedCast},
-        cast_resolution::CastResolution,
-        client_type::parse_client_type,
-        column_addition::ColumnAddition,
-        column_constraints::{
-            AttrDeferrabilityColumnConstraint, AttrDeferredColumnConstraint,
-            AttrImmediateColumnConstraint, CheckColumnConstraint, CollateColumnConstraint,
-            ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait,
-            ColumnNullabilityConstraint, DefaultColumnConstraint, ExclusionColumnConstraint,
-            ForeignKeyColumnConstraint, GeneratedColumnConstraint, IdentityColumnConstraint,
-            PrimaryKeyColumnConstraint, UniqueColumnConstraint,
-        },
-        conflict_info::{CatalogNameLookup, ConflictArbiterInference},
-        conflict_masters::{
-            CatalogTypeIdentity, CollationDefinition, CollationIdentity, DatabaseCollation,
-            OperatorClassDefinition, OperatorFamilyIdentity,
-        },
-        constraint::{CheckConstraint, Constraint, PrimaryKeyConstraint},
-        create_comp_type::{CompositeFieldCollection, CreateCompositeType},
-        create_domain::CreateDomain,
-        create_enum_type::{CreateEnum, EnumLabelAlteration},
-        create_function::{AggregateSupport, CreateFunction},
-        create_index::{
-            CreateIndex, IndexElement, IndexElementWithOrder, IndexId, IndexStorageValue,
-            IndexTargetBinding, SortOrder,
-        },
-        create_schema::CreateSchema,
-        create_seq::{CreateSequence, SequenceId},
-        create_table::{
-            ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable,
-            InheritanceChange, PartitionChange, PartitionChild, RangeComponent, TableId,
-            TablePartitionBound, TypedTableChange,
-        },
-        create_table_as::CreateTableAs,
-        create_view::CreateView,
-        cte::{CteStatement, WithClause},
-        data_source::{
-            AliasSpec, DataSource, DataSourceRowFunctions, DataSourceRowsFromFunc,
-            DeferredTableFunction, JoinKind, JsonTableSource, MergeRecordDataSource,
-            MergeRecordRole, Nullable, SamplingInput, TableSampleSource, XmlTableSource,
-        },
-        def_elem::DefElemKey,
-        delete_statement::{
-            DeleteCursor, DeleteRowColumn, DeleteRowVersion, DeleteStatement, ViewDeleteSupport,
-        },
-        from_clause::FromClause,
-        insert_statement::{
-            InsertArbiter, InsertArbiterLookup, InsertConflict, InsertConstraintKind,
-            InsertConstraintLookup, InsertInferenceModifiers, InsertSource, InsertStatement,
-            InsertTarget, InsertValue, ViewInsertSupport, ViewSourceArbiter,
-        },
-        object_info::Kind,
-        operators::{BinaryOperatorDefinition, OperatorDefinition, UnaryOperatorDefinition},
-        ownership::{
-            OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy,
-            Role,
-        },
-        parameter_constraints::{InputTypeConstraint, ParameterConstraint, ParameterConstraints},
-        pg_type::{
-            ArrayTypeDefinition, BuiltinTypeDefinition, PgBuiltInType, TypeCategory,
-            TypeDefinition, TypeKind, TypeReference,
-        },
-        problem::{
-            AnalysisProblem, ParameterConstraintProblem, QueryProblem, TableFunctionProblem,
-        },
-        query::{
-            FunctionModifiers, QueryCte, QueryFrame, QueryFrameBound, QueryGrouping, QueryLock,
-            QueryName, QueryNameResolution, QueryOrder, QueryWindow, ResolvedOperator,
-            SelectClauses, SelectDestination, SemanticQuery, SemanticValues,
-        },
-        sampling_method::{SamplingMethod, SamplingMethodLookup},
-        scalar_expr::{
-            ArithExpr, ArrayExpr, ArraySubqueryExpr, ArraySubscript, ArraySubscripts, BooleanExpr,
-            CaseExpr, CaseWhen, CoalesceExpr, CollateExpr, ColumnReferenceExpr, ConstrainedExpr,
-            CteColumnRef, DistinctExpr, ExistsExpr, FuncCallArgs, FuncCallExpr, FunctionBinding,
-            GroupingArgument, GroupingExpr, ImplicitCastExpr, IndirectionExpr,
-            MembershipComparison, MembershipExpr, MergeRecordColumnRef, MinMaxExpr, NamedArgExpr,
-            NullTestExpr, OutputColumnRef, ParamRef, QualifiedColumnFailure, RaiseExpr,
-            ScalarAnalysisContext, ScalarConstExpr, SemScalarExpr, SqlValueExpr, SqliteLikeExpr,
-            SubLinkExpr, SubQueryColumnRef, SystemColumnRef, TableColumnRef, TruthTestExpr,
-            TypeCastExpr, WholeRowExpr,
-        },
-        select_statement::{
-            ResultColumnCollection, SelectStatement, SetOperationKind, SetOperationQuery,
-        },
-        type_system::{
-            ExactFunction, FunctionOverloadCollection, FunctionParam, OverloadVariant,
-            SimpleInferResult,
-        },
-        update_statement::{
-            UpdateAssignment, UpdateCursor, UpdateQueryValue, UpdateStatement, UpdateValue,
-            ViewUpdateSupport,
-        },
-        variable_set::{SearchPathAssignment, SearchPathValue, VariableSet},
-        view_like::{ViewId, ViewLike},
-        wildcard_expansion::{
-            WildcardExpansion, WildcardExpansionCollection, WildcardRewriteError,
-        },
-    },
-    crate::error::AnalysisError,
-};
 
 /// A retained handle to a source file registered by a schema context.
 #[derive(Debug, Clone)]
@@ -1305,35 +1308,40 @@ impl DropRule {
 mod test_drop_masks_inherited_definition_and_recreation_replaces_the_tombstone {
     use crate::{
         context::{ParseContext, RuleInfoRead},
-        test_helpers::{drop_rule as test_helpers, heavy::drop_rule as heavy},
+        test_helpers,
+        test_helpers::heavy,
     };
 
     #[test]
     fn drop_masks_inherited_definition_and_recreation_replaces_the_tombstone()
     -> testresult::TestResult {
         let parent = heavy::catalog()?;
-        let child =
-            test_helpers::apply(test_helpers::layer(&parent), "DROP RULE audit ON item_view")?
-                .into_context()
-                .freeze();
+        let child = test_helpers::drop_rule_apply(
+            test_helpers::drop_rule_layer(&parent),
+            "DROP RULE audit ON item_view",
+        )?
+        .into_context()
+        .freeze();
         assert!(child.rule(&test_helpers::identity()).is_none());
         assert!(
-            test_helpers::layer(&child)
+            test_helpers::drop_rule_layer(&child)
                 .rule(&test_helpers::identity())
                 .is_none()
         );
         assert!(parent.rule(&test_helpers::identity()).is_some());
         assert!(
-            test_helpers::layer(&parent)
+            test_helpers::drop_rule_layer(&parent)
                 .rule(&test_helpers::identity())
                 .is_some()
         );
         assert_eq!(test_helpers::active_count(&parent), 2);
         assert_eq!(test_helpers::active_count(&child), 1);
-        let grandchild =
-            test_helpers::apply(test_helpers::layer(&child), test_helpers::CREATE_AUDIT)?
-                .into_context()
-                .freeze();
+        let grandchild = test_helpers::drop_rule_apply(
+            test_helpers::drop_rule_layer(&child),
+            test_helpers::CREATE_AUDIT,
+        )?
+        .into_context()
+        .freeze();
         assert!(grandchild.rule(&test_helpers::identity()).is_some());
         assert_eq!(test_helpers::active_count(&grandchild), 2);
         assert!(child.rule(&test_helpers::identity()).is_none());

@@ -1,8 +1,15 @@
 //! Syntax-valued options shared by the common AST and semantic definitions.
 
 mod deparse;
+
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::{DeferSubclause, GeneratedColumnType, RefAct, ResolveType};
+use crate::syn::sqlite::DeferSubclause;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::GeneratedColumnType;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::RefAct;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::ResolveType;
 use crate::{
     error::AnalysisError,
     syn::{Constraint, Constraint as SynConstraint, ObjectType},
@@ -184,7 +191,7 @@ impl GeneratedColumnMode {
 #[cfg(test)]
 mod test_generated_column_mode_from_pg {
     use crate::ast::GeneratedColumnMode;
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     #[case("s", GeneratedColumnMode::Stored)]
@@ -254,7 +261,7 @@ impl IdentityColumnMode {
 #[cfg(test)]
 mod identity_column_mode_from_postgres_generate_when {
     use crate::ast::IdentityColumnMode;
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     #[case("a", IdentityColumnMode::Always)]

@@ -1,9 +1,10 @@
 //! Existing type consumers retain catalog identity and extracted cast preference.
+
 // Shared support lives below tests/ to avoid an extra Cargo test target.
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use crate::test_helpers::heavy::type_metadata_regressions as heavy;
+use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, ViewName},
@@ -13,7 +14,10 @@ use ::sql_fun_sqlast::{
 #[test]
 fn parameter_cast_accepts_the_qualified_domain_reference() -> Result<(), Box<dyn std::error::Error>>
 {
-    let analyzed = heavy::analyze("CREATE DOMAIN amount AS integer", "SELECT $1::amount")?;
+    let analyzed = heavy::type_metadata_regressions_analyze(
+        "CREATE DOMAIN amount AS integer",
+        "SELECT $1::amount",
+    )?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -113,7 +117,7 @@ fn function_calls_retain_selected_overload_result_types(
     #[case] expected: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // The CLI fixture checks result columns; this preserves the selected AST binding contract.
-    let analyzed = heavy::analyze("", sql)?;
+    let analyzed = heavy::type_metadata_regressions_analyze("", sql)?;
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
     let expected = Some(TypeReference::from_master_type_name(expected));
@@ -143,7 +147,7 @@ fn parameter_dependent_overloads_match_concrete_calls(
     #[case] sql: &str,
     #[case] expected: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let analyzed = heavy::analyze("", sql)?;
+    let analyzed = heavy::type_metadata_regressions_analyze("", sql)?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -168,7 +172,8 @@ fn parameter_dependent_overloads_match_concrete_calls(
 fn equal_function_ranks_remain_ambiguous() -> Result<(), Box<dyn std::error::Error>> {
     let schema = "CREATE FUNCTION choose(int4,int8) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
         CREATE FUNCTION choose(int8,int4) RETURNS int8 LANGUAGE SQL AS 'SELECT $1'";
-    let analyzed = heavy::analyze(schema, "SELECT choose($1::int2,2::int2)")?;
+    let analyzed =
+        heavy::type_metadata_regressions_analyze(schema, "SELECT choose($1::int2,2::int2)")?;
     assert!(
         analyzed.context().problems().iter().any(|problem| {
             matches!(
@@ -193,7 +198,7 @@ fn expanded_variadic_arguments_count_individually(
     let schema =
         "CREATE FUNCTION choose(VARIADIC numeric[]) RETURNS numeric LANGUAGE SQL AS 'SELECT $1[1]';
         CREATE FUNCTION choose(VARIADIC float8[]) RETURNS float8 LANGUAGE SQL AS 'SELECT $1[1]'";
-    let analyzed = heavy::analyze(schema, sql)?;
+    let analyzed = heavy::type_metadata_regressions_analyze(schema, sql)?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -234,7 +239,7 @@ fn expanded_variadic_arguments_count_individually(
 fn omitted_defaults_do_not_contribute_matches() -> Result<(), Box<dyn std::error::Error>> {
     let schema = "CREATE FUNCTION choose(numeric, int4 DEFAULT 1) RETURNS numeric LANGUAGE SQL AS 'SELECT $1';
         CREATE FUNCTION choose(float8, float8 DEFAULT 1) RETURNS float8 LANGUAGE SQL AS 'SELECT $1'";
-    let analyzed = heavy::analyze(schema, "SELECT choose($1::numeric)")?;
+    let analyzed = heavy::type_metadata_regressions_analyze(schema, "SELECT choose($1::numeric)")?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -262,7 +267,7 @@ fn omitted_defaults_do_not_contribute_matches() -> Result<(), Box<dyn std::error
 fn output_parameters_do_not_contribute_input_matches() -> Result<(), Box<dyn std::error::Error>> {
     let schema = "CREATE FUNCTION choose(OUT result int4, value numeric) RETURNS int4 LANGUAGE SQL AS 'SELECT 1';
         CREATE FUNCTION choose(value float8) RETURNS float8 LANGUAGE SQL AS 'SELECT $1'";
-    let analyzed = heavy::analyze(schema, "SELECT choose($1::numeric)")?;
+    let analyzed = heavy::type_metadata_regressions_analyze(schema, "SELECT choose($1::numeric)")?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",

@@ -3,7 +3,7 @@ use crate::syn::sqlite::Name;
 #[cfg(feature = "sqlite")]
 use crate::syn::sqlite::expr::Expr;
 
-use turso_parser::ast::FieldAccessResolution as FieldAccessResolutionIn;
+use ::turso_parser::ast::FieldAccessResolution as FieldAccessResolutionIn;
 
 /// field access resolution specifier
 #[derive(Clone, Debug)]

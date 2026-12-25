@@ -397,8 +397,10 @@ mod test_builtin_cast_identity {
     use crate::{
         context::{BaseContext, FrozenBaseContext, SchemaFileContext},
         names::FullName,
-        sem::TypeReference,
-        sem::cast_resolution::{CastResolution, CastResolver},
+        sem::{
+            TypeReference,
+            cast_resolution::{CastResolution, CastResolver},
+        },
     };
     use ::clap::Parser;
     use ::sql_fun_core::SqlFunArgs;
@@ -819,14 +821,14 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
 
 #[cfg(test)]
 mod test_cast_layers {
-    use crate::test_helpers::cast_layers as test_helpers;
     use crate::{
         context::ParseContext,
-        sem::CastContext,
-        sem::cast_resolution::{CastResolution, CastResolver},
-    };
-    use crate::{
         names::FullName as NamesFullName,
+        sem::{
+            CastContext,
+            cast_resolution::{CastResolution, CastResolver},
+        },
+        test_helpers,
         test_helpers::{TestParseContext, schema_layer},
     };
     use std::collections::HashSet;
@@ -1012,9 +1014,11 @@ mod test_domain_casts {
 
     use crate::{
         context::ParseContext,
-        sem::cast_resolution::{CastResolution, CastResolver},
-        sem::{PgBuiltInType, TypeReference},
-        test_helpers::domain_casts as test_helpers,
+        sem::{
+            PgBuiltInType, TypeReference,
+            cast_resolution::{CastResolution, CastResolver},
+        },
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -1061,7 +1065,7 @@ mod test_domain_casts {
     fn domains_use_explicit_base_conversion_without_implicit_credit(
         #[values(false, true)] frozen: bool,
     ) {
-        let mut context = test_helpers::context();
+        let mut context = test_helpers::domain_casts_context();
         let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let nested = test_helpers::domain(&mut context, "nested", Some(&domain));
         let context = if frozen {
@@ -1117,7 +1121,7 @@ mod test_domain_casts {
     #[case::missing(Some("missing"))]
     #[case::cycle(Some("broken"))]
     fn invalid_domain_bases_do_not_establish_a_conversion(#[case] base: Option<&str>) {
-        let mut context = test_helpers::context();
+        let mut context = test_helpers::domain_casts_context();
         let base = base.map(test_helpers::reference);
         let domain = test_helpers::domain(&mut context, "broken", base.as_ref());
         assert!(
@@ -1142,7 +1146,7 @@ mod test_domain_casts {
         #[values(false, true)] inherited: bool,
         #[values(false, true)] frozen: bool,
     ) {
-        let mut context = test_helpers::context();
+        let mut context = test_helpers::domain_casts_context();
         let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let nested = test_helpers::domain(&mut context, "nested", Some(&domain));
         let context = if inherited {
@@ -1211,7 +1215,7 @@ mod test_domain_casts {
         #[case] array_elements: bool,
         #[case] domain_over_array: bool,
     ) {
-        let mut context = test_helpers::context();
+        let mut context = test_helpers::domain_casts_context();
         let base = if domain_over_array {
             PgBuiltInType::int4().array_type()
         } else {
@@ -1243,7 +1247,7 @@ mod test_domain_casts {
 
     #[test]
     fn domain_over_array_reduces_without_erasing_array_element_domains() {
-        let mut context = test_helpers::context();
+        let mut context = test_helpers::domain_casts_context();
         let array = PgBuiltInType::int4().array_type();
         let domain = test_helpers::domain(&mut context, "amounts", Some(&array));
         let scalar = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));

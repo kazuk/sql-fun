@@ -1,8 +1,9 @@
 use crate::{
     ast::Alias as AstAlias,
-    names::{AliasName, ColumnName},
+    context::ParseContext,
+    names::{AliasName, ColumnName, LocalName},
+    sem::AnalysisError,
 };
-use crate::{context::ParseContext, names::LocalName, sem::AnalysisError};
 use ::itertools::Itertools;
 
 /// alias name in from clause

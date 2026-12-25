@@ -32,7 +32,7 @@ impl InsertStatement {
     }
 }
 
-use turso_parser::ast::InsertBody as InsertBodyIn;
+use ::turso_parser::ast::InsertBody as InsertBodyIn;
 
 /// insert statement body
 #[derive(Debug)]

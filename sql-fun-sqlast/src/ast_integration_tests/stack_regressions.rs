@@ -2,14 +2,12 @@
 //! Parsing/conversion gets 2 MiB; resolution also exercises 512 KiB host threads.
 
 #[cfg(feature = "sqlite")]
-use crate::test_helpers::ast_query::sqlite;
+use crate::test_helpers::ast_query_sqlite as sqlite;
 
 use crate::{
     ast::Dialect,
-    test_helpers::{
-        ast_query::postgres, on_small_stack, small_stack_regression,
-        stack_regressions as test_helpers,
-    },
+    test_helpers,
+    test_helpers::{ast_query_postgres as postgres, on_small_stack, small_stack_regression},
 };
 
 #[rstest::rstest]
@@ -26,7 +24,7 @@ fn postgres_small_stack(
     #[values(512 * 1024, 2 * 1024 * 1024)] stack_size: usize,
 ) {
     small_stack_regression(stack_size, || {
-        let sql = test_helpers::query(scenario);
+        let sql = test_helpers::stack_regressions_query(scenario);
         let syntax = on_small_stack(|| postgres(&sql).expect("legal PostgreSQL query"));
         test_helpers::assert_result(&syntax, Dialect::postgres(), scenario);
     });
@@ -47,7 +45,7 @@ fn sqlite_small_stack(
     #[values(512 * 1024, 2 * 1024 * 1024)] stack_size: usize,
 ) {
     small_stack_regression(stack_size, || {
-        let sql = test_helpers::query(scenario);
+        let sql = test_helpers::stack_regressions_query(scenario);
         let syntax = on_small_stack(|| sqlite(&sql).expect("legal SQLite query"));
         test_helpers::assert_result(&syntax, Dialect::sqlite(), scenario);
     });

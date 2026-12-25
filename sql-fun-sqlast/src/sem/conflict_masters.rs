@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use crate::{
     ast::Dialect,
     context::{BaseParseContext, ParseContext},
@@ -523,9 +526,6 @@ mod test_extracted_class_input {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 pub(crate) fn lookup_collation(
     context: &impl BaseParseContext,
     name: &FullName,
@@ -544,7 +544,7 @@ mod test_lookup_collation {
     use crate::{
         names::{FullName, SchemaName},
         sem::{ParseContext, conflict_masters::lookup_collation},
-        test_helpers::conflict_masters as test_helpers,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -641,7 +641,7 @@ mod test_lookup_operator_class {
 
     use crate::{
         context::ConflictInfoRead, names::FullName, sem::conflict_masters::lookup_operator_class,
-        test_helpers::conflict_masters as test_helpers,
+        test_helpers,
     };
 
     #[test]

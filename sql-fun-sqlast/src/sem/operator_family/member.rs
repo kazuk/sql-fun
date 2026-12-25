@@ -4,10 +4,8 @@ use std::sync::Arc;
 
 use crate::{
     ast::{
-        ObjectArgument, ObjectKind, TypeName,
-        create_operator_class::{
-            OperatorClassFunction, OperatorClassMember, OperatorClassOperator,
-        },
+        ObjectArgument, ObjectKind, OperatorClassFunction, OperatorClassMember,
+        OperatorClassOperator, TypeName,
     },
     context::ParseContext,
     names::{FullName, OperatorName},

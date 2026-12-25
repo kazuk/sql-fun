@@ -50,10 +50,7 @@ impl DeleteRowColumn {
 
 #[cfg(test)]
 mod test_row_images_preserve_typed_catalog_bindings {
-    use crate::{
-        ast::Dialect,
-        test_helpers::{delete::resolve, delete_versions as test_helpers},
-    };
+    use crate::{ast::Dialect, test_helpers, test_helpers::delete_resolve as resolve};
 
     #[rstest::rstest]
     #[case::old_star("DELETE FROM items RETURNING old.*", 2)]
@@ -117,7 +114,7 @@ mod test_delete_row_images_keep_the_destination_occurrence {
     use crate::{
         names::FullName,
         sem::{PgBuiltInType, SemScalarExpr},
-        test_helpers::query::source_namespace_statement_at_version,
+        test_helpers::source_namespace_statement_at_version,
     };
 
     #[rstest::rstest]

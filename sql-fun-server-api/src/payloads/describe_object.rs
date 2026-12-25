@@ -12,107 +12,101 @@ mod operator;
 mod operator_class;
 mod operator_family;
 mod operator_family_member;
-pub use self::operator_class::{DescribeOperatorClassAttributes, DescribeOperatorClassDefinition};
-pub use self::operator_family::{
-    DescribeOperatorFamilyAttributes, DescribeOperatorFamilyDefinition,
-};
-pub use self::operator_family_member::{
-    DescribeOperatorFamilyMember, DescribeOperatorFamilyMemberKind,
-};
 mod privilege;
 mod rule;
 mod schema;
-pub use self::schema::{
-    DescribeSchemaAttributes, DescribeSchemaDefinition, DescribeSchemaElement,
-    DescribeSchemaTrigger,
-};
 mod sequence;
 mod table;
-mod trigger;
-pub use self::cast::{
-    DescribeCastAttributes, DescribeCastBuiltinFunction, DescribeCastContext,
-    DescribeCastDefinition, DescribeCastMethod, DescribeCastSchemaFunction,
-};
 mod text_search_dictionary;
 mod text_search_template;
+mod trigger;
 mod type_definition;
 mod view;
 
-pub use self::access_method::{
-    DescribeAccessMethodAttributes, DescribeAccessMethodDefinition, DescribeAccessMethodKind,
-};
-pub use self::rule::{
-    DescribeRuleAction, DescribeRuleActivation, DescribeRuleAttributes, DescribeRuleDefinition,
-    DescribeRuleEvent,
-};
-pub use self::text_search_dictionary::{
-    DescribeTextSearchDictionaryAttributes, DescribeTextSearchDictionaryDefinition,
-};
-pub use self::text_search_template::{
-    DescribeTextSearchTemplateAttributes, DescribeTextSearchTemplateDefinition,
-};
-pub use self::trigger::{
-    DescribeTriggerActivation, DescribeTriggerAttributes, DescribeTriggerChildren,
-    DescribeTriggerColumn, DescribeTriggerCommand, DescribeTriggerConstraint,
-    DescribeTriggerDefinition, DescribeTriggerEvent, DescribeTriggerEventKind,
-    DescribeTriggerFlags, DescribeTriggerFunction, DescribeTriggerGranularity,
-    DescribeTriggerTiming, DescribeTriggerTransition,
-};
-
-pub use self::privilege::{
-    DescribeDeclaredPrivilege, DescribePrivilegeDeclaration, DescribePrivilegeOperation,
-    DescribePrivilegeRole, DescribeRevokeOptions,
-};
-
-pub use self::aggregate::{
-    DescribeAggregateAttributes, DescribeAggregateDefinition, DescribeAggregateSupport,
-};
-pub use self::extension::{
-    DescribeExtensionAttributes, DescribeExtensionDeclaration, DescribeExtensionDefinition,
-};
-pub use self::foreign_data_wrapper::{
-    DescribeFdwOption, DescribeFdwRoutine, DescribeForeignDataWrapperAttributes,
-    DescribeForeignDataWrapperDefinition,
-};
-pub use self::foreign_server::{DescribeForeignServerAttributes, DescribeForeignServerDefinition};
-pub use self::function::{
-    DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
-    DescribeFunctionMode, DescribeFunctionParallelSafety, DescribeFunctionParameter,
-    DescribeFunctionVolatility, DescribeProcedureAttributes, DescribeProcedureDefinition,
-};
-pub use self::index::{
-    DescribeIndexAttributes, DescribeIndexChildren, DescribeIndexDefinition, DescribeIndexElement,
-    DescribeIndexEntry, DescribeIndexOrder, DescribeIndexSettings, DescribeIndexStatisticsTarget,
-    DescribeIndexStorageValue,
-};
-pub use self::operator::{
-    DescribeOperatorAttributes, DescribeOperatorDefinition, DescribeOperatorEstimator,
-    DescribeOperatorSettings,
-};
-pub use self::sequence::{DescribeSequenceAttributes, DescribeSequenceDefinition};
-
-pub use self::table::{
-    DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
-    DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
-    DescribeForeignKeyMatch, DescribeForeignKeyOptions, DescribeGeneratedColumn,
-    DescribeKeyConstraint, DescribeNullabilityConstraint, DescribeReplicaIdentity,
-    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
-    DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks,
-    DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
-};
-
-pub use self::type_definition::{
-    DescribeArrayType, DescribeBaseType, DescribeBuiltinType, DescribeCompositeFields,
-    DescribeDomainType, DescribeEnumLabels, DescribePhysicalTypeLayout,
-    DescribePhysicalTypeProperties, DescribeRelationRowType, DescribeTypeAttributes,
-    DescribeTypeChildren, DescribeTypeCollation, DescribeTypeDefinition, DescribeTypeField,
-    DescribeTypeForm, DescribeTypeStorage,
-};
-
-pub use self::view::{
-    DescribeMaterializedViewAttributes, DescribeMaterializedViewDefinition, DescribeViewAttributes,
-    DescribeViewCheckOption, DescribeViewColumn, DescribeViewDefinition, DescribeViewOption,
-    DescribeViewQuery,
+pub use self::{
+    access_method::{
+        DescribeAccessMethodAttributes, DescribeAccessMethodDefinition, DescribeAccessMethodKind,
+    },
+    aggregate::{
+        DescribeAggregateAttributes, DescribeAggregateDefinition, DescribeAggregateSupport,
+    },
+    cast::{
+        DescribeCastAttributes, DescribeCastBuiltinFunction, DescribeCastContext,
+        DescribeCastDefinition, DescribeCastMethod, DescribeCastSchemaFunction,
+    },
+    extension::{
+        DescribeExtensionAttributes, DescribeExtensionDeclaration, DescribeExtensionDefinition,
+    },
+    foreign_data_wrapper::{
+        DescribeFdwOption, DescribeFdwRoutine, DescribeForeignDataWrapperAttributes,
+        DescribeForeignDataWrapperDefinition,
+    },
+    foreign_server::{DescribeForeignServerAttributes, DescribeForeignServerDefinition},
+    function::{
+        DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
+        DescribeFunctionMode, DescribeFunctionParallelSafety, DescribeFunctionParameter,
+        DescribeFunctionVolatility, DescribeProcedureAttributes, DescribeProcedureDefinition,
+    },
+    index::{
+        DescribeIndexAttributes, DescribeIndexChildren, DescribeIndexDefinition,
+        DescribeIndexElement, DescribeIndexEntry, DescribeIndexOrder, DescribeIndexSettings,
+        DescribeIndexStatisticsTarget, DescribeIndexStorageValue,
+    },
+    operator::{
+        DescribeOperatorAttributes, DescribeOperatorDefinition, DescribeOperatorEstimator,
+        DescribeOperatorSettings,
+    },
+    operator_class::{DescribeOperatorClassAttributes, DescribeOperatorClassDefinition},
+    operator_family::{DescribeOperatorFamilyAttributes, DescribeOperatorFamilyDefinition},
+    operator_family_member::{DescribeOperatorFamilyMember, DescribeOperatorFamilyMemberKind},
+    privilege::{
+        DescribeDeclaredPrivilege, DescribePrivilegeDeclaration, DescribePrivilegeOperation,
+        DescribePrivilegeRole, DescribeRevokeOptions,
+    },
+    rule::{
+        DescribeRuleAction, DescribeRuleActivation, DescribeRuleAttributes, DescribeRuleDefinition,
+        DescribeRuleEvent,
+    },
+    schema::{
+        DescribeSchemaAttributes, DescribeSchemaDefinition, DescribeSchemaElement,
+        DescribeSchemaTrigger,
+    },
+    sequence::{DescribeSequenceAttributes, DescribeSequenceDefinition},
+    table::{
+        DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
+        DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
+        DescribeForeignKeyMatch, DescribeForeignKeyOptions, DescribeGeneratedColumn,
+        DescribeKeyConstraint, DescribeNullabilityConstraint, DescribeReplicaIdentity,
+        DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn,
+        DescribeTableConstraint, DescribeTableConstraintKind, DescribeTableDefinition,
+        DescribeTableLinks, DescribeTablePartitioning, DescribeTableRowSecurity,
+        DescribeTableStorage,
+    },
+    text_search_dictionary::{
+        DescribeTextSearchDictionaryAttributes, DescribeTextSearchDictionaryDefinition,
+    },
+    text_search_template::{
+        DescribeTextSearchTemplateAttributes, DescribeTextSearchTemplateDefinition,
+    },
+    trigger::{
+        DescribeTriggerActivation, DescribeTriggerAttributes, DescribeTriggerChildren,
+        DescribeTriggerColumn, DescribeTriggerCommand, DescribeTriggerConstraint,
+        DescribeTriggerDefinition, DescribeTriggerEvent, DescribeTriggerEventKind,
+        DescribeTriggerFlags, DescribeTriggerFunction, DescribeTriggerGranularity,
+        DescribeTriggerTiming, DescribeTriggerTransition,
+    },
+    type_definition::{
+        DescribeArrayType, DescribeBaseType, DescribeBuiltinType, DescribeCompositeFields,
+        DescribeDomainType, DescribeEnumLabels, DescribePhysicalTypeLayout,
+        DescribePhysicalTypeProperties, DescribeRelationRowType, DescribeTypeAttributes,
+        DescribeTypeChildren, DescribeTypeCollation, DescribeTypeDefinition, DescribeTypeField,
+        DescribeTypeForm, DescribeTypeStorage,
+    },
+    view::{
+        DescribeMaterializedViewAttributes, DescribeMaterializedViewDefinition,
+        DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn,
+        DescribeViewDefinition, DescribeViewOption, DescribeViewQuery,
+    },
 };
 
 use crate::payloads::{CollectionTraversal, ContextHandle};

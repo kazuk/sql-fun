@@ -11,14 +11,13 @@ use self::{
     table_param::FunctionParamTable, variadic_param::FunctionParamVariadic,
 };
 use crate::{
-    ast::ddl::{FunctionParameter as AstFunctionParameter, ParameterMode as AstParameterMode},
+    ast::{FunctionParameter as AstFunctionParameter, ParameterMode as AstParameterMode},
     context::BaseParseContext,
     names::{FullName, LocalName},
     sem::{
         AnalysisError, ColumnCollection, ParseContext, ScalarAnalysisContext, SemScalarExpr,
-        TypeReference,
+        SemanticVisitor, TypeReference,
         create_comp_type::CompositeFieldDefinition,
-        traversal::SemanticVisitor,
         type_system::{
             ArgumentBindingCollection, CommonInferContext, SimpleInferContext, SimpleInferResult,
             TypeError,
@@ -455,13 +454,13 @@ impl FunctionParam {
 
 #[cfg(test)]
 mod test_function_parameter_modes {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
-        ast::ddl::ParameterMode,
+        ast::ParameterMode,
         names::{FullName, LocalName, SchemaName},
         sem::{FunctionParam, TypeDefinition},
-        test_helpers::{TestParseContext, function_syntax::parameter, test_context},
+        test_helpers::{TestParseContext, parameter, test_context},
     };
 
     #[rstest::rstest]
@@ -490,14 +489,13 @@ mod test_function_parameter_modes {
 
 #[cfg(test)]
 mod test_function_param_analyze_as_column_definition {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
-        ast::ddl::ParameterMode,
-        names::ColumnName,
-        names::{FullName, LocalName, SchemaName},
+        ast::ParameterMode,
+        names::{ColumnName, FullName, LocalName, SchemaName},
         sem::{ColumnCollection, FunctionParam, TypeDefinition},
-        test_helpers::{TestParseContext, function_syntax::parameter, test_context},
+        test_helpers::{TestParseContext, parameter, test_context},
     };
 
     #[rstest::rstest]

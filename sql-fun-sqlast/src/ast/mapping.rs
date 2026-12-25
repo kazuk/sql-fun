@@ -53,7 +53,7 @@ impl Mapping {
 impl TryFrom<&syn::AlterTsConfigurationStmt> for Mapping {
     type Error = AnalysisError;
     fn try_from(stmt: &syn::AlterTsConfigurationStmt) -> Result<Self, Self::Error> {
-        use syn::AlterTsConfigType as Kind;
+        use crate::syn::AlterTsConfigType as Kind;
         let action = match stmt.get_kind().as_inner() {
             Some(Kind::AlterTsconfigAddMapping) => Action::add(),
             Some(Kind::AlterTsconfigAlterMappingForToken) => Action::set(),

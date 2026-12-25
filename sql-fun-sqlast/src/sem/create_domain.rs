@@ -1,11 +1,11 @@
 mod ddl;
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     context::ParseContext,
     names::{FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, DeclarationCollation, ObjectPrivilegeDeclaration,
-        OwnerSpecification, SourcePathWithSpan, TypeCategory, TypeReference, WithTypmod,
+        OwnerSpecification, SemanticVisitor, SourcePathWithSpan, TypeCategory, TypeReference,
+        WithTypmod,
     },
 };
 

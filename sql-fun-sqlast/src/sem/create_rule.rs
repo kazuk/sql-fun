@@ -5,10 +5,10 @@ use crate::{
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
-        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, TableId, TypeReference,
-        ViewColumnLineage, ViewId,
+        SelectStatement, SemAst, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        SourcePathWithSpan, TableId, TypeReference, ViewColumnLineage, ViewId,
         problem::RuleProblem,
-        traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnRenamer, RelationRenamer},
         view_write::WriteEvent,
     },
 };
@@ -397,15 +397,12 @@ impl CreateRule {
 
 #[cfg(test)]
 mod test_retains_bound_actions_and_dependencies {
-    use crate::{
-        names::FullName,
-        test_helpers::{rule as test_helpers, statements},
-    };
+    use crate::{names::FullName, test_helpers};
 
     #[test]
     fn retains_bound_actions_and_dependencies() -> testresult::TestResult {
-        let mut context = test_helpers::catalog();
-        let statement = statements::resolve_postgres(
+        let mut context = test_helpers::rule_catalog();
+        let statement = test_helpers::resolve_postgres(
             "CREATE RULE r AS ON UPDATE TO items DO (SELECT OLD.id; INSERT INTO sink VALUES(NEW.id))",
             &mut context,
         )?;
@@ -439,8 +436,8 @@ mod test_retains_bound_actions_and_dependencies {
 
     #[test]
     fn retains_nested_cte_write_dependencies() -> testresult::TestResult {
-        let mut context = test_helpers::catalog();
-        let statement = statements::resolve_postgres(
+        let mut context = test_helpers::rule_catalog();
+        let statement = test_helpers::resolve_postgres(
             "CREATE RULE r AS ON UPDATE TO items DO WITH x AS (INSERT INTO sink VALUES(1) RETURNING id) SELECT id FROM x",
             &mut context,
         )?;
@@ -530,14 +527,14 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
         context::{BaseParseContext, ParseContext, RuleInfoRead},
         names::{FullName, ViewName as NamesViewName},
         sem::RuleIdentity,
-        test_helpers::{rule as test_helpers, statements},
+        test_helpers,
     };
 
     #[test]
     fn replacement_updates_links_without_duplicates_and_rejected_analysis_preserves_parent()
     -> testresult::TestResult {
-        let root = test_helpers::catalog().freeze();
-        let parent = test_helpers::apply(
+        let root = test_helpers::rule_catalog().freeze();
+        let parent = test_helpers::rule_apply(
             "CREATE RULE r AS ON INSERT TO item_view DO INSTEAD NOTHING",
             test_helpers::layer(&root),
         )?
@@ -545,7 +542,7 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
         let identity = RuleIdentity::new(&FullName::with_schema("public", "item_view"), "r");
         let mut child = test_helpers::layer(&parent);
         assert!(
-            statements::resolve_postgres(
+            test_helpers::resolve_postgres(
                 "CREATE OR REPLACE RULE r AS ON INSERT TO item_view DO SELECT OLD.id",
                 &mut child
             )
@@ -553,13 +550,13 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
         );
         assert!(child.rule(&identity).unwrap().instead());
         assert!(
-            test_helpers::apply(
+            test_helpers::rule_apply(
                 "CREATE RULE r AS ON INSERT TO item_view DO NOTHING",
                 test_helpers::layer(&parent)
             )
             .is_ok_and(|context| !context.problems().is_empty())
         );
-        let child = test_helpers::apply(
+        let child = test_helpers::rule_apply(
             "CREATE OR REPLACE RULE r AS ON INSERT TO item_view DO SELECT NEW.id",
             test_helpers::layer(&parent),
         )?;
@@ -578,8 +575,8 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
 
     #[test]
     fn select_rule_replacement_updates_the_target_query() -> testresult::TestResult {
-        let root = test_helpers::catalog().freeze();
-        let context = test_helpers::apply(
+        let root = test_helpers::rule_catalog().freeze();
+        let context = test_helpers::rule_apply(
             r#"CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO item_view DO INSTEAD SELECT id FROM sink"#,
             test_helpers::layer(&root),
         )?;

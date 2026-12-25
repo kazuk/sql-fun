@@ -301,7 +301,7 @@ impl SqlEmit for DropAccessMethodObject {
 }
 #[cfg(test)]
 mod test_drop_operator_class {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
     #[test]
     fn quoted_target_and_options() {
         assert_native_deparse_round_trip(
@@ -312,7 +312,7 @@ mod test_drop_operator_class {
 
 #[cfg(test)]
 mod test_drop_operator_family {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
     #[test]
     fn quoted_target_and_options() {
         assert_native_deparse_round_trip(

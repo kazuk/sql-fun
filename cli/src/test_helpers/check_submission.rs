@@ -1,6 +1,4 @@
-pub(crate) mod heavy;
-
-use crate::check::submission::{QueryAnalysis, submit};
+use crate::check::{QueryAnalysis, submit};
 
 use std::fmt::Write;
 

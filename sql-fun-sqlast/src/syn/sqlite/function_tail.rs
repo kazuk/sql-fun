@@ -1,4 +1,4 @@
-use turso_parser::ast::FunctionTail as FunctionTailIn;
+use ::turso_parser::ast::FunctionTail as FunctionTailIn;
 
 use crate::syn::sqlite::{Expr, Over};
 

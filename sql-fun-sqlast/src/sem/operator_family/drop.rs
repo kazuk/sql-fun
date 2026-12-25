@@ -1,6 +1,6 @@
 //! Standalone removal of a method-qualified PostgreSQL operator family.
 use crate::{
-    ast::{DropBehavior, operator_family::DropAccessMethodObject as Syntax},
+    ast::{DropAccessMethodObject as Syntax, DropBehavior},
     context::{
         DependentOperatorFamily, ParseContext,
         dependency::{DependencyRemovalPlan, DependencyRemovalSource},
@@ -117,7 +117,8 @@ mod tests {
         },
         names::FullName,
         sem::{DropOperatorFamily, OperatorFamilyKey, operator_family::seed},
-        test_helpers::{conflict_masters::Masters, public_analysis, schema_creation},
+        test_helpers,
+        test_helpers::Masters,
     };
 
     #[test]
@@ -133,8 +134,8 @@ mod tests {
         ]"#,
         )?;
         let families = seed::load(file.path(), std::convert::identity)?;
-        let mut context = schema_creation::apply(
-            schema_creation::child(Masters::new().context().freeze()),
+        let mut context = test_helpers::apply(
+            test_helpers::schema_creation_child(Masters::new().context().freeze()),
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler; CREATE EXTENSION probe;",
         )?;
         for family in families.values() {
@@ -148,14 +149,14 @@ mod tests {
             DependentOperatorFamily::drop_registration(&protected),
         );
         let parent = context.freeze();
-        let dropped = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let dropped = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP OPERATOR FAMILY public.custom USING btree;",
         )?;
         assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
         assert!(dropped.operator_family(&custom).is_none());
-        let rejected = schema_creation::apply(
-            schema_creation::child(parent),
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(parent),
             "DROP EXTENSION probe CASCADE;",
         )?;
         assert_eq!(rejected.problems().len(), 1);
@@ -166,16 +167,16 @@ mod tests {
 
     #[test]
     fn extension_member_stays_bound_when_cascade_is_rejected() -> testresult::TestResult {
-        let base = schema_creation::child(Masters::new().context().freeze());
-        let mut context = schema_creation::apply(
+        let base = test_helpers::schema_creation_child(Masters::new().context().freeze());
+        let mut context = test_helpers::apply(
             base,
             "CREATE ACCESS METHOD first_am TYPE INDEX HANDLER handler;",
         )?;
         context.enter_extension_script("family_probe", Some("public"));
         let installed =
-            schema_creation::apply(context, "CREATE OPERATOR FAMILY public.ops USING first_am;")?;
-        let mut context = schema_creation::child(installed.freeze());
-        let sql = public_analysis::statement(
+            test_helpers::apply(context, "CREATE OPERATOR FAMILY public.ops USING first_am;")?;
+        let mut context = test_helpers::schema_creation_child(installed.freeze());
+        let sql = test_helpers::public_analysis_statement(
             "DROP OPERATOR FAMILY public.ops USING first_am CASCADE",
             Dialect::postgres(),
         );
@@ -193,7 +194,7 @@ mod tests {
         context.finish_analysis(Ok(()))?;
         let context = context.apply_drop_operator_family(&drop)?;
         assert!(context.operator_family(&key).is_some());
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             "CREATE OPERATOR FAMILY public.next_family USING first_am;",
         )?;

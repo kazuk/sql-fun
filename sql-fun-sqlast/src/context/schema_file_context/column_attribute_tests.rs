@@ -21,8 +21,9 @@ fn statistics_changes_are_bound_and_applied(
 ) -> testresult::TestResult {
     let context = test_helpers::seed("CREATE TABLE public.t(a integer)", "17")?;
     let context =
-        test_helpers::apply(context, "ALTER TABLE t ALTER a SET STATISTICS 7")?.into_context();
-    let result = test_helpers::apply(
+        test_helpers::column_attributes_apply(context, "ALTER TABLE t ALTER a SET STATISTICS 7")?
+            .into_context();
+    let result = test_helpers::column_attributes_apply(
         context,
         &format!("ALTER TABLE t ALTER a SET STATISTICS {request}"),
     )?;
@@ -88,7 +89,10 @@ fn statistics_default_respects_selected_version(
     #[case] accepted: bool,
 ) -> testresult::TestResult {
     let context = test_helpers::seed("CREATE TABLE t(a integer)", version)?;
-    let result = test_helpers::apply(context, "ALTER TABLE t ALTER a SET STATISTICS DEFAULT")?;
+    let result = test_helpers::column_attributes_apply(
+        context,
+        "ALTER TABLE t ALTER a SET STATISTICS DEFAULT",
+    )?;
     assert_eq!(
         result
             .ast()
@@ -118,7 +122,10 @@ fn nullability_reaches_subsequent_queries(
     #[case] expected: bool,
 ) -> testresult::TestResult {
     let context = test_helpers::seed("CREATE TABLE t(a integer NOT NULL)", "17")?;
-    let result = test_helpers::apply(context, &format!("ALTER TABLE t ALTER a {operation}"))?;
+    let result = test_helpers::column_attributes_apply(
+        context,
+        &format!("ALTER TABLE t ALTER a {operation}"),
+    )?;
     assert!(
         result
             .ast()
@@ -156,7 +163,7 @@ fn cannot_drop_required_not_null(
 ) -> testresult::TestResult {
     let context = test_helpers::seed(declaration, "17")?;
     let original_nullability = test_helpers::column(&context, "a").is_not_null();
-    let result = test_helpers::apply(
+    let result = test_helpers::column_attributes_apply(
         context,
         "ALTER TABLE t ALTER a SET STATISTICS 11, ALTER a DROP NOT NULL",
     )?;
@@ -198,7 +205,10 @@ fn column_options_persist_and_reset(
     #[case] inherited: Option<f64>,
 ) -> testresult::TestResult {
     let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
-    let result = test_helpers::apply(context, &format!("ALTER TABLE t ALTER a {operation}"))?;
+    let result = test_helpers::column_attributes_apply(
+        context,
+        &format!("ALTER TABLE t ALTER a {operation}"),
+    )?;
     assert!(
         result
             .ast()
@@ -243,7 +253,7 @@ fn rejected_options_leave_catalog_unchanged(
 ) -> testresult::TestResult {
     let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
     let original = test_helpers::column(&context, "a").clone();
-    let result = test_helpers::apply(
+    let result = test_helpers::column_attributes_apply(
         context,
         &format!("ALTER TABLE t ALTER a SET NOT NULL, ALTER a {operation}"),
     )?;
@@ -303,7 +313,7 @@ fn failed_bindings_are_retained(
     #[case] code: &str,
 ) -> testresult::TestResult {
     let context = test_helpers::seed(declaration, "17")?;
-    let result = test_helpers::apply(context, alteration)?;
+    let result = test_helpers::column_attributes_apply(context, alteration)?;
     let statement = result.ast().alter_table_statement().unwrap();
     assert!(statement.validate_analysis().is_err());
     assert!(
@@ -315,8 +325,11 @@ fn failed_bindings_are_retained(
             .is_none()
     );
     assert_eq!(result.context().problems()[0].code(), code);
-    let context =
-        test_helpers::apply(result.into_context(), "CREATE TABLE later(a integer)")?.into_context();
+    let context = test_helpers::column_attributes_apply(
+        result.into_context(),
+        "CREATE TABLE later(a integer)",
+    )?
+    .into_context();
     assert!(
         context
             .get_table(&crate::names::TableName::from(
@@ -329,8 +342,8 @@ fn failed_bindings_are_retained(
 
 #[test]
 fn if_exists_retains_a_skipped_missing_target() -> testresult::TestResult {
-    let result = test_helpers::apply(
-        test_helpers::context("17"),
+    let result = test_helpers::column_attributes_apply(
+        test_helpers::column_attributes_context("17"),
         "ALTER TABLE IF EXISTS missing ALTER a SET NOT NULL",
     )?;
     let statement = result.ast().alter_table_statement().unwrap();
@@ -343,15 +356,18 @@ fn if_exists_retains_a_skipped_missing_target() -> testresult::TestResult {
 #[test]
 fn canonical_binding_survives_freezing_and_preserves_quoted_names() -> testresult::TestResult {
     let context = test_helpers::seed(r#"CREATE TABLE public."T"("A" integer)"#, "17")?;
-    let context = test_helpers::child(context.freeze());
-    let result = test_helpers::apply(context, r#"ALTER TABLE "T" ALTER "A" SET STATISTICS 25"#)?;
+    let context = test_helpers::column_attributes_child(context.freeze());
+    let result = test_helpers::column_attributes_apply(
+        context,
+        r#"ALTER TABLE "T" ALTER "A" SET STATISTICS 25"#,
+    )?;
     let target = NamesTableName::from(NamesFullName::with_schema("public", "T"));
     let statement = result.ast().alter_table_statement().unwrap();
     assert_eq!(
         statement.resolved_target(result.context()),
         Some(target.clone())
     );
-    let context = test_helpers::child(result.into_context().freeze());
+    let context = test_helpers::column_attributes_child(result.into_context().freeze());
     assert_eq!(
         context
             .get_table(&target)
@@ -387,7 +403,7 @@ fn drop_expression_records_applicability(
     };
     let original = test_helpers::column(&context, "g").clone();
     let clause = if if_exists { " IF EXISTS" } else { "" };
-    let result = test_helpers::apply(
+    let result = test_helpers::column_attributes_apply(
         context,
         &format!("ALTER TABLE t ALTER g DROP EXPRESSION{clause}"),
     )?;
@@ -424,7 +440,7 @@ fn drop_expression_changes_insert_and_update_rules() -> testresult::TestResult {
         "CREATE TABLE t(a integer, g integer GENERATED ALWAYS AS (1) STORED)",
         "17",
     )?;
-    let result = test_helpers::apply(context, "INSERT INTO t(a,g) VALUES(1,2)")?;
+    let result = test_helpers::column_attributes_apply(context, "INSERT INTO t(a,g) VALUES(1,2)")?;
     assert!(
         result
             .context()
@@ -432,14 +448,17 @@ fn drop_expression_changes_insert_and_update_rules() -> testresult::TestResult {
             .iter()
             .any(|problem| problem.insert_problem().is_some())
     );
-    let result = test_helpers::apply(
+    let result = test_helpers::column_attributes_apply(
         result.into_context(),
         "ALTER TABLE t ALTER g DROP EXPRESSION",
     )?;
     let count = result.context().problems().len();
-    let result = test_helpers::apply(result.into_context(), "INSERT INTO t(a,g) VALUES(1,2)")?;
+    let result = test_helpers::column_attributes_apply(
+        result.into_context(),
+        "INSERT INTO t(a,g) VALUES(1,2)",
+    )?;
     assert_eq!(result.context().problems().len(), count);
-    let result = test_helpers::apply(result.into_context(), "UPDATE t SET g=2")?;
+    let result = test_helpers::column_attributes_apply(result.into_context(), "UPDATE t SET g=2")?;
     assert_eq!(result.context().problems().len(), count);
     Ok(())
 }
@@ -451,7 +470,7 @@ fn a_failed_repeated_drop_expression_is_atomic() -> testresult::TestResult {
         "17",
     )?;
     let original = test_helpers::column(&context, "g").clone();
-    let result = test_helpers::apply(
+    let result = test_helpers::column_attributes_apply(
         context,
         "ALTER TABLE t ALTER g DROP EXPRESSION, ALTER g DROP EXPRESSION",
     )?;
@@ -473,7 +492,7 @@ fn a_failed_repeated_drop_expression_is_atomic() -> testresult::TestResult {
 
 #[test]
 fn virtual_generated_column_rejects_statistics_changes() -> testresult::TestResult {
-    let result = test_helpers::apply(
+    let result = test_helpers::column_attributes_apply(
         test_helpers::virtual_column_context(),
         "ALTER TABLE t ALTER g SET STATISTICS 10",
     )?;
@@ -496,4 +515,4 @@ fn virtual_generated_column_rejects_statistics_changes() -> testresult::TestResu
     Ok(())
 }
 
-use crate::test_helpers::column_attributes as test_helpers;
+use crate::test_helpers;

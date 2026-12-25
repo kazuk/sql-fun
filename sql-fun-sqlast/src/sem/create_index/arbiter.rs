@@ -81,7 +81,7 @@ fn canonical(expression: &SemScalarExpr) -> Result<SemScalarExpr, AnalysisError>
 }
 
 struct Canonicalizer;
-impl crate::sem::traversal::SemanticVisitorMut for Canonicalizer {
+impl crate::sem::SemanticVisitorMut for Canonicalizer {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         expression.canonicalize_index_binding();
         Ok(())

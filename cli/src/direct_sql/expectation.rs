@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod test_helpers;
+
 use std::collections::BTreeSet;
 
 use ::anyhow::Context;
@@ -377,8 +380,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod test_helpers;
 #[cfg(test)]
 mod test_comparison {
     use crate::direct_sql::expectation::{Expectation, test_helpers};

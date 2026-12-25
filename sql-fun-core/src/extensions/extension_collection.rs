@@ -5,7 +5,7 @@ use std::{
     str::FromStr,
 };
 
-use combine::{
+use ::combine::{
     EasyParser, ParseError, Parser, Stream, eof,
     parser::char::{char, spaces},
     sep_end_by,

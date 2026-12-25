@@ -1,12 +1,9 @@
-use crate::sem::CommonType;
-use crate::sem::OperatorLookupService;
 use crate::{
     names::OperatorName,
     sem::{
-        AnalysisError, InputTypeConstraint, ParseContext, ResolvedOperator, SemScalarExpr,
-        parameter_resolution::ParameterResolution,
-        scalar_expr::arith_expr::ArithExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        AnalysisError, CommonType, InputTypeConstraint, OperatorLookupService, ParseContext,
+        ResolvedOperator, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        parameter_resolution::ParameterResolution, scalar_expr::arith_expr::ArithExpr,
     },
 };
 
@@ -64,7 +61,9 @@ mod test_postgres_unknown_pattern_literals_follow_parameter_context {
     use crate::{
         context::ParseContext,
         sem::{PgBuiltInType, TypeReference as SemTypeReference},
-        test_helpers::pattern::{context, expression, query},
+        test_helpers::{
+            pattern_context as context, pattern_expression as expression, pattern_query as query,
+        },
     };
 
     use std::collections::BTreeMap;
@@ -230,8 +229,8 @@ mod test_postgres_patterns_retain_bound_operators {
     use crate::{
         sem::{PgBuiltInType, SemScalarExpr},
         test_helpers::{
-            membership::context as membership_context,
-            pattern::{context, expression, query},
+            membership_context, pattern_context as context, pattern_expression as expression,
+            pattern_query as query,
         },
     };
 
@@ -251,10 +250,7 @@ mod test_postgres_patterns_retain_bound_operators {
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let value = expression(&query);
         assert!(value.operator_binding().unwrap().resolution().is_resolved());
-        assert_eq!(
-            crate::test_helpers::between::comparison_bindings(value)?,
-            vec![name]
-        );
+        assert_eq!(crate::test_helpers::comparison_bindings(value)?, vec![name]);
         let encoded = ::serde_json::to_value(value)?;
         let decoded: SemScalarExpr = ::serde_json::from_value(encoded.clone())?;
         assert_eq!(::serde_json::to_value(&decoded)?, encoded);

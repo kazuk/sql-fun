@@ -6,8 +6,8 @@ use crate::{
     sem::{
         AlterView, AnalysisError, ColumnDefinition, ColumnRename, CreateTableAs, CreateView,
         ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity, ResultColumnCollection,
-        RuleIdentity, RuleReferences, SelectStatement, SourcePathWithSpan, TriggerReferences,
-        traversal::SemanticVisitorMut,
+        RuleIdentity, RuleReferences, SelectStatement, SemanticVisitorMut, SourcePathWithSpan,
+        TriggerReferences,
     },
 };
 

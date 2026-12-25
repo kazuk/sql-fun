@@ -2,7 +2,7 @@ use crate::{
     CacheContext,
     ast::{
         Assignment, Collate, Conflict, ConflictAction, Dialect, Expr, IndexExpression, Insert,
-        Name, Query, QueryBody, document::OverridingKind,
+        Name, OverridingKind, Query, QueryBody,
     },
     context::ParseContext,
     names::{ColumnName, FullName, TableName, ViewName},
@@ -127,9 +127,8 @@ mod test_inferred_composite_star_assigns_expanded_insert_columns {
             CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType, PgBuiltInType,
             SemAst, TypeDefinition, TypeReference,
         },
-        test_helpers::{
-            create_cache_context as test_helpers_create_cache_context, insert as test_helpers,
-        },
+        test_helpers,
+        test_helpers::create_cache_context as test_helpers_create_cache_context,
     };
 
     #[rstest::rstest]
@@ -142,7 +141,7 @@ mod test_inferred_composite_star_assigns_expanded_insert_columns {
     fn inferred_composite_star_assigns_expanded_insert_columns(#[case] sql: &str) {
         let mut cache_context = test_helpers_create_cache_context();
         let dialect = Dialect::postgres();
-        let mut context = test_helpers::catalog(dialect);
+        let mut context = test_helpers::insert_catalog(dialect);
         let pair_name = NamesFullName::with_schema("public", "pair");
         let mut fields = CompositeFieldCollection::default();
         fields.push(CompositeFieldDefinition::new(
@@ -330,9 +329,9 @@ mod test_retains_insert_target_binding {
         ast::Dialect,
         parse_statements,
         sem::SemAst,
+        test_helpers,
         test_helpers::{
-            create_cache_context as test_helpers_create_cache_context, insert as test_helpers,
-            insert::analyze,
+            create_cache_context as test_helpers_create_cache_context, insert_analyze as analyze,
         },
     };
 
@@ -421,7 +420,7 @@ mod test_retains_insert_target_binding {
             .next()
             .unwrap()
             .unwrap();
-        let mut context = test_helpers::catalog(Dialect::postgres());
+        let mut context = test_helpers::insert_catalog(Dialect::postgres());
         let result = SemAst::from_ast_node(
             statement.node(),
             &mut context,
@@ -442,8 +441,7 @@ mod test_retains_insert_target_binding {
 #[cfg(test)]
 mod test_resolves_writable_view {
     use crate::{
-        ast::Dialect, context::ParseContext, names::ColumnName, sem::PgBuiltInType,
-        test_helpers::insert_views as test_helpers,
+        ast::Dialect, context::ParseContext, names::ColumnName, sem::PgBuiltInType, test_helpers,
     };
 
     #[rstest::rstest]
@@ -466,7 +464,8 @@ mod test_resolves_writable_view {
         2
     )]
     fn resolves_writable_view(#[case] sql: &str, #[case] width: usize) {
-        let (statement, context) = test_helpers::analyze(sql, Dialect::postgres(), true, true);
+        let (statement, context) =
+            test_helpers::insert_views_analyze(sql, Dialect::postgres(), true, true);
         assert_eq!(
             context.reported_problem_count(),
             0,
@@ -528,7 +527,7 @@ mod test_resolves_writable_view {
         #[case] valid: bool,
     ) {
         let (statement, context) =
-            test_helpers::analyze(sql, Dialect::postgres(), writable, all_columns);
+            test_helpers::insert_views_analyze(sql, Dialect::postgres(), writable, all_columns);
         assert_eq!(context.reported_problem_count() == 0, valid);
         if valid {
             assert!(statement.is_ok());
@@ -540,9 +539,10 @@ mod test_resolves_writable_view {
     #[case::values("INSERT INTO writable_items(id) VALUES (1) RETURNING *")]
     #[case::defaults("INSERT INTO writable_items DEFAULT VALUES RETURNING id")]
     fn resolves_sqlite_trigger_view(#[case] sql: &str) {
-        let oracle = test_helpers::sqlite_oracle();
+        let oracle = test_helpers::insert_views_sqlite_oracle();
         assert!(oracle.prepare(sql).is_ok());
-        let (statement, context) = test_helpers::analyze(sql, Dialect::sqlite(), true, true);
+        let (statement, context) =
+            test_helpers::insert_views_analyze(sql, Dialect::sqlite(), true, true);
         assert_eq!(
             context.reported_problem_count(),
             0,
@@ -570,7 +570,7 @@ mod test_resolves_writable_view {
         Dialect::postgres()
     )]
     fn rejects_unsupported_view_operation(#[case] sql: &str, #[case] dialect: Dialect) {
-        let (statement, context) = test_helpers::analyze(sql, dialect, true, true);
+        let (statement, context) = test_helpers::insert_views_analyze(sql, dialect, true, true);
         assert!(matches!(
             statement.unwrap(),
             crate::sem::SemAst::UnresolvedStatement
@@ -585,13 +585,13 @@ mod test_resolves_writable_view {
     #[cfg(feature = "sqlite")]
     #[test]
     fn rejects_sqlite_view_upsert() {
-        let oracle = test_helpers::sqlite_oracle();
+        let oracle = test_helpers::insert_views_sqlite_oracle();
         assert!(
             oracle
                 .prepare("INSERT INTO writable_items(id) VALUES(1) ON CONFLICT DO NOTHING")
                 .is_err()
         );
-        let (statement, context) = test_helpers::analyze(
+        let (statement, context) = test_helpers::insert_views_analyze(
             "INSERT INTO writable_items(id) VALUES(1) ON CONFLICT DO NOTHING",
             Dialect::sqlite(),
             true,
@@ -835,7 +835,8 @@ impl InsertTargetCollection {
 #[cfg(test)]
 mod test_resolves_array_assignment_targets {
     use crate::{
-        ast::Dialect, context::ParseContext, sem::PgBuiltInType, test_helpers::insert::analyze,
+        ast::Dialect, context::ParseContext, sem::PgBuiltInType,
+        test_helpers::insert_analyze as analyze,
     };
 
     #[rstest::rstest]
@@ -868,7 +869,7 @@ mod test_resolves_array_assignment_targets {
 
 #[cfg(test)]
 mod test_validates_catalog_view_assignment_metadata {
-    use crate::{ast::Dialect, test_helpers::insert_views as test_helpers};
+    use crate::{ast::Dialect, test_helpers};
 
     #[rstest::rstest]
     #[case::explicit("INSERT INTO writable_items(id) VALUES(1) /* identity */", false)]
@@ -878,7 +879,8 @@ mod test_validates_catalog_view_assignment_metadata {
         true
     )]
     fn validates_catalog_view_assignment_metadata(#[case] sql: &str, #[case] valid: bool) {
-        let (statement, context) = test_helpers::analyze(sql, Dialect::postgres(), true, true);
+        let (statement, context) =
+            test_helpers::insert_views_analyze(sql, Dialect::postgres(), true, true);
         assert!(statement.is_ok());
         assert_eq!(context.reported_problem_count() == 0, valid);
     }
@@ -886,9 +888,7 @@ mod test_validates_catalog_view_assignment_metadata {
 
 #[cfg(test)]
 mod test_insert_target_subscripts_use_when_visibility {
-    use crate::test_helpers::{
-        merge_assignments::array_catalog, statements::resolve_postgres as resolve,
-    };
+    use crate::test_helpers::{array_catalog, resolve_postgres as resolve};
 
     #[rstest::rstest]
     #[case::source("s.sid", true)]
@@ -1052,7 +1052,9 @@ impl InsertSource {
 #[cfg(test)]
 mod test_sqlite_implicit_columns_require_full_arity {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, test_helpers::insert::analyze};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::insert_analyze as analyze;
 
     #[cfg(feature = "sqlite")]
     #[test]
@@ -1142,7 +1144,7 @@ impl InsertConflict {
 
 #[cfg(test)]
 mod test_update_action_stays_explicitly_unimplemented {
-    use crate::{ast::Dialect, test_helpers::insert::analyze};
+    use crate::{ast::Dialect, test_helpers::insert_analyze as analyze};
 
     #[test]
     #[should_panic(expected = "#474")]
@@ -1322,9 +1324,9 @@ mod test_validates_conflict_index {
         names::ColumnName,
         parse_statements,
         sem::{InsertConstraintKind as SemInsertConstraintKind, SemAst},
+        test_helpers,
         test_helpers::{
-            create_cache_context as test_helpers_create_cache_context, insert as test_helpers,
-            insert::analyze,
+            create_cache_context as test_helpers_create_cache_context, insert_analyze as analyze,
         },
     };
 
@@ -1363,7 +1365,7 @@ mod test_validates_conflict_index {
         let dialect = Dialect::postgres();
         let mut context = SemAst::from_ast(
             &parse_statements(index, dialect).next().unwrap().unwrap(),
-            test_helpers::catalog(dialect),
+            test_helpers::insert_catalog(dialect),
             &mut cache_context,
         )
         .unwrap()
@@ -1426,7 +1428,7 @@ mod test_validates_conflict_index {
         let ddl = format!("CREATE TABLE keyed(id int4, CONSTRAINT key473 {kind}(id))");
         let mut context = SemAst::from_ast(
             &parse_statements(&ddl, dialect).next().unwrap().unwrap(),
-            test_helpers::catalog(dialect),
+            test_helpers::insert_catalog(dialect),
             &mut cache_context,
         )
         .unwrap()
@@ -1512,7 +1514,7 @@ mod test_validates_conflict_index {
             .next()
             .unwrap()
             .unwrap(),
-            test_helpers::catalog(dialect),
+            test_helpers::insert_catalog(dialect),
             &mut cache_context,
         )
         .unwrap()
@@ -1550,7 +1552,7 @@ mod test_validates_conflict_index {
 
 #[cfg(test)]
 mod test_retains_one_arbiter_and_correct_key_nullability {
-    use crate::{names::ColumnName, test_helpers::insert_join_and_key_semantics as test_helpers};
+    use crate::{names::ColumnName, test_helpers};
 
     #[rstest::rstest]
     #[case::primary("id int4 PRIMARY KEY", true, false)]
@@ -1639,9 +1641,8 @@ mod test_binds_conflict_modifier_through_context {
         ast::Dialect,
         parse_statements,
         sem::{InsertInferenceModifiers, SemAst},
-        test_helpers::{
-            create_cache_context as test_helpers_create_cache_context, insert as test_helpers,
-        },
+        test_helpers,
+        test_helpers::create_cache_context as test_helpers_create_cache_context,
     };
 
     #[rstest::rstest]
@@ -1749,7 +1750,7 @@ mod test_binds_conflict_modifier_through_context {
             sem::{CatalogNameLookup, InsertArbiter, InsertInferenceModifiers},
         };
         let dialect = Dialect::postgres();
-        let mut context = test_helpers::catalog(dialect);
+        let mut context = test_helpers::insert_catalog(dialect);
         let collation_name = FullName::from_local_name("C");
         let class_name = FullName::from_local_name("text_ops");
         let collation =
@@ -1790,7 +1791,7 @@ mod test_binds_conflict_modifier_through_context {
     fn retains_failed_inner_collation_even_when_outer_collation_is_bound() {
         use crate::{names::FullName, sem::CatalogNameLookup};
         let dialect = Dialect::postgres();
-        let mut context = test_helpers::catalog(dialect);
+        let mut context = test_helpers::insert_catalog(dialect);
         let missing = FullName::from_local_name("absent579");
         let outer = FullName::from_local_name("C");
         let missing_lookup = CatalogNameLookup::missing(&missing);
@@ -1891,7 +1892,8 @@ mod test_returning_is_exposed_through_insert_cte {
         names::ColumnName,
         parse_statements,
         sem::{PgBuiltInType, SemAst},
-        test_helpers::{insert as test_helpers, insert::analyze},
+        test_helpers,
+        test_helpers::insert_analyze as analyze,
     };
 
     #[test]
@@ -1920,7 +1922,7 @@ mod test_returning_is_exposed_through_insert_cte {
 
     #[test]
     fn nested_insert_cte_reports_a_query_problem() {
-        let mut context = test_helpers::catalog(Dialect::postgres());
+        let mut context = test_helpers::insert_catalog(Dialect::postgres());
         let statement = parse_statements("SELECT * FROM (WITH changed AS (INSERT INTO items(id) VALUES(1) RETURNING id) SELECT id FROM changed) s", Dialect::postgres()).next().unwrap().unwrap();
         assert!(
             SemAst::from_ast_node(

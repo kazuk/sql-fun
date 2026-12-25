@@ -1,13 +1,16 @@
 #[cfg(test)]
-use crate::sem::{EngineFeatureValidation, ParseContext, ScalarAnalysisContext};
+use crate::sem::EngineFeatureValidation;
+#[cfg(test)]
+use crate::sem::ParseContext;
+#[cfg(test)]
+use crate::sem::ScalarAnalysisContext;
 
 use crate::{
     ast::{Column as AstColumn, TableConstraint},
     names::{ColumnName, TableName},
     sem::{
         AnalysisError, CheckConstraint, ColumnConstraint, ColumnConstraintKind,
-        ColumnConstraintTrait, ColumnRename, SemScalarExpr, TableExpression,
-        traversal::SemanticVisitorMut,
+        ColumnConstraintTrait, ColumnRename, SemScalarExpr, SemanticVisitorMut, TableExpression,
     },
 };
 

@@ -1,10 +1,9 @@
-use crate::sem::ForeignTableId;
-use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     names::{AliasName, ColumnName},
     sem::{
-        AnalysisError, AnalysisProblem, DataSource, ParseContext, ViewId, WithClause,
+        AnalysisError, AnalysisProblem, DataSource, ForeignTableId, ParseContext, TableId, ViewId,
+        WithClause,
         data_source::{AliasSpec, MergeRecordRole, QualifiedSource},
     },
 };
@@ -116,9 +115,7 @@ impl<'a> SourceNamespace<'a> {
 #[cfg(test)]
 mod test_distinct_relations_bind_without_problems {
 
-    use crate::{
-        names::FullName, sem::PgBuiltInType, test_helpers::query::source_namespace_statement,
-    };
+    use crate::{names::FullName, sem::PgBuiltInType, test_helpers::source_namespace_statement};
 
     #[rstest::rstest]
     #[case::comma("SELECT a.t.id, b.t.id FROM a.t, b.t")]
@@ -228,9 +225,7 @@ impl<'a> SourceNamespace<'a> {
 #[cfg(test)]
 mod test_local_source_ambiguity_is_retained {
 
-    use crate::test_helpers::{
-        query::source_namespace_statement, query_source_namespace as test_helpers,
-    };
+    use crate::{test_helpers, test_helpers::source_namespace_statement};
 
     #[rstest::rstest]
     #[case::common_column("SELECT t.id FROM a.t, b.t")]
@@ -309,7 +304,7 @@ mod test_competing_derived_aliases_are_ambiguous {
     use crate::{
         ast::Dialect,
         sem::{ColumnReferenceExpr, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[test]
@@ -341,7 +336,8 @@ mod test_unique_column_retains_its_occurrence {
     use crate::{
         names::FullName,
         sem::{ColumnReferenceExpr, PgBuiltInType, SemScalarExpr, TypeReference},
-        test_helpers::{query::source_namespace_statement, query_source_namespace as test_helpers},
+        test_helpers,
+        test_helpers::source_namespace_statement,
     };
 
     #[rstest::rstest]

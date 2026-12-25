@@ -2,8 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use ::serde_json::Value;
 use ::sql_fun_client::{TcpJsonRpcClientAsync, TcpJsonRpcClientAsyncError};
-use ::tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use ::tokio::net::{TcpListener, TcpStream};
+use ::tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream},
+};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Fault {

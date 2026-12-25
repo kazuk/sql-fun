@@ -213,8 +213,7 @@ fn extraction_sql(schemas: &DefinitionSchemas) -> Result<String, anyhow::Error> 
 
 #[cfg(test)]
 mod test_extraction_sql {
-    use crate::extract::catalog::extraction_sql;
-    use crate::extract::definition_schemas::DefinitionSchemas;
+    use crate::extract::{catalog::extraction_sql, definition_schemas::DefinitionSchemas};
 
     #[test]
     fn builds_parseable_read_only_transaction_with_explicit_schema_selection() {
@@ -284,9 +283,10 @@ fn write_catalogs(
 
 #[cfg(test)]
 mod test_write_catalogs {
-    use crate::extract::catalog::write_catalogs;
-    use crate::extract::definition_schemas::DefinitionSchemas;
-    use crate::test_helpers::{catalog_results, extraction_results};
+    use crate::{
+        extract::{catalog::write_catalogs, definition_schemas::DefinitionSchemas},
+        test_helpers::{catalog_results, extraction_results},
+    };
     use ::sql_fun_core::PostgresVersion;
 
     #[test]
@@ -570,8 +570,7 @@ fn render_schema(lines: &mut std::str::SplitTerminator<'_, char>) -> Result<Stri
 
 #[cfg(test)]
 mod test_render_schema {
-    use crate::extract::catalog::render_schema;
-    use crate::test_helpers::catalog_results;
+    use crate::{extract::catalog::render_schema, test_helpers::catalog_results};
 
     #[test]
     fn groups_tables_by_schema_and_name_preserving_column_order() {

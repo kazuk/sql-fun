@@ -1,8 +1,7 @@
-use crate::ast::{
-    DeparseError, Dialect,
-    deparse::{SqlEmit, SqlWriter},
+use crate::{
+    ast::{DeparseError, Dialect, SqlEmit, SqlWriter, Statement},
+    parse_statements,
 };
-use crate::{ast::Statement, parse_statements};
 
 pub(crate) fn render<T: SqlEmit>(value: &T, dialect: Dialect) -> Result<String, DeparseError> {
     let mut writer = SqlWriter::new(dialect);

@@ -1,17 +1,16 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::create_index::IndexOperatorClass;
 use crate::{
     AstAndContextPair,
-    ast::{Dialect, IndexExpression as AstIndexExpression, ddl::Index as AstIndex},
+    ast::{Dialect, Index as AstIndex, IndexExpression as AstIndexExpression},
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateIndex,
         FromClause, IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId,
         IndexStorageChange, IndexStorageParameter, IndexTargetBinding, PgBuiltInType,
-        ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder, TypeReference, WithClause,
-        conflict_masters::OperatorClasses, traversal::SemanticVisitor,
+        ScalarAnalysisContext, SemAst, SemScalarExpr, SemanticVisitor, SortOrder, TypeReference,
+        WithClause, conflict_masters::OperatorClasses, create_index::IndexOperatorClass,
     },
 };
 
@@ -189,14 +188,14 @@ mod test_analyze_index_elem_collects_column_order_and_alias {
             ScalarConstExpr, SemScalarExpr,
             create_index::{IndexElement, SortOrder},
         },
-        test_helpers::index_layers,
+        test_helpers,
     };
 
     #[test]
     fn analyze_index_elem_collects_column_order_and_alias() {
-        let keys = index_layers::aliased_index_keys().expect("index syntax");
+        let keys = test_helpers::aliased_index_keys().expect("index syntax");
         let (collection, context) =
-            index_layers::analyze_index_elements(&keys).expect("analyze index elem");
+            test_helpers::analyze_index_elements(&keys).expect("analyze index elem");
 
         assert_eq!(collection.0.len(), 2);
 
@@ -237,9 +236,9 @@ mod test_analyze_index_elem_collects_column_order_and_alias {
 
     #[test]
     fn analyze_index_elem_collects_expression() {
-        let keys = index_layers::expression_index_key().expect("index syntax");
+        let keys = test_helpers::expression_index_key().expect("index syntax");
         let (collection, _) =
-            index_layers::analyze_index_elements(&keys).expect("analyze index elem");
+            test_helpers::analyze_index_elements(&keys).expect("analyze index elem");
 
         assert_eq!(collection.0.len(), 1);
         let item = &collection.0[0];
@@ -413,9 +412,10 @@ mod test_analyze_index_stmt {
             ColumnReferenceExpr, ParseContext, SemAst,
             create_index::{CreateIndex, IndexElement},
         },
+        test_helpers,
         test_helpers::{
-            TestParseContext, column_rename, index_layers, merge_views::column_definition,
-            public_analysis::statement, source_span, test_context,
+            TestParseContext, merge_views_column_definition as column_definition,
+            public_analysis_statement as statement, source_span, test_context,
         },
     };
 
@@ -423,7 +423,7 @@ mod test_analyze_index_stmt {
     fn analyze_index_stmt_composes_keys_and_applies_index(mut test_context: TestParseContext) {
         let columns = ["id", "name", "metadata"].map(column_definition);
         test_context.setup_table("items", &columns, &source_span());
-        let syntax = index_layers::index_statement().expect("index syntax");
+        let syntax = test_helpers::index_statement().expect("index syntax");
         let (ast, context) = CreateIndex::from_ast_and_apply(&syntax, test_context)
             .expect("analyze index")
             .into_parts();
@@ -450,9 +450,9 @@ mod test_analyze_index_stmt {
     }
     #[test]
     fn materialized_index_binding_survives_catalog_layers_and_rename() -> testresult::TestResult {
-        use crate::{sem::Kind, test_helpers::ownership::apply_ownership_sql};
+        use crate::{sem::Kind, test_helpers::apply_ownership_sql};
 
-        let context = column_rename::schema(&[
+        let context = test_helpers::schema(&[
             "CREATE TABLE public.items(id integer, payload integer)",
             "CREATE MATERIALIZED VIEW public.projection AS SELECT id, payload FROM public.items",
         ])?;
@@ -467,7 +467,7 @@ mod test_analyze_index_stmt {
         assert_eq!(index.target().kind(), Some(Kind::materialized_view()));
         assert_eq!(
             index.target().current_name(&context),
-            Some(&column_rename::name("projection"))
+            Some(&test_helpers::name("projection"))
         );
         assert!(index.is_applicable());
         assert!(matches!(
@@ -478,17 +478,17 @@ mod test_analyze_index_stmt {
 
         let frozen = context.freeze();
         let context = apply_ownership_sql(
-            column_rename::child(&frozen),
+            test_helpers::child(&frozen),
             "ALTER INDEX public.projection_id RENAME TO projection_key",
         )?
         .into_context();
-        let renamed = column_rename::name("projection_key");
-        let original = column_rename::name("projection_id");
+        let renamed = test_helpers::name("projection_key");
+        let original = test_helpers::name("projection_id");
         assert!(context.get_index_impl(&original).is_none());
         let index = context.get_index_impl(&renamed).expect("renamed index");
         assert_eq!(
             index.target().current_name(&context),
-            Some(&column_rename::name("projection"))
+            Some(&test_helpers::name("projection"))
         );
         let indexes = context.indexes_for_relation(index.target().current_name(&context).unwrap());
         assert_eq!(indexes.len(), 1);
@@ -506,18 +506,18 @@ mod test_analyze_index_stmt {
     #[test]
     fn explicit_indexes_on_partitioned_and_ordinary_tables_register_separately()
     -> testresult::TestResult {
-        use crate::test_helpers::ownership::apply_ownership_sql;
+        use crate::test_helpers::apply_ownership_sql;
 
-        let context = column_rename::schema(&[
+        let context = test_helpers::schema(&[
             "CREATE TABLE public.parent(id integer) PARTITION BY RANGE (id)",
             "CREATE TABLE public.independent(id integer)",
             "CREATE INDEX parent_id ON public.parent (id)",
         ])?;
         let parent = context
-            .get_index_impl(&column_rename::name("parent_id"))
+            .get_index_impl(&test_helpers::name("parent_id"))
             .expect("explicit parent index");
         assert!(parent.target().is_partitioned());
-        let independent = column_rename::name("independent");
+        let independent = test_helpers::name("independent");
         assert!(context.indexes_for_relation(&independent).is_empty());
 
         let context = apply_ownership_sql(
@@ -537,9 +537,9 @@ mod test_analyze_index_stmt {
 
     #[test]
     fn ineligible_target_shadows_later_table() -> testresult::TestResult {
-        use crate::{names::SchemaName, sem::Kind, test_helpers::ownership::apply_ownership_sql};
+        use crate::{names::SchemaName, sem::Kind, test_helpers::apply_ownership_sql};
 
-        let mut context = column_rename::schema(&[
+        let mut context = test_helpers::schema(&[
             "CREATE TABLE public.items(id integer)",
             "CREATE VIEW earlier.items AS SELECT id FROM public.items",
         ])?;
@@ -562,7 +562,7 @@ mod test_analyze_index_stmt {
             .into_context();
         assert!(
             context
-                .get_index_impl(&column_rename::name("items_id"))
+                .get_index_impl(&test_helpers::name("items_id"))
                 .is_some()
         );
         Ok(())
@@ -570,7 +570,7 @@ mod test_analyze_index_stmt {
 
     #[test]
     fn missing_include_retains_binding_without_applying_index() -> testresult::TestResult {
-        let mut context = column_rename::schema(&["CREATE TABLE public.items(id integer)"])?;
+        let mut context = test_helpers::schema(&["CREATE TABLE public.items(id integer)"])?;
         let invalid = statement(
             "CREATE INDEX idx_items ON public.items (id) INCLUDE (missing)",
             Dialect::postgres(),
@@ -609,7 +609,7 @@ mod test_analyze_index_stmt {
     }
     #[test]
     fn non_boolean_predicate_does_not_publish_index() -> testresult::TestResult {
-        let context = column_rename::schema(&["CREATE TABLE public.items(id integer)"])?;
+        let context = test_helpers::schema(&["CREATE TABLE public.items(id integer)"])?;
         let statement = statement(
             "CREATE INDEX idx_items ON public.items (id) WHERE id",
             Dialect::postgres(),

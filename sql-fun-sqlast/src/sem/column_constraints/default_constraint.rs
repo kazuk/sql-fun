@@ -1,11 +1,10 @@
-use crate::sem::TableExpression;
 use crate::{
     ast::Expr as AstExpr,
     names::{ColumnName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
-        ParseContext, ScalarAnalysisContext, SemScalarExpr, SequenceId,
-        traversal::SemanticVisitorMut,
+        ParseContext, ScalarAnalysisContext, SemScalarExpr, SemanticVisitorMut, SequenceId,
+        TableExpression,
     },
 };
 

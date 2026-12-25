@@ -46,7 +46,7 @@ impl Statement {
 
 #[cfg(test)]
 mod test_statement_type_retention {
-    use crate::test_helpers::sqlite_retention::{query_rows, render, script_rows};
+    use crate::test_helpers::{query_rows, script_rows, sqlite_retention_render as render};
 
     #[rstest::rstest]
     #[case::query_clauses(

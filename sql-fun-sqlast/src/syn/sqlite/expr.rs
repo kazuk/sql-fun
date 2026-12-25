@@ -17,10 +17,6 @@ mod subquery;
 mod unary;
 mod variable;
 
-use turso_parser::ast::Expr as ExprIn;
-
-use crate::syn::sqlite::{Literal, Name, Select};
-
 pub use self::{
     array::{Array, Subscript},
     between::ExprBetween,
@@ -41,6 +37,10 @@ pub use self::{
     unary::{ExprUnary, UnaryOperator},
     variable::Variable,
 };
+
+use ::turso_parser::ast::Expr as ExprIn;
+
+use crate::syn::sqlite::{Literal, Name, Select};
 
 /// expression
 #[derive(Clone, Debug)]

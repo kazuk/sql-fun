@@ -1,11 +1,9 @@
 use crate::{
     names::OperatorName,
     sem::{
-        AnalysisError, ParseContext, ResolvedOperator, SemScalarExpr, TypeReference,
-        UnaryOperatorDefinition,
-        parameter_resolution::ParameterResolution,
-        scalar_expr::arith_expr::ArithExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        AnalysisError, ParseContext, ResolvedOperator, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, TypeReference, UnaryOperatorDefinition,
+        parameter_resolution::ParameterResolution, scalar_expr::arith_expr::ArithExpr,
     },
 };
 

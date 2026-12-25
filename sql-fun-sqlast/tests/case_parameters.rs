@@ -1,4 +1,5 @@
 //! Parameter-dependent CASE semantics with real builtin casts and operators.
+
 // Shared support lives below tests/ to avoid an extra Cargo test target.
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;

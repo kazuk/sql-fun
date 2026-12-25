@@ -1,5 +1,4 @@
 pub(crate) use crate::test_helpers::query::expression;
-use crate::test_helpers::statements::schema_postgres;
 use crate::{
     ast::Dialect,
     context::SchemaFileContext,
@@ -11,6 +10,7 @@ use crate::{
     test_helpers::{
         TestParseContext,
         scalar_catalog::{categorized_scalar_catalog, schema_from_base},
+        statements::schema_postgres,
     },
 };
 

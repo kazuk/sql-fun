@@ -32,7 +32,7 @@ impl Expr {
     }
 }
 
-use turso_parser::ast::Operator as OperatorIn;
+use ::turso_parser::ast::Operator as OperatorIn;
 
 /// operator
 #[derive(Clone, Debug)]

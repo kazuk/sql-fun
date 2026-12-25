@@ -150,27 +150,27 @@ impl ExtensionInfoRead for SchemaCatalog {
 mod extension_definition_tests {
     use crate::{
         context::{ExtensionInfoRead, ParseContext},
-        test_helpers::schema_creation,
+        test_helpers,
     };
 
     #[test]
     fn drop_masks_local_and_inherited_extension_definitions() -> testresult::TestResult {
         let parent =
-            schema_creation::postgres("CREATE EXTENSION inherited WITH SCHEMA public;")?.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+            test_helpers::postgres("CREATE EXTENSION inherited WITH SCHEMA public;")?.freeze();
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE EXTENSION owned WITH SCHEMA public;",
         )?;
         assert!(child.extension_definition("owned").is_some());
         assert!(child.extension_definition("inherited").is_some());
 
-        let dropped = schema_creation::apply(child, "DROP EXTENSION inherited, owned;")?;
+        let dropped = test_helpers::apply(child, "DROP EXTENSION inherited, owned;")?;
         assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
         assert!(dropped.extension_definition("inherited").is_none());
         assert!(dropped.extension_definition("owned").is_none());
         assert!(parent.extension_definition("inherited").is_some());
 
-        let recreated = schema_creation::apply(
+        let recreated = test_helpers::apply(
             dropped,
             "CREATE SCHEMA replacement; CREATE EXTENSION inherited WITH SCHEMA replacement;",
         )?;
@@ -255,13 +255,14 @@ impl SchemaCatalog {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_view_storage {
     use crate::{
         context::{BaseParseContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity},
         names::FullName,
         sem::ViewLike,
-        test_helpers::column_rename::{sqlite, sqlite_schema},
+        test_helpers::{sqlite, sqlite_schema},
     };
 
     #[test]
@@ -625,10 +626,7 @@ mod test_extension_membership_history {
         context::{ExtensionInfoRead, MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{OwnershipIdentity, PgBuiltInType, SourcePathWithSpan},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[test]
@@ -747,10 +745,7 @@ mod test_renamed_extension_membership {
         context::{ExtensionInfoRead, MutSourcePathWithSpan, ParseContext},
         names::FullName,
         sem::{OwnershipIdentity, SemAst},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer, source_span,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer, source_span},
     };
 
     #[test]

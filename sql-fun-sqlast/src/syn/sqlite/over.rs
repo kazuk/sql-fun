@@ -1,4 +1,4 @@
-use turso_parser::ast::Over as OverIn;
+use ::turso_parser::ast::Over as OverIn;
 
 use crate::syn::sqlite::{Name, Window};
 

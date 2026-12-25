@@ -29,7 +29,7 @@ impl Expr {
     }
 }
 
-use turso_parser::ast::UnaryOperator as UnaryOperatorIn;
+use ::turso_parser::ast::UnaryOperator as UnaryOperatorIn;
 
 /// unary operator
 #[derive(Clone, Debug)]

@@ -1,26 +1,21 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, Expr as AstExpr, Literal as AstLiteral,
-        SyntaxOption as AstSyntaxOption, SyntaxValue as AstSyntaxValue,
-        ddl::{
-            AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation,
-            PostgresAlterCommand as AstPostgresAlterCommand,
-        },
+        AlterCommand as AstAlterCommand, AlterDefinition as AstAlterDefinition,
+        AlterOperation as AstAlterOperation, Expr as AstExpr, Literal as AstLiteral,
+        PostgresAlterCommand as AstPostgresAlterCommand, SyntaxOption as AstSyntaxOption,
+        SyntaxValue as AstSyntaxValue,
     },
     catalog_objects::Table,
     context::ParseContext,
-    names::{ColumnName, FullName},
+    names::{ColumnName, FullName, TableName},
     sem::{
-        AlterColumnAttributes, AnalysisError, ColumnAttributeAction, ColumnAttributeBinding,
-        ColumnAttributeOption, ColumnDefinition, problem::AlterColumnProblem,
+        AlterColumnAttributes, AlterObjSubCommand, AnalysisError, ColumnAttributeAction,
+        ColumnAttributeBinding, ColumnAttributeOption, ColumnCollection, ColumnDefinition,
+        ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult,
+        problem::AlterColumnProblem,
     },
-};
-use crate::{
-    names::TableName,
-    sem::{AlterObjSubCommand, ColumnCollection},
 };
 
 impl ColumnAttributeAction {

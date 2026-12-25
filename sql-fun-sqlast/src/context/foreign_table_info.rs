@@ -1,7 +1,6 @@
-use crate::sem::ForeignActions;
 use crate::{
     names::FullName,
-    sem::{AnalysisError, ForeignTableDefinition, ForeignTableId},
+    sem::{AnalysisError, ForeignActions, ForeignTableDefinition, ForeignTableId},
 };
 /// Current catalog key and original definition of a visible foreign table.
 pub struct ForeignTableBinding<'a>(&'a FullName, &'a ForeignTableDefinition);

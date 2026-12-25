@@ -61,10 +61,8 @@ mod test_resolved_drop_does_not_apply_until_requested {
     use crate::{
         context::{ParseContext, RuleInfoRead},
         sem::{DropDependencyBehavior as SemDropDependencyBehavior, SemAst},
-        test_helpers::{
-            create_cache_context as test_helpers_create_cache_context, drop_rule as test_helpers,
-            heavy::drop_rule as heavy,
-        },
+        test_helpers,
+        test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
 
     #[rstest::rstest]
@@ -81,9 +79,9 @@ mod test_resolved_drop_does_not_apply_until_requested {
         #[case] behavior: SemDropDependencyBehavior,
     ) -> testresult::TestResult {
         let parent = heavy::catalog()?;
-        let mut child = test_helpers::layer(&parent);
+        let mut child = test_helpers::drop_rule_layer(&parent);
         let statement = SemAst::from_ast_node(
-            test_helpers::statement(sql).node(),
+            test_helpers::drop_rule_statement(sql).node(),
             &mut child,
             &mut test_helpers_create_cache_context(),
         )?;
@@ -107,7 +105,7 @@ mod test_resolved_drop_does_not_apply_until_requested {
         #[case] relation_found: bool,
     ) -> testresult::TestResult {
         let parent = heavy::catalog()?;
-        let pair = test_helpers::apply(test_helpers::layer(&parent), sql)?;
+        let pair = test_helpers::drop_rule_apply(test_helpers::drop_rule_layer(&parent), sql)?;
         let drop = pair.ast().rule_drop().unwrap();
         assert!(!drop.found());
         assert!(drop.if_exists());
@@ -160,27 +158,27 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
         context::{ParseContext, RuleInfoRead},
         names::{FullName, SchemaName},
         sem::{RuleIdentity, SemAst},
-        test_helpers::{
-            create_cache_context as test_helpers_create_cache_context, drop_rule as test_helpers,
-            heavy::drop_rule as heavy,
-        },
+        test_helpers,
+        test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
 
     #[test]
     fn relation_namespace_and_quoted_rule_names_remain_distinct() -> testresult::TestResult {
         let parent = heavy::catalog()?;
-        let context = test_helpers::apply(
-            test_helpers::layer(&parent),
+        let context = test_helpers::drop_rule_apply(
+            test_helpers::drop_rule_layer(&parent),
             r#"CREATE RULE "Audit.Name" AS ON INSERT TO items DO ALSO NOTHING"#,
         )?
         .into_context();
-        let context = test_helpers::apply(
+        let context = test_helpers::drop_rule_apply(
             context,
             "CREATE RULE audit AS ON INSERT TO items DO ALSO NOTHING",
         )?
         .into_context();
-        let pair =
-            test_helpers::apply(context, r#"DROP RULE "Audit.Name" ON public.items CASCADE"#)?;
+        let pair = test_helpers::drop_rule_apply(
+            context,
+            r#"DROP RULE "Audit.Name" ON public.items CASCADE"#,
+        )?;
         let quoted = RuleIdentity::new(&FullName::with_schema("public", "items"), "Audit.Name");
         let context = pair.into_context().freeze();
         assert!(context.rule(&quoted).is_none());
@@ -194,13 +192,14 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
     #[test]
     fn relation_search_path_does_not_fall_through_to_a_later_rule() -> testresult::TestResult {
         let parent = heavy::catalog()?;
-        let mut context = test_helpers::apply(
-            test_helpers::layer(&parent),
+        let mut context = test_helpers::drop_rule_apply(
+            test_helpers::drop_rule_layer(&parent),
             "CREATE TABLE earlier.item_view(id integer)",
         )?
         .into_context();
         context.set_search_path(&[SchemaName::from("earlier"), SchemaName::from("public")]);
-        let pair = test_helpers::apply(context, "DROP RULE IF EXISTS audit ON item_view")?;
+        let pair =
+            test_helpers::drop_rule_apply(context, "DROP RULE IF EXISTS audit ON item_view")?;
         let drop = pair.ast().rule_drop().unwrap();
         assert!(!drop.found());
         assert_eq!(
@@ -226,13 +225,13 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
     ) -> testresult::TestResult {
         let parent = heavy::catalog()?;
         let context = if explicit {
-            test_helpers::apply(test_helpers::layer(&parent), "CREATE OR REPLACE RULE \"_RETURN\" AS ON SELECT TO public.item_view DO INSTEAD SELECT id FROM public.items")?.into_context().freeze()
+            test_helpers::drop_rule_apply(test_helpers::drop_rule_layer(&parent), "CREATE OR REPLACE RULE \"_RETURN\" AS ON SELECT TO public.item_view DO INSTEAD SELECT id FROM public.items")?.into_context().freeze()
         } else {
             parent
         };
-        let mut child = test_helpers::layer(&context);
+        let mut child = test_helpers::drop_rule_layer(&context);
         let result = SemAst::from_ast_node(
-            test_helpers::statement(&format!(
+            test_helpers::drop_rule_statement(&format!(
                 "DROP RULE \"_RETURN\" ON public.item_view {behavior}"
             ))
             .node(),

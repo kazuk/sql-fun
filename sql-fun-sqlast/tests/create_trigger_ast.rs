@@ -1,7 +1,9 @@
 //! Public syntax/classification boundary for CREATE TRIGGER.
 
-use ::sql_fun_sqlast::ast::{CteDefinition, Dialect, HaveWithClause, StatementKind};
-use ::sql_fun_sqlast::parse_statements;
+use ::sql_fun_sqlast::{
+    ast::{CteDefinition, Dialect, HaveWithClause, StatementKind},
+    parse_statements,
+};
 
 #[rstest::rstest]
 #[case::postgres(

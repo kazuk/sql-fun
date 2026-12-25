@@ -1,8 +1,7 @@
-mod ddl;
-
 mod attr_constraint;
 mod check_constraint;
 mod collate_constraint;
+mod ddl;
 mod default_constraint;
 mod exclusion_constraint;
 mod foreign_key_constraint;
@@ -28,10 +27,9 @@ pub use self::{
     primary_key_constraint::PrimaryKeyColumnConstraint,
     unique_constraint::UniqueColumnConstraint,
 };
-use crate::sem::TableExpression;
 use crate::{
     names::{ColumnName, TableName},
-    sem::{AnalysisError, ColumnRename, traversal::SemanticVisitor, traversal::SemanticVisitorMut},
+    sem::{AnalysisError, ColumnRename, SemanticVisitor, SemanticVisitorMut, TableExpression},
 };
 
 /// common behavior for column constraints
@@ -251,7 +249,7 @@ mod test_column_constraint_trait_for_column_constraint {
         },
         test_helpers::{SemValueBuilder, sem_builder},
     };
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     fn test_kind_nullability(sem_builder: SemValueBuilder) -> TestResult {

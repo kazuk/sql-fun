@@ -1,6 +1,9 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::names::LocalName;
+mod drop_table;
+
+pub(crate) use self::drop_table::PostgresDropTable;
+
 use crate::{
     AstAndContextPair,
     ast::{
@@ -9,7 +12,7 @@ use crate::{
         TableConstraint as AstTableConstraint,
     },
     context::ParseContext,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AccessMethodDefinition, AnalysisError, AnalysisProblem, CheckColumnConstraint,
         CheckConstraint, ColumnConstraint, ColumnDefinition, Constraint, ConstraintNames,
@@ -21,7 +24,7 @@ use crate::{
         search_path::{DatabaseNameError, postgres_local_name},
     },
 };
-use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 struct DeclaredKey<'a> {
     syntax: &'a AstTableConstraint,
@@ -268,10 +271,8 @@ mod qualified_target_tests {
         ast::Dialect,
         context::TableInfoRead,
         names::{ColumnName, FullName},
-        test_helpers::{
-            checks,
-            scalar_catalog::{scalar_catalog, schema_from_base},
-        },
+        test_helpers,
+        test_helpers::{scalar_catalog, schema_from_base},
     };
     use std::path::Path;
 
@@ -284,12 +285,12 @@ mod qualified_target_tests {
         let mut base = scalar_catalog(Dialect::postgres()).with_metadata(&metadata);
         base.setup_binary(">", "int4", "int4", "bool", true);
         let context = schema_from_base(base, Path::new("dump.sql"));
-        let first = checks::apply(context, "CREATE TABLE db.public.table1(id int4)")?;
+        let first = test_helpers::checks_apply(context, "CREATE TABLE db.public.table1(id int4)")?;
         let local = FullName::with_schema("public", "table1");
         let table = first.ast().as_create_table().unwrap();
         assert_eq!(table.name().full_name(), &local);
         let id = table.id();
-        let rejected = checks::apply(
+        let rejected = test_helpers::checks_apply(
             first.into_context(),
             "CREATE TABLE otherdb.public.table2(id int4 CHECK (id > 0))",
         )?;
@@ -300,7 +301,7 @@ mod qualified_target_tests {
         assert_eq!(definition.name().as_ref(), Some(&column));
         let check = definition.constraints()[0].as_check().unwrap();
         assert_eq!(
-            checks::table_columns(check.expr())?,
+            test_helpers::table_columns(check.expr())?,
             [(failed.id(), column)]
         );
         assert!(!failed.declarations_can_apply());
@@ -313,7 +314,7 @@ mod qualified_target_tests {
                 .is_none()
         );
         assert_eq!(context.get_table_impl(&local).unwrap().id(), id);
-        let last = checks::apply(context, "CREATE TABLE public.table3(id int4)")?;
+        let last = test_helpers::checks_apply(context, "CREATE TABLE public.table3(id int4)")?;
         assert!(
             last.context()
                 .get_table_impl(&FullName::with_schema("public", "table3"))
@@ -332,14 +333,13 @@ mod test_analyze_create_table {
         names::{FullName, SchemaName, TableName},
         sem::{SemAst, SourcePathWithSpan, create_table::CreateTable as CreateTableCreateTable},
         test_helpers::{
-            TestParseContext, column_definition::parse_create_table, sem_builder, source_span,
-            test_context,
+            TestParseContext, parse_create_table, sem_builder, source_span, test_context,
         },
     };
 
-    use assert_matches::assert_matches;
+    use ::assert_matches::assert_matches;
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     #[case(
@@ -483,7 +483,7 @@ mod generated_column_tests {
     use crate::{
         context::TableInfoRead,
         names::{ColumnName, FullName},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -702,8 +702,7 @@ mod test_preserves_explicit_creation_mode {
         names::SchemaName,
         sem::{SourcePathWithSpan, create_table::CreateTable},
         test_helpers::{
-            TestParseContext, column_definition::parse_create_table, sem_builder, source_span,
-            test_context,
+            TestParseContext, parse_create_table, sem_builder, source_span, test_context,
         },
     };
 
@@ -948,9 +947,6 @@ impl CreateTable {
     }
 }
 
-mod drop_table;
-pub(crate) use drop_table::PostgresDropTable;
-
 impl DropTable {
     pub(crate) fn from_ast_and_apply<TContext>(
         ast: &AstDropTable,
@@ -993,7 +989,7 @@ mod test_analyze_drop_stmt {
         test_helpers::{TestParseContext, test_context},
     };
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     #[case("drop table table_one", false, false)]
@@ -1037,7 +1033,7 @@ mod test_analyze_drop_table {
         test_helpers::{TestParseContext, test_context},
     };
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     fn test_analyze_drop_table(test_context: TestParseContext) -> TestResult {

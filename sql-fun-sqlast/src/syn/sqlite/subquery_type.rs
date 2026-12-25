@@ -1,4 +1,4 @@
-use turso_parser::ast::SubqueryType as SubqueryTypeInput;
+use ::turso_parser::ast::SubqueryType as SubqueryTypeInput;
 
 /// exists subquery
 #[derive(Clone, Debug, derive_getters::Getters)]

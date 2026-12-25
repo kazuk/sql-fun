@@ -2,12 +2,12 @@ use crate::{
     context::ParseContext,
     names::{AliasName, ColumnName, FullName},
     sem::{
-        AliasSpec, AnalysisError, DataSource, MergeMatchKind, Nullable, WithClause,
+        AliasSpec, AnalysisError, DataSource, MergeMatchKind, Nullable, SemanticVisitor,
+        SemanticVisitorMut, WithClause,
         data_source::{
             ColumnCandidates, MergeRecordRole, ProjectionColumn, QualifiedSource, SourceNamespace,
             WildcardProjection,
         },
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -223,9 +223,7 @@ mod test_source_nullability_is_retained_across_postgres_versions {
     use crate::{
         names::ColumnName,
         sem::MergeRecordRole,
-        test_helpers::{
-            merge_assignments::strict_catalog, statements::resolve_postgres as resolve,
-        },
+        test_helpers::{resolve_postgres as resolve, strict_catalog},
     };
 
     // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.

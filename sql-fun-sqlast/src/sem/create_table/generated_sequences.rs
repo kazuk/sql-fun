@@ -1,7 +1,5 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::ForeignTableId;
-use crate::sem::{SequenceId, TableId};
 use crate::{
     ast::{
         Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect,
@@ -10,8 +8,9 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateSequence, Kind, SourcePathWithSpan,
-        create_seq::ColumnOwnershipKind, search_path::postgres_local_name,
+        AnalysisError, AnalysisProblem, CreateSequence, ForeignTableId, Kind, SequenceId,
+        SourcePathWithSpan, TableId, create_seq::ColumnOwnershipKind,
+        search_path::postgres_local_name,
     },
 };
 use ::sql_fun_core::analysis_problem::{DefElemKey, SequenceProblem, SerialProblem};

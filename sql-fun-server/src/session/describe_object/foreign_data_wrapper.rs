@@ -2,19 +2,23 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{DescribeTarget, related_references},
-    session::resource_id::name_order,
+    session::{
+        describe_object::{DescribeTarget, related_references},
+        resource_id::name_order,
+    },
 };
 use ::sql_fun_core::analysis_problem::FdwRoutineKind;
 use ::sql_fun_server_api::payloads::{
     DescribeFdwOption, DescribeFdwRoutine, DescribeForeignDataWrapperAttributes, DescribeLocation,
     DescribeMetadata, DescribeReference,
 };
-use ::sql_fun_sqlast::context::{
-    BaseParseContext, ForeignDataWrapperId,
-    dependency::{DependencyEdge, DependencyIdentity},
+use ::sql_fun_sqlast::{
+    context::{
+        BaseParseContext, ForeignDataWrapperId,
+        dependency::{DependencyEdge, DependencyIdentity},
+    },
+    sem::CreateForeignDataWrapper,
 };
-use ::sql_fun_sqlast::sem::CreateForeignDataWrapper;
 
 pub(super) struct ForeignDataWrapperTarget<'a> {
     catalog: &'a dyn BaseParseContext,

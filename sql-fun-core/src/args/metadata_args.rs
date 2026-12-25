@@ -201,8 +201,8 @@ impl MetadataArgs {
 
 #[cfg(test)]
 mod test_apply_envs {
+    use ::testresult::TestResult;
     use std::path::Path;
-    use testresult::TestResult;
 
     use crate::{
         SqlDialect, SqlFunArgsError,
@@ -430,7 +430,7 @@ impl MetadataArgs {
 
 #[cfg(test)]
 mod test_metadata_file {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         args::metadata_args::MetadataArgsBuilder,
@@ -486,7 +486,7 @@ impl MetadataArgs {
 
 #[cfg(test)]
 mod test_schema_file {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         args::metadata_args::MetadataArgsBuilder,
@@ -608,7 +608,7 @@ impl MetadataArgs {
 
 #[cfg(test)]
 mod test_cte_catalog_dir {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         args::metadata_args::MetadataArgsBuilder,
@@ -724,7 +724,7 @@ impl MetadataArgs {
 mod test_get_envs {
     use std::collections::HashMap;
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         args::metadata_args::MetadataArgsBuilder,

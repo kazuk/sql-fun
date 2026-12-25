@@ -1,0 +1,42 @@
+id: module-order
+snapshots:
+  "mod nested { use ::serde::*; pub(super) mod child; }":
+    labels:
+    - source: pub(super) mod child;
+      style: primary
+      start: 29
+      end: 50
+    - source: use ::serde::*;
+      style: secondary
+      start: 13
+      end: 28
+  "pub use self::child::Item; struct Other; pub mod child;":
+    labels:
+    - source: pub mod child;
+      style: primary
+      start: 41
+      end: 55
+    - source: pub use self::child::Item;
+      style: secondary
+      start: 0
+      end: 26
+  "pub(crate) use crate::Item;\n// A distant import still counts.\nconst N: usize = 1;\n#[cfg(unix)]\npub(in crate::a) mod child;\n":
+    labels:
+    - source: pub(in crate::a) mod child;
+      style: primary
+      start: 95
+      end: 122
+    - source: pub(crate) use crate::Item;
+      style: secondary
+      start: 0
+      end: 27
+  "use crate::Item; mod child;":
+    labels:
+    - source: mod child;
+      style: primary
+      start: 17
+      end: 27
+    - source: use crate::Item;
+      style: secondary
+      start: 0
+      end: 16

@@ -5,11 +5,8 @@ use std::sync::Arc;
 use crate::{
     AstAndContextPair,
     ast::{
-        create_operator_class::OperatorClassMember,
-        operator_family::{
-            AlterOperatorFamily as Syntax, AlterOperatorFamilyAction, OperatorFamilyDropMember,
-            OperatorFamilyMemberKind,
-        },
+        AlterOperatorFamily as Syntax, AlterOperatorFamilyAction, OperatorClassMember,
+        OperatorFamilyDropMember, OperatorFamilyMemberKind,
     },
     context::ParseContext,
     names::FullName,
@@ -186,9 +183,7 @@ mod test_operator_family_layers {
             operator_family::{FamilySlot, MemberKind, OperatorFamily, OperatorFamilyKey},
         },
         test_helpers::{
-            TestParseContext,
-            ownership::apply_ownership_sql,
-            schema_creation::{apply, child},
+            TestParseContext, apply, apply_ownership_sql, schema_creation_child as child,
             schema_layer,
         },
     };

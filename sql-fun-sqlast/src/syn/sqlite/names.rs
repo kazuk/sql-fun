@@ -76,7 +76,9 @@ impl Name {
 #[cfg(test)]
 mod test_name_conversion {
     #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::names::{Name, NameIn};
+    use crate::syn::sqlite::names::Name;
+    #[cfg(feature = "sqlite")]
+    use crate::syn::sqlite::names::NameIn;
 
     #[rstest::rstest]
     #[case::plain("plain", "plain", None)]

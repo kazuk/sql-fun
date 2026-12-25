@@ -1,7 +1,9 @@
 //! Project a schema declaration without enumerating its current namespace.
-use crate::json_rpc::JsonRpcError;
-use crate::session::describe_object::{
-    DescribeTarget, privilege, qualified_name, reference, retained_subset,
+use crate::{
+    json_rpc::JsonRpcError,
+    session::describe_object::{
+        DescribeTarget, privilege, qualified_name, reference, retained_subset,
+    },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeSchemaAttributes,
@@ -105,7 +107,7 @@ impl DescribeTarget for SchemaTarget<'_> {
 }
 
 fn element(catalog: &dyn BaseParseContext, statement: &SemAst) -> DescribeSchemaElement {
-    use DescribeSchemaElement as Element;
+    use self::DescribeSchemaElement as Element;
     match statement {
         SemAst::CreateTable(table) => Element::table(qualified_name(table.name().full_name())),
         SemAst::CreateView(view) => Element::view(qualified_name(view.name())),

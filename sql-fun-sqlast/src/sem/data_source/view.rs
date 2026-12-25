@@ -3,9 +3,9 @@ use crate::{
     names::{AliasName, ColumnName, FullName, ViewName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnReferenceExpr,
-        DataSource, Nullable, ResultColumn, SemScalarExpr, ViewId, ViewLike, WildcardTypedRecord,
+        DataSource, Nullable, ResultColumn, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        ViewId, ViewLike, WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 

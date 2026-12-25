@@ -1,20 +1,20 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::context::{ForeignDataWrapperId, ForeignServerId};
-use crate::sem::IndexId;
-use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
-use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
     catalog_objects::Table,
-    context::{BaseParseContext, ParseContext, SchemaFileContext},
+    context::{
+        BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext, SchemaFileContext,
+    },
     identifier::CanonicalIdentifier,
     names::{ColumnName, FullName},
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDrop, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence, DropTable,
-        DropView, LanguageDefinition, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SourcePathWithSpan,
-        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        DropView, ForeignTableId, IndexId, LanguageDefinition, OperatorClassDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RemovalCause,
+        RuleIdentity, SequenceId, SourcePathWithSpan, TableId, TextSearchConfigurationId,
+        TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
+        ViewId,
     },
 };
 use std::{
@@ -1539,7 +1539,7 @@ mod registered_root_tests {
             },
         },
         sem::AnalysisError,
-        test_helpers::schema_creation::postgres,
+        test_helpers::postgres,
     };
 
     #[test]

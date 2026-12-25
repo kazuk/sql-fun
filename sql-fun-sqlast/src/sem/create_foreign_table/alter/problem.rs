@@ -1,6 +1,6 @@
 //! Typed rejection reasons for ALTER FOREIGN TABLE.
 use crate::{
-    ast::ddl::{AlterOperation, PostgresAlterCommand},
+    ast::{AlterOperation, PostgresAlterCommand},
     names::{ColumnName, FullName},
     sem::InheritanceProblem,
 };

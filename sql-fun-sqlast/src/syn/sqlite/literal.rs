@@ -1,4 +1,4 @@
-use turso_parser::ast::Literal as LiteralIn;
+use ::turso_parser::ast::Literal as LiteralIn;
 
 /// numeric literal
 #[derive(Clone, Debug)]

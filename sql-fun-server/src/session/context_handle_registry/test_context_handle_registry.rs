@@ -1,5 +1,5 @@
 use crate::{
-    schema_cache::test_helpers::SchemaProject,
+    schema_cache::SchemaProject,
     session::{SessionWrapper, context_handle_registry::ContextHandleRegistry},
 };
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 //! Generic setup dispatch and initialization followed by normal `PostgreSQL` bootstrap.
 mod test_helpers;
 
-use test_helpers::initialization::InitializedProject;
+use self::test_helpers::InitializedProject;
 
 #[test]
 fn initialization_preserves_and_loads_an_existing_valid_generation() {
@@ -304,7 +304,7 @@ fn selected_datasources_do_not_select_other_project_tasks() {
 fn sqlite_only_datasource_requires_no_postgres_runtime_tools() {
     let project = InitializedProject::new();
     project.mixed_project();
-    test_helpers::initialization::retain_theme(&project.home());
+    test_helpers::retain_theme(&project.home());
     let result = project
         .command()
         .env("PATH", project.directory())
@@ -367,7 +367,7 @@ fn engine_setup_ignores_unrequested_project_metadata(
 ) {
     let project = InitializedProject::new();
     project.write_project_metadata(declarations);
-    test_helpers::initialization::retain_theme(&project.home());
+    test_helpers::retain_theme(&project.home());
     let mut command = project.command();
     if ambient_metadata {
         command.env(
@@ -512,7 +512,7 @@ fn reports_missing_download_tools_without_claiming_success() {
 fn curl_failure_never_falls_back_or_claims_success() {
     let project = InitializedProject::new();
     let mut command = project.command();
-    test_helpers::initialization::reject_curl_download(project.directory());
+    test_helpers::reject_curl_download(project.directory());
     let output = command
         .args([
             "init",

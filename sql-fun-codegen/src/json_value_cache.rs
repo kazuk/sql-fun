@@ -69,7 +69,7 @@ impl JsonValueCache {
 
 #[cfg(test)]
 mod tests {
-    use crate::SqlFunCodegenError;
+    use crate::{SqlFunCodegenError, test_helpers};
 
     use crate::json_value_cache::JsonValueCache;
 
@@ -98,24 +98,5 @@ mod tests {
         });
         assert!(result.is_err());
         Ok(())
-    }
-
-    mod test_helpers {
-        pub(super) fn yaml_file(
-            malformed: bool,
-        ) -> testresult::TestResult<::tempfile::NamedTempFile> {
-            let file = ::tempfile::NamedTempFile::with_suffix(".yaml")?;
-            let text = if malformed {
-                "original: [unfinished"
-            } else {
-                r"original: &original
-  count: 3
-  enabled: true
-alias: *original
-"
-            };
-            std::fs::write(file.path(), text)?;
-            Ok(file)
-        }
     }
 }

@@ -1,18 +1,13 @@
 //! PostgreSQL foreign table actions and staged catalog changes.
 mod problem;
-use crate::context::{ForeignTableInfoWrite, SchemaFileContext};
-use crate::sem::create_foreign_table::ForeignChecks;
-use crate::sem::{ForeignTableDefinition, ForeignTableId};
+pub use self::problem::{ForeignAlterProblem, ForeignOperation};
 use crate::{
     ast::{
-        AlterCommand, AlterRelation, AlterRelationKind, FdwOption,
-        TableConstraint as AstConstraint,
-        ddl::{
-            AlterDefinition, AlterOperation, GenericAction, GenericOption, PostgresAlterCommand,
-        },
+        AlterCommand, AlterDefinition, AlterOperation, AlterRelation, AlterRelationKind, FdwOption,
+        GenericAction, GenericOption, PostgresAlterCommand, TableConstraint as AstConstraint,
     },
     context::{
-        ParseContext,
+        ForeignTableInfoWrite, ParseContext, SchemaFileContext,
         dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName, SchemaName, TableName},
@@ -20,15 +15,14 @@ use crate::{
         ActivationChange, ActivationSelector, AlterColumnAttributes, AlterColumnType,
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnAttributeAction,
         ColumnDefinition, ColumnDrop, ColumnRename, DefaultColumnConstraint,
-        GeneratedColumnConstraint, InheritanceChange, Kind, OwnerSpecification,
-        ScalarAnalysisContext, SemScalarExpr, TypeStorage,
+        ForeignTableDefinition, ForeignTableId, GeneratedColumnConstraint, InheritanceChange, Kind,
+        OwnerSpecification, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, TypeStorage,
+        create_foreign_table::ForeignChecks,
         relation_alteration::AlterPass,
         search_path::{expand_relation_search_path, postgres_creation_schema},
-        traversal::SemanticVisitor,
     },
 };
-pub use problem::{ForeignAlterProblem, ForeignOperation};
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 use std::borrow::Cow;
 
 /// One bound foreign-table option operation, scoped to the table or a column.
@@ -246,8 +240,7 @@ impl ForeignActions {
 mod test_actions_retain_source_order {
     use crate::{
         sem::{AlterForeignTable, ForeignAction, SemAst},
-        test_helpers::ownership::apply_ownership_sql,
-        test_helpers::statements::foreign_schema,
+        test_helpers::{apply_ownership_sql, foreign_schema},
     };
     #[test]
     fn actions_retain_source_order() -> testresult::TestResult {
@@ -410,8 +403,7 @@ mod test_rejected_statement_preserves_catalog {
         context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
         sem::{AlterForeignTable, ForeignAlterProblem, SemAst},
-        test_helpers::ownership::apply_ownership_sql,
-        test_helpers::statements::foreign_schema,
+        test_helpers::{apply_ownership_sql, foreign_schema},
     };
     #[test]
     fn inherited_column_is_protected_until_detach() -> testresult::TestResult {
@@ -575,10 +567,9 @@ impl ForeignTableDefinition {
 #[cfg(test)]
 mod test_relation_rename_preserves_identity {
     use crate::{
-        context::ForeignTableInfoRead,
-        context::ParseContext,
+        context::{ForeignTableInfoRead, ParseContext},
         names::FullName,
-        test_helpers::statements::{foreign_schema, schema_postgres},
+        test_helpers::{foreign_schema, schema_postgres},
     };
     #[test]
     fn relation_rename_preserves_identity() -> testresult::TestResult {
@@ -944,8 +935,9 @@ impl ForeignTableDefinition {
 #[cfg(test)]
 mod test_inherit_rejects_duplicate_parent {
     use crate::{
-        context::ForeignTableInfoRead, names::FullName,
-        test_helpers::ownership::apply_ownership_sql, test_helpers::statements::foreign_schema,
+        context::ForeignTableInfoRead,
+        names::FullName,
+        test_helpers::{apply_ownership_sql, foreign_schema},
     };
     #[test]
     fn inherit_rejects_duplicate_parent() -> testresult::TestResult {
@@ -981,8 +973,9 @@ impl ForeignTableDefinition {
 #[cfg(test)]
 mod test_no_inherit_requires_existing_parent {
     use crate::{
-        context::ForeignTableInfoRead, names::FullName,
-        test_helpers::ownership::apply_ownership_sql, test_helpers::statements::foreign_schema,
+        context::ForeignTableInfoRead,
+        names::FullName,
+        test_helpers::{apply_ownership_sql, foreign_schema},
     };
     #[test]
     fn no_inherit_requires_existing_parent() -> testresult::TestResult {
@@ -1064,7 +1057,7 @@ mod test_storage_applies_to_the_bound_column {
         context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
         sem::TypeStorage,
-        test_helpers::statements::foreign_schema,
+        test_helpers::foreign_schema,
     };
     #[test]
     fn storage_applies_to_the_bound_column() -> testresult::TestResult {
@@ -1118,7 +1111,7 @@ mod test_added_column_options_allow_set {
     use crate::{
         context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
-        test_helpers::statements::foreign_schema,
+        test_helpers::foreign_schema,
     };
     #[test]
     fn added_column_options_allow_set() -> testresult::TestResult {
@@ -1268,8 +1261,7 @@ mod test_drop_checks_view_and_generation_dependencies {
     use crate::{
         context::{ForeignTableInfoRead, ViewInfoRead},
         names::{ColumnName, FullName},
-        test_helpers::ownership::apply_ownership_sql,
-        test_helpers::statements::foreign_schema,
+        test_helpers::{apply_ownership_sql, foreign_schema},
     };
     #[test]
     fn drop_checks_view_and_generation_dependencies() -> testresult::TestResult {

@@ -1,5 +1,5 @@
 use crate::{
-    ast::client_type::{ClientBuiltin, ClientTypeHint, ClientTypeName, ClientTypePath},
+    ast::{ClientBuiltin, ClientTypeHint, ClientTypeName, ClientTypePath},
     names::FullName,
     sem::{AnalysisError, ParseContext, TypeReference},
 };

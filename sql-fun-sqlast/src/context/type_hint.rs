@@ -1,4 +1,6 @@
 mod resolve;
+#[cfg(test)]
+mod tests;
 
 use crate::{
     context::{ParseContext, type_hint::resolve::resolve_parameter_hint},
@@ -107,6 +109,3 @@ impl ParameterTypeHints {
         Ok(Self(resolved))
     }
 }
-
-#[cfg(test)]
-mod tests;

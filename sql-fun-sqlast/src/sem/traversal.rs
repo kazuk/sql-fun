@@ -1,15 +1,15 @@
 //! Shared-reference and mutable semantic-tree traversal without name resolution.
 
-use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
     context::TypeId,
     names::{ColumnName, FullName, TableName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
-        ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OperatorIdentity,
-        OverloadVariant, OwnershipIdentity, QueryName, QueryOrder, QueryWindow, ResolvedOperator,
-        ResultColumnCollection, SemScalarExpr, SequenceId, SetOperationQuery, TableId,
-        TableSampleSource, TypeReference, ViewId, XmlOperand, data_source::JoinExprDataSource,
+        ColumnDefinition, ColumnRename, ForeignTableId, IndexId, InsertTarget, MembershipExpr,
+        OperatorIdentity, OverloadVariant, OwnershipIdentity, QueryName, QueryOrder, QueryWindow,
+        ResolvedOperator, ResultColumnCollection, SemScalarExpr, SequenceId, SetOperationQuery,
+        TableId, TableSampleSource, TextSearchConfigurationId, TypeReference, ViewId, XmlOperand,
+        data_source::JoinExprDataSource,
     },
 };
 

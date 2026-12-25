@@ -6,7 +6,7 @@ pub struct DomainConstraint {
     check: Box<Expr>,
 }
 
-use turso_parser::ast::DomainConstraint as DomainConstraintIn;
+use ::turso_parser::ast::DomainConstraint as DomainConstraintIn;
 
 impl From<DomainConstraintIn> for DomainConstraint {
     fn from(value: DomainConstraintIn) -> Self {

@@ -1,5 +1,5 @@
 //! Errors for checked semantic wildcard projection edits.
-use crate::ast::projection::ProjectionError;
+use crate::ast::ProjectionProjectionError as ProjectionError;
 /// A rejected wildcard rewrite. The statement remains unchanged on failure.
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]

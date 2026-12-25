@@ -1,5 +1,4 @@
-use crate::engine_specific::TursoArrayTypeFeature;
-use crate::sem::AnalysisError;
+use crate::{engine_specific::TursoArrayTypeFeature, sem::AnalysisError};
 
 use ::turso_parser::ast::Type as TypeIn;
 
@@ -90,7 +89,7 @@ impl Type {
     }
 }
 
-use turso_parser::ast::TypeSize as TypeSizeIn;
+use ::turso_parser::ast::TypeSize as TypeSizeIn;
 
 use crate::syn::sqlite::Expr;
 

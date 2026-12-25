@@ -1,3 +1,12 @@
+mod catalog_yaml;
+mod fingerprint_catalog;
+mod resolution_catalog;
+
+pub(crate) use self::{
+    catalog_yaml::catalog_yaml, fingerprint_catalog::fingerprint_catalog,
+    resolution_catalog::resolution_catalog,
+};
+
 use crate::{LintConfigurationError, LintConfigurations, SqlFunMetadataCollection};
 use std::{
     collections::HashMap,

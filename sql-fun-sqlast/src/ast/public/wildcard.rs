@@ -48,8 +48,8 @@ mod tests {
         ast::Dialect,
         sem::SemAst,
         test_helpers::{
-            create_cache_context,
-            wildcard::{catalog, expansions, statement},
+            create_cache_context, expansions, wildcard_catalog as catalog,
+            wildcard_statement as statement,
         },
     };
 

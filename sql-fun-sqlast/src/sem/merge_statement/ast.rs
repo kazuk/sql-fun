@@ -1,6 +1,6 @@
 use crate::{
     CacheContext,
-    ast::document::{CmdType, Merge, MergeMatchKind, MergeWhen},
+    ast::{CmdType, Merge, MergeMatchKind, MergeWhen},
     context::ParseContext,
     names::{FullName, TableName},
     sem::{
@@ -40,7 +40,8 @@ mod test_cte_source_and_merge_actions_share_parameter_analysis {
             parameter_resolution::inference_runs as parameter_resolution_inference_runs,
         },
         test_helpers::{
-            create_cache_context, document_merge::catalog, merge_statements::statement,
+            create_cache_context, document_merge_catalog as catalog,
+            merge_statements_statement as statement,
         },
     };
 
@@ -177,7 +178,7 @@ impl MergeStatement {
 
 #[cfg(test)]
 mod test_retains_merge_bindings {
-    use crate::test_helpers::{document_merge::catalog, statements::resolve_postgres as resolve};
+    use crate::test_helpers::{document_merge_catalog as catalog, resolve_postgres as resolve};
 
     #[test]
     fn rejects_recursive_with_before_merge() {
@@ -262,9 +263,8 @@ mod test_trigger_backed_view_requires_a_trigger_for_each_action_type {
     use crate::{
         sem::{ViewMergeSupport, ViewMergeTriggers},
         test_helpers::{
-            document_merge::catalog,
-            merge_views::{all_columns, install_view, trigger_support, view_catalog},
-            statements::resolve_postgres as resolve,
+            all_columns, document_merge_catalog as catalog, install_view,
+            resolve_postgres as resolve, trigger_support, view_catalog,
         },
     };
 
@@ -369,8 +369,7 @@ mod test_retains_typed_update_and_insert_actions {
     use crate::{
         sem::MergeRecordRole,
         test_helpers::{
-            document_merge::catalog, merge_assignments::assignment_catalog,
-            statements::resolve_postgres as resolve,
+            assignment_catalog, document_merge_catalog as catalog, resolve_postgres as resolve,
         },
     };
 
@@ -586,9 +585,7 @@ impl MergeAction {
 
 #[cfg(test)]
 mod test_retains_insert_overriding_mode {
-    use crate::test_helpers::{
-        merge_assignments::assignment_catalog, statements::resolve_postgres as resolve,
-    };
+    use crate::test_helpers::{assignment_catalog, resolve_postgres as resolve};
 
     #[rstest::rstest]
     #[case::system("SYSTEM", "system")]
@@ -617,7 +614,7 @@ mod test_retains_insert_overriding_mode {
 mod test_default_values_requires_insert_capability_but_no_assignable_columns {
     use crate::{
         sem::{ViewMergeSupport, ViewMergeTriggers},
-        test_helpers::{merge_views::view_catalog, statements::resolve_postgres as resolve},
+        test_helpers::{resolve_postgres as resolve, view_catalog},
     };
 
     #[test]
@@ -664,7 +661,8 @@ mod test_merge_cte_alias_is_visible_to_the_outer_query {
         names::ColumnName,
         sem::{PgBuiltInType, SemAst},
         test_helpers::{
-            create_cache_context, document_merge::catalog, merge_statements::statement,
+            create_cache_context, document_merge_catalog as catalog,
+            merge_statements_statement as statement,
         },
     };
 

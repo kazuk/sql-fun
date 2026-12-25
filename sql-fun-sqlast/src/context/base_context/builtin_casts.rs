@@ -12,10 +12,7 @@ use crate::{
     catalog_objects::Cast,
     context::{CastCatalogLayer, CastInfoRead, TypeInfoRead},
     names::FullName,
-    sem::{
-        AnalysisError, CastContext, TypeReference,
-        cast::{CastFunction, CastMethod},
-    },
+    sem::{AnalysisError, CastContext, CastFunction, CastMethod, TypeReference},
 };
 
 /// Loads builtin cast definitions from the selected master file.
@@ -79,7 +76,7 @@ mod test_load {
         sem::CastContext,
     };
 
-    use crate::test_helpers::cast_catalog as test_helpers;
+    use crate::test_helpers;
 
     #[rstest::rstest]
     #[case::preferred_implicit("i", Some(true), CastContext::ImplicitPrefeerd)]
@@ -156,12 +153,11 @@ mod test_implicit_array_cast_nullability {
         catalog_objects::{Cast, Type},
         context::{BaseParseContext, FrozenBaseContext, SchemaFileContext},
         names::ColumnName,
-        sem::cast_resolution::CastResolution,
         sem::{
-            CastContext, ColumnDefinition, ColumnReferenceExpr, PgBuiltInType, ScalarConstExpr,
-            SemScalarExpr, TypeDefinition, TypeReference, cast::CastFunction,
+            CastContext, CastFunction, CastResolution, ColumnDefinition, ColumnReferenceExpr,
+            PgBuiltInType, ScalarConstExpr, SemScalarExpr, TypeDefinition, TypeReference,
         },
-        test_helpers::{TestParseContext, conflict_masters::Masters},
+        test_helpers::{Masters, TestParseContext},
     };
 
     #[rstest::rstest]

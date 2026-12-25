@@ -4,8 +4,7 @@ use crate::{
     context::ParseContext,
     sem::{
         AnalysisError, AnalysisProblem, QueryGrouping, QueryProblem, ResultColumnCollection,
-        SamplingInput, SelectStatement, SemScalarExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        SamplingInput, SelectStatement, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
     },
 };
 
@@ -94,7 +93,7 @@ mod test_retains_type_nullability_and_parameter_operands {
         ast::Dialect,
         context::ParseContext,
         sem::{GroupingExpr, PgBuiltInType},
-        test_helpers::{grouping::groupings, query::resolve},
+        test_helpers::{groupings, resolve},
     };
 
     #[test]
@@ -218,10 +217,7 @@ mod test_binds_grouping_keys {
         ast::{Dialect, StatementNode},
         parse_statements,
         sem::{SelectStatement, SemScalarExpr},
-        test_helpers::{
-            grouping::groupings,
-            query::{catalog, resolve},
-        },
+        test_helpers::{catalog, groupings, resolve},
     };
 
     #[rstest::rstest]
@@ -642,7 +638,7 @@ impl ReferenceCapture {
 mod test_binds_the_owning_query {
     use crate::{
         ast::Dialect,
-        test_helpers::{grouping::groupings, query::resolve},
+        test_helpers::{groupings, resolve},
     };
 
     #[rstest::rstest]

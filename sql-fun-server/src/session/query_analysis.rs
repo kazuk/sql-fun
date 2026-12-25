@@ -997,7 +997,7 @@ mod test_access_invocation {
 #[cfg(test)]
 mod test_project_lints {
     use crate::{
-        schema_cache::test_helpers::SchemaProject,
+        schema_cache::SchemaProject,
         session::query_analysis::{
             Bindings, QueryResult, QuerySource, SourceMap, StatementAnalysis,
         },

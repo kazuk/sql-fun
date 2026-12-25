@@ -1,9 +1,11 @@
 //! Completed DROP analysis and dependency knowledge, without catalog publication.
 
+#[cfg(test)]
+mod analysis_contract_tests;
 mod dependencies;
 
 use crate::{
-    ast::{AlterCommand as AstCommand, AlterRelation as AstRelation, Dialect, ddl::AlterOperation},
+    ast::{AlterCommand as AstCommand, AlterOperation, AlterRelation as AstRelation, Dialect},
     catalog_objects::Table,
     context::{
         ParseContext,
@@ -442,6 +444,3 @@ impl ColumnDrop {
         ))
     }
 }
-
-#[cfg(test)]
-mod analysis_contract_tests;

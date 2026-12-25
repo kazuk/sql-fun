@@ -169,7 +169,7 @@ mod test_extension_config_error {
 
     use std::path::PathBuf;
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::extensions::config_error::ExtensionConfigError;
 

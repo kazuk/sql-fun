@@ -286,9 +286,8 @@ impl TryFromWithTokens<&syn::Constraint> for ColumnConstraint {
         value: &syn::Constraint,
         tokens: &IVec<syn::ScanToken>,
     ) -> Result<Self, Self::Error> {
-        use crate::{
-            ast::ForeignReference,
-            ast::{Deferrable, GeneratedColumnMode, IdentityColumnMode, Validity},
+        use crate::ast::{
+            Deferrable, ForeignReference, GeneratedColumnMode, IdentityColumnMode, Validity,
         };
         let kind = required(value.get_contype().as_inner(), "constraint.contype")?;
         Ok(match kind {
@@ -340,9 +339,8 @@ impl TryFromWithTokens<&syn::Constraint> for ColumnConstraint {
 impl TryFrom<&syn::Constraint> for ForeignReference {
     type Error = AnalysisError;
     fn try_from(value: &syn::Constraint) -> Result<Self, Self::Error> {
-        use crate::{
-            ast::Relation,
-            ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
+        use crate::ast::{
+            Deferrability, ForeignKeyAction, ForeignKeyMatchType, Relation, Validity,
         };
         let table = required(value.get_pktable().as_inner(), "constraint.pktable")?;
         Ok(Self {
@@ -673,7 +671,7 @@ impl TryFromWithTokens<&syn::ColumnDef> for CompositeField {
 impl TryFrom<syn::AlterTableType> for AlterOperation {
     type Error = AnalysisError;
     fn try_from(value: syn::AlterTableType) -> Result<Self, Self::Error> {
-        use syn::AlterTableType as Source;
+        use crate::syn::AlterTableType as Source;
         Ok(match value {
             Source::AtAddColumn => Self::AddColumn,
             Source::AtColumnDefault => Self::ColumnDefault,

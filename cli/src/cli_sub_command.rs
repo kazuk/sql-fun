@@ -2,7 +2,7 @@ use crate::{
     AnalyzeArgs, ApiArgs, CheckArgs, ExtractArgs, RunnableCommand, SqlFunCliArgs, TestArgs,
     init::initialize,
 };
-use sql_fun_core::InitializeArgs;
+use ::sql_fun_core::InitializeArgs;
 
 /// CLI Subcommand args
 #[derive(clap::Subcommand, Debug, Clone)]

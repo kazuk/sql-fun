@@ -24,3 +24,14 @@ The import rules have no automated fix: inserting imports requires
 scope, conditional-compilation and name-collision decisions. In particular,
 shared integration helpers mounted at different module paths should expose a
 consistent crate-root alias rather than hard-code their incidental nesting.
+
+The module rules check for earlier sibling imports, crate-visible module
+declarations and inline modules. Inline tests need an attached `#[cfg(test)]`
+and a direct test attribute from the harnesses used here. Reviewers still
+check that each module tests the adjacent implementation. The syntax tree
+cannot identify the behavior an assertion exercises.
+
+The import rule checks each root of an unprefixed group. A matching earlier
+`macro_rules!` declaration in the same scope permits a bare re-export.
+Reviewers check which module owns a name and whether a dependency, alias
+or local item supplies it. The rule cannot resolve names or expand macros.

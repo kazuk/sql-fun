@@ -1,9 +1,9 @@
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     names::OperatorName,
     sem::{
         AnalysisError, AnalysisProblem, CastContext, OperatorDefinition, ParseContext,
         SemScalarExpr, TypeReference, UnaryOperatorDefinition,
+        cast_resolution::CastResolution,
         overload_rank::OverloadRank,
         scalar_expr::arith_expr::{
             LeftUnaryCallSite, RightUnaryCallSite, UndefinedOperatorCallSite,
@@ -82,13 +82,13 @@ mod test_domain_unary {
             PgBuiltInType, UnaryOperatorDefinition,
             scalar_expr::arith_expr::unary::UnaryCastCandidate,
         },
-        test_helpers::domain_casts,
+        test_helpers,
     };
 
     #[rstest::rstest]
     fn domain_unary_operator_uses_shared_ranking(#[values(false, true)] exact_domain: bool) {
-        let mut context = domain_casts::context();
-        let domain = domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let mut overloads = vec![
             UnaryOperatorDefinition::new(&PgBuiltInType::int4(), &PgBuiltInType::bool(), true),
             UnaryOperatorDefinition::new(&PgBuiltInType::int8(), &PgBuiltInType::int8(), true),

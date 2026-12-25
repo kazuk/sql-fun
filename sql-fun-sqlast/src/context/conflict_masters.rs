@@ -1,5 +1,8 @@
 //! Loaded collation and operator-class master catalogs.
 
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
+
 use crate::{
     names::FullName,
     sem::{
@@ -63,7 +66,7 @@ impl ConflictMasters {
 #[cfg(test)]
 mod test_load {
 
-    use crate::test_helpers::conflict_masters as test_helpers;
+    use crate::test_helpers;
 
     #[rstest::rstest]
     #[case::duplicate_collation("duplicate_collation")]
@@ -208,10 +211,7 @@ impl ConflictMasters {
 #[cfg(test)]
 mod test_qualified_collation {
 
-    use crate::{
-        context::ConflictInfoRead, names::FullName, sem::CollationIdentity,
-        test_helpers::conflict_masters as test_helpers,
-    };
+    use crate::{context::ConflictInfoRead, names::FullName, sem::CollationIdentity, test_helpers};
 
     #[rstest::rstest]
     #[case::specific(6, 6)]
@@ -338,6 +338,3 @@ impl ConflictMasters {
         }
     }
 }
-
-#[cfg(all(test, feature = "sqlite"))]
-mod tests;

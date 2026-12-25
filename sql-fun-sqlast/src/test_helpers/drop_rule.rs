@@ -1,13 +1,17 @@
-use crate::AstAndContextPair;
-use crate::ast::{Dialect, Statement};
-use crate::context::BaseParseContext as _;
-use crate::parse_statements;
-use crate::sem::AnalysisError;
-use crate::test_helpers::statements;
+use crate::{
+    AstAndContextPair,
+    ast::{Dialect, Statement},
+    context::BaseParseContext as _,
+    parse_statements,
+    sem::AnalysisError,
+    test_helpers::statements,
+};
 
-use crate::context::{FrozenBaseContext, SchemaFileContext};
-use crate::names::{FullName, TableName, ViewName};
-use crate::sem::RuleIdentity;
+use crate::{
+    context::{FrozenBaseContext, SchemaFileContext},
+    names::{FullName, TableName, ViewName},
+    sem::RuleIdentity,
+};
 pub(crate) const CREATE_AUDIT: &str =
     "CREATE RULE audit AS ON INSERT TO item_view DO INSTEAD NOTHING";
 pub(crate) fn identity() -> RuleIdentity {

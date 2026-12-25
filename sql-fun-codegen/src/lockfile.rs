@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
-use sql_fun_core::{Hasher, SqlFunArgs, SqlFunMetadata, lockfile::Lockfile};
+use ::sql_fun_core::{Hasher, SqlFunArgs, SqlFunMetadata, lockfile::Lockfile};
 
 use crate::error::SqlFunCodegenError;
 

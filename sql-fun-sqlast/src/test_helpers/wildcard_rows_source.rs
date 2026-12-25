@@ -1,8 +1,10 @@
-use crate::PostgresDialect;
-use crate::ast::{Dialect, FromItem, Query, Statement, StatementNode, TableFunctions};
-use crate::names::{AliasName, ColumnName};
-use crate::parse_statements;
-use crate::sem::{WildcardRowsFunction, WildcardRowsSource};
+use crate::{
+    PostgresDialect,
+    ast::{Dialect, FromItem, Query, Statement, StatementNode, TableFunctions},
+    names::{AliasName, ColumnName},
+    parse_statements,
+    sem::{WildcardRowsFunction, WildcardRowsSource},
+};
 
 pub(crate) fn invocation(sql: &str) -> TableFunctions {
     parse_statements(sql, Dialect::postgres())

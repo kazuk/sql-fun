@@ -1,6 +1,6 @@
 use crate::syn::sqlite::Expr;
 
-use turso_parser::ast::SortedColumn as SortedColumnIn;
+use ::turso_parser::ast::SortedColumn as SortedColumnIn;
 
 /// sorted column
 #[derive(Clone, Debug, derive_getters::Getters)]
@@ -20,7 +20,7 @@ impl From<SortedColumnIn> for SortedColumn {
     }
 }
 
-use turso_parser::ast::SortOrder as SortOrderIn;
+use ::turso_parser::ast::SortOrder as SortOrderIn;
 
 /// sort order value
 #[derive(Debug, Clone, Copy)]
@@ -40,7 +40,7 @@ impl From<SortOrderIn> for SortOrder {
     }
 }
 
-use turso_parser::ast::NullsOrder as NullsOrderIn;
+use ::turso_parser::ast::NullsOrder as NullsOrderIn;
 
 /// nulls order option
 #[derive(Clone, Debug)]

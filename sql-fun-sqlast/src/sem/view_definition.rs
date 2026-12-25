@@ -123,7 +123,7 @@ struct ColumnOrigin<'a> {
     rename: &'a ColumnRename,
     found: bool,
 }
-impl crate::sem::traversal::SemanticVisitorMut for ColumnOrigin<'_> {
+impl crate::sem::SemanticVisitorMut for ColumnOrigin<'_> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         self.found |= expression.matches_column(self.rename);
         Ok(())

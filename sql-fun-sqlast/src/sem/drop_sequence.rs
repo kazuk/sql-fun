@@ -254,9 +254,8 @@ mod tests {
         names::FullName,
         sem::{DropSequenceLookup, Kind, SemAst},
         test_helpers::{
-            create_cache_context,
-            ownership::ownership_statement,
-            schema_creation::{apply, child, postgres},
+            apply, create_cache_context, ownership_statement, postgres,
+            schema_creation_child as child,
         },
     };
 

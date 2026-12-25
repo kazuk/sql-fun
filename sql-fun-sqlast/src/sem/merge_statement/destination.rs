@@ -92,9 +92,8 @@ impl MergeDestination {
 #[cfg(test)]
 mod test_automatic_view_requires_postgresql_17_and_preserves_returning_support {
     use crate::test_helpers::{
-        document_merge::catalog,
-        merge_views::{automatic_support, install_view, view_catalog},
-        statements::resolve_postgres as resolve,
+        automatic_support, document_merge_catalog as catalog, install_view,
+        resolve_postgres as resolve, view_catalog,
     };
 
     #[test]

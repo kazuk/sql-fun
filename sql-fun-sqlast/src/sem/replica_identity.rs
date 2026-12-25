@@ -1,9 +1,7 @@
 //! PostgreSQL replica identity analysis and catalog state.
 
 use crate::{
-    ast::{
-        AlterCommand, AlterRelation, AlterRelationKind, ddl::ReplicaIdentity as AstReplicaIdentity,
-    },
+    ast::{AlterCommand, AlterRelation, AlterRelationKind, ReplicaIdentity as AstReplicaIdentity},
     catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
@@ -367,20 +365,20 @@ impl ReplicaIdentityChange {
 #[cfg(test)]
 mod tests {
     use crate::{
-        ast::ddl::ReplicaIdentity as AstReplicaIdentity,
+        ast::ReplicaIdentity as AstReplicaIdentity,
         context::BaseParseContext,
         names::FullName,
         sem::{
             Kind, ReplicaIdentity, ReplicaIdentityChange, ReplicaIdentityOutcome,
             problem::ReplicaIdentityProblem,
         },
-        test_helpers::column_attributes as catalog,
+        test_helpers,
     };
 
     #[test]
     fn eligibility_distinguishes_nullable_keys_from_included_columns() -> testresult::TestResult {
-        let name = catalog::table_name();
-        let mut context = catalog::seed(
+        let name = test_helpers::table_name();
+        let mut context = test_helpers::seed(
             "CREATE TABLE t (id integer NOT NULL, payload integer)",
             "17",
         )?;
@@ -388,7 +386,7 @@ mod tests {
             "CREATE UNIQUE INDEX eligible ON t (id) INCLUDE (payload)",
             "CREATE UNIQUE INDEX nullable ON t (payload)",
         ] {
-            context = catalog::apply(context, sql)?.into_context();
+            context = test_helpers::column_attributes_apply(context, sql)?.into_context();
         }
         let table = context.get_table(&name).unwrap();
         for (index, expected) in [
@@ -414,8 +412,8 @@ mod tests {
 
     #[test]
     fn analysis_retains_missing_index_without_an_applicable_change() -> testresult::TestResult {
-        let context = catalog::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
-        let name = catalog::table_name();
+        let context = test_helpers::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
+        let name = test_helpers::table_name();
         let table = context.get_table(&name).unwrap().clone();
         let change = ReplicaIdentityChange::analyze_action(
             &AstReplicaIdentity::new("i", "missing"),

@@ -1,4 +1,4 @@
-use turso_parser::ast::TableInternalId as TableInternalIdIn;
+use ::turso_parser::ast::TableInternalId as TableInternalIdIn;
 
 /// Table internal id
 #[derive(Clone, Debug)]

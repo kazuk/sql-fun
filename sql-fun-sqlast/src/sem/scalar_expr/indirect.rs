@@ -10,10 +10,10 @@ use crate::{
     context::ParseContext,
     sem::{
         AnalysisError, ColumnDefinition, ColumnRename, ParseContext as SemParseContext,
-        ScalarAnalysisContext, SemScalarExpr, TypeReference,
+        ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         parameter_resolution::ParameterResolution,
         scalar_expr::{RowExpr, SemScalarExprNode},
-        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
+        traversal::ColumnReferenceKind,
     },
 };
 

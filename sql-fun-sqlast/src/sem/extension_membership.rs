@@ -1,5 +1,5 @@
 use crate::{
-    ast::{Name, ObjectKind, extension_membership::ExtensionMembership as AstMembership},
+    ast::{ExtensionMembership as AstMembership, Name, ObjectKind},
     context::ParseContext,
     names::FullName,
     sem::{
@@ -92,7 +92,7 @@ impl ExtensionMembershipChange {
     }
 
     fn validate(&self, context: &impl ParseContext) -> Option<ExtensionMembershipRejection> {
-        use ExtensionMembershipRejection as Rejection;
+        use self::ExtensionMembershipRejection as Rejection;
         if !context.extension_exists(&self.extension) {
             return Some(Rejection::MissingExtension);
         }
@@ -117,7 +117,7 @@ impl ExtensionMembershipChange {
     }
 
     fn problem(&self, context: &impl ParseContext) -> Option<AnalysisProblem> {
-        use ExtensionMembershipRejection as Rejection;
+        use self::ExtensionMembershipRejection as Rejection;
         let extension = &self.extension;
         let message = match self.rejection.as_ref()? {
             Rejection::MissingExtension => format!("extension {extension:?} does not exist"),
@@ -410,7 +410,7 @@ mod test_membership_validation {
     use crate::{
         context::ExtensionInfoRead,
         sem::SemAst,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]

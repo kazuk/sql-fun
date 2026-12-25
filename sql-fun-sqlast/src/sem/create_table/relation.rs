@@ -1,10 +1,8 @@
 //! Resolve relation declarations against the effective row before catalog publication.
-use crate::sem::{ForeignTableDefinition, ForeignTableId};
 use crate::{
     ast::{
-        ColumnConstraint as SyntaxConstraint, CommitAction, Expr, IndexExpression, PartitionBound,
-        PartitionDatum, Table, TableExtras,
-        ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
+        AlterDefinition, AlterOperation, ColumnConstraint as SyntaxConstraint, CommitAction, Expr,
+        IndexExpression, PartitionBound, PartitionDatum, PostgresAlterCommand, Table, TableExtras,
     },
     catalog_objects::Table as CatalogTable,
     context::{ParseContext, dependency::DependencyIdentity},
@@ -13,15 +11,14 @@ use crate::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
         ColumnCollection, ColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
         ColumnNullabilityConstraint, ColumnReferenceExpr, CommonType, Constraint, CreateTable,
-        DeclarationCollation, DistinctExpr, IndexStorageChange, IndexStorageParameter,
-        ScalarAnalysisContext, SemScalarExpr, TableExpression, TableId, TriggerGranularity,
+        DeclarationCollation, DistinctExpr, ForeignTableDefinition, ForeignTableId,
+        IndexStorageChange, IndexStorageParameter, ScalarAnalysisContext, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, TableExpression, TableId, TriggerGranularity,
         TriggerIdentity, TypeReference, WithTypmod,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
-use sql_fun_core::analysis_problem::QueryAnalysisStage;
-use std::borrow::Cow;
-use std::collections::HashSet;
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
+use std::{borrow::Cow, collections::HashSet};
 
 /// An analyzed RANGE endpoint component. Expressions are never evaluated.
 #[derive(Debug, Clone, Copy)]
@@ -414,13 +411,14 @@ mod typed_column_tests {
         context::BaseParseContext,
         names::{ColumnName, FullName, TableName},
         sem::TypeReference,
-        test_helpers::{declaration_collation, ownership::apply_ownership_sql},
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
 
     #[test]
     fn typed_columns_keep_their_declarations_after_dropping_the_source_type()
     -> testresult::TestResult {
-        let mut dump = declaration_collation::context(Some(true));
+        let mut dump = test_helpers::declaration_collation_context(Some(true));
         for sql in [
             r#"CREATE TYPE public.shape AS (a varchar(4) COLLATE "collation.schema"."Mixed.Name", b integer)"#,
             "CREATE TABLE public.items OF public.shape",
@@ -1755,16 +1753,17 @@ impl CreateTable {
 mod partition_changes {
     use crate::{
         context::{ParseContext, TableInfoRead},
-        test_helpers::{column_rename, ownership::apply_ownership_sql},
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
     #[test]
     fn partition_checks_follow_ancestry_until_detach() -> testresult::TestResult {
-        let mut context = column_rename::schema(&[
+        let mut context = test_helpers::schema(&[
             "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
             "CREATE TABLE c PARTITION OF p FOR VALUES IN (1)",
             "ALTER TABLE p ADD CONSTRAINT positive CHECK (i IS NOT NULL)",
         ])?;
-        let c = column_rename::name("c");
+        let c = test_helpers::name("c");
         let child = context.get_table_impl(&c).unwrap();
         assert!(child.checks().next().is_none());
         use crate::sem::{Constraint, SemScalarExpr};
@@ -1788,12 +1787,12 @@ mod partition_changes {
     #[test]
     fn partition_nullability_tracks_parent_changes() -> testresult::TestResult {
         use crate::{names::ColumnName, sem::Constraint};
-        let mut context = column_rename::schema(&[
+        let mut context = test_helpers::schema(&[
             "CREATE TABLE p(i integer NOT NULL) PARTITION BY LIST(i)",
             "CREATE TABLE c PARTITION OF p FOR VALUES IN (1) PARTITION BY LIST(i)",
             "CREATE TABLE d PARTITION OF c FOR VALUES IN (1)",
         ])?;
-        let d = column_rename::name("d");
+        let d = test_helpers::name("d");
         let i = ColumnName::from("i");
         for (sql, required) in [
             ("ALTER TABLE p ALTER i DROP NOT NULL", false),
@@ -1828,7 +1827,7 @@ mod partition_changes {
     }
     #[test]
     fn partition_check_conflict_rejects_parent_change() -> testresult::TestResult {
-        let context = column_rename::schema(&[
+        let context = test_helpers::schema(&[
             "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
             "CREATE TABLE c(i integer,CONSTRAINT positive CHECK (i IS NOT NULL))",
             "ALTER TABLE p ATTACH PARTITION c FOR VALUES IN (1)",
@@ -1841,7 +1840,7 @@ mod partition_changes {
         assert!(!context.problems().is_empty());
         assert!(
             context
-                .get_table_impl(&column_rename::name("p"))
+                .get_table_impl(&test_helpers::name("p"))
                 .unwrap()
                 .checks()
                 .next()
@@ -1852,7 +1851,7 @@ mod partition_changes {
     #[test]
     fn partition_changes_survive_layers() -> testresult::TestResult {
         use crate::context::{IndexInfoRead, dependency::DependencyIdentity};
-        let frozen = column_rename::schema(&[
+        let frozen = test_helpers::schema(&[
             "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
             "CREATE INDEX pi ON p(i)",
             "CREATE TABLE c(i integer)",
@@ -1860,24 +1859,24 @@ mod partition_changes {
             "ALTER TABLE p ATTACH PARTITION c FOR VALUES IN (NULL)",
         ])?
         .freeze();
-        let p = column_rename::name("p");
-        let c = column_rename::name("c");
+        let p = test_helpers::name("p");
+        let c = test_helpers::name("c");
         let parent = DependencyIdentity::Table(frozen.get_table_impl(&p).unwrap().id());
         let child = frozen.get_table_impl(&c).unwrap();
         assert_eq!(child.partition_parent(), Some(&parent));
         assert_eq!(child.partition_bound_expressions().count(), 1);
         assert!(frozen.inheritance_children(&parent).is_empty());
-        let index = frozen.get_index_impl(&column_rename::name("ci")).unwrap();
+        let index = frozen.get_index_impl(&test_helpers::name("ci")).unwrap();
         assert_eq!(
             index.partition_parent(),
             Some(
                 &frozen
-                    .get_index_impl(&column_rename::name("pi"))
+                    .get_index_impl(&test_helpers::name("pi"))
                     .unwrap()
                     .id()
             )
         );
-        let mut context = column_rename::child(&frozen);
+        let mut context = test_helpers::child(&frozen);
         for sql in [
             "ALTER TABLE p DETACH PARTITION c CONCURRENTLY",
             "ALTER TABLE p DETACH PARTITION c FINALIZE",
@@ -2395,23 +2394,23 @@ mod tests {
         context::{ParseContext, TableInfoRead},
         names::FullName,
         sem::{RangeComponent, TablePartitionBound},
-        test_helpers::column_rename,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
     #[test]
     fn inheritance_links_follow_identity_across_catalog_layers() -> testresult::TestResult {
         use crate::context::dependency::DependencyIdentity;
-        let frozen = column_rename::schema(&[
+        let frozen = test_helpers::schema(&[
             "CREATE TABLE p(i integer CONSTRAINT positive CHECK (i IS NOT NULL))",
             "CREATE TABLE c(i integer CONSTRAINT positive CHECK (i IS NOT NULL))",
             "ALTER TABLE c INHERIT p",
         ])?
         .freeze();
-        let p = column_rename::name("p");
-        let c = column_rename::name("c");
+        let p = test_helpers::name("p");
+        let c = test_helpers::name("c");
         let parent = DependencyIdentity::Table(frozen.get_table_impl(&p).unwrap().id());
         let child = DependencyIdentity::Table(frozen.get_table_impl(&c).unwrap().id());
-        let mut context = column_rename::child(&frozen);
+        let mut context = test_helpers::child(&frozen);
         for sql in [
             "ALTER TABLE p RENAME TO renamed",
             "ALTER TABLE renamed INHERIT c",
@@ -2432,15 +2431,15 @@ mod tests {
 
     #[test]
     fn inherited_check_uses_child_identity_in_derived_catalog() -> testresult::TestResult {
-        let frozen = column_rename::schema(&[
+        let frozen = test_helpers::schema(&[
             "CREATE TABLE p(i integer CHECK (i IS NOT NULL), CHECK (i IS NULL) NO INHERIT)",
         ])?
         .freeze();
         let pair = apply_ownership_sql(
-            column_rename::child(&frozen),
+            test_helpers::child(&frozen),
             "CREATE UNLOGGED TABLE c() INHERITS(p) WITH (fillfactor=80) TABLESPACE data",
         )?;
-        let name = column_rename::name("c");
+        let name = test_helpers::name("c");
         let child = pair.context().get_table_impl(&name).expect("child");
         assert!(child.is_unlogged());
         assert_eq!(child.tablespace(), Some("data"));
@@ -2461,7 +2460,7 @@ mod tests {
         use crate::{
             ast::StatementNode,
             sem::create_table::relation::Relation,
-            test_helpers::{TestParseContext, ownership::ownership_statement},
+            test_helpers::{TestParseContext, ownership_statement},
         };
         let StatementNode::Table(ast) =
             ownership_statement("CREATE TABLE p(i integer) PARTITION BY LIST(i) USING heap")?
@@ -2485,9 +2484,8 @@ mod tests {
 
     #[test]
     fn partition_rejection_is_atomic() -> testresult::TestResult {
-        use crate::test_helpers::schema_creation;
-        let mut context =
-            schema_creation::postgres("CREATE TABLE p(i integer) PARTITION BY LIST(i)")?;
+        use crate::test_helpers;
+        let mut context = test_helpers::postgres("CREATE TABLE p(i integer) PARTITION BY LIST(i)")?;
         for sql in [
             "CREATE TABLE bad(i integer,g integer GENERATED ALWAYS AS (i) STORED) PARTITION BY LIST(g)",
             "CREATE TABLE bad(i integer,g integer GENERATED ALWAYS AS (i) STORED) PARTITION BY RANGE((g::integer))",
@@ -2504,9 +2502,7 @@ mod tests {
             );
             context = pair.into_context();
             assert!(
-                context
-                    .get_table_impl(&column_rename::name("bad"))
-                    .is_none(),
+                context.get_table_impl(&test_helpers::name("bad")).is_none(),
                 "{sql}"
             );
         }

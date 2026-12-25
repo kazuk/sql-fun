@@ -1,15 +1,13 @@
-use crate::sem::CommonType;
-use crate::sem::OperatorLookupService;
 use crate::{
     ast::Dialect,
     names::OperatorName,
     sem::{
-        AnalysisError, AnalysisProblem, ArithExpr, InputTypeConstraint, ParameterConstraints,
-        ParseContext, PgBuiltInType, ResolvedOperator, ResolvedTypes, SemScalarExpr, TypeReference,
+        AnalysisError, AnalysisProblem, ArithExpr, CommonType, InputTypeConstraint,
+        OperatorLookupService, ParameterConstraints, ParseContext, PgBuiltInType, ResolvedOperator,
+        ResolvedTypes, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         parameter_resolution::ParameterResolution,
         problem::DistinctProblem,
         scalar_expr::{ScalarConstExpr, SemScalarExprNode},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -231,7 +229,7 @@ impl DistinctExpr {
 #[cfg(test)]
 mod test_resolve {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::distinct as test_helpers;
+    use crate::test_helpers;
 
     #[cfg(feature = "sqlite")]
     use crate::ast::Dialect;
@@ -243,13 +241,13 @@ mod test_resolve {
 
     use crate::sem::{ParseContext, PgBuiltInType, SemScalarExpr};
 
-    use crate::test_helpers::distinct::context;
+    use crate::test_helpers::distinct_context as context;
 
-    use crate::test_helpers::distinct::schema;
+    use crate::test_helpers::distinct_schema as schema;
 
-    use crate::test_helpers::query::expression;
+    use crate::test_helpers::expression;
 
-    use crate::test_helpers::statements::query_in_context as query;
+    use crate::test_helpers::query_in_context as query;
 
     use std::collections::BTreeMap;
 
@@ -377,7 +375,7 @@ mod test_resolve {
             connection.query_row(&sql, [], |row| row.get::<_, i32>(0))?,
             oracle
         );
-        let context = test_helpers::context_for(Dialect::sqlite());
+        let context = test_helpers::distinct_context_for(Dialect::sqlite());
         let (query, context) = query(&sql, context)?;
         let test = expression(&query).as_distinct().unwrap();
         assert_eq!(test.negated(), negated);
@@ -402,7 +400,7 @@ mod test_resolve {
     #[cfg(feature = "sqlite")]
     #[test]
     fn sqlite_comparisons_do_not_constrain_input_affinity() -> testresult::TestResult {
-        let context = test_helpers::context_for(Dialect::sqlite());
+        let context = test_helpers::distinct_context_for(Dialect::sqlite());
         let (_, context) = query("SELECT ?1 IS DISTINCT FROM 1, ?1 IS NOT NULL", context)?;
         for ty in [
             PgBuiltInType::int4(),
@@ -623,9 +621,9 @@ mod test_parameter_constraints {
 
     use crate::sem::{ParseContext, PgBuiltInType};
 
-    use crate::test_helpers::distinct::context;
+    use crate::test_helpers::distinct_context as context;
 
-    use crate::test_helpers::statements::query_in_context as query;
+    use crate::test_helpers::query_in_context as query;
 
     use std::collections::BTreeMap;
 

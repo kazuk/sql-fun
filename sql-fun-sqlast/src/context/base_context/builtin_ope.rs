@@ -1,7 +1,6 @@
-use crate::context::type_info::TypeMap;
 use crate::{
     TrieMap,
-    context::base_context::deserialize_from_path,
+    context::{base_context::deserialize_from_path, type_info::TypeMap},
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, BinaryOperatorDefinition, OperatorDefinition, OperatorIdentity,

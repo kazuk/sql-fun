@@ -1,14 +1,15 @@
 //! SQL input constraints are independent of parameter hints and Rust code generation.
 
+// Shared support lives below tests/ to avoid an extra Cargo test target.
+#[path = "test_helpers/shared.rs"]
+mod test_helpers;
+
 use ::sql_fun_sqlast::{
     ast::Dialect,
     context::ParseContext,
     parse_statements,
     sem::{PgBuiltInType, SemAst},
 };
-// Shared support lives below tests/ to avoid an extra Cargo test target.
-#[path = "test_helpers/shared.rs"]
-mod test_helpers;
 
 use crate::test_helpers::{create_cache_context, heavy};
 
@@ -27,11 +28,7 @@ fn real_catalog_contexts_produce_constraints(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut cache_context = create_cache_context();
     let statement = parse_statements(sql, Dialect::postgres()).next().unwrap()?;
-    let analyzed = SemAst::from_ast(
-        &statement,
-        heavy::parameter_resolution::context()?,
-        &mut cache_context,
-    )?;
+    let analyzed = SemAst::from_ast(&statement, heavy::parameter_context()?, &mut cache_context)?;
     assert!(
         !analyzed
             .context()
@@ -61,11 +58,7 @@ fn schema_defined_enum_supports_explicit_io_casts() -> Result<(), Box<dyn std::e
     )
     .next()
     .unwrap()?;
-    let defined = SemAst::from_ast(
-        &definition,
-        heavy::parameter_resolution::context()?,
-        &mut cache_context,
-    )?;
+    let defined = SemAst::from_ast(&definition, heavy::parameter_context()?, &mut cache_context)?;
     let context = {
         let (args, selected) = heavy::environment("17")?;
         let analysis_base = &defined.into_context().freeze();
@@ -124,7 +117,7 @@ fn explicit_assignment_inspection_keeps_declared_cast_sources(
     // Actual overload declarations and declared casts are the contract here.
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        heavy::parameter_resolution::context()?,
+        heavy::parameter_context()?,
         &mut cache_context,
     )?;
     assert!(

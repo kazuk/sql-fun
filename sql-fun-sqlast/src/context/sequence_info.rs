@@ -1,8 +1,7 @@
-use crate::sem::{SequenceId, TableId};
 use crate::{
     catalog_objects::Table,
     names::{FullName, TableName},
-    sem::{AlterSequence, AnalysisError, CreateSequence, DropSequence},
+    sem::{AlterSequence, AnalysisError, CreateSequence, DropSequence, SequenceId, TableId},
 };
 
 /// get sequence definition
@@ -44,24 +43,28 @@ mod tests {
         context::{BaseParseContext, ParseContext, SequenceInfoRead, SequenceInfoWrite},
         names::FullName,
         sem::CreateSequence,
-        test_helpers::column_attributes as catalog,
+        test_helpers,
     };
 
     #[test]
     fn resolves_only_visible_retained_serial_references_in_order() -> testresult::TestResult {
-        let context = catalog::seed("CREATE TABLE t (id integer)", "17")?;
+        let context = test_helpers::seed("CREATE TABLE t (id integer)", "17")?;
         let first = CreateSequence::new(&FullName::with_schema("public", "first_seq"));
         let second = CreateSequence::new(&FullName::with_schema("public", "second_seq"));
         let missing = CreateSequence::new(&FullName::with_schema("public", "missing_seq"));
         let unrelated = CreateSequence::new(&FullName::with_schema("public", "unrelated_seq"));
-        let mut table = context.get_table(&catalog::table_name()).unwrap().clone();
+        let mut table = context
+            .get_table(&test_helpers::table_name())
+            .unwrap()
+            .clone();
         table.retain_generated_sequences(vec![first.clone(), missing, second.clone()]);
 
         let parent = context
             .apply_create_sequence(&second)?
             .apply_create_sequence(&unrelated)?
             .freeze();
-        let child = catalog::child(parent.clone()).apply_create_sequence(&first)?;
+        let child =
+            test_helpers::column_attributes_child(parent.clone()).apply_create_sequence(&first)?;
         let sequences = child.serial_sequences_for_table(&table);
         assert_eq!(
             sequences

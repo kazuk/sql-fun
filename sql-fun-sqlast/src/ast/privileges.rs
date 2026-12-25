@@ -89,7 +89,7 @@ impl TryFrom<Option<syn::ObjectType>> for PrivilegeTargetKind {
     type Error = AnalysisError;
 
     fn try_from(value: Option<syn::ObjectType>) -> Result<Self, Self::Error> {
-        use syn::ObjectType as SynKind;
+        use crate::syn::ObjectType as SynKind;
         Ok(match value {
             Some(SynKind::ObjectTable) => Self::Table,
             Some(SynKind::ObjectSequence) => Self::Sequence,

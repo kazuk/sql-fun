@@ -10,8 +10,8 @@ use crate::{
     sem::{
         AccessKind, AnalysisError, ColumnDefinition, DmlTarget, FromClause, InsertClauseSemantics,
         InsertTarget, InsertValue, ParseContext, QueryCte, ResultColumnCollection, SemScalarExpr,
-        UpdateAssignment, UpdateAssignmentCollection, ViewMergeSupport as SemViewMergeSupport,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        SemanticVisitor, SemanticVisitorMut, UpdateAssignment, UpdateAssignmentCollection,
+        ViewMergeSupport as SemViewMergeSupport,
     },
 };
 
@@ -281,7 +281,7 @@ impl MergeStatement {
 
 #[cfg(test)]
 mod test_respects_versions {
-    use crate::test_helpers::{document_merge::catalog, statements::resolve_postgres as resolve};
+    use crate::test_helpers::{document_merge_catalog as catalog, resolve_postgres as resolve};
 
     #[rstest::rstest]
     #[case::basic15(
@@ -474,11 +474,8 @@ impl MergeStatement {
 #[cfg(test)]
 mod test_on_predicate_traversal {
     use crate::{
-        sem::{
-            PgBuiltInType, SemScalarExpr, TypeReference,
-            traversal::{SemanticVisitor, SemanticVisitorMut},
-        },
-        test_helpers::{document_merge::catalog, statements::resolve_postgres},
+        sem::{PgBuiltInType, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference},
+        test_helpers::{document_merge_catalog as catalog, resolve_postgres},
     };
 
     #[derive(Default)]

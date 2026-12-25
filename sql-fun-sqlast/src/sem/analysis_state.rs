@@ -1,8 +1,6 @@
 //! Per-analysis bookkeeping owned by the common parse context.
 
-use crate::sem::{
-    WildcardExpansion, WildcardExpansionCollection, scalar_expr::grouping::GroupingAnalysis,
-};
+use crate::sem::{WildcardExpansion, WildcardExpansionCollection, scalar_expr::GroupingAnalysis};
 
 use crate::sem::AnalysisProblem;
 
@@ -79,9 +77,9 @@ impl AnalysisState {
 
 #[cfg(test)]
 mod test_analysis_lifecycle {
-    use crate::test_helpers::analysis_lifecycle as test_helpers;
     use crate::{
         sem::{AnalysisError, ParseContext},
+        test_helpers,
         test_helpers::TestParseContext,
     };
 

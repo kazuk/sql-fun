@@ -18,9 +18,6 @@
 //! As a secondary benefit, it also acts as a boundary layer so changes in
 //! `turso_parser` do not leak directly into the semantic layer.
 
-#[cfg(test)]
-mod upgrade_tests;
-
 mod analyze_statement;
 mod column_definition;
 mod command;
@@ -52,15 +49,21 @@ mod trigger_statement;
 mod type_;
 mod type_statements;
 mod update_statement;
+#[cfg(test)]
+mod upgrade_tests;
 mod upsert;
 mod view_management_statements;
 mod window;
 mod with;
 
 #[cfg(test)]
-pub use self::names::{
-    NameBuilder, NameBuilderError, QualifiedNameBuilder, QualifiedNameBuilderError,
-};
+pub use self::names::NameBuilder;
+#[cfg(test)]
+pub use self::names::NameBuilderError;
+#[cfg(test)]
+pub use self::names::QualifiedNameBuilder;
+#[cfg(test)]
+pub use self::names::QualifiedNameBuilderError;
 pub use self::{
     analyze_statement::AnalyzeStatement,
     column_definition::ColumnDefinition,
@@ -133,9 +136,11 @@ pub use self::{
 };
 
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::{domain::DomainConstraint, pragma::PragmaBody};
+use crate::syn::sqlite::domain::DomainConstraint;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::pragma::PragmaBody;
 
-use turso_parser::ast::As as AsIn;
+use ::turso_parser::ast::As as AsIn;
 
 /// as clause
 #[derive(Clone, Debug)]
@@ -158,7 +163,7 @@ impl From<AsIn> for As {
     }
 }
 
-use turso_parser::ast::Stmt as StmtIn;
+use ::turso_parser::ast::Stmt as StmtIn;
 
 #[derive(Debug)]
 /// statements
@@ -537,8 +542,8 @@ mod test_stmt_from {
     #[cfg(feature = "sqlite")]
     use crate::syn::sqlite::Stmt;
 
-    use testresult::TestResult;
-    use turso_parser::{ast::Cmd, parser::Parser};
+    use ::testresult::TestResult;
+    use ::turso_parser::{ast::Cmd, parser::Parser};
 
     #[rstest::rstest]
     #[case::alter_table("alter table users add column age int")]

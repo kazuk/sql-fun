@@ -2,16 +2,16 @@
 
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
-use crate::sem::{
-    AnalysisError, AnalysisProblem, FunctionModifiers, SemScalarExpr, TypeReference,
-    traversal::{SemanticVisitor, SemanticVisitorMut},
-};
 use crate::{
-    ast::document::{
+    ast::{
         JsonBehaviorType, JsonEncoding, JsonFormatType, JsonQuotes, JsonValueType, JsonWrapper,
         XmlExprOp, XmlOptionType,
     },
     context::ParseContext,
+    sem::{
+        AnalysisError, AnalysisProblem, FunctionModifiers, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, TypeReference,
+    },
 };
 
 /// Format and encoding as written on an input or output clause.
@@ -276,12 +276,9 @@ impl<T: ParseContext> SemanticVisitor for JsonDefaultScope<'_, T> {
 #[cfg(test)]
 mod test_document_child_bindings {
     use crate::{
-        ast::{
-            Dialect,
-            document::{JsonBehaviorType, JsonEncoding, JsonFormatType},
-        },
+        ast::{Dialect, JsonBehaviorType, JsonEncoding, JsonFormatType},
         sem::{DocumentFormat, DocumentOption, SemScalarExpr},
-        test_helpers::query::{expression, resolve},
+        test_helpers::{expression, resolve},
     };
 
     #[test]

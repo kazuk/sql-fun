@@ -1,8 +1,8 @@
 //! Type catalog bindings and local projections for listing and cast resolution.
-use crate::catalog_objects::Type;
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::{
+    catalog_objects::Type,
     context::{
         FrozenBaseContext, TypeId, TypeInfoRead,
         schema_file_context::{
@@ -75,9 +75,9 @@ impl TypeMap {
 
 #[cfg(test)]
 mod test_type_signatures {
-    use crate::catalog_objects::Type;
-    use crate::context::type_info::TypeMap;
     use crate::{
+        catalog_objects::Type,
+        context::type_info::TypeMap,
         names::FullName,
         sem::{TypeDefinition, TypeReference},
     };

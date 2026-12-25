@@ -2,7 +2,7 @@ pub(super) mod heavy;
 
 use crate::test_helpers::heavy as connection_heavy;
 
-use crate::schema_cache::test_helpers::SchemaProject;
+use crate::schema_cache::SchemaProject;
 
 /// A small int4 catalog with the comparison used by the RPC scenarios.
 pub(super) fn query_project() -> SchemaProject {

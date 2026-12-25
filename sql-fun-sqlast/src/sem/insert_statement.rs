@@ -1,4 +1,7 @@
+mod arbiter;
 mod ast;
+mod destination;
+mod view_support;
 
 pub use self::{
     arbiter::{
@@ -14,18 +17,12 @@ use crate::{
     sem::{
         AccessKind, AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnDefinition, DmlTarget,
         ParseContext, QueryCte, ResultColumnCollection, SelectStatement, SemScalarExpr,
-        TypeReference,
+        SemanticVisitor, SemanticVisitorMut, TypeReference,
         cast_resolution::CastResolution,
         problem::InsertProblemKind,
-        traversal::{
-            ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, optional, visit_optional,
-        },
+        traversal::{ColumnReferenceKind, optional, visit_optional},
     },
 };
-
-mod arbiter;
-mod destination;
-mod view_support;
 
 /// An analyzed INSERT with destination bindings, source and RETURNING metadata.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -730,7 +727,7 @@ impl<C: ParseContext> SemanticVisitorMut for AssignmentChecker<'_, C> {
 mod test_assignment_cast_nullability {
     use crate::{
         sem::{PgBuiltInType, SemScalarExpr},
-        test_helpers::cast_catalog::analyze_with_nullable_assignment,
+        test_helpers::analyze_with_nullable_assignment,
     };
 
     #[rstest::rstest]

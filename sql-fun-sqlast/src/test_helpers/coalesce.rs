@@ -1,5 +1,7 @@
-use crate::ast::Dialect;
-use crate::test_helpers::scalar_catalog::{scalar_catalog, schema_from_base};
+use crate::{
+    ast::Dialect,
+    test_helpers::scalar_catalog::{scalar_catalog, schema_from_base},
+};
 
 use crate::context::SchemaFileContext;
 

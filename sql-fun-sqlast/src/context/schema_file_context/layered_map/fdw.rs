@@ -1,8 +1,12 @@
-use crate::context::schema_file_context::layered_map::{Definition, LayeredCatalogMap};
 #[cfg(not(test))]
-use crate::{context::NamedCatalogKind, names::FullName};
+use crate::context::NamedCatalogKind;
+#[cfg(not(test))]
+use crate::names::FullName;
 use crate::{
-    context::{ForeignDataWrapperId, FrozenBaseContext},
+    context::{
+        ForeignDataWrapperId, FrozenBaseContext,
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+    },
     sem::{CreateForeignDataWrapper, SourcePathWithSpan},
 };
 
@@ -82,17 +86,15 @@ impl WrapperCatalog {
 
 #[cfg(test)]
 mod test_wrapper_catalog {
-    use crate::context::WrapperCatalog;
-    use crate::test_helpers::schema_creation::postgres;
     use crate::{
         context::{
             BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext,
-            dependency::DependencyIdentity,
+            WrapperCatalog, dependency::DependencyIdentity,
         },
         sem::{OwnershipIdentity, TypeReference},
+        test_helpers,
         test_helpers::{
-            ownership::apply_located_ownership_sql, query, schema_creation::child,
-            statements::schema_postgres,
+            apply_located_ownership_sql, postgres, schema_creation_child as child, schema_postgres,
         },
     };
 
@@ -122,7 +124,7 @@ mod test_wrapper_catalog {
         #[case] membership: &str,
         #[values(false, true)] inherited: bool,
     ) -> testresult::TestResult {
-        let mut base = query::catalog();
+        let mut base = test_helpers::catalog();
         base.setup_type(TypeReference::from_master_type_name("oid"));
         let original = schema_postgres(
             &format!(

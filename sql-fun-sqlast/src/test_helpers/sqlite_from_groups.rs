@@ -1,13 +1,19 @@
-use crate::context::{BaseParseContext as _, MutSourcePathWithSpan as _};
 use crate::{
     CacheContext, StringSpan,
     ast::{Dialect, Statement, StatementNode},
+    context::{BaseParseContext as _, MutSourcePathWithSpan as _},
 };
 
-use crate::names::{ColumnName, SchemaName};
-use crate::sem::{AnalysisError, ColumnDefinition, PgBuiltInType, SelectStatement, SemAst};
 #[cfg(feature = "sqlite")]
-use crate::test_helpers::{SqliteSynBuilder, TestParseContext, source_span};
+use crate::test_helpers::SqliteSynBuilder;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::TestParseContext;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::source_span;
+use crate::{
+    names::{ColumnName, SchemaName},
+    sem::{AnalysisError, ColumnDefinition, PgBuiltInType, SelectStatement, SemAst},
+};
 
 fn selected_context() -> TestParseContext {
     let mut metadata = ::sql_fun_core::SqlFunMetadataCollection::load_from(concat!(

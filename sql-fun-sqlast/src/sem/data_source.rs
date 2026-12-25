@@ -1,6 +1,5 @@
-mod ast;
-
 mod alias;
+mod ast;
 mod column_candidates;
 mod cte;
 mod declared_output;
@@ -59,10 +58,8 @@ use crate::{
     context::ParseContext,
     names::{AliasName, ColumnName},
     sem::{
-        AnalysisError, SemScalarExpr, WithClause,
-        scalar_expr::ColumnReferenceExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
-        with_stack,
+        AnalysisError, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, WithClause,
+        scalar_expr::ColumnReferenceExpr, with_stack,
     },
 };
 

@@ -2,7 +2,12 @@ mod diagnostics;
 mod inventory;
 mod lockfiles;
 mod progress;
-pub(crate) mod submission;
+mod submission;
+
+#[cfg(test)]
+pub(crate) use self::submission::QueryAnalysis;
+#[cfg(test)]
+pub(crate) use self::submission::submit;
 
 use crate::{api::ApiArgs, diagnostic::DiagnosticRenderer};
 
@@ -15,9 +20,9 @@ use std::{
     process::{ExitCode, Stdio},
 };
 
-use cargo_metadata::MetadataCommand;
-use sql_fun_core::SqlFunArgs;
-use syn::File;
+use ::cargo_metadata::MetadataCommand;
+use ::sql_fun_core::SqlFunArgs;
+use ::syn::File;
 
 /// Checks application embedded SQL statements
 #[derive(clap::Parser, Debug, Clone)]

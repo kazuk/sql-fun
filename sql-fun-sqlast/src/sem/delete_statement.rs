@@ -14,8 +14,7 @@ use crate::{
     names::{ColumnName, TableName},
     sem::{
         AccessKind, AnalysisError, ColumnDefinition, DmlTarget, FromClause, QueryCte,
-        ResultColumnCollection, SemScalarExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        ResultColumnCollection, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
     },
 };
 

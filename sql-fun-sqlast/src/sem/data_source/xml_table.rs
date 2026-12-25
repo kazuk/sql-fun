@@ -1,11 +1,9 @@
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     context::ParseContext,
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, CommonType,
-        DataSourceRowsFromFunc, DeclaredOutput, SemScalarExpr, TypeReference,
-        scalar_expr::ColumnReferenceExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        DataSourceRowsFromFunc, DeclaredOutput, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        TypeReference, cast_resolution::CastResolution, scalar_expr::ColumnReferenceExpr,
     },
 };
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
@@ -137,10 +135,9 @@ mod test_xml_table_source {
         context::ParseContext,
         names::AliasName,
         sem::{
-            AnalysisError, DataSource, PgBuiltInType, SemScalarExpr, TypeReference,
-            traversal::SemanticVisitor,
+            AnalysisError, DataSource, PgBuiltInType, SemScalarExpr, SemanticVisitor, TypeReference,
         },
-        test_helpers::query::source_namespace_statement,
+        test_helpers::source_namespace_statement,
     };
 
     #[derive(Default)]

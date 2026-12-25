@@ -1,7 +1,6 @@
 //! Borrowed lookup inputs; only retained cache entries own type data.
 
-use crate::sem::parameter_resolution::Signature;
-use crate::sem::{OverloadRank, TypeReference};
+use crate::sem::{OverloadRank, Signature, TypeReference};
 use std::collections::HashMap;
 
 pub(super) struct ArgumentRankInput<'a> {

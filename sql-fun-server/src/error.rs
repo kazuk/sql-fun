@@ -1,6 +1,6 @@
-use sql_fun_core::{PostgresExtensionsParseError, SqlFunArgsBuilderError, SqlFunArgsError};
-use sql_fun_server_api::SqlFunServerApiError;
-use sql_fun_sqlast::{ParseDumpFileError, sem::AnalysisError};
+use ::sql_fun_core::{PostgresExtensionsParseError, SqlFunArgsBuilderError, SqlFunArgsError};
+use ::sql_fun_server_api::SqlFunServerApiError;
+use ::sql_fun_sqlast::{ParseDumpFileError, sem::AnalysisError};
 
 use crate::core_wrapping::InvalidEngneVersion;
 

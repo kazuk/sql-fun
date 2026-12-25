@@ -1,9 +1,6 @@
 use crate::{
     names::{AliasName, ColumnName},
-    sem::{
-        AnalysisError, ColumnDefinition, SemScalarExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
-    },
+    sem::{AnalysisError, ColumnDefinition, SemScalarExpr, SemanticVisitor, SemanticVisitorMut},
 };
 
 /// A completed FROM-column binding backed by an analyzed expression.

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    ast::{DropBehavior, drop_cast as ast},
+    ast,
+    ast::DropBehavior,
     context::{
         ParseContext,
         dependency::{
@@ -198,7 +199,7 @@ mod tests {
         context::{BaseParseContext, ParseContext, dependency::DependencyIdentity},
         names::FullName,
         sem::cast_resolution::CastResolution,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[rstest::rstest]

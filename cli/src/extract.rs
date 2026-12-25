@@ -4,7 +4,6 @@ mod container;
 mod definition_schemas;
 mod publication;
 mod render;
-
 #[cfg(test)]
 mod test_helpers;
 

@@ -140,10 +140,8 @@ mod catalog_tests {
         },
         names::FullName,
         sem::{AnalysisError, DropExtension, OwnershipIdentity, TypeReference},
-        test_helpers::{
-            public_analysis,
-            schema_creation::{apply, child, postgres},
-        },
+        test_helpers,
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[test]
@@ -250,8 +248,10 @@ mod catalog_tests {
         }
         let parent = context.freeze();
         let mut context = child(parent.clone());
-        let statement =
-            public_analysis::statement("DROP EXTENSION first, second CASCADE", Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(
+            "DROP EXTENSION first, second CASCADE",
+            Dialect::postgres(),
+        );
         let StatementNode::DropExtension(ast) = statement.node() else {
             panic!("expected DROP EXTENSION");
         };

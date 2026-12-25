@@ -1,4 +1,3 @@
-use crate::sem::operators::BinaryCastCandidate;
 mod arith_expr;
 mod array;
 mod array_subquery;
@@ -16,7 +15,7 @@ mod distinct;
 mod document;
 mod exists;
 mod func_call;
-pub(crate) mod grouping;
+mod grouping;
 mod indirect;
 mod membership;
 mod min_max;
@@ -66,12 +65,15 @@ pub use self::{
 pub(crate) use self::{
     case_expr::SqliteCaseBuilder,
     document::{DocumentFormat, DocumentOption},
+    grouping::{GroupingAnalysis, ReferenceCapture},
     whole_row::WholeRowFields,
 };
-use crate::sem::definition::DefinitionRef;
+
+use crate::sem::operators::BinaryCastCandidate;
+
 use crate::{
     StringSpan,
-    ast::{Dialect, Expr as AstExpr, Name, TypeName, ddl::AlterDefinition as AstAlterDefinition},
+    ast::{AlterDefinition as AstAlterDefinition, Dialect, Expr as AstExpr, Name, TypeName},
     context::{BaseParseContext, ParseContext as ContextParseContext},
     names::{
         AliasName as NamesAliasName, ColumnName, FullName as NamesFullName,
@@ -83,14 +85,11 @@ use crate::{
         DeleteRowVersion, FromClause, FunctionModifiers, InputTypeConstraint, MergeRecordRole,
         OperatorIdentity, OverloadVariant, ParameterConstraints, ParseContext, PgBuiltInType,
         QueryNameResolution, QueryProblem, ResolutionFailure, ResolvedCast, ResolvedOperator,
-        TypeDefinition as SemTypeDefinition, TypeReference, ViewId, WildcardQualifiers,
-        WildcardRewriteError, WithClause,
-        cast_resolution::CastResolution,
-        create_table::ColumnDefinition,
-        parameter_resolution::ParameterResolution,
-        problem::TruthTestProblem,
-        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
-        with_stack,
+        SemanticVisitor, SemanticVisitorMut, TypeDefinition as SemTypeDefinition, TypeReference,
+        ViewId, WildcardQualifiers, WildcardRewriteError, WithClause,
+        cast_resolution::CastResolution, create_table::ColumnDefinition, definition::DefinitionRef,
+        parameter_resolution::ParameterResolution, problem::TruthTestProblem,
+        traversal::ColumnReferenceKind, with_stack,
     },
 };
 
@@ -231,7 +230,7 @@ mod test_row_fields_preserve_order_types_nullability_and_nested_shape {
         ast::Dialect,
         names::ColumnName,
         sem::{PgBuiltInType, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[test]
@@ -1261,11 +1260,10 @@ impl SemScalarExpr {
 
 #[cfg(test)]
 mod test_get_column_def_and_name {
-    use crate::sem::TableId;
     use crate::{
         names::{AliasName, ColumnName, FullName},
         sem::{
-            CastContext, CastDefinition, PgBuiltInType,
+            CastContext, CastDefinition, PgBuiltInType, TableId,
             create_table::ColumnDefinition,
             scalar_expr::{
                 ColumnReferenceExpr, SemScalarExpr, SqlValueExpr, TableColumnRef, TypeReference,
@@ -1948,7 +1946,9 @@ impl SemScalarExpr {
 #[cfg(test)]
 mod test_sqlite_projection_keeps_scalar_grouping_and_rejects_rows {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, test_helpers::query::resolve};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::resolve;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -2165,7 +2165,7 @@ impl SemScalarExpr {
 mod test_domain_comparison_literals {
     use crate::{
         sem::{PgBuiltInType, ScalarConstExpr, SemScalarExpr},
-        test_helpers::domain_casts,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -2173,9 +2173,9 @@ mod test_domain_comparison_literals {
         #[values(false, true)] domain_overload: bool,
         #[values(false, true)] domain_left: bool,
     ) {
-        let mut context = domain_casts::context();
-        let domain = domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
-        let mut operators = domain_casts::operators(&domain);
+        let mut context = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut operators = test_helpers::operators(&domain);
         if !domain_overload {
             operators.remove(0);
         }

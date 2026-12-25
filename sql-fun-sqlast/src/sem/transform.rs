@@ -1,17 +1,16 @@
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     ast::{
-        DeparseError, Dialect, ObjectKind, ObjectTarget, TypeName,
-        create_transform::CreateTransform as Syntax, deparse::SqlWriter,
+        CreateTransform as Syntax, DeparseError, Dialect, ObjectKind, ObjectTarget, SqlWriter,
+        TypeName,
     },
     context::ParseContext,
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, LanguageDefinition, OwnershipIdentity,
-        OwnershipIdentityLegacy, OwnershipLookup, SemAst, TypeReference,
+        OwnershipIdentityLegacy, OwnershipLookup, SemAst, SemanticVisitor, TypeReference,
     },
 };
-use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 use std::sync::Arc;
 
 /// A bound type (including its array qualifier) and exact procedural language.
@@ -298,8 +297,7 @@ mod tests {
     use crate::{
         sem::SemAst,
         test_helpers::{
-            create_cache_context,
-            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+            apply_ownership_sql, create_cache_context, ownership_context, ownership_statement,
         },
     };
 

@@ -83,7 +83,7 @@ fn named_summaries(
 
 #[cfg(test)]
 mod test_named_summaries {
-    use crate::{schema_cache::test_helpers::SchemaProject, session::list_object::named_summaries};
+    use crate::{schema_cache::SchemaProject, session::list_object::named_summaries};
     use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind};
     use ::sql_fun_sqlast::{
         PostgresDialect,
@@ -212,9 +212,7 @@ fn routine_summaries(
 
 #[cfg(test)]
 mod test_routine_summaries {
-    use crate::{
-        schema_cache::test_helpers::SchemaProject, session::list_object::routine_summaries,
-    };
+    use crate::{schema_cache::SchemaProject, session::list_object::routine_summaries};
     use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind};
     use ::sql_fun_sqlast::{PostgresDialect, ast::Dialect, context::BaseContext};
 
@@ -351,7 +349,7 @@ fn cast_summaries(
 }
 
 const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
-    use ListObjectKind as Wire;
+    use self::ListObjectKind as Wire;
     match kind {
         NamedCatalogKind::Extension => Wire::Extension,
         NamedCatalogKind::ForeignDataWrapper => Wire::ForeignDataWrapper,

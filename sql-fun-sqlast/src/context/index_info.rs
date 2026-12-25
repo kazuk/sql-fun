@@ -1,8 +1,6 @@
-use crate::sem::IndexId;
-use crate::sem::TableId;
 use crate::{
     names::{FullName, TableName},
-    sem::{CreateIndex, ViewId},
+    sem::{CreateIndex, IndexId, TableId, ViewId},
 };
 
 /// get index definition
@@ -54,19 +52,21 @@ mod tests {
     use crate::{
         context::{IndexInfoRead, ParseContext},
         names::FullName,
-        test_helpers::column_attributes as catalog,
+        test_helpers,
     };
 
     #[test]
     fn finds_only_the_effective_constraint_owned_index() -> testresult::TestResult {
-        let context = catalog::seed(
+        let context = test_helpers::seed(
             "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY)",
             "17",
         )?;
-        let context = catalog::apply(context, "CREATE INDEX ordinary ON t (id)")?.into_context();
+        let context =
+            test_helpers::column_attributes_apply(context, "CREATE INDEX ordinary ON t (id)")?
+                .into_context();
         let parent = context.freeze();
-        let child = catalog::child(parent.clone());
-        let table = catalog::table_name();
+        let child = test_helpers::column_attributes_child(parent.clone());
+        let table = test_helpers::table_name();
         let index_name = FullName::with_schema("public", "t_key");
         assert_eq!(
             child
@@ -86,7 +86,8 @@ mod tests {
                 .is_none()
         );
 
-        let result = catalog::apply(child, "ALTER TABLE t DROP CONSTRAINT t_key")?;
+        let result =
+            test_helpers::column_attributes_apply(child, "ALTER TABLE t DROP CONSTRAINT t_key")?;
         assert!(result.context().problems().is_empty());
         assert!(
             result

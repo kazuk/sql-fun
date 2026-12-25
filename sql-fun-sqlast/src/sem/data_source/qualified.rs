@@ -1,10 +1,9 @@
-use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{AliasName, ColumnName, FullName},
     sem::{
-        AnalysisError, DataSource, SemScalarExpr, TypeReference, ViewId, WholeRowExpr,
+        AnalysisError, DataSource, SemScalarExpr, TableId, TypeReference, ViewId, WholeRowExpr,
         WholeRowFields, WildcardQualifier, WildcardQualifiers, WildcardTypedRecord, WithClause,
         data_source::{
             AliasSpec, ColumnCandidates, MergeRecordRole, ProjectionColumn, WildcardProjection,
@@ -187,9 +186,7 @@ impl<'a> QualifiedSource<'a> {
 #[cfg(test)]
 mod test_selected_occurrence_keeps_join_nullability {
 
-    use crate::{
-        names::FullName, sem::PgBuiltInType, test_helpers::query::source_namespace_statement,
-    };
+    use crate::{names::FullName, sem::PgBuiltInType, test_helpers::source_namespace_statement};
 
     #[rstest::rstest]
     #[case::left("SELECT t.* FROM a.u LEFT JOIN b.t ON true", false)]
@@ -347,9 +344,8 @@ mod test_resolves_nominal_arguments {
     use crate::{
         names::FullName,
         sem::{PgBuiltInType, TypeReference},
-        test_helpers::{
-            query::expression, query_whole_rows as test_helpers, query_whole_rows::catalog_query,
-        },
+        test_helpers,
+        test_helpers::{catalog_query, expression},
     };
 
     #[rstest::rstest]
@@ -508,7 +504,7 @@ impl DataSource {
 mod test_scalar_function_source_keeps_its_scalar_type {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::{query::expression, query_whole_rows::catalog_query},
+        test_helpers::{catalog_query, expression},
     };
 
     #[test]

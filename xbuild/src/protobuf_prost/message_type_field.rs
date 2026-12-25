@@ -1,4 +1,4 @@
-use convert_case::{Case, Casing};
+use ::convert_case::{Case, Casing};
 
 #[derive(serde::Deserialize, serde::Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]

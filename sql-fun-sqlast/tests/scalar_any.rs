@@ -1,4 +1,5 @@
 //! Scalar ANY through `PostgreSQL` 18's shipped operator and cast metadata.
+
 // Shared support lives below tests/ to avoid an extra Cargo test target.
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;

@@ -1,7 +1,7 @@
 use crate::{
     ast::{
-        DerivedTable, Expr, FromItem, Name, Query, Statement, Target, TypeName,
-        projection::{ProjectionScope, ProjectionScopes, ScopedSource, ScopedSourceEdit},
+        DerivedTable, Expr, FromItem, Name, ProjectionScope, ProjectionScopes, Query, ScopedSource,
+        ScopedSourceEdit, Statement, Target, TypeName,
     },
     context::ParseContext,
     sem::{

@@ -894,9 +894,7 @@ mod test_constraint_emit {
             deparse::constraints::{ColumnConstraint, SqlWriter},
         },
         parse_statements,
-        test_helpers::{
-            assert_postgres_structure, deparse::render, deparse_constraints::constraint,
-        },
+        test_helpers::{assert_postgres_structure, constraint, render},
     };
 
     #[rstest::rstest]

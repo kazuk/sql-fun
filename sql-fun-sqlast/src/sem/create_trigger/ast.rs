@@ -1,4 +1,3 @@
-use crate::sem::create_trigger::TriggerRelation;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -10,12 +9,13 @@ use crate::{
     sem::{
         AliasSpec, AnalysisError, CreateTrigger as SemCreateTrigger, DataSource, FromClause,
         PgBuiltInType, ResolutionFailure, ScalarAnalysisContext, SemAst, SemScalarExpr,
-        TriggerBody as SemTriggerBody, TriggerConstraint as SemTriggerConstraint,
-        TriggerEvent as SemTriggerEvent, TriggerEventColumn, TriggerFunction as SemTriggerFunction,
+        SemanticVisitorMut, TriggerBody as SemTriggerBody,
+        TriggerConstraint as SemTriggerConstraint, TriggerEvent as SemTriggerEvent,
+        TriggerEventColumn, TriggerFunction as SemTriggerFunction,
         TriggerGranularity as SemTriggerGranularity, TriggerIdentity,
         TriggerTiming as SemTriggerTiming, TriggerTransition, ViewLike, WithClause,
-        problem::TriggerProblem, search_path::expand_search_path_inst,
-        traversal::SemanticVisitorMut,
+        create_trigger::TriggerRelation, problem::TriggerProblem,
+        search_path::expand_search_path_inst,
     },
 };
 
@@ -120,14 +120,14 @@ mod test_resolves_postgres_statement_without_applying {
         context::{TableInfoRead, TriggerInfoRead},
         names::FullName,
         sem::SemScalarExpr,
-        test_helpers::trigger as test_helpers,
+        test_helpers,
     };
 
     #[test]
     fn accepts_a_bound_boolean_column_in_when() -> testresult::TestResult {
-        use crate::test_helpers::{heavy::selected_root::selected_root, schema_creation};
-        let context = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        use crate::{test_helpers, test_helpers::heavy};
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE TABLE public.items(enabled boolean);
              CREATE FUNCTION public.audit_fn() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
              CREATE TRIGGER audit BEFORE UPDATE ON public.items FOR EACH ROW
@@ -145,8 +145,8 @@ mod test_resolves_postgres_statement_without_applying {
     #[case::old("old")]
     #[case::new("new")]
     fn update_predicate_binds_row_image(#[case] name: &str) -> testresult::TestResult {
-        let mut context = test_helpers::catalog(Dialect::postgres());
-        let statement = test_helpers::resolve(
+        let mut context = test_helpers::trigger_catalog(Dialect::postgres());
+        let statement = test_helpers::trigger_resolve(
             &format!(
                 "CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN ({name} IS NOT NULL) EXECUTE FUNCTION audit_fn()"
             ),
@@ -192,8 +192,8 @@ mod test_resolves_postgres_statement_without_applying {
         "CREATE CONSTRAINT TRIGGER audit AFTER UPDATE ON items DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION audit_fn()"
     )]
     fn resolves_postgres_statement_without_applying(#[case] sql: &str) -> testresult::TestResult {
-        let mut context = test_helpers::catalog(Dialect::postgres());
-        let statement = test_helpers::resolve(sql, &mut context)?;
+        let mut context = test_helpers::trigger_catalog(Dialect::postgres());
+        let statement = test_helpers::trigger_resolve(sql, &mut context)?;
         let trigger = statement.trigger().unwrap();
         assert_eq!(
             trigger.target(&context),
@@ -253,8 +253,8 @@ mod test_resolves_postgres_statement_without_applying {
     fn resolves_sqlite_body(#[case] sql: &str) -> testresult::TestResult {
         let oracle = test_helpers::sqlite_oracle()?;
         oracle.execute_batch(sql)?;
-        let mut context = test_helpers::catalog(Dialect::sqlite());
-        let statement = test_helpers::resolve(sql, &mut context)?;
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
+        let statement = test_helpers::trigger_resolve(sql, &mut context)?;
         assert_eq!(
             context.reported_problem_count(),
             0,
@@ -521,15 +521,15 @@ mod test_postgres_preserves_quoted_trigger_identity {
         context::{ParseContext, TableInfoRead, TriggerInfoRead},
         names::FullName,
         sem::TriggerIdentity,
-        test_helpers::trigger as test_helpers,
+        test_helpers,
     };
 
     #[test]
     fn postgres_preserves_quoted_trigger_identity() -> testresult::TestResult {
-        let root = test_helpers::catalog(Dialect::postgres()).freeze();
-        let context = test_helpers::apply(
+        let root = test_helpers::trigger_catalog(Dialect::postgres()).freeze();
+        let context = test_helpers::trigger_apply(
             r#"CREATE TRIGGER "Audit.With.Dot" AFTER UPDATE ON public.items EXECUTE FUNCTION public.audit_fn()"#,
-            test_helpers::layer(&root),
+            test_helpers::trigger_layer(&root),
         )?.into_context();
         let target = FullName::with_schema("public", "items");
         let name = FullName::with_schema("public", "Audit.With.Dot");
@@ -552,13 +552,13 @@ mod test_postgres_preserves_quoted_trigger_identity {
 
     #[test]
     fn postgres_names_are_scoped_to_their_relations() -> testresult::TestResult {
-        let root = test_helpers::catalog(Dialect::postgres()).freeze();
-        let context = test_helpers::apply(
+        let root = test_helpers::trigger_catalog(Dialect::postgres()).freeze();
+        let context = test_helpers::trigger_apply(
             "CREATE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
-            test_helpers::layer(&root),
+            test_helpers::trigger_layer(&root),
         )?
         .into_context();
-        let context = test_helpers::apply(
+        let context = test_helpers::trigger_apply(
             "CREATE TRIGGER audit AFTER UPDATE ON other EXECUTE FUNCTION audit_fn()",
             context,
         )?
@@ -581,8 +581,9 @@ mod test_postgres_preserves_quoted_trigger_identity {
         let oracle = test_helpers::sqlite_oracle()?;
         let sql = "CREATE TEMP TRIGGER audit AFTER UPDATE ON main.items BEGIN SELECT NEW.id; END";
         oracle.execute_batch(sql)?;
-        let root = test_helpers::catalog(Dialect::sqlite()).freeze();
-        let context = test_helpers::apply(sql, test_helpers::layer(&root))?.into_context();
+        let root = test_helpers::trigger_catalog(Dialect::sqlite()).freeze();
+        let context =
+            test_helpers::trigger_apply(sql, test_helpers::trigger_layer(&root))?.into_context();
         let identity = TriggerIdentity::sqlite(&FullName::with_schema("temp", "audit"));
         let trigger = context.trigger(&identity).unwrap();
         assert!(trigger.temporary());
@@ -873,7 +874,7 @@ impl SemTriggerConstraint {
 #[cfg(test)]
 mod test_constraint_from_retains_referenced_relation {
 
-    use crate::{ast::Dialect, names::FullName, test_helpers::trigger as test_helpers};
+    use crate::{ast::Dialect, names::FullName, test_helpers};
 
     #[rstest::rstest]
     #[case::table("other")]
@@ -882,8 +883,8 @@ mod test_constraint_from_retains_referenced_relation {
     fn constraint_from_retains_referenced_relation(
         #[case] referenced: &str,
     ) -> testresult::TestResult {
-        let mut context = test_helpers::catalog(Dialect::postgres());
-        let statement = test_helpers::resolve(
+        let mut context = test_helpers::trigger_catalog(Dialect::postgres());
+        let statement = test_helpers::trigger_resolve(
             &format!(
                 "CREATE CONSTRAINT TRIGGER audit AFTER UPDATE ON items FROM {referenced} FOR EACH ROW EXECUTE FUNCTION audit_fn()"
             ),

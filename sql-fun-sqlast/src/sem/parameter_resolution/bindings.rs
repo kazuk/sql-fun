@@ -365,10 +365,8 @@ mod test_application_bindings {
             parameter_resolution::bindings::BindingSelections, scalar_expr::ParamRef,
         },
         test_helpers::{
-            create_cache_context,
-            public_analysis::{context, statement},
-            query::catalog,
-            query_array_subquery::composite_query_with_catalog,
+            catalog, composite_query_with_catalog, create_cache_context,
+            public_analysis_context as context, public_analysis_statement as statement,
         },
     };
     use std::collections::BTreeMap;

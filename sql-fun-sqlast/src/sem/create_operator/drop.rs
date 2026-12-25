@@ -1,6 +1,6 @@
 use crate::{
-    AstAndContextPair,
-    ast::{DropBehavior, create_operator as ast},
+    AstAndContextPair, ast,
+    ast::DropBehavior,
     context::{
         DependentOperator, ParseContext, SchemaFileContext,
         dependency::{DependencyRegistration, DependencyRemovalPlan, DependencyRemovalSource},
@@ -247,25 +247,24 @@ impl DropOperator {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_helpers;
     use std::path::Path;
 
     use crate::{
         context::{MutSourcePathWithSpan, OperatorInfoRead, ParseContext},
         names::{FullName, OperatorName, SchemaName},
         sem::{SemAst, create_operator::builtin},
-        test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_layer, source_span,
-        },
+        test_helpers::{TestParseContext, apply_ownership_sql, schema_layer, source_span},
     };
 
     #[test]
     fn grouped_drop_removes_defaults_and_rules_without_their_owners() -> testresult::TestResult {
         use crate::{
             context::{RuleInfoRead, TableInfoRead, ViewInfoRead},
-            test_helpers::schema_creation,
+            test_helpers,
         };
 
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE FUNCTION op(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
              CREATE OPERATOR %% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op);
              CREATE OPERATOR ## (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op);
@@ -284,14 +283,14 @@ mod tests {
         let rules = parent.get_table_impl(&table).unwrap().rules().identities();
         assert_eq!(rules.len(), 3);
         let rejected = apply_ownership_sql(
-            schema_creation::child(parent.clone()),
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP OPERATOR ## (integer, integer), %% (integer, integer) RESTRICT",
         )?;
         assert!(
             matches!(rejected.ast(), SemAst::DropOperator(drop) if !drop.valid() && !drop.applicable())
         );
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "DROP OPERATOR ## (integer, integer), %% (integer, integer) CASCADE;",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -338,15 +337,15 @@ mod tests {
         use crate::{
             context::{ConflictInfoRead, IndexInfoRead, OperatorFamilyInfoRead, TableInfoRead},
             sem::{OperatorFamilyKey, PgBuiltInType},
-            test_helpers::{conflict_masters::Masters, schema_creation},
+            test_helpers::Masters,
         };
 
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
         builtin.setup_type(PgBuiltInType::bool());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE FUNCTION cmp(integer, integer) RETURNS boolean LANGUAGE sql AS 'SELECT true';

@@ -1,9 +1,8 @@
 use crate::{
     StringSpan,
     sem::{
-        AnalysisError, SemScalarExpr, TypeReference,
+        AnalysisError, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 

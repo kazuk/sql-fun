@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{CommandFactory, ValueHint};
+use ::clap::{CommandFactory, ValueHint};
 
 /// Initialize `sql-fun` environments
 #[derive(clap::Parser, Debug, Clone)]

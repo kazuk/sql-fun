@@ -1,5 +1,7 @@
-use ::tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use ::tokio::net::{TcpListener, TcpStream};
+use ::tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream},
+};
 
 /// A narrow transport peer reverses replies after EOF; actual lifecycle tests
 /// use authenticated real-server fixtures in the CLI integration target.

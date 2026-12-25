@@ -1,6 +1,16 @@
 //! Lightweight, parameterized fixtures for connector tests.
 
-pub(crate) mod query_requirements;
+mod conditional_query;
+mod query_requirements;
+mod yaml_file;
+
+#[cfg(feature = "sqlite")]
+pub(crate) use self::query_requirements::sqlite_specification;
+pub(crate) use self::{
+    conditional_query::conditional_query,
+    query_requirements::{expand_location, expanded_body, replace_marker, source, specification},
+    yaml_file::yaml_file,
+};
 
 use crate::SqlFunCodegenError;
 

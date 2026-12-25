@@ -1,8 +1,7 @@
-use crate::context::TableInfoRead;
 use crate::{
     AstAndContextPair,
     ast::{Dialect, StatementNode},
-    context::{MutSourcePathWithSpan as _, ParseContext as _},
+    context::{MutSourcePathWithSpan as _, ParseContext as _, TableInfoRead},
     names::{ColumnName, FullName, OperatorName, SchemaName, TableName},
     parse_statements,
     sem::{

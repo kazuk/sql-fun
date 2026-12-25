@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use crate::{
     Api, InitializedSchema, JsonRpcError, LayerDiagnostics,
     json_rpc::JsonRpcRequest,
@@ -9,7 +12,7 @@ use crate::{
 };
 use std::sync::Arc;
 
-use sql_fun_server_api::{
+use ::sql_fun_server_api::{
     SqlFunServerApiError,
     payloads::{
         AnalysisProbrem, CollectionHandle, ContextHandle, DiagnosticSeverity, InitializeSchemaArgs,
@@ -277,9 +280,6 @@ impl<'request, 'ctx> Session<'request, 'ctx> {
         Ok(::serde_json::from_value(params.clone())?)
     }
 }
-
-#[cfg(test)]
-mod tests;
 
 /// This source borrows cached diagnostics and maps only the requested items.
 struct Diagnostics<'ctx> {

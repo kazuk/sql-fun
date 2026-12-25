@@ -1,13 +1,10 @@
-use crate::ast::CreateTableMode;
-use crate::context::GetSourcePathWithSpan;
-use crate::sem::CreateTable;
 use crate::{
-    ast::Dialect,
-    context::{BaseParseContext as _, ParseContext as _},
+    ast::{CreateTableMode, Dialect},
+    context::{BaseParseContext as _, GetSourcePathWithSpan, ParseContext as _},
     names::{ColumnName, FullName, SchemaName, TableName},
     parse_statements,
     sem::{
-        AnalysisError, CreateView, InsertArbiter, InsertInferenceModifiers, SemAst,
+        AnalysisError, CreateTable, CreateView, InsertArbiter, InsertInferenceModifiers, SemAst,
         ViewInsertSupport, ViewLike,
     },
     test_helpers::{TestParseContext, create_cache_context, insert::catalog},

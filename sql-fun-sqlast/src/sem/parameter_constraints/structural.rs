@@ -210,7 +210,7 @@ impl StructuralConstraint {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_helpers::structural::record;
+    use crate::test_helpers::structural_record as record;
 
     use crate::sem::{
         ConstraintGraph, InputTypeConstraint, ParameterConstraints, PgBuiltInType,

@@ -7,7 +7,8 @@ use crate::{
         IndirectionExpr, ParseContext, PgBuiltInType, SemAst, SemScalarExpr,
         TypeReference as SemTypeReference,
     },
-    test_helpers::{create_cache_context, indirection as test_helpers},
+    test_helpers,
+    test_helpers::create_cache_context,
 };
 
 use std::collections::BTreeMap;
@@ -21,7 +22,11 @@ fn postgres_assignment_subscripts_are_legal(
     let mut cache_context = create_cache_context();
     // The fixture explicitly supplies numeric-to-int4 assignment coercion.
     let statement = parse_statements(sql, Dialect::postgres()).next().unwrap()?;
-    let analyzed = SemAst::from_ast(&statement, test_helpers::context(), &mut cache_context)?;
+    let analyzed = SemAst::from_ast(
+        &statement,
+        test_helpers::indirection_context(),
+        &mut cache_context,
+    )?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -46,7 +51,11 @@ fn parameterized_array_access_links_results(
     let mut cache_context = create_cache_context();
     // Only int4 identity and numeric-to-int4 assignment are needed here.
     let statement = parse_statements(sql, Dialect::postgres()).next().unwrap()?;
-    let analyzed = SemAst::from_ast(&statement, test_helpers::context(), &mut cache_context)?;
+    let analyzed = SemAst::from_ast(
+        &statement,
+        test_helpers::indirection_context(),
+        &mut cache_context,
+    )?;
     assert_eq!(
         analyzed.context().problems().len(),
         usize::from(conflict),
@@ -88,7 +97,7 @@ fn underconstrained_array_access_preserves_structure(
     // Assignment coercion constrains bounds without selecting a base type.
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     let constraints = analyzed.context().parameter_constraints();
@@ -136,7 +145,7 @@ fn invalid_parameterized_access_retains_conflicts(
     // The fixture supplies numeric assignment but no boolean assignment to int4.
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     assert!(!analyzed.context().problems().is_empty());
@@ -160,7 +169,7 @@ fn surrounding_context_constrains_array_access(
     // One integer addition signature and identity casts constrain the result.
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -201,8 +210,12 @@ fn composite_access_propagates_named_field_types(
     )
     .next()
     .unwrap()?;
-    let context =
-        SemAst::from_ast(&definition, test_helpers::context(), &mut cache_context)?.into_context();
+    let context = SemAst::from_ast(
+        &definition,
+        test_helpers::indirection_context(),
+        &mut cache_context,
+    )?
+    .into_context();
     let statement = parse_statements(sql, Dialect::postgres()).next().unwrap()?;
     let analyzed = SemAst::from_ast(&statement, context, &mut cache_context)?;
     assert_eq!(
@@ -260,7 +273,11 @@ fn deferred_composite_accepts_owned_anonymous_definitions(
     let mut cache_context = create_cache_context();
     // The result-context case needs only an int4 identity cast.
     let statement = parse_statements(sql, Dialect::postgres()).next().unwrap()?;
-    let analyzed = SemAst::from_ast(&statement, test_helpers::context(), &mut cache_context)?;
+    let analyzed = SemAst::from_ast(
+        &statement,
+        test_helpers::indirection_context(),
+        &mut cache_context,
+    )?;
     let constraints = analyzed.context().parameter_constraints().clone();
     drop(analyzed);
     assert!(constraints.parameter(1).unwrap().constraint().is_any());
@@ -296,7 +313,7 @@ fn nested_composite_and_table_fields_use_owned_definitions(
     use crate::{names::FullName, sem::TypeReference};
     let mut cache_context = create_cache_context();
     // Production schema layers provide nested field definitions and row types.
-    let context = test_helpers::schema(
+    let context = test_helpers::indirection_schema(
         "create type public.inner_value as (n integer); create type public.outer_value as (v public.inner_value); create table public.table_value (v public.inner_value);",
         frozen,
     )?;
@@ -350,7 +367,8 @@ fn deferred_member_access_retains_conflicts(
     #[case] diagnostic: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut cache_context = create_cache_context();
-    let context = test_helpers::schema("create type public.point_value as (n integer)", false)?;
+    let context =
+        test_helpers::indirection_schema("create type public.point_value as (n integer)", false)?;
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
         context,
@@ -389,7 +407,7 @@ fn nested_deferred_members_report_structured_errors(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut cache_context = create_cache_context();
     // Declared nested types exercise deferred member resolution.
-    let context = test_helpers::schema(
+    let context = test_helpers::indirection_schema(
         "create type public.inner_value as (n integer); create type public.outer_value as (v public.inner_value);",
         false,
     )?;
@@ -422,7 +440,7 @@ fn named_composites_preserve_nominal_identity_after_analysis()
     use crate::{names::FullName, sem::TypeReference};
     let mut cache_context = create_cache_context();
     // Schema cast metadata distinguishes named composites with identical fields.
-    let context = test_helpers::schema(
+    let context = test_helpers::indirection_schema(
         "create type public.first_value as (n integer); create type public.second_value as (n integer);",
         false,
     )?;
@@ -458,7 +476,7 @@ fn declared_composite_array_fields_retain_result_types(
     #[values(false, true)] frozen: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut cache_context = create_cache_context();
-    let context = test_helpers::schema(
+    let context = test_helpers::indirection_schema(
         "CREATE TYPE public.array_value AS (items integer[], scalar integer)",
         frozen,
     )?;
@@ -493,7 +511,7 @@ fn declared_composite_scalar_field_rejects_subscripts(
     #[values(false, true)] frozen: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut cache_context = create_cache_context();
-    let context = test_helpers::schema(
+    let context = test_helpers::indirection_schema(
         "CREATE TYPE public.array_value AS (items integer[], scalar integer)",
         frozen,
     )?;
@@ -534,7 +552,7 @@ fn consecutive_subscript_result_matches_postgres(
         &parse_statements(&format!("SELECT {expression}"), Dialect::postgres())
             .next()
             .unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -569,7 +587,7 @@ fn consecutive_subscripts_retain_all_parameter_domains(
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -639,7 +657,7 @@ fn consecutive_subscripts_share_deferred_constraints(
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     assert_eq!(
@@ -693,7 +711,7 @@ fn consecutive_subscripts_retain_structured_failures(
     let mut cache_context = create_cache_context();
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     assert!(
@@ -729,7 +747,7 @@ fn consecutive_assignment_subscripts_preserve_bound_constraints(
     #[case] sql: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut cache_context = create_cache_context();
-    let context = test_helpers::schema("CREATE TABLE arrays (a integer[])", false)?;
+    let context = test_helpers::indirection_schema("CREATE TABLE arrays (a integer[])", false)?;
     let analyzed = SemAst::from_ast(
         &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
         context,
@@ -758,7 +776,7 @@ fn consecutive_subscripts_preserve_source_bounds_and_nested_access()
         &parse_statements("SELECT ((NULL::integer[])[1:2])[:][2]", Dialect::postgres())
             .next()
             .unwrap()?,
-        test_helpers::context(),
+        test_helpers::indirection_context(),
         &mut cache_context,
     )?;
     assert!(analyzed.context().problems().is_empty());
@@ -790,7 +808,8 @@ fn consecutive_subscripts_preserve_source_bounds_and_nested_access()
 fn consecutive_subscripts_preserve_member_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let mut cache_context = create_cache_context();
     // SQL-declared scalar fields exercise member resolution after a group.
-    let context = test_helpers::schema("CREATE TYPE public.point_value AS (n integer)", false)?;
+    let context =
+        test_helpers::indirection_schema("CREATE TYPE public.point_value AS (n integer)", false)?;
     let analyzed = SemAst::from_ast(
         &parse_statements(
             "SELECT ((NULL::public.point_value[])[1][2]).n",

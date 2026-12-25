@@ -18,6 +18,8 @@ mod postgres_steps;
 mod selection_step;
 mod source_details;
 mod sqlite_step;
+#[cfg(test)]
+mod tests;
 mod theme_editor_step;
 mod theme_step;
 mod versions_step;
@@ -120,6 +122,3 @@ impl PromptInput for TerminalInput {
         request.run()
     }
 }
-
-#[cfg(test)]
-mod tests;

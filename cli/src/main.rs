@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use sql_fun_cli::{RunnableCommand, SqlFunCliArgs};
+use ::sql_fun_cli::{RunnableCommand, SqlFunCliArgs};
 
 /// execution entry
 ///

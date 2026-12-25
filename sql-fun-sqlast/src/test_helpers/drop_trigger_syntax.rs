@@ -1,5 +1,7 @@
-use crate::ast::{Dialect, DropTrigger, StatementKind};
-use crate::parse_statements;
+use crate::{
+    ast::{Dialect, DropTrigger, StatementKind},
+    parse_statements,
+};
 
 pub(crate) fn drop_trigger(sql: &str, dialect: Dialect) -> DropTrigger {
     let statement = parse_statements(sql, dialect)

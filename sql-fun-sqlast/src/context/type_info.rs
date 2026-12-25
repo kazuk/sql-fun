@@ -1,10 +1,14 @@
-use crate::catalog_objects::Type;
-use crate::sem::TableId;
+pub(in crate::context) use crate::context::schema_file_context::layered_map::type_catalog::TypeMap;
+
 use crate::{
+    catalog_objects::Type,
     context::BaseParseContext,
     error::AnalysisError,
     names::{FullName, TableName},
-    sem::{CreateCompositeType, CreateDomain, CreateEnum, DropType, TypeDefinition, TypeReference},
+    sem::{
+        CreateCompositeType, CreateDomain, CreateEnum, DropType, TableId, TypeDefinition,
+        TypeReference,
+    },
 };
 
 /// Identity allocated for a nominal type declaration in an in-memory catalog.
@@ -136,8 +140,6 @@ where
     /// register enum type
     fn insert_create_enum(&mut self, name: &FullName, create_enum_type: &CreateEnum);
 }
-
-pub(in crate::context) use crate::context::schema_file_context::layered_map::type_catalog::TypeMap;
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::context) struct GeneratedArrayNames {

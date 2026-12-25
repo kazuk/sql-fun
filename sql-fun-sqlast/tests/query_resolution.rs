@@ -4,7 +4,7 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use crate::test_helpers::heavy::query_resolution as heavy;
+use crate::test_helpers::heavy;
 
 #[rstest::rstest]
 #[case::literal("select 1 as n")]
@@ -12,7 +12,7 @@ use crate::test_helpers::heavy::query_resolution as heavy;
 #[case::document("select json_object('x': 1)")]
 #[case::invalid_star_diagnostic("select (1).*")]
 fn supported_select_reaches_public_resolution(#[case] sql: &str) {
-    assert!(heavy::analyze(sql).is_ok());
+    assert!(heavy::query_resolution_analyze(sql).is_ok());
 }
 
 #[rstest::rstest]
@@ -21,5 +21,5 @@ fn supported_select_reaches_public_resolution(#[case] sql: &str) {
     "with c as (merge into missing using other on true when matched then do nothing returning merge_action()) select 1"
 )]
 fn unsupported_raw_syntax_retains_analysis_error(#[case] sql: &str) {
-    assert!(heavy::analyze(sql).is_err(), "{sql}");
+    assert!(heavy::query_resolution_analyze(sql).is_err(), "{sql}");
 }

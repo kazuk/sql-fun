@@ -3,13 +3,13 @@ use crate::{
     context::ParseContext,
     names::{AliasName, ColumnName, FullName},
     sem::{
-        AliasSpec, AnalysisError, DataSource, Nullable, SemScalarExpr, WithClause,
+        AliasSpec, AnalysisError, DataSource, Nullable, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, WithClause,
         data_source::{
             ColumnCandidates, ProjectionColumn, QualifiedSource, SourceNamespace,
             projection::ProjectionColumns,
         },
         scalar_expr::ColumnReferenceExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 

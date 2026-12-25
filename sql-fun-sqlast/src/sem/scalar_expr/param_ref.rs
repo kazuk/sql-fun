@@ -1,7 +1,9 @@
-use crate::StringSpan;
-use crate::sem::{
-    InputTypeConstraint, ParameterConstraints, ResolvedTypes, TypeReference,
-    scalar_expr::SemScalarExprNode,
+use crate::{
+    StringSpan,
+    sem::{
+        InputTypeConstraint, ParameterConstraints, ResolvedTypes, TypeReference,
+        scalar_expr::SemScalarExprNode,
+    },
 };
 
 /// A numbered SQL input with its selected application type when available.

@@ -1,6 +1,6 @@
-use crate::context::dependency::DependencyIdentity;
 use crate::{
     catalog_objects::Table,
+    context::dependency::DependencyIdentity,
     names::FullName,
     sem::{AlterTable, AnalysisError, DropTable, SemAst, TableAlterRequest, TableId},
 };

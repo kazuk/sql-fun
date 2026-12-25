@@ -1,11 +1,10 @@
-use crate::sem::TableId;
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     ast::{AlterSequence as AstAlterSequence, Name as AstName},
     names::{CatalogName, ColumnName, FullName, LocalName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, CreateSequence, Kind,
-        OwnerSpecification, ParseContext, SemAst, SequenceId, SourcePathWithSpan, ViewId,
+        OwnerSpecification, ParseContext, SemAst, SemanticVisitor, SequenceId, SourcePathWithSpan,
+        TableId, ViewId,
         alter_table::AlterObjSubCommand,
         create_seq::SequenceOwnership,
         search_path::{expand_relation_search_path, postgres_creation_schema, postgres_database},
@@ -292,7 +291,7 @@ impl SequenceSchemaMove {
         schema: &SchemaName,
         owned: bool,
     ) -> Result<SequenceSchemaMoveOutcome, AnalysisError> {
-        use SequenceSchemaMoveOutcome::{Move, Rejected, SameSchema};
+        use self::SequenceSchemaMoveOutcome::{Move, Rejected, SameSchema};
 
         let problem = if owned {
             Some(SequenceProblem::MoveOwned(source.into()))
@@ -398,10 +397,8 @@ mod rename_analysis_tests {
         context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
         names::FullName,
         sem::{RelationAlteration, SemAst, SequenceLookup},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_statement},
-            schema_layer, serial, source_span,
-        },
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_statement, schema_layer, source_span},
     };
 
     #[rstest::rstest]
@@ -416,7 +413,7 @@ mod rename_analysis_tests {
         #[case] resolved_applicability: Option<bool>,
         #[case] diagnostic_count: usize,
     ) -> testresult::TestResult {
-        let mut context = serial::context();
+        let mut context = test_helpers::serial_context();
         for setup in ["CREATE SEQUENCE s", "CREATE SEQUENCE occupied"] {
             context = apply_ownership_sql(context, setup)?.into_context();
         }
@@ -488,15 +485,13 @@ mod rename_tests {
         },
         names::{ColumnName, FullName, TableName},
         sem::{Kind, SemAst, SequenceLookup},
-        test_helpers::{
-            ownership::apply_ownership_sql, schema_layer, serial, source_span,
-            unqualified_tables::set_search_path,
-        },
+        test_helpers,
+        test_helpers::{apply_ownership_sql, schema_layer, set_search_path, source_span},
     };
 
     #[test]
     fn rename_preserves_bound_defaults_and_layer_history() -> testresult::TestResult {
-        let mut parent = serial::context();
+        let mut parent = test_helpers::serial_context();
         for sql in [
             "CREATE TABLE items (id serial)",
             "CREATE TABLE consumer (id bigint DEFAULT nextval('public.items_id_seq'::regclass))",
@@ -564,11 +559,11 @@ mod rename_tests {
                 column.clone(),
             );
             assert_eq!(
-                serial::sequence_targets(child.dependency_targets(&default)),
+                test_helpers::sequence_targets(child.dependency_targets(&default)),
                 std::slice::from_ref(&destination)
             );
             assert_eq!(
-                serial::sequence_targets(parent.dependency_targets(&default)),
+                test_helpers::sequence_targets(parent.dependency_targets(&default)),
                 std::slice::from_ref(&destination)
             );
         }
@@ -624,7 +619,7 @@ mod rename_tests {
     #[test]
     fn detached_serial_reference_follows_original_across_rename_and_name_reuse()
     -> testresult::TestResult {
-        let mut parent = serial::context();
+        let mut parent = test_helpers::serial_context();
         for sql in [
             "CREATE TABLE items (id serial)",
             "ALTER SEQUENCE items_id_seq OWNED BY NONE",
@@ -695,7 +690,7 @@ mod rename_tests {
         #[case] sql: &str,
         #[case] diagnostic: Option<&str>,
     ) -> testresult::TestResult {
-        let mut context = serial::context();
+        let mut context = test_helpers::serial_context();
         for setup in [
             "CREATE SCHEMA earlier",
             "CREATE SEQUENCE public.s",
@@ -873,12 +868,13 @@ impl AlterSequence {
 
 #[cfg(test)]
 mod owning_column_tests {
-    use crate::context::TableInfoRead;
     use crate::{
-        context::{BaseParseContext, SequenceInfoRead, dependency::DependencyIdentity},
+        context::{
+            BaseParseContext, SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
+        },
         names::{ColumnName, FullName},
         sem::SemAst,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]

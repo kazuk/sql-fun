@@ -1,10 +1,26 @@
-pub(crate) mod check_submission;
-pub(crate) mod direct_sql;
-pub(crate) mod heavy;
-pub(crate) mod installation;
-pub(crate) mod inventory;
+mod check_submission;
+mod direct_sql;
+pub(super) mod heavy;
+mod installation;
+mod inventory;
+mod theme;
 
-use tokio::io::{AsyncWrite, AsyncWriteExt, DuplexStream};
+pub(crate) use self::{
+    check_submission::{
+        Project as CheckSubmissionProject, catalog, collect_submission, diagnostic_page,
+        expanded_projection_response, gated_second_failure, incomplete_diagnostic_response, peer,
+        peer_with_response, peer_with_unmet_expectation, requirements, successful_response,
+    },
+    direct_sql::{
+        SessionInputs, StructuredFile, column_access_response, context, diagnostic_response,
+        peer as session_peer, renderer,
+    },
+    installation::InstallationFixture,
+    inventory::{Project, access_response, object_response},
+    theme::ThemeFixture,
+};
+
+use ::tokio::io::{AsyncWrite, AsyncWriteExt, DuplexStream};
 
 /// Create a duplex stream pair for async IO tests.
 #[must_use]
@@ -26,8 +42,6 @@ where
     }
     writer.shutdown().await
 }
-
-pub(crate) mod theme;
 
 /// Encode catalog values using psql's NUL record separator.
 pub(crate) fn catalog_results(values: &[serde_json::Value]) -> String {

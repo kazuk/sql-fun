@@ -3,10 +3,8 @@
 use crate::{
     AstAndContextPair,
     ast::{
-        self, Literal, ObjectKind,
-        option_declaration::{
-            DeclarationOption, DeclarationOptionValue as Value, OptionDeclaration as Declaration,
-        },
+        self, DeclarationOption, DeclarationOptionValue as Value, Literal, ObjectKind,
+        OptionDeclaration as Declaration,
     },
     context::{
         ParseContext,
@@ -297,11 +295,11 @@ impl CollationOptions {
 
 #[cfg(test)]
 mod option_tests {
-    use crate::{context::ConflictInfoRead, names::FullName, test_helpers::schema_creation};
+    use crate::{context::ConflictInfoRead, names::FullName, test_helpers};
 
     #[test]
     fn collation_options_preserve_postgres_value_forms() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE COLLATION public.bad_zero (provider=icu, locale='und', deterministic='0');
              CREATE COLLATION public.bad_one (locale='C', deterministic='1');
              CREATE COLLATION public.bad_float (locale='C', deterministic=1.0);
@@ -465,14 +463,13 @@ mod tests {
         names::FullName,
         parse_statements,
         sem::SemAst,
-        test_helpers::{
-            conflict_masters::collation_removal_context, create_cache_context, schema_creation,
-        },
+        test_helpers,
+        test_helpers::{collation_removal_context, create_cache_context},
     };
 
     #[test]
     fn collation_ddl_retains_failed_bindings_and_preserves_parent() -> testresult::TestResult {
-        let parent = schema_creation::apply(
+        let parent = test_helpers::apply(
             collation_removal_context(),
             "CREATE COLLATION original (provider = icu, locale = 'offline-X', deterministic = false);
              CREATE COLLATION public.copied FROM original;
@@ -485,7 +482,7 @@ mod tests {
         let copied = parent.collation_definition(&name).unwrap();
         assert_eq!(copied.locale().as_deref(), Some("offline-X"));
         assert!(!copied.deterministic());
-        let mut context = schema_creation::child(parent.clone());
+        let mut context = test_helpers::schema_creation_child(parent.clone());
         let mut parsed = parse_statements(
             "CREATE COLLATION IF NOT EXISTS public.copied FROM public.absent;
              DROP COLLATION public.copied, public.absent CASCADE;
@@ -511,7 +508,7 @@ mod tests {
             context = result.into_context();
             assert_eq!(context.collation_definition(&name), Some(copied));
         }
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             context,
             "DROP COLLATION public.copied CASCADE;
              CREATE COLLATION public.copied (locale='C');",
@@ -531,7 +528,7 @@ mod tests {
 
     #[test]
     fn collation_ddl_rejects_conflicts_without_requiring_host_metadata() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE COLLATION public.bad (locale='C', lc_ctype='C');
              CREATE COLLATION public.good (locale='not-installed');
              CREATE COLLATION public.good (locale='C');
@@ -554,7 +551,7 @@ mod tests {
 
     #[test]
     fn collation_ddl_protects_members_until_detached() -> testresult::TestResult {
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             collation_removal_context(),
             "CREATE EXTENSION locale_probe;
              CREATE COLLATION public.member FROM pg_catalog.\"C\";
@@ -565,7 +562,7 @@ mod tests {
         assert_eq!(context.problems().len(), 2, "{:?}", context.problems());
         let name = FullName::with_schema("public", "member");
         assert!(context.collation_definition(&name).is_some());
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             "ALTER EXTENSION locale_probe DROP COLLATION public.member;
              DROP COLLATION public.member;",

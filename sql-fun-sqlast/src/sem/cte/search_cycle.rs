@@ -9,9 +9,8 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CommonType,
         CteStatement, OperatorIdentity, OperatorLookupService, PgBuiltInType, QueryProblem,
-        ResultColumnCollection, ScalarAnalysisContext, SemScalarExpr, TypeDefinition,
-        TypeReference,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        ResultColumnCollection, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, TypeDefinition, TypeReference,
     },
 };
 
@@ -66,16 +65,17 @@ impl SearchCycleCte {
 
 #[cfg(test)]
 mod test_generated_name_lint {
-    use crate::sem::cte::SearchCycleCte;
     use crate::{
         ast::{Dialect, StatementNode},
         parse_statements,
-        test_helpers::{deprecated_lint::configuration, indirection},
+        sem::cte::SearchCycleCte,
+        test_helpers,
+        test_helpers::configuration,
     };
 
     #[test]
     fn checks_each_generated_name_assignment_once() {
-        let mut context = indirection::schema("", true).unwrap();
+        let mut context = test_helpers::indirection_schema("", true).unwrap();
         context.set_lint_configuration(&configuration("[lint.long_identifier]\nenable = true"));
         let sql = r#"WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n FROM t WHERE false)
             SEARCH BREADTH FIRST BY n SET sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
@@ -271,7 +271,7 @@ mod test_search_bindings {
         ast::Dialect,
         names::ColumnName,
         sem::{CteStatement, PgBuiltInType, TypeDefinition},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]

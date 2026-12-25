@@ -4,18 +4,16 @@ mod ast;
 
 pub(crate) use self::ast::ClauseBinding;
 
-use crate::sem::OperatorLookupService;
 use crate::{
     ast::Dialect,
     names::{AliasName, ColumnName, FullName, OperatorName, TableName},
     sem::{
         AccessKind, AnalysisError, AnalysisProblem, ArithExpr, BinaryOperatorDefinition,
         CteStatement, InputTypeConstraint, InsertTarget, OperatorDefinition, OperatorIdentity,
-        ParseContext, QueryProblem, ResultColumnCollection, SelectStatement, SemScalarExpr,
-        TypeReference,
+        OperatorLookupService, ParseContext, QueryProblem, ResultColumnCollection, SelectStatement,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         operators::BinaryCastCandidate,
         parameter_resolution::{ParameterResolution, Signature},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -1270,7 +1268,7 @@ impl ResolvedOperator {
 mod test_operator_preserves_implicit_input_range {
     use crate::{
         ast::Dialect, context::ParseContext, sem::PgBuiltInType,
-        test_helpers::public_analysis::analyze,
+        test_helpers::public_analysis_analyze as analyze,
     };
 
     #[rstest::rstest]

@@ -42,7 +42,7 @@ pub(super) enum RoutineKind {
 }
 
 impl RoutineKind {
-    pub(super) fn of(definition: &::sql_fun_sqlast::sem::CreateFunction) -> Self {
+    pub(super) fn of(definition: &::sql_fun_sqlast::catalog_objects::Function) -> Self {
         if definition.is_procedure() {
             Self::Procedure
         } else if definition.is_aggregate() {

@@ -16,7 +16,7 @@ use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Operator, Table, Type},
+    catalog_objects::{Cast, Function, Operator, Table, Type},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -28,13 +28,13 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTrigger,
-        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
-        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
-        OperatorLinks, OverloadVariant, OwnedObjectDefinition, PhysicalTypeLayout, Role,
-        SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
-        TypeReference, TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewLike,
-        ViewMergeSupport, ViewUpdateSupport, infer_from_catalog, load_operator_families,
+        CreateIndex, CreateSchema, CreateSequence, CreateTrigger, DatabaseCollation,
+        FunctionOverloadCollection, InsertConflict, Kind, OperatorClassDefinition, OperatorFamily,
+        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
+        PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
+        TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
+        ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
+        infer_from_catalog, load_operator_families,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
     },
@@ -809,7 +809,7 @@ impl BaseParseContext for BaseContext {
         }
     }
 
-    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
+    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &Function)) {
         for routine in self.functions.routines(&self.types) {
             let name = routine.name();
             for mut definition in routine.split_definitions() {
@@ -950,7 +950,7 @@ impl crate::context::OwnershipInfoRead for BaseContext {
         }
         targets
     }
-    fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
+    fn routine_definitions(&self, name: &FullName) -> Vec<Function> {
         if name
             .schema()
             .is_some_and(|schema| schema.canonical().as_str() != "pg_catalog")

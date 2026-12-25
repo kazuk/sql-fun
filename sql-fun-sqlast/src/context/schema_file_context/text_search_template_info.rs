@@ -90,6 +90,7 @@ impl CatalogDependent for DependentTextSearchTemplate {
 mod tests {
     use crate::{
         ast::ObjectKind,
+        catalog_objects::Function,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, OwnershipInfoRead,
             ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
@@ -340,8 +341,11 @@ mod tests {
             let overload =
                 OverloadVariant::new(&Some(internal.clone()), &vec![param; arity], false, false);
             let name = FullName::with_schema("pg_catalog", name);
-            let mut routine =
-                CreateFunction::new(&name, &FunctionOverloadCollection::new(&[overload]), &None);
+            let mut routine = Function::from_definition(CreateFunction::new(
+                &name,
+                &FunctionOverloadCollection::new(&[overload]),
+                &None,
+            ));
             routine.set_builtin_properties(false, false);
             catalog.inner.catalog.functions.insert(&name, &routine);
         }

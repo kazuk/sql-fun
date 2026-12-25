@@ -2,6 +2,7 @@ mod parse_util;
 
 use self::parse_util::{deserialize_braced_list, deserialize_braced_list_opt};
 use crate::{
+    catalog_objects::Function,
     context::{base_context::aggregate_info::builtin_aggregate, type_info::TypeMap},
     names::{ColumnName, FullName},
     sem::{
@@ -376,7 +377,7 @@ impl PgBuiltInFunctions {
     pub(super) fn routines<'a>(
         &'a self,
         types: &'a TypeMap,
-    ) -> impl Iterator<Item = CreateFunction> + 'a {
+    ) -> impl Iterator<Item = Function> + 'a {
         self.function_by_name
             .iter()
             .map(move |(name, overloads)| self.bind_function(name, overloads, types))
@@ -474,7 +475,7 @@ impl PgBuiltInFunctions {
         &self,
         name: &FullName,
         types: &TypeMap,
-    ) -> Option<CreateFunction> {
+    ) -> Option<Function> {
         let local_name = name.name().as_str();
         let func_def = self.function_by_name.get(local_name)?;
         Some(self.bind_function(local_name, func_def, types))
@@ -485,7 +486,7 @@ impl PgBuiltInFunctions {
         local_name: &str,
         func_def: &[PgFunctionProto],
         types: &TypeMap,
-    ) -> CreateFunction {
+    ) -> Function {
         let details = self
             .function_details
             .get(local_name)
@@ -497,11 +498,11 @@ impl PgBuiltInFunctions {
         }
         let col_defs = details.first().map(|detail| detail.output_columns(types));
 
-        CreateFunction::new(
+        Function::from_definition(CreateFunction::new(
             &FullName::with_schema("pg_catalog", local_name),
             &variants,
             &col_defs,
-        )
+        ))
     }
 }
 

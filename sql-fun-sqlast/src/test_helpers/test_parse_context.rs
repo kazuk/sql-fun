@@ -4,7 +4,7 @@ mod conflict_info;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::{Cast, Operator, Table, Type},
+    catalog_objects::{Cast, Function, Operator, Table, Type},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, ForeignDataWrapperId, ForeignServerBinding,
@@ -1584,10 +1584,11 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
             supplied
         }
     }
-    fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
+    fn routine_definitions(&self, name: &FullName) -> Vec<Function> {
         self.get_function_impl(name)
             .map_or_else(Vec::new, |overloads| {
-                CreateFunction::new(name, &overloads, &None).split_definitions()
+                Function::from_definition(CreateFunction::new(name, &overloads, &None))
+                    .split_definitions()
             })
     }
 }

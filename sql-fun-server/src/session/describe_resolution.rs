@@ -7,17 +7,17 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    catalog_objects::{Cast, Table, Type},
+    catalog_objects::{Cast, Function, Table, Type},
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
         ForeignServerBinding,
     },
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateFunction,
-        CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTrigger,
-        ForeignTableDefinition, Kind as RelationKind, LanguageDefinition, OperatorClassDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
+        AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateIndex,
+        CreateRule, CreateSchema, CreateSequence, CreateTrigger, ForeignTableDefinition,
+        Kind as RelationKind, LanguageDefinition, OperatorClassDefinition, OperatorFamily,
+        OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
         TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
         TypeReference, UnaryOperatorDefinition, ViewLike,
     },
@@ -55,12 +55,12 @@ pub(super) enum ResolvedTarget<'a> {
 }
 
 pub(super) struct ResolvedRoutine {
-    definition: Box<CreateFunction>,
+    definition: Box<Function>,
     overload_index: usize,
 }
 
 impl ResolvedRoutine {
-    pub(super) const fn definition(&self) -> &CreateFunction {
+    pub(super) const fn definition(&self) -> &Function {
         &self.definition
     }
 

@@ -1,5 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Function,
     context::{
         EventTriggerInfoRead, FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead,
         RoleInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
@@ -7,10 +8,9 @@ use crate::{
     },
     names::{FullName, TableName},
     sem::{
-        AlterOwner, AlterSequence, AnalysisError, CreateFunction, CreateSchema,
-        ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
-        OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy, Role,
-        RoleMembershipDeclaration, model_definitions,
+        AlterOwner, AlterSequence, AnalysisError, CreateSchema, ObjectPrivilegeChange,
+        ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
+        OwnershipIdentityLegacy, Role, RoleMembershipDeclaration, model_definitions,
     },
 };
 
@@ -97,10 +97,10 @@ impl OwnershipInfoRead for SchemaCatalog {
             self.base.schema_definition(name)
         }
     }
-    fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
+    fn routine_definitions(&self, name: &FullName) -> Vec<Function> {
         self.functions.definitions(name)
     }
-    fn exact_routine_definition(&self, identity: &OwnershipIdentity) -> Option<CreateFunction> {
+    fn exact_routine_definition(&self, identity: &OwnershipIdentity) -> Option<Function> {
         self.functions.exact(identity)
     }
     fn ownership_definitions(

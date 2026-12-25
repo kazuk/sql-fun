@@ -280,14 +280,14 @@ macro_rules! forward_catalog_reads {
             fn exact_routine_definition(
                 &self,
                 identity: &crate::sem::OwnershipIdentity,
-            ) -> Option<crate::sem::CreateFunction> {
+            ) -> Option<crate::catalog_objects::Function> {
                 self.$catalog().exact_routine_definition(identity)
             }
 
             fn routine_definitions(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Vec<crate::sem::CreateFunction> {
+            ) -> Vec<crate::catalog_objects::Function> {
                 crate::context::OwnershipInfoRead::routine_definitions(self.$catalog(), name)
             }
         }
@@ -855,7 +855,7 @@ macro_rules! forward_catalog_reads {
 
             fn local_routines(
                 &self,
-                visit: &mut dyn FnMut(&crate::names::FullName, &crate::sem::CreateFunction),
+                visit: &mut dyn FnMut(&crate::names::FullName, &crate::catalog_objects::Function),
             ) {
                 self.$catalog().local_routines(visit);
             }

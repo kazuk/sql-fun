@@ -406,6 +406,7 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod test_routine_reference_registration {
     use crate::{
+        catalog_objects::Function,
         context::{
             BaseParseContext, OwnershipInfoRead, ParseContext, RuleInfoRead, ViewInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
@@ -501,8 +502,11 @@ mod test_routine_reference_registration {
         let abs = FullName::with_schema("pg_catalog", "abs");
         let arg = FunctionParam::new_input_param(&None, &Some(int4.clone()), &None);
         let overload = OverloadVariant::new(&Some(int4), &vec![arg], true, false);
-        let mut builtin =
-            CreateFunction::new(&abs, &FunctionOverloadCollection::new(&[overload]), &None);
+        let mut builtin = Function::from_definition(CreateFunction::new(
+            &abs,
+            &FunctionOverloadCollection::new(&[overload]),
+            &None,
+        ));
         builtin.set_builtin_properties(false, false);
         let builtin_target = DependencyIdentity::Routine(builtin.ownership_identity(&abs).into());
 
@@ -522,7 +526,7 @@ mod test_routine_reference_registration {
         let id = catalog.get_view_impl(&view).unwrap().id();
         let default = DependencyIdentity::ViewColumnDefault(id, "n".into());
         let probe = FullName::with_schema("public", "probe");
-        let [selected, sibling]: [CreateFunction; 2] =
+        let [selected, sibling]: [Function; 2] =
             catalog.routine_definitions(&probe).try_into().unwrap();
         let selected = DependencyIdentity::Routine(selected.ownership_identity(&probe).into());
         let sibling = DependencyIdentity::Routine(sibling.ownership_identity(&probe).into());
@@ -566,8 +570,11 @@ mod test_routine_reference_registration {
         let anyelement = Some(TypeReference::from_master_type_name("anyelement"));
         let arg = FunctionParam::new_input_param(&None, &anyelement, &None);
         let overload = OverloadVariant::new(&anyelement, &vec![arg], true, false);
-        let routine =
-            CreateFunction::new(&name, &FunctionOverloadCollection::new(&[overload]), &None);
+        let routine = Function::from_definition(CreateFunction::new(
+            &name,
+            &FunctionOverloadCollection::new(&[overload]),
+            &None,
+        ));
         let target = DependencyIdentity::Routine(routine.ownership_identity(&name).into());
 
         let mut catalog = test_helpers::postgres(

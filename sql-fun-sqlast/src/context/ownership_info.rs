@@ -1,9 +1,9 @@
 use crate::{
     ast::ObjectKind,
+    catalog_objects::Function,
     names::FullName,
     sem::{
-        CreateFunction, CreateSchema, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
-        OwnershipIdentity, Role,
+        CreateSchema, ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnershipIdentity, Role,
     },
 };
 
@@ -52,12 +52,12 @@ pub trait OwnershipInfoRead {
     }
 
     /// Retained routine DDL, one definition per exact input signature.
-    fn routine_definitions(&self, _name: &FullName) -> Vec<CreateFunction> {
+    fn routine_definitions(&self, _name: &FullName) -> Vec<Function> {
         Vec::new()
     }
 
     /// Read the effective declaration for an already bound routine identity.
-    fn exact_routine_definition(&self, identity: &OwnershipIdentity) -> Option<CreateFunction> {
+    fn exact_routine_definition(&self, identity: &OwnershipIdentity) -> Option<Function> {
         let name = identity.legacy_name()?;
         self.routine_definitions(name)
             .into_iter()

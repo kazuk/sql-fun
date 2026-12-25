@@ -390,6 +390,7 @@ pub(crate) use self::{
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::TableExpression,
     traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, TypeReferences},
+    type_system::ArgumentBindingCollection,
     update_statement::{UpdateAssignmentCollection, UpdateDestination, UpdatePredicate},
     wildcard_expansion::{
         WildcardQualifier, WildcardQualifiers, WildcardRowsFunction, WildcardRowsProjection,

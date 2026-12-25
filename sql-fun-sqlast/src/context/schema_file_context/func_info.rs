@@ -1,6 +1,6 @@
 use crate::{
     ast::ObjectKind,
-    catalog_objects::Type,
+    catalog_objects::{Function, Type},
     context::{
         BaseParseContext, ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite,
         OwnershipInfoRead, ParseContext,
@@ -93,7 +93,7 @@ impl FunctionInfoRead for SchemaCatalog {
     fn is_aggregate_impl(&self, name: &FullName) -> bool {
         self.routine_definitions(name)
             .iter()
-            .any(CreateFunction::catalog_aggregate)
+            .any(Function::catalog_aggregate)
     }
     fn function_returns_set(&self, name: &FullName, overload: &OverloadVariant) -> bool {
         if self.masks_overload(name, overload) {
@@ -354,7 +354,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         let existing = OwnershipInfoRead::routine_definitions(&self, name);
         let mut candidates = Vec::new();
         let mut new_members = Vec::new();
-        for mut candidate in create_function.split_definitions() {
+        for mut candidate in Function::from_create_function(create_function, &self) {
             let previous = candidate.previous_definition(&existing, &candidates);
             let is_new = previous.is_none();
             if let Some(previous) = previous {
@@ -513,7 +513,7 @@ impl SchemaCatalog {
     fn register_routine_dependencies(
         &mut self,
         identity: OwnershipIdentity,
-        routine: &CreateFunction,
+        routine: &Function,
     ) -> Result<(), AnalysisError> {
         let mut references = TypeReferences::default();
         routine.visit_declared_types(&mut references)?;

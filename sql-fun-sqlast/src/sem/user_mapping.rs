@@ -57,7 +57,7 @@ impl MappingTarget {
         })
     }
 
-    fn principal(&self) -> &PrivilegeRole {
+    const fn principal(&self) -> &PrivilegeRole {
         match self {
             Self::Resolved(key) => key.principal(),
             Self::MissingRole(role, _) | Self::MissingServer(role, _) => role,

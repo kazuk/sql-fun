@@ -96,10 +96,9 @@ mod tests {
         },
         names::{FullName, OperatorName},
         sem::OperatorFamilyKey,
-        test_helpers::schema_creation::{apply, child, postgres},
         test_helpers::{
-            heavy::selected_root::selected_root, ownership::ownership_context,
-            statements::schema_postgres,
+            apply, heavy, ownership_context, postgres, schema_creation_child as child,
+            schema_postgres,
         },
     };
 
@@ -415,7 +414,7 @@ mod tests {
             CREATE OPERATOR src.%% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=pg_catalog.int4pl);
             CREATE FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean) RETURNS integer AS 'callback_fixture' LANGUAGE C;
             CREATE DEFAULT CONVERSION src.conv FOR 'KOI8R' TO 'WIN1251' FROM public.callback;",
-            child(selected_root()?),
+            child(heavy::selected_root()?),
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let record = parent

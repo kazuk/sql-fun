@@ -1,13 +1,17 @@
 #[cfg(feature = "sqlite")]
-use crate::{ast::Dialect, names::FullName as NamesFullName, test_helpers::TestParseContext};
+use crate::ast::Dialect;
+#[cfg(feature = "sqlite")]
+use crate::names::FullName as NamesFullName;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::TestParseContext;
 use crate::{
     context::{BaseParseContext, ParameterTypeHintRead, ParameterTypeHintWrite, ParseContext},
     names::SchemaName,
     parse_statements,
     sem::{PgBuiltInType, SemAst, TypeReference},
     test_helpers::{
-        create_cache_context,
-        type_hint::{analyze, context, layer},
+        create_cache_context, type_hint_analyze as analyze, type_hint_context as context,
+        type_hint_layer as layer,
     },
 };
 

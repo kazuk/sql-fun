@@ -327,14 +327,14 @@ impl<'a> ScalarAnalysisContext<'a> {
 
 #[cfg(test)]
 mod test_insert_returning_does_not_bind_enclosing_rule_rows {
-    use crate::test_helpers::{rule as test_helpers, statements};
+    use crate::test_helpers;
 
     #[rstest::rstest]
     fn insert_returning_does_not_bind_enclosing_rule_rows(
         #[values("15", "16", "17", "18")] version: &str,
     ) {
         let mut context = test_helpers::catalog_version(version);
-        statements::resolve_postgres(
+        test_helpers::resolve_postgres(
             "CREATE RULE r AS ON UPDATE TO items DO INSTEAD INSERT INTO sink VALUES(NEW.id) RETURNING OLD.id",
             &mut context,
         ).unwrap();
@@ -556,7 +556,11 @@ impl<'a> ScalarAnalysisContext<'a> {
 #[cfg(test)]
 mod test_sqlite_body_uses_trigger_database {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, names::FullName, test_helpers::trigger as test_helpers};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::names::FullName;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -568,9 +572,9 @@ mod test_sqlite_body_uses_trigger_database {
         let oracle = test_helpers::sqlite_oracle()?;
         oracle.execute_batch("ATTACH ':memory:' AS aux; CREATE TABLE aux.items(id INTEGER); CREATE TABLE aux.other(id INTEGER);")?;
         oracle.execute_batch(sql)?;
-        let mut context = test_helpers::catalog(Dialect::sqlite());
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
         test_helpers::add_tables(&mut context, "aux");
-        let statement = test_helpers::resolve(sql, &mut context)?;
+        let statement = test_helpers::trigger_resolve(sql, &mut context)?;
         let trigger = statement.trigger().unwrap();
         assert_eq!(
             trigger.target(&context),
@@ -778,10 +782,7 @@ impl<'a> ScalarAnalysisContext<'a> {
 
 #[cfg(test)]
 mod test_cte_delete_returning_uses_its_destination_row_image_on_postgres18 {
-    use crate::{
-        names::FullName,
-        test_helpers::{rule as test_helpers, statements},
-    };
+    use crate::{names::FullName, test_helpers};
 
     #[test]
     fn cte_delete_returning_uses_its_destination_row_image_on_postgres18() -> testresult::TestResult
@@ -792,7 +793,7 @@ mod test_cte_delete_returning_uses_its_destination_row_image_on_postgres18 {
             &FullName::with_schema("public", "sink"),
             "other",
         );
-        statements::resolve_postgres(
+        test_helpers::resolve_postgres(
             "CREATE RULE r AS ON UPDATE TO items DO WITH x AS (DELETE FROM sink RETURNING OLD.other) SELECT other FROM x",
             &mut context,
         )?;
@@ -802,10 +803,7 @@ mod test_cte_delete_returning_uses_its_destination_row_image_on_postgres18 {
 
 #[cfg(test)]
 mod test_returning_row_images_use_configured_engine_version {
-    use crate::{
-        ast::Dialect,
-        test_helpers::{delete::resolve, delete_versions as test_helpers},
-    };
+    use crate::{ast::Dialect, test_helpers, test_helpers::delete_resolve as resolve};
 
     #[rstest::rstest]
     #[case::postgres17("17", true)]
@@ -904,7 +902,7 @@ impl<'a> ScalarAnalysisContext<'a> {
 #[cfg(test)]
 mod test_locking_a_short_ambiguous_source_retains_failure {
 
-    use crate::test_helpers::query::source_namespace_statement;
+    use crate::test_helpers::source_namespace_statement;
 
     #[test]
     fn locking_a_short_ambiguous_source_retains_failure() {
@@ -963,7 +961,7 @@ mod test_records_window_resolution {
     use crate::{
         ast::Dialect,
         sem::{AnalysisError, QueryNameResolution, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]
@@ -986,7 +984,7 @@ mod test_records_window_resolution {
         let (mut query, context) = resolve(sql, Dialect::postgres(), false).unwrap();
         assert_eq!(context.reported_problem_count(), problems);
         struct Windows(Vec<QueryNameResolution>);
-        impl crate::sem::traversal::SemanticVisitorMut for Windows {
+        impl crate::sem::SemanticVisitorMut for Windows {
             fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
                 if let SemScalarExpr::FuncCall(call) = expression {
                     self.0.push(
@@ -1134,10 +1132,7 @@ impl ScalarAnalysisContext<'_> {
 
 #[cfg(test)]
 mod test_returning_distinguishes_rule_rows_from_action_destination {
-    use crate::{
-        names::FullName,
-        test_helpers::{rule as test_helpers, statements},
-    };
+    use crate::{names::FullName, test_helpers};
 
     #[rstest::rstest]
     #[case::update("UPDATE sink SET other=NEW.id RETURNING OLD.id", true)]
@@ -1155,7 +1150,7 @@ mod test_returning_distinguishes_rule_rows_from_action_destination {
             &FullName::with_schema("public", "sink"),
             "other",
         );
-        let result = statements::resolve_postgres(
+        let result = test_helpers::resolve_postgres(
             &format!("CREATE RULE r AS ON UPDATE TO items DO INSTEAD {action}"),
             &mut context,
         );
@@ -1187,10 +1182,7 @@ mod test_returning_distinguishes_rule_rows_from_action_destination {
 #[cfg(test)]
 mod test_missing_local_column_does_not_bind_outer_source {
 
-    use crate::{
-        names::FullName,
-        test_helpers::{query::source_namespace_statement, query_source_namespace as test_helpers},
-    };
+    use crate::{names::FullName, test_helpers, test_helpers::source_namespace_statement};
 
     #[rstest::rstest]
     #[case::qualified("SELECT (SELECT t.only_b FROM a.t) FROM b.t")]
@@ -1605,7 +1597,8 @@ mod test_source_columns_remain_visible_in_nested_scalar_expressions {
         context::MutSourcePathWithSpan,
         names::ColumnName,
         sem::{PgBuiltInType, SelectStatement, SourcePathWithSpan},
-        test_helpers::{TestParseContext, ast_query, create_cache_context, source_span},
+        test_helpers,
+        test_helpers::{TestParseContext, create_cache_context, source_span},
     };
 
     #[rstest::rstest]
@@ -1616,7 +1609,7 @@ mod test_source_columns_remain_visible_in_nested_scalar_expressions {
         context.set_source_path_with_span(&source_span);
         context.setup_type(PgBuiltInType::int4());
         context.setup_type(PgBuiltInType::bool());
-        let syntax = ast_query::postgres(
+        let syntax = test_helpers::ast_query_postgres(
             "select case when true then coalesce(s.n) else n end as result \
                  from (select 42 as n) s where s.n is not null",
         )?;
@@ -1640,7 +1633,7 @@ mod test_source_columns_remain_visible_in_nested_scalar_expressions {
     ) -> testresult::TestResult {
         let mut context = TestParseContext::default();
         context.set_source_path_with_span(&source_span);
-        let syntax = ast_query::postgres(&format!(
+        let syntax = test_helpers::ast_query_postgres(&format!(
             "select {expression} as result from (select 42 as n) a, (select 43 as n) b"
         ))?;
         let select = SelectStatement::from_ast(&syntax, &mut context, &mut create_cache_context())?;
@@ -1656,7 +1649,7 @@ mod test_source_columns_remain_visible_in_nested_scalar_expressions {
 #[cfg(test)]
 mod test_retains_distinct_missing_and_ambiguous_lookup_outcomes {
 
-    use crate::{ast::Dialect, test_helpers::delete::analyze};
+    use crate::{ast::Dialect, test_helpers::delete_analyze as analyze};
 
     #[test]
     fn retains_distinct_missing_and_ambiguous_lookup_outcomes() {
@@ -1684,12 +1677,13 @@ mod test_retains_distinct_missing_and_ambiguous_lookup_outcomes {
 
 #[cfg(test)]
 mod test_column_lookup_scope {
-    use crate::context::ParseContext;
-    use crate::sem::traversal::SemanticVisitorMut;
     use crate::{
         ast::Dialect,
-        sem::{AnalysisError, ColumnReferenceExpr, PgBuiltInType, SemScalarExpr},
-        test_helpers::query::column_scope_query,
+        context::ParseContext,
+        sem::{
+            AnalysisError, ColumnReferenceExpr, PgBuiltInType, SemScalarExpr, SemanticVisitorMut,
+        },
+        test_helpers::column_scope_query,
     };
 
     #[derive(Debug)]
@@ -1911,7 +1905,7 @@ mod test_preserves_failed_column_resolution {
     use crate::{
         ast::Dialect,
         sem::{AnalysisError, ColumnReferenceExpr, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]
@@ -1925,7 +1919,7 @@ mod test_preserves_failed_column_resolution {
             missing: usize,
             ambiguous: usize,
         }
-        impl crate::sem::traversal::SemanticVisitorMut for Failures {
+        impl crate::sem::SemanticVisitorMut for Failures {
             fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
                 match expression {
                     SemScalarExpr::ColumnRef(ColumnReferenceExpr::UndefinedColumn(_)) => {
@@ -2083,9 +2077,8 @@ impl ScalarAnalysisContext<'_> {
 mod test_retains_failed_lookup {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::{
-            query::expression, query_whole_rows as test_helpers, query_whole_rows::catalog_query,
-        },
+        test_helpers,
+        test_helpers::{catalog_query, expression},
     };
 
     #[rstest::rstest]

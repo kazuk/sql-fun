@@ -1,6 +1,7 @@
-use crate::names::FullName;
-use crate::sem::scalar_expr::SemScalarExprNode;
-use crate::sem::{PgBuiltInType, SemScalarExpr, TypeReference};
+use crate::{
+    names::FullName,
+    sem::{PgBuiltInType, SemScalarExpr, TypeReference, scalar_expr::SemScalarExprNode},
+};
 
 /// constant expression
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]

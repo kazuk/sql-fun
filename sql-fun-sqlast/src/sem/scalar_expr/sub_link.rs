@@ -1,7 +1,6 @@
 use crate::sem::{
-    AnalysisError, SelectStatement, TypeReference,
+    AnalysisError, SelectStatement, SemanticVisitor, SemanticVisitorMut, TypeReference,
     scalar_expr::SemScalarExprNode,
-    traversal::{SemanticVisitor, SemanticVisitorMut},
 };
 
 /// Sub-query expression
@@ -43,7 +42,9 @@ impl SemScalarExprNode for SubLinkExpr {
 
 #[cfg(test)]
 mod test_concrete_scalar_subquery_exposes_its_scalar_type {
-    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::public_analysis::analyze};
+    use crate::{
+        ast::Dialect, sem::PgBuiltInType, test_helpers::public_analysis_analyze as analyze,
+    };
 
     #[test]
     fn concrete_scalar_subquery_exposes_its_scalar_type() {
@@ -63,7 +64,7 @@ mod test_scalar_subquery_remains_nullable_integer {
         ast::Dialect,
         names::ColumnName,
         sem::PgBuiltInType,
-        test_helpers::query::{expression as projection, resolve},
+        test_helpers::{expression as projection, resolve},
     };
 
     #[test]

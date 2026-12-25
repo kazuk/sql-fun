@@ -162,7 +162,9 @@ mod test_expression_depth {
 #[cfg(test)]
 mod test_parser_upgrade_boundary {
     #[cfg(feature = "sqlite")]
-    use crate::sqlite::{SqliteDialect, SqliteLexer};
+    use crate::sqlite::SqliteDialect;
+    #[cfg(feature = "sqlite")]
+    use crate::sqlite::SqliteLexer;
     use ::turso_parser::parser::Parser;
 
     #[rstest::rstest]
@@ -263,10 +265,10 @@ impl SqliteDialect {
 mod test_schema_content_hash {
     #[cfg(feature = "sqlite")]
     use crate::SqliteDialect;
-    use crate::ast::Dialect;
-    use crate::test_helpers::schema_content_hash as test_helpers;
     use crate::{
-        ast::Dialect as AstDialect, context::BaseParseContext as ContextBaseParseContext,
+        ast::{Dialect, Dialect as AstDialect},
+        context::BaseParseContext as ContextBaseParseContext,
+        test_helpers,
         test_helpers::TestParseContext as TestHelpersTestParseContext,
     };
 
@@ -368,15 +370,17 @@ mod test_schema_snapshot {
 
     use crate::ast::Dialect;
 
-    use crate::test_helpers::schema_content_hash as test_helpers;
+    use crate::test_helpers;
 
     use crate::SqlFileSnapshot;
 
     #[test]
     fn schema_snapshot_applies_drop_view_and_continues_after_rejection() -> testresult::TestResult {
-        use crate::context::{BaseParseContext, ParseContext, ViewInfoRead};
-        use crate::names::FullName;
-        use crate::test_helpers::TestParseContext;
+        use crate::{
+            context::{BaseParseContext, ParseContext, ViewInfoRead},
+            names::FullName,
+            test_helpers::TestParseContext,
+        };
 
         let file = test_helpers::schema_file(
             "CREATE VIEW main.v AS SELECT 1 n;

@@ -16,9 +16,14 @@ use crate::{
 
 #[cfg(feature = "workaround_turso_9791")]
 #[cfg(feature = "sqlite")]
-use crate::ast::{SqliteTypeModifier, SqliteTypeModifiers};
+use crate::ast::SqliteTypeModifier;
+#[cfg(feature = "workaround_turso_9791")]
 #[cfg(feature = "sqlite")]
-use crate::{error::AnalysisError, syn::sqlite as syn};
+use crate::ast::SqliteTypeModifiers;
+#[cfg(feature = "sqlite")]
+use crate::error::AnalysisError;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite as syn;
 
 impl From<&syn::QualifiedName> for Name {
     fn from(value: &syn::QualifiedName) -> Self {
@@ -460,7 +465,11 @@ impl TryFrom<&syn::ExprLike> for OperatorExpr {
 #[cfg(test)]
 mod test_pattern_classification {
     #[cfg(feature = "sqlite")]
-    use crate::ast::sqlite::{OperatorExpr, OperatorKind, syn};
+    use crate::ast::sqlite::OperatorExpr;
+    #[cfg(feature = "sqlite")]
+    use crate::ast::sqlite::OperatorKind;
+    #[cfg(feature = "sqlite")]
+    use crate::ast::sqlite::syn;
 
     #[rstest::rstest]
     #[case(syn::LikeOperator::Like, "like")]

@@ -2,8 +2,7 @@
 
 use crate::{
     AstAndContextPair, StringSpan,
-    ast::Literal,
-    ast::option_declaration::{DeclarationOption, DeclarationOptionValue, OptionDeclaration},
+    ast::{DeclarationOption, DeclarationOptionValue, Literal, OptionDeclaration},
     context::ParseContext,
     names::FullName,
     sem::{
@@ -136,9 +135,8 @@ mod applicability_tests {
         names::FullName,
         parse_statements,
         sem::{AnalysisProblem, SemAst, TextSearchDictionaryFailure, TypeReference},
-        test_helpers::{
-            TestParseContext, create_cache_context, schema_creation, search_path::search_path,
-        },
+        test_helpers,
+        test_helpers::{TestParseContext, create_cache_context, search_path},
     };
 
     #[test]
@@ -147,8 +145,8 @@ mod applicability_tests {
         let mut inventory = TestParseContext::default();
         inventory.set_search_path(&search_path(&["public"]));
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
-        let mut context = schema_creation::apply(
-            schema_creation::child(inventory.freeze()),
+        let mut context = test_helpers::apply(
+            test_helpers::schema_creation_child(inventory.freeze()),
             r#"
             CREATE FUNCTION lexize(internal, internal, internal, internal)
                 RETURNS internal AS 'fixture' LANGUAGE C;
@@ -373,7 +371,8 @@ mod tests {
         context::{ParseContext, TextSearchDictionaryInfoRead},
         names::FullName,
         sem::TypeReference,
-        test_helpers::{TestParseContext, schema_creation, search_path::search_path},
+        test_helpers,
+        test_helpers::{TestParseContext, search_path},
     };
 
     #[test]
@@ -381,8 +380,8 @@ mod tests {
         let mut inventory = TestParseContext::default();
         inventory.set_search_path(&search_path(&["public"]));
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
-        let context = schema_creation::apply(
-            schema_creation::child(inventory.freeze()),
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(inventory.freeze()),
             r#"
             CREATE SCHEMA "Search";
             CREATE FUNCTION public.lexize(internal, internal, internal, internal)
@@ -396,8 +395,8 @@ mod tests {
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let parent = context.freeze();
 
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             r#"
             CREATE TEXT SEARCH DICTIONARY public.existing (TEMPLATE = 'Chosen');
             CREATE TEXT SEARCH DICTIONARY public.missing

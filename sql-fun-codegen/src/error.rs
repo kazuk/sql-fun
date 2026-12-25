@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use proc_macro2::TokenStream;
-use sql_fun_core::{
+use ::proc_macro2::TokenStream;
+use ::sql_fun_core::{
     FragmentName, PlaceholderedSqlError, SqlDialect, SqlFunArgsError, lockfile::LockfileError,
 };
-use syn::Ident;
+use ::syn::Ident;
 
 /// Error related Syn IO
 #[derive(Debug, thiserror::Error)]

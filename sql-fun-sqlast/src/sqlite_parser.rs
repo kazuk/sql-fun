@@ -11,17 +11,16 @@
     clippy::missing_const_for_fn
 )]
 
-pub(crate) use ::turso_parser::{ast, error, token};
-mod lexer {
-    include!(concat!(env!("OUT_DIR"), "/lexer.rs"));
-}
+mod lexer;
 // Keep the pinned third-party source unchanged. Remove this exception with the
 // vendored workaround when the upstream Turso fix is incorporated (issue #466).
 #[allow(clippy::disallowed_methods)]
-mod parser {
-    include!(concat!(env!("OUT_DIR"), "/parser.rs"));
-}
+mod parser;
 
-pub(crate) use self::lexer::Lexer;
-pub(crate) use self::parser::{Parser, TypeSpan};
+pub(crate) use self::{
+    lexer::Lexer,
+    parser::{Parser, TypeSpan},
+};
+pub(crate) use ::turso_parser::{ast, error, token};
+
 type Result<T, E = error::Error> = std::result::Result<T, E>;

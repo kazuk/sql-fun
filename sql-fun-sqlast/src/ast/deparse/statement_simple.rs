@@ -35,7 +35,7 @@ impl SqlEmit for CreateCast {
 
 #[cfg(test)]
 mod create_cast_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[rstest::rstest]
     #[case(
@@ -67,7 +67,7 @@ impl SqlEmit for DropCast {
 
 #[cfg(test)]
 mod drop_cast_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[test]
     fn preserves_direction_array_and_drop_options() {
@@ -644,10 +644,7 @@ impl SqlEmit for DropType {
 
 #[cfg(test)]
 mod drop_type_tests {
-    use crate::{
-        ast::Dialect, parse_statements,
-        test_helpers::deparse_statements::assert_native_deparse_round_trip,
-    };
+    use crate::{ast::Dialect, parse_statements, test_helpers::assert_native_deparse_round_trip};
 
     #[rstest::rstest]
     #[case("DROP TYPE public.t", r#"DROP TYPE "public"."t" RESTRICT"#)]
@@ -682,7 +679,7 @@ impl SqlEmit for DropExtension {
 
 #[cfg(test)]
 mod drop_extension_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[rstest::rstest]
     #[case::default("DROP EXTENSION hstore")]
@@ -713,7 +710,7 @@ impl SqlEmit for DropIndex {
 
 #[cfg(test)]
 mod drop_index_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[rstest::rstest]
     #[case::concurrent(r#"DROP INDEX CONCURRENTLY IF EXISTS public."I.x" RESTRICT"#)]
@@ -750,7 +747,7 @@ impl SqlEmit for DropSchema {
 
 #[cfg(test)]
 mod drop_schema_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[test]
     fn retains_quoted_targets_and_behavior() {
@@ -775,7 +772,7 @@ impl SqlEmit for DropSequence {
 
 #[cfg(test)]
 mod drop_sequence_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[test]
     fn preserves_qualified_target_list_and_drop_options() {
@@ -1405,7 +1402,7 @@ impl Role {
 
 #[cfg(test)]
 mod object_signature_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[test]
     fn comments_retain_function_and_operator_signatures() {
@@ -1551,7 +1548,7 @@ impl SqlEmit for CreateTransform {
 
 #[cfg(test)]
 mod transform_tests {
-    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    use crate::test_helpers::assert_native_deparse_round_trip;
 
     #[test]
     fn transform_preserves_both_directions_and_quoted_language() {

@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use serde_json_path::JsonPath;
-use sql_fun_core::PlaceholderedSql;
+use ::serde_json_path::JsonPath;
+use ::sql_fun_core::PlaceholderedSql;
 
 use crate::{JsonValueCache, SqlFunCodegenError};
 
@@ -101,7 +101,7 @@ impl SqlFunOptions {
 mod test_sql_fun_options {
     use crate::SqlQueryOptions;
 
-    use syn::ItemFn;
+    use ::syn::ItemFn;
 
     #[rstest::rstest]
     #[case(

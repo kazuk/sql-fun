@@ -1,4 +1,5 @@
 //! COALESCE inference through the public semantic-analysis boundary.
+
 // Shared support lives below tests/ to avoid an extra Cargo test target.
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;

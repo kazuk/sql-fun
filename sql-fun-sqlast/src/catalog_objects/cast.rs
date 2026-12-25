@@ -2,8 +2,8 @@
 use crate::{
     context::ParseContext,
     sem::{
-        CastContext, CastDefinition, CastMethod, CreateCast, OwnershipIdentity, ResolvedCast,
-        cast::CastFunction,
+        CastContext, CastDefinition, CastFunction, CastMethod, CreateCast, OwnershipIdentity,
+        ResolvedCast,
     },
 };
 

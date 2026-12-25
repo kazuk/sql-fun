@@ -1,7 +1,9 @@
 //! Minimal catalog for serial declaration and schema transition tests.
-use crate::context::{TableInfoRead, dependency::DependencyIdentity};
 use crate::{
-    context::{BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    context::{
+        BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext, TableInfoRead,
+        dependency::DependencyIdentity,
+    },
     names::{ColumnName, FullName, SchemaName},
     sem::{
         CastContext, CastDefinition, ColumnConstraint, ColumnDefinition, DefaultColumnConstraint,

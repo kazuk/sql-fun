@@ -1,14 +1,12 @@
-use crate::sem::CommonType;
 use crate::{
     ast::{Call, Dialect, Expr},
     context::ParseContext,
     names::ColumnName,
     sem::{
-        AnalysisError, AnalysisProblem, ParameterConstraints, ResolvedTypes, SemScalarExpr,
-        TypeReference, WildcardQualifiers, WildcardRewriteError,
-        parameter_resolution::ParameterResolution,
+        AnalysisError, AnalysisProblem, CommonType, ParameterConstraints, ResolvedTypes,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference, WildcardQualifiers,
+        WildcardRewriteError, parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -108,7 +106,8 @@ mod test_resolve {
         ast::Dialect,
         parse_statements,
         sem::{ParseContext, SemAst},
-        test_helpers::{coalesce as test_helpers, create_cache_context},
+        test_helpers,
+        test_helpers::create_cache_context,
     };
     use std::collections::BTreeMap;
 
@@ -124,7 +123,7 @@ mod test_resolve {
         let mut cache_context = create_cache_context();
         let analyzed = SemAst::from_ast(
             &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-            test_helpers::context(),
+            test_helpers::coalesce_context(),
             &mut cache_context,
         )?;
         assert!(
@@ -180,7 +179,7 @@ mod test_resolve {
         let mut cache_context = create_cache_context();
         let analyzed = SemAst::from_ast(
             &parse_statements(sql, Dialect::sqlite()).next().unwrap()?,
-            test_helpers::sqlite_context(),
+            test_helpers::coalesce_sqlite_context(),
             &mut cache_context,
         )?;
         assert!(
@@ -234,7 +233,7 @@ mod test_resolve {
             &parse_statements("SELECT COALESCE(?1)", Dialect::sqlite())
                 .next()
                 .unwrap()?,
-            test_helpers::sqlite_context(),
+            test_helpers::coalesce_sqlite_context(),
             &mut cache_context,
         )?;
         assert!(
@@ -273,7 +272,7 @@ mod test_resolve {
         let mut cache_context = create_cache_context();
         let analyzed = SemAst::from_ast(
             &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-            test_helpers::context(),
+            test_helpers::coalesce_context(),
             &mut cache_context,
         )?;
         let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
@@ -304,7 +303,7 @@ mod test_resolve {
             &parse_statements("SELECT COALESCE(1,true)", Dialect::postgres())
                 .next()
                 .unwrap()?,
-            test_helpers::context(),
+            test_helpers::coalesce_context(),
             &mut cache_context,
         )?;
         let failure = analyzed
@@ -454,7 +453,8 @@ mod test_parameter_constraints {
         ast::Dialect,
         parse_statements,
         sem::{ParseContext, PgBuiltInType, SemAst},
-        test_helpers::{coalesce as test_helpers, create_cache_context},
+        test_helpers,
+        test_helpers::create_cache_context,
     };
     use std::collections::BTreeMap;
 
@@ -467,7 +467,7 @@ mod test_parameter_constraints {
             &parse_statements("SELECT COALESCE(1,$1)", Dialect::postgres())
                 .next()
                 .unwrap()?,
-            test_helpers::context(),
+            test_helpers::coalesce_context(),
             &mut cache_context,
         )?;
         assert!(

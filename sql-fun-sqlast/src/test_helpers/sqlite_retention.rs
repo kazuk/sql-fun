@@ -1,5 +1,4 @@
-use crate::ast::Dialect;
-use crate::parse_statements;
+use crate::{ast::Dialect, parse_statements};
 use ::rusqlite::types::Value;
 
 pub(crate) fn render(sql: &str) -> String {

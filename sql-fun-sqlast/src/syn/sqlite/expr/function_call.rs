@@ -1,6 +1,8 @@
-use crate::syn::sqlite::expr::Expr;
-use crate::syn::sqlite::{Distinctness, FunctionTail, Name, SortedColumn};
-use crate::{engine_specific::TursoOrderedSetAggregateFeature, sem::AnalysisError};
+use crate::{
+    engine_specific::TursoOrderedSetAggregateFeature,
+    sem::AnalysisError,
+    syn::sqlite::{Distinctness, FunctionTail, Name, SortedColumn, expr::Expr},
+};
 
 /// function call expression
 #[derive(Clone, Debug, derive_getters::Getters)]
@@ -52,10 +54,12 @@ impl ExprFunctionCall {
 
 #[cfg(test)]
 mod test_within_group {
-    use crate::syn::sqlite::expr::function_call::Expr;
-    use crate::syn::sqlite::{ExprFunctionCall, NullsOrder, SortOrder};
-    use crate::test_helpers::SqliteSynBuilder;
-    use crate::{engine_specific::TursoOrderedSetAggregateFeature, sem::AnalysisError};
+    use crate::{
+        engine_specific::TursoOrderedSetAggregateFeature,
+        sem::AnalysisError,
+        syn::sqlite::{ExprFunctionCall, NullsOrder, SortOrder, expr::function_call::Expr},
+        test_helpers::SqliteSynBuilder,
+    };
 
     #[derive(Default)]
     struct Gate(usize);

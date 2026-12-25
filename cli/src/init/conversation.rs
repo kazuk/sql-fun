@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use crate::init::{
     InitializationState,
     error::InitError,
@@ -53,6 +56,3 @@ impl Conversation {
         Ok(direction.completion())
     }
 }
-
-#[cfg(test)]
-mod tests;

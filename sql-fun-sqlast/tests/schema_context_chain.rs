@@ -3,10 +3,10 @@
 // Shared support lives below tests/ to avoid an extra Cargo test target.
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
-use crate::test_helpers::heavy::schema_context_chain as heavy;
-use crate::test_helpers::schema_context_chain;
 
-use crate::test_helpers::schema_context_chain::{
+use self::test_helpers::heavy;
+
+use crate::test_helpers::{
     EXTENSION_A, EXTENSION_B, assert_missing_domain_base, assert_missing_relation,
     assert_primary_key, assert_query_type, assert_table_exists, assert_type_exists, dependent_dump,
     extension_sources, load_layer, load_schema, query,
@@ -27,7 +27,7 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
     use ::sql_fun_sqlast::sem::{AnalysisError, CompositeFieldCollection, CreateCompositeType};
     let root = heavy::builtin_root()?;
     let before = root.type_references();
-    let builder = schema_context_chain::schema_builder(&root)?;
+    let builder = test_helpers::schema_builder(&root)?;
     let definition = CreateCompositeType::from_fields(&CompositeFieldCollection::default());
     let error = builder.apply_create_comp_type(&definition).unwrap_err();
     assert!(matches!(error, AnalysisError::UnexpectedInput(_)));
@@ -346,7 +346,7 @@ fn array_item_reads_agree_across_context_layers(
         dump.base_context().get_array_item_type(&reference),
         expected
     );
-    let builder = schema_context_chain::schema_builder(dump.base_context())?;
+    let builder = test_helpers::schema_builder(dump.base_context())?;
     assert_eq!(builder.get_array_item_type(&reference), expected);
     assert_eq!(builder.freeze().get_array_item_type(&reference), expected);
     Ok(())

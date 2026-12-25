@@ -1,19 +1,18 @@
-use crate::PostgresDialect;
-use crate::ast::{Expr, Query, TryFromWithTokens};
-use crate::names::{OperatorName, SchemaName};
 #[cfg(feature = "sqlite")]
 use crate::sem::CastContext;
 #[cfg(feature = "sqlite")]
 use crate::sem::CastDefinition;
-use crate::sem::{AnalysisError, BinaryOperatorDefinition};
-use crate::sem::{OperatorDefinition, PgBuiltInType};
-use crate::syn::Opt;
 #[cfg(feature = "sqlite")]
 use crate::syn::sqlite::Stmt;
 #[cfg(feature = "sqlite")]
 use crate::test_helpers::SqliteSynBuilder;
-use crate::test_helpers::{
-    SynBuilder, TestParseContext, merge_views::column_definition, source_span,
+use crate::{
+    PostgresDialect,
+    ast::{Expr, Query, TryFromWithTokens},
+    names::{OperatorName, SchemaName},
+    sem::{AnalysisError, BinaryOperatorDefinition, OperatorDefinition, PgBuiltInType},
+    syn::Opt,
+    test_helpers::{SynBuilder, TestParseContext, merge_views::column_definition, source_span},
 };
 
 use ::sql_fun_core::IVec;

@@ -1,10 +1,10 @@
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation, AlterRelationKind, Column,
-        ColumnConstraint, ConstraintExtras, Expr, ForeignReference, Name, Order, Query,
-        SyntaxOption, Table, TableConstraint, TableExtras, TypeName,
+        ColumnConstraint, ConflictClause, ConstraintExtras, CreateTableMode, Expr,
+        ForeignReference, GeneratedColumnMode, Name, Order, Query, SyntaxOption, Table,
+        TableConstraint, TableExtras, TypeName,
     },
-    ast::{ConflictClause, CreateTableMode, GeneratedColumnMode},
     error::AnalysisError,
     syn::sqlite as syn,
 };

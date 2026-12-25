@@ -1,0 +1,54 @@
+id: import-root
+language: Rust
+severity: error
+message: "Start each import with self::, crate::, std:: or ::external_crate::."
+utils:
+  qualified:
+    any:
+      - kind: self
+      - kind: crate
+      - kind: identifier
+        regex: '^std$'
+      - kind: scoped_identifier
+        regex: '^::'
+        not:
+          any:
+            - has: {field: path, regex: '.'}
+            - has: {field: name, regex: '^std$'}
+      - kind: scoped_identifier
+        has: {field: path, matches: qualified}
+rule:
+  all:
+    - any:
+        - kind: scoped_identifier
+        - kind: use_as_clause
+        - kind: use_wildcard
+        - kind: scoped_use_list
+        - kind: identifier
+    - any:
+        - inside: {kind: use_declaration, field: argument}
+        - inside: {kind: use_list}
+  not:
+    any:
+      # A scoped group supplies the prefix for its entire subtree.
+      - inside: {kind: scoped_use_list, stopBy: end}
+      - kind: scoped_identifier
+        matches: qualified
+      - kind: scoped_use_list
+        has: {field: path, matches: qualified}
+      - kind: use_as_clause
+        has: {field: path, kind: scoped_identifier, matches: qualified}
+      - kind: use_wildcard
+        has: {matches: qualified}
+      # A local macro_rules definition has no qualified name before re-export.
+      - all:
+          - kind: identifier
+          - pattern: $MACRO
+          - inside:
+              kind: use_declaration
+              stopBy: end
+              has: {kind: visibility_modifier}
+              follows:
+                kind: macro_definition
+                has: {field: name, pattern: $MACRO}
+                stopBy: end

@@ -1,11 +1,11 @@
-use bollard::{
+use ::bollard::{
     Docker,
     exec::StartExecResults,
     models::ExecConfig,
     plugin::ContainerCreateBody,
     query_parameters::{CreateContainerOptions, CreateImageOptionsBuilder, StartContainerOptions},
 };
-use futures_util::{TryStreamExt, stream::StreamExt};
+use ::futures_util::{TryStreamExt, stream::StreamExt};
 
 #[derive(Debug, Clone)]
 pub struct ContainerId(String);

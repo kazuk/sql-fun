@@ -324,7 +324,8 @@ impl DropView {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite {
     use crate::{
         ast::Dialect,
@@ -332,7 +333,7 @@ mod test_sqlite {
         names::{FullName, SchemaName},
         parse_statements,
         sem::{Kind, SemAst, ViewLike},
-        test_helpers::{TestParseContext, column_rename::sqlite_schema, create_cache_context},
+        test_helpers::{TestParseContext, create_cache_context, sqlite_schema},
     };
 
     #[test]

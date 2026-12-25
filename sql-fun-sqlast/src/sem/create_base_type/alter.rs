@@ -85,7 +85,7 @@ mod catalog_transition_tests {
             AnalysisProblem, BaseTypeSettingValue, SemAst, TypeDefinition,
             pg_type::{PhysicalTypeLayout, TypeStorage},
         },
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -196,7 +196,7 @@ mod catalog_transition_tests {
     fn callback_replacement_preserves_creation_location_and_history() -> testresult::TestResult {
         use crate::{
             context::{BaseParseContext, ParseContext},
-            test_helpers::{ownership::apply_located_ownership_sql, schema_layer},
+            test_helpers::{apply_located_ownership_sql, schema_layer},
         };
         use std::path::Path;
 
@@ -564,7 +564,7 @@ mod support_function_tests {
         context::{TypeInfoRead, TypeInfoWrite},
         names::FullName,
         sem::{BaseTypeSettingValue, SemAst, TypeDefinition},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]

@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use crate::init::{
     error::InitError,
     presentation::{HomePathError, Notice},
@@ -193,6 +196,3 @@ impl Initialization {
         &self.home
     }
 }
-
-#[cfg(test)]
-mod tests;

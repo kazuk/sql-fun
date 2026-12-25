@@ -7,19 +7,17 @@ mod case_tests;
 mod indirection_tests;
 
 use self::bindings::BindingSelections;
-use crate::sem::OperatorLookupService;
-use crate::sem::cast_resolution::CastResolution;
-use crate::sem::scalar_expr::ParamRef;
 use crate::{
     CacheContext,
     names::{ColumnName, OperatorName},
     sem::{
         AliasSpec, AnalysisProblem, ArraySubqueryExpr, ColumnCollection, ColumnDefinition,
         ColumnReferenceExpr, CommonType, ConstraintMemo, DeleteStatement, InsertStatement,
-        InsertTarget, MembershipExpr, MergeStatement, ParseContext, PgBuiltInType, QueryName,
-        QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SelectStatement,
-        SetOperationQuery, TableSampleSource, TruthTestExpr, UpdateStatement, XmlOperand,
-        parameter_constraints::TypeProjection, problem::MinMaxProblem,
+        InsertTarget, MembershipExpr, MergeStatement, OperatorLookupService, ParseContext,
+        PgBuiltInType, QueryName, QueryOrder, QueryWindow, ResolvedOperator,
+        ResultColumnCollection, SelectStatement, SetOperationQuery, TableSampleSource,
+        TruthTestExpr, UpdateStatement, XmlOperand, cast_resolution::CastResolution,
+        parameter_constraints::TypeProjection, problem::MinMaxProblem, scalar_expr::ParamRef,
     },
 };
 
@@ -103,7 +101,7 @@ impl Output {
 mod test_plain_projection_keeps_any_input_and_postgres_text_output {
     use crate::{
         ast::Dialect, context::ParseContext, sem::PgBuiltInType,
-        test_helpers::public_analysis::analyze,
+        test_helpers::public_analysis_analyze as analyze,
     };
 
     #[rstest::rstest]
@@ -294,8 +292,8 @@ mod test_conflicting_uses_report_recoverable_problem {
         parse_statements,
         sem::{BinaryOperatorDefinition, OperatorDefinition, PgBuiltInType, SemAst},
         test_helpers::{
-            create_cache_context,
-            public_analysis::{analyze, context},
+            create_cache_context, public_analysis_analyze as analyze,
+            public_analysis_context as context,
         },
     };
 
@@ -420,15 +418,12 @@ impl<'cache> ParameterResolution<'cache> {
 #[cfg(test)]
 mod test_nested_returning_projection_fixes_its_unknown_parameter_before_outer_casts {
 
-    use crate::{
-        ast::Dialect, context::ParseContext, sem::PgBuiltInType,
-        test_helpers::delete as test_helpers,
-    };
+    use crate::{ast::Dialect, context::ParseContext, sem::PgBuiltInType, test_helpers};
 
     #[test]
     fn nested_returning_projection_fixes_its_unknown_parameter_before_outer_casts() {
         let mut context = test_helpers::catalog_with_text_integer_cast();
-        let statement = test_helpers::resolve(
+        let statement = test_helpers::delete_resolve(
             "DELETE FROM items RETURNING (SELECT $1) AS label, $1::integer AS n",
             &mut context,
             Dialect::postgres(),
@@ -465,7 +460,8 @@ mod test_returning_parameter_defaults_to_text_before_merge_action_assignment {
     use crate::{
         sem::SemAst,
         test_helpers::{
-            create_cache_context, document_merge::catalog, merge_statements::statement,
+            create_cache_context, document_merge_catalog as catalog,
+            merge_statements_statement as statement,
         },
     };
 
@@ -486,7 +482,8 @@ mod test_returning_parameter_defaults_to_text_before_merge_action_assignment {
 #[cfg(test)]
 mod test_postgres_returning_defaults_unknown_parameters_to_text {
     use crate::{
-        ast::Dialect, context::ParseContext, sem::PgBuiltInType, test_helpers::update::analyze,
+        ast::Dialect, context::ParseContext, sem::PgBuiltInType,
+        test_helpers::update_analyze as analyze,
     };
 
     #[rstest::rstest]
@@ -664,7 +661,7 @@ impl<'cache> ParameterResolution<'cache> {
 mod test_parameter_field_remains_connected_to_its_source {
     use crate::{
         ast::Dialect, context::ParseContext, names::ColumnName, sem::PgBuiltInType,
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]
@@ -735,10 +732,7 @@ mod test_parameter_field_remains_connected_to_its_source {
 
 #[cfg(test)]
 mod test_renamed_parameter_fields_retain_constraints {
-    use crate::{
-        sem::PgBuiltInType,
-        test_helpers::{query::expression, query_whole_rows as test_helpers},
-    };
+    use crate::{sem::PgBuiltInType, test_helpers, test_helpers::expression};
 
     #[rstest::rstest]
     #[case::member("SELECT (r.*).x FROM (SELECT $1::integer AS n) r(x)")]
@@ -829,7 +823,7 @@ mod test_synthetic_identity_function_consumes_array_subquery_result {
     use crate::{
         ast::Dialect,
         sem::PgBuiltInType,
-        test_helpers::query::{expression as projection, resolve},
+        test_helpers::{expression as projection, resolve},
     };
 
     #[test]
@@ -1391,7 +1385,7 @@ mod test_array_query_projection_preserves_both_source_shapes_and_correlations {
         ast::Dialect,
         context::ParseContext,
         sem::PgBuiltInType,
-        test_helpers::query::{expression as projection, resolve},
+        test_helpers::{expression as projection, resolve},
     };
 
     use std::collections::BTreeMap;
@@ -1869,7 +1863,7 @@ struct Collector<'context, 'cache, C: ParseContext> {
     context: &'context mut C,
 }
 
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Collector<'_, '_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for Collector<'_, '_, C> {
     fn table_function(
         &mut self,
         expression: &mut SemScalarExpr,
@@ -2126,7 +2120,7 @@ impl<'a, C: ParseContext> Finalizer<'a, C> {
         }
     }
 }
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for Finalizer<'_, C> {
     fn table_function(
         &mut self,
         expression: &mut SemScalarExpr,
@@ -2268,10 +2262,7 @@ mod test_uses_clause_specific_constraints {
             PgBuiltInType, TypeReference as SemTypeReference,
             parameter_resolution::ParameterResolution,
         },
-        test_helpers::{
-            create_cache_context,
-            query::{output_type, resolve},
-        },
+        test_helpers::{create_cache_context, output_type, resolve},
     };
 
     #[rstest::rstest]
@@ -2407,9 +2398,9 @@ mod test_infers_assignment_parameters {
         context::ParseContext,
         parse_statements,
         sem::{PgBuiltInType, SemAst},
+        test_helpers,
         test_helpers::{
-            create_cache_context as test_helpers_create_cache_context, insert as test_helpers,
-            insert::analyze,
+            create_cache_context as test_helpers_create_cache_context, insert_analyze as analyze,
         },
     };
 
@@ -2441,7 +2432,7 @@ mod test_infers_assignment_parameters {
     #[case::subscript("INSERT INTO arrays(a[$1]) VALUES(1)")]
     fn assignment_casts_do_not_become_overload_implicit_casts(#[case] sql: &str) {
         use crate::sem::{CastContext, CastDefinition};
-        let mut context = test_helpers::catalog(Dialect::postgres());
+        let mut context = test_helpers::insert_catalog(Dialect::postgres());
         context.setup_type(PgBuiltInType::int8());
         context.set_get_implicit_cast_result(
             &PgBuiltInType::int8(),
@@ -2514,7 +2505,8 @@ impl<'cache> ParameterResolution<'cache> {
 #[cfg(test)]
 mod test_infers_parameters {
     use crate::{
-        ast::Dialect, context::ParseContext, sem::PgBuiltInType, test_helpers::update::analyze,
+        ast::Dialect, context::ParseContext, sem::PgBuiltInType,
+        test_helpers::update_analyze as analyze,
     };
 
     #[rstest::rstest]
@@ -2540,15 +2532,13 @@ mod test_infers_parameters {
 #[cfg(test)]
 mod test_synthetic_array_parameters_retain_assignment_compatibility {
     use crate::{
-        ast::Dialect,
-        parse_statements,
-        sem::SemAst,
-        test_helpers::{create_cache_context, update_assignments as test_helpers},
+        ast::Dialect, parse_statements, sem::SemAst, test_helpers,
+        test_helpers::create_cache_context,
     };
 
     #[test]
     fn synthetic_array_parameters_retain_assignment_compatibility() {
-        let mut context = test_helpers::catalog();
+        let mut context = test_helpers::update_assignments_catalog();
         let result = SemAst::from_ast_node(
             parse_statements("UPDATE arrays SET a[$1]=$2", Dialect::postgres())
                 .next()
@@ -2565,7 +2555,7 @@ mod test_synthetic_array_parameters_retain_assignment_compatibility {
 
 #[cfg(test)]
 mod test_inferred_types_reach_stored_assignments_predicates_and_outputs {
-    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::update::analyze};
+    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::update_analyze as analyze};
 
     #[test]
     fn inferred_types_reach_stored_assignments_predicates_and_outputs() {
@@ -2636,7 +2626,8 @@ impl<'cache> ParameterResolution<'cache> {
 mod test_infers_parameters_delete_statement {
 
     use crate::{
-        ast::Dialect, context::ParseContext, sem::PgBuiltInType, test_helpers::delete::analyze,
+        ast::Dialect, context::ParseContext, sem::PgBuiltInType,
+        test_helpers::delete_analyze as analyze,
     };
 
     #[rstest::rstest]
@@ -2721,7 +2712,7 @@ mod test_infers_parameters_across_ordered_actions_and_returning {
             PgBuiltInType,
             parameter_resolution::inference_runs as parameter_resolution_inference_runs,
         },
-        test_helpers::{document_merge::catalog, statements::resolve_postgres as resolve},
+        test_helpers::{document_merge_catalog as catalog, resolve_postgres as resolve},
     };
 
     #[test]
@@ -2770,7 +2761,7 @@ mod test_infers_parameters_across_ordered_actions_and_returning {
 
 #[cfg(test)]
 mod test_reports_parameter_conflicts_across_when_actions {
-    use crate::test_helpers::merge_assignments::assert_rejected;
+    use crate::test_helpers::assert_rejected;
 
     #[test]
     fn reports_parameter_conflicts_across_when_actions() {
@@ -2927,7 +2918,7 @@ pub(crate) fn inference_runs() -> usize {
 struct FinishInference<'a, C> {
     context: &'a mut C,
 }
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for FinishInference<'_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for FinishInference<'_, C> {
     fn finalize_order(&mut self, order: &mut QueryOrder) -> Result<(), AnalysisError> {
         order.finalize_ordering(self.context)
     }
@@ -2951,10 +2942,7 @@ mod test_finished_inference {
         context::ParseContext,
         parse_statements,
         sem::{PgBuiltInType, SemAst, TypeReference},
-        test_helpers::{
-            analysis_lifecycle::{analyze_inference, inference_nodes},
-            create_cache_context,
-        },
+        test_helpers::{analyze_inference, create_cache_context, inference_nodes},
     };
     use std::collections::BTreeMap;
 

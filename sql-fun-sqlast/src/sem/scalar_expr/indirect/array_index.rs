@@ -1,10 +1,9 @@
 use crate::{
     ast::Dialect,
     sem::{
-        AnalysisError, ParseContext, SemScalarExpr, TypeReference,
-        parameter_resolution::ParameterResolution,
-        scalar_expr::indirect::IndirectionExpr,
-        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
+        AnalysisError, ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        TypeReference, parameter_resolution::ParameterResolution,
+        scalar_expr::indirect::IndirectionExpr, traversal::ColumnReferenceKind,
     },
 };
 

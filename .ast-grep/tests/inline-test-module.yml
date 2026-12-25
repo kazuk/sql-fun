@@ -1,0 +1,16 @@
+id: inline-test-module
+valid:
+  - 'mod child;'
+  - '#[cfg(test)] mod local { #[test] fn verifies() {} }'
+  - |
+    #[cfg(test)]
+    // Feature-specific test
+    #[cfg(unix)]
+    mod local { #[rstest::rstest] fn verifies() {} }
+invalid:
+  - 'mod tests { #[test] fn verifies() {} }'
+  - 'pub mod child {}'
+  - '#[cfg(unix)] mod tests {}'
+  - '#[cfg(test)] fn other() {} mod tests { #[test] fn verifies() {} }'
+  - '#[cfg(any(test, unix))] mod local {}'
+  - '#[cfg(test)] mod helpers { fn unrelated() {} }'

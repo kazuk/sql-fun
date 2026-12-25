@@ -150,7 +150,7 @@ mod tests {
             dependency::DependencyIdentity,
         },
         names::FullName,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[test]

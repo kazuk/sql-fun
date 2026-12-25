@@ -1,17 +1,15 @@
 mod ddl;
-use crate::sem::AlterColumnType;
-use crate::sem::TableExpression;
 use crate::{
     ast::Dialect,
     context::dependency::DependencyIdentity,
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
-        AnalysisError, CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, ColumnDrop,
-        ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction, ConstraintNames,
-        DeclarationCollation, DefaultColumnConstraint, DropDependencyKind,
-        ForeignKeyColumnConstraint, GeneratedColumnConstraint, IdentityColumnConstraint,
-        ParseContext, SemScalarExpr, TableId, TypeReference, WithTypmod,
-        traversal::{ColumnRenamer, SemanticVisitor, SemanticVisitorMut},
+        AlterColumnType, AnalysisError, CatalogNameLookup, CollateColumnConstraint,
+        ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint,
+        ConstraintAction, ConstraintNames, DeclarationCollation, DefaultColumnConstraint,
+        DropDependencyKind, ForeignKeyColumnConstraint, GeneratedColumnConstraint,
+        IdentityColumnConstraint, ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        TableExpression, TableId, TypeReference, WithTypmod, traversal::ColumnRenamer,
     },
 };
 
@@ -426,12 +424,12 @@ mod test_retained_declarations {
             GeneratedColumnConstraint, IdentityColumnConstraint, ScalarConstExpr, SemScalarExpr,
             create_table::column_def::{ColumnDeclaration, ColumnDefinition},
         },
-        test_helpers::column_attributes,
+        test_helpers,
     };
 
     #[test]
     fn selects_the_last_retained_identity_and_generation() {
-        let table = column_attributes::table_name();
+        let table = test_helpers::table_name();
         let name = ColumnName::from("id");
         let mut column = ColumnDefinition::new(&Some(name.clone()), None, None, &[]);
         assert!(column.identity_constraint().is_none());
@@ -465,7 +463,7 @@ mod test_retained_declarations {
 
     #[test]
     fn prefers_a_retained_lookup_to_the_first_inline_collation() {
-        let table = column_attributes::table_name();
+        let table = test_helpers::table_name();
         let name = ColumnName::from("label");
         let mut column = ColumnDefinition::new(&Some(name.clone()), None, None, &[]);
         assert!(column.explicit_collation().is_none());
@@ -480,7 +478,7 @@ mod test_retained_declarations {
 
         let requested = FullName::from_local_name("custom");
         let resolved = FullName::with_schema("public", "custom");
-        let context = column_attributes::context("18");
+        let context = test_helpers::column_attributes_context("18");
         for lookup in [
             CatalogNameLookup::found(&requested, &resolved),
             CatalogNameLookup::missing(&requested),
@@ -552,10 +550,7 @@ impl ColumnDefinition {
 mod test_column_serialization {
     //! SQL-to-semantics and catalog-chain regressions; no external server is required.
 
-    use crate::{
-        sem::ColumnDefinition as SemColumnDefinition,
-        test_helpers::column_attributes as test_helpers,
-    };
+    use crate::{sem::ColumnDefinition as SemColumnDefinition, test_helpers};
 
     #[test]
     fn legacy_column_json_shape_remains_readable() -> testresult::TestResult {

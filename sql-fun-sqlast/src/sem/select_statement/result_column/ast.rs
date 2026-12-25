@@ -1,8 +1,7 @@
-use crate::names::LocalName;
 use crate::{
     ast::{Dialect, Name, Target},
     context::ParseContext,
-    names::{AliasName, ColumnName, FullName},
+    names::{AliasName, ColumnName, FullName, LocalName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, FromClause, InsertDestination,
         ResultColumnCollection, ScalarAnalysisContext, SemScalarExpr, WildcardExpansion,
@@ -56,7 +55,8 @@ mod test_postgres_18_merge_row_image_stars_expand_the_target_columns {
     use crate::{
         sem::SemAst,
         test_helpers::{
-            create_cache_context, document_merge::catalog, merge_statements::statement,
+            create_cache_context, document_merge_catalog as catalog,
+            merge_statements_statement as statement,
         },
     };
 
@@ -74,11 +74,10 @@ mod test_postgres_18_merge_row_image_stars_expand_the_target_columns {
 
 #[cfg(test)]
 mod test_merge_wildcard_columns_preserve_record_roles_after_positional_binding {
-    use crate::test_helpers::wildcard::RetainedColumnsAssertions as _;
+    use crate::test_helpers::RetainedColumnsAssertions as _;
 
     use crate::{
-        context::ParseContext, sem::MergeRecordRole,
-        test_helpers::query::source_namespace_statement,
+        context::ParseContext, sem::MergeRecordRole, test_helpers::source_namespace_statement,
     };
 
     #[rstest::rstest]
@@ -228,7 +227,8 @@ impl ResultColumnCollection {
 #[cfg(test)]
 mod test_returning_retains_expression_alias_and_nullability {
     use crate::{
-        ast::Dialect, names::ColumnName, sem::PgBuiltInType, test_helpers::insert::analyze,
+        ast::Dialect, names::ColumnName, sem::PgBuiltInType,
+        test_helpers::insert_analyze as analyze,
     };
 
     #[test]
@@ -340,7 +340,7 @@ mod test_preserves_result_bindings_and_metadata {
 
     use crate::{
         ast::Dialect, context::BaseParseContext, names::ColumnName, sem::PgBuiltInType,
-        test_helpers::delete::analyze,
+        test_helpers::delete_analyze as analyze,
     };
 
     #[test]

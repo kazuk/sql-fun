@@ -22,7 +22,7 @@ pub(crate) fn assert_problem(context: &TestParseContext, code: &str) {
 pub(crate) fn row_levels(mut query: SelectStatement) -> Vec<usize> {
     #[derive(Default)]
     struct RowReferences(Vec<usize>);
-    impl crate::sem::traversal::SemanticVisitorMut for RowReferences {
+    impl crate::sem::SemanticVisitorMut for RowReferences {
         fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
             if let Some(row) = value.as_whole_row() {
                 self.0.push(row.levels_up().unwrap());

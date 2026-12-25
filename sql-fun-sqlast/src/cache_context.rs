@@ -2,14 +2,13 @@
 
 mod argument_rank;
 
-use crate::sem::array_cast_ranks as sem_array_cast_ranks;
-use crate::sem::cast_resolution::CastResolution;
+use crate::sem::{CastResolution, array_cast_ranks as sem_array_cast_ranks};
 
 use self::argument_rank::{ArgumentRankInput, ArgumentRanks};
 
 use crate::{
     context::ParseContext,
-    sem::{OverloadRank, TypeReference, parameter_resolution::Signature},
+    sem::{OverloadRank, Signature, TypeReference},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -89,19 +88,18 @@ mod test_declared_sources {
     use crate::test_helpers::create_cache_context;
 
     use crate::{
-        sem::cast_resolution::CastResolution,
-        sem::{PgBuiltInType, TypeReference},
-        test_helpers::domain_casts,
+        sem::{CastResolution, PgBuiltInType, TypeReference},
+        test_helpers,
     };
 
     #[rstest::rstest]
     #[case::scalar(PgBuiltInType::int4())]
     #[case::array(PgBuiltInType::int4().array_type())]
-    #[case::domain(domain_casts::reference("amount"))]
-    #[case::domain_array(domain_casts::reference("amount").array_type())]
+    #[case::domain(test_helpers::reference("amount"))]
+    #[case::domain_array(test_helpers::reference("amount").array_type())]
     fn declared_sources_reuse_complete_results_independently(#[case] target: TypeReference) {
-        let mut context = domain_casts::context();
-        domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let mut cache = create_cache_context();
         let expected = context.declared_implicit_cast_sources(&target);
         let mut first = cache.declared_implicit_cast_sources(&context, &target);
@@ -153,19 +151,18 @@ mod test_array_ranks {
     };
 
     use crate::{
-        sem::cast_resolution::CastResolution,
-        sem::{PgBuiltInType, TypeReference},
-        test_helpers::domain_casts,
+        sem::{CastResolution, PgBuiltInType, TypeReference},
+        test_helpers,
     };
 
     #[rstest::rstest]
     #[case::array(PgBuiltInType::int4().array_type())]
-    #[case::domain_array(domain_casts::reference("amount").array_type())]
-    #[case::domain(domain_casts::reference("amount"))]
+    #[case::domain_array(test_helpers::reference("amount").array_type())]
+    #[case::domain(test_helpers::reference("amount"))]
     #[case::empty(PgBuiltInType::bool())]
     fn array_ranks_reuse_complete_results_independently(#[case] source: TypeReference) {
-        let mut context = domain_casts::context();
-        domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let mut cache = create_cache_context();
         let expected = sem_array_cast_ranks(&context, &source);
         let mut first = cache.array_cast_ranks(&context, &source);
@@ -180,8 +177,8 @@ mod test_array_ranks {
 
     #[test]
     fn comparison_cache_keys_preserve_complete_type_identities() {
-        let mut context = domain_casts::context();
-        let domain = domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let other_schema = TypeReference::from_full_name(FullName::with_schema("other", "amount"));
         let other_catalog = TypeReference::from_full_name(FullName::new(
             &Some(CatalogName::from("other")),
@@ -213,10 +210,10 @@ mod test_array_ranks {
 
     #[test]
     fn independent_bases_keep_independent_comparison_facts() {
-        let mut first = domain_casts::context();
-        let mut second = domain_casts::context();
-        let domain = domain_casts::domain(&mut first, "amount", Some(&PgBuiltInType::int4()));
-        domain_casts::domain(&mut second, "amount", Some(&PgBuiltInType::bool()));
+        let mut first = test_helpers::domain_casts_context();
+        let mut second = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut first, "amount", Some(&PgBuiltInType::int4()));
+        test_helpers::domain(&mut second, "amount", Some(&PgBuiltInType::bool()));
         let mut first_cache = create_cache_context();
         let mut second_cache = create_cache_context();
         let source = domain.array_type();
@@ -263,19 +260,18 @@ mod test_assignment_sources {
     use crate::{names::FullName, test_helpers::create_cache_context};
 
     use crate::{
-        sem::cast_resolution::CastResolution,
-        sem::{PgBuiltInType, TypeReference},
-        test_helpers::domain_casts,
+        sem::{CastResolution, PgBuiltInType, TypeReference},
+        test_helpers,
     };
 
     #[rstest::rstest]
     #[case::scalar(PgBuiltInType::int4())]
     #[case::array(PgBuiltInType::int4().array_type())]
-    #[case::domain(domain_casts::reference("amount"))]
-    #[case::domain_array(domain_casts::reference("amount").array_type())]
+    #[case::domain(test_helpers::reference("amount"))]
+    #[case::domain_array(test_helpers::reference("amount").array_type())]
     fn assignment_sources_reuse_complete_results_independently(#[case] target: TypeReference) {
-        let mut context = domain_casts::context();
-        domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let mut cache = create_cache_context();
         let expected = context.assignment_sources(&target);
         assert!(expected.contains(&target));
@@ -288,7 +284,7 @@ mod test_assignment_sources {
 
     #[test]
     fn assignment_sources_preserve_assignment_eligibility() {
-        let context = domain_casts::context();
+        let context = test_helpers::domain_casts_context();
         let mut cache = create_cache_context();
         let target = PgBuiltInType::int4();
         let assignment = cache.assignment_sources(&context, &target);
@@ -305,8 +301,8 @@ mod test_assignment_sources {
 
     #[test]
     fn assignment_source_keys_separate_full_target_identities() {
-        let mut context = domain_casts::context();
-        let domain = domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let other_schema = TypeReference::from_full_name(FullName::with_schema("other", "amount"));
         let mut cache = create_cache_context();
         // Each target, including same-local-name and array-qualified references,
@@ -361,7 +357,8 @@ mod test_cast_sources {
     use crate::test_helpers::create_cache_context;
 
     use crate::{
-        sem::PgBuiltInType, sem::cast_resolution::CastResolution, test_helpers::domain_casts,
+        sem::{CastResolution, PgBuiltInType},
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -369,7 +366,7 @@ mod test_cast_sources {
     #[case::explicit(true)]
     fn source_sets_are_reused_and_returned_independently(#[case] explicit: bool) {
         let mut cache = create_cache_context();
-        let context = domain_casts::context();
+        let context = test_helpers::domain_casts_context();
         let target = PgBuiltInType::int4();
         let expected = context.cast_sources(&target, explicit);
         let mut first = cache.cast_sources(&context, &target, explicit);
@@ -382,7 +379,7 @@ mod test_cast_sources {
     #[test]
     fn source_keys_separate_targets_and_cast_selectors() {
         let mut cache = create_cache_context();
-        let context = domain_casts::context();
+        let context = test_helpers::domain_casts_context();
         let target = PgBuiltInType::int4();
         let implicit = cache.cast_sources(&context, &target, false);
         let explicit = cache.cast_sources(&context, &target, true);
@@ -399,8 +396,8 @@ mod test_cast_sources {
     #[test]
     fn empty_source_sets_are_cached() {
         let mut cache = create_cache_context();
-        let mut context = domain_casts::context();
-        let broken = domain_casts::domain(&mut context, "broken", None);
+        let mut context = test_helpers::domain_casts_context();
+        let broken = test_helpers::domain(&mut context, "broken", None);
         assert!(cache.cast_sources(&context, &broken, true).is_empty());
         assert!(cache.cast_sources(&context, &broken, true).is_empty());
         assert_eq!(cache.cast_source_computations, 1);
@@ -431,8 +428,8 @@ mod test_argument_rank {
     use crate::test_helpers::create_cache_context;
 
     use crate::{
-        sem::{PgBuiltInType, TypeReference, parameter_resolution::Signature},
-        test_helpers::domain_casts,
+        sem::{PgBuiltInType, Signature, TypeReference},
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -440,7 +437,7 @@ mod test_argument_rank {
     #[case::rejected(PgBuiltInType::bool())]
     fn argument_ranks_cache_success_and_rejection(#[case] source: TypeReference) {
         let mut cache = create_cache_context();
-        let context = domain_casts::context();
+        let context = test_helpers::domain_casts_context();
         let signature = Signature::new(&[PgBuiltInType::int4()], &PgBuiltInType::bool());
         let expected = signature.cast_score(&context, &source, 0);
         assert_eq!(
@@ -457,7 +454,7 @@ mod test_argument_rank {
     #[test]
     fn rank_keys_preserve_function_declarations_and_unrestricted_inputs() {
         let mut cache = create_cache_context();
-        let context = domain_casts::context();
+        let context = test_helpers::domain_casts_context();
         let target = PgBuiltInType::int4();
         let concrete = Signature::new_function(
             std::slice::from_ref(&target),
@@ -500,7 +497,7 @@ mod test_argument_rank {
     #[test]
     fn rank_keys_separate_argument_positions_and_sources() {
         let mut cache = create_cache_context();
-        let context = domain_casts::context();
+        let context = test_helpers::domain_casts_context();
         let signature = Signature::new(
             &[PgBuiltInType::int4(), PgBuiltInType::bool()],
             &PgBuiltInType::bool(),
@@ -529,7 +526,7 @@ mod test_argument_rank {
 mod tests {
     use crate::test_helpers::create_cache_context;
 
-    use crate::{context::ParseContext, test_helpers::analysis_cache};
+    use crate::{context::ParseContext, test_helpers};
 
     #[rstest::rstest]
     #[case::nested("SELECT COALESCE($1::int4, 2) BETWEEN SYMMETRIC 3 AND 1 AS result", 0)]
@@ -549,9 +546,9 @@ mod tests {
         #[case] sql: &str,
         #[case] assignment_computations: usize,
     ) -> testresult::TestResult {
-        let base = analysis_cache::base();
+        let base = test_helpers::base();
         let mut cache = create_cache_context();
-        let first = analysis_cache::analyze(sql, &base, &mut cache)?;
+        let first = test_helpers::analysis_cache_analyze(sql, &base, &mut cache)?;
         assert_eq!(
             cache.assignment_source_computations,
             assignment_computations
@@ -564,7 +561,7 @@ mod tests {
             cache.array_rank_computations,
         );
         assert!(computations.0 + computations.1 + computations.2 > 0);
-        let repeated = analysis_cache::analyze(sql, &base, &mut cache)?;
+        let repeated = test_helpers::analysis_cache_analyze(sql, &base, &mut cache)?;
         assert_eq!(
             (
                 cache.cast_source_computations,
@@ -575,17 +572,18 @@ mod tests {
             ),
             computations
         );
-        let independent = analysis_cache::analyze(sql, &base, &mut create_cache_context())?;
-        analysis_cache::assert_equivalent(&first, &repeated);
-        analysis_cache::assert_equivalent(&first, &independent);
+        let independent =
+            test_helpers::analysis_cache_analyze(sql, &base, &mut create_cache_context())?;
+        test_helpers::assert_equivalent(&first, &repeated);
+        test_helpers::assert_equivalent(&first, &independent);
         Ok(())
     }
 
     #[test]
     fn failed_analysis_does_not_replay_diagnostics_or_constraints() -> testresult::TestResult {
-        let base = analysis_cache::base();
+        let base = test_helpers::base();
         let mut cache = create_cache_context();
-        let rejected = analysis_cache::analyze(
+        let rejected = test_helpers::analysis_cache_analyze(
             "SELECT missing, ($1::int4[])[1] AS result",
             &base,
             &mut cache,
@@ -593,7 +591,7 @@ mod tests {
         assert!(!rejected.context().problems().is_empty());
         assert!(cache.cast_source_computations > 0);
         assert_eq!(cache.assignment_source_computations, 1);
-        let valid = analysis_cache::analyze("SELECT 1 AS result", &base, &mut cache)?;
+        let valid = test_helpers::analysis_cache_analyze("SELECT 1 AS result", &base, &mut cache)?;
         assert!(valid.context().problems().is_empty());
         assert!(
             valid
@@ -602,9 +600,12 @@ mod tests {
                 .parameter(1)
                 .is_none()
         );
-        let independent =
-            analysis_cache::analyze("SELECT 1 AS result", &base, &mut create_cache_context())?;
-        analysis_cache::assert_equivalent(&valid, &independent);
+        let independent = test_helpers::analysis_cache_analyze(
+            "SELECT 1 AS result",
+            &base,
+            &mut create_cache_context(),
+        )?;
+        test_helpers::assert_equivalent(&valid, &independent);
         Ok(())
     }
 }

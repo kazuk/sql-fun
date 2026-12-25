@@ -1,10 +1,15 @@
 //! Lightweight schema-chain fixtures for column rename contracts.
 
 #[cfg(feature = "sqlite")]
-use crate::{
-    AstAndContextPair, ast::Dialect, parse_statements, sem::SemAst,
-    test_helpers::create_cache_context,
-};
+use crate::AstAndContextPair;
+#[cfg(feature = "sqlite")]
+use crate::ast::Dialect;
+#[cfg(feature = "sqlite")]
+use crate::parse_statements;
+#[cfg(feature = "sqlite")]
+use crate::sem::SemAst;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::create_cache_context;
 
 use crate::{
     context::{
@@ -88,7 +93,7 @@ pub(crate) fn bound_columns(expression: &SemScalarExpr) -> Vec<String> {
 }
 #[derive(Default)]
 struct BoundColumns(Vec<String>);
-impl crate::sem::traversal::SemanticVisitorMut for BoundColumns {
+impl crate::sem::SemanticVisitorMut for BoundColumns {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         if let Some((_, column, _)) = expression.namespace_reference() {
             self.0.push(column.as_str().to_owned());
@@ -113,7 +118,7 @@ struct WholeRowColumns<'a, C> {
     context: &'a C,
     columns: Vec<Vec<ColumnName>>,
 }
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for WholeRowColumns<'_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for WholeRowColumns<'_, C> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         if expression.as_whole_row().is_some() {
             self.columns

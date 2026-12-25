@@ -1,11 +1,11 @@
-use crate::catalog_objects::Type;
-use crate::context::ForeignTableInfoRead;
-use crate::context::{
-    ExtensionInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead, ViewDeleteInfoRead,
-    ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
-};
 use crate::{
-    catalog_objects::Table, context::schema_file_context::table_dependency_targets, sem::TableId,
+    catalog_objects::{Table, Type},
+    context::{
+        ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
+        ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
+        schema_file_context::table_dependency_targets,
+    },
+    sem::TableId,
 };
 use std::path::Path;
 
@@ -27,10 +27,8 @@ use crate::{
     sem::{
         CreateFunction, CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection,
         Kind, LanguageDefinition, OperatorDefinition, SourcePathWithSpan, TypeReference, ViewLike,
-        search_path::{
-            expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
-            expand_type_search_path,
-        },
+        expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
+        expand_type_search_path,
     },
 };
 
@@ -471,13 +469,13 @@ fn resolve_type_reference(
 
 #[cfg(test)]
 mod base_parse_context_tests {
-    use crate::{sem::PgBuiltInType, test_helpers::dynamic_types::record};
+    use crate::{sem::PgBuiltInType, test_helpers::record};
 
     use crate::{
         context::{BaseParseContext, ParseContext},
         names::{FullName, OperatorName, SchemaName},
         sem::{TypeDefinition, TypeReference},
-        test_helpers::{TestParseContext, operator_names::lookup_context},
+        test_helpers::{TestParseContext, lookup_context},
     };
 
     #[rstest::rstest]

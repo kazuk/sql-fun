@@ -297,9 +297,11 @@ impl<C: ParseContext> DescribeTarget for TypeTarget<'_, C> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{schema_cache::test_helpers::SchemaProject, test_helpers::heavy};
     #[cfg(feature = "sqlite")]
-    use crate::{session::describe_object::describe, test_helpers::sqlite_schema};
+    use crate::session::describe_object::describe;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::sqlite_schema;
+    use crate::{schema_cache::SchemaProject, test_helpers::heavy};
 
     #[tokio::test(flavor = "multi_thread")]
     async fn describe_type_round_trips_listed_definitions() {

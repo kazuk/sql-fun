@@ -5,8 +5,10 @@
 mod test_helpers;
 
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::context::{BaseParseContext, ParseContext};
-use ::sql_fun_sqlast::sem::PgBuiltInType;
+use ::sql_fun_sqlast::{
+    context::{BaseParseContext, ParseContext},
+    sem::PgBuiltInType,
+};
 use std::collections::BTreeMap;
 
 #[rstest::rstest]

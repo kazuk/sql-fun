@@ -229,7 +229,7 @@ impl DescribeTarget for ForeignTableTarget<'_> {
 }
 
 const fn foreign_key_action(action: &ForeignKeyAction) -> DescribeForeignKeyAction {
-    use DescribeForeignKeyAction as Wire;
+    use self::DescribeForeignKeyAction as Wire;
     match action {
         ForeignKeyAction::NoAction => Wire::NoAction,
         ForeignKeyAction::Restrict => Wire::Restrict,
@@ -306,7 +306,7 @@ fn inline_constraints(
     catalog: &dyn BaseParseContext,
     column: &ColumnDefinition,
 ) -> Result<Vec<DescribeTableConstraint>, JsonRpcError> {
-    use DescribeTableConstraintKind as Wire;
+    use self::DescribeTableConstraintKind as Wire;
     let mut result = Vec::new();
     for (position, constraint) in column.constraints().iter().enumerate() {
         let (name, definition) = match constraint {
@@ -416,7 +416,7 @@ impl<C: ParseContext> TableTarget<'_, C> {
         name: &str,
         constraint: &Constraint,
     ) -> Result<DescribeTableConstraint, JsonRpcError> {
-        use DescribeTableConstraintKind as Wire;
+        use self::DescribeTableConstraintKind as Wire;
         let kind = match constraint {
             Constraint::Check(check) => Wire::Check(DescribeCheckConstraint::new(
                 expression(self.catalog, check.expression())?,

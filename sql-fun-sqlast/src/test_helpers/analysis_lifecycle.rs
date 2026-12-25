@@ -5,8 +5,7 @@ use crate::{
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, MembershipExpr,
-        OperatorDefinition, PgBuiltInType, SelectStatement, SemAst, SemScalarExpr,
-        traversal::SemanticVisitor,
+        OperatorDefinition, PgBuiltInType, SelectStatement, SemAst, SemScalarExpr, SemanticVisitor,
     },
     test_helpers::{
         create_cache_context,

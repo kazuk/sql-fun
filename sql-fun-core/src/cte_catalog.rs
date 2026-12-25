@@ -1,5 +1,9 @@
 mod error;
+#[cfg(test)]
+mod fingerprint_tests;
 mod params;
+#[cfg(test)]
+mod resolve_tests;
 
 pub use self::{
     error::{
@@ -462,8 +466,8 @@ impl CteCatalog<'_> {
 #[cfg(test)]
 mod cte_catalog_is_cte_catalog_tests {
     use crate::CteCatalog;
-    use serde_json::Value as JsonValue;
-    use testresult::TestResult;
+    use ::serde_json::Value as JsonValue;
+    use ::testresult::TestResult;
 
     #[test]
     fn test_cte_catalog_format_version_missing() -> TestResult {
@@ -527,8 +531,8 @@ impl CteCatalog<'_> {
 #[cfg(test)]
 mod cte_catalog_into_entries_tests {
     use crate::CteCatalog;
-    use serde_json::Value as JsonValue;
-    use testresult::TestResult;
+    use ::serde_json::Value as JsonValue;
+    use ::testresult::TestResult;
 
     #[test]
     fn test_into_entries_simple() -> TestResult {
@@ -604,11 +608,11 @@ impl CteCatalog<'_> {
 
 #[cfg(test)]
 mod cte_catalog_deserialize_file_to_value_tests {
-    use crate::CteCatalog;
-    use serde_json::json;
+    use crate::{CteCatalog, test_helpers};
+    use ::serde_json::json;
+    use ::tempfile::NamedTempFile;
+    use ::testresult::TestResult;
     use std::{ffi::OsStr, io::Write};
-    use tempfile::NamedTempFile;
-    use testresult::TestResult;
 
     #[test]
     fn deserialize_file_to_value_json() -> TestResult {
@@ -653,27 +657,6 @@ mod cte_catalog_deserialize_file_to_value_tests {
         assert!(CteCatalog::deserialize_file_to_value(file.path()).is_err());
         Ok(())
     }
-
-    mod test_helpers {
-        pub(super) fn catalog_yaml(
-            malformed: bool,
-        ) -> testresult::TestResult<::tempfile::NamedTempFile> {
-            let file = ::tempfile::NamedTempFile::with_suffix(".yaml")?;
-            let text = if malformed {
-                "cte: [unfinished"
-            } else {
-                r"cte:
-  users: &users
-    query: |
-      SELECT id
-      FROM users
-  alias: *users
-"
-            };
-            std::fs::write(file.path(), text)?;
-            Ok(file)
-        }
-    }
 }
 
 impl CteCatalog<'_> {
@@ -705,8 +688,8 @@ impl CteCatalog<'_> {
 
 #[cfg(test)]
 mod cte_catalog_load_from_tests {
-    use assert_matches::assert_matches;
-    use testresult::TestResult;
+    use ::assert_matches::assert_matches;
+    use ::testresult::TestResult;
 
     use crate::test_helpers::{TestProjectDir, write_cte_catalog_toml};
 
@@ -801,7 +784,7 @@ impl CteCatalog<'_> {
 
 #[cfg(test)]
 mod cte_catalog_build_dependency_graph_tests {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         CteCatalog, CteCatalogCheckError, CteName,
@@ -885,7 +868,7 @@ impl CteCatalog<'_> {
 
 #[cfg(test)]
 mod cte_ctalog_fixup_parameters_tests {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         CteCatalog, CteName,
@@ -970,7 +953,7 @@ impl CteCatalog<'_> {
 
 #[cfg(test)]
 mod cte_catalog_check_dependencies_exist_tests {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         cte_catalog::{CteCatalog, CteCatalogCheckError, CteName},
@@ -1017,7 +1000,7 @@ impl CteCatalog<'_> {
 
 #[cfg(test)]
 mod cte_catalog_check_unused_definition_tests {
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     use crate::{
         CteCatalog, CteCatalogCheckError, CteName,
@@ -1154,9 +1137,9 @@ impl CteCatalog<'_> {
 
 #[cfg(test)]
 mod cte_catalog_load_tests {
-    use assert_matches::assert_matches;
+    use ::assert_matches::assert_matches;
+    use ::testresult::TestResult;
     use std::path::Path;
-    use testresult::TestResult;
 
     use crate::{
         CteCatalog, CteCatalogError, CteName,
@@ -1270,9 +1253,6 @@ impl CteCatalog<'_> {
         Ok(ResolvedCteCatalog::new(&parameters, &state.queries))
     }
 }
-
-#[cfg(test)]
-mod resolve_tests;
 
 /// resolved CTE catalog
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -1440,6 +1420,3 @@ mod test_resolved_cte_catalog {
         assert_eq!(hints.len(), 1);
     }
 }
-
-#[cfg(test)]
-mod fingerprint_tests;

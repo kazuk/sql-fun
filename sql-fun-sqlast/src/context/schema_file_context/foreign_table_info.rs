@@ -1,28 +1,23 @@
-use crate::catalog_objects::Type;
-use crate::context::schema_file_context::layered_map::Definition;
-use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
-use crate::context::{ForeignTableBinding, FrozenBaseContext};
-use crate::context::{TypeInfoWrite, schema_file_context::table_rename::RenameUpdates};
-use crate::names::ColumnName;
-use crate::sem::ForeignActions;
-use crate::sem::Kind;
-use crate::sem::TypeReference;
-use crate::sem::{ActivationChange, ActivationOutcome, ColumnRename};
-use crate::sem::{RemovalCause, SourcePathWithSpan};
 use crate::{
     ast::ObjectKind,
+    catalog_objects::Type,
     context::{
-        ExtensionInfoRead, ForeignTableInfoRead, ForeignTableInfoWrite, GetSourcePathWithSpanOpt,
-        TypeInfoRead,
+        ExtensionInfoRead, ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite,
+        FrozenBaseContext, GetSourcePathWithSpanOpt, TypeInfoRead, TypeInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
+        schema_file_context::{
+            SchemaCatalog, SchemaFileContext, layered_map::Definition, table_rename::RenameUpdates,
+        },
     },
-    names::FullName,
+    names::{ColumnName, FullName},
     sem::{
-        AnalysisError, CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType,
-        ExtensionMembershipChange, ForeignTableDefinition, ForeignTableId, OwnershipIdentity,
+        ActivationChange, ActivationOutcome, AnalysisError, ColumnRename, CompositeFieldCollection,
+        CompositeFieldDefinition, CreateCompositeType, ExtensionMembershipChange, ForeignActions,
+        ForeignTableDefinition, ForeignTableId, Kind, OwnershipIdentity, RemovalCause,
+        SourcePathWithSpan, TypeReference,
     },
 };
 use std::sync::Arc;
@@ -100,7 +95,7 @@ mod test_rename_updates_view_source_but_keeps_output {
     use crate::{
         context::ViewInfoRead,
         names::{ColumnName, FullName},
-        test_helpers::statements::foreign_schema,
+        test_helpers::foreign_schema,
     };
     #[test]
     fn rename_updates_view_source_but_keeps_output() -> testresult::TestResult {
@@ -286,9 +281,7 @@ mod relocation_tests {
         context::{ForeignServerInfoRead, ForeignTableInfoRead, ParseContext},
         names::FullName,
         test_helpers::{
-            ownership::apply_ownership_sql,
-            schema_creation::child,
-            statements::{foreign_schema, schema_postgres},
+            apply_ownership_sql, foreign_schema, schema_creation_child as child, schema_postgres,
         },
     };
 
@@ -439,9 +432,7 @@ mod tests {
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, RemovalCause},
         test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_creation::child,
-            statements::schema_postgres,
+            apply_ownership_sql, ownership_context, schema_creation_child as child, schema_postgres,
         },
     };
 

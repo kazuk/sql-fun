@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use sql_fun_core::ExtensionScriptSettings;
-use sql_fun_sqlast::{
+use ::sql_fun_core::ExtensionScriptSettings;
+use ::sql_fun_sqlast::{
     PostgresDialect,
     syn::{KeywordKind, Opt},
 };
@@ -62,7 +62,7 @@ mod tests {
     use crate::{
         schema_cache::extension_script::prepare, test_helpers::extension_script_with_control,
     };
-    use sql_fun_core::ExtensionScriptSettings;
+    use ::sql_fun_core::ExtensionScriptSettings;
     use std::collections::HashMap;
 
     #[test]

@@ -1,5 +1,5 @@
 mod binary_cast_candidate;
-pub(crate) use binary_cast_candidate::BinaryCastCandidate;
+pub(crate) use self::binary_cast_candidate::BinaryCastCandidate;
 
 use crate::{
     names::OperatorName,

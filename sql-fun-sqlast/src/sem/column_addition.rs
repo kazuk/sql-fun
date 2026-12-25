@@ -1,15 +1,14 @@
 //! Completed additions and staged catalog effects, without mutating the analysis environment.
 
-use crate::names::LocalName;
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Column as AstColumn,
-        ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
-        ddl::AlterOperation,
+        AlterCommand as AstAlterCommand, AlterOperation, AlterRelation as AstAlterRelation,
+        Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect,
+        TableConstraint as AstTableConstraint,
     },
     catalog_objects::Table,
     context::ParseContext,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
         Constraint, ConstraintNames, CreateIndex, CreateTable, ForeignKeyIndexScope, Kind, SemAst,
@@ -105,16 +104,16 @@ impl ColumnAddition {
 
 #[cfg(test)]
 mod declaration_tests {
-    use crate::{ast::Dialect, test_helpers::checks};
+    use crate::{ast::Dialect, test_helpers};
 
     #[test]
     fn an_existing_column_skip_does_not_resolve_the_requested_type() -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer)",
         )?
         .into_context();
-        let pair = checks::apply(
+        let pair = test_helpers::checks_apply(
             context,
             "ALTER TABLE t ADD COLUMN IF NOT EXISTS a no_such_type, ADD COLUMN b integer",
         )?;
@@ -149,20 +148,20 @@ impl ColumnAddition {
 
 #[cfg(test)]
 mod ast_support_tests {
-    use crate::{ast::Dialect, test_helpers::checks};
+    use crate::{ast::Dialect, test_helpers};
 
     #[rstest::rstest]
     #[case::generated("ALTER TABLE t ADD COLUMN b integer GENERATED ALWAYS AS(a + 1) STORED")]
     #[case::identity("ALTER TABLE t ADD COLUMN b bigint GENERATED ALWAYS AS IDENTITY")]
     #[should_panic(expected = "ADD COLUMN")]
     fn deferred_declarations_cannot_be_published_as_ordinary_columns(#[case] sql: &str) {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer)",
         )
         .unwrap()
         .into_context();
-        checks::apply(context, sql).unwrap();
+        test_helpers::checks_apply(context, sql).unwrap();
     }
 }
 
@@ -847,7 +846,8 @@ mod schema_chain_tests {
         context::{BaseParseContext, IndexInfoRead, ParseContext},
         names::{ColumnName, FullName, TableName},
         sem::{AlterTable, PgBuiltInType},
-        test_helpers::{checks, public_analysis, schema_layer},
+        test_helpers,
+        test_helpers::schema_layer,
     };
 
     #[rstest::rstest]
@@ -858,16 +858,16 @@ mod schema_chain_tests {
         #[case] actions: &str,
         #[case] name: &str,
     ) -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a text)",
         )?
         .into_context();
-        let base = checks::apply(context, "CREATE INDEX old_idx ON t(a)")?
+        let base = test_helpers::checks_apply(context, "CREATE INDEX old_idx ON t(a)")?
             .into_context()
             .freeze();
         let context = schema_layer(std::path::Path::new("mixed.sql"), &base);
-        let pair = checks::apply(context, &format!("ALTER TABLE t {actions}"))?;
+        let pair = test_helpers::checks_apply(context, &format!("ALTER TABLE t {actions}"))?;
         let statement = pair.ast().alter_table_statement().unwrap();
         assert!(
             statement.validate_analysis().is_ok(),
@@ -890,7 +890,7 @@ mod schema_chain_tests {
         let index = FullName::with_schema("public", "old_idx");
         assert!(base.get_index_impl(&index).is_some());
         assert!(pair.context().get_index_impl(&index).is_none());
-        let pair = checks::apply(pair.into_context(), "SELECT * FROM t")?;
+        let pair = test_helpers::checks_apply(pair.into_context(), "SELECT * FROM t")?;
         let column = pair
             .ast()
             .select_statement()
@@ -903,13 +903,17 @@ mod schema_chain_tests {
 
     #[test]
     fn rejected_addition_preserves_column_and_index() -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer, b integer)",
         )?
         .into_context();
-        let context = checks::apply(context, "CREATE INDEX old_idx ON t(a)")?.into_context();
-        let pair = checks::apply(context, "ALTER TABLE t DROP COLUMN a, ADD COLUMN b integer")?;
+        let context =
+            test_helpers::checks_apply(context, "CREATE INDEX old_idx ON t(a)")?.into_context();
+        let pair = test_helpers::checks_apply(
+            context,
+            "ALTER TABLE t DROP COLUMN a, ADD COLUMN b integer",
+        )?;
         assert!(!pair.context().problems().is_empty());
         assert!(
             pair.context()
@@ -932,16 +936,16 @@ mod schema_chain_tests {
         #[case] target: &str,
         #[case] accepted: bool,
     ) -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer)",
         )?
         .into_context();
-        let context =
-            checks::apply(context, "CREATE UNIQUE INDEX original ON t(a)")?.into_context();
+        let context = test_helpers::checks_apply(context, "CREATE UNIQUE INDEX original ON t(a)")?
+            .into_context();
         let original = FullName::with_schema("public", "original");
         let id = context.get_index_impl(&original).unwrap().id();
-        let pair = checks::apply(
+        let pair = test_helpers::checks_apply(
             context,
             &format!(
                 "ALTER TABLE t ADD CONSTRAINT adopted UNIQUE USING INDEX original, CLUSTER ON {target}"
@@ -972,14 +976,14 @@ mod schema_chain_tests {
 
     #[test]
     fn addition_updates_later_queries_and_preserves_the_base_layer() -> testresult::TestResult {
-        let base = checks::apply(
-            checks::context(Dialect::postgres()),
+        let base = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer)",
         )?
         .into_context()
         .freeze();
         let context = schema_layer(std::path::Path::new("add.sql"), &base);
-        let pair = checks::apply(
+        let pair = test_helpers::checks_apply(
             context,
             "ALTER TABLE t ADD COLUMN b integer NOT NULL DEFAULT 1",
         )?;
@@ -1004,7 +1008,7 @@ mod schema_chain_tests {
             context.get_table(&name).unwrap().alter_statements().len(),
             1
         );
-        let pair = checks::apply(context, "SELECT b FROM t")?;
+        let pair = test_helpers::checks_apply(context, "SELECT b FROM t")?;
         assert!(
             pair.context().problems().is_empty(),
             "{:?}",
@@ -1044,12 +1048,12 @@ mod schema_chain_tests {
         #[case] sql: &str,
         #[case] applicable: bool,
     ) -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer)",
         )?
         .into_context();
-        let statement = public_analysis::statement(sql, Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(sql, Dialect::postgres());
         let pair = AlterTable::analyze(&statement, context)?;
         assert_eq!(
             pair.ast()
@@ -1069,7 +1073,7 @@ mod schema_chain_tests {
         assert_eq!(table.has_column(&ColumnName::from("b")), applicable);
         assert_eq!(table.alter_statements().len(), usize::from(applicable));
         assert!(
-            checks::apply(context, "SELECT a FROM t")?
+            test_helpers::checks_apply(context, "SELECT a FROM t")?
                 .context()
                 .problems()
                 .is_empty()
@@ -1108,12 +1112,12 @@ mod schema_chain_tests {
         #[case] sql: &str,
         #[case] applicable: bool,
     ) -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer)",
         )?
         .into_context();
-        let pair = checks::apply(context, sql)?;
+        let pair = test_helpers::checks_apply(context, sql)?;
         assert_eq!(
             pair.ast()
                 .alter_table_statement()
@@ -1136,10 +1140,13 @@ mod schema_chain_tests {
     -> testresult::TestResult {
         use crate::{
             context::{IndexInfoRead, TableInfoRead},
-            test_helpers::foreign_keys as fk,
+            test_helpers,
         };
-        let context = fk::apply(fk::parents(), "CREATE TABLE a.t(a integer)");
-        let pair = checks::apply(
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::parents(),
+            "CREATE TABLE a.t(a integer)",
+        );
+        let pair = test_helpers::checks_apply(
             context,
             "ALTER TABLE a.t ADD COLUMN b integer CONSTRAINT added_reference REFERENCES parent, ADD COLUMN c integer CONSTRAINT added_key UNIQUE",
         )?;
@@ -1163,7 +1170,7 @@ mod schema_chain_tests {
                 .as_foreign_key()
                 .unwrap()
                 .target_table(pair.context()),
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
         assert!(
             pair.context()
@@ -1171,7 +1178,7 @@ mod schema_chain_tests {
                 .is_some()
         );
         let mut context = pair.into_context();
-        fk::reversed_path(&mut context);
+        test_helpers::reversed_path(&mut context);
         let table = context
             .get_table_impl(&FullName::with_schema("a", "t"))
             .unwrap();
@@ -1182,9 +1189,9 @@ mod schema_chain_tests {
                 .as_foreign_key()
                 .unwrap()
                 .target_table(&context),
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
-        let pair = checks::apply(
+        let pair = test_helpers::checks_apply(
             context,
             "ALTER TABLE a.t ADD COLUMN d integer, ADD COLUMN e integer CONSTRAINT added_key UNIQUE",
         )?;
@@ -1215,9 +1222,13 @@ mod schema_chain_tests {
         #[case] sql: &str,
         #[case] applicable: bool,
     ) -> testresult::TestResult {
-        use crate::{context::SequenceInfoRead, test_helpers::serial};
-        let context = checks::apply(serial::context(), "CREATE TABLE t(a integer)")?.into_context();
-        let pair = checks::apply(context, sql)?;
+        use crate::{context::SequenceInfoRead, test_helpers};
+        let context = test_helpers::checks_apply(
+            test_helpers::serial_context(),
+            "CREATE TABLE t(a integer)",
+        )?
+        .into_context();
+        let pair = test_helpers::checks_apply(context, sql)?;
         assert_eq!(
             pair.ast()
                 .alter_table_statement()
@@ -1249,12 +1260,12 @@ mod schema_chain_tests {
         #[case] sql: &str,
         #[case] applicable: bool,
     ) -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::sqlite()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::sqlite()),
             "CREATE TABLE t(a integer)",
         )?
         .into_context();
-        let pair = checks::apply(context, sql)?;
+        let pair = test_helpers::checks_apply(context, sql)?;
         let statement = pair.ast().alter_table_statement().unwrap();
         assert_eq!(
             statement.validate_analysis().is_ok(),

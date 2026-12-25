@@ -1,16 +1,11 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::ColumnCollection;
-use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation,
+        AlterCommand as AstAlterCommand, AlterDefinition as AstAlterDefinition,
+        AlterOperation as AstAlterOperation, AlterRelation as AstAlterRelation,
         AlterRelationKind as AstAlterRelationKind, Expr as AstExpr,
-        TableConstraint as AstTableConstraint,
-        ddl::{
-            AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation,
-            PostgresAlterCommand as AstPostgresAlterCommand,
-        },
+        PostgresAlterCommand as AstPostgresAlterCommand, TableConstraint as AstTableConstraint,
     },
     catalog_objects::Table,
     context::ParseContext,
@@ -18,9 +13,11 @@ use crate::{
     sem::{
         AccessMethodDefinition, AlterColumnAttributes, AlterObjSubCommand, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, ColumnAttributeAction, ColumnAttributeBinding,
-        ColumnDefinition, Constraint, DefaultColumnConstraint, FromClause, IndexStorageChange,
-        IndexStorageParameter, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
-        SemScalarExpr, SourcePathWithSpan, ViewAlterRejection, ViewLike, WithClause,
+        ColumnCollection, ColumnDefinition, Constraint, DefaultColumnConstraint, ForeignAction,
+        ForeignAlterProblem, FromClause, IndexStorageChange, IndexStorageParameter,
+        OwnerSpecification, ResolutionFailure, ScalarAnalysisContext, SemScalarExpr,
+        SourcePathWithSpan, ViewAlterRejection, ViewLike, WithClause,
+        create_foreign_table::ActionResult,
         problem::{IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -99,10 +96,9 @@ impl AlterObjSubCommand {
 
 #[cfg(test)]
 mod test_analyze_alter_obj_change_owner {
-    use crate::test_helpers::{
-        alter_syntax,
-        ownership::{apply_ownership_sql, ownership_context},
-        schema_creation,
+    use crate::{
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -110,7 +106,7 @@ mod test_analyze_alter_obj_change_owner {
         let mut context =
             apply_ownership_sql(ownership_context(), "CREATE TABLE table1(a integer)")?
                 .into_context();
-        let result = schema_creation::analyze_alter(&mut context, &alter_syntax::owner()?)?;
+        let result = test_helpers::analyze_alter(&mut context, &test_helpers::owner()?)?;
         assert!(
             result
                 .alter_table_statement()
@@ -144,13 +140,13 @@ impl AlterObjSubCommand {
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_drop_missing_column {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::column_rename;
+    use crate::test_helpers;
 
     #[cfg(feature = "sqlite")]
     #[test]
     fn test_analyze_sqlite_alter_table_reports_drop_missing_column() {
-        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
-        let (_, context) = column_rename::sqlite(context, "alter table users drop column missing")
+        let context = test_helpers::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
+        let (_, context) = test_helpers::sqlite(context, "alter table users drop column missing")
             .expect("sqlite alter table should analyze")
             .into_parts();
         assert_eq!(context.problems().len(), 1);
@@ -160,13 +156,13 @@ mod test_analyze_sqlite_alter_table_reports_drop_missing_column {
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_existing_column {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::column_rename;
+    use crate::test_helpers;
 
     #[cfg(feature = "sqlite")]
     #[test]
     fn test_analyze_sqlite_alter_table_reports_existing_column() {
-        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
-        let (_, context) = column_rename::sqlite(context, "alter table users add column name text")
+        let context = test_helpers::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
+        let (_, context) = test_helpers::sqlite(context, "alter table users add column name text")
             .expect("sqlite alter table should analyze")
             .into_parts();
         assert_eq!(context.problems().len(), 1);
@@ -262,13 +258,13 @@ mod test_analyze_alter_obj_column_default {
         sem::{
             AlterObjSubCommand, AlterTable, ColumnConstraintTrait, ScalarConstExpr, SemScalarExpr,
         },
-        test_helpers::{column_attributes, public_analysis},
+        test_helpers,
     };
 
     #[test]
     fn test_analyze_alter_obj_column_default() -> testresult::TestResult {
-        let context = column_attributes::seed("CREATE TABLE table1(value integer)", "17")?;
-        let syntax = public_analysis::statement(
+        let context = test_helpers::seed("CREATE TABLE table1(value integer)", "17")?;
+        let syntax = test_helpers::public_analysis_statement(
             "ALTER TABLE table1 ALTER COLUMN value SET DEFAULT 0",
             Dialect::postgres(),
         );
@@ -613,16 +609,12 @@ impl AlterObjSubCommand {
 
 #[cfg(test)]
 mod column_attribute_tests {
-    use crate::{
-        ast::Dialect,
-        sem::AlterTable,
-        test_helpers::{column_attributes as test_helpers, public_analysis},
-    };
+    use crate::{ast::Dialect, sem::AlterTable, test_helpers};
 
     #[test]
     fn scheduled_analysis_resolves_column_attributes() -> testresult::TestResult {
         let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
-        let syntax = public_analysis::statement(
+        let syntax = test_helpers::public_analysis_statement(
             "ALTER TABLE t ALTER a SET STATISTICS 42",
             Dialect::postgres(),
         );

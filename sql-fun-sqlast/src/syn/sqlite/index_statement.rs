@@ -104,8 +104,7 @@ impl OptimizeStatement {
 
 #[cfg(test)]
 mod test_index_names {
-    use crate::syn::sqlite::Stmt;
-    use crate::test_helpers::SqliteSynBuilder;
+    use crate::{syn::sqlite::Stmt, test_helpers::SqliteSynBuilder};
 
     #[rstest::rstest]
     #[case::create("CREATE INDEX aux.idx ON items(id)")]

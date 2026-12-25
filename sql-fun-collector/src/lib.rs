@@ -5,7 +5,7 @@
 
 mod sorted;
 
-pub use sorted::{
+pub use self::sorted::{
     ExtractKey, ExtractKeyWithContext, OrderError, SortOrder, Sorted, SortedSlice, SortedSliceView,
     SortedVec,
 };

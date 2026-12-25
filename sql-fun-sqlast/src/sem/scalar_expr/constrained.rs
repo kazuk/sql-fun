@@ -1,13 +1,12 @@
 use crate::sem::{
     AnalysisError, FuncCallExpr, IndirectionExpr, InputTypeConstraint, OperatorIdentity,
     ParameterConstraints, ParseContext, QueryNameResolution, ResolvedOperator, ResolvedTypes,
-    SemScalarExpr, TypeReference,
+    SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
     scalar_expr::{
         TypeCastExpr,
         cast_expr::{ConversionNullability, ConversionRoutineMetadata},
         func_call::FunctionBinding,
     },
-    traversal::{SemanticVisitor, SemanticVisitorMut},
 };
 
 /// A parameter-dependent expression whose admissible types remain SQL constraints.
@@ -251,7 +250,7 @@ mod test_conversion_routine_structure {
             CastContext, ConstrainedExpr, InputTypeConstraint, PgBuiltInType, ResolvedCast,
             ScalarConstExpr, SemScalarExpr, scalar_expr::TypeCastExpr,
         },
-        test_helpers::cast_catalog::{assert_same_cast_structure, function_cast},
+        test_helpers::{assert_same_cast_structure, function_cast},
     };
 
     #[test]

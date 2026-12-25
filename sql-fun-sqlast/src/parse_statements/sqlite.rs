@@ -103,7 +103,8 @@ impl Iterator for SqliteStatements<'_> {
     }
 }
 
-#[cfg(all(test, feature = "workaround_turso_9791"))]
+#[cfg(feature = "workaround_turso_9791")]
+#[cfg(test)]
 mod diagnostic_tests {
     #[cfg(feature = "sqlite")]
     use crate::parse_statements::sqlite::parse;

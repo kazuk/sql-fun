@@ -1,0 +1,16 @@
+id: module-order
+valid:
+  - 'mod first; pub mod second; use crate::Item;'
+  - 'fn f() { use crate::Item; } mod child;'
+  - 'mod nested { use crate::Item; } mod sibling;'
+  - 'use crate::Item; mod nested { mod child; }'
+invalid:
+  - 'use crate::Item; mod child;'
+  - 'pub use self::child::Item; struct Other; pub mod child;'
+  - |
+    pub(crate) use crate::Item;
+    // A distant import still counts.
+    const N: usize = 1;
+    #[cfg(unix)]
+    pub(in crate::a) mod child;
+  - 'mod nested { use ::serde::*; pub(super) mod child; }'

@@ -95,15 +95,16 @@ mod tests {
         },
         names::FullName,
         sem::{AnalysisError, OwnershipIdentity, TypeReference},
-        test_helpers::{TestParseContext, schema_creation, search_path::search_path},
+        test_helpers,
+        test_helpers::{TestParseContext, search_path},
     };
 
     fn fixture() -> Result<FrozenBaseContext, AnalysisError> {
         let mut inventory = TestParseContext::default();
         inventory.set_search_path(&search_path(&["public", "other"]));
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
-        let mut install = schema_creation::apply(
-            schema_creation::child(inventory.freeze()),
+        let mut install = test_helpers::apply(
+            test_helpers::schema_creation_child(inventory.freeze()),
             "CREATE SCHEMA other;
              CREATE EXTENSION another_extension;
              CREATE FUNCTION public.lexize(internal, internal, internal, internal)
@@ -113,7 +114,7 @@ mod tests {
              CREATE TEXT SEARCH DICTIONARY other.member (TEMPLATE = public.shared);",
         )?;
         install.enter_extension_script("dictionary_probe", Some("public"));
-        let installed = schema_creation::apply(
+        let installed = test_helpers::apply(
             install,
             "CREATE TEXT SEARCH DICTIONARY public.member (TEMPLATE = public.shared);",
         )?;
@@ -138,7 +139,10 @@ mod tests {
         let before_dependents = parent.direct_dependents(&dictionary);
         let before_template = parent.direct_dependents(&template);
 
-        let removed = schema_creation::apply(schema_creation::child(parent.clone()), drop_sql)?;
+        let removed = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            drop_sql,
+        )?;
         assert_clean(&removed);
         assert!(removed.text_search_dictionary(&name).is_none());
         assert!(removed.text_search_template(&shared).is_some());
@@ -158,7 +162,7 @@ mod tests {
         );
         assert_visible(&removed, std::slice::from_ref(&other));
 
-        let recreated = schema_creation::apply(
+        let recreated = test_helpers::apply(
             removed,
             "CREATE TEXT SEARCH DICTIONARY public.member (TEMPLATE = public.replacement);",
         )?;
@@ -209,15 +213,15 @@ mod tests {
         let template = DependencyIdentity::TextSearchTemplate(shared.clone());
         let extension = DependencyIdentity::Extension("dictionary_probe".into());
 
-        let detached = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let detached = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER EXTENSION dictionary_probe DROP TEXT SEARCH DICTIONARY member;",
         )?;
         assert_clean(&detached);
         assert_eq!(detached.extension_membership(&member), None);
         assert_normal_dependency(&detached, &dictionary, &template);
 
-        let attached = schema_creation::apply(
+        let attached = test_helpers::apply(
             detached,
             "ALTER EXTENSION dictionary_probe ADD TEXT SEARCH DICTIONARY public.member;",
         )?;
@@ -235,12 +239,12 @@ mod tests {
                 })
         );
 
-        let detached = schema_creation::apply(
+        let detached = test_helpers::apply(
             attached,
             "ALTER EXTENSION dictionary_probe DROP TEXT SEARCH DICTIONARY member;",
         )?;
         assert_clean(&detached);
-        let removed = schema_creation::apply(detached, "DROP EXTENSION dictionary_probe;")?;
+        let removed = test_helpers::apply(detached, "DROP EXTENSION dictionary_probe;")?;
         assert_clean(&removed);
         assert_eq!(removed.extension_membership(&member), None);
         assert_eq!(
@@ -267,7 +271,7 @@ mod tests {
     fn rejected_membership_preserves_child_and_parent(#[case] sql: &str) -> testresult::TestResult {
         let parent = fixture()?;
         let baseline = fixture()?;
-        let child = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
+        let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), sql)?;
         assert_eq!(child.problems().len(), 1);
         for catalog in [&parent as &dyn BaseParseContext, &child] {
             for name in [

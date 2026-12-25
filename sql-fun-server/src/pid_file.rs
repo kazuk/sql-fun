@@ -5,7 +5,9 @@ use std::{
 };
 
 #[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 
 use crate::{Args, ServerError};
 use ::sql_fun_core::RegistrationLock;
@@ -39,7 +41,7 @@ impl Drop for PidFile {
 
 #[cfg(test)]
 mod drop_tests {
-    use crate::test_helpers::pid_file::PidFileFixture;
+    use crate::test_helpers::PidFileFixture;
 
     #[test]
     fn owner_drop_preserves_replacement() -> ::testresult::TestResult {
@@ -237,7 +239,7 @@ impl PidFile {
 mod publication_tests {
     use crate::{
         pid_file::{PidFile, TemporaryName},
-        test_helpers::pid_file::PidFileFixture,
+        test_helpers::PidFileFixture,
     };
     use std::io::Write;
 
@@ -443,7 +445,7 @@ impl PidFile {
 
 #[cfg(test)]
 mod registration_tests {
-    use crate::test_helpers::pid_file::PidFileFixture;
+    use crate::test_helpers::PidFileFixture;
     use std::sync::Barrier;
 
     #[test]
@@ -551,7 +553,7 @@ impl PidFile {
 
 #[cfg(test)]
 mod stale_removal_tests {
-    use crate::{pid_file::PidFile, test_helpers::pid_file::PidFileFixture};
+    use crate::{pid_file::PidFile, test_helpers::PidFileFixture};
     use std::fs::File;
 
     #[test]

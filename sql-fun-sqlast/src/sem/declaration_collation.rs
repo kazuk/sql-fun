@@ -106,9 +106,9 @@ mod tests {
             CatalogNameLookup, TypeDefinition, TypeReference,
             declaration_collation::DeclarationCollation,
         },
+        test_helpers,
         test_helpers::{
-            TestParseContext, collate, declaration_collation::context,
-            ownership::apply_ownership_sql,
+            TestParseContext, apply_ownership_sql, declaration_collation_context as context,
         },
     };
 
@@ -154,7 +154,7 @@ mod tests {
         #[case] code: Option<&str>,
         #[values(false, true)] unresolved_type: bool,
     ) -> testresult::TestResult {
-        let mut context = collate::context(Dialect::postgres());
+        let mut context = test_helpers::collate_context(Dialect::postgres());
         let name = FullName::from_local_name("missing");
         let lookup = if ambiguous {
             CatalogNameLookup::ambiguous(

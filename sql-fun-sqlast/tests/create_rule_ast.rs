@@ -1,7 +1,9 @@
 //! Public syntax/classification boundary for `PostgreSQL` CREATE RULE.
 
-use ::sql_fun_sqlast::ast::{CteDefinition, Dialect, HaveWithClause, StatementKind};
-use ::sql_fun_sqlast::parse_statements;
+use ::sql_fun_sqlast::{
+    ast::{CteDefinition, Dialect, HaveWithClause, StatementKind},
+    parse_statements,
+};
 
 #[rstest::rstest]
 #[case::select("CREATE RULE r AS ON SELECT TO absent DO INSTEAD SELECT 1")]

@@ -5,7 +5,7 @@ use std::{
     str::FromStr,
 };
 
-use either::Either;
+use ::either::Either;
 
 use crate::{
     PostgresExtensionsCollection, PostgresVersion, SqlDialect, SqlFunArgs, SqlFunArgsError,
@@ -153,7 +153,7 @@ impl SqlFunMetadataCollection {
         source: &str,
         path_hint: P,
     ) -> Result<Self, MetadataError> {
-        use MetadataError as Error;
+        use self::MetadataError as Error;
         let cargo_metadata: toml::Value = toml::from_str(source)?;
         let Some(package) = cargo_metadata.get("package") else {
             Error::metadata_load_from_file(

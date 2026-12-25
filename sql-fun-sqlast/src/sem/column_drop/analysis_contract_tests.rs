@@ -1,8 +1,5 @@
 //! Public analysis API, dependency classification and catalog-purity contracts.
 
-#[cfg(feature = "sqlite")]
-use crate::test_helpers::alter_table;
-
 use crate::{
     ast::Dialect,
     context::{
@@ -13,7 +10,7 @@ use crate::{
     sem::{
         AlterTable, ColumnDropOutcome, DropDependencyDecision, DropDependencyKind, DropKnowledgeGap,
     },
-    test_helpers::{column_attributes, column_rename, public_analysis},
+    test_helpers,
 };
 
 #[rstest::rstest]
@@ -33,10 +30,10 @@ fn outcomes_preserve_input_catalog(
     #[case] sql: &str,
     #[case] outcome: ColumnDropOutcome,
 ) -> testresult::TestResult {
-    let parent = column_rename::schema(&["CREATE TABLE t(a integer, b integer)"])?;
+    let parent = test_helpers::schema(&["CREATE TABLE t(a integer, b integer)"])?;
     let frozen = parent.freeze();
-    let context = column_rename::child(&frozen);
-    let statement = public_analysis::statement(sql, Dialect::postgres());
+    let context = test_helpers::child(&frozen);
+    let statement = test_helpers::public_analysis_statement(sql, Dialect::postgres());
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
     let change = alter.commands()[0].column_drop().unwrap();
@@ -63,7 +60,7 @@ fn outcomes_preserve_input_catalog(
             .knowledge_gaps()
             .contains(&DropKnowledgeGap::ApplicationClosure)
     );
-    let name = TableName::from(column_rename::name("t"));
+    let name = TableName::from(test_helpers::name("t"));
     for table in [
         result.context().get_table(&name).unwrap(),
         frozen.get_table(&name).unwrap(),
@@ -89,9 +86,11 @@ fn repeated_drops_use_private_staged_columns(
     #[case] commands: &str,
     #[case] second: ColumnDropOutcome,
 ) -> testresult::TestResult {
-    let context = column_rename::schema(&["CREATE TABLE t(a integer,b integer)"])?;
-    let statement =
-        public_analysis::statement(&format!("ALTER TABLE t {commands}"), Dialect::postgres());
+    let context = test_helpers::schema(&["CREATE TABLE t(a integer,b integer)"])?;
+    let statement = test_helpers::public_analysis_statement(
+        &format!("ALTER TABLE t {commands}"),
+        Dialect::postgres(),
+    );
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
     assert_eq!(
@@ -102,7 +101,7 @@ fn repeated_drops_use_private_staged_columns(
     assert!(
         result
             .context()
-            .get_table(&TableName::from(column_rename::name("t")))
+            .get_table(&TableName::from(test_helpers::name("t")))
             .unwrap()
             .has_column(&ColumnName::from("a"))
     );
@@ -117,12 +116,12 @@ fn retained_view_dependencies_do_not_publish_cascades(
     #[case] policy: &str,
     #[case] decision: DropDependencyDecision,
 ) -> testresult::TestResult {
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE t(a integer,b integer)",
         "CREATE VIEW v AS SELECT a FROM t",
         "CREATE VIEW unrelated AS SELECT b FROM t",
     ])?;
-    let statement = public_analysis::statement(
+    let statement = test_helpers::public_analysis_statement(
         &format!("ALTER TABLE t DROP a {policy}"),
         Dialect::postgres(),
     );
@@ -133,18 +132,18 @@ fn retained_view_dependencies_do_not_publish_cascades(
     let dependencies = change.dependencies();
     assert_eq!(dependencies.len(), 1);
     assert_eq!(dependencies[0].kind(), DropDependencyKind::View);
-    assert_eq!(dependencies[0].relation(), &column_rename::name("v"));
+    assert_eq!(dependencies[0].relation(), &test_helpers::name("v"));
     assert_eq!(dependencies[0].decision(), decision);
     assert!(
         result
             .context()
-            .get_view_impl(&column_rename::name("v"))
+            .get_view_impl(&test_helpers::name("v"))
             .is_some()
     );
     assert!(
         result
             .context()
-            .get_view_impl(&column_rename::name("unrelated"))
+            .get_view_impl(&test_helpers::name("unrelated"))
             .is_some()
     );
     Ok(())
@@ -153,12 +152,13 @@ fn retained_view_dependencies_do_not_publish_cascades(
 #[test]
 fn local_keys_indexes_and_cross_table_foreign_keys_have_distinct_decisions()
 -> testresult::TestResult {
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE t(a integer PRIMARY KEY,b integer)",
         "CREATE INDEX ix ON t(b) INCLUDE (a)",
         "CREATE TABLE child(c integer REFERENCES t(a))",
     ])?;
-    let statement = public_analysis::statement("ALTER TABLE t DROP a", Dialect::postgres());
+    let statement =
+        test_helpers::public_analysis_statement("ALTER TABLE t DROP a", Dialect::postgres());
     let result = AlterTable::analyze(&statement, context)?;
     let change = result.ast().alter_table_statement().unwrap().commands()[0]
         .column_drop()
@@ -168,21 +168,21 @@ fn local_keys_indexes_and_cross_table_foreign_keys_have_distinct_decisions()
             .dependencies()
             .iter()
             .any(|dep| dep.kind() == DropDependencyKind::Index
-                && dep.object() == Some(&column_rename::name("ix"))
+                && dep.object() == Some(&test_helpers::name("ix"))
                 && dep.decision() == DropDependencyDecision::Automatic)
     );
     assert!(
         change
             .dependencies()
             .iter()
-            .any(|dep| dep.relation() == &column_rename::name("child")
+            .any(|dep| dep.relation() == &test_helpers::name("child")
                 && dep.decision() == DropDependencyDecision::Reject)
     );
     assert_eq!(change.outcome(), ColumnDropOutcome::Rejected);
     assert!(
         result
             .context()
-            .get_index_impl(&column_rename::name("ix"))
+            .get_index_impl(&test_helpers::name("ix"))
             .is_some()
     );
     Ok(())
@@ -190,8 +190,8 @@ fn local_keys_indexes_and_cross_table_foreign_keys_have_distinct_decisions()
 
 #[test]
 fn quoted_names_retain_bindings_and_original_definition() -> testresult::TestResult {
-    let context = column_rename::schema(&["CREATE TABLE t(\"A\" integer, a integer)"])?;
-    let statement = public_analysis::statement(
+    let context = test_helpers::schema(&["CREATE TABLE t(\"A\" integer, a integer)"])?;
+    let statement = test_helpers::public_analysis_statement(
         "ALTER TABLE public.t DROP COLUMN \"A\"",
         Dialect::postgres(),
     );
@@ -200,7 +200,7 @@ fn quoted_names_retain_bindings_and_original_definition() -> testresult::TestRes
     let change = alter.commands()[0].column_drop().unwrap();
     assert_eq!(
         alter.resolved_target(result.context()),
-        Some(TableName::from(column_rename::name("t")))
+        Some(TableName::from(test_helpers::name("t")))
     );
     assert_eq!(change.requested().as_str(), "A");
     assert_eq!(
@@ -224,9 +224,11 @@ fn attribute_combinations_analyze_without_publication(
     #[case] commands: &str,
     #[case] valid: bool,
 ) -> testresult::TestResult {
-    let context = column_rename::schema(&["CREATE TABLE t(a integer,b integer)"])?;
-    let statement =
-        public_analysis::statement(&format!("ALTER TABLE t {commands}"), Dialect::postgres());
+    let context = test_helpers::schema(&["CREATE TABLE t(a integer,b integer)"])?;
+    let statement = test_helpers::public_analysis_statement(
+        &format!("ALTER TABLE t {commands}"),
+        Dialect::postgres(),
+    );
     let result = AlterTable::analyze(&statement, context)?;
     assert_eq!(
         result
@@ -240,7 +242,7 @@ fn attribute_combinations_analyze_without_publication(
     assert_eq!(
         result
             .context()
-            .get_table(&TableName::from(column_rename::name("t")))
+            .get_table(&TableName::from(test_helpers::name("t")))
             .unwrap()
             .get_column_def(&ColumnName::from("b"))
             .unwrap()
@@ -277,8 +279,8 @@ fn sqlite_semantics_match_embedded_oracle(
         oracle.execute_batch(ddl)?;
     }
     let accepted = oracle.execute_batch(sql).is_ok();
-    let context = column_rename::sqlite_schema(schema)?;
-    let statement = public_analysis::statement(sql, Dialect::sqlite());
+    let context = test_helpers::sqlite_schema(schema)?;
+    let statement = test_helpers::public_analysis_statement(sql, Dialect::sqlite());
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
     assert_eq!(
@@ -308,13 +310,16 @@ fn sqlite_semantics_match_embedded_oracle(
 #[test]
 fn trigger_and_rule_bindings_are_retained_without_dropping_their_registrations()
 -> testresult::TestResult {
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE t(a integer,b integer)",
         "CREATE FUNCTION audit_function() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
         "CREATE TRIGGER audit BEFORE UPDATE OF a ON t FOR EACH ROW WHEN (NEW.a IS NULL) EXECUTE FUNCTION audit_function()",
         "CREATE RULE audit_rule AS ON UPDATE TO t DO ALSO SELECT NEW.a",
     ])?;
-    let statement = public_analysis::statement("ALTER TABLE t DROP a CASCADE", Dialect::postgres());
+    let statement = test_helpers::public_analysis_statement(
+        "ALTER TABLE t DROP a CASCADE",
+        Dialect::postgres(),
+    );
     let result = AlterTable::analyze(&statement, context)?;
     let change = result.ast().alter_table_statement().unwrap().commands()[0]
         .column_drop()
@@ -340,8 +345,9 @@ fn trigger_and_rule_bindings_are_retained_without_dropping_their_registrations()
 
 #[test]
 fn unbound_generation_expression_is_an_explicit_knowledge_gap() -> testresult::TestResult {
-    let context = column_attributes::generation_dependency_context(false)?;
-    let statement = public_analysis::statement("ALTER TABLE t DROP a", Dialect::postgres());
+    let context = test_helpers::generation_dependency_context(false)?;
+    let statement =
+        test_helpers::public_analysis_statement("ALTER TABLE t DROP a", Dialect::postgres());
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
     let change = alter.commands()[0].column_drop().unwrap();
@@ -361,8 +367,9 @@ fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
     let oracle = ::rusqlite::Connection::open_in_memory()?;
     oracle.execute_batch("CREATE TABLE t(a,b); CREATE INDEX ix ON t(a)")?;
     assert!(oracle.execute_batch("ALTER TABLE t DROP a").is_err());
-    let context = alter_table::sqlite_drop_index_context()?;
-    let statement = public_analysis::statement("ALTER TABLE t DROP a", Dialect::sqlite());
+    let context = test_helpers::sqlite_drop_index_context()?;
+    let statement =
+        test_helpers::public_analysis_statement("ALTER TABLE t DROP a", Dialect::sqlite());
     let result = AlterTable::analyze(&statement, context)?;
     let change = result.ast().alter_table_statement().unwrap().commands()[0]
         .column_drop()
@@ -380,11 +387,11 @@ fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
 #[test]
 fn earlier_cascade_decisions_retire_shared_dependencies_for_later_drops() -> testresult::TestResult
 {
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE t(a integer,b integer,c integer,UNIQUE(a,b))",
         "CREATE TABLE child(x integer,y integer,FOREIGN KEY(x,y) REFERENCES t(a,b))",
     ])?;
-    let statement = public_analysis::statement(
+    let statement = test_helpers::public_analysis_statement(
         "ALTER TABLE t DROP a CASCADE, DROP b RESTRICT",
         Dialect::postgres(),
     );
@@ -405,7 +412,7 @@ fn earlier_cascade_decisions_retire_shared_dependencies_for_later_drops() -> tes
     assert!(
         result
             .context()
-            .get_table(&TableName::from(column_rename::name("child")))
+            .get_table(&TableName::from(test_helpers::name("child")))
             .unwrap()
             .foreign_keys()
             .next()
@@ -422,9 +429,11 @@ fn generated_dependencies_use_supplied_bindings(
     #[case] commands: &str,
     #[case] applicable: bool,
 ) -> testresult::TestResult {
-    let context = column_attributes::generation_dependency_context(true)?;
-    let statement =
-        public_analysis::statement(&format!("ALTER TABLE t {commands}"), Dialect::postgres());
+    let context = test_helpers::generation_dependency_context(true)?;
+    let statement = test_helpers::public_analysis_statement(
+        &format!("ALTER TABLE t {commands}"),
+        Dialect::postgres(),
+    );
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
     assert_eq!(alter.validate_analysis().is_ok(), applicable);
@@ -474,11 +483,12 @@ fn whole_rows_and_fields_have_distinct_dependencies(
     } else {
         "t"
     };
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE t(a integer,b integer)",
         &format!("CREATE VIEW v AS SELECT {projection} FROM {source}"),
     ])?;
-    let statement = public_analysis::statement("ALTER TABLE t DROP a", Dialect::postgres());
+    let statement =
+        test_helpers::public_analysis_statement("ALTER TABLE t DROP a", Dialect::postgres());
     let result = AlterTable::analyze(&statement, context)?;
     let change = result.ast().alter_table_statement().unwrap().commands()[0]
         .column_drop()
@@ -495,12 +505,12 @@ fn using_key_dependencies_preserve_bound_column_identity(
     #[case] policy: &str,
     #[case] applicable: bool,
 ) -> testresult::TestResult {
-    let context = column_rename::schema(&[
+    let context = test_helpers::schema(&[
         "CREATE TABLE t(a integer,b integer)",
         "CREATE TABLE u(x integer,c integer)",
         "CREATE VIEW v AS SELECT r.b FROM t AS r(x,b) JOIN u USING(x)",
     ])?;
-    let statement = public_analysis::statement(
+    let statement = test_helpers::public_analysis_statement(
         &format!("ALTER TABLE t DROP a {policy}"),
         Dialect::postgres(),
     );
@@ -513,12 +523,12 @@ fn using_key_dependencies_preserve_bound_column_identity(
     assert_eq!(change.dependencies()[0].kind(), DropDependencyKind::View);
     assert_eq!(
         change.dependencies()[0].relation(),
-        &column_rename::name("v")
+        &test_helpers::name("v")
     );
     assert!(
         result
             .context()
-            .get_view_impl(&column_rename::name("v"))
+            .get_view_impl(&test_helpers::name("v"))
             .is_some()
     );
     assert!(

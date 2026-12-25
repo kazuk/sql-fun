@@ -152,7 +152,7 @@ mod operator_reporting_tests {
     use crate::{
         ast::Name,
         names::OperatorName,
-        test_helpers::{TestParseContext, operator_names::parsed_name},
+        test_helpers::{TestParseContext, parsed_name},
     };
 
     #[rstest::rstest]
@@ -244,7 +244,7 @@ mod operator_conversion_tests {
     use crate::{
         ast::Name,
         names::ValidOperatorName,
-        test_helpers::operator_names::{malformed_names, parsed_name},
+        test_helpers::{malformed_names, parsed_name},
     };
 
     #[rstest::rstest]

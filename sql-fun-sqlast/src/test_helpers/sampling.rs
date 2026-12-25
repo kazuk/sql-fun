@@ -1,3 +1,5 @@
+pub(crate) use crate::test_helpers::collate::query;
+
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{ParseContext, SchemaFileContext},
@@ -107,8 +109,6 @@ pub(crate) fn context() -> TestParseContext {
     context
 }
 
-pub(crate) use crate::test_helpers::collate::query;
-
 pub(crate) fn sources(query: &SelectStatement) -> Vec<TableSampleSource> {
     let mut collector = Samples::default();
     query.clone().walk(&mut collector).unwrap();
@@ -116,7 +116,7 @@ pub(crate) fn sources(query: &SelectStatement) -> Vec<TableSampleSource> {
 }
 #[derive(Default)]
 struct Samples(Vec<TableSampleSource>);
-impl crate::sem::traversal::SemanticVisitorMut for Samples {
+impl crate::sem::SemanticVisitorMut for Samples {
     fn table_sample(&mut self, value: &mut TableSampleSource) -> Result<(), AnalysisError> {
         self.0.push(value.clone());
         Ok(())

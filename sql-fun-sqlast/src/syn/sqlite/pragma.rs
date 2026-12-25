@@ -1,5 +1,7 @@
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::{Expr, QualifiedName};
+use crate::syn::sqlite::Expr;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::QualifiedName;
 use crate::{
     engine_specific::{
         TursoFtsMergeThresholdFeature, TursoMvccGcFeature, TursoMvccGroupCommitFeature,

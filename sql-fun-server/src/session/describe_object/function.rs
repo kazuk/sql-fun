@@ -1,10 +1,16 @@
 //! Project the exact routine overload selected by the shared resolver.
 
-use crate::session::describe_object::{
-    DescribeTarget, privilege, reference, retained_location, retained_subset, type_reference,
+use crate::{
+    json_rpc::JsonRpcError,
+    session::{
+        describe_object::{
+            DescribeTarget, privilege, reference, retained_location, retained_subset,
+            type_reference,
+        },
+        describe_resolution::ResolvedRoutine,
+        resource_id::routine_id,
+    },
 };
-use crate::session::resource_id::routine_id;
-use crate::{json_rpc::JsonRpcError, session::describe_resolution::ResolvedRoutine};
 use ::sql_fun_server_api::payloads::{
     DescribeAggregateAttributes, DescribeAggregateSupport, DescribeFunctionAttributes,
     DescribeFunctionColumn, DescribeFunctionMode, DescribeFunctionParallelSafety,

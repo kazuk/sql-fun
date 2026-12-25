@@ -1,7 +1,6 @@
 //! Parsing SQL text into owned common statements.
 
 mod postgres;
-
 #[cfg(feature = "sqlite")]
 mod sqlite;
 

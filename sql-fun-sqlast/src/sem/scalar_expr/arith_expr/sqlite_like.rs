@@ -1,9 +1,10 @@
 use crate::{
     context::ParseContext as ContextParseContext,
     sem::{
-        AnalysisError, PgBuiltInType, SemScalarExpr, TypeReference,
+        AnalysisError, PgBuiltInType, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        TypeReference,
         scalar_expr::{SemScalarExprNode, arith_expr::ArithExpr},
-        traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
+        traversal::{optional, visit_optional},
     },
 };
 
@@ -86,15 +87,16 @@ impl ArithExpr {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod tests {
-    use crate::ast::Dialect;
-    use crate::sem::ParseContext;
-    use crate::sem::PgBuiltInType;
-    use crate::sem::SemScalarExpr;
-    use crate::test_helpers::membership::context_for;
-    use crate::test_helpers::membership::expression;
-    use crate::test_helpers::statements::query_in_context as query;
+    use crate::{
+        ast::Dialect,
+        sem::{ParseContext, PgBuiltInType, SemScalarExpr},
+        test_helpers::{
+            context_for, membership_expression as expression, query_in_context as query,
+        },
+    };
     use std::collections::BTreeMap;
 
     #[rstest::rstest]

@@ -736,11 +736,10 @@ impl TypeDefinition {
 
 #[cfg(test)]
 mod definition_collation_tests {
-    use crate::sem::TableId;
     use crate::{
         names::{FullName, TableName},
         sem::{
-            ColumnCollection, CompositeFieldCollection, CreateCompositeType, CreateEnum,
+            ColumnCollection, CompositeFieldCollection, CreateCompositeType, CreateEnum, TableId,
             TypeDefinition, TypeReference,
         },
         test_helpers::TestParseContext,
@@ -1155,12 +1154,12 @@ impl TypeDefinition {
 
 #[cfg(test)]
 mod domain_member_tests {
-    use crate::test_helpers::{TestParseContext, dynamic_types::record as dynamic_types_record};
+    use crate::test_helpers::{TestParseContext, record as dynamic_types_record};
 
     use crate::{
         names::FullName,
         sem::{CreateDomain, CreateEnum, TypeDefinition, TypeReference},
-        test_helpers::{composite_domains, domain_casts},
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -1176,26 +1175,26 @@ mod domain_member_tests {
         #[case] member: &str,
         #[case] expected: Option<&str>,
     ) {
-        let context = composite_domains::context(false).unwrap();
-        let source = composite_domains::reference(source);
+        let context = test_helpers::composite_domains_context(false).unwrap();
+        let source = test_helpers::composite_domains_reference(source);
         let definition = source.definition_from_catalog(&context).unwrap();
         assert_eq!(
             definition.get_member_type(&context, member),
-            expected.map(|name| composite_domains::reference(name).bind_in(&context))
+            expected.map(|name| test_helpers::composite_domains_reference(name).bind_in(&context))
         );
     }
 
     #[test]
     fn owned_domain_layers_resolve_without_a_catalog_name() {
         let context = TestParseContext::default();
-        let field = composite_domains::reference("scalar_d");
+        let field = test_helpers::composite_domains_reference("scalar_d");
         let record = dynamic_types_record(&field);
         let inner = TypeReference::dynamic(&TypeDefinition::from(&CreateDomain::new(
-            &composite_domains::reference("inner"),
+            &test_helpers::composite_domains_reference("inner"),
             &Some(record),
         )));
         let outer = TypeDefinition::from(&CreateDomain::new(
-            &composite_domains::reference("outer"),
+            &test_helpers::composite_domains_reference("outer"),
             &Some(inner),
         ));
         assert_eq!(outer.get_member_type(&context, "n"), Some(field));
@@ -1205,11 +1204,11 @@ mod domain_member_tests {
     fn incomplete_and_cyclic_bases_do_not_resolve_or_fabricate_diagnostics(
         #[values(false, true)] cyclic: bool,
     ) {
-        let mut context = domain_casts::context();
-        let first = composite_domains::reference("first");
-        let second = domain_casts::domain(&mut context, "second", Some(&first));
-        domain_casts::domain(&mut context, "first", Some(&second));
-        let missing = domain_casts::domain(&mut context, "missing", None);
+        let mut context = test_helpers::domain_casts_context();
+        let first = test_helpers::composite_domains_reference("first");
+        let second = test_helpers::domain(&mut context, "second", Some(&first));
+        test_helpers::domain(&mut context, "first", Some(&second));
+        let missing = test_helpers::domain(&mut context, "missing", None);
         let source = if cyclic { first } else { missing };
         assert!(source.row_columns(&context).is_none());
         assert!(source.member_access_problem(&context, "n").is_none());
@@ -1224,12 +1223,12 @@ mod domain_member_tests {
 
     #[rstest::rstest]
     fn enum_and_enum_domain_use_the_non_composite_diagnostic(#[values(false, true)] wrapped: bool) {
-        let mut context = domain_casts::context();
+        let mut context = test_helpers::domain_casts_context();
         let enumeration = TypeReference::dynamic(&TypeDefinition::from(&CreateEnum::new(
             &FullName::with_schema("public", "mood"),
             &["ok".to_owned()],
         )));
-        let domain = domain_casts::domain(&mut context, "mood_d", Some(&enumeration));
+        let domain = test_helpers::domain(&mut context, "mood_d", Some(&enumeration));
         let source = if wrapped { domain } else { enumeration };
         assert_eq!(
             source.member_access_problem(&context, "n").unwrap().code(),
@@ -1318,8 +1317,10 @@ impl PgBuiltInType {
 
 #[cfg(test)]
 mod builtin_integer_type_tests {
-    use crate::names::FullName;
-    use crate::sem::{PgBuiltInType, TypeReference};
+    use crate::{
+        names::FullName,
+        sem::{PgBuiltInType, TypeReference},
+    };
 
     #[rstest::rstest]
     #[case::int2(PgBuiltInType::int2(), "int2")]

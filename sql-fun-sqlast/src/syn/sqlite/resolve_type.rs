@@ -1,4 +1,4 @@
-use turso_parser::ast::ResolveType as ResolveTypeIn;
+use ::turso_parser::ast::ResolveType as ResolveTypeIn;
 
 /// resolve type
 #[derive(Clone, Debug)]

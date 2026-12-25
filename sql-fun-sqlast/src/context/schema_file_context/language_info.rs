@@ -91,8 +91,7 @@ mod tests {
             OwnershipIdentity, PgBuiltInType,
         },
         test_helpers::{
-            language::{catalog, graph, routine},
-            ownership::{apply_ownership_sql, ownership_statement},
+            apply_ownership_sql, graph, language_catalog as catalog, ownership_statement, routine,
             schema_layer, source_span,
         },
     };

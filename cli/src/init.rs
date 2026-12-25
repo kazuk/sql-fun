@@ -3,7 +3,7 @@ mod conversation;
 mod error;
 mod flow;
 mod home;
-pub(crate) mod install;
+mod install;
 mod postgres;
 mod presentation;
 mod prompt;
@@ -16,6 +16,13 @@ mod test_helpers;
 #[cfg(test)]
 mod tests;
 mod theme;
+
+#[cfg(test)]
+pub(crate) use self::install::InstallationStage;
+#[cfg(test)]
+pub(crate) use self::install::REQUIRED;
+#[cfg(test)]
+pub(crate) use self::install::validate;
 
 use self::{
     error::InitError,

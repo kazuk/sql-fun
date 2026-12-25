@@ -1,6 +1,6 @@
 //! Unresolved PostgreSQL cast declarations.
 
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 use crate::{
     ast::{CastTarget, ObjectTarget, TryFromWithTokens, TypeName, postgres::required},

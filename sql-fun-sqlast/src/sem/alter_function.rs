@@ -1,11 +1,11 @@
 //! Interpret PostgreSQL function attribute changes.
 
 use crate::{
-    ast::{self, ObjectKind, ddl::FunctionOption},
+    ast::{self, FunctionOption, ObjectKind},
     context::ParseContext,
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipLookup, SourcePathWithSpan,
-        ownership::RequestedIdentity, traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, OwnershipLookup, SemanticVisitor, SourcePathWithSpan,
+        ownership::RequestedIdentity,
     },
 };
 
@@ -132,7 +132,7 @@ mod test_target_resolution {
         context::ParseContext,
         names::{FullName, SchemaName},
         sem::{AlterFunction, OwnershipLookup, PgBuiltInType},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
     };
 
     #[rstest::rstest]

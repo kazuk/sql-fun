@@ -1,10 +1,10 @@
 //! postgres internal .dat file parser
 
-use chumsky::{error::Rich, prelude::*};
-use clap::Parser as ClapParser;
-use serde_json::Value;
+use ::chumsky::{error::Rich, prelude::*};
+use ::clap::Parser as ClapParser;
+use ::serde_json::Value;
+use ::thiserror::Error;
 use std::{collections::HashMap, fs, path::PathBuf};
-use thiserror::Error;
 
 /// Convert byte offset in source to (line, column).
 fn pos_to_line_col(source: &str, pos: usize) -> (usize, usize) {

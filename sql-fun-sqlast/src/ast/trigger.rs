@@ -1,6 +1,8 @@
 //! CREATE/DROP TRIGGER syntax conversion, without catalog access.
 
 mod emit;
+#[cfg(all(test, feature = "sqlite"))]
+mod tests;
 
 #[cfg(feature = "sqlite")]
 use crate::ast::StatementNode as AstStatementNode;
@@ -58,7 +60,7 @@ impl TryFromWithTokens<&syn::CreateTrigStmt> for CreateTrigger {
 mod test_postgres_trigger_conversion {
     use crate::{
         ast::{Dialect, Expr, TriggerBody, TriggerEvent, TriggerGranularity, TriggerTiming},
-        test_helpers::trigger::trigger,
+        test_helpers::trigger,
     };
 
     #[test]
@@ -204,9 +206,6 @@ mod test_postgres_trigger_conversion {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
-mod tests;
-
 impl TryFrom<i32> for TriggerTiming {
     type Error = AnalysisError;
 
@@ -339,11 +338,12 @@ impl TryFrom<&syn::sqlite::CreateTriggerStatement> for CreateTrigger {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_trigger_conversion {
     use crate::{
         ast::{Dialect, TriggerEvent, TriggerGranularity, TriggerTiming},
-        test_helpers::trigger::trigger,
+        test_helpers::trigger,
     };
 
     #[cfg(feature = "sqlite")]
@@ -474,7 +474,7 @@ mod test_postgres_drop_conversion {
     use crate::{
         ast::{Dialect, DropBehavior, DropTrigger},
         syn,
-        test_helpers::{drop_syntax::postgres_drop_syntax, drop_trigger_syntax::drop_trigger},
+        test_helpers::{drop_trigger_syntax_drop_trigger as drop_trigger, postgres_drop_syntax},
     };
 
     #[rstest::rstest]
@@ -586,12 +586,13 @@ impl TryFrom<&syn::sqlite::DropTriggerStatement> for DropTrigger {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_drop_conversion {
     use crate::{
         ast::{Dialect, DropBehavior, DropTrigger},
         syn,
-        test_helpers::drop_trigger_syntax::drop_trigger,
+        test_helpers::drop_trigger_syntax_drop_trigger as drop_trigger,
     };
 
     #[cfg(feature = "sqlite")]

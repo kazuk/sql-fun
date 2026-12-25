@@ -1,12 +1,10 @@
-use crate::sem::CommonType;
 use crate::{
     ast::Dialect,
     sem::{
-        AccessKind, AnalysisError, AnalysisProblem, ConstrainedExpr, InsertTarget,
+        AccessKind, AnalysisError, AnalysisProblem, CommonType, ConstrainedExpr, InsertTarget,
         ParameterConstraints, ParseContext, QueryProblem, ResolvedTypes, ResultColumnCollection,
-        SelectStatement, SemScalarExpr, TypeReference,
+        SelectStatement, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         parameter_resolution::ParameterResolution,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -487,7 +485,8 @@ mod test_set_operation {
             ParseContext, PgBuiltInType, SelectStatement, SemAst,
             select_statement::set_operation::{SetOperationKind, SetOperationQuery},
         },
-        test_helpers::{create_cache_context, ownership::apply_ownership_sql, set_operations},
+        test_helpers,
+        test_helpers::{apply_ownership_sql, create_cache_context},
     };
 
     use std::collections::BTreeMap;
@@ -495,7 +494,9 @@ mod test_set_operation {
     #[test]
     fn common_output_retains_original_children_and_serialized_coercions() -> testresult::TestResult
     {
-        let analyzed = set_operations::analyze("SELECT 1 AS n UNION SELECT 2::bigint AS ignored")?;
+        let analyzed = test_helpers::set_operations_analyze(
+            "SELECT 1 AS n UNION SELECT 2::bigint AS ignored",
+        )?;
         assert!(
             analyzed.context().problems().is_empty(),
             "{:?}",
@@ -554,7 +555,7 @@ mod test_set_operation {
     ) -> testresult::TestResult {
         let analyzed = SemAst::from_ast(
             &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-            set_operations::composite_context()?,
+            test_helpers::composite_context()?,
             &mut create_cache_context(),
         )?;
         let query = analyzed.ast().select_statement().unwrap();
@@ -589,7 +590,7 @@ mod test_set_operation {
     fn failures_retain_operands_and_explicit_invalid_state(
         #[case] sql: &str,
     ) -> testresult::TestResult {
-        let analyzed = set_operations::analyze(sql)?;
+        let analyzed = test_helpers::set_operations_analyze(sql)?;
         let query = analyzed.ast().select_statement().unwrap();
         let SelectStatement::Set(set) = query.query_clauses().unwrap().body() else {
             panic!("set");
@@ -611,7 +612,7 @@ mod test_set_operation {
     fn output_domains_follow_both_operands_and_nested_bindings(
         #[case] sql: &str,
     ) -> testresult::TestResult {
-        let analyzed = set_operations::analyze(sql)?;
+        let analyzed = test_helpers::set_operations_analyze(sql)?;
         assert!(
             analyzed.context().problems().is_empty(),
             "{:?}",
@@ -629,7 +630,7 @@ mod test_set_operation {
     }
     #[test]
     fn operand_assignments_remain_correlated() -> testresult::TestResult {
-        let analyzed = set_operations::analyze("SELECT $1 AS x UNION SELECT $2")?;
+        let analyzed = test_helpers::set_operations_analyze("SELECT $1 AS x UNION SELECT $2")?;
         let constraints = analyzed.context().parameter_constraints();
         assert!(constraints.allows(&BTreeMap::from([
             (1, PgBuiltInType::int4()),
@@ -651,7 +652,7 @@ mod test_set_operation {
         #[case] sql: &str,
     ) -> testresult::TestResult {
         let catalog = apply_ownership_sql(
-            set_operations::context(Dialect::postgres()),
+            test_helpers::set_operations_context(Dialect::postgres()),
             "CREATE TABLE table_x(id integer)",
         )?;
         let analyzed = SemAst::from_ast(
@@ -687,7 +688,9 @@ mod test_set_operation {
 
     #[test]
     fn array_query_consumes_the_combined_output_domain() -> testresult::TestResult {
-        let analyzed = set_operations::analyze("SELECT ARRAY(SELECT $1 UNION SELECT 1) AS values")?;
+        let analyzed = test_helpers::set_operations_analyze(
+            "SELECT ARRAY(SELECT $1 UNION SELECT 1) AS values",
+        )?;
         let output = analyzed
             .context()
             .parameter_constraints()
@@ -713,7 +716,7 @@ mod test_set_operation {
         assert_eq!(count, 2);
         let analyzed = SemAst::from_ast(
             &parse_statements(sql, Dialect::sqlite()).next().unwrap()?,
-            set_operations::context(Dialect::sqlite()),
+            test_helpers::set_operations_context(Dialect::sqlite()),
             &mut create_cache_context(),
         )?;
         assert!(

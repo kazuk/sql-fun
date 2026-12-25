@@ -17,9 +17,17 @@ use crate::{ast::Dialect, context::ParseContext, sem::AnalysisProblem};
 use crate::sem::AnalysisError;
 
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::{Array, CreateMaterializedView, OptimizeStatement, Subscript};
+use crate::syn::sqlite::Array;
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::{CreateTypeStatement, DropTypeStatement};
+use crate::syn::sqlite::CreateMaterializedView;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::CreateTypeStatement;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::DropTypeStatement;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::OptimizeStatement;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::Subscript;
 
 /// array feature in turso
 #[cfg(feature = "sqlite")]

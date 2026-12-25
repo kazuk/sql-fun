@@ -1,5 +1,8 @@
 //! Context-free PostgreSQL rule syntax conversion, without writable-view analysis.
 
+#[cfg(test)]
+mod tests;
+
 use crate::{
     ast::{
         CreateRule, DropBehavior, DropRule, Expr, Name, Relation, RuleEvent, StatementNode,
@@ -36,7 +39,7 @@ mod test_rule_conversion {
     use crate::{
         ast::{CreateRule, RuleEvent, TryFromWithTokens},
         syn::{self, Opt},
-        test_helpers::rule::{postgres_rule_syntax, rule},
+        test_helpers::{postgres_rule_syntax, rule},
     };
 
     #[rstest::rstest]
@@ -119,9 +122,6 @@ mod test_rule_conversion {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 impl CreateRule {
     fn parse_actions(
         nodes: syn::NodeListOpt,
@@ -139,7 +139,7 @@ impl CreateRule {
 mod test_notify_actions {
     use crate::{
         ast::{StatementKind, StatementNode},
-        test_helpers::rule::rule,
+        test_helpers::rule,
     };
 
     #[rstest::rstest]
@@ -263,7 +263,7 @@ mod test_drop_rule_conversion {
     use crate::{
         ast::{Dialect, DropBehavior, DropRule},
         syn::{self, Opt},
-        test_helpers::{drop_rule_syntax::drop_rule, drop_syntax::postgres_drop_syntax},
+        test_helpers::{drop_rule_syntax_drop_rule as drop_rule, postgres_drop_syntax},
     };
 
     #[rstest::rstest]

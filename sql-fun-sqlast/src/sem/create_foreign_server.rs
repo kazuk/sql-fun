@@ -2,11 +2,10 @@
 
 use ::sql_fun_core::analysis_problem::{ForeignServerFailure, ForeignServerProblem};
 
-use crate::context::ForeignDataWrapperId;
 use crate::{
     AstAndContextPair,
     ast::{FdwOption, ForeignServer},
-    context::ParseContext,
+    context::{ForeignDataWrapperId, ParseContext},
     sem::{AnalysisError, AnalysisProblem, SemAst},
 };
 
@@ -107,9 +106,11 @@ impl CreateForeignServer {
         syntax: &ForeignServer,
         context: &impl ParseContext,
     ) -> (ServerWrapperResolution, ForeignServerDeclaration) {
-        use ForeignServerDeclaration::{Register, Reject, Skip};
-        use ForeignServerFailure::{DuplicateOption, DuplicateServer, MissingWrapper};
-        use ServerWrapperResolution::{Missing, Resolved, Skipped};
+        use self::{
+            ForeignServerDeclaration::{Register, Reject, Skip},
+            ForeignServerFailure::{DuplicateOption, DuplicateServer, MissingWrapper},
+            ServerWrapperResolution::{Missing, Resolved, Skipped},
+        };
 
         if context.foreign_server(syntax.name()).is_some() {
             if syntax.if_not_exists() {
@@ -168,9 +169,7 @@ mod tests {
         parse_statements::parse_statements,
         sem::{ForeignServerDeclaration, OwnershipIdentity, SemAst, ServerWrapperResolution},
         test_helpers::{
-            create_cache_context,
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
+            apply_ownership_sql, create_cache_context, ownership_context, schema_layer,
         },
     };
 

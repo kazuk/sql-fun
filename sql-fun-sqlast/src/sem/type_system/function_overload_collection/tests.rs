@@ -1,5 +1,5 @@
 //! Function selection through SQL analysis, with a small explicit catalog.
-use crate::test_helpers::function_overloads as test_helpers;
+use crate::test_helpers;
 
 use crate::sem::{ParseContext, PgBuiltInType, TypeReference};
 use std::collections::BTreeMap;
@@ -35,8 +35,12 @@ fn declared_inputs_determine_selection(
     #[case] result: &str,
     #[values(false, true)] reversed: bool,
 ) -> testresult::TestResult {
-    let analyzed =
-        test_helpers::analyze(&format!("SELECT {call}"), polymorphic, concrete, reversed)?;
+    let analyzed = test_helpers::function_overloads_analyze(
+        &format!("SELECT {call}"),
+        polymorphic,
+        concrete,
+        reversed,
+    )?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -70,8 +74,12 @@ fn explicitly_typed_parameters_agree_with_immediate_selection(
     #[case] result: &str,
     #[values(false, true)] reversed: bool,
 ) -> testresult::TestResult {
-    let analyzed =
-        test_helpers::analyze(&format!("SELECT {call}"), polymorphic, concrete, reversed)?;
+    let analyzed = test_helpers::function_overloads_analyze(
+        &format!("SELECT {call}"),
+        polymorphic,
+        concrete,
+        reversed,
+    )?;
     assert!(
         analyzed.context().problems().is_empty(),
         "{:?}",
@@ -106,7 +114,8 @@ fn genuine_ambiguity_is_preserved(
     #[case] call: &str,
     #[values(false, true)] reversed: bool,
 ) -> testresult::TestResult {
-    let analyzed = test_helpers::analyze(&format!("SELECT {call}"), left, right, reversed)?;
+    let analyzed =
+        test_helpers::function_overloads_analyze(&format!("SELECT {call}"), left, right, reversed)?;
     assert!(
         analyzed
             .context()
@@ -136,7 +145,7 @@ fn deferred_inputs_are_ranked_per_source_assignment(
     #[case] polymorphic: &str,
     #[values(false, true)] reversed: bool,
 ) -> testresult::TestResult {
-    let analyzed = test_helpers::analyze(
+    let analyzed = test_helpers::function_overloads_analyze(
         "SELECT f(1,$1)",
         &format!("{polymorphic}, integer"),
         "bigint, bigint",
@@ -180,7 +189,7 @@ fn deferred_exact_match_keeps_concrete_result(
     #[case] polymorphic: &str,
     #[values(false, true)] reversed: bool,
 ) -> testresult::TestResult {
-    let analyzed = test_helpers::analyze(
+    let analyzed = test_helpers::function_overloads_analyze(
         "SELECT f(1,$1)",
         &format!("{polymorphic}, integer"),
         "integer, integer",
@@ -209,7 +218,7 @@ fn deferred_results_remain_correlated(
     #[case] result: &str,
     #[values(false, true)] reversed: bool,
 ) -> testresult::TestResult {
-    let analyzed = test_helpers::analyze(
+    let analyzed = test_helpers::function_overloads_analyze(
         &format!("SELECT {consumer}(f(1,$1))"),
         "anyelement, integer",
         "bigint, bigint",
@@ -472,7 +481,7 @@ fn deferred_variadic_any_keeps_concrete_overload_correlation(
     #[case] conflict: bool,
     #[values(false, true)] reversed: bool,
 ) -> testresult::TestResult {
-    let analyzed = test_helpers::analyze(
+    let analyzed = test_helpers::function_overloads_analyze(
         &format!("SELECT {consumer}(f('x'::text,$1))"),
         r#"text, VARIADIC "any""#,
         "text, integer",
@@ -601,7 +610,7 @@ fn compatible_variadic_parameters_infer_array_result() -> testresult::TestResult
 
 #[test]
 fn compatible_unknown_literal_keeps_concrete_overload_ranking() -> testresult::TestResult {
-    let analyzed = test_helpers::analyze(
+    let analyzed = test_helpers::function_overloads_analyze(
         "SELECT f('a',$1)",
         "anycompatible, integer",
         "text, integer",
@@ -656,7 +665,7 @@ fn compatible_parameter_candidates_follow_declared_shape(
 
 #[test]
 fn compatible_array_candidates_do_not_exclude_concrete_overloads() -> testresult::TestResult {
-    let analyzed = test_helpers::analyze(
+    let analyzed = test_helpers::function_overloads_analyze(
         "SELECT f($1,1)",
         "anycompatiblearray, anycompatible",
         "text, integer",

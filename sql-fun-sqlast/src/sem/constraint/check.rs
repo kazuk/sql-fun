@@ -1,6 +1,3 @@
-use crate::sem::CommonType;
-use crate::sem::TableExpression;
-use crate::sem::TableId;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
@@ -8,10 +5,9 @@ use crate::{
     catalog_objects::Table,
     names::TableName,
     sem::{
-        AnalysisError, AnalysisProblem, CheckColumnConstraint, ColumnRename, ParseContext,
-        PgBuiltInType, ScalarAnalysisContext, SemScalarExpr, TruthTestExpr,
-        problem::CheckProblem,
-        traversal::{ColumnRenamer, SemanticVisitorMut},
+        AnalysisError, AnalysisProblem, CheckColumnConstraint, ColumnRename, CommonType,
+        ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr, SemanticVisitorMut,
+        TableExpression, TableId, TruthTestExpr, problem::CheckProblem, traversal::ColumnRenamer,
     },
 };
 

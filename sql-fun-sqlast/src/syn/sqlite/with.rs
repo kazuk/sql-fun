@@ -1,6 +1,6 @@
 use crate::syn::sqlite::{IndexedColumn, Name, Select};
 
-use turso_parser::ast::With as WithIn;
+use ::turso_parser::ast::With as WithIn;
 
 /// with clause
 #[derive(Clone, Debug, derive_getters::Getters)]
@@ -18,7 +18,7 @@ impl From<WithIn> for With {
     }
 }
 
-use turso_parser::ast::CommonTableExpr as CommonTableExprIn;
+use ::turso_parser::ast::CommonTableExpr as CommonTableExprIn;
 
 /// Common table expression
 #[derive(Clone, Debug, derive_getters::Getters)]
@@ -40,7 +40,7 @@ impl From<CommonTableExprIn> for CommonTableExpr {
     }
 }
 
-use turso_parser::ast::Materialized as MaterializedIn;
+use ::turso_parser::ast::Materialized as MaterializedIn;
 
 /// materialized option value
 #[derive(Clone, Debug)]

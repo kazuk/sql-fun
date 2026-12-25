@@ -1,0 +1,22 @@
+id: inline-test-module
+language: Rust
+severity: error
+message: "Use a file module or guard a focused inline test module with #[cfg(test)]."
+rule:
+  kind: mod_item
+  has: {kind: declaration_list}
+  not:
+    all:
+      - has:
+          kind: declaration_list
+          has:
+            kind: attribute_item
+            regex: '^#\[\s*(test|rstest(::rstest)?|tokio::test)\b'
+      - follows:
+          pattern: "#[cfg(test)]"
+          stopBy:
+            not:
+              any:
+                - kind: attribute_item
+                - kind: line_comment
+                - kind: block_comment

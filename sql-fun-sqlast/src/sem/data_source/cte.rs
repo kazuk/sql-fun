@@ -2,9 +2,8 @@ use crate::{
     context::ParseContext,
     names::{AliasName, ColumnName, CteName},
     sem::{
-        AliasSpec, AnalysisError, AnalysisProblem, DataSource, Nullable, WithClause,
-        scalar_expr::ColumnReferenceExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        AliasSpec, AnalysisError, AnalysisProblem, DataSource, Nullable, SemanticVisitor,
+        SemanticVisitorMut, WithClause, scalar_expr::ColumnReferenceExpr,
     },
 };
 

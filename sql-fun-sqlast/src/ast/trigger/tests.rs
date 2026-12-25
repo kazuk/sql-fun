@@ -2,7 +2,7 @@
 use crate::ast::QueryBody;
 use crate::{
     ast::{Dialect, Expr, StatementNode, TriggerBody, TriggerEvent},
-    test_helpers::trigger::trigger,
+    test_helpers::trigger,
 };
 
 #[cfg(feature = "sqlite")]

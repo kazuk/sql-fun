@@ -2,7 +2,7 @@
 
 use crate::{
     AstAndContextPair,
-    ast::ddl::{CompositeField as AstCompositeField, CompositeType as AstCompositeType},
+    ast::{CompositeField as AstCompositeField, CompositeType as AstCompositeType},
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{

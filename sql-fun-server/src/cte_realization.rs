@@ -4,6 +4,9 @@
 //! order, followed by the entire base query, defines the binding contract passed
 //! downstream to analysis responses and `LockfileEntry.bind_parameters`.
 
+#[cfg(test)]
+mod tests;
+
 use ::sql_fun_core::{ParameterName, PlaceholderTypeHint, PlaceholderedSql, ResolvedCteCatalog};
 use ::sql_fun_sqlast::{
     ast::{CteDefinition, Dialect, HaveWithClause, Statement},
@@ -197,9 +200,6 @@ pub(crate) fn realize_cte_catalog(
         bindings,
     })
 }
-
-#[cfg(test)]
-mod tests;
 
 fn parse_piece(
     query: &PlaceholderedSql,

@@ -1,4 +1,3 @@
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     CacheContext,
     ast::{CreateTableMode, TableAs},
@@ -7,14 +6,14 @@ use crate::{
         AccessMethodDefinition, AlterView, AnalysisError, AnalysisProblem, AstAndContextPair,
         ColumnRename, CreateTable, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
         ParseContext, ReplicaIdentity, ResultColumnCollection, SelectStatement, SemAst,
-        SourcePathWithSpan,
+        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan,
         alter_table::AlterObjSubCommand,
         create_table::ColumnDefinition,
         problem::CreationProblem,
-        traversal::{ColumnRenamer, RelationRenamer, SemanticVisitorMut},
+        traversal::{ColumnRenamer, RelationRenamer},
     },
 };
-use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 /// Analyzed CREATE TABLE AS statement.
 #[derive(Debug, Clone)]

@@ -1,13 +1,17 @@
-use crate::AstAndContextPair;
-use crate::ast::{Dialect, Statement};
-use crate::context::BaseParseContext as _;
-use crate::parse_statements;
-use crate::sem::AnalysisError;
-use crate::test_helpers::statements;
+use crate::{
+    AstAndContextPair,
+    ast::{Dialect, Statement},
+    context::BaseParseContext as _,
+    parse_statements,
+    sem::AnalysisError,
+    test_helpers::statements,
+};
 
-use crate::context::{FrozenBaseContext, SchemaFileContext};
-use crate::names::{FullName, TableName, ViewName};
-use crate::sem::TriggerIdentity;
+use crate::{
+    context::{FrozenBaseContext, SchemaFileContext},
+    names::{FullName, TableName, ViewName},
+    sem::TriggerIdentity,
+};
 pub(crate) const CREATE_AUDIT: &str =
     "CREATE TRIGGER audit INSTEAD OF INSERT ON item_view FOR EACH ROW EXECUTE FUNCTION audit_fn()";
 pub(crate) fn identity() -> TriggerIdentity {

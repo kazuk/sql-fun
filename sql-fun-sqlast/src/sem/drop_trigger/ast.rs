@@ -29,10 +29,8 @@ mod test_from_ast {
         context::{ParseContext, TriggerInfoRead},
         names::FullName,
         sem::{SemAst, TriggerIdentity},
-        test_helpers::{
-            create_cache_context as test_helpers_create_cache_context,
-            drop_trigger as test_helpers, heavy::drop_trigger as heavy,
-        },
+        test_helpers,
+        test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
 
     #[rstest::rstest]
@@ -42,10 +40,10 @@ mod test_from_ast {
         #[case] sql: &str,
         #[case] cascade: bool,
     ) -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let mut child = test_helpers::layer(&parent);
+        let parent = heavy::drop_trigger_catalog()?;
+        let mut child = test_helpers::drop_trigger_layer(&parent);
         let statement = SemAst::from_ast_node(
-            test_helpers::statement(sql).node(),
+            test_helpers::drop_trigger_statement(sql).node(),
             &mut child,
             &mut test_helpers_create_cache_context(),
         )?;
@@ -53,11 +51,15 @@ mod test_from_ast {
         assert!(drop.found());
         assert_eq!(
             drop.identity(),
-            Some(&test_helpers::identity().bind(&child))
+            Some(&test_helpers::drop_trigger_identity().bind(&child))
         );
         assert_eq!(drop.behavior().unwrap().is_cascade(), cascade);
         assert!(!drop.if_exists());
-        assert!(child.trigger(&test_helpers::identity()).is_some());
+        assert!(
+            child
+                .trigger(&test_helpers::drop_trigger_identity())
+                .is_some()
+        );
         Ok(())
     }
 
@@ -68,13 +70,17 @@ mod test_from_ast {
         #[case] sql: &str,
         #[case] relation_found: bool,
     ) -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let pair = test_helpers::apply(test_helpers::layer(&parent), sql)?;
+        let parent = heavy::drop_trigger_catalog()?;
+        let pair =
+            test_helpers::drop_trigger_apply(test_helpers::drop_trigger_layer(&parent), sql)?;
         let drop = pair.ast().trigger_drop().unwrap();
         assert!(!drop.found());
         assert!(drop.if_exists());
         assert_eq!(drop.identity().is_some(), relation_found);
-        assert_eq!(test_helpers::active_count(&pair.into_context().freeze()), 2);
+        assert_eq!(
+            test_helpers::drop_trigger_active_count(&pair.into_context().freeze()),
+            2
+        );
         Ok(())
     }
 
@@ -84,32 +90,36 @@ mod test_from_ast {
     fn invalid_drop_leaves_named_definitions_and_links_intact(
         #[case] sql: &str,
     ) -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let mut child = test_helpers::layer(&parent);
+        let parent = heavy::drop_trigger_catalog()?;
+        let mut child = test_helpers::drop_trigger_layer(&parent);
         assert!(
             SemAst::from_ast_node(
-                test_helpers::statement(sql).node(),
+                test_helpers::drop_trigger_statement(sql).node(),
                 &mut child,
                 &mut crate::test_helpers::create_cache_context()
             )
             .is_ok_and(|ast| matches!(ast, crate::sem::SemAst::UnresolvedStatement))
         );
-        assert!(child.trigger(&test_helpers::identity()).is_some());
-        assert_eq!(test_helpers::active_count(&child.freeze()), 2);
+        assert!(
+            child
+                .trigger(&test_helpers::drop_trigger_identity())
+                .is_some()
+        );
+        assert_eq!(test_helpers::drop_trigger_active_count(&child.freeze()), 2);
         Ok(())
     }
 
     #[test]
     fn relation_namespace_and_quoted_trigger_names_remain_distinct() -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let context = test_helpers::apply(test_helpers::layer(&parent),
+        let parent = heavy::drop_trigger_catalog()?;
+        let context = test_helpers::drop_trigger_apply(test_helpers::drop_trigger_layer(&parent),
         r#"CREATE TRIGGER "Audit.Name" BEFORE INSERT ON items FOR EACH ROW EXECUTE FUNCTION audit_fn()"#)?.into_context();
-        let context = test_helpers::apply(
+        let context = test_helpers::drop_trigger_apply(
             context,
             "CREATE TRIGGER audit BEFORE INSERT ON items FOR EACH ROW EXECUTE FUNCTION audit_fn()",
         )?
         .into_context();
-        let pair = test_helpers::apply(
+        let pair = test_helpers::drop_trigger_apply(
             context,
             r#"DROP TRIGGER "Audit.Name" ON public.items CASCADE"#,
         )?;
@@ -119,7 +129,11 @@ mod test_from_ast {
         );
         let context = pair.into_context().freeze();
         assert!(context.trigger(&quoted).is_none());
-        assert!(context.trigger(&test_helpers::identity()).is_some());
+        assert!(
+            context
+                .trigger(&test_helpers::drop_trigger_identity())
+                .is_some()
+        );
         let table_identity = TriggerIdentity::postgres(
             &FullName::with_schema("public", "items"),
             &FullName::with_schema("public", "audit"),
@@ -130,36 +144,40 @@ mod test_from_ast {
     }
 
     #[cfg(feature = "sqlite")]
+    #[cfg(test)]
     mod sqlite {
-        use crate::{
-            context::ParseContext,
-            sem::SemAst,
-            test_helpers::{
-                drop_trigger_sqlite as test_helpers, heavy::drop_trigger_sqlite as heavy,
-            },
-        };
+        use crate::{context::ParseContext, sem::SemAst, test_helpers, test_helpers::heavy};
 
         #[rstest::rstest]
         #[case("DROP TRIGGER IF EXISTS absent")]
         #[case("DROP TRIGGER IF EXISTS main.absent")]
         fn absent_if_exists_is_an_explicit_noop(#[case] sql: &str) -> testresult::TestResult {
-            let parent = heavy::catalog()?;
-            let pair = test_helpers::apply(test_helpers::layer(&parent), sql)?;
+            let parent = heavy::drop_trigger_sqlite_catalog()?;
+            let pair = test_helpers::drop_trigger_sqlite_apply(
+                test_helpers::drop_trigger_sqlite_layer(&parent),
+                sql,
+            )?;
             let drop = pair.ast().trigger_drop().unwrap();
             assert!(!drop.found());
             assert!(drop.if_exists());
             assert!(drop.target(pair.context()).is_none());
-            assert_eq!(test_helpers::active_count(&pair.into_context().freeze()), 2);
-            let mut context = test_helpers::layer(&parent);
+            assert_eq!(
+                test_helpers::drop_trigger_sqlite_active_count(&pair.into_context().freeze()),
+                2
+            );
+            let mut context = test_helpers::drop_trigger_sqlite_layer(&parent);
             assert!(
                 SemAst::from_ast_node(
-                    test_helpers::statement("DROP TRIGGER absent").node(),
+                    test_helpers::drop_trigger_sqlite_statement("DROP TRIGGER absent").node(),
                     &mut context,
                     &mut crate::test_helpers::create_cache_context()
                 )
                 .is_ok_and(|ast| matches!(ast, crate::sem::SemAst::UnresolvedStatement))
             );
-            assert_eq!(test_helpers::active_count(&context.freeze()), 2);
+            assert_eq!(
+                test_helpers::drop_trigger_sqlite_active_count(&context.freeze()),
+                2
+            );
             Ok(())
         }
     }
@@ -212,32 +230,37 @@ mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
         context::{ParseContext, TriggerInfoRead},
         names::FullName,
         sem::TriggerIdentity,
-        test_helpers::{drop_trigger_sqlite as test_helpers, heavy::drop_trigger_sqlite as heavy},
+        test_helpers,
+        test_helpers::heavy,
     };
 
     #[test]
     fn temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace()
     -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let context = test_helpers::apply(
-            test_helpers::layer(&parent),
+        let parent = heavy::drop_trigger_sqlite_catalog()?;
+        let context = test_helpers::drop_trigger_sqlite_apply(
+            test_helpers::drop_trigger_sqlite_layer(&parent),
             "CREATE TEMP TRIGGER audit INSTEAD OF INSERT ON main.item_view BEGIN SELECT 1; END",
         )?
         .into_context();
-        let pair = test_helpers::apply(context, "DROP TRIGGER audit")?;
+        let pair = test_helpers::drop_trigger_sqlite_apply(context, "DROP TRIGGER audit")?;
         let temp = TriggerIdentity::sqlite(&FullName::with_schema("temp", "audit"));
         assert_eq!(pair.ast().trigger_drop().unwrap().identity(), Some(&temp));
         let context = pair.into_context();
-        assert!(context.trigger(&test_helpers::identity()).is_some());
+        assert!(
+            context
+                .trigger(&test_helpers::drop_trigger_sqlite_identity())
+                .is_some()
+        );
         assert!(context.trigger(&temp).is_none());
-        let pair = test_helpers::apply(context, "DROP TRIGGER MAIN.AuDiT")?;
+        let pair = test_helpers::drop_trigger_sqlite_apply(context, "DROP TRIGGER MAIN.AuDiT")?;
         assert_eq!(
             pair.ast().trigger_drop().unwrap().identity(),
-            Some(&test_helpers::identity())
+            Some(&test_helpers::drop_trigger_sqlite_identity())
         );
         assert!(
             pair.into_context()
-                .trigger(&test_helpers::identity())
+                .trigger(&test_helpers::drop_trigger_sqlite_identity())
                 .is_none()
         );
         Ok(())
@@ -274,7 +297,10 @@ mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
         } else {
             "DROP TRIGGER audit".to_owned()
         };
-        let pair = test_helpers::apply(test_helpers::layer(&parent), &sql)?;
+        let pair = test_helpers::drop_trigger_sqlite_apply(
+            test_helpers::drop_trigger_sqlite_layer(&parent),
+            &sql,
+        )?;
         let selected_identity = TriggerIdentity::sqlite(&FullName::with_schema(selected, "audit"));
         let drop = pair.ast().trigger_drop().unwrap();
         assert_eq!(drop.identity(), Some(&selected_identity));
@@ -297,10 +323,13 @@ mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
             assert_eq!(child.trigger(&identity).is_some(), count == 1);
             assert!(parent.trigger(&identity).is_some());
             assert_eq!(
-                test_helpers::table_trigger_count(&child, schema),
+                test_helpers::drop_trigger_sqlite_table_trigger_count(&child, schema),
                 usize::from(schema != selected)
             );
-            assert_eq!(test_helpers::table_trigger_count(&parent, schema), 1);
+            assert_eq!(
+                test_helpers::drop_trigger_sqlite_table_trigger_count(&parent, schema),
+                1
+            );
         }
         Ok(())
     }
@@ -348,19 +377,21 @@ mod test_relation_search_path_does_not_fall_through_to_a_later_trigger {
     use crate::{
         context::{ParseContext, TriggerInfoRead},
         names::{FullName, SchemaName},
-        test_helpers::{drop_trigger as test_helpers, heavy::drop_trigger as heavy},
+        test_helpers,
+        test_helpers::heavy,
     };
 
     #[test]
     fn relation_search_path_does_not_fall_through_to_a_later_trigger() -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let mut context = test_helpers::apply(
-            test_helpers::layer(&parent),
+        let parent = heavy::drop_trigger_catalog()?;
+        let mut context = test_helpers::drop_trigger_apply(
+            test_helpers::drop_trigger_layer(&parent),
             "CREATE TABLE earlier.item_view(id integer)",
         )?
         .into_context();
         context.set_search_path(&[SchemaName::from("earlier"), SchemaName::from("public")]);
-        let pair = test_helpers::apply(context, "DROP TRIGGER IF EXISTS audit ON item_view")?;
+        let pair =
+            test_helpers::drop_trigger_apply(context, "DROP TRIGGER IF EXISTS audit ON item_view")?;
         let drop = pair.ast().trigger_drop().unwrap();
         assert!(!drop.found());
         assert_eq!(
@@ -369,7 +400,7 @@ mod test_relation_search_path_does_not_fall_through_to_a_later_trigger {
         );
         assert!(
             pair.into_context()
-                .trigger(&test_helpers::identity())
+                .trigger(&test_helpers::drop_trigger_identity())
                 .is_some()
         );
         Ok(())

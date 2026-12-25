@@ -40,7 +40,7 @@ impl UpdateStatement {
 
 #[cfg(test)]
 mod test_nested_update_cte_reports_a_query_problem {
-    use crate::{ast::Dialect, test_helpers::update::analyze};
+    use crate::{ast::Dialect, test_helpers::update_analyze as analyze};
 
     #[test]
     fn nested_update_cte_reports_a_query_problem() {
@@ -104,7 +104,7 @@ mod test_preserves_default_and_resets_parameters {
         context::ParseContext,
         parse_statements,
         sem::SemAst,
-        test_helpers::{create_cache_context, update::catalog},
+        test_helpers::{create_cache_context, update_catalog as catalog},
     };
 
     #[test]
@@ -245,9 +245,9 @@ impl UpdateStatement {
 #[cfg(test)]
 mod test_retains_update_bindings {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::update as test_helpers;
+    use crate::test_helpers;
 
-    use crate::{ast::Dialect, test_helpers::update::analyze};
+    use crate::{ast::Dialect, test_helpers::update_analyze as analyze};
 
     #[rstest::rstest]
     #[case::literal("UPDATE items SET id=2 RETURNING *")]
@@ -289,7 +289,7 @@ mod test_retains_update_bindings {
     #[case::conflict("UPDATE OR FAIL items SET id=2 RETURNING id")]
     #[case::not_indexed("UPDATE items NOT INDEXED SET id=2 RETURNING id")]
     fn sqlite_update(#[case] sql: &str) {
-        test_helpers::sqlite_accepts(sql);
+        test_helpers::update_sqlite_accepts(sql);
         let (statement, context) = analyze(sql, Dialect::sqlite());
         assert_eq!(
             context.reported_problem_count(),
@@ -350,7 +350,7 @@ mod test_respects_update_capabilities {
         names::{ColumnName, FullName},
         parse_statements,
         sem::{CreateView, SemAst, ViewLike, ViewUpdateSupport},
-        test_helpers::{create_cache_context, update::catalog},
+        test_helpers::{create_cache_context, update_catalog as catalog},
     };
 
     #[rstest::rstest]
@@ -547,7 +547,9 @@ impl UpdateStatement {
 #[cfg(test)]
 mod test_sqlite_invalid_returning {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, test_helpers::update::analyze};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::update_analyze as analyze;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -709,7 +711,7 @@ impl UpdateValue {
 
 #[cfg(test)]
 mod test_row_assignment_retains_full_subquery_and_selected_output {
-    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::update::analyze};
+    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::update_analyze as analyze};
 
     #[test]
     fn row_assignment_retains_full_subquery_and_selected_output() {

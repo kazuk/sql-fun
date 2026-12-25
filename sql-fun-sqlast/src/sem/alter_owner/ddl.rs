@@ -77,7 +77,7 @@ mod test_operator_identity_includes_none_operands {
         context::{OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{OwnedObjectDefinition, OwnershipIdentity, TypeReference},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]

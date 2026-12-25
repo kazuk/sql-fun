@@ -2,7 +2,7 @@ use crate::{
     PostgresDialect,
     ast::{CreateRule, Expr, QueryBody, RuleEvent, SetOperation, StatementNode, TryFromWithTokens},
     syn,
-    test_helpers::rule::{postgres_rule_syntax, rule},
+    test_helpers::{postgres_rule_syntax, rule},
 };
 
 impl Expr {

@@ -4,15 +4,14 @@ use std::collections::HashSet;
 use crate::{
     ast::ObjectKind,
     context::{
-        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
-        SequenceInfoWrite, TableInfoRead, ViewInfoRead,
+        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ObjectInfoRead, ParseContext,
+        SequenceInfoRead, SequenceInfoWrite, TableInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
-        schema_file_context::{SchemaCatalog, SchemaFileContext},
+        schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::Definition},
     },
-    context::{FrozenBaseContext, schema_file_context::layered_map::Definition},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterSequence, AnalysisError, CreateSequence, DropSequence, ExtensionMembershipChange,
@@ -107,16 +106,14 @@ mod effective_sequence_ownership {
     use crate::{
         context::{ParseContext, SequenceInfoRead, TableInfoRead},
         names::{ColumnName, FullName},
-        test_helpers::{
-            schema_creation::{apply, child},
-            serial,
-        },
+        test_helpers,
+        test_helpers::{apply, schema_creation_child as child},
     };
 
     #[test]
     fn inherited_sequence_follows_transfer_rename_and_detachment() -> testresult::TestResult {
         let parent = apply(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE TABLE public.a (id serial);
              CREATE TABLE public.b (id integer);",
         )?
@@ -292,9 +289,9 @@ mod test_sequence_provenance {
         context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
         names::FullName,
         sem::{CreateSequence, Role},
+        test_helpers,
         test_helpers::{
-            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
-            schema_layer, serial,
+            apply_located_ownership_sql, apply_ownership_sql, ownership_context, schema_layer,
         },
     };
 
@@ -305,7 +302,7 @@ mod test_sequence_provenance {
         #[case] create: &str,
     ) -> testresult::TestResult {
         let name = FullName::with_schema("public", "items_id_seq");
-        let mut inventory = serial::context();
+        let mut inventory = test_helpers::serial_context();
         inventory.insert_role(&Role::from("alice"));
         let base = schema_layer(Path::new("create.sql"), &inventory.freeze());
         let prefix = "-- café\n";
@@ -393,7 +390,6 @@ mod test_sequence_provenance {
 
 #[cfg(test)]
 mod drop_sequence_tests {
-    use crate::test_helpers::ownership::apply_located_ownership_sql;
     use crate::{
         context::{
             BaseParseContext, ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
@@ -401,17 +397,15 @@ mod drop_sequence_tests {
         },
         names::{ColumnName, FullName, TableName},
         sem::{Kind, RemovalCause},
-        test_helpers::{
-            schema_creation::{apply, child},
-            serial,
-        },
+        test_helpers,
+        test_helpers::{apply, apply_located_ownership_sql, schema_creation_child as child},
     };
     use std::path::Path;
 
     #[test]
     fn drops_inherited_sequences_and_bound_defaults_atomically() -> testresult::TestResult {
         let initial = apply(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE TABLE items (id serial);
              CREATE SEQUENCE public.unused;
              CREATE SEQUENCE public.owned OWNED BY public.items.id;",
@@ -508,7 +502,7 @@ mod drop_sequence_tests {
     fn detached_serial_reference_survives_only_for_its_original_definition()
     -> testresult::TestResult {
         let parent = apply(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE TABLE items (id serial);
              ALTER SEQUENCE items_id_seq OWNED BY NONE;
              ALTER TABLE items ALTER COLUMN id SET DEFAULT 42;",
@@ -559,8 +553,8 @@ mod drop_sequence_tests {
                        id bigint DEFAULT nextval('public.counter'::regclass)
                    );
                    DROP SEQUENCE public.counter RESTRICT;";
-        let left = apply(serial::context(), sql)?;
-        let right = apply(serial::context(), sql)?;
+        let left = apply(test_helpers::serial_context(), sql)?;
+        let right = apply(test_helpers::serial_context(), sql)?;
         let sequence = FullName::with_schema("public", "counter");
         assert_ne!(
             left.get_sequence_impl(&sequence).unwrap().id(),
@@ -795,10 +789,9 @@ mod sequence_dependency_lifecycle_tests {
             },
         },
         names::{ColumnName, FullName, SchemaName, TableName},
-        sem::{AlterTable, AnalysisError, SemAst, SequenceId, traversal::SemanticVisitor},
-        test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_layer, serial, source_span,
-        },
+        sem::{AlterTable, AnalysisError, SemAst, SemanticVisitor, SequenceId},
+        test_helpers,
+        test_helpers::{TestParseContext, apply_ownership_sql, schema_layer, source_span},
     };
 
     #[rstest::rstest]
@@ -807,10 +800,10 @@ mod sequence_dependency_lifecycle_tests {
     fn moved_sequence_ownership(#[case] frozen: bool) -> testresult::TestResult {
         use crate::{
             sem::OwnerSpecification,
-            test_helpers::schema_creation::{apply, child},
+            test_helpers::{apply, schema_creation_child as child},
         };
         let mut context = apply(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE SCHEMA a; CREATE SCHEMA b; CREATE SCHEMA c;
              CREATE SEQUENCE a.ext;
              CREATE TABLE a.t (i serial, j integer GENERATED ALWAYS AS IDENTITY,
@@ -894,7 +887,7 @@ mod sequence_dependency_lifecycle_tests {
 
     #[test]
     fn moving_a_sequence_replaces_only_its_namespace() -> testresult::TestResult {
-        use crate::test_helpers::schema_creation::{apply, child, postgres};
+        use crate::test_helpers::{apply, postgres, schema_creation_child as child};
         let parent = postgres(
             "CREATE EXTENSION bundle;
             CREATE SCHEMA app;
@@ -936,7 +929,7 @@ mod sequence_dependency_lifecycle_tests {
     #[test]
     fn generated_name_conflict_retains_rejected_table() -> testresult::TestResult {
         let pair = apply_ownership_sql(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE TABLE items (
                 id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME items),
                 s serial
@@ -966,7 +959,7 @@ mod sequence_dependency_lifecycle_tests {
 
     #[test]
     fn cross_schema_identity_follows_the_existing_column() -> testresult::TestResult {
-        let mut context = serial::context();
+        let mut context = test_helpers::serial_context();
         for sql in [
             "CREATE SCHEMA other",
             "CREATE TABLE other.items (unused integer, id text)",
@@ -1007,7 +1000,7 @@ mod sequence_dependency_lifecycle_tests {
 
     #[test]
     fn view_identity_dependency_ends_with_the_view() -> testresult::TestResult {
-        let mut context = serial::context();
+        let mut context = test_helpers::serial_context();
         for sql in [
             "CREATE SCHEMA other",
             "CREATE VIEW other.items AS SELECT 0 AS unused, 1 AS id",
@@ -1061,11 +1054,12 @@ mod sequence_dependency_lifecycle_tests {
         use crate::{
             ast::StatementNode,
             sem::{ConstraintNames, CreateTable},
-            test_helpers::ownership::ownership_statement,
+            test_helpers::ownership_statement,
         };
 
         let mut context =
-            apply_ownership_sql(serial::context(), "CREATE SCHEMA other")?.into_context();
+            apply_ownership_sql(test_helpers::serial_context(), "CREATE SCHEMA other")?
+                .into_context();
         let StatementNode::Table(syntax) = ownership_statement(
             "CREATE TABLE items (
                 s serial,
@@ -1117,7 +1111,7 @@ mod sequence_dependency_lifecycle_tests {
         }))?;
         let mut inventory = TestParseContext::default().with_metadata(&metadata);
         inventory.set_search_path(&[SchemaName::from("public")]);
-        serial::register_nextval(&mut inventory);
+        test_helpers::register_nextval(&mut inventory);
         let args = inventory.get_args().clone();
         let base = inventory.freeze();
         let mut context =
@@ -1194,7 +1188,7 @@ mod sequence_dependency_lifecycle_tests {
 
     #[test]
     fn sequence_schema_move_preserves_bindings_and_frozen_parent() -> testresult::TestResult {
-        let mut parent = serial::context();
+        let mut parent = test_helpers::serial_context();
         for sql in [
             "CREATE SCHEMA destination",
             "CREATE SEQUENCE public.counter",
@@ -1242,7 +1236,7 @@ mod sequence_dependency_lifecycle_tests {
         assert!(parent.get_sequence_impl(&new).is_none());
         assert_eq!(parent.get_sequence_by_id(id).unwrap().0, &old);
         assert_eq!(
-            serial::sequence_targets(child.dependency_targets(&default)),
+            test_helpers::sequence_targets(child.dependency_targets(&default)),
             &[DependencyIdentity::Sequence(id)]
         );
 
@@ -1266,7 +1260,7 @@ mod sequence_dependency_lifecycle_tests {
 
     #[test]
     fn catalog_preserves_and_removes_a_sequence_target() -> testresult::TestResult {
-        let context = serial::context();
+        let context = test_helpers::serial_context();
         let context =
             apply_ownership_sql(context, "CREATE TABLE items (id serial)")?.into_context();
         let context = apply_ownership_sql(
@@ -1307,7 +1301,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(base.get_sequence_by_id(id).unwrap().0, &initial_name);
         assert!(child.get_sequence_impl(&initial_name).is_none());
         assert_eq!(
-            serial::sequence_targets(child.dependency_targets(&default)),
+            test_helpers::sequence_targets(child.dependency_targets(&default)),
             std::slice::from_ref(&target)
         );
         assert_eq!(
@@ -1353,7 +1347,7 @@ mod sequence_dependency_lifecycle_tests {
                 .is_none()
         );
         assert_eq!(
-            serial::sequence_targets(base.dependency_targets(&default)),
+            test_helpers::sequence_targets(base.dependency_targets(&default)),
             std::slice::from_ref(&target)
         );
         Ok(())
@@ -1371,9 +1365,9 @@ mod sequence_dependency_lifecycle_tests {
 
     #[test]
     fn ownership_and_defaults_follow_effective_catalog_changes() -> testresult::TestResult {
-        use DependencyIdentity::{ColumnDefault, Sequence, TableColumn};
+        use self::DependencyIdentity::{ColumnDefault, Sequence, TableColumn};
 
-        let base = serial::context().freeze();
+        let base = test_helpers::serial_context().freeze();
         let mut context = schema_layer(Path::new("base.sql"), &base);
         context.set_source_path_with_span(&source_span());
         for sql in [
@@ -1405,11 +1399,11 @@ mod sequence_dependency_lifecycle_tests {
         );
         for dependent in [&own_default, &external, &implicit] {
             assert_eq!(
-                serial::sequence_targets(context.dependency_targets(dependent)),
+                test_helpers::sequence_targets(context.dependency_targets(dependent)),
                 std::slice::from_ref(&sequence)
             );
         }
-        assert!(serial::sequence_targets(context.dependency_targets(&late)).is_empty());
+        assert!(test_helpers::sequence_targets(context.dependency_targets(&late)).is_empty());
         let inbound = context.registered_dependents(&sequence);
         assert_eq!(inbound.len(), 3);
         assert!(
@@ -1455,7 +1449,7 @@ mod sequence_dependency_lifecycle_tests {
         assert!(child.dependency_targets(&external).is_empty());
         let renamed_default = ColumnDefault(items_id, id);
         assert_eq!(
-            serial::sequence_targets(child.dependency_targets(&renamed_default)),
+            test_helpers::sequence_targets(child.dependency_targets(&renamed_default)),
             std::slice::from_ref(&sequence)
         );
         assert_eq!(
@@ -1463,7 +1457,7 @@ mod sequence_dependency_lifecycle_tests {
             &[DependencyIdentity::Schema("public".into()), source.clone()]
         );
         assert_eq!(
-            serial::sequence_targets(base.dependency_targets(&external)),
+            test_helpers::sequence_targets(base.dependency_targets(&external)),
             std::slice::from_ref(&sequence)
         );
 

@@ -12,10 +12,9 @@ use crate::{
     },
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, CreateIndex, IndexElement, IndexId, MembershipExpr, OperatorIdentity,
-        OwnershipIdentity, RemovalCause, SemScalarExpr, SequenceId, SourcePathWithSpan, TableId,
-        TypeCastExpr, TypeReference, ViewId, cast_resolution::CastResolution,
-        traversal::SemanticVisitor,
+        AnalysisError, CastResolution, CreateIndex, IndexElement, IndexId, MembershipExpr,
+        OperatorIdentity, OwnershipIdentity, RemovalCause, SemScalarExpr, SemanticVisitor,
+        SequenceId, SourcePathWithSpan, TableId, TypeCastExpr, TypeReference, ViewId,
     },
 };
 use std::{collections::HashSet, sync::Arc};
@@ -102,11 +101,8 @@ mod test_index_removal {
         context::{IndexInfoRead, ParseContext},
         names::FullName,
         sem::RemovalCause,
-        test_helpers::{
-            ownership::apply_located_ownership_sql,
-            schema_creation::{apply, child},
-            serial,
-        },
+        test_helpers,
+        test_helpers::{apply, apply_located_ownership_sql, schema_creation_child as child},
     };
     use std::path::Path;
 
@@ -118,7 +114,7 @@ mod test_index_removal {
         #[case] direct: bool,
     ) -> testresult::TestResult {
         let parent = apply(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE TABLE public.items (id integer);
             CREATE INDEX ix ON public.items(id);
             ALTER INDEX public.ix SET (fillfactor = 80);",
@@ -248,11 +244,12 @@ impl SchemaFileContext {
 mod partition_indexes {
     use crate::{
         context::{IndexInfoRead, ParseContext},
-        test_helpers::{column_rename, ownership::apply_ownership_sql},
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
     #[test]
     fn partition_index_drop_follows_attachment() -> testresult::TestResult {
-        let frozen = column_rename::schema(&[
+        let frozen = test_helpers::schema(&[
             "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
             "CREATE INDEX pi ON p(i)",
             "CREATE TABLE c(i integer)",
@@ -262,14 +259,14 @@ mod partition_indexes {
         ])?
         .freeze();
         for detached in [false, true] {
-            let mut child = column_rename::child(&frozen);
+            let mut child = test_helpers::child(&frozen);
             if detached {
                 child =
                     apply_ownership_sql(child, "ALTER TABLE p DETACH PARTITION c")?.into_context();
             }
             let child = apply_ownership_sql(child, "DROP INDEX pi")?.into_context();
             for (index, exists) in [("pi", false), ("ci", detached), ("d_i_idx", false)] {
-                let name = column_rename::name(index);
+                let name = test_helpers::name(index);
                 assert!(frozen.get_index_impl(&name).is_some());
                 assert_eq!(child.get_index_impl(&name).is_some(), exists, "{index}");
             }
@@ -421,13 +418,14 @@ mod test_index_dependencies {
         },
         names::{ColumnName, FullName},
         sem::{OwnershipIdentity, PgBuiltInType},
-        test_helpers::{column_rename, ownership::apply_ownership_sql},
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
 
     #[test]
     fn retained_index_edges_follow_column_and_index_renames_and_function_drop()
     -> testresult::TestResult {
-        let mut context = column_rename::schema(&[
+        let mut context = test_helpers::schema(&[
             "CREATE TABLE public.items(id integer, extra integer, flag integer)",
             "CREATE FUNCTION public.index_key(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
             "CREATE FUNCTION public.index_key() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
@@ -485,7 +483,7 @@ mod test_index_dependencies {
         );
         let parent = context.freeze();
         let rejected = apply_ownership_sql(
-            column_rename::child(&parent),
+            test_helpers::child(&parent),
             "DROP FUNCTION public.index_key(integer) RESTRICT",
         )?;
         assert!(
@@ -497,7 +495,7 @@ mod test_index_dependencies {
         );
         assert!(rejected.context().get_index_impl(&index).is_some());
         let child = apply_ownership_sql(
-            column_rename::child(&parent),
+            test_helpers::child(&parent),
             "DROP FUNCTION public.index_key(integer) CASCADE",
         )?
         .into_context();
@@ -510,11 +508,10 @@ mod test_index_dependencies {
     }
     #[test]
     fn regclass_dependencies_follow_the_original_index() -> testresult::TestResult {
-        use crate::context::ViewInfoRead;
-        use crate::test_helpers::{schema_creation, serial};
+        use crate::{context::ViewInfoRead, test_helpers};
 
-        let parent = schema_creation::apply(
-            serial::context(),
+        let parent = test_helpers::apply(
+            test_helpers::serial_context(),
             "CREATE TABLE public.items (id integer);
              CREATE INDEX ix ON public.items (id);
              CREATE VIEW public.v AS SELECT 'public.ix'::regclass AS target;
@@ -529,8 +526,8 @@ mod test_index_dependencies {
         let expr = parent
             .get_index_impl(&FullName::with_schema("public", "expr"))
             .unwrap();
-        let mut child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let mut child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER INDEX public.ix RENAME TO renamed;
              CREATE INDEX ix ON public.items (id);",
         )?;
@@ -558,13 +555,11 @@ mod test_index_dependencies {
 
     #[test]
     fn sequence_reference_survives_rename_and_name_reuse() -> testresult::TestResult {
-        use crate::test_helpers::{schema_creation, serial};
-
         let original = FullName::with_schema("public", "original");
         let renamed = FullName::with_schema("public", "renamed");
         let index = FullName::with_schema("public", "seq_idx");
-        let parent = schema_creation::apply(
-            serial::context(),
+        let parent = test_helpers::apply(
+            test_helpers::serial_context(),
             "CREATE TABLE public.items (id integer);
              CREATE SEQUENCE public.original;
              CREATE INDEX seq_idx ON public.items (('public.original'::regclass));",
@@ -572,8 +567,8 @@ mod test_index_dependencies {
         .freeze();
         let identity = DependencyIdentity::Index(parent.get_index_impl(&index).unwrap().id());
         let id = parent.get_sequence_impl(&original).unwrap().id();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER SEQUENCE public.original RENAME TO renamed;
              CREATE SEQUENCE public.original;
              DROP SEQUENCE public.original RESTRICT;",
@@ -586,7 +581,7 @@ mod test_index_dependencies {
                 .contains(&DependencyIdentity::Sequence(id))
         );
 
-        let child = schema_creation::apply(child, "DROP SEQUENCE public.renamed CASCADE;")?;
+        let child = test_helpers::apply(child, "DROP SEQUENCE public.renamed CASCADE;")?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert!(child.get_index_impl(&index).is_none());
         assert!(parent.get_index_impl(&index).is_some());

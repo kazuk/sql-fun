@@ -3,7 +3,7 @@ use crate::{
     error::AnalysisError,
     syn::{self, Opt, ScanToken},
 };
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct CreateTransform {

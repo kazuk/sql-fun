@@ -1,5 +1,7 @@
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 /// Lightweight isolated registration inputs; never builds or starts a server.
 pub struct RegistrationFixture {

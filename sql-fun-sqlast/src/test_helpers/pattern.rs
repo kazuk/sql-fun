@@ -1,5 +1,4 @@
-pub(crate) use crate::test_helpers::query::expression;
-pub(crate) use crate::test_helpers::statements::query_in_context as query;
+pub(crate) use crate::test_helpers::{query::expression, statements::query_in_context as query};
 
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},

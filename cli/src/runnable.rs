@@ -5,8 +5,8 @@ use std::{
 };
 
 use crate::CliSubCommand;
-use anyhow::Context;
-use tokio::{
+use ::anyhow::Context;
+use ::tokio::{
     io::{AsyncBufReadExt, AsyncRead, BufReader},
     process::{Child, Command},
 };
@@ -57,8 +57,7 @@ impl TryFrom<&CliSubCommand> for RunnableCommand {
 impl RunnableCommand {
     #[cfg(unix)]
     fn send_sigterm(child: &Child) -> Result<(), anyhow::Error> {
-        use ::nix::unistd::Pid;
-        use nix::sys::signal::Signal;
+        use ::nix::{sys::signal::Signal, unistd::Pid};
         let pid = Pid::from_raw(Self::pid_as_i32(child)?);
         nix::sys::signal::kill(pid, Signal::SIGTERM)?;
         Ok(())

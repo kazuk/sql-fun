@@ -1,9 +1,8 @@
 use crate::{
-    ast::document::JsonTableColumnType,
+    ast::JsonTableColumnType,
     sem::{
         AliasSpec, AnalysisError, ColumnDefinition, DeclaredOutput, DocumentOption, SemScalarExpr,
-        scalar_expr::ColumnReferenceExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        SemanticVisitor, SemanticVisitorMut, scalar_expr::ColumnReferenceExpr,
     },
 };
 
@@ -121,11 +120,11 @@ impl JsonTableSource {
 #[cfg(test)]
 mod test_analyzed_json_table {
     use crate::{
-        ast::document::JsonBehaviorType,
+        ast::JsonBehaviorType,
         context::ParseContext,
         names::AliasName,
         sem::{ColumnReferenceExpr, DataSource, DocumentOption, SemScalarExpr},
-        test_helpers::query::source_namespace_statement,
+        test_helpers::source_namespace_statement,
     };
 
     #[test]

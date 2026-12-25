@@ -91,9 +91,9 @@ impl QueryFacts {
 
 #[cfg(test)]
 mod test_query_facts {
-    use crate::test_helpers::inventory::object_response;
+    use crate::test_helpers::object_response;
 
-    use crate::{check::inventory::QueryFacts, test_helpers::inventory::access_response};
+    use crate::{check::inventory::QueryFacts, test_helpers::access_response};
 
     #[rstest::rstest]
     fn ignores_generation_eligibility_and_diagnostics(#[values(false, true)] eligible: bool) {
@@ -270,7 +270,7 @@ impl Document {
 mod test_document {
     use crate::{
         check::inventory::{Document, QueryFacts, QueryIdentity, Target},
-        test_helpers::inventory::{Project, access_response},
+        test_helpers::{Project, access_response},
     };
 
     #[test]
@@ -436,7 +436,7 @@ impl Inventories {
 mod test_inventories {
     use crate::{
         check::inventory::{Inventories, Target},
-        test_helpers::inventory::Project,
+        test_helpers::Project,
     };
     use std::collections::BTreeMap;
 

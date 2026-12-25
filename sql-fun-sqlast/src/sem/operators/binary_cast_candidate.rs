@@ -318,7 +318,8 @@ mod tests {
             BinaryOperatorDefinition, CastContext, CastDefinition, OperatorDefinition,
             PgBuiltInType, TypeReference, operators::BinaryCastCandidate,
         },
-        test_helpers::{TestParseContext, domain_casts},
+        test_helpers,
+        test_helpers::TestParseContext,
     };
 
     #[rstest::rstest]
@@ -431,8 +432,8 @@ mod tests {
 
     #[test]
     fn polymorphic_array_element_keeps_domain_identity() {
-        let mut context = domain_casts::context();
-        let domain = domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let array = domain.array_type();
         let anyarray = TypeReference::from_master_type_name("anyarray");
         let element = TypeReference::from_master_type_name("anyelement");
@@ -459,8 +460,8 @@ mod tests {
 
     #[test]
     fn partial_domain_identity_does_not_earn_base_match_credit() -> testresult::TestResult {
-        let mut context = domain_casts::context();
-        let domain = domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut context = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
         let overloads = [
             BinaryOperatorDefinition::new(
                 &domain,
@@ -495,9 +496,9 @@ mod tests {
         #[case] expected: &str,
         #[values(false, true)] reversed: bool,
     ) -> testresult::TestResult {
-        let mut context = domain_casts::context();
-        let domain = domain_casts::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
-        let mut overloads = domain_casts::operators(&domain);
+        let mut context = test_helpers::domain_casts_context();
+        let domain = test_helpers::domain(&mut context, "amount", Some(&PgBuiltInType::int4()));
+        let mut overloads = test_helpers::operators(&domain);
         if reversed {
             overloads.reverse();
         }

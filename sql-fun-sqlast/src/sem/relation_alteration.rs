@@ -1,23 +1,21 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::AlterForeignTable;
 use crate::{
     AstAndContextPair,
-    ast::ddl::AlterOperation,
     ast::{
-        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation,
+        AlterCommand as AstAlterCommand, AlterOperation, AlterRelation as AstAlterRelation,
         AlterRelationKind as AstAlterRelationKind, ColumnConstraint as AstColumnConstraint,
         Dialect as AstDialect, Role as AstRole,
     },
     context::{AlterTableApplicationError, ParseContext, SchemaFileContext},
     names::{FullName, LocalName, SchemaName, TableName},
     sem::{
-        ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint, AlterIndex,
-        AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
-        ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, Constraint,
-        EngineFeatureValidation, IndexAlteration, Kind, OwnerSpecification, ReplicaIdentityChange,
-        ResolutionFailure, RowSecurityChange, SemAst, SourcePathWithSpan, ViewAlterRejection,
-        ViewLike,
+        ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint,
+        AlterForeignTable, AlterIndex, AlterObjSubCommand, AlterSequence, AlterTable, AlterView,
+        AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction, ColumnDrop,
+        ColumnRename, Constraint, EngineFeatureValidation, IndexAlteration, Kind,
+        OwnerSpecification, ReplicaIdentityChange, ResolutionFailure, RowSecurityChange, SemAst,
+        SourcePathWithSpan, ViewAlterRejection, ViewLike,
         alter_index::IndexTarget,
         alter_table::IndexAdoptions,
         problem::{IndexProblem, ViewProblem},
@@ -174,7 +172,7 @@ mod scheduled_table_tests {
         context::BaseParseContext,
         names::ColumnName,
         sem::{AlterTable, PgBuiltInType},
-        test_helpers::{checks, column_attributes, public_analysis, schema_creation},
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -185,8 +183,11 @@ mod scheduled_table_tests {
         #[case] version: &str,
         #[case] change: &str,
     ) -> testresult::TestResult {
-        let context = column_attributes::seed("CREATE TABLE t(a integer)", version)?;
-        let result = checks::apply(context, &format!("ALTER TABLE t SET (custom=2), {change}"))?;
+        let context = test_helpers::seed("CREATE TABLE t(a integer)", version)?;
+        let result = test_helpers::checks_apply(
+            context,
+            &format!("ALTER TABLE t SET (custom=2), {change}"),
+        )?;
         assert!(
             result
                 .ast()
@@ -198,7 +199,7 @@ mod scheduled_table_tests {
         assert_eq!(result.context().problems()[0].code(), "query_analysis");
         let table = result
             .context()
-            .get_table(&column_attributes::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap();
         assert!(table.storage_parameters().is_empty());
         assert!(table.alter_statements().is_empty());
@@ -207,12 +208,12 @@ mod scheduled_table_tests {
 
     #[test]
     fn repeated_table_method_changes_are_atomic() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE ACCESS METHOD am1 TYPE TABLE HANDLER handler1;
              CREATE ACCESS METHOD am2 TYPE TABLE HANDLER handler2;
              CREATE TABLE t(a int4) USING am1",
         )?;
-        let rejected = checks::apply(
+        let rejected = test_helpers::checks_apply(
             context,
             "ALTER TABLE t ADD COLUMN b int4, SET ACCESS METHOD am2, SET ACCESS METHOD am1",
         )?;
@@ -227,17 +228,17 @@ mod scheduled_table_tests {
         assert_eq!(rejected.context().problems()[0].code(), "query_analysis");
         let table = rejected
             .context()
-            .get_table(&column_attributes::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap();
         assert!(!table.has_column(&ColumnName::from("b")));
         assert_eq!(table.access_method(), Some("am1"));
-        let accepted = checks::apply(
+        let accepted = test_helpers::checks_apply(
             rejected.into_context(),
             "ALTER TABLE t SET ACCESS METHOD am1, SET ACCESS METHOD am2",
         )?;
         let table = accepted
             .context()
-            .get_table(&column_attributes::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(table.access_method(), Some("am2"));
         Ok(())
@@ -245,28 +246,28 @@ mod scheduled_table_tests {
 
     #[test]
     fn physical_settings_clear_method_and_cluster() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE ACCESS METHOD app_method TYPE TABLE HANDLER app_handler;
              CREATE TABLE t(a integer);
              CREATE INDEX idx ON t(a)",
         )?;
-        let result = checks::apply(
+        let result = test_helpers::checks_apply(
             context,
             "ALTER TABLE t CLUSTER ON idx, SET ACCESS METHOD app_method",
         )?;
         let table = result
             .context()
-            .get_table(&column_attributes::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(table.access_method(), Some("app_method"));
         assert_eq!(table.clustered_on(), Some("idx"));
-        let result = checks::apply(
+        let result = test_helpers::checks_apply(
             result.into_context(),
             "ALTER TABLE t SET WITHOUT CLUSTER, SET ACCESS METHOD DEFAULT",
         )?;
         let table = result
             .context()
-            .get_table(&column_attributes::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(table.access_method(), None);
         assert_eq!(table.clustered_on(), None);
@@ -275,14 +276,14 @@ mod scheduled_table_tests {
 
     #[test]
     fn physical_settings() -> testresult::TestResult {
-        let context = column_attributes::seed("CREATE TABLE t(a integer)", "17")?;
-        let result = checks::apply(
+        let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+        let result = test_helpers::checks_apply(
             context,
             "ALTER TABLE t SET UNLOGGED, SET TABLESPACE data, SET WITHOUT CLUSTER, SET WITHOUT OIDS, SET (custom=1, toast.custom=2), SET (custom=3), RESET (toast.custom)",
         )?;
         let table = result
             .context()
-            .get_table(&column_attributes::table_name())
+            .get_table(&test_helpers::table_name())
             .unwrap();
         assert!(table.is_unlogged());
         assert_eq!(table.tablespace(), Some("data"));
@@ -292,7 +293,7 @@ mod scheduled_table_tests {
         assert_eq!(entry.name(), "custom");
         assert_eq!(entry.value(), Some("3"));
         assert_eq!(entry.namespace(), None);
-        let result = checks::apply(
+        let result = test_helpers::checks_apply(
             result.into_context(),
             "ALTER TABLE t SET LOGGED, SET ACCESS METHOD absent",
         )?;
@@ -307,29 +308,29 @@ mod scheduled_table_tests {
         assert!(
             result
                 .context()
-                .get_table(&column_attributes::table_name())
+                .get_table(&test_helpers::table_name())
                 .unwrap()
                 .is_unlogged()
         );
-        let result = checks::apply(
+        let result = test_helpers::checks_apply(
             result.into_context(),
             "ALTER TABLE t SET LOGGED, SET ACCESS METHOD DEFAULT",
         )?;
         assert!(
             !result
                 .context()
-                .get_table(&column_attributes::table_name())
+                .get_table(&test_helpers::table_name())
                 .unwrap()
                 .is_unlogged()
         );
-        column_attributes::assert_select_nullability(result.into_context(), "a", Some(false))?;
+        test_helpers::assert_select_nullability(result.into_context(), "a", Some(false))?;
         Ok(())
     }
 
     #[test]
     fn rejected_pass_retains_later_bindings_without_publication() -> testresult::TestResult {
-        let context = column_attributes::seed("CREATE TABLE t(a integer)", "17")?;
-        let result = checks::apply(
+        let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+        let result = test_helpers::checks_apply(
             context,
             "ALTER TABLE t ALTER COLUMN absent SET NOT NULL, ALTER COLUMN a SET NOT NULL",
         )?;
@@ -355,23 +356,23 @@ mod scheduled_table_tests {
         assert!(
             result
                 .context()
-                .get_table(&column_attributes::table_name())
+                .get_table(&test_helpers::table_name())
                 .unwrap()
                 .alter_statements()
                 .is_empty()
         );
-        column_attributes::assert_select_nullability(result.into_context(), "a", Some(false))?;
+        test_helpers::assert_select_nullability(result.into_context(), "a", Some(false))?;
         Ok(())
     }
 
     #[test]
     fn type_pass_keeps_original_row_between_attribute_changes() -> testresult::TestResult {
-        let context = checks::apply(
-            checks::context(Dialect::postgres()),
+        let context = test_helpers::checks_apply(
+            test_helpers::checks_context(Dialect::postgres()),
             "CREATE TABLE t(a integer NOT NULL, b integer)",
         )?
         .into_context();
-        let sql = public_analysis::statement(
+        let sql = test_helpers::public_analysis_statement(
             "ALTER TABLE t ALTER a SET NOT NULL, ALTER a TYPE boolean USING true, ALTER b TYPE integer USING a, ALTER a DROP NOT NULL",
             Dialect::postgres(),
         );
@@ -415,7 +416,7 @@ mod scheduled_table_tests {
             Some(false)
         );
         assert_eq!(
-            column_attributes::column(result.context(), "a").is_not_null(),
+            test_helpers::column(result.context(), "a").is_not_null(),
             Some(true)
         );
         Ok(())
@@ -799,15 +800,15 @@ impl RelationAlteration {
 mod test_analyze_alter_table_statement {
     use crate::{
         sem::{RelationAlteration, SemAst},
-        test_helpers::{alter_syntax, column_attributes},
+        test_helpers,
     };
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[test]
     fn missing_default_target_is_analyzed_without_application() -> TestResult {
-        let context = column_attributes::seed("CREATE TABLE table1(a integer)", "17")?;
-        let syntax = alter_syntax::default_statement()?;
+        let context = test_helpers::seed("CREATE TABLE table1(a integer)", "17")?;
+        let syntax = test_helpers::default_statement()?;
         let (res, ctx) = RelationAlteration::from_ast_and_apply(&syntax, context)?.into_parts();
         let SemAst::AlterTable(at) = res else {
             panic!("unexpected type {res:?}")
@@ -1004,12 +1005,13 @@ mod test_analyze_type_introducing_rename {
         context::ParseContext,
         names::FullName,
         sem::{RelationAlteration, SemAst},
-        test_helpers::{ownership::ownership_statement, schema_creation},
+        test_helpers,
+        test_helpers::ownership_statement,
     };
 
     #[test]
     fn rejected_type_rename_retains_written_and_resolved_names() -> testresult::TestResult {
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE TYPE public.mood AS ENUM ('ready'); CREATE TYPE public.taken AS ENUM ('other');",
         )?;
         let StatementNode::AlterRelation(statement) =
@@ -1062,8 +1064,8 @@ mod test_analyze_type_introducing_rename {
         #[case] create: &str,
         #[case] alter: &str,
     ) -> testresult::TestResult {
-        let context = schema_creation::postgres(create)?;
-        let context = schema_creation::apply(context, alter)?;
+        let context = test_helpers::postgres(create)?;
+        let context = test_helpers::apply(context, alter)?;
         assert!(context.problems().is_empty());
         assert!(
             context
@@ -1193,7 +1195,8 @@ mod test_index_rename {
         },
         names::FullName,
         sem::{Kind, ParseContext as _, problem::IndexProblemKind},
-        test_helpers::{alter_index, ownership::ownership_context, statements::schema_postgres},
+        test_helpers,
+        test_helpers::{ownership_context, schema_postgres},
     };
 
     #[test]
@@ -1216,12 +1219,12 @@ mod test_index_rename {
             let row = context.catalog_type_id(&original).unwrap();
             let kind = context.object_kind(&original).unwrap();
             let moved = format!("{name}_moved");
-            context = alter_index::rename_without_delivery(context, name, "occupied", 2)?;
+            context = test_helpers::rename_without_delivery(context, name, "occupied", 2)?;
             assert_eq!(context.catalog_type_id(&occupied), Some(destination_id));
             assert_eq!(context.object_kind(&original), Some(kind));
             assert_eq!(context.catalog_type_id(&original), Some(row));
 
-            context = alter_index::rename_without_delivery(context, name, &moved, 1)?;
+            context = test_helpers::rename_without_delivery(context, name, &moved, 1)?;
             let current = FullName::with_schema("public", &moved);
             assert_eq!(context.object_kind(&current), Some(kind));
             assert_eq!(context.catalog_type_id(&current), Some(row));
@@ -1260,9 +1263,10 @@ mod test_index_rename {
         #[case] destination: &str,
         #[case] original_kind: Option<Kind>,
     ) -> testresult::TestResult {
-        let context =
-            alter_index::seed("CREATE TABLE items(id integer); CREATE TABLE occupied(id integer)")?;
-        let context = alter_index::rename_without_delivery(context, "items", destination, 1)?;
+        let context = test_helpers::alter_index_seed(
+            "CREATE TABLE items(id integer); CREATE TABLE occupied(id integer)",
+        )?;
+        let context = test_helpers::rename_without_delivery(context, "items", destination, 1)?;
         // Creation conflicts are delivered directly, independently of the queued mismatch.
         assert_eq!(
             context.problems().len(),
@@ -1296,10 +1300,12 @@ mod test_index_rename {
         #[case] kind: Kind,
     ) -> testresult::TestResult {
         let parent = schema_postgres(declaration, ownership_context())?.freeze();
-        let context = alter_index::child(&parent);
-        let context =
-            alter_index::statement(context, "ALTER INDEX IF EXISTS items RENAME TO other")?
-                .into_context();
+        let context = test_helpers::alter_index_child(&parent);
+        let context = test_helpers::alter_index_statement(
+            context,
+            "ALTER INDEX IF EXISTS items RENAME TO other",
+        )?
+        .into_context();
         let [problem] = context.problems() else {
             panic!("expected mismatch warning")
         };
@@ -1426,7 +1432,7 @@ mod sequence_owner_applicability {
         context::{ParseContext, SequenceInfoRead, SequenceInfoWrite, ViewInfoRead},
         names::FullName,
         sem::{RelationAlteration, SemAst},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
     };
 
     #[test]
@@ -1562,13 +1568,13 @@ mod test_analyze_sqlite_alter_table_reports_missing_relation {
     #[cfg(feature = "sqlite")]
     use crate::sem::SemAst;
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::column_rename;
+    use crate::test_helpers;
 
     #[cfg(feature = "sqlite")]
     #[test]
     fn test_analyze_sqlite_alter_table_reports_missing_relation() {
-        let context = column_rename::sqlite_schema(&[]).unwrap();
-        let (res, context) = column_rename::sqlite(context, "alter table users rename to members")
+        let context = test_helpers::sqlite_schema(&[]).unwrap();
+        let (res, context) = test_helpers::sqlite(context, "alter table users rename to members")
             .expect("sqlite alter table should analyze")
             .into_parts();
         let SemAst::AlterTable(at) = res else {
@@ -1582,9 +1588,9 @@ mod test_analyze_sqlite_alter_table_reports_missing_relation {
     #[test]
     fn test_analyze_sqlite_alter_table_reports_existing_relation() {
         let context =
-            column_rename::sqlite_schema(&["CREATE TABLE users(name)", "CREATE TABLE members(id)"])
+            test_helpers::sqlite_schema(&["CREATE TABLE users(name)", "CREATE TABLE members(id)"])
                 .unwrap();
-        let (_, context) = column_rename::sqlite(context, "alter table users rename to members")
+        let (_, context) = test_helpers::sqlite(context, "alter table users rename to members")
             .expect("sqlite alter table should analyze")
             .into_parts();
         assert_eq!(context.problems().len(), 1);
@@ -1593,16 +1599,13 @@ mod test_analyze_sqlite_alter_table_reports_missing_relation {
 
 #[cfg(test)]
 mod test_table_rename_applicability {
-    use crate::test_helpers::schema_creation;
     use crate::{
         ParseContext,
         ast::StatementNode,
         context::TableInfoRead,
         names::FullName,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
-            schema_layer,
-        },
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement, schema_layer},
     };
 
     #[test]
@@ -1616,7 +1619,7 @@ mod test_table_rename_applicability {
         let StatementNode::AlterRelation(relation) = syntax else {
             panic!("ALTER TABLE syntax");
         };
-        let ast = schema_creation::analyze_alter(&mut context, &relation)?;
+        let ast = test_helpers::analyze_alter(&mut context, &relation)?;
         assert_eq!(context.problems().len(), 1);
         // Diagnostic delivery is independent of the retained applicability decision.
         let context = schema_layer(std::path::Path::new("rename.sql"), &context.freeze());
@@ -1678,13 +1681,13 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_analyze_sqlite_alter_table_reports_missing_column {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::column_rename;
+    use crate::test_helpers;
 
     #[cfg(feature = "sqlite")]
     #[test]
     fn test_analyze_sqlite_alter_table_reports_missing_column() {
-        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
-        let (_, context) = column_rename::sqlite(
+        let context = test_helpers::sqlite_schema(&["CREATE TABLE users(name)"]).unwrap();
+        let (_, context) = test_helpers::sqlite(
             context,
             "alter table users rename column missing to renamed",
         )
@@ -1696,9 +1699,9 @@ mod test_analyze_sqlite_alter_table_reports_missing_column {
     #[cfg(feature = "sqlite")]
     #[test]
     fn test_analyze_sqlite_alter_table_reports_rename_target_column_exists() {
-        let context = column_rename::sqlite_schema(&["CREATE TABLE users(name,email)"]).unwrap();
+        let context = test_helpers::sqlite_schema(&["CREATE TABLE users(name,email)"]).unwrap();
         let (_, context) =
-            column_rename::sqlite(context, "alter table users rename column name to email")
+            test_helpers::sqlite(context, "alter table users rename column name to email")
                 .expect("sqlite alter table should analyze")
                 .into_parts();
         assert_eq!(context.problems().len(), 1);
@@ -1707,14 +1710,11 @@ mod test_analyze_sqlite_alter_table_reports_missing_column {
 
 #[cfg(test)]
 mod test_column_rename_applicability {
-    use crate::test_helpers::schema_creation;
     use crate::{
         ast::StatementNode,
         context::TableInfoRead,
-        test_helpers::{
-            column_rename::{name, schema},
-            ownership::ownership_statement,
-        },
+        test_helpers,
+        test_helpers::{name, ownership_statement, schema},
     };
 
     #[test]
@@ -1724,7 +1724,7 @@ mod test_column_rename_applicability {
         let StatementNode::AlterRelation(relation) = syntax else {
             panic!("ALTER TABLE");
         };
-        let statement = schema_creation::analyze_alter(&mut context, &relation)?;
+        let statement = test_helpers::analyze_alter(&mut context, &relation)?;
         assert_eq!(context.discard_diagnostics().len(), 1);
         assert!(
             statement
@@ -1798,12 +1798,12 @@ impl RelationAlteration {
 
 #[cfg(test)]
 mod test_applicability {
-    use crate::test_helpers::schema_creation;
     use crate::{
         ast::StatementNode,
         context::BaseParseContext,
         names::{ColumnName, FullName, TableName},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
     };
 
     #[test]
@@ -1816,7 +1816,7 @@ mod test_applicability {
             panic!("ALTER TABLE syntax");
         };
         let mut context = context;
-        let statement = schema_creation::analyze_alter(&mut context, &relation)?;
+        let statement = test_helpers::analyze_alter(&mut context, &relation)?;
         // Simulate a diagnostic policy that suppresses delivery after analysis.
         let problems = context.discard_diagnostics();
         assert_eq!(problems.len(), 1);

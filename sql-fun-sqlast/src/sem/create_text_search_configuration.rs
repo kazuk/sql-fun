@@ -2,8 +2,7 @@
 
 use crate::{
     AstAndContextPair, StringSpan,
-    ast::Literal,
-    ast::option_declaration::{DeclarationOption, DeclarationOptionValue, OptionDeclaration},
+    ast::{DeclarationOption, DeclarationOptionValue, Literal, OptionDeclaration},
     context::ParseContext,
     names::FullName,
     sem::{
@@ -178,7 +177,7 @@ mod tests {
         names::FullName,
         parse_statements,
         sem::{ConfigurationSource, SemAst, TextSearchConfigurationFailure},
-        test_helpers::{create_cache_context, schema_creation::postgres},
+        test_helpers::{create_cache_context, postgres},
     };
 
     #[rstest::rstest]

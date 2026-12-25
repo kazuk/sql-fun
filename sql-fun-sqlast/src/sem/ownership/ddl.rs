@@ -47,7 +47,7 @@ mod test_session_owners_remain_symbolic {
     use crate::{
         context::OwnershipInfoRead,
         sem::OwnerSpecification,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]
@@ -94,7 +94,7 @@ mod test_failure_to_accept_a_diagnostic_aborts_before_any_owner_update {
         context::{OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, SemAst},
-        test_helpers::{TestParseContext, create_cache_context, ownership::ownership_statement},
+        test_helpers::{TestParseContext, create_cache_context, ownership_statement},
     };
 
     #[test]
@@ -149,7 +149,7 @@ mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
         context::{OwnershipInfoRead, ParseContext},
         names::{FullName, SchemaName},
         sem::Role,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -261,7 +261,7 @@ mod test_alter_type_and_alter_domain_refer_to_the_same_domain_identity {
         ast::ObjectKind,
         context::TypeInfoRead,
         sem::Role,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -379,7 +379,7 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
         ast::ObjectKind,
         context::{OwnershipInfoRead, ParseContext},
         names::{FullName, SchemaName},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]

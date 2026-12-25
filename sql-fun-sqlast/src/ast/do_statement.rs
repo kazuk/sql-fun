@@ -1,6 +1,6 @@
 //! Preserve PostgreSQL anonymous blocks and their operand locations.
 
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 use crate::{
     StringSpan,

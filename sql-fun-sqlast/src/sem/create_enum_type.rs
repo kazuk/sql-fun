@@ -1,9 +1,9 @@
-use crate::catalog_objects::Type;
 use crate::{
     ast::{
         AlterEnum, EnumChange, EnumPosition, EnumType as AstEnumType, EnumValueAddition,
         EnumValueRename,
     },
+    catalog_objects::Type,
     names::{FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, ObjectPrivilegeDeclaration,
@@ -196,8 +196,7 @@ mod label_change_tests {
         names::FullName,
         sem::SemAst,
         test_helpers::{
-            create_cache_context,
-            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+            apply_ownership_sql, create_cache_context, ownership_context, ownership_statement,
         },
     };
 

@@ -1,5 +1,7 @@
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::{QualifiedName, Stmt};
+use crate::syn::sqlite::QualifiedName;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::Stmt;
 use crate::{engine_specific::TursoSequenceFeature, sem::AnalysisError};
 
 /// CREATE SEQUENCE syntax, including options omitted by the caller.
@@ -85,11 +87,13 @@ impl Stmt {
 
 #[cfg(test)]
 mod test_sequence_conversion {
+    #[cfg(feature = "sqlite")]
+    use crate::sem::AnalysisError;
     use crate::syn::sqlite::sequence_statements::{
         CreateSequenceStatement, DropSequenceStatement, Stmt, TursoSequenceFeature,
     };
     #[cfg(feature = "sqlite")]
-    use crate::{sem::AnalysisError, test_helpers::SqliteSynBuilder};
+    use crate::test_helpers::SqliteSynBuilder;
 
     #[derive(Default)]
     struct Gate {

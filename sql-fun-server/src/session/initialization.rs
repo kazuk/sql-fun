@@ -114,12 +114,11 @@ impl Initialization {
 
 #[cfg(test)]
 mod tests {
-    use crate::session::initialization::Initialization;
     use crate::{
-        Api, schema_cache::test_helpers::SchemaProject,
+        Api, schema_cache::SchemaProject, session::initialization::Initialization,
         test_helpers::extension_initialization_request,
     };
-    use sql_fun_sqlast::{
+    use ::sql_fun_sqlast::{
         context::BaseParseContext,
         names::{FullName, TableName},
     };

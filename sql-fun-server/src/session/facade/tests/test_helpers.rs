@@ -4,9 +4,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use ::sql_fun_sqlast::context::BaseParseContext;
 use ::sql_fun_sqlast::{
     catalog_objects::Table,
+    context::BaseParseContext,
     names::{FullName, TableName},
     sem::ColumnDefinition,
 };

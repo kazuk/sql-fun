@@ -1,10 +1,9 @@
 //! Owned common-type facts and relationships for initially unrestricted inputs.
 //! These are inference data, not a second catalog or analysis environment.
 
-use crate::sem::CommonType;
-use crate::sem::cast_resolution::CastResolution;
 use crate::sem::{
-    MinMaxExpr, ParseContext, PgBuiltInType, TypeReference,
+    CommonType, MinMaxExpr, ParseContext, PgBuiltInType, TypeReference,
+    cast_resolution::CastResolution,
     parameter_constraints::{
         ConstraintGraph, InputTypeConstraint, SignatureAlternative, default_types,
         environment::InferenceEnvironment,
@@ -221,7 +220,7 @@ impl CommonTypeFacts {
 mod test_common_type_facts {
     use crate::{
         sem::{CommonType, TypeReference, parameter_constraints::common_type::CommonTypeFacts},
-        test_helpers::common_types as test_helpers,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -441,7 +440,8 @@ mod tests {
                 ConstraintGraph, InputTypeConstraint, ParameterConstraints, TypeProjection,
             },
         },
-        test_helpers::{common_types as test_helpers, create_cache_context},
+        test_helpers,
+        test_helpers::create_cache_context,
     };
 
     use std::collections::BTreeMap;
@@ -483,7 +483,7 @@ mod tests {
         let right = graph.parameter(2);
         let output = graph.parameter(3);
         let result_node = graph.common_type(
-            &test_helpers::context(),
+            &test_helpers::common_types_context(),
             &[left, right],
             false,
             "common type",
@@ -639,7 +639,7 @@ mod tests {
         let source = graph.parameter(1);
         let unknown = graph.node(&InputTypeConstraint::exact(&CommonType::unknown()));
         let result = graph.common_type(
-            &test_helpers::context(),
+            &test_helpers::common_types_context(),
             &[source, unknown],
             false,
             "common type",

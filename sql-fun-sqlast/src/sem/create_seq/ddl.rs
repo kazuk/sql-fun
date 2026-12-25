@@ -1,6 +1,5 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::TableId;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -10,7 +9,8 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateSequence, Kind, OwnerSpecification, SemAst, ViewId,
+        AnalysisError, AnalysisProblem, CreateSequence, Kind, OwnerSpecification, SemAst, TableId,
+        ViewId,
         create_seq::{ColumnOwnershipKind, SequenceOwnership, SequenceOwningColumn},
         search_path::expand_relation_search_path,
     },
@@ -303,10 +303,8 @@ mod owning_column_tests {
         },
         names::{ColumnName, FullName},
         sem::SemAst,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            serial,
-        },
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -396,7 +394,7 @@ mod owning_column_tests {
 
     #[test]
     fn create_retains_rejected_ownership_in_semantic_result() -> testresult::TestResult {
-        let context = serial::context();
+        let context = test_helpers::serial_context();
         let context = apply_ownership_sql(context, "CREATE SCHEMA other")?.into_context();
         let context =
             apply_ownership_sql(context, "CREATE TABLE items (id integer)")?.into_context();

@@ -1,6 +1,6 @@
 //! Standalone removal of a method-qualified PostgreSQL operator class.
 use crate::{
-    ast::{DropBehavior, operator_family::DropAccessMethodObject as Syntax},
+    ast::{DropAccessMethodObject as Syntax, DropBehavior},
     context::{
         DependentOperatorClass, ParseContext,
         dependency::{DependencyRemovalPlan, DependencyRemovalSource},
@@ -125,10 +125,7 @@ mod tests {
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
-        test_helpers::{
-            conflict_masters::Masters,
-            schema_creation::{apply, child},
-        },
+        test_helpers::{Masters, apply, schema_creation_child as child},
     };
 
     #[test]

@@ -1,14 +1,11 @@
-use crate::sem::CommonType;
 use crate::{
     StringSpan,
     ast::Dialect,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, CatalogNameLookup, ParseContext, SemScalarExpr,
-        TypeReference,
-        problem::CollateProblem,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, CommonType, ParseContext, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, TypeReference, problem::CollateProblem,
         scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -72,7 +69,9 @@ mod test_collate_resolution {
         ast::Dialect,
         names::FullName,
         sem::{CatalogNameLookup, ParseContext, PgBuiltInType, SemScalarExpr},
-        test_helpers::collate::{context, expression, query},
+        test_helpers::{
+            collate_context as context, collate_expression as expression, collate_query as query,
+        },
     };
     use std::collections::BTreeMap;
 
@@ -271,7 +270,9 @@ impl CollateExpr {
 mod applicability_tests {
     use crate::{
         ast::Dialect,
-        test_helpers::collate::{context, expression, query},
+        test_helpers::{
+            collate_context as context, collate_expression as expression, collate_query as query,
+        },
     };
 
     #[rstest::rstest]
@@ -373,7 +374,9 @@ impl SemScalarExprNode for CollateExpr {
 mod test_collate_operand_metadata {
     use crate::{
         ast::Dialect,
-        test_helpers::collate::{context, expression, query},
+        test_helpers::{
+            collate_context as context, collate_expression as expression, collate_query as query,
+        },
     };
 
     #[rstest::rstest]

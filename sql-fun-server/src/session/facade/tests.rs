@@ -3,7 +3,7 @@ mod test_helpers;
 use self::test_helpers::SchemaColumns;
 use crate::{
     Api,
-    schema_cache::test_helpers::SchemaProject,
+    schema_cache::SchemaProject,
     session::{SessionState, SessionWrapper, facade::Session},
 };
 use std::{
@@ -16,7 +16,7 @@ use std::{
 
 #[tokio::test]
 async fn rename_severity_changes_delivery_only() {
-    use crate::test_helpers::lint_expectations::{LintProject, rpc, rpc_failed};
+    use crate::test_helpers::{LintProject, rpc, rpc_failed};
     use ::serde_json::json;
 
     let project = LintProject::with_schema(

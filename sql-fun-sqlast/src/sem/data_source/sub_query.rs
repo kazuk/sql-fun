@@ -3,9 +3,8 @@ use crate::{
     names::{AliasName, ColumnName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, DataSource, Nullable, SelectStatement,
-        WithClause,
+        SemanticVisitor, SemanticVisitorMut, WithClause,
         scalar_expr::{ColumnReferenceExpr, SubQueryColumnRef},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -65,7 +64,7 @@ mod test_visible_columns_retain_qualified_binding {
     use crate::{
         ast::Dialect,
         sem::{ColumnReferenceExpr, PgBuiltInType, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]
@@ -202,7 +201,7 @@ mod test_renamed_column_retains_type_and_nullability {
     use crate::{
         ast::Dialect,
         sem::{ColumnReferenceExpr, PgBuiltInType, SemScalarExpr},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]

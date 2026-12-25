@@ -1,25 +1,28 @@
 //! End-to-end fixtures for the expression/query recursive component.
 
 #[cfg(feature = "sqlite")]
-use crate::{
-    ast::Dialect,
-    names::{FullName, SchemaName},
-    parse_statements,
-    test_helpers::{SqliteSynBuilder as TestHelpersSqliteSynBuilder, TestParseContext},
-};
+mod sqlite_from_groups;
+mod stack_regressions;
+
+#[cfg(feature = "sqlite")]
+use crate::ast::Dialect;
+#[cfg(feature = "sqlite")]
+use crate::names::FullName;
+#[cfg(feature = "sqlite")]
+use crate::names::SchemaName;
+#[cfg(feature = "sqlite")]
+use crate::parse_statements;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::SqliteSynBuilder as TestHelpersSqliteSynBuilder;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::TestParseContext;
 use crate::{
     ast::{StatementNode, TryFromWithTokens},
     names::ColumnName,
     sem::{CreateTable, PgBuiltInType, SelectStatement, SemAst, SourcePathWithSpan},
-    test_helpers::{
-        SynBuilder, ast_query as test_helpers, ast_query::postgres, create_cache_context,
-        source_span,
-    },
+    test_helpers,
+    test_helpers::{SynBuilder, ast_query_postgres as postgres, create_cache_context, source_span},
 };
-
-#[cfg(feature = "sqlite")]
-mod sqlite_from_groups;
-mod stack_regressions;
 
 use ::sql_fun_core::IVec;
 
@@ -398,6 +401,7 @@ fn context_free_dml_expression_syntax(#[case] sql: &str) -> testresult::TestResu
 }
 
 #[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod sqlite {
     use crate::{
         ast::{Dialect, Expr},
@@ -406,15 +410,18 @@ mod sqlite {
         parse_statements,
         sem::{PgBuiltInType, ScalarAnalysisContext, SelectStatement, SemAst, SemScalarExpr},
         test_helpers::{
-            ast_query::{postgres, sqlite},
-            create_cache_context,
+            ast_query_postgres as postgres, ast_query_sqlite as sqlite, create_cache_context,
         },
     };
 
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::{
-        SqliteSynBuilder, TestParseContext, ast_query::AnalysisFixture, source_span,
-    };
+    use crate::test_helpers::AnalysisFixture;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::SqliteSynBuilder;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::TestParseContext;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::source_span;
 
     #[test]
     fn sqlite_case_does_not_use_postgres_implicit_casts() -> testresult::TestResult {
@@ -766,7 +773,9 @@ mod test_name_from_range_var {
 #[cfg(test)]
 mod test_sqlite_row_comparisons {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, test_helpers::query::resolve};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::resolve;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -795,7 +804,7 @@ mod test_query_clause_diagnostics {
     use crate::{
         ast::Dialect,
         sem::{QueryNameResolution, QueryProblem as SemQueryProblem},
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]
@@ -865,7 +874,7 @@ mod test_wildcard_analysis_round_trip {
         context::ParseContext,
         parse_statements,
         sem::SemAst,
-        test_helpers::{create_cache_context, query::source_namespace_statement},
+        test_helpers::{create_cache_context, source_namespace_statement},
     };
 
     #[test]
@@ -967,9 +976,9 @@ mod test_wildcard_analysis_round_trip {
 #[cfg(test)]
 mod test_public_postgres_entry_points_share_insert_resolution {
     #[cfg(feature = "sqlite")]
-    use crate::test_helpers::insert::analyze;
+    use crate::test_helpers::insert_analyze as analyze;
 
-    use crate::{ast::Dialect, context::ParseContext, test_helpers::insert as test_helpers};
+    use crate::{ast::Dialect, context::ParseContext, test_helpers};
 
     #[test]
     fn public_postgres_entry_points_share_insert_resolution() {
@@ -981,7 +990,7 @@ mod test_public_postgres_entry_points_share_insert_resolution {
             .unwrap();
         let result = SemAst::from_ast(
             &statement,
-            test_helpers::catalog(Dialect::postgres()),
+            test_helpers::insert_catalog(Dialect::postgres()),
             &mut create_cache_context(),
         )
         .unwrap();
@@ -993,7 +1002,7 @@ mod test_public_postgres_entry_points_share_insert_resolution {
                 .parameter(1)
                 .is_some()
         );
-        let mut context = test_helpers::catalog(Dialect::postgres());
+        let mut context = test_helpers::insert_catalog(Dialect::postgres());
         let result =
             SemAst::from_ast_node(statement.node(), &mut context, &mut create_cache_context())
                 .unwrap();
@@ -1035,7 +1044,11 @@ mod test_public_postgres_entry_points_share_insert_resolution {
     #[test]
     fn public_sqlite_entry_point_retains_returning_and_parameters() {
         #[cfg(feature = "sqlite")]
-        use crate::{parse_statements, sem::SemAst, test_helpers::create_cache_context};
+        use crate::parse_statements;
+        #[cfg(feature = "sqlite")]
+        use crate::sem::SemAst;
+        #[cfg(feature = "sqlite")]
+        use crate::test_helpers::create_cache_context;
         let sql = "INSERT INTO items(id) VALUES(?1) RETURNING id";
         let statement = parse_statements(sql, Dialect::sqlite())
             .next()
@@ -1043,7 +1056,7 @@ mod test_public_postgres_entry_points_share_insert_resolution {
             .unwrap();
         let result = SemAst::from_ast(
             &statement,
-            test_helpers::catalog(Dialect::sqlite()),
+            test_helpers::insert_catalog(Dialect::sqlite()),
             &mut create_cache_context(),
         )
         .unwrap();
@@ -1066,11 +1079,13 @@ mod test_rejects_invalid_structure {
         ast::Dialect,
         parse_statements,
         sem::SemAst,
-        test_helpers::{create_cache_context, update::catalog},
+        test_helpers::{create_cache_context, update_catalog as catalog},
     };
 
     #[cfg(feature = "sqlite")]
-    use crate::{context::ParseContext, sem::SemAst as SemSemAst};
+    use crate::context::ParseContext;
+    #[cfg(feature = "sqlite")]
+    use crate::sem::SemAst as SemSemAst;
 
     #[rstest::rstest]
     #[case::missing_relation("UPDATE absent SET id=1", false)]
@@ -1131,14 +1146,15 @@ mod test_rejects_invalid_structure {
 #[cfg(test)]
 mod test_retains_invalid_structure_as_diagnostics {
     #[cfg(feature = "sqlite")]
+    use crate::context::ParseContext;
+    #[cfg(feature = "sqlite")]
+    use crate::parse_statements;
+    #[cfg(feature = "sqlite")]
     use crate::sem::SemAst as SemSemAst;
     #[cfg(feature = "sqlite")]
-    use crate::{context::ParseContext, parse_statements, test_helpers::create_cache_context};
+    use crate::test_helpers::create_cache_context;
 
-    use crate::{
-        ast::Dialect,
-        test_helpers::{delete as test_helpers, delete::catalog},
-    };
+    use crate::{ast::Dialect, test_helpers, test_helpers::delete_catalog as catalog};
 
     #[rstest::rstest]
     #[case::missing_target("DELETE FROM absent")]
@@ -1146,7 +1162,7 @@ mod test_retains_invalid_structure_as_diagnostics {
     #[case::nested("SELECT (WITH d AS (DELETE FROM items RETURNING id) SELECT id FROM d)")]
     fn retains_invalid_structure_as_diagnostics(#[case] sql: &str) {
         let mut context = catalog(Dialect::postgres());
-        assert!(test_helpers::resolve(sql, &mut context, Dialect::postgres()).is_ok());
+        assert!(test_helpers::delete_resolve(sql, &mut context, Dialect::postgres()).is_ok());
         assert!(context.reported_problem_count() > 0);
     }
 
@@ -1189,14 +1205,15 @@ mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
         names::{AliasName, ColumnName, FullName, TableName},
         parse_statements,
         sem::{CteStatement, DataSource, PgBuiltInType, SelectStatement, SemAst},
-        test_helpers::{create_cache_context, delete_sql_driven as test_helpers},
+        test_helpers,
+        test_helpers::create_cache_context,
     };
 
     #[test]
     fn sql_driven_delete_cte_preserves_bindings_types_and_schema()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut cache_context = create_cache_context();
-        let mut context = test_helpers::context();
+        let mut context = test_helpers::delete_sql_driven_context();
         for statement in parse_statements(
             "CREATE TABLE items(id integer NOT NULL, label text); CREATE TABLE sources(id integer, label text)",
             Dialect::postgres(),
@@ -1287,10 +1304,7 @@ mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
 
 #[cfg(test)]
 mod test_accepts_shared_default_assignment_rules {
-    use crate::test_helpers::{
-        merge_assignments::{assert_rejected, assignment_catalog},
-        statements::resolve_postgres as resolve,
-    };
+    use crate::test_helpers::{assert_rejected, assignment_catalog, resolve_postgres as resolve};
 
     #[rstest::rstest]
     #[case::identity_update_default(
@@ -1356,10 +1370,7 @@ mod test_accepts_shared_default_assignment_rules {
 mod test_insert_and_update_assignments_use_their_action_specific_writable_columns {
     use crate::{
         sem::{ViewMergeSupport, ViewMergeTriggers},
-        test_helpers::{
-            merge_views::{columns, view_catalog},
-            statements::resolve_postgres as resolve,
-        },
+        test_helpers::{columns, resolve_postgres as resolve, view_catalog},
     };
 
     #[test]
@@ -1416,7 +1427,8 @@ mod test_public_statement_entry_point_analyzes_and_deparses_merge {
         ast::{CteDefinition, Dialect, HaveWithClause, StatementKind},
         sem::SemAst,
         test_helpers::{
-            create_cache_context, document_merge::catalog, merge_statements::statement,
+            create_cache_context, document_merge_catalog as catalog,
+            merge_statements_statement as statement,
         },
     };
 
@@ -1513,10 +1525,7 @@ mod test_ownership_lifecycle {
             OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
             PgBuiltInType as SemPgBuiltInType, Role,
         },
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[rstest::rstest]
@@ -1798,12 +1807,10 @@ mod test_ownership_lifecycle {
         );
         assert_eq!(result.context().problems()[0].code(), expected);
         assert_eq!(
-            crate::test_helpers::ownership::known_owner_count(
-                &result.context().ownership_definitions(
-                    ObjectKind::from(20),
-                    &FullName::with_schema("public", "f")
-                )
-            ),
+            crate::test_helpers::known_owner_count(&result.context().ownership_definitions(
+                ObjectKind::from(20),
+                &FullName::with_schema("public", "f")
+            )),
             0
         );
         Ok(())
@@ -1876,8 +1883,7 @@ mod test_ownership_adapter_equivalence {
         context::OwnershipInfoRead,
         sem::{AlterOwner, SemAst},
         test_helpers::{
-            create_cache_context,
-            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+            apply_ownership_sql, create_cache_context, ownership_context, ownership_statement,
         },
     };
 
@@ -1921,7 +1927,7 @@ mod test_schema_authorization_lifecycle {
         context::OwnershipInfoRead,
         names::FullName,
         sem::Role,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]
@@ -1978,13 +1984,10 @@ mod test_parameter_analysis_lifecycle {
         ast::Dialect,
         context::ParseContext,
         parse_statements,
-        sem::{
-            SemAst, parameter_resolution::inference_runs as parameter_resolution_inference_runs,
-        },
+        sem::{SemAst, inference_runs as parameter_resolution_inference_runs},
         test_helpers::{
-            create_cache_context,
-            public_analysis::{analyze, context},
-            schema_layer, source_span,
+            create_cache_context, public_analysis_analyze as analyze,
+            public_analysis_context as context, schema_layer, source_span,
         },
     };
 
@@ -2007,7 +2010,7 @@ mod test_parameter_analysis_lifecycle {
                 .unwrap()
                 .into_context();
         }
-        assert_eq!(crate::sem::parameter_resolution::inference_runs(), before);
+        assert_eq!(parameter_resolution_inference_runs(), before);
         assert!(context.parameter_constraints().result_column(0).is_none());
     }
 
@@ -2034,7 +2037,9 @@ mod test_structural_ast_analysis {
     use crate::{
         ast::{CteDefinition, Dialect, HaveWithClause},
         sem::{PgBuiltInType, SemAst},
-        test_helpers::{TestParseContext, create_cache_context, public_analysis::statement},
+        test_helpers::{
+            TestParseContext, create_cache_context, public_analysis_statement as statement,
+        },
     };
 
     #[rstest::rstest]
@@ -2068,7 +2073,7 @@ mod test_rule_lifecycle {
         context::{BaseParseContext, ParseContext, RuleInfoRead, RuleInfoWrite},
         names::{FullName, TableName as NamesTableName},
         sem::RuleIdentity,
-        test_helpers::{rule as test_helpers, statements},
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -2137,9 +2142,9 @@ mod test_rule_lifecycle {
     )]
     #[case::union_rows("CREATE RULE r AS ON UPDATE TO items DO SELECT OLD.id UNION SELECT NEW.id")]
     fn rejects_invalid_definition_without_registration(#[case] sql: &str) {
-        let mut context = test_helpers::catalog();
+        let mut context = test_helpers::rule_catalog();
         assert!(
-            statements::resolve_postgres(sql, &mut context)
+            test_helpers::resolve_postgres(sql, &mut context)
                 .is_ok_and(|ast| matches!(ast, crate::sem::SemAst::UnresolvedStatement)),
             "{sql}"
         );
@@ -2164,14 +2169,14 @@ mod test_rule_lifecycle {
 
     #[test]
     fn named_lookup_target_links_and_layered_tombstones_agree() -> testresult::TestResult {
-        let root = test_helpers::catalog().freeze();
+        let root = test_helpers::rule_catalog().freeze();
         let mut context = test_helpers::layer(&root);
         for sql in [
             "CREATE RULE r AS ON UPDATE TO items DO SELECT NEW.id",
             "CREATE RULE s AS ON INSERT TO items DO INSTEAD NOTHING",
             "CREATE RULE r AS ON UPDATE TO item_view DO SELECT OLD.id",
         ] {
-            context = test_helpers::apply(sql, context)?;
+            context = test_helpers::rule_apply(sql, context)?;
         }
         let identity = RuleIdentity::new(&FullName::with_schema("public", "items"), "r");
         let view_identity = RuleIdentity::new(&FullName::with_schema("public", "item_view"), "r");
@@ -2233,7 +2238,7 @@ mod test_rule_lifecycle {
         assert!(child.rule(&view_identity).is_some());
         let descendant = test_helpers::layer(&child.freeze());
         assert!(descendant.rule(&identity).is_none());
-        let recreated = test_helpers::apply(
+        let recreated = test_helpers::rule_apply(
             "CREATE RULE r AS ON UPDATE TO items DO INSTEAD NOTHING",
             descendant,
         )?;
@@ -2254,7 +2259,7 @@ mod test_rule_lifecycle {
 
     #[test]
     fn exact_identities_preserve_relation_scope_and_quoted_components() -> testresult::TestResult {
-        let mut catalog = test_helpers::catalog();
+        let mut catalog = test_helpers::rule_catalog();
         for name in [
             FullName::with_schema("public", "a.b"),
             FullName::with_schema("public.a", "b"),
@@ -2269,7 +2274,7 @@ mod test_rule_lifecycle {
             r#"CREATE RULE "R.x" AS ON INSERT TO public."a.b" DO NOTHING"#,
             r#"CREATE RULE "R.x" AS ON INSERT TO "public.a".b DO NOTHING"#,
         ] {
-            context = test_helpers::apply(sql, context)?;
+            context = test_helpers::rule_apply(sql, context)?;
         }
         for (target, name) in [
             (FullName::with_schema("public", "items"), "r"),
@@ -2288,7 +2293,7 @@ mod test_rule_lifecycle {
             assert_eq!(linked.len(), 1);
             assert!(std::ptr::eq(linked[0], registered));
         }
-        let unresolved = statements::resolve_postgres(
+        let unresolved = test_helpers::resolve_postgres(
             "CREATE RULE r AS ON INSERT TO items DO NOTHING",
             &mut context,
         )
@@ -2315,7 +2320,7 @@ mod test_trigger_lifecycle {
         context::{ParseContext, TableInfoRead, TriggerInfoRead},
         names::FullName,
         sem::TriggerIdentity,
-        test_helpers::trigger as test_helpers,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -2377,9 +2382,9 @@ mod test_trigger_lifecycle {
         "CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN (EXISTS(SELECT 1)) EXECUTE FUNCTION audit_fn()"
     )]
     fn rejects_invalid_postgres_semantics(#[case] sql: &str) {
-        let mut context = test_helpers::catalog(Dialect::postgres());
+        let mut context = test_helpers::trigger_catalog(Dialect::postgres());
         assert!(
-            test_helpers::resolve(sql, &mut context)
+            test_helpers::trigger_resolve(sql, &mut context)
                 .is_ok_and(|ast| matches!(ast, crate::sem::SemAst::UnresolvedStatement)),
             "{sql}"
         );
@@ -2393,10 +2398,10 @@ mod test_trigger_lifecycle {
 
     #[test]
     fn failed_child_analysis_preserves_parent_and_sibling_catalogs() -> testresult::TestResult {
-        let root = test_helpers::catalog(Dialect::postgres()).freeze();
+        let root = test_helpers::trigger_catalog(Dialect::postgres()).freeze();
         let target = FullName::with_schema("public", "items");
-        let sibling = test_helpers::layer(&root);
-        assert!(test_helpers::apply("CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN (missing IS NULL) EXECUTE FUNCTION audit_fn()", test_helpers::layer(&root)).is_ok_and(|pair| matches!(pair.ast(), crate::sem::SemAst::UnresolvedStatement) && !pair.context().problems().is_empty()));
+        let sibling = test_helpers::trigger_layer(&root);
+        assert!(test_helpers::trigger_apply("CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN (missing IS NULL) EXECUTE FUNCTION audit_fn()", test_helpers::trigger_layer(&root)).is_ok_and(|pair| matches!(pair.ast(), crate::sem::SemAst::UnresolvedStatement) && !pair.context().problems().is_empty()));
         assert!(
             root.get_table_impl(&target)
                 .unwrap()
@@ -2413,7 +2418,7 @@ mod test_trigger_lifecycle {
                 .is_empty()
         );
         assert!(
-            test_helpers::apply(
+            test_helpers::trigger_apply(
                 "CREATE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
                 sibling
             )
@@ -2434,10 +2439,10 @@ mod test_trigger_lifecycle {
         let oracle = test_helpers::sqlite_oracle()?;
         oracle.execute_batch("ATTACH ':memory:' AS aux; CREATE TABLE aux.other(id INTEGER);")?;
         assert!(oracle.execute_batch(sql).is_err());
-        let mut context = test_helpers::catalog(Dialect::sqlite());
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
         test_helpers::add_tables(&mut context, "aux");
         assert!(
-            test_helpers::resolve(sql, &mut context)
+            test_helpers::trigger_resolve(sql, &mut context)
                 .is_ok_and(|ast| matches!(ast, crate::sem::SemAst::UnresolvedStatement))
         );
         Ok(())
@@ -2461,7 +2466,7 @@ mod test_analyze_constraint {
         test_helpers::{TestParseContext, test_context},
     };
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[rstest::rstest]
     #[case::constr_not_null(constr_not_null(), ColumnConstraintKind::Nullability)]
@@ -2506,9 +2511,8 @@ mod test_invalid_drop_leaves_named_definitions_and_links_intact {
     use crate::{
         context::{ParseContext, RuleInfoRead},
         sem::SemAst,
-        test_helpers::{
-            create_cache_context, drop_rule as test_helpers, heavy::drop_rule as heavy,
-        },
+        test_helpers,
+        test_helpers::{create_cache_context, heavy},
     };
 
     #[rstest::rstest]
@@ -2518,10 +2522,10 @@ mod test_invalid_drop_leaves_named_definitions_and_links_intact {
         #[case] sql: &str,
     ) -> testresult::TestResult {
         let parent = heavy::catalog()?;
-        let mut child = test_helpers::layer(&parent);
+        let mut child = test_helpers::drop_rule_layer(&parent);
         assert!(
             SemAst::from_ast_node(
-                test_helpers::statement(sql).node(),
+                test_helpers::drop_rule_statement(sql).node(),
                 &mut child,
                 &mut create_cache_context()
             )
@@ -2541,7 +2545,8 @@ mod test_postgres_scalar_syntax {
             ScalarConstExpr::*,
             SemScalarExpr::{self, *},
         },
-        test_helpers::{TestParseContext, ast_query, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, test_context},
     };
 
     use ::testresult::TestResult;
@@ -2554,7 +2559,7 @@ mod test_postgres_scalar_syntax {
         #[case] sql_expr: &str,
         #[case] expect_expr: SemScalarExpr,
     ) -> TestResult {
-        let syntax = ast_query::postgres_expression(sql_expr)?;
+        let syntax = test_helpers::ast_query_postgres_expression(sql_expr)?;
         let mut context = test_context;
         let expr =
             SemScalarExpr::from_ast(&syntax, &mut context, &ScalarAnalysisContext::default())?;
@@ -2574,7 +2579,8 @@ mod test_sqlite_scalar_syntax {
             ScalarConstExpr::*,
             SemScalarExpr::{self, *},
         },
-        test_helpers::{TestParseContext, ast_query, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, test_context},
     };
 
     use ::testresult::TestResult;
@@ -2593,7 +2599,7 @@ mod test_sqlite_scalar_syntax {
         #[case] sql_expr: &str,
         #[case] expect_expr: SemScalarExpr,
     ) -> TestResult {
-        let syntax = ast_query::sqlite_expression(sql_expr)?;
+        let syntax = test_helpers::sqlite_expression(sql_expr)?;
         let mut context = test_context.with_dialect(Dialect::sqlite());
         let sem_expr =
             SemScalarExpr::from_ast(&syntax, &mut context, &ScalarAnalysisContext::default())?;
@@ -2604,10 +2610,7 @@ mod test_sqlite_scalar_syntax {
 
 #[cfg(test)]
 mod test_rejected_create_retains_analysis_without_publishing_table {
-    use crate::{
-        context::TableInfoRead,
-        test_helpers::{foreign_keys as fk, ownership::apply_ownership_sql},
-    };
+    use crate::{context::TableInfoRead, test_helpers, test_helpers::apply_ownership_sql};
 
     #[rstest::rstest]
     #[case::source("absent", "parent(id)", "column_not_found_in_table", true)]
@@ -2620,7 +2623,7 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
         #[case] code: &str,
         #[case] bound: bool,
     ) -> testresult::TestResult {
-        let context = fk::parents();
+        let context = test_helpers::parents();
         let pair = apply_ownership_sql(
             context,
             &format!(
@@ -2633,7 +2636,7 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
         assert_eq!(
             constraint.target_table(pair.context()),
             if bound {
-                Some(fk::name("a", "parent"))
+                Some(test_helpers::foreign_keys_name("a", "parent"))
             } else {
                 None
             }
@@ -2641,12 +2644,12 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
         let context = pair.into_context();
         assert!(
             context
-                .get_table_impl(fk::name("a", "child").full_name())
+                .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
                 .is_none()
         );
         assert_eq!(context.problems().len(), 1);
         assert_eq!(context.problems()[0].code(), code);
-        let context = fk::apply(context, "SELECT id FROM a.parent");
+        let context = test_helpers::foreign_keys_apply(context, "SELECT id FROM a.parent");
         assert_eq!(context.problems().len(), 1);
         Ok(())
     }
@@ -2659,19 +2662,22 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
         #[case] reference: &str,
         #[case] resolved: bool,
     ) -> testresult::TestResult {
-        let context = fk::apply_sqlite(fk::sqlite_context(), "CREATE TABLE Parent(id PRIMARY KEY)");
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            test_helpers::foreign_keys_sqlite_context(),
+            "CREATE TABLE Parent(id PRIMARY KEY)",
+        );
         let sql = format!(
             "CREATE TABLE child(id, CONSTRAINT fk FOREIGN KEY(id) REFERENCES {reference} ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED)"
         );
-        let context = fk::apply_sqlite(context, &sql);
+        let context = test_helpers::foreign_keys_apply_sqlite(context, &sql);
         let child = context
-            .get_table_impl(fk::name("main", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("main", "child").full_name())
             .unwrap();
         let constraint = child.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert_eq!(
             constraint.target_table(&context),
             if resolved {
-                Some(fk::name("main", "parent"))
+                Some(test_helpers::foreign_keys_name("main", "parent"))
             } else {
                 None
             }
@@ -2696,7 +2702,7 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
 
 #[cfg(test)]
 mod test_table_output_validation {
-    use crate::test_helpers::query::table_function_query;
+    use crate::test_helpers::table_function_query;
 
     #[rstest::rstest]
     #[case::missing("SELECT 1 FROM record_fun('') r", "table_function_definition_required")]
@@ -2801,7 +2807,7 @@ mod test_table_output_validation {
 mod test_grouping_validation {
     use crate::{
         ast::Dialect,
-        test_helpers::{grouping::groupings, query::resolve},
+        test_helpers::{groupings, resolve},
     };
 
     #[rstest::rstest]
@@ -2909,7 +2915,7 @@ mod test_grouping_validation {
 mod test_grouping_lateral_scope {
     use crate::{
         ast::Dialect,
-        test_helpers::{grouping::groupings, query::resolve},
+        test_helpers::{groupings, resolve},
     };
 
     #[rstest::rstest]

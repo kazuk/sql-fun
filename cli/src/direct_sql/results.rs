@@ -61,9 +61,8 @@ impl AnalysisReport {
 #[cfg(test)]
 mod test_collect {
     use crate::{
-        analysis::PreparedDiagnostics,
-        direct_sql::results::AnalysisReport,
-        test_helpers::direct_sql::{results::diagnostic_response, session},
+        analysis::PreparedDiagnostics, direct_sql::results::AnalysisReport, test_helpers,
+        test_helpers::diagnostic_response,
     };
 
     #[rstest::rstest]
@@ -75,7 +74,7 @@ mod test_collect {
     ) -> ::testresult::TestResult {
         let statements = vec![&[][..]; count];
         let response = diagnostic_response(&statements);
-        let renderer = session::renderer()?;
+        let renderer = test_helpers::renderer()?;
         let mut report = AnalysisReport::default();
         report.collect(
             &response,
@@ -167,7 +166,8 @@ mod test_collect_diagnostics {
     use crate::{
         analysis::PreparedDiagnostics,
         direct_sql::results::{AnalysisReport, Status},
-        test_helpers::direct_sql::{results::diagnostic_response, session},
+        test_helpers,
+        test_helpers::diagnostic_response,
     };
     use ::sql_fun_client::payloads::DiagnosticSeverity as Severity;
 
@@ -183,7 +183,7 @@ mod test_collect_diagnostics {
         let severities = severities.iter().map(Vec::as_slice).collect::<Vec<_>>();
         let response = diagnostic_response(&severities);
         let diagnostic_count: usize = severities.iter().map(|items| items.len()).sum();
-        let renderer = session::renderer()?;
+        let renderer = test_helpers::renderer()?;
         let mut report = AnalysisReport::default();
         let mut errors = Vec::new();
         for statement in response.queries().items() {
@@ -385,10 +385,7 @@ fn write_parameters(output: &mut impl Write, statement: &AnalyzeQueryItem) -> st
 
 #[cfg(test)]
 mod test_write_parameters {
-    use crate::{
-        direct_sql::results::write_parameters,
-        test_helpers::direct_sql::results::column_access_response,
-    };
+    use crate::{direct_sql::results::write_parameters, test_helpers::column_access_response};
     #[test]
     fn sorts_parameters_by_placeholder_index() -> ::testresult::TestResult {
         let response = column_access_response();
@@ -425,10 +422,7 @@ fn write_columns(output: &mut impl Write, statement: &AnalyzeQueryItem) -> std::
 
 #[cfg(test)]
 mod test_write_columns {
-    use crate::{
-        direct_sql::results::write_columns,
-        test_helpers::direct_sql::results::column_access_response,
-    };
+    use crate::{direct_sql::results::write_columns, test_helpers::column_access_response};
     #[test]
     fn sorts_columns_by_ordinal_and_displays_types() -> ::testresult::TestResult {
         let response = column_access_response();
@@ -487,10 +481,7 @@ fn write_accesses(output: &mut impl Write, records: &[ColumnAccess]) -> std::io:
 
 #[cfg(test)]
 mod test_write_accesses {
-    use crate::{
-        direct_sql::results::write_accesses,
-        test_helpers::direct_sql::results::column_access_response,
-    };
+    use crate::{direct_sql::results::write_accesses, test_helpers::column_access_response};
     #[test]
     fn sorts_accesses_and_preserves_repeated_roles() -> ::testresult::TestResult {
         let response = column_access_response();

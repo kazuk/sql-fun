@@ -1,7 +1,9 @@
 #![deny(missing_docs)]
 //! sql-fun cli binary louncher
+
 mod analysis;
 mod api;
+mod check;
 mod child_proc;
 mod cli_sub_command;
 mod describe_object;
@@ -13,10 +15,9 @@ mod highlighter_theme;
 mod init;
 mod list_object;
 mod runnable;
-
-use self::{describe_object::DescribeObjectCommand, list_object::ListObjectCommand};
-use ::sql_fun_core::SqlFunArgs;
-use std::process::ExitCode;
+#[cfg(test)]
+/// Test helpers for the sql-fun CLI crate.
+pub mod test_helpers;
 
 pub use self::{
     api::ApiArgs,
@@ -28,7 +29,9 @@ pub use self::{
     runnable::{RunnableCommand, StdStream},
 };
 
-mod check;
+use self::{describe_object::DescribeObjectCommand, list_object::ListObjectCommand};
+use ::sql_fun_core::SqlFunArgs;
+use std::process::ExitCode;
 
 /// `sql-fun` Command line tools
 #[derive(clap::Parser)]
@@ -110,10 +113,6 @@ impl SqlFunCliArgs {
         &self.command
     }
 }
-
-#[cfg(test)]
-/// Test helpers for the sql-fun CLI crate.
-pub mod test_helpers;
 
 /// Runs builtin CLI subcommands
 ///

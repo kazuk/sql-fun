@@ -1,4 +1,6 @@
-pub(crate) mod streaming;
+mod streaming;
+
+pub(crate) use self::streaming::RequestSender;
 
 use crate::{CompleteResponse, CompletionContext, TypedResponseError};
 

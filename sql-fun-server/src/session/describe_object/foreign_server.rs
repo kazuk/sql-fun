@@ -7,9 +7,8 @@ use crate::{
 use ::sql_fun_server_api::payloads::{
     DescribeForeignServerAttributes, DescribeLocation, DescribeMetadata, DescribeReference,
 };
-use ::sql_fun_sqlast::context::ForeignServerBinding;
 use ::sql_fun_sqlast::context::{
-    BaseParseContext,
+    BaseParseContext, ForeignServerBinding,
     dependency::{DependencyEdge, DependencyIdentity},
 };
 

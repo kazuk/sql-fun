@@ -1,12 +1,13 @@
 //! ARRAY semantics through the maintained SQL analysis boundary.
 
+// Shared support lives below tests/ to avoid an extra Cargo test target.
+#[path = "test_helpers/shared.rs"]
+mod test_helpers;
+
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, ParseContext},
     sem::{PgBuiltInType, SemAst, SemScalarExpr, TypeReference},
 };
-// Shared support lives below tests/ to avoid an extra Cargo test target.
-#[path = "test_helpers/shared.rs"]
-mod test_helpers;
 
 use crate::test_helpers::{create_cache_context, heavy};
 

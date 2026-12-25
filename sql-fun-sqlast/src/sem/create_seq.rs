@@ -1,13 +1,12 @@
 mod ddl;
 
-use crate::sem::ForeignTableId;
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterSequence, AnalysisError, ObjectPrivilegeDeclaration, OwnerSpecification,
-        SourcePathWithSpan, TableId, ViewId, alter_table::AlterObjSubCommand,
+        AlterSequence, AnalysisError, ForeignTableId, ObjectPrivilegeDeclaration,
+        OwnerSpecification, SemanticVisitor, SourcePathWithSpan, TableId, ViewId,
+        alter_table::AlterObjSubCommand,
     },
 };
 use std::sync::atomic::{AtomicU64, Ordering};

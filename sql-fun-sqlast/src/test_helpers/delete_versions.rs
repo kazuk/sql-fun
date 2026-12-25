@@ -1,6 +1,7 @@
-use crate::ast::Dialect;
-use crate::test_helpers::TestParseContext;
-use crate::test_helpers::delete::catalog;
+use crate::{
+    ast::Dialect,
+    test_helpers::{TestParseContext, delete::catalog},
+};
 
 pub(crate) fn catalog_for_version(version: &str) -> TestParseContext {
     let metadata = ::serde_json::from_value(::serde_json::json!({

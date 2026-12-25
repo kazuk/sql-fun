@@ -1,4 +1,4 @@
-use convert_case::{Case, Casing};
+use ::convert_case::{Case, Casing};
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct EnumTypeValue {

@@ -5,17 +5,15 @@
 mod async_tokio;
 mod completion;
 mod connection;
-mod recovery;
-
-#[cfg(test)]
-mod test_helpers;
-
 /// api payload
 pub mod payloads;
+mod recovery;
+#[cfg(test)]
+mod test_helpers;
 mod tokenize_sql;
 
-pub use self::async_tokio::{TcpJsonRpcClientAsync, TcpJsonRpcClientAsyncError};
 pub use self::{
+    async_tokio::{TcpJsonRpcClientAsync, TcpJsonRpcClientAsyncError},
     completion::{CompleteResponse, CompletionContext, CompletionFuture, TypedResponseError},
     connection::{ConnectionError, ConnectionOptions, ConnectionOptionsBuilder, connect},
 };

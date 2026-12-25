@@ -1,27 +1,20 @@
-use crate::catalog_objects::{Cast, Type};
-use crate::context::ForeignTableBinding;
-use crate::context::{
-    ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ServerCatalog, WrapperCatalog,
-};
-use crate::sem::ForeignActions;
-use crate::sem::ForeignTableDefinition;
-use crate::sem::ForeignTableId;
-use crate::sem::IndexId;
-use crate::sem::{
-    SemAst, SequenceId, TableAlterRequest, TableId, TransformDefinition, TransformIdentity,
-};
+mod cast_info;
+mod conflict_info;
+
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::Table,
+    catalog_objects::{Cast, Table, Type},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
-        CursorBindings, DiagnosticContext, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
-        GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, OperatorInfoRead,
-        ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead,
-        SequenceInfoWrite, SourceAccessService, TableInfoRead, TableInfoWrite,
-        TransformationInfoWrite, TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead,
-        TypeInfoWrite, ViewInfoRead, ViewInfoWrite, ownership::OwnershipCatalog,
+        CursorBindings, DiagnosticContext, ForeignDataWrapperId, ForeignServerBinding,
+        ForeignServerId, ForeignTableBinding, FrozenBaseContext, FunctionInfoRead,
+        FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan,
+        OperatorInfoRead, OwnershipCatalog, ParameterTypeHints, ParseContext, RuleInfoRead,
+        SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService,
+        TableInfoRead, TableInfoWrite, TransformationInfoWrite, TriggerInventoryMember,
+        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
+        WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -33,23 +26,21 @@ use crate::{
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
         DropExtension, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence,
         DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
-        FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
-        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
-        SamplingMethodLookup, SourcePathWithSpan, TextSearchConfigurationDefinition,
-        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchParserDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
+        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
+        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
+        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
+        ParameterConstraints, RenameSchema, Role, RuleIdentity, SamplingMethodLookup, SemAst,
+        SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
+        TextSearchConfigurationDefinition, TextSearchConfigurationId,
+        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
         UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike,
-        ViewMergeSupport, ViewUpdateSupport, WithClause,
-        ownership::model_definitions,
-        problem::TriggerProblem,
-        search_path::{expand_search_path_inst, search_schemas},
+        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
+        model_definitions, problem::TriggerProblem, search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
-mod cast_info;
-mod conflict_info;
 
 #[cfg(feature = "sqlite")]
 use crate::sem::IndexElementCollection;

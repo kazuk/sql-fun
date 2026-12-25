@@ -49,7 +49,7 @@ impl Expr {
     }
 }
 
-use turso_parser::ast::LikeOperator as LikeOperatorIn;
+use ::turso_parser::ast::LikeOperator as LikeOperatorIn;
 
 /// like operator
 #[derive(Clone, Debug)]

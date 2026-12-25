@@ -1,7 +1,7 @@
 //! xbuild
 //!
-use clap::Parser;
-use xbuild::Args;
+use ::clap::Parser;
+use ::xbuild::Args;
 
 fn main() -> Result<(), anyhow::Error> {
     let args = Args::parse();

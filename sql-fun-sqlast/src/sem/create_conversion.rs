@@ -4,7 +4,7 @@ use ::sql_fun_core::analysis_problem::{ConversionProblem, DuplicateDefaultConver
 
 use crate::{
     AstAndContextPair,
-    ast::conversion::CreateConversion as Syntax,
+    ast::CreateConversion as Syntax,
     context::ParseContext,
     names::FullName,
     sem::{

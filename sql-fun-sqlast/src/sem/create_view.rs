@@ -1,15 +1,15 @@
 mod ddl;
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterView, AnalysisError, AnalysisProblem, ColumnRename, IndexStorageChange,
         ObjectPrivilegeDeclaration, OwnerSpecification, ParseContext, ResultColumnCollection,
         RuleIdentity, RuleReferences, ScalarConstExpr, SelectStatement, SemScalarExpr,
-        SourcePathWithSpan, TriggerReferences, ViewCheckOption, ViewColumnLineage, ViewOption,
+        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TriggerReferences,
+        ViewCheckOption, ViewColumnLineage, ViewOption,
         create_table::ColumnDefinition,
         problem::ViewProblem,
-        traversal::{ColumnRenamer, RelationRenamer, SemanticVisitorMut},
+        traversal::{ColumnRenamer, RelationRenamer},
         view_write::automatic_view_source,
     },
 };

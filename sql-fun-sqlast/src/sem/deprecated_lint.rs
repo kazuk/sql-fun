@@ -1,12 +1,11 @@
 //! Applies project declarations to completed semantic references in one context.
-use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnCollection, SemAst, TypeReference, ViewId,
-        search_path::expand_relation_search_path, traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, ColumnCollection, SemAst, SemanticVisitor, TableId,
+        TypeReference, ViewId, search_path::expand_relation_search_path,
     },
 };
 use ::sql_fun_core::{
@@ -344,7 +343,7 @@ impl<C: ParseContext> SemanticVisitor for DeprecatedHandler<'_, C> {
 }
 #[cfg(test)]
 mod test_deprecated_handler {
-    use crate::test_helpers::deprecated_lint;
+    use crate::test_helpers;
 
     #[rstest::rstest]
     #[case::alias(
@@ -414,8 +413,8 @@ mod test_deprecated_handler {
         #[case] name: &str,
         #[case] column: Option<&str>,
     ) -> testresult::TestResult {
-        let config = deprecated_lint::target(kind, name, column);
-        let mut pair = deprecated_lint::analyze(sql, &config)?;
+        let config = test_helpers::target(kind, name, column);
+        let mut pair = test_helpers::deprecated_lint_analyze(sql, &config)?;
         assert!(
             !pair
                 .context()
@@ -449,8 +448,8 @@ mod test_deprecated_handler {
         #[case] name: &str,
         #[case] column: Option<&str>,
     ) -> testresult::TestResult {
-        let config = deprecated_lint::target(kind, name, column);
-        let mut pair = deprecated_lint::analyze(sql, &config)?;
+        let config = test_helpers::target(kind, name, column);
+        let mut pair = test_helpers::deprecated_lint_analyze(sql, &config)?;
         let observations = pair.lint_deprecated()?;
         assert!(observations.entries()[0].expected());
         assert!(!observations.entries()[0].occurred());
@@ -473,8 +472,8 @@ mod test_deprecated_handler {
         #[case] second: &str,
         #[case] expected: bool,
     ) -> testresult::TestResult {
-        let config = deprecated_lint::duplicate_targets(first, second);
-        let mut pair = deprecated_lint::analyze("SELECT 1", &config)?;
+        let config = test_helpers::duplicate_targets(first, second);
+        let mut pair = test_helpers::deprecated_lint_analyze("SELECT 1", &config)?;
         let observations = pair.lint_deprecated()?;
         assert_eq!(observations.entries().len(), 1);
         assert_eq!(observations.entries()[0].expected(), expected);
@@ -516,7 +515,7 @@ name = ["items"]
 column = "legacy"
 "#
         );
-        let mut pair = deprecated_lint::analyze("SELECT legacy FROM items", &config)?;
+        let mut pair = test_helpers::deprecated_lint_analyze("SELECT legacy FROM items", &config)?;
         let observations = pair.lint_deprecated()?;
         assert!(observations.entries()[0].expected());
         assert!(!observations.entries()[0].occurred());

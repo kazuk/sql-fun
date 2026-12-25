@@ -2,7 +2,7 @@ use crate::syn::sqlite::{
     ColumnConstraint, ColumnDefinition, Name, QualifiedName, Select, TableConstraint,
 };
 
-use turso_parser::ast::AlterTableBody as AlterTableBodyIn;
+use ::turso_parser::ast::AlterTableBody as AlterTableBodyIn;
 
 /// alter table commands
 #[derive(Debug)]
@@ -37,7 +37,7 @@ impl From<AlterTableBodyIn> for AlterTableBody {
     }
 }
 
-use turso_parser::ast::AlterTable as AlterTableIn;
+use ::turso_parser::ast::AlterTable as AlterTableIn;
 
 /// alter table statement
 #[derive(Debug)]
@@ -93,7 +93,7 @@ impl CreateTableStatement {
     }
 }
 
-use turso_parser::ast::CreateTableBody as CreateTableBodyIn;
+use ::turso_parser::ast::CreateTableBody as CreateTableBodyIn;
 
 /// create table body
 #[derive(Debug)]
@@ -157,7 +157,7 @@ impl ColumnsAndConstraint {
     }
 }
 
-use turso_parser::ast::NamedTableConstraint as NamedTableConstraintIn;
+use ::turso_parser::ast::NamedTableConstraint as NamedTableConstraintIn;
 
 /// table constraint with name
 #[derive(Debug, derive_getters::Getters)]
@@ -175,7 +175,7 @@ impl From<NamedTableConstraintIn> for NamedTableConstraint {
     }
 }
 
-use turso_parser::ast::NamedColumnConstraint as NamedColumnConstraintIn;
+use ::turso_parser::ast::NamedColumnConstraint as NamedColumnConstraintIn;
 
 /// column constraint with name
 #[derive(Debug)]
@@ -205,7 +205,7 @@ impl NamedColumnConstraint {
     }
 }
 
-use turso_parser::ast::TableOptions as TableOptionsIn;
+use ::turso_parser::ast::TableOptions as TableOptionsIn;
 
 /// table options
 #[derive(Debug, derive_getters::Getters)]
@@ -237,7 +237,7 @@ impl DropTableStatement {
     }
 }
 
-use turso_parser::ast::CreateVirtualTable as CreateVirtualTableIn;
+use ::turso_parser::ast::CreateVirtualTable as CreateVirtualTableIn;
 
 /// create virtual table statement
 #[derive(derive_getters::Getters, Debug)]

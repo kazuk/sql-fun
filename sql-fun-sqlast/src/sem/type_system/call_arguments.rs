@@ -1,9 +1,11 @@
 //! Candidate-specific binding without changing the supplied operand order.
 
-use crate::context::BaseParseContext;
-use crate::sem::{
-    FunctionParam, OverloadVariant,
-    type_system::{ArgumentBindingCollection, TypeError, func_params::ParameterBindResult},
+use crate::{
+    context::BaseParseContext,
+    sem::{
+        FunctionParam, OverloadVariant,
+        type_system::{ArgumentBindingCollection, TypeError, func_params::ParameterBindResult},
+    },
 };
 
 impl ArgumentBindingCollection {

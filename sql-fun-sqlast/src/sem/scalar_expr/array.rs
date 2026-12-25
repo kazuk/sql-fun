@@ -1,14 +1,10 @@
-use crate::sem::CommonType;
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     context::ParseContext,
     sem::{
-        AnalysisError, AnalysisProblem, ParameterConstraints, ResolvedTypes, SemScalarExpr,
-        TypeReference,
-        parameter_resolution::ParameterResolution,
-        problem::ArrayProblem,
-        scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        AnalysisError, AnalysisProblem, CommonType, ParameterConstraints, ResolvedTypes,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
+        cast_resolution::CastResolution, parameter_resolution::ParameterResolution,
+        problem::ArrayProblem, scalar_expr::SemScalarExprNode,
     },
 };
 
@@ -276,7 +272,7 @@ impl ArrayExpr {
 mod test_explicit_element_nullability {
     use crate::{
         sem::{ArrayExpr, CastContext, PgBuiltInType, ScalarConstExpr, SemScalarExpr},
-        test_helpers::{TestParseContext, cast_catalog::function_cast},
+        test_helpers::{TestParseContext, function_cast},
     };
 
     #[test]

@@ -21,7 +21,7 @@ fn enum_references_retain_catalog_identity(
     let mut context = test_helpers::postgres(declaration)?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
     if inherited {
-        context = test_helpers::child(context.freeze());
+        context = test_helpers::schema_creation_child(context.freeze());
     }
     let context = test_helpers::apply(
         context,
@@ -135,7 +135,7 @@ fn generated_array_alias_follows_search_path_and_inherited_table_rename() -> tes
         "CREATE SCHEMA other; CREATE TABLE public.item (id integer); \
          CREATE TABLE other.item (id integer)",
     )?;
-    let mut context = test_helpers::child(base.freeze());
+    let mut context = test_helpers::schema_creation_child(base.freeze());
     context.set_search_path(&[SchemaName::from("other"), SchemaName::from("public")]);
     let alias = FullName::from_local_name("_item");
     let other_item = FullName::with_schema("other", "item");
@@ -283,7 +283,7 @@ fn rejects_shared_relation_names(
 ) -> testresult::TestResult {
     let mut context = test_helpers::postgres(first)?;
     if inherited {
-        context = test_helpers::child(context.freeze());
+        context = test_helpers::schema_creation_child(context.freeze());
     }
     context = test_helpers::apply(context, second)?;
     assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
@@ -340,7 +340,7 @@ fn idempotent_creation_keeps_the_original(
 ) -> testresult::TestResult {
     let mut context = test_helpers::postgres(first)?;
     if inherited {
-        context = test_helpers::child(context.freeze());
+        context = test_helpers::schema_creation_child(context.freeze());
     }
     let context = test_helpers::apply(context, second)?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
@@ -387,7 +387,7 @@ fn rejects_type_namespace_conflicts(
 ) -> testresult::TestResult {
     let mut context = test_helpers::postgres(first)?;
     if inherited {
-        context = test_helpers::child(context.freeze());
+        context = test_helpers::schema_creation_child(context.freeze());
     }
     let context = test_helpers::apply(context, second)?;
     assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
@@ -423,7 +423,7 @@ fn separate_database_namespaces(
 ) -> testresult::TestResult {
     let mut context = test_helpers::postgres(first)?;
     if inherited {
-        context = test_helpers::child(context.freeze());
+        context = test_helpers::schema_creation_child(context.freeze());
     }
     let context = test_helpers::apply(context, second)?;
     assert_eq!(
@@ -441,7 +441,7 @@ fn rejected_alter_preserves_table_indexes_and_parent() -> testresult::TestResult
         "CREATE TABLE public.items(id integer); CREATE TABLE public.occupied(id integer)",
     )?
     .freeze();
-    let child = test_helpers::child(parent.clone());
+    let child = test_helpers::schema_creation_child(parent.clone());
     let child = test_helpers::apply(
         child,
         "ALTER TABLE public.items ADD CONSTRAINT occupied UNIQUE(id)",
@@ -555,7 +555,7 @@ fn routine_signature_policy(
         "CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
     )?;
     if inherited {
-        context = test_helpers::child(context.freeze());
+        context = test_helpers::schema_creation_child(context.freeze());
     }
     let context = test_helpers::apply(context, sql)?;
     assert_eq!(
@@ -578,7 +578,7 @@ fn routine_signature_policy(
 #[case::kind("CREATE TABLE public.v(id integer)", false)]
 fn view_replacement_policy(#[case] sql: &str, #[case] accepted: bool) -> testresult::TestResult {
     let context = test_helpers::postgres("CREATE VIEW public.v AS SELECT 1 AS id")?;
-    let context = test_helpers::child(context.freeze());
+    let context = test_helpers::schema_creation_child(context.freeze());
     let context = test_helpers::apply(context, sql)?;
     assert_eq!(context.problems().len(), usize::from(!accepted));
     assert!(
@@ -591,12 +591,14 @@ fn view_replacement_policy(#[case] sql: &str, #[case] accepted: bool) -> testres
 }
 
 #[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod sqlite {
-    use crate::context::ObjectInfoRead;
-    use crate::context::ParseContext;
-    use crate::names::FullName;
-    use crate::sem::Kind;
-    use crate::test_helpers::schema_creation as test_helpers;
+    use crate::{
+        context::{ObjectInfoRead, ParseContext},
+        names::FullName,
+        sem::Kind,
+        test_helpers,
+    };
 
     #[rstest::rstest]
     #[case::duplicate("CREATE TABLE t(id)", "CREATE TABLE T(other)", false)]
@@ -623,7 +625,7 @@ mod sqlite {
         let mut context = test_helpers::sqlite_context();
         context = test_helpers::apply_sqlite(context, first)?;
         if inherited {
-            context = test_helpers::child(context.freeze());
+            context = test_helpers::schema_creation_child(context.freeze());
         }
         let original = context.object_kind(&FullName::with_schema("main", "t"));
         let context = test_helpers::apply_sqlite(context, second)?;
@@ -642,7 +644,7 @@ mod sqlite {
     }
 }
 
-use crate::test_helpers::schema_creation as test_helpers;
+use crate::test_helpers;
 
 #[rstest::rstest]
 #[case::composite_blocks_index(
@@ -658,7 +660,10 @@ fn composite_backing_relation_shares_index_names(
     #[case] second: &str,
 ) -> testresult::TestResult {
     let context = test_helpers::postgres(first)?;
-    let context = test_helpers::apply(test_helpers::child(context.freeze()), second)?;
+    let context = test_helpers::apply(
+        test_helpers::schema_creation_child(context.freeze()),
+        second,
+    )?;
     assert_eq!(context.problems().len(), 1);
     assert_eq!(
         context.problems()[0]
@@ -867,7 +872,7 @@ fn temporary_relations_and_row_types_follow_search_path(
         "CREATE TABLE public.t(permanent integer); CREATE TEMP TABLE t(temporary integer)",
     )?;
     if inherited {
-        context = test_helpers::child(context.freeze());
+        context = test_helpers::schema_creation_child(context.freeze());
     }
     let mut schemas = Vec::new();
     for schema in path {
@@ -912,7 +917,7 @@ fn temporary_view_shadows_permanent_table_without_affecting_routines() -> testre
     );
     let mut context = test_helpers::apply(context, "SELECT temporary FROM t")?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
-    context = test_helpers::child(context.freeze());
+    context = test_helpers::schema_creation_child(context.freeze());
     context.set_search_path(&[SchemaName::from("pg_temp"), SchemaName::from("public")]);
     assert_eq!(
         context.resolve_function_name_with_search_path(&FullName::from_local_name("f")),

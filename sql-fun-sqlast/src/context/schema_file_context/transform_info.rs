@@ -56,10 +56,7 @@ mod tests {
             dependency::DependencyIdentity,
         },
         sem::SemAst,
-        test_helpers::{
-            ownership::{apply_ownership_sql, installed_transform},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, installed_transform, schema_layer},
     };
     use std::{path::Path, sync::Arc};
 
@@ -229,8 +226,8 @@ mod removal_tests {
         },
         sem::SemAst,
         test_helpers::{
-            ownership::{apply_ownership_sql, installed_transform, ownership_context},
-            schema_creation::{apply, child},
+            apply, apply_ownership_sql, installed_transform, ownership_context,
+            schema_creation_child as child,
         },
     };
     use std::sync::Arc;

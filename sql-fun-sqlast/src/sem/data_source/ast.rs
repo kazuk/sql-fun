@@ -104,7 +104,8 @@ mod test_analyze_range_func {
     use crate::{
         names::SchemaName,
         sem::{DataSource, FromClause, WithClause},
-        test_helpers::{TestParseContext, setup_function_overload, source_syntax, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, setup_function_overload, test_context},
     };
 
     use ::testresult::TestResult;
@@ -116,7 +117,7 @@ mod test_analyze_range_func {
         test_context.setup_type(int4);
         test_context.setup_function("set_func", std::slice::from_ref(&overload));
 
-        let syntax = source_syntax::function("set_func", "set_alias", false)?;
+        let syntax = test_helpers::function("set_func", "set_alias", false)?;
         let with_clause = WithClause::default();
         let from_clause = FromClause::default();
         let ds =
@@ -201,7 +202,8 @@ mod test_analyze_range_func_rows_from {
             AliasSpec, DataSource, DataSourceRowFunctions, DataSourceRowsFromFunc, FromClause,
             WithClause,
         },
-        test_helpers::{TestParseContext, setup_function_overload, source_syntax, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, setup_function_overload, test_context},
     };
 
     use ::sql_fun_core::IVec;
@@ -215,7 +217,7 @@ mod test_analyze_range_func_rows_from {
         test_context.setup_type(int4);
         let func_name = test_context.setup_function("rows_func", std::slice::from_ref(&overload));
 
-        let syntax = source_syntax::function(func_name.local_name().as_str(), "rows_alias", true)?;
+        let syntax = test_helpers::function(func_name.local_name().as_str(), "rows_alias", true)?;
         let with_clause = WithClause::default();
         let from_clause = FromClause::default();
         let ds =
@@ -416,7 +418,8 @@ mod test_analyze_range_subselect {
     use crate::{
         context::MutSourcePathWithSpan,
         sem::{DataSource, FromClause, SourcePathWithSpan, WithClause},
-        test_helpers::{TestParseContext, source_span, source_syntax, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, source_span, test_context},
     };
 
     use ::testresult::TestResult;
@@ -427,7 +430,7 @@ mod test_analyze_range_subselect {
         source_span: SourcePathWithSpan,
     ) -> TestResult {
         test_context.set_source_path_with_span(&source_span);
-        let syntax = source_syntax::subselect()?;
+        let syntax = test_helpers::subselect()?;
         DataSource::from_ast_source(
             &syntax,
             &mut test_context,
@@ -488,7 +491,8 @@ mod test_analyze_join_expr {
         sem::{
             ColumnDefinition, DataSource, FromClause, SourcePathWithSpan, TypeReference, WithClause,
         },
-        test_helpers::{TestParseContext, source_span, source_syntax, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, source_span, test_context},
     };
 
     use ::testresult::TestResult;
@@ -514,7 +518,7 @@ mod test_analyze_join_expr {
         test_context.setup_table("table2", &columns, &source_span);
         test_context.setup_binary("=", "int4", "int4", "bool", true);
 
-        let syntax = source_syntax::inner_join()?;
+        let syntax = test_helpers::inner_join()?;
         let with_clause = WithClause::default();
         let from_clause = FromClause::default();
         DataSource::from_ast_source(&syntax, &mut test_context, &with_clause, &from_clause)?;

@@ -1,15 +1,16 @@
+#[path = "test_helpers.rs"]
+mod test_helpers;
+
 use ::sql_fun_sqlast::{
     ParseStatementError, PlaceholderedSqlRenderError,
     ast::{AstMutationError, Dialect},
     context::ParseContext,
     sem::SemAst,
 };
-#[path = "test_helpers.rs"]
-mod test_helpers;
 
 use crate::{
     cte_realization::{ParameterHintConflict, realize_cte_catalog},
-    schema_cache::test_helpers::SchemaProject,
+    schema_cache::SchemaProject,
     test_helpers::create_cache_context,
 };
 

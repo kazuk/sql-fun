@@ -2,17 +2,17 @@
 
 mod alter;
 mod drop;
-pub use drop::DropOperatorFamily;
-pub(crate) mod member;
+mod member;
 mod removal;
-pub(crate) mod seed;
+mod seed;
 
-pub use alter::AlterOperatorFamily;
+pub use self::{alter::AlterOperatorFamily, drop::DropOperatorFamily};
+pub(crate) use self::{member::resolve_family_member, seed::load as load_operator_families};
 
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    ast::{Name, operator_family::CreateOperatorFamily as Syntax},
+    ast::{CreateOperatorFamily as Syntax, Name},
     context::{BaseParseContext, ParseContext},
     names::{FullName, OperatorName},
     sem::{

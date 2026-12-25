@@ -1,26 +1,24 @@
 //! Foreign-table binding and catalog publication decisions.
 mod alter;
-use crate::names::AliasName;
-use crate::sem::{ColumnRename, OwnerSpecification};
-use crate::sem::{Constraint, ConstraintNames, CreateSequence, Kind, SemScalarExpr};
-use crate::sem::{PartitionChange, TablePartitionBound, create_table::relation::Relation};
-use crate::sem::{TriggerReferences, TypeStorage};
+pub(in crate::sem) use self::alter::ActionResult;
+pub use self::alter::{
+    AlterForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem, ForeignOperation,
+    ForeignOptionChange,
+};
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
     catalog_objects::Table,
     context::{ForeignServerId, ParseContext, dependency::DependencyIdentity},
-    names::{ColumnName, FullName, TableName},
+    names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnDefinition,
-        ScalarAnalysisContext, create_table::GeneratedSequences, traversal::SemanticVisitor,
+        ColumnRename, Constraint, ConstraintNames, CreateSequence, Kind, OwnerSpecification,
+        PartitionChange, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
+        TablePartitionBound, TriggerReferences, TypeStorage,
+        create_table::{GeneratedSequences, Relation},
     },
 };
-pub(in crate::sem) use alter::ActionResult;
-pub use alter::{
-    AlterForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem, ForeignOperation,
-    ForeignOptionChange,
-};
-use indexmap::IndexMap;
+use ::indexmap::IndexMap;
 use std::{
     borrow::Cow,
     sync::atomic::{AtomicU64, Ordering},
@@ -566,19 +564,14 @@ mod tests {
             TableInfoRead, TypeInfoRead, dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName},
-        test_helpers::{
-            column_attributes,
-            ownership::{apply_ownership_sql, ownership_context},
-            serial,
-            statements::schema_postgres,
-        },
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_context, schema_postgres},
     };
 
     #[test]
     fn partition_source_is_available_before_foreign_dispatch() -> testresult::TestResult {
         use crate::{
-            ast::StatementNode, sem::create_table::relation::InheritedRow,
-            test_helpers::ownership::ownership_statement,
+            ast::StatementNode, sem::create_table::InheritedRow, test_helpers::ownership_statement,
         };
         let mut context = schema_postgres(
             "CREATE TABLE p(i integer NOT NULL CHECK(i IS NOT NULL)) PARTITION BY LIST(i);",
@@ -616,7 +609,7 @@ mod tests {
         use crate::sem::{CreateForeignTable, SemAst};
         let context = schema_postgres(
             "CREATE FOREIGN DATA WRAPPER w; CREATE SERVER srv FOREIGN DATA WRAPPER w;",
-            serial::context(),
+            test_helpers::serial_context(),
         )?;
         let result = apply_ownership_sql(
             context,
@@ -714,7 +707,7 @@ CREATE FOREIGN DATA WRAPPER wrapper;
 CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
 CREATE TABLE original(i integer NOT NULL, g integer GENERATED ALWAYS AS (i) STORED);
 CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_col integer) SERVER srv;
-",column_attributes::context("18"))?;
+",test_helpers::column_attributes_context("18"))?;
         let original = context
             .get_table_impl(&FullName::with_schema("public", "original"))
             .unwrap();
@@ -781,7 +774,7 @@ pub(in crate::sem) struct DestinationRow<'a> {
     columns: ColumnCollection,
     valid: bool,
 }
-impl crate::sem::traversal::SemanticVisitorMut for DestinationRow<'_> {
+impl crate::sem::SemanticVisitorMut for DestinationRow<'_> {
     fn walk_source_column_values(&self) -> bool {
         false
     }
@@ -937,7 +930,7 @@ mod test_column_options_keep_order_across_rename_and_removal {
     use crate::{
         context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
-        test_helpers::statements::foreign_schema,
+        test_helpers::foreign_schema,
     };
     #[test]
     fn column_options_keep_order_across_rename_and_removal() -> testresult::TestResult {

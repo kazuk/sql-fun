@@ -1,14 +1,13 @@
-use crate::catalog_objects::Type;
-use crate::sem::cast_resolution::CastResolution;
-use crate::sem::definition::Catalog;
 use crate::{
     ast::{Dialect, Name, TypeName},
-    context::TypeInfoRead,
-    context::{ParseContext, TypeId},
+    catalog_objects::Type,
+    context::{ParseContext, TypeId, TypeInfoRead},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
         ColumnCollection as SemColumnCollection, CommonType, TypeKind,
+        cast_resolution::CastResolution,
+        definition::Catalog,
         pg_type::{
             TypeDefinition, concrete_type::ConcreteTypeReference,
             dynamic_type::DynamicTypeReference,
@@ -398,7 +397,7 @@ mod test_dynamic_identity {
     use crate::{
         names::FullName,
         sem::{PgBuiltInType, TypeDefinition, TypeReference},
-        test_helpers::{TestParseContext, dynamic_types::record},
+        test_helpers::{TestParseContext, record},
     };
 
     #[rstest::rstest]
@@ -516,7 +515,7 @@ mod test_array_identity {
 
     use crate::{
         sem::{PgBuiltInType, pg_type::type_ref::TypeReference},
-        test_helpers::dynamic_types::record,
+        test_helpers::record,
     };
 
     #[test]
@@ -655,7 +654,7 @@ mod test_dynamic_matching {
             create_comp_type::{CompositeFieldCollection, CompositeFieldDefinition},
             pg_type::type_ref::TypeReference,
         },
-        test_helpers::{TestParseContext, dynamic_types::record},
+        test_helpers::{TestParseContext, record},
     };
 
     #[test]
@@ -1128,7 +1127,7 @@ mod test_structural_substitution {
 
     use crate::{
         sem::{PgBuiltInType, pg_type::type_ref::TypeReference},
-        test_helpers::dynamic_types::record,
+        test_helpers::record,
     };
 
     #[rstest::rstest]
@@ -1160,7 +1159,7 @@ mod test_owned_substitution {
     use crate::{
         names::FullName,
         sem::{PgBuiltInType, TypeDefinition, TypeReference},
-        test_helpers::dynamic_types::record,
+        test_helpers::record,
     };
 
     #[rstest::rstest]
@@ -1211,7 +1210,7 @@ impl std::fmt::Display for TypeReference {
 mod dynamic_display_tests {
     use crate::{
         sem::{ColumnCollection, PgBuiltInType, TypeDefinition, TypeReference},
-        test_helpers::dynamic_types::record,
+        test_helpers::record,
     };
 
     #[rstest::rstest]

@@ -37,15 +37,15 @@ use self::{
 
 use std::{collections::VecDeque, sync::Arc};
 
+use ::proc_macro2::{Span, TokenStream};
+use ::proc_macro2_diagnostic::DiagnosticResult;
+use ::quote::{ToTokens, quote};
 use ::sql_fun_core::{
     BuilderSetter, CodegenOptions, CteName, PlaceholderedSql, ResolvedCteCatalog, SqlFunArgs,
     SqlFunMetadata,
     lockfile::{Lockfile, LockfileEntry, LockfileStatement},
 };
-use proc_macro2::{Span, TokenStream};
-use proc_macro2_diagnostic::DiagnosticResult;
-use quote::{ToTokens, quote};
-use syn::{Expr, Ident, ItemFn, Type};
+use ::syn::{Expr, Ident, ItemFn, Type};
 
 /// `sql-fun-codegen` crate version
 pub const SQL_FUN_CODEGEN_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -689,54 +689,7 @@ impl CteCatalogSupport for QueryFunctionForGenerate {}
 
 #[cfg(test)]
 mod test_codegen_propagation {
-
-    mod test_helpers {
-        use crate::InnerFunction;
-
-        use crate::{
-            ConditionalQuery, FragmentExpandQueueItem, QueryFunctionForGenerate, QueryFunctionKind,
-            ResultType, connectors::ConnectorSpec, cte_catalog::CteCatalogSupport,
-            rust_syn::ItemFunction,
-        };
-        use ::sql_fun_core::{CodegenOptions, PlaceholderedSql, SqlFunMetadata};
-
-        pub(super) fn conditional_query(options: &CodegenOptions) -> Vec<InnerFunction> {
-            let metadata: SqlFunMetadata = toml::from_str(
-                r#"engine = "PostgreSQL"
-dialect = "postgres"
-connector = "tokio-postgres""#,
-            )
-            .unwrap();
-            let item_fn = ItemFunction::new(syn::parse_quote! {
-                #[sql_fragment(choice, choice, (choice), {
-                    true => "select id from users",
-                    false => "select id from users"
-                })]
-                async fn conditional(client: Client, #[cond] choice: bool) -> Result<Row, QueryError> {}
-            });
-            let query = PlaceholderedSql::from_query("#[choice]");
-            let fragments = QueryFunctionForGenerate::fragment_specs(&item_fn, &query).unwrap();
-            let references = QueryFunctionForGenerate::cte_references(&item_fn, &metadata).unwrap();
-            let item = FragmentExpandQueueItem::builder()
-                .function_kind(QueryFunctionKind::query_one())
-                .query(query)
-                .fragment_specs(fragments.into())
-                .item_fn(item_fn)
-                .cte_references(references)
-                .connector_spec(
-                    ConnectorSpec::realize(metadata.sql_dialect(), "tokio-postgres").unwrap(),
-                )
-                .connection(syn::parse_quote!(client))
-                .result_type(ResultType {
-                    return_type: syn::parse_quote!(Row),
-                    error_type: syn::parse_quote!(QueryError),
-                })
-                .datasource_name("default".to_owned())
-                .codegen_options(options.clone())
-                .build();
-            QueryFunctionForGenerate::expand_conditional_query(&metadata, item).unwrap()
-        }
-    }
+    use crate::test_helpers;
 
     use ::sql_fun_core::CodegenOptions;
 

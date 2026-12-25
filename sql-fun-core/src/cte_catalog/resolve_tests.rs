@@ -1,38 +1,6 @@
-mod test_helpers {
-    use crate::cte_catalog::resolve_tests::{CteCatalog, TestProjectDir, write_cte_catalog_toml};
-
-    pub(super) fn catalog<'a>(
-        project: &TestProjectDir,
-    ) -> Result<CteCatalog<'a>, Box<dyn std::error::Error>> {
-        let path = write_cte_catalog_toml(
-            project,
-            "cte/catalog.toml",
-            r#"
-[cte.shared]
-query = "select ${id:int} as id"
-[cte.other]
-query = "select ${id:int} as id"
-[cte.left]
-query = "select * from shared"
-with = [{cte_name = "shared", alias = "shared"}, {cte_name = "shared", alias = "shared"}]
-[cte.right]
-query = "select * from shared"
-with = [{cte_name = "shared", alias = "shared"}]
-[cte.conflicting]
-query = "select * from shared"
-with = [{cte_name = "other", alias = "shared"}]
-"#,
-        )?;
-        let mut catalog = CteCatalog::default();
-        catalog.load_from(&path)?;
-        catalog.validate()?;
-        Ok(catalog)
-    }
-}
-
 use crate::{
-    CteAlias, CteCatalog, CteCatalogError, CteCatalogReference, CteName, SqlDialect,
-    test_helpers::{TestProjectDir, write_cte_catalog_toml},
+    CteAlias, CteCatalogError, CteCatalogReference, CteName, SqlDialect, test_helpers,
+    test_helpers::TestProjectDir,
 };
 use ::testresult::TestResult;
 
@@ -45,7 +13,7 @@ fn preserves_unique_dependency_order(
     #[case] expected: &[&str],
 ) -> TestResult {
     let project = TestProjectDir::new()?;
-    let catalog = test_helpers::catalog(&project)?;
+    let catalog = test_helpers::resolution_catalog(&project)?;
     let mut catalog_references = Vec::new();
     for (name, alias) in references {
         catalog_references.push(CteCatalogReference::new(
@@ -68,7 +36,7 @@ fn preserves_unique_dependency_order(
 #[case::parent_and_dependency(&[("left", "shared")])]
 fn rejects_conflicting_definitions(#[case] references: &[(&str, &str)]) -> TestResult {
     let project = TestProjectDir::new()?;
-    let catalog = test_helpers::catalog(&project)?;
+    let catalog = test_helpers::resolution_catalog(&project)?;
     let mut catalog_references = Vec::new();
     for (name, alias) in references {
         catalog_references.push(CteCatalogReference::new(
@@ -112,7 +80,7 @@ fn compares_alias_values_for_the_selected_dialect(
     #[values(false, true)] same_definition: bool,
 ) -> TestResult {
     let project = TestProjectDir::new()?;
-    let catalog = test_helpers::catalog(&project)?;
+    let catalog = test_helpers::resolution_catalog(&project)?;
     let references = [
         CteCatalogReference::new(&CteName::new("shared"), &CteAlias::new(first)),
         CteCatalogReference::new(

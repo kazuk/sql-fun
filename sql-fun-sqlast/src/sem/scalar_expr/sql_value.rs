@@ -1,7 +1,6 @@
-use crate::sem::scalar_expr::SemScalarExprNode;
 use crate::{
     names::FullName,
-    sem::{AnalysisError, SemScalarExpr, TypeReference},
+    sem::{AnalysisError, SemScalarExpr, TypeReference, scalar_expr::SemScalarExprNode},
 };
 
 /// SQL value function

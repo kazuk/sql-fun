@@ -397,7 +397,7 @@ impl CommonInferContext {
 mod test_common_get_inference_result {
     use crate::{
         sem::{PgBuiltInType, type_system::infer::CommonInferContext},
-        test_helpers::common_types as test_helpers,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -414,7 +414,7 @@ mod test_common_get_inference_result {
         }
         assert_eq!(
             context
-                .get_inference_result(&test_helpers::context())
+                .get_inference_result(&test_helpers::common_types_context())
                 .unwrap(),
             PgBuiltInType::int8()
         );

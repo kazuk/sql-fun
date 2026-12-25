@@ -1,0 +1,122 @@
+id: import-root
+snapshots:
+  "macro_rules! local { () => {} } pub(crate) use other;":
+    labels:
+    - source: other
+      style: primary
+      start: 47
+      end: 52
+    - source: pub(crate) use other;
+      style: secondary
+      start: 32
+      end: 53
+  "mod other { macro_rules! local { () => {} } } pub(crate) use local;":
+    labels:
+    - source: local
+      style: primary
+      start: 61
+      end: 66
+    - source: pub(crate) use local;
+      style: secondary
+      start: 46
+      end: 67
+  "pub use serde::Serialize;":
+    labels:
+    - source: serde::Serialize
+      style: primary
+      start: 8
+      end: 24
+    - source: pub use serde::Serialize;
+      style: secondary
+      start: 0
+      end: 25
+  "pub(crate) use child::Item as Local;":
+    labels:
+    - source: child::Item as Local
+      style: primary
+      start: 15
+      end: 35
+    - source: pub(crate) use child::Item as Local;
+      style: secondary
+      start: 0
+      end: 36
+  "pub(in crate::a) use {crate::A, child::B};":
+    labels:
+    - source: child::B
+      style: primary
+      start: 32
+      end: 40
+    - source: "{crate::A, child::B}"
+      style: secondary
+      start: 21
+      end: 41
+  "pub(self) use child::{X, Y};":
+    labels:
+    - source: child::{X, Y}
+      style: primary
+      start: 14
+      end: 27
+    - source: pub(self) use child::{X, Y};
+      style: secondary
+      start: 0
+      end: 28
+  "pub(super) use child::*;":
+    labels:
+    - source: child::*
+      style: primary
+      start: 15
+      end: 23
+    - source: pub(super) use child::*;
+      style: secondary
+      start: 0
+      end: 24
+  "use ::std::fmt;":
+    labels:
+    - source: "::std::fmt"
+      style: primary
+      start: 4
+      end: 14
+    - source: use ::std::fmt;
+      style: secondary
+      start: 0
+      end: 15
+  "use child::Item;":
+    labels:
+    - source: child::Item
+      style: primary
+      start: 4
+      end: 15
+    - source: use child::Item;
+      style: secondary
+      start: 0
+      end: 16
+  use local;:
+    labels:
+    - source: local
+      style: primary
+      start: 4
+      end: 9
+    - source: use local;
+      style: secondary
+      start: 0
+      end: 10
+  "use {bad::*, self::ok::C};":
+    labels:
+    - source: bad::*
+      style: primary
+      start: 5
+      end: 11
+    - source: "{bad::*, self::ok::C}"
+      style: secondary
+      start: 4
+      end: 25
+  "use {std::fmt, {crate::X, bad::Y as Z}};":
+    labels:
+    - source: bad::Y as Z
+      style: primary
+      start: 26
+      end: 37
+    - source: "{crate::X, bad::Y as Z}"
+      style: secondary
+      start: 15
+      end: 38

@@ -155,8 +155,10 @@ impl DescribeTarget for CastTarget<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::schema_cache::test_helpers::SchemaProject;
-    use crate::session::describe_object::{DescribeTarget, cast::CastTarget};
+    use crate::{
+        schema_cache::SchemaProject,
+        session::describe_object::{DescribeTarget, cast::CastTarget},
+    };
     use ::sql_fun_sqlast::{
         catalog_objects::Cast,
         names::FullName,

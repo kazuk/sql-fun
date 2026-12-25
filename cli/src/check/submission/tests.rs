@@ -1,14 +1,13 @@
 use crate::{
-    analysis::PreparedDiagnostics,
-    check::submission::submit,
-    test_helpers::check_submission::{self as test_helpers, collect_submission},
+    analysis::PreparedDiagnostics, check::submission::submit, test_helpers,
+    test_helpers::collect_submission,
 };
 
 const QUERY: &str = "SELECT ${shared:int4}, id FROM a_visible";
 
 #[tokio::test]
 async fn submits_recovered_catalogs_with_datasource_scoped_contexts() {
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let catalog = test_helpers::catalog();
     let expected = ::serde_json::to_value(&catalog).unwrap();
     let expected_fingerprint = catalog
@@ -82,7 +81,7 @@ async fn submits_recovered_catalogs_with_datasource_scoped_contexts() {
 #[case::analysis("analyze_query", 2)]
 #[tokio::test]
 async fn propagates_server_failures(#[case] method: &'static str, #[case] count: usize) {
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let (mut client, peer) = test_helpers::peer(Some(method)).await;
     let result = collect_submission(
         &mut client,
@@ -98,7 +97,7 @@ async fn propagates_server_failures(#[case] method: &'static str, #[case] count:
 
 #[tokio::test]
 async fn sends_explicit_query_with_empty_catalog() {
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let catalog = ::sql_fun_core::ResolvedCteCatalog::default();
     let (mut client, peer) = test_helpers::peer(None).await;
     collect_submission(
@@ -126,7 +125,7 @@ async fn recovered_catalog_reaches_real_server_realization() -> ::testresult::Te
 
 #[tokio::test]
 async fn missing_context_handle_stops_before_query_submission() {
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let (mut client, peer) = test_helpers::peer(Some("missing_handle")).await;
     let result = collect_submission(
         &mut client,
@@ -147,7 +146,7 @@ async fn missing_context_handle_stops_before_query_submission() {
 
 #[tokio::test]
 async fn unknown_datasource_is_not_replaced_with_an_available_one() {
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let (mut client, peer) = test_helpers::peer(None).await;
     let result = collect_submission(
         &mut client,
@@ -162,7 +161,7 @@ async fn unknown_datasource_is_not_replaced_with_an_available_one() {
 
 #[tokio::test]
 async fn delivers_identity_before_completion_and_distinguishes_partial_failure() {
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let catalog = test_helpers::catalog();
     let original_query = QUERY.to_owned();
@@ -199,7 +198,7 @@ async fn delivers_identity_before_completion_and_distinguishes_partial_failure()
 
 #[tokio::test]
 async fn closed_consumer_is_a_delivery_failure() {
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let (mut client, peer) = test_helpers::peer(None).await;
     let (sender, receiver) = ::tokio::sync::mpsc::channel(1);
     drop(receiver);
@@ -235,7 +234,7 @@ async fn check_session_regenerates_multiple_statements_and_removes_stale_entries
     };
     use ::clap::Parser;
     use ::sql_fun_core::lockfile::{Lockfile, LockfileEntry, LockfileStatement};
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let path = args.lockfile_path("first").unwrap();
     project.write_lockfile(
@@ -294,7 +293,7 @@ async fn check_session_does_not_write_on_rpc_failure(#[case] failure: &'static s
         progress::{Progress, ProgressMode},
     };
     use ::clap::Parser;
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let path = args.lockfile_path("first").unwrap();
     project.write_lockfile("first", "old hash", &[]);
@@ -349,7 +348,7 @@ async fn completed_ineligible_analysis_removes_old_entries_and_returns_failure(
         progress::{Progress, ProgressMode},
     };
     use ::clap::Parser;
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     project.write_lockfile(
         "first",
@@ -414,7 +413,7 @@ async fn validate_only_compares_prospective_state_without_mutation(
     use crate::check::{lockfiles::Lockfiles, submission::QueryAnalysis};
     use ::sql_fun_client::payloads::AnalyzeQueryResponse;
     use ::sql_fun_core::lockfile::{LockfileDocument, LockfileEntry, LockfileStatement};
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let path = args.lockfile_path("first").unwrap();
     let hash = project.schema_hash();
@@ -466,7 +465,7 @@ async fn conversion_failure_drains_delivery_without_writing_partial_inventory() 
         progress::{Progress, ProgressMode},
     };
     use ::clap::Parser;
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     project.write_lockfile("first", &project.schema_hash(), &[]);
     let path = args.lockfile_path("first").unwrap();
@@ -513,7 +512,7 @@ async fn check_renders_all_diagnostics_for_incomplete_multistatement_query()
         progress::{Progress, ProgressMode},
     };
     use ::clap::Parser;
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let query = "SELECT 1; SELECT α FROM missing /* original comment */";
     let statement = "SELECT α FROM missing /* original comment */";
@@ -596,7 +595,7 @@ async fn diagnostics_keep_each_query_function_identity() -> ::testresult::TestRe
     use ::sql_fun_client::payloads::{AnalysisProbrem, DiagnosticSeverity};
     use ::sql_fun_core::analysis_problem::AnalysisProblem;
 
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let source = "SELECT 1";
     let requirements = test_helpers::requirements(
@@ -662,7 +661,7 @@ async fn tokenization_failure_still_renders_received_diagnostic() -> ::testresul
     use ::sql_fun_client::payloads::{AnalysisProbrem, DiagnosticSeverity};
     use ::sql_fun_core::{DiagnosticPresentation, SqlDialect, analysis_problem::AnalysisProblem};
 
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let source = "SELECT α /* comment */";
     let requirements = test_helpers::requirements(
@@ -718,7 +717,7 @@ async fn check_preserves_expanded_server_sql_in_lockfile() {
     use ::clap::Parser;
     use ::sql_fun_core::lockfile::Lockfile;
 
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     project.enable_asterisk_expansion();
     let args = project.args();
     let catalog = ::sql_fun_core::ResolvedCteCatalog::default();
@@ -788,7 +787,7 @@ async fn check_expectation_policy_preserves_warnings(
     };
     use ::clap::Parser;
 
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let requirements = test_helpers::requirements(
         &["first"],
@@ -849,7 +848,7 @@ async fn ignoring_lint_expectations_keeps_artifact_validation(#[case] artifact: 
     };
     use ::clap::Parser;
 
-    let project = test_helpers::Project::new();
+    let project = test_helpers::CheckSubmissionProject::new();
     let args = project.args();
     let requirements = || {
         test_helpers::requirements(

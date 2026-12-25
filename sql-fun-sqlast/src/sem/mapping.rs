@@ -1,7 +1,7 @@
 //! SQL-visible text search mappings. Token names are opaque parser inputs.
 use crate::{
     AstAndContextPair,
-    ast::mapping::{Action, Mapping},
+    ast::{Action, Mapping},
     context::ParseContext,
     names::FullName,
     sem::{
@@ -303,8 +303,8 @@ mod tests {
         parse_statements,
         sem::{AlterTextSearchConfiguration, MappingFailure, MappingOperation, SemAst},
         test_helpers::{
-            create_cache_context,
-            schema_creation::{apply, child, mapping_context, with_mapping_dictionaries},
+            apply, create_cache_context, mapping_context, schema_creation_child as child,
+            with_mapping_dictionaries,
         },
     };
 

@@ -1,9 +1,14 @@
-use crate::schema_cache::test_helpers::SchemaProject;
-use ::sql_fun_server_api::payloads::InitializeSchemaArgs;
+pub(super) mod heavy;
+mod lint_expectations;
+mod pid_file;
 
-pub(crate) mod heavy;
-pub(crate) mod lint_expectations;
-pub(crate) mod pid_file;
+pub(crate) use self::{
+    lint_expectations::{LintProject, rpc, rpc_failed, rule},
+    pid_file::PidFileFixture,
+};
+
+use crate::schema_cache::SchemaProject;
+use ::sql_fun_server_api::payloads::InitializeSchemaArgs;
 
 /// A canonical path and its owner for file hash cache reads.
 pub(crate) fn hash_cache_file() -> (::tempfile::NamedTempFile, std::path::PathBuf) {

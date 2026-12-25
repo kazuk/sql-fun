@@ -1,8 +1,7 @@
-use crate::sem::OperatorLookupService;
 use crate::{
     names::OperatorName,
     sem::{
-        AnalysisError, ParseContext, ResolvedOperator, SemScalarExpr,
+        AnalysisError, OperatorLookupService, ParseContext, ResolvedOperator, SemScalarExpr,
         scalar_expr::arith_expr::{ArithExpr, BetweenExpr},
     },
 };
@@ -110,15 +109,13 @@ impl ArithExpr {
 mod tests {
     use crate::sem::TypeReference;
 
-    use crate::sem::ParseContext;
-    use crate::sem::PgBuiltInType;
-    use crate::sem::SemScalarExpr;
-    use crate::test_helpers::between::comparison_bindings;
-    use crate::test_helpers::between::context;
-    use crate::test_helpers::between::expression;
-    use crate::test_helpers::between::mixed_bounds_context;
-    use crate::test_helpers::between::schema;
-    use crate::test_helpers::statements::query_postgres as query;
+    use crate::{
+        sem::{ParseContext, PgBuiltInType, SemScalarExpr},
+        test_helpers::{
+            between_context as context, between_expression as expression, between_schema as schema,
+            comparison_bindings, mixed_bounds_context, query_postgres as query,
+        },
+    };
     use std::collections::BTreeMap;
 
     #[rstest::rstest]
@@ -179,7 +176,7 @@ mod tests {
         )?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         assert_eq!(
-            crate::test_helpers::between::comparison_argument_types(expression(&query))?,
+            crate::test_helpers::comparison_argument_types(expression(&query))?,
             vec![
                 [Some(lower.clone()), Some(lower)],
                 [Some(upper.clone()), Some(upper)],
@@ -352,7 +349,7 @@ mod test_public_builders {
 
     use crate::{
         sem::{ParseContext, PgBuiltInType, SemScalarExpr},
-        test_helpers::between::{comparison_bindings, context},
+        test_helpers::{between_context as context, comparison_bindings},
     };
     use std::collections::BTreeMap;
 

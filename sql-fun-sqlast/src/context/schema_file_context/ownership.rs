@@ -10,7 +10,7 @@ use crate::{
         AlterOwner, AlterSequence, AnalysisError, CreateFunction, CreateSchema,
         ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
         OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy, Role,
-        RoleMembershipDeclaration, ownership::model_definitions,
+        RoleMembershipDeclaration, model_definitions,
     },
 };
 
@@ -42,7 +42,7 @@ mod test_roles_are_retained_in_the_selected_catalog {
     use crate::{
         context::{ParseContext, RoleInfoRead},
         sem::Role,
-        test_helpers::ownership::ownership_context,
+        test_helpers::ownership_context,
     };
 
     #[test]
@@ -163,7 +163,7 @@ mod test_drop_schema_ownership {
         ast::ObjectKind,
         context::{OwnershipInfoRead, ParseContext},
         names::FullName,
-        test_helpers::schema_creation::{apply, child, postgres},
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[test]
@@ -249,10 +249,7 @@ mod test_ownership_only_override_wins_over_immutable_base_definition {
         context::{OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::Role,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[rstest::rstest]
@@ -328,10 +325,7 @@ mod test_dependent_sequence_owners_follow_table_changes_across_layers {
         context::{MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::Role,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer, source_span,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer, source_span},
     };
 
     #[test]
@@ -540,7 +534,7 @@ mod test_ownership_preserves_shared_type_identity_and_serialization {
     use crate::{
         context::TypeInfoRead,
         names::FullName,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[rstest::rstest]
@@ -608,10 +602,7 @@ mod test_exact_overload_changes_survive_freezing_without_changing_base_or_siblin
         ast::ObjectKind,
         context::{BaseParseContext, OwnershipInfoRead, ParseContext},
         names::FullName,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[test]
@@ -635,12 +626,9 @@ mod test_exact_overload_changes_survive_freezing_without_changing_base_or_siblin
             .context()
             .ownership_definitions(ObjectKind::from(20), &name);
         assert_eq!(definitions.len(), 2);
+        assert_eq!(crate::test_helpers::known_owner_count(&definitions), 1);
         assert_eq!(
-            crate::test_helpers::ownership::known_owner_count(&definitions),
-            1
-        );
-        assert_eq!(
-            crate::test_helpers::ownership::known_owner_count(
+            crate::test_helpers::known_owner_count(
                 &base.ownership_definitions(ObjectKind::from(20), &name)
             ),
             0
@@ -852,10 +840,7 @@ mod test_privilege_catalog_layers {
         context::{OwnershipInfoRead, ParseContext, TableInfoRead},
         names::FullName,
         sem::{ObjectPrivilegeChange, PrivilegeOperation, SemAst},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement, schema_layer},
     };
 
     #[test]
@@ -994,10 +979,7 @@ mod test_privilege_definitions_across_layers {
         context::{ParseContext, RoleInfoRead, TypeInfoRead},
         names::FullName,
         sem::SemAst,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
     #[test]

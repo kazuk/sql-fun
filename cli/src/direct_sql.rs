@@ -15,10 +15,12 @@ use self::{
     report::{Case, SuiteIssue},
     test_input::TestInputs,
 };
-use crate::analysis::{
-    PreparedDiagnostics, initialization, prepare_diagnostics, prepare_tokens, request_typed,
+use crate::{
+    analysis::{
+        PreparedDiagnostics, initialization, prepare_diagnostics, prepare_tokens, request_typed,
+    },
+    diagnostic::terminal_color,
 };
-use crate::diagnostic::terminal_color;
 use std::{collections::BTreeMap, io::IsTerminal, path::PathBuf, process::ExitCode, time::Instant};
 
 use ::anyhow::Context;
@@ -364,13 +366,13 @@ mod test_execute_session {
         direct_sql::{
             Case, SchemaSession, SessionRenderers, SqlInputs, TestInputs, execute_session,
         },
-        test_helpers::direct_sql::session as test_helpers,
+        test_helpers,
     };
     #[tokio::test]
     async fn analyze_keeps_independent_outcomes_after_rpc_failure() -> ::testresult::TestResult {
         let fixture = test_helpers::SessionInputs::new(&["ok", "api_error", "ok"])?;
         let inputs = SqlInputs::load(&fixture.selection())?;
-        let (client, peer) = test_helpers::peer().await;
+        let (client, peer) = test_helpers::session_peer().await;
         let cases = inputs
             .queries()
             .iter()
@@ -418,7 +420,7 @@ mod test_execute_session {
         let test = TestInputs::load(&fixture.selection(), Some(&fixture.expectations()))?;
         let inputs = test.sql();
         let renderer = test_helpers::renderer()?;
-        let (client, peer) = test_helpers::peer().await;
+        let (client, peer) = test_helpers::session_peer().await;
         let cases = inputs
             .queries()
             .iter()

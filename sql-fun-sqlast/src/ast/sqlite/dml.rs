@@ -390,10 +390,13 @@ impl TryFrom<&syn::TriggerCmdInsert> for Insert {
 mod test_trigger_insert {
     use crate::ast::Insert;
     #[cfg(feature = "sqlite")]
-    use crate::{
-        syn::sqlite::{InsertBody, Stmt, TriggerCmdInsert},
-        test_helpers::SqliteSynBuilder,
-    };
+    use crate::syn::sqlite::InsertBody;
+    #[cfg(feature = "sqlite")]
+    use crate::syn::sqlite::Stmt;
+    #[cfg(feature = "sqlite")]
+    use crate::syn::sqlite::TriggerCmdInsert;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::SqliteSynBuilder;
 
     #[test]
     fn retains_adapter_returning_field_even_though_sql_parser_rejects_clause() {

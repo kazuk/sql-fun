@@ -1,18 +1,15 @@
 //! PostgreSQL operator class declaration and atomic catalog application.
 
 use crate::{
-    ast::{
-        TypeName,
-        create_operator_class::{CreateOperatorClass as Syntax, OperatorClassMember},
-    },
+    ast::{CreateOperatorClass as Syntax, OperatorClassMember, TypeName},
     context::ParseContext,
     names::FullName,
     sem::{
         AccessMethodKind, AnalysisError, OperatorClassDefinition, OperatorFamily,
         OperatorFamilyKey, TypeReference,
         operator_family::{
-            FamilyMember, FamilySlot, MemberOwner, creation_name, member::resolve_family_member,
-            report_family_problem, require_index_method,
+            FamilyMember, FamilySlot, MemberOwner, creation_name, report_family_problem,
+            require_index_method, resolve_family_member,
         },
     },
 };
@@ -342,16 +339,17 @@ mod tests {
         context::{ConflictInfoRead, OperatorFamilyInfoRead, ParseContext},
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, PgBuiltInType},
-        test_helpers::{conflict_masters::Masters, schema_creation},
+        test_helpers,
+        test_helpers::Masters,
     };
 
     #[test]
     fn invalid_class_does_not_publish_its_implicit_family() -> testresult::TestResult {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
-        let mut child = schema_creation::child(builtin.freeze());
+        let mut child = test_helpers::schema_creation_child(builtin.freeze());
         child.set_search_path(&[SchemaName::from("public")]);
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "CREATE ACCESS METHOD project_method TYPE INDEX HANDLER handler;
              CREATE OPERATOR CLASS broken FOR TYPE integer USING project_method
@@ -389,14 +387,14 @@ mod tests {
     fn rejected_member_keeps_the_header_and_later_member_outcomes() -> testresult::TestResult {
         use crate::{
             sem::{ClassFailure, SemAst},
-            test_helpers::ownership::apply_ownership_sql,
+            test_helpers::apply_ownership_sql,
         };
 
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD project_method TYPE INDEX HANDLER handler;
              CREATE OPERATOR FAMILY project_family USING project_method;",
@@ -441,9 +439,9 @@ mod tests {
     fn conflict_lookup_resolves_class_in_frozen_parent() -> testresult::TestResult {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let frozen = schema_creation::apply(
+        let frozen = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE OPERATOR CLASS schema_ops FOR TYPE integer USING btree AS STORAGE integer;",

@@ -1,5 +1,7 @@
-use crate::context::{BaseContext, FrozenBaseContext, ParseContext as _, SchemaFileContext};
-use crate::test_helpers::drop_trigger_sqlite::{CREATE_AUDIT, apply, layer};
+use crate::{
+    context::{BaseContext, FrozenBaseContext, ParseContext as _, SchemaFileContext},
+    test_helpers::drop_trigger_sqlite::{CREATE_AUDIT, apply, layer},
+};
 
 use crate::names::SchemaName;
 

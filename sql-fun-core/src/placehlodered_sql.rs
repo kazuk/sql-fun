@@ -4,7 +4,7 @@ use std::collections::HashSet;
 // use combine by default. A different parsing strategy is acceptable only when it provides an
 // overwhelming, clearly explainable technical advantage that outweighs the additional maintenance
 // and conceptual cost of introducing another strategy.
-use combine::{
+use ::combine::{
     Parser, any, attempt, between, many, optional,
     parser::{
         char::{alpha_num, char, letter, spaces, string},
@@ -15,8 +15,8 @@ use combine::{
     },
     satisfy,
 };
-use indexmap::IndexMap;
-use toml_parser::decoder::StringBuilder;
+use ::indexmap::IndexMap;
+use ::toml_parser::decoder::StringBuilder;
 
 #[derive(Debug, Hash, Eq, PartialEq, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]

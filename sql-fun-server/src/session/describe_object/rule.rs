@@ -11,11 +11,11 @@ use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeObjectReference, DescribeReference,
     DescribeRuleAction, DescribeRuleActivation, DescribeRuleAttributes, DescribeRuleEvent,
 };
-use ::sql_fun_sqlast::context::{
-    BaseParseContext,
-    dependency::{DependencyEdge, DependencyIdentity},
-};
 use ::sql_fun_sqlast::{
+    context::{
+        BaseParseContext,
+        dependency::{DependencyEdge, DependencyIdentity},
+    },
     names::FullName,
     sem::{ActivationMode, CreateRule, RuleEvent, SemAst},
 };

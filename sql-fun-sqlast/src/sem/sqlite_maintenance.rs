@@ -8,8 +8,8 @@ use crate::{
     names::{FullName, SchemaName, ViewName},
     sem::{
         AnalysisProblem, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr,
-        parameter_resolution::ParameterResolution, search_path::expand_relation_search_path,
-        traversal::SemanticVisitor,
+        SemanticVisitor, parameter_resolution::ParameterResolution,
+        search_path::expand_relation_search_path,
     },
 };
 
@@ -212,13 +212,14 @@ impl ReindexTarget {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod reindex_target_tests {
     use crate::{
         CacheContext,
         ast::Dialect,
         sem::SemAst,
-        test_helpers::{TestParseContext, public_analysis::statement},
+        test_helpers::{TestParseContext, public_analysis_statement as statement},
     };
 
     #[test]
@@ -311,14 +312,15 @@ impl OptimizeIndexTarget {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod optimize_target_tests {
     use crate::{
         CacheContext,
         ast::Dialect,
         names::FullName,
         sem::SemAst,
-        test_helpers::{TestParseContext, public_analysis::statement},
+        test_helpers::{TestParseContext, public_analysis_statement as statement},
     };
 
     #[rstest::rstest]
@@ -452,14 +454,15 @@ impl ReindexSelection {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod reindex_selection_tests {
     use crate::{
         CacheContext,
         ast::Dialect,
         names::FullName,
         sem::SemAst,
-        test_helpers::{TestParseContext, public_analysis::statement},
+        test_helpers::{TestParseContext, public_analysis_statement as statement},
     };
 
     #[rstest::rstest]
@@ -687,7 +690,8 @@ impl AnalyzeTarget {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod target_tests {
     use crate::{
         CacheContext,
@@ -695,7 +699,7 @@ mod target_tests {
         context::ParseContext,
         names::{FullName, SchemaName, TableName},
         sem::{AnalyzeTarget, CreateIndex, IndexElementCollection, SemAst, SqliteMaintenance},
-        test_helpers::{TestParseContext, public_analysis::statement},
+        test_helpers::{TestParseContext, public_analysis_statement as statement},
     };
 
     #[test]
@@ -910,14 +914,16 @@ impl SqliteMaintenance {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod tests {
     use crate::{
         CacheContext,
         ast::Dialect,
         context::ParseContext,
         sem::{PgBuiltInType, SemAst, SqliteMaintenance},
-        test_helpers::{TestParseContext, public_analysis::statement, schema_creation},
+        test_helpers,
+        test_helpers::{TestParseContext, public_analysis_statement as statement},
     };
 
     #[rstest::rstest]
@@ -931,8 +937,8 @@ mod tests {
     fn maintenance_preserves_catalog_and_has_no_result_columns(
         #[case] sql: &str,
     ) -> testresult::TestResult {
-        let context = schema_creation::apply_sqlite(
-            schema_creation::sqlite_context(),
+        let context = test_helpers::apply_sqlite(
+            test_helpers::sqlite_context(),
             "CREATE TABLE t (x INTEGER)",
         )?;
         let previous_problems = context.problems().len();
@@ -961,7 +967,7 @@ mod tests {
         let ast = statement("VACUUM INTO ?1", Dialect::sqlite());
         let result = SemAst::from_ast(
             &ast,
-            schema_creation::sqlite_context(),
+            test_helpers::sqlite_context(),
             &mut CacheContext::new(),
         )?;
         let parameter = result

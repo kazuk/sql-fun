@@ -5,7 +5,7 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use crate::test_helpers::heavy::qualified_columns::analyze_sqlite;
+use crate::test_helpers::heavy::analyze_sqlite;
 
 #[rstest::rstest]
 #[case::where_integer("SELECT 1 WHERE 1", true)]

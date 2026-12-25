@@ -4,11 +4,11 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context;
+use ::anyhow::Context;
 
 #[cfg(unix)]
-use tokio::process::Child;
-use tokio::{
+use ::tokio::process::Child;
+use ::tokio::{
     io::{AsyncBufReadExt, AsyncRead, BufReader},
     process::Command,
 };
@@ -104,7 +104,7 @@ mod test_child_process_read_line_from {
         child_proc::ChildProcess,
         test_helpers::{make_duplex_stream, write_lines},
     };
-    use tokio::io::BufReader;
+    use ::tokio::io::BufReader;
 
     #[tokio::test]
     async fn reads_lines_and_tracks_eof() {
@@ -244,7 +244,7 @@ mod test_child_process_read_to_eof_from {
 impl ChildProcess {
     #[cfg_attr(not(test), expect(dead_code))]
     pub async fn poll_exit(&mut self) -> Result<ExitStatus, anyhow::Error> {
-        use tokio::time::sleep;
+        use ::tokio::time::sleep;
 
         #[cfg(unix)]
         let mut term_sent = false;
@@ -350,8 +350,7 @@ impl ChildProcess {
 impl ChildProcess {
     #[cfg(unix)]
     fn send_sigterm(child: &Child) -> Result<(), anyhow::Error> {
-        use ::nix::unistd::Pid;
-        use nix::sys::signal::Signal;
+        use ::nix::{sys::signal::Signal, unistd::Pid};
         let pid = Pid::from_raw(Self::pid_as_i32(child)?);
         nix::sys::signal::kill(pid, Signal::SIGTERM)?;
         Ok(())

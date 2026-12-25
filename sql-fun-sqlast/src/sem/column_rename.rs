@@ -1,7 +1,8 @@
 //! Completed column-rename analysis and exact dependency matching.
 
-use crate::sem::{ColumnCollection, ForeignTableId};
 mod sqlite;
+
+use crate::sem::{ColumnCollection, ForeignTableId};
 
 use crate::{
     ast::{AlterCommand as AstAlterCommand, Dialect},

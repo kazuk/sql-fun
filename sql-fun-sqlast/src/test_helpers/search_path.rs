@@ -1,7 +1,9 @@
-use crate::context::{FrozenBaseContext, ParseContext as _};
-use crate::names::{FullName, SchemaName};
-use crate::sem::{FunctionOverloadCollection, OverloadVariant, TypeDefinition, TypeReference};
-use crate::test_helpers::TestParseContext;
+use crate::{
+    context::{FrozenBaseContext, ParseContext as _},
+    names::{FullName, SchemaName},
+    sem::{FunctionOverloadCollection, OverloadVariant, TypeDefinition, TypeReference},
+    test_helpers::TestParseContext,
+};
 
 pub(crate) fn search_path(schemas: &[&str]) -> Vec<SchemaName> {
     let mut names = Vec::new();

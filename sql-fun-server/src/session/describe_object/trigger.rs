@@ -14,13 +14,15 @@ use ::sql_fun_server_api::payloads::{
     DescribeTriggerEventKind, DescribeTriggerFlags, DescribeTriggerFunction,
     DescribeTriggerGranularity, DescribeTriggerTiming, DescribeTriggerTransition,
 };
-use ::sql_fun_sqlast::context::{
-    BaseParseContext,
-    dependency::{DependencyEdge, DependencyIdentity},
-};
-use ::sql_fun_sqlast::sem::{
-    ActivationMode, CreateTrigger, SemAst, TriggerBody, TriggerEvent, TriggerFunction,
-    TriggerGranularity, TriggerTiming,
+use ::sql_fun_sqlast::{
+    context::{
+        BaseParseContext,
+        dependency::{DependencyEdge, DependencyIdentity},
+    },
+    sem::{
+        ActivationMode, CreateTrigger, SemAst, TriggerBody, TriggerEvent, TriggerFunction,
+        TriggerGranularity, TriggerTiming,
+    },
 };
 
 pub(super) struct TriggerTarget<'a> {

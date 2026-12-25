@@ -1,12 +1,9 @@
 mod ddl;
-use crate::context::ParseContext;
 use crate::{
     ast::ObjectKind,
+    context::ParseContext,
     names::FullName as NamesFullName,
-    sem::{
-        AnalysisError, OwnerSpecification, OwnershipIdentity, TypeReference,
-        traversal::SemanticVisitor,
-    },
+    sem::{AnalysisError, OwnerSpecification, OwnershipIdentity, SemanticVisitor, TypeReference},
 };
 use ::sql_fun_core::analysis_problem::PrivilegeProblem;
 
@@ -122,11 +119,11 @@ impl OwnershipLookup {
 
 #[cfg(test)]
 mod lookup_message_tests {
-    use crate::test_helpers::TestParseContext;
     use crate::{
         ast::ObjectKind,
         names::FullName,
         sem::{OwnershipIdentity, OwnershipLookup, PgBuiltInType},
+        test_helpers::TestParseContext,
     };
 
     #[test]
@@ -243,7 +240,7 @@ mod test_missing_owner_does_not_replace_previously_committed_ownership {
     use crate::{
         context::OwnershipInfoRead,
         sem::Role,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]

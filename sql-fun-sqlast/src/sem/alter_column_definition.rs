@@ -120,13 +120,10 @@ impl AlterColumnDefinition {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod tests {
-    use crate::{
-        ast::Dialect,
-        sem::AlterTable,
-        test_helpers::{alter_column_type, public_analysis},
-    };
+    use crate::{ast::Dialect, sem::AlterTable, test_helpers};
 
     #[test]
     fn parser_extension_retains_bindings_but_is_not_sqlite_engine_syntax() -> testresult::TestResult
@@ -135,8 +132,9 @@ mod tests {
         database.execute_batch("CREATE TABLE t(a INTEGER)")?;
         let sql = "ALTER TABLE t ALTER COLUMN a TO b TEXT";
         assert!(database.execute_batch(sql).is_err());
-        let statement = public_analysis::statement(sql, Dialect::sqlite());
-        let result = AlterTable::analyze(&statement, alter_column_type::sqlite_context())?;
+        let statement = test_helpers::public_analysis_statement(sql, Dialect::sqlite());
+        let result =
+            AlterTable::analyze(&statement, test_helpers::alter_column_type_sqlite_context())?;
         let alter = result.ast().alter_table_statement().unwrap();
         assert!(alter.validate_analysis().is_err());
         let change = alter.commands()[0].column_definition_change().unwrap();

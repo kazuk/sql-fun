@@ -1,4 +1,4 @@
-use combine::{
+use ::combine::{
     EasyParser, ParseError, Parser, Stream, choice, many1,
     parser::char::{alpha_num, char},
     satisfy,
@@ -425,7 +425,7 @@ impl ExtensionNameVersionPair {
 mod test_parsers {
     use crate::extensions::name_version_pair::ExtensionNameVersionPair;
 
-    use combine::EasyParser;
+    use ::combine::EasyParser;
 
     #[test]
     fn test_name_parser() {
@@ -467,7 +467,7 @@ impl ExtensionNameVersionPair {
 
 #[cfg(test)]
 mod test_parser {
-    use combine::EasyParser;
+    use ::combine::EasyParser;
 
     use crate::extensions::name_version_pair::ExtensionNameVersionPair;
 

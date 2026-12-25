@@ -1,17 +1,18 @@
-use crate::sem::definition::Catalog;
 mod ast;
 mod search_cycle;
 
 pub use self::search_cycle::SearchCycleCte;
+
+use crate::sem::definition::Catalog;
+
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{ColumnName, CteName, FullName},
     sem::{
         AnalysisError, DeleteStatement, InsertStatement, MergeStatement, QueryCte,
-        ResultColumnCollection, SelectStatement, UpdateStatement,
-        create_table::ColumnDefinition,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        ResultColumnCollection, SelectStatement, SemanticVisitor, SemanticVisitorMut,
+        UpdateStatement, create_table::ColumnDefinition,
     },
 };
 

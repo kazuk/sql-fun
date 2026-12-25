@@ -33,7 +33,7 @@ pub(super) fn freeze(
 mod test_freeze {
     use crate::{
         sem::wildcard_expansion::rewrite::rows_source::freeze,
-        test_helpers::wildcard_rows_source::{assert_parses, invocation, layout, rendered},
+        test_helpers::{assert_parses, invocation, layout, rendered},
     };
 
     #[rstest::rstest]
@@ -250,7 +250,7 @@ impl PrivateNames {
 mod test_private_names {
     use crate::{
         sem::wildcard_expansion::rewrite::rows_source::PrivateNames,
-        test_helpers::wildcard_rows_source::{invocation, layout},
+        test_helpers::{invocation, layout},
     };
 
     #[test]

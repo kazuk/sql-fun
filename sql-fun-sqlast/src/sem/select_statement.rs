@@ -7,16 +7,16 @@ pub use self::{
     result_column::ResultColumnCollection,
     set_operation::{SetOperationKind, SetOperationQuery},
 };
-use crate::sem::definition::DefinitionRef;
 use crate::{
     context::BaseParseContext,
     names::ColumnName,
     sem::{
         AccessKind, AnalysisError, ColumnRename, CreateCompositeType, FromClause, InsertTarget,
-        ParseContext, SelectClauses, SemScalarExpr, SemanticQuery, SemanticValues, TypeDefinition,
-        TypeReference, WithClause,
+        ParseContext, SelectClauses, SemScalarExpr, SemanticQuery, SemanticValues, SemanticVisitor,
+        SemanticVisitorMut, TypeDefinition, TypeReference, WithClause,
         create_table::ColumnDefinition,
-        traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
+        definition::DefinitionRef,
+        traversal::{optional, visit_optional},
     },
 };
 
@@ -181,7 +181,7 @@ impl SelectStatement {
 }
 
 struct SetOperationValidity(bool);
-impl crate::sem::traversal::SemanticVisitorMut for SetOperationValidity {
+impl crate::sem::SemanticVisitorMut for SetOperationValidity {
     fn invalid_recursive_cte(&mut self) {
         self.0 = false;
     }
@@ -473,7 +473,7 @@ crate::sem::definition::definition_struct!(SelectStatementNode {
 
 #[cfg(test)]
 mod test_definition {
-    use crate::test_helpers::query::query;
+    use crate::test_helpers::query;
 
     #[test]
     fn preserves_definition_expressions_and_the_separate_semantic_encoding() {

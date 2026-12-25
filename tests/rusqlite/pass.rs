@@ -2,8 +2,12 @@ mod fragment_many;
 mod hygiene;
 mod parameter_source;
 mod runtime;
+#[path = "../sql_functions/builders.rs"]
+mod common_builders;
+mod builders;
 
-use rusqlite::Connection;
+
+use ::rusqlite::Connection;
 
 #[derive(derive_builder::Builder)]
 struct User {
@@ -39,9 +43,6 @@ fn delete_user(connection: &Connection, id: i64) -> Result<usize, anyhow::Error>
 
 
 
-#[path = "../sql_functions/builders.rs"]
-mod common_builders;
-mod builders;
 use self::builders::{MutableFallibleRow, QueryError};
 use self::common_builders::{BonRow, ConsumingRow, MutableRow};
 use std::sync::{Arc, Mutex, mpsc};

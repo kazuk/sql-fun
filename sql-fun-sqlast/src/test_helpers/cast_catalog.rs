@@ -1,13 +1,14 @@
-use crate::sem::cast_resolution::CastResolution;
 #[cfg(test)]
-use crate::sem::{AnalysisError, traversal::SemanticVisitor};
+use crate::sem::AnalysisError;
+#[cfg(test)]
+use crate::sem::SemanticVisitor;
 use crate::{
     ast::{Dialect, ObjectKind},
     names::FullName,
     parse_statements,
     sem::{
-        CastContext, CastDefinition, OwnershipIdentity, PgBuiltInType, SemAst, TypeReference,
-        cast::CastFunction,
+        CastContext, CastDefinition, CastFunction, CastResolution, OwnershipIdentity,
+        PgBuiltInType, SemAst, TypeReference,
     },
     test_helpers::{
         create_cache_context,

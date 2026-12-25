@@ -1,6 +1,7 @@
 //! Semantic identities and ownership of PostgreSQL catalog objects.
 
 mod ddl;
+
 pub(crate) use self::ddl::RequestedIdentity;
 use crate::{
     ast::ObjectKind,

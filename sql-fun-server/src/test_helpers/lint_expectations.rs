@@ -1,7 +1,7 @@
 //! Synthetic catalog and explicit project lint configuration for reporting contracts.
 use crate::{
     json_rpc::{JsonRpcError, JsonRpcRequest},
-    schema_cache::test_helpers::SchemaProject,
+    schema_cache::SchemaProject,
 };
 use ::serde_json::{Value, json};
 

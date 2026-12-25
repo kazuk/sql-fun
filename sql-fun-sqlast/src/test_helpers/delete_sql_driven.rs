@@ -1,9 +1,10 @@
-use crate::ast::Dialect;
-use crate::context::MutSourcePathWithSpan as _;
+use crate::{ast::Dialect, context::MutSourcePathWithSpan as _};
 
-use crate::names::SchemaName;
-use crate::sem::PgBuiltInType;
-use crate::test_helpers::{TestParseContext, source_span};
+use crate::{
+    names::SchemaName,
+    sem::PgBuiltInType,
+    test_helpers::{TestParseContext, source_span},
+};
 
 pub(crate) fn context() -> TestParseContext {
     let mut context = TestParseContext::default().with_dialect(Dialect::postgres());

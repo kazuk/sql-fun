@@ -1,5 +1,7 @@
-use crate::context::{BaseContext, FrozenBaseContext, ParseContext as _, SchemaFileContext};
-use crate::test_helpers::drop_rule::{CREATE_AUDIT, apply};
+use crate::{
+    context::{BaseContext, FrozenBaseContext, ParseContext as _, SchemaFileContext},
+    test_helpers::drop_rule::{CREATE_AUDIT, apply},
+};
 
 /// Reload the maintained catalog and analyze the test schema on each call.
 /// Catalog state is not shared across independent test processes.

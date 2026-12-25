@@ -1,10 +1,10 @@
-use crate::names::LocalName;
 use crate::{
     CacheContext,
     ast::Schema,
+    names::LocalName,
     sem::{
         AnalysisError, AstAndContextPair, ObjectPrivilegeDeclaration, OwnerSpecification,
-        ParseContext, SemAst, traversal::SemanticVisitor,
+        ParseContext, SemAst, SemanticVisitor,
     },
 };
 

@@ -1,9 +1,9 @@
-use crate::ast::Dialect;
-use crate::test_helpers::scalar_catalog::{categorized_scalar_catalog, schema_from_base};
+use crate::{
+    ast::Dialect,
+    test_helpers::scalar_catalog::{categorized_scalar_catalog, schema_from_base},
+};
 
-use crate::context::SchemaFileContext;
-use crate::names::FullName;
-use crate::sem::CreateDomain;
+use crate::{context::SchemaFileContext, names::FullName, sem::CreateDomain};
 
 use crate::sem::{PgBuiltInType, TypeDefinition, TypeReference};
 

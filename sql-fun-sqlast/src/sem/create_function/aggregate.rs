@@ -1,18 +1,13 @@
 use crate::{
-    ast::{
-        Literal, Name,
-        create_aggregate::{AggregateOption, AggregateOptionValue, CreateAggregate},
-        ddl::ParameterMode,
-    },
+    ast::{AggregateOption, AggregateOptionValue, CreateAggregate, Literal, Name, ParameterMode},
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, FunctionOverloadCollection, OverloadVariant, ParallelSafety, ParseContext,
-        TypeReference,
+        SemanticVisitor, TypeReference,
         create_function::{CreateFunction, FunctionDeclarationOutcome},
         search_path::{
             expand_operator_search_path, expand_search_path_inst, postgres_creation_schema,
         },
-        traversal::SemanticVisitor,
         type_system::{ArgumentBindingCollection, ExactFunction, FunctionParam},
     },
 };

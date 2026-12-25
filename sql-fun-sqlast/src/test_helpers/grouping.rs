@@ -5,7 +5,7 @@ use crate::sem::{SelectStatement, SemScalarExpr};
 pub(crate) fn groupings(query: &SelectStatement) -> Vec<GroupingExpr> {
     #[derive(Default)]
     struct Groupings(Vec<GroupingExpr>);
-    impl crate::sem::traversal::SemanticVisitorMut for Groupings {
+    impl crate::sem::SemanticVisitorMut for Groupings {
         fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
             if let Some(grouping) = expression.as_grouping() {
                 self.0.push(grouping.clone());

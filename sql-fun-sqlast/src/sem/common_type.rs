@@ -1,9 +1,8 @@
 //! PostgreSQL common-type selection and coercion shared by SQL consumers.
 
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     context::ParseContext,
-    sem::{PgBuiltInType, TypeReference, problem::MinMaxProblem},
+    sem::{PgBuiltInType, TypeReference, cast_resolution::CastResolution, problem::MinMaxProblem},
 };
 
 pub(crate) struct CommonType;

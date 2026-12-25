@@ -42,8 +42,8 @@ impl super::SqlFunArgs {
 mod test_metadata {
     use std::str::FromStr;
 
-    use clap::{Parser, builder::OsStr};
-    use testresult::TestResult;
+    use ::clap::{Parser, builder::OsStr};
+    use ::testresult::TestResult;
 
     use crate::{PostgresEngineVersion, SqlDialect, SqlFunArgs, SqlFunMetadataCollection};
 

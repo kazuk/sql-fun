@@ -1,19 +1,22 @@
+// Schema-chain coverage for the analyzer, dependency graph and catalog layers.
+#[cfg(test)]
+mod drop_table_tests;
+
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Table,
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
-        ForeignTableInfoRead, GetSourcePathWithSpan, IndexInfoRead, ParseContext, SequenceInfoRead,
-        TableInfoRead, TableInfoWrite, TriggerInfoRead,
+        ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
+        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
-        schema_file_context::{SchemaCatalog, SchemaFileContext},
-    },
-    context::{
-        FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
+        schema_file_context::{
+            SchemaCatalog, SchemaFileContext,
+            layered_map::{Definition, LayeredCatalogMap, RekeyError},
+        },
     },
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
@@ -21,11 +24,11 @@ use crate::{
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
         CreateTrigger, DropTable, ExtensionMembershipChange, ForeignTableDefinition, Kind,
         OwnershipIdentity, PartitionChange, PartitionChild, SemAst, SourcePathWithSpan,
-        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity, problem::CreationProblem,
-        search_path::expand_relation_search_path,
+        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
+        expand_relation_search_path, problem::CreationProblem,
     },
 };
-use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 enum PartitionTarget<'a> {
     Table(&'a mut Table),
@@ -755,11 +758,10 @@ mod foreign_partition_tests {
         },
         names::{ColumnName, SchemaName},
         sem::{ActivationMode, PgBuiltInType, TablePartitionBound, TriggerIdentity},
+        test_helpers,
         test_helpers::{
-            TestParseContext, column_rename,
-            ownership::apply_ownership_sql,
-            schema_creation::child,
-            statements::{foreign_schema, schema_postgres},
+            TestParseContext, apply_ownership_sql, foreign_schema, schema_creation_child as child,
+            schema_postgres,
         },
     };
     #[rstest::rstest]
@@ -794,7 +796,7 @@ mod foreign_partition_tests {
             child(inventory.freeze()),
         )?;
         for leaf in ["f", "g"] {
-            let table = layer.foreign_table(&column_rename::name(leaf)).unwrap();
+            let table = layer.foreign_table(&test_helpers::name(leaf)).unwrap();
             assert!(table.partition_parent().is_none());
             assert_eq!(table.checks().len(), usize::from(retains));
             if retains {
@@ -807,7 +809,7 @@ mod foreign_partition_tests {
 
     #[test]
     fn collision_preserves_local_trigger_and_all_edges() -> testresult::TestResult {
-        let base = column_rename::schema(&[
+        let base = test_helpers::schema(&[
             "CREATE FOREIGN DATA WRAPPER wrapper",
             "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
             "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
@@ -819,13 +821,13 @@ mod foreign_partition_tests {
             "ALTER FOREIGN TABLE f DISABLE TRIGGER later",
         ])?
         .freeze();
-        let f = column_rename::name("f");
+        let f = test_helpers::name("f");
         let parent =
-            DependencyIdentity::table(base.get_table_impl(&column_rename::name("p")).unwrap().id());
+            DependencyIdentity::table(base.get_table_impl(&test_helpers::name("p")).unwrap().id());
         let table = base.foreign_table(&f).unwrap();
         let id = DependencyIdentity::foreign_table(table.id());
-        let local = TriggerIdentity::postgres(&f, &column_rename::name("later"));
-        let earlier = TriggerIdentity::postgres(&f, &column_rename::name("earlier"));
+        let local = TriggerIdentity::postgres(&f, &test_helpers::name("later"));
+        let earlier = TriggerIdentity::postgres(&f, &test_helpers::name("earlier"));
         let rejected = apply_ownership_sql(
             child(base.clone()),
             "ALTER TABLE p ATTACH PARTITION f DEFAULT",
@@ -862,9 +864,9 @@ mod foreign_partition_tests {
         ",
         )?
         .freeze();
-        let f = column_rename::name("f");
+        let f = test_helpers::name("f");
         let parent =
-            DependencyIdentity::Table(base.get_table_impl(&column_rename::name("p")).unwrap().id());
+            DependencyIdentity::Table(base.get_table_impl(&test_helpers::name("p")).unwrap().id());
         let original = base.foreign_table(&f).unwrap();
         let row_type = base.type_id_impl(&f).unwrap();
         let id = DependencyIdentity::ForeignTable(original.id());
@@ -1030,13 +1032,14 @@ mod foreign_partition_trigger_tests {
         context::{ForeignTableInfoRead, ParseContext, TriggerInfoRead},
         names::FullName,
         sem::{ActivationMode, TriggerIdentity},
-        test_helpers::{column_rename, schema_creation::child, statements::schema_postgres},
+        test_helpers,
+        test_helpers::{schema_creation_child as child, schema_postgres},
     };
 
     #[test]
     fn renamed_foreign_leaf_uses_current_binding_through_subtree_changes() -> testresult::TestResult
     {
-        let base = column_rename::schema(&[
+        let base = test_helpers::schema(&[
             "CREATE SCHEMA src",
             "CREATE FOREIGN DATA WRAPPER wrapper",
             "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
@@ -1078,10 +1081,10 @@ mod foreign_partition_trigger_tests {
             child(removed.clone()),
         )?
         .freeze();
-        let audit = column_rename::name("audit");
+        let audit = test_helpers::name("audit");
         let clone = TriggerIdentity::postgres(&key, &audit);
-        let immediate = TriggerIdentity::postgres(&column_rename::name("branch"), &audit);
-        let local = TriggerIdentity::postgres(&key, &column_rename::name("local_row"));
+        let immediate = TriggerIdentity::postgres(&test_helpers::name("branch"), &audit);
+        let local = TriggerIdentity::postgres(&key, &test_helpers::name("local_row"));
         for (layer, linked, cloned) in [
             (&base, false, false),
             (&leaf, true, false),
@@ -1451,8 +1454,7 @@ mod test_index_adoption {
         names::{ColumnName, FullName, TableName},
         sem::ReplicaIdentity,
         test_helpers::{
-            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
-            schema_layer,
+            apply_located_ownership_sql, apply_ownership_sql, ownership_context, schema_layer,
         },
     };
 
@@ -1720,13 +1722,13 @@ mod publication_tests {
         context::{IndexInfoRead, TableInfoRead},
         names::FullName,
         sem::AlterTable,
-        test_helpers::{public_analysis, schema_creation},
+        test_helpers,
     };
 
     #[test]
     fn validation_and_publication_share_the_new_index_identity() -> testresult::TestResult {
-        let initial = schema_creation::postgres("CREATE TABLE t(a integer)")?;
-        let sql = public_analysis::statement(
+        let initial = test_helpers::postgres("CREATE TABLE t(a integer)")?;
+        let sql = test_helpers::public_analysis_statement(
             "ALTER TABLE t DROP COLUMN IF EXISTS absent, ADD CONSTRAINT new_key UNIQUE (a), CLUSTER ON new_key",
             Dialect::postgres(),
         );
@@ -1757,9 +1759,11 @@ mod publication_tests {
     #[test]
     #[should_panic(expected = "validated ALTER TABLE failed during final application")]
     fn publication_requires_the_validated_destination() {
-        let initial = schema_creation::postgres("CREATE TABLE t(a integer)").unwrap();
-        let sql =
-            public_analysis::statement("ALTER TABLE t ADD COLUMN b integer", Dialect::postgres());
+        let initial = test_helpers::postgres("CREATE TABLE t(a integer)").unwrap();
+        let sql = test_helpers::public_analysis_statement(
+            "ALTER TABLE t ADD COLUMN b integer",
+            Dialect::postgres(),
+        );
         let (ast, context) = AlterTable::analyze(&sql, initial).unwrap().into_parts();
         let statement = ast.alter_table_statement().unwrap();
         context
@@ -1767,7 +1771,7 @@ mod publication_tests {
             .validate_alter_pass(statement)
             .unwrap();
         let mut wrong_destination =
-            schema_creation::postgres("CREATE TABLE other(a integer)").unwrap();
+            test_helpers::postgres("CREATE TABLE other(a integer)").unwrap();
         wrong_destination.publish_alter(statement);
     }
 }
@@ -1888,15 +1892,13 @@ mod partition_dependencies {
         context::{ParseContext, TableInfoRead},
         names::{FullName, SchemaName},
         sem::PgBuiltInType,
-        test_helpers::{
-            conflict_masters::{Masters, collation_removal_context},
-            schema_creation,
-        },
+        test_helpers,
+        test_helpers::{Masters, collation_removal_context},
     };
 
     #[test]
     fn partition_collation_removal() -> testresult::TestResult {
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             collation_removal_context(),
             "CREATE COLLATION public.part_locale (locale='C');
              CREATE TABLE public.p (i text) PARTITION BY RANGE(i COLLATE public.part_locale);",
@@ -1904,14 +1906,14 @@ mod partition_dependencies {
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let frozen = context.freeze();
         let name = FullName::with_schema("public", "p");
-        let restricted = schema_creation::apply(
-            schema_creation::child(frozen.clone()),
+        let restricted = test_helpers::apply(
+            test_helpers::schema_creation_child(frozen.clone()),
             "DROP COLLATION public.part_locale RESTRICT;",
         )?;
         assert_eq!(restricted.problems().len(), 1);
         assert!(restricted.get_table_impl(&name).is_some());
-        let removed = schema_creation::apply(
-            schema_creation::child(frozen.clone()),
+        let removed = test_helpers::apply(
+            test_helpers::schema_creation_child(frozen.clone()),
             "DROP COLLATION public.part_locale CASCADE;",
         )?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
@@ -1925,14 +1927,14 @@ mod partition_dependencies {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::bool());
         builtin.setup_type(PgBuiltInType::int4());
-        let mut context = schema_creation::child(builtin.freeze());
+        let mut context = test_helpers::schema_creation_child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let mut context=schema_creation::apply(context,
+        let mut context=test_helpers::apply(context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);")?;
         context.enter_extension_script("part_probe", Some("public"));
-        let installed = schema_creation::apply(
+        let installed = test_helpers::apply(
             context,
             "CREATE OPERATOR CLASS public.part_ops FOR TYPE integer USING btree AS OPERATOR 3 === (integer, integer);",
         )?;
@@ -1941,21 +1943,21 @@ mod partition_dependencies {
             "{:?}",
             installed.problems()
         );
-        let project = schema_creation::apply(
-            schema_creation::child(installed.freeze()),
+        let project = test_helpers::apply(
+            test_helpers::schema_creation_child(installed.freeze()),
             "CREATE TABLE public.p(i integer) PARTITION BY RANGE(i public.part_ops);",
         )?;
         assert!(project.problems().is_empty(), "{:?}", project.problems());
         let frozen = project.freeze();
         let name = FullName::with_schema("public", "p");
-        let restricted = schema_creation::apply(
-            schema_creation::child(frozen.clone()),
+        let restricted = test_helpers::apply(
+            test_helpers::schema_creation_child(frozen.clone()),
             "DROP EXTENSION part_probe RESTRICT;",
         )?;
         assert_eq!(restricted.problems().len(), 1);
         assert!(restricted.get_table_impl(&name).is_some());
-        let removed = schema_creation::apply(
-            schema_creation::child(frozen.clone()),
+        let removed = test_helpers::apply(
+            test_helpers::schema_creation_child(frozen.clone()),
             "DROP EXTENSION part_probe CASCADE;",
         )?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
@@ -1964,10 +1966,6 @@ mod partition_dependencies {
         Ok(())
     }
 }
-
-// Schema-chain coverage for the analyzer, dependency graph and catalog layers.
-#[cfg(test)]
-mod drop_table_tests;
 
 #[cfg(test)]
 mod alter_table_application_tests {
@@ -1979,15 +1977,16 @@ mod alter_table_application_tests {
         },
         names::FullName,
         sem::{ActivationMode, AlterTable, RuleIdentity},
-        test_helpers::{public_analysis, schema_creation, source_span},
+        test_helpers,
+        test_helpers::source_span,
     };
 
     #[test]
     fn successful_application_and_conditional_skip_have_distinct_history() -> testresult::TestResult
     {
-        let initial = schema_creation::postgres("CREATE TABLE t(a integer)")?;
+        let initial = test_helpers::postgres("CREATE TABLE t(a integer)")?;
         let table_name = FullName::with_schema("public", "t");
-        let skip = public_analysis::statement(
+        let skip = test_helpers::public_analysis_statement(
             "ALTER TABLE t DROP COLUMN IF EXISTS absent",
             Dialect::postgres(),
         );
@@ -2004,8 +2003,10 @@ mod alter_table_application_tests {
                 .is_empty()
         );
 
-        let addition =
-            public_analysis::statement("ALTER TABLE t ADD COLUMN b integer", Dialect::postgres());
+        let addition = test_helpers::public_analysis_statement(
+            "ALTER TABLE t ADD COLUMN b integer",
+            Dialect::postgres(),
+        );
         let (addition, mut context) = AlterTable::analyze(&addition, context)?.into_parts();
         assert_eq!(
             context.apply_alter_table(addition.alter_table_statement().unwrap())?,
@@ -2025,10 +2026,13 @@ mod alter_table_application_tests {
     #[test]
     fn rejected_partition_preserves_both_directions_without_diagnostics() -> testresult::TestResult
     {
-        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
-        use crate::{sem::TableAlterRequest, test_helpers::serial};
-        let mut context = schema_creation::apply(
-            serial::context(),
+        use crate::{
+            context::{BaseParseContext, dependency::DependencyIdentity},
+            sem::TableAlterRequest,
+            test_helpers,
+        };
+        let mut context = test_helpers::apply(
+            test_helpers::serial_context(),
             "CREATE TABLE p(a integer) PARTITION BY LIST(a); CREATE TABLE c(a integer);",
         )?;
         let name = FullName::with_schema("public", "c");
@@ -2039,7 +2043,7 @@ mod alter_table_application_tests {
                 .id(),
         );
         let child = DependencyIdentity::Table(context.get_table_impl(&name).unwrap().id());
-        let statement = public_analysis::statement(
+        let statement = test_helpers::public_analysis_statement(
             "ALTER TABLE p ATTACH PARTITION c FOR VALUES FROM (1) TO (3)",
             Dialect::postgres(),
         );
@@ -2067,10 +2071,12 @@ mod alter_table_application_tests {
     #[test]
     fn rejected_inheritance_preserves_both_directions_without_diagnostics() -> testresult::TestResult
     {
-        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
-        use crate::{sem::TableAlterRequest, test_helpers::serial};
-        let mut context = schema_creation::apply(
-            serial::context(),
+        use crate::{
+            context::{BaseParseContext, dependency::DependencyIdentity},
+            sem::TableAlterRequest,
+        };
+        let mut context = test_helpers::apply(
+            test_helpers::serial_context(),
             "CREATE TABLE p(a integer); CREATE TABLE c(a integer);",
         )?;
         let name = FullName::with_schema("public", "c");
@@ -2081,8 +2087,10 @@ mod alter_table_application_tests {
                 .id(),
         );
         let child = DependencyIdentity::Table(context.get_table_impl(&name).unwrap().id());
-        let statement =
-            public_analysis::statement("ALTER TABLE c INHERIT p, INHERIT p", Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(
+            "ALTER TABLE c INHERIT p, INHERIT p",
+            Dialect::postgres(),
+        );
         let StatementNode::AlterRelation(syntax) = statement.node() else {
             panic!("ALTER TABLE");
         };
@@ -2119,11 +2127,10 @@ mod alter_table_application_tests {
                 dependency::{DependencyIdentity, DependencyKind},
             },
             names::ColumnName,
-            test_helpers::serial,
         };
 
-        let mut context = schema_creation::apply(
-            serial::context(),
+        let mut context = test_helpers::apply(
+            test_helpers::serial_context(),
             "CREATE TABLE t(id integer GENERATED ALWAYS AS IDENTITY, a serial, b integer,
                 g integer GENERATED ALWAYS AS (1) STORED);
              ALTER TABLE t ALTER b SET DEFAULT 42;",
@@ -2138,14 +2145,14 @@ mod alter_table_application_tests {
 
         let default = DependencyIdentity::ColumnDefault(before.id(), ColumnName::from("a"));
         let dependencies = context.dependency_targets(&default).to_vec();
-        assert_eq!(serial::sequence_targets(&dependencies).len(), 1);
+        assert_eq!(test_helpers::sequence_targets(&dependencies).len(), 1);
 
         let sql = format!("ALTER TABLE t ALTER a DROP DEFAULT, ALTER {action}");
-        let statement = public_analysis::statement(&sql, Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(&sql, Dialect::postgres());
         let StatementNode::AlterRelation(syntax) = statement.node() else {
             panic!("ALTER TABLE");
         };
-        let ast = schema_creation::analyze_alter(&mut context, syntax)?;
+        let ast = test_helpers::analyze_alter(&mut context, syntax)?;
         assert!(!context.discard_diagnostics().is_empty());
 
         assert!(matches!(
@@ -2182,7 +2189,7 @@ mod alter_table_application_tests {
         #[case] diagnostic: &str,
         #[values(false, true)] suppress: bool,
     ) -> testresult::TestResult {
-        let mut context = schema_creation::postgres(
+        let mut context = test_helpers::postgres(
             "CREATE TABLE t(a integer);
              CREATE TABLE other(a integer);
              CREATE INDEX own_index ON t(a);
@@ -2190,12 +2197,12 @@ mod alter_table_application_tests {
         )?;
         let name = FullName::with_schema("public", "t");
         let sql = format!("ALTER TABLE t CLUSTER ON {index}");
-        let statement = public_analysis::statement(&sql, Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(&sql, Dialect::postgres());
         let (alteration, mut context) = if suppress {
             let StatementNode::AlterRelation(syntax) = statement.node() else {
                 panic!("ALTER TABLE");
             };
-            let ast = schema_creation::analyze_alter(&mut context, syntax)?;
+            let ast = test_helpers::analyze_alter(&mut context, syntax)?;
             let problems = context.discard_diagnostics();
             assert_eq!(problems[0].code(), diagnostic);
             (ast, context)
@@ -2217,7 +2224,7 @@ mod alter_table_application_tests {
                 .is_empty()
         );
 
-        let context = schema_creation::apply(context, "ALTER TABLE t CLUSTER ON own_index")?;
+        let context = test_helpers::apply(context, "ALTER TABLE t CLUSTER ON own_index")?;
         assert_eq!(
             context
                 .get_table_impl(&name)
@@ -2232,7 +2239,7 @@ mod alter_table_application_tests {
     #[test]
     fn index_collision_discards_staged_constraint_and_dependency_removals() -> testresult::TestResult
     {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TABLE t(a integer CONSTRAINT original PRIMARY KEY, b integer);
              CREATE TABLE child(a integer, CONSTRAINT child_fk FOREIGN KEY (a) REFERENCES t(a))",
         )?
@@ -2240,13 +2247,16 @@ mod alter_table_application_tests {
         let table_name = FullName::with_schema("public", "t");
         let child_name = FullName::with_schema("public", "child");
         let old_index = FullName::with_schema("public", "original");
-        let statement = public_analysis::statement(
+        let statement = test_helpers::public_analysis_statement(
             "ALTER TABLE t DROP CONSTRAINT original CASCADE, ADD CONSTRAINT occupied UNIQUE(b)",
             Dialect::postgres(),
         );
-        let (ast, context) =
-            AlterTable::analyze(&statement, schema_creation::child(parent.clone()))?.into_parts();
-        let mut context = schema_creation::apply(context, "CREATE TABLE occupied(a integer)")?;
+        let (ast, context) = AlterTable::analyze(
+            &statement,
+            test_helpers::schema_creation_child(parent.clone()),
+        )?
+        .into_parts();
+        let mut context = test_helpers::apply(context, "CREATE TABLE occupied(a integer)")?;
         assert!(matches!(
             context.apply_alter_table(ast.alter_table_statement().unwrap()),
             Err(AlterTableApplicationError::Rejected)
@@ -2281,7 +2291,7 @@ mod alter_table_application_tests {
 
     #[test]
     fn fatal_activation_failure_discards_earlier_staged_effects() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TABLE t(a integer);
              CREATE RULE first_rule AS ON INSERT TO t DO INSTEAD NOTHING;
              CREATE RULE second_rule AS ON INSERT TO t DO INSTEAD NOTHING",
@@ -2290,12 +2300,15 @@ mod alter_table_application_tests {
         let name = FullName::with_schema("public", "t");
         let first = RuleIdentity::new(&name, "first_rule");
         let second = RuleIdentity::new(&name, "second_rule");
-        let statement = public_analysis::statement(
+        let statement = test_helpers::public_analysis_statement(
             "ALTER TABLE t DISABLE RULE first_rule, DISABLE RULE second_rule",
             Dialect::postgres(),
         );
-        let (alteration, mut context) =
-            AlterTable::analyze(&statement, schema_creation::child(parent.clone()))?.into_parts();
+        let (alteration, mut context) = AlterTable::analyze(
+            &statement,
+            test_helpers::schema_creation_child(parent.clone()),
+        )?
+        .into_parts();
         context.store_rule(&second, None);
         assert!(matches!(
             context.apply_alter_table(alteration.alter_table_statement().unwrap()),
@@ -2327,7 +2340,8 @@ mod test_not_null_constraint_application {
         context::{ParseContext, TableInfoRead},
         names::{FullName, SchemaName},
         sem::{Constraint, PgBuiltInType},
-        test_helpers::{TestParseContext, schema_creation},
+        test_helpers,
+        test_helpers::TestParseContext,
     };
 
     #[test]
@@ -2335,12 +2349,12 @@ mod test_not_null_constraint_application {
         let mut base = TestParseContext::default().with_postgres_version("18");
         base.set_search_path(&[SchemaName::from("public")]);
         base.setup_type(PgBuiltInType::int4());
-        let context = schema_creation::apply(
-            schema_creation::child(base.freeze()),
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(base.freeze()),
             "CREATE TABLE t (id integer PRIMARY KEY, other integer)",
         )?;
         let name = FullName::with_schema("public", "t");
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             "ALTER TABLE t ADD CONSTRAINT other_name NOT NULL id NOT VALID, ADD CONSTRAINT sibling NOT NULL other NOT VALID",
         )?;
@@ -2363,22 +2377,21 @@ mod test_not_null_constraint_application {
         base.set_search_path(&[SchemaName::from("public")]);
         base.setup_type(PgBuiltInType::int4());
         let name = FullName::with_schema("public", "t");
-        let context = schema_creation::apply(
-            schema_creation::child(base.freeze()),
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(base.freeze()),
             "CREATE TABLE t (id integer, other integer)",
         )?;
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             "ALTER TABLE t ADD CONSTRAINT original NOT NULL id NOT VALID",
         )?;
-        let context =
-            schema_creation::apply(context, "ALTER TABLE t ALTER COLUMN id SET NOT NULL")?;
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(context, "ALTER TABLE t ALTER COLUMN id SET NOT NULL")?;
+        let context = test_helpers::apply(
             context,
             "ALTER TABLE t ADD CONSTRAINT original NOT NULL id NOT VALID",
         )?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             "ALTER TABLE t ADD CONSTRAINT replacement NOT NULL id NOT VALID, ADD CONSTRAINT sibling NOT NULL other",
         )?;
@@ -2398,9 +2411,8 @@ mod test_not_null_constraint_application {
         assert!(table.constraint("sibling").is_none());
         assert_eq!(table.alter_statements().len(), 3);
 
-        let context =
-            schema_creation::apply(context, "ALTER TABLE t ALTER COLUMN id DROP NOT NULL")?;
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(context, "ALTER TABLE t ALTER COLUMN id DROP NOT NULL")?;
+        let context = test_helpers::apply(
             context,
             "ALTER TABLE t ADD CONSTRAINT replacement NOT NULL id",
         )?;

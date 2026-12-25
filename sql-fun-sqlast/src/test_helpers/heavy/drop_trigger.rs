@@ -1,7 +1,9 @@
 use crate::context::ParseContext as _;
 
-use crate::context::{BaseContext, FrozenBaseContext, SchemaFileContext};
-use crate::test_helpers::drop_trigger::{CREATE_AUDIT, apply};
+use crate::{
+    context::{BaseContext, FrozenBaseContext, SchemaFileContext},
+    test_helpers::drop_trigger::{CREATE_AUDIT, apply},
+};
 /// Reload the maintained catalog and analyze the test schema on each call.
 /// Catalog state is not shared across independent test processes.
 pub(crate) fn catalog() -> Result<FrozenBaseContext, Box<dyn std::error::Error>> {

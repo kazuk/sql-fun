@@ -1,10 +1,21 @@
 #[cfg(feature = "sqlite")]
-use crate::{
-    context::{ParseContext, SchemaFileContext},
-    names::{ColumnName, FullName, TableName},
-    sem::{AnalysisError, CreateIndex, IndexElementCollection},
-    test_helpers::column_rename,
-};
+use crate::context::ParseContext;
+#[cfg(feature = "sqlite")]
+use crate::context::SchemaFileContext;
+#[cfg(feature = "sqlite")]
+use crate::names::ColumnName;
+#[cfg(feature = "sqlite")]
+use crate::names::FullName;
+#[cfg(feature = "sqlite")]
+use crate::names::TableName;
+#[cfg(feature = "sqlite")]
+use crate::sem::AnalysisError;
+#[cfg(feature = "sqlite")]
+use crate::sem::CreateIndex;
+#[cfg(feature = "sqlite")]
+use crate::sem::IndexElementCollection;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::column_rename;
 
 #[cfg(feature = "sqlite")]
 pub(crate) fn sqlite_drop_index_context() -> Result<SchemaFileContext, AnalysisError> {

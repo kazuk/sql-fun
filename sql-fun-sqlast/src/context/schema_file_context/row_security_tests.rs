@@ -4,7 +4,7 @@ use crate::{
     ast::Dialect,
     context::BaseParseContext,
     sem::{AlterTable, Kind, RowSecurityAction, RowSecurityOutcome},
-    test_helpers::{column_attributes as catalog, public_analysis},
+    test_helpers,
 };
 
 #[rstest::rstest]
@@ -18,21 +18,21 @@ fn row_security_analysis_and_application(
     #[case] enabled: bool,
     #[case] forced: bool,
 ) -> testresult::TestResult {
-    let context = catalog::seed("CREATE TABLE public.t(a integer)", "17")?;
-    let context = catalog::apply(
+    let context = test_helpers::seed("CREATE TABLE public.t(a integer)", "17")?;
+    let context = test_helpers::column_attributes_apply(
         context,
         "ALTER TABLE t ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY",
     )?
     .into_context();
     let sql = format!("ALTER TABLE public.t {operation} ROW LEVEL SECURITY");
     let analyzed = AlterTable::analyze(
-        &public_analysis::statement(&sql, Dialect::postgres()),
+        &test_helpers::public_analysis_statement(&sql, Dialect::postgres()),
         context,
     )?;
     let statement = analyzed.ast().alter_table_statement().unwrap();
     assert_eq!(
         statement.resolved_target(analyzed.context()),
-        Some(catalog::table_name())
+        Some(test_helpers::table_name())
     );
     assert!(statement.validate_analysis().is_ok());
     let change = statement.commands()[0].row_security_change().unwrap();
@@ -40,18 +40,21 @@ fn row_security_analysis_and_application(
     assert_eq!(change.outcome(), RowSecurityOutcome::applicable());
     let table = analyzed
         .context()
-        .get_table(&catalog::table_name())
+        .get_table(&test_helpers::table_name())
         .unwrap();
     assert!(table.row_security_enabled());
     assert!(table.row_security_forced());
 
-    let applied = catalog::apply(analyzed.into_context(), &sql)?;
+    let applied = test_helpers::column_attributes_apply(analyzed.into_context(), &sql)?;
     assert!(applied.context().problems().is_empty());
     // Subsequent SQL analysis receives the catalog containing the completed change.
-    let next = catalog::apply(applied.into_context(), "SELECT a FROM t")?;
+    let next = test_helpers::column_attributes_apply(applied.into_context(), "SELECT a FROM t")?;
     assert!(next.context().problems().is_empty());
     assert!(next.ast().select_statement().is_some());
-    let table = next.context().get_table(&catalog::table_name()).unwrap();
+    let table = next
+        .context()
+        .get_table(&test_helpers::table_name())
+        .unwrap();
     assert_eq!(table.row_security_enabled(), enabled);
     assert_eq!(table.row_security_forced(), forced);
     Ok(())
@@ -59,8 +62,8 @@ fn row_security_analysis_and_application(
 
 #[test]
 fn row_security_sequences_keep_the_flags_independent() -> testresult::TestResult {
-    let mut context = catalog::seed("CREATE TABLE t(a integer)", "17")?;
-    let table = context.get_table(&catalog::table_name()).unwrap();
+    let mut context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+    let table = context.get_table(&test_helpers::table_name()).unwrap();
     assert!(!table.row_security_enabled());
     assert!(!table.row_security_forced());
     for (operations, enabled, forced) in [
@@ -81,9 +84,11 @@ fn row_security_sequences_keep_the_flags_independent() -> testresult::TestResult
             false,
         ),
     ] {
-        context = catalog::apply(context, &format!("ALTER TABLE t {operations}"))?.into_context();
+        context =
+            test_helpers::column_attributes_apply(context, &format!("ALTER TABLE t {operations}"))?
+                .into_context();
         assert!(context.problems().is_empty());
-        let table = context.get_table(&catalog::table_name()).unwrap();
+        let table = context.get_table(&test_helpers::table_name()).unwrap();
         assert_eq!(table.row_security_enabled(), enabled);
         assert_eq!(table.row_security_forced(), forced);
     }
@@ -111,9 +116,11 @@ fn row_security_target_outcomes(
     #[case] outcome: RowSecurityOutcome,
     #[case] diagnostic: bool,
 ) -> testresult::TestResult {
-    let context = catalog::seed("CREATE TABLE t(a integer)", "17")?;
-    let context = catalog::apply(context, "CREATE VIEW v AS SELECT a FROM t")?.into_context();
-    let result = catalog::apply(context, sql)?;
+    let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+    let context =
+        test_helpers::column_attributes_apply(context, "CREATE VIEW v AS SELECT a FROM t")?
+            .into_context();
+    let result = test_helpers::column_attributes_apply(context, sql)?;
     let statement = result.ast().alter_table_statement().unwrap();
     assert_eq!(statement.is_no_op(), outcome == RowSecurityOutcome::Skipped);
     assert_eq!(statement.validate_analysis().is_err(), diagnostic);
@@ -129,7 +136,10 @@ fn row_security_target_outcomes(
     if diagnostic {
         assert_eq!(result.context().problems()[0].code(), "table_not_found");
     }
-    let table = result.context().get_table(&catalog::table_name()).unwrap();
+    let table = result
+        .context()
+        .get_table(&test_helpers::table_name())
+        .unwrap();
     assert!(!table.row_security_enabled());
     assert!(!table.row_security_forced());
     Ok(())
@@ -140,15 +150,15 @@ fn row_security_target_outcomes(
 #[case::sequence("SEQUENCE")]
 #[case::index("INDEX")]
 fn non_table_alter_cannot_change_a_table(#[case] kind: &str) -> testresult::TestResult {
-    let context = catalog::seed("CREATE TABLE t(a integer)", "17")?;
-    let result = catalog::apply(
+    let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+    let result = test_helpers::column_attributes_apply(
         context,
         &format!("ALTER {kind} t ENABLE ROW LEVEL SECURITY"),
     )?;
     let statement = result.ast().alter_table_statement().unwrap();
     assert_eq!(
         statement.resolved_target(result.context()),
-        Some(catalog::table_name())
+        Some(test_helpers::table_name())
     );
     assert!(statement.validate_analysis().is_err());
     assert_eq!(
@@ -163,7 +173,10 @@ fn non_table_alter_cannot_change_a_table(#[case] kind: &str) -> testresult::Test
         result.context().problems()[0].code(),
         "row_security_requires_table"
     );
-    let table = result.context().get_table(&catalog::table_name()).unwrap();
+    let table = result
+        .context()
+        .get_table(&test_helpers::table_name())
+        .unwrap();
     assert!(!table.row_security_enabled());
     assert!(!table.row_security_forced());
     Ok(())
@@ -173,8 +186,8 @@ fn non_table_alter_cannot_change_a_table(#[case] kind: &str) -> testresult::Test
 fn mixed_passes_publish_together_after_analysis() -> testresult::TestResult {
     use crate::context::TableInfoWrite;
 
-    let context = catalog::seed("CREATE TABLE t(a integer)", "17")?;
-    let sql = public_analysis::statement(
+    let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+    let sql = test_helpers::public_analysis_statement(
         "ALTER TABLE t ENABLE ROW LEVEL SECURITY, ALTER a SET NOT NULL,
          FORCE ROW LEVEL SECURITY, ALTER a DROP NOT NULL, DISABLE ROW LEVEL SECURITY",
         Dialect::postgres(),
@@ -183,27 +196,33 @@ fn mixed_passes_publish_together_after_analysis() -> testresult::TestResult {
     let statement = ast.alter_table_statement().unwrap();
     assert_eq!(
         statement.resolved_target(&context),
-        Some(catalog::table_name())
+        Some(test_helpers::table_name())
     );
     assert_eq!(statement.commands().len(), 5);
-    assert_eq!(catalog::column(&context, "a").is_not_null(), Some(false));
-    let before = context.get_table(&catalog::table_name()).unwrap();
+    assert_eq!(
+        test_helpers::column(&context, "a").is_not_null(),
+        Some(false)
+    );
+    let before = context.get_table(&test_helpers::table_name()).unwrap();
     assert!(!before.row_security_forced());
     assert!(before.alter_statements().is_empty());
 
     context.apply_alter_table(statement)?;
-    let after = context.get_table(&catalog::table_name()).unwrap();
+    let after = context.get_table(&test_helpers::table_name()).unwrap();
     assert_eq!(after.alter_statements().len(), 1);
     assert!(!after.row_security_enabled());
     assert!(after.row_security_forced());
-    assert_eq!(catalog::column(&context, "a").is_not_null(), Some(true));
+    assert_eq!(
+        test_helpers::column(&context, "a").is_not_null(),
+        Some(true)
+    );
     Ok(())
 }
 
 #[test]
 fn rejected_companion_retains_security_outcome_without_publication() -> testresult::TestResult {
-    let context = catalog::seed("CREATE TABLE t(a integer)", "17")?;
-    let result = catalog::apply(
+    let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+    let result = test_helpers::column_attributes_apply(
         context,
         "ALTER TABLE t ALTER a SET NOT NULL, ENABLE ROW LEVEL SECURITY, ALTER missing SET NOT NULL",
     )?;
@@ -219,11 +238,14 @@ fn rejected_companion_retains_security_outcome_without_publication() -> testresu
             .outcome(),
         RowSecurityOutcome::applicable()
     );
-    let table = result.context().get_table(&catalog::table_name()).unwrap();
+    let table = result
+        .context()
+        .get_table(&test_helpers::table_name())
+        .unwrap();
     assert!(table.alter_statements().is_empty());
     assert!(!table.row_security_enabled());
     assert_eq!(
-        catalog::column(result.context(), "a").is_not_null(),
+        test_helpers::column(result.context(), "a").is_not_null(),
         Some(false)
     );
     Ok(())

@@ -2,7 +2,8 @@
 
 mod json_table;
 mod xml_table;
-use crate::sem::cast_resolution::CastResolution;
+
+use crate::sem::CastResolution;
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
 use crate::{
@@ -206,9 +207,7 @@ impl Xml {
 
 #[cfg(test)]
 mod test_xml_analysis {
-    use crate::{
-        ast::document::XmlExprOp, sem::DocumentOption, test_helpers::query::document_expression,
-    };
+    use crate::{ast::document::XmlExprOp, sem::DocumentOption, test_helpers::document_expression};
 
     #[rstest::rstest]
     #[case("SELECT XMLFOREST(1 AS first, NULL AS second)", XmlExprOp::Xmlforest)]
@@ -292,7 +291,7 @@ impl XmlSerialize {
 #[cfg(test)]
 mod test_xml_serialize {
     use crate::{
-        ast::document::XmlOptionType, sem::DocumentOption, test_helpers::query::document_expression,
+        ast::document::XmlOptionType, sem::DocumentOption, test_helpers::document_expression,
     };
 
     #[test]
@@ -376,7 +375,7 @@ mod test_json_conversion_returning_type {
                 analysis::{json_result, pg_type},
             },
         },
-        test_helpers::query::catalog,
+        test_helpers::catalog,
     };
 
     #[rstest::rstest]
@@ -550,7 +549,7 @@ impl JsonFormat {
 mod test_json_output_encoding {
     use crate::{
         ast::document::{JsonEncoding, JsonFormat, JsonFormatType, analysis::pg_type},
-        test_helpers::query::catalog,
+        test_helpers::catalog,
     };
     use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
@@ -746,7 +745,7 @@ impl JsonPredicate {
 #[cfg(test)]
 mod test_json_predicate {
     use crate::{
-        ast::document::JsonValueType, sem::DocumentOption, test_helpers::query::document_expression,
+        ast::document::JsonValueType, sem::DocumentOption, test_helpers::document_expression,
     };
 
     #[test]
@@ -916,7 +915,7 @@ impl JsonArrayQuery {
 
 #[cfg(test)]
 mod test_json_array_query {
-    use crate::{sem::DocumentOption, test_helpers::query::document_expression};
+    use crate::{sem::DocumentOption, test_helpers::document_expression};
 
     #[test]
     fn records_the_subquery_as_the_array_operand() -> testresult::TestResult {
@@ -1199,7 +1198,7 @@ impl JsonAggregate {
 
 #[cfg(test)]
 mod test_json_aggregate {
-    use crate::{sem::DocumentOption, test_helpers::query::document_expression};
+    use crate::{sem::DocumentOption, test_helpers::document_expression};
 
     #[rstest::rstest]
     #[case("SELECT JSON_ARRAYAGG(1 ABSENT ON NULL)", &[DocumentOption::AbsentOnNull(true)])]

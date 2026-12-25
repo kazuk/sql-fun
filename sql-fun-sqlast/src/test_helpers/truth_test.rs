@@ -1,10 +1,16 @@
-use crate::ast::Dialect;
-use crate::test_helpers::scalar_catalog::{categorized_scalar_catalog, schema_from_base};
-use crate::test_helpers::statements::schema_postgres;
+use crate::{
+    ast::Dialect,
+    test_helpers::{
+        scalar_catalog::{categorized_scalar_catalog, schema_from_base},
+        statements::schema_postgres,
+    },
+};
 
-use crate::context::SchemaFileContext;
-use crate::names::FullName;
-use crate::sem::{CastContext, CastDefinition};
+use crate::{
+    context::SchemaFileContext,
+    names::FullName,
+    sem::{CastContext, CastDefinition},
+};
 
 use crate::sem::{PgBuiltInType, TypeReference};
 

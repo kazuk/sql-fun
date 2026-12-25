@@ -1,5 +1,8 @@
 //! rusqlite compilation test
 
+#[path = "test_helpers/rusqlite.rs"]
+mod test_helpers;
+
 use self::test_helpers::parenthesized_alias_database;
 
 #[rstest::rstest]
@@ -87,22 +90,6 @@ fn bundled_sqlite_group_alias_right_join_on_keeps_left_column() -> Result<(), ::
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(values, vec![Some(1), None]);
     Ok(())
-}
-
-mod test_helpers {
-    pub(super) fn parenthesized_alias_database() -> Result<::rusqlite::Connection, ::rusqlite::Error>
-    {
-        let database = ::rusqlite::Connection::open_in_memory()?;
-        database.execute_batch(
-            "create table a(id integer not null, ax integer not null);
-             create table b(id text not null, bx text not null);
-             create table c(id text not null, cx text not null);
-             insert into a values(1, 7);
-             insert into b values('1', 'right');
-             insert into c values('1', 'third');",
-        )?;
-        Ok(database)
-    }
 }
 
 // Timed-out test_rusqlite and test_rusqlite_check were deleted in b74a966b635090cdcb3176de40f74f8ea1fd6a62;

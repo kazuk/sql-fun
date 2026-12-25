@@ -1,11 +1,12 @@
 //! Authenticated JSON Lines CLI integration tests against the actual server.
+
 #[path = "api_helpers.rs"]
 mod test_helpers;
 
 use self::test_helpers as api_helpers;
 
 use self::test_helpers::{
-    executable::response_peer::{ResponsePeer, analysis_result},
+    executable::{ResponsePeer, analysis_result},
     heavy, responses,
 };
 use std::time::Duration;

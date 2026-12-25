@@ -3,18 +3,15 @@ mod oid_alias;
 use std::{hash::Hash, sync::Arc};
 
 use self::oid_alias::OidAliasBinding;
-use crate::sem::cast_resolution::CastResolution;
-use crate::sem::definition::Catalog;
 use crate::{
     ast::{Dialect, Expr},
     names::TableName,
     sem::{
         AnalysisError, AnalysisProblem, InputTypeConstraint, OwnershipIdentity, ParseContext,
-        QueryNameResolution, ResolvedCast, SemScalarExpr, SequenceId, TypeReference,
-        WildcardQualifiers, WildcardRewriteError,
-        parameter_resolution::ParameterResolution,
-        scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        QueryNameResolution, ResolvedCast, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        SequenceId, TypeReference, WildcardQualifiers, WildcardRewriteError,
+        cast_resolution::CastResolution, definition::Catalog,
+        parameter_resolution::ParameterResolution, scalar_expr::SemScalarExprNode,
     },
 };
 
@@ -68,7 +65,7 @@ mod test_conversion_routine_state {
         sem::{
             CastContext, PgBuiltInType, ResolvedCast, scalar_expr::cast_expr::ConversionRoutine,
         },
-        test_helpers::cast_catalog::function_cast,
+        test_helpers::function_cast,
     };
     use std::collections::HashSet;
 
@@ -444,9 +441,8 @@ mod test_conversion_routine_references {
         context::ParseContext,
         names::FullName,
         sem::{OwnershipIdentity, TypeReference},
-        test_helpers::{
-            cast_catalog::RoutineReferences, ownership::apply_ownership_sql, schema_creation,
-        },
+        test_helpers,
+        test_helpers::{RoutineReferences, apply_ownership_sql},
     };
 
     #[test]
@@ -457,10 +453,7 @@ mod test_conversion_routine_references {
                 CastContext, PgBuiltInType, ResolvedCast, ScalarConstExpr, SemScalarExpr,
                 scalar_expr::{ImplicitCastExpr, TypeCastExpr},
             },
-            test_helpers::{
-                TestParseContext,
-                cast_catalog::{assert_same_cast_structure, function_cast},
-            },
+            test_helpers::{TestParseContext, assert_same_cast_structure, function_cast},
         };
 
         let mut context = TestParseContext::default();
@@ -489,7 +482,7 @@ mod test_conversion_routine_references {
 
     #[test]
     fn traversal_reports_the_operation_applied_to_the_operand() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TYPE a AS ENUM ('x');
              CREATE TYPE b AS ENUM ('x');
              CREATE TYPE c AS ENUM ('x');
@@ -549,10 +542,10 @@ mod test_conversion_routine_references {
 
     #[test]
     fn json_value_default_exposes_its_conversion() -> testresult::TestResult {
-        use crate::test_helpers::heavy::selected_root::selected_root;
+        use crate::test_helpers::heavy;
 
-        let context = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE TYPE public.a AS ENUM ('x');
              CREATE TYPE public.b AS ENUM ('x');
              CREATE FUNCTION public.convert(public.a) RETURNS public.b LANGUAGE sql AS 'SELECT NULL';
@@ -580,7 +573,7 @@ mod test_conversion_routine_references {
 
     #[test]
     fn original_conversion_survives_cast_recreation() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             "CREATE TYPE a AS ENUM ('x');
              CREATE TYPE b AS ENUM ('x');
              CREATE DOMAIN da AS a;
@@ -597,9 +590,10 @@ mod test_conversion_routine_references {
         let parent = parent.freeze();
         let sql = "SELECT x::b, accepts(x), xs::b[], dx::db, COALESCE($1, x)::b,
                           requires_a($1) FROM inputs";
-        let original = apply_ownership_sql(schema_creation::child(parent.clone()), sql)?;
-        let child = schema_creation::apply(
-            schema_creation::child(parent),
+        let original =
+            apply_ownership_sql(test_helpers::schema_creation_child(parent.clone()), sql)?;
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent),
             "DROP CAST (a AS b);
              CREATE CAST (a AS b) WITH FUNCTION replacement(a) AS IMPLICIT;",
         )?;
@@ -667,14 +661,21 @@ impl TypeCastExpr {
 #[cfg(test)]
 mod test_sqlite_casts_do_not_require_postgres_casts {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        ast::Dialect,
-        context::ParseContext,
-        names::FullName,
-        parse_statements,
-        sem::{SemAst, TypeReference},
-        test_helpers::{TestParseContext, create_cache_context},
-    };
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::context::ParseContext;
+    #[cfg(feature = "sqlite")]
+    use crate::names::FullName;
+    #[cfg(feature = "sqlite")]
+    use crate::parse_statements;
+    #[cfg(feature = "sqlite")]
+    use crate::sem::SemAst;
+    #[cfg(feature = "sqlite")]
+    use crate::sem::TypeReference;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::TestParseContext;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::create_cache_context;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

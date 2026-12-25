@@ -1,7 +1,9 @@
-use crate::context::schema_file_context::layered_map::{Definition, LayeredCatalogMap};
-use crate::{context::NamedCatalogKind, names::FullName};
 use crate::{
-    context::{ForeignServerBinding, ForeignServerId, FrozenBaseContext},
+    context::{
+        ForeignServerBinding, ForeignServerId, FrozenBaseContext, NamedCatalogKind,
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+    },
+    names::FullName,
     sem::{ForeignServerDefinition, SourcePathWithSpan},
 };
 
@@ -69,9 +71,8 @@ mod tests {
     use crate::{
         context::{ForeignServerInfoRead, ParseContext, ServerCatalog},
         test_helpers::{
-            ownership::{apply_located_ownership_sql, ownership_context},
-            schema_creation::child,
-            statements::schema_postgres,
+            apply_located_ownership_sql, ownership_context, schema_creation_child as child,
+            schema_postgres,
         },
     };
 

@@ -44,7 +44,7 @@ mod test_parameter_analysis_lifecycle {
             PgBuiltInType,
             parameter_resolution::inference_runs as parameter_resolution_inference_runs,
         },
-        test_helpers::public_analysis::analyze,
+        test_helpers::public_analysis_analyze as analyze,
     };
 
     #[rstest::rstest]
@@ -117,7 +117,7 @@ mod test_insert_cte_parameter_analysis {
     use crate::{
         ast::Dialect, context::ParseContext,
         sem::parameter_resolution::inference_runs as parameter_resolution_inference_runs,
-        test_helpers::insert::analyze,
+        test_helpers::insert_analyze as analyze,
     };
 
     #[test]
@@ -145,7 +145,7 @@ mod test_update_cte_parameter_analysis {
         sem::{
             SemAst, parameter_resolution::inference_runs as parameter_resolution_inference_runs,
         },
-        test_helpers::{create_cache_context, update::catalog},
+        test_helpers::{create_cache_context, update_catalog as catalog},
     };
 
     #[test]
@@ -180,14 +180,15 @@ mod test_delete_cte_parameter_analysis {
             PgBuiltInType,
             parameter_resolution::inference_runs as parameter_resolution_inference_runs,
         },
-        test_helpers::{delete as test_helpers, delete::catalog},
+        test_helpers,
+        test_helpers::delete_catalog as catalog,
     };
 
     #[test]
     fn cte_aliases_and_parameters_survive_a_single_outer_inference_pass() {
         let mut context = catalog(Dialect::postgres());
         let before = parameter_resolution_inference_runs();
-        let result = test_helpers::resolve("WITH s AS (SELECT $1::integer n), d(removed) AS (DELETE FROM items USING s WHERE $2 RETURNING s.n) SELECT removed FROM d", &mut context, Dialect::postgres()).unwrap();
+        let result = test_helpers::delete_resolve("WITH s AS (SELECT $1::integer n), d(removed) AS (DELETE FROM items USING s WHERE $2 RETURNING s.n) SELECT removed FROM d", &mut context, Dialect::postgres()).unwrap();
         assert_eq!(
             crate::sem::parameter_resolution::inference_runs(),
             before + 1
@@ -239,7 +240,7 @@ mod test_parameter_analysis_clauses {
             PgBuiltInType, TypeReference as SemTypeReference,
             parameter_resolution::inference_runs as parameter_resolution_inference_runs,
         },
-        test_helpers::query::resolve,
+        test_helpers::resolve,
     };
 
     #[rstest::rstest]
@@ -435,7 +436,7 @@ impl SelectStatement {
 mod test_retains_query_and_select_structure {
     use crate::{
         sem::{QueryGrouping, QueryNameResolution, SelectStatement},
-        test_helpers::query::{output_index, query},
+        test_helpers::{output_index, query},
     };
 
     #[test]

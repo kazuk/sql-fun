@@ -1,9 +1,11 @@
 #[cfg(feature = "sqlite")]
-use crate::{
-    ast::Dialect,
-    names::SchemaName,
-    test_helpers::{SqliteSynBuilder, TestParseContext},
-};
+use crate::ast::Dialect;
+#[cfg(feature = "sqlite")]
+use crate::names::SchemaName;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::SqliteSynBuilder;
+#[cfg(feature = "sqlite")]
+use crate::test_helpers::TestParseContext;
 use crate::{
     ast::{AlterRelation, StatementNode},
     context::{

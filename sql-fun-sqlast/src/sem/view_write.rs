@@ -1,5 +1,8 @@
 //! Analyzer-owned writable-view decisions from effective semantic definitions.
 
+#[cfg(test)]
+mod tests;
+
 use crate::{
     ast::Dialect,
     context::RuleInfoRead,
@@ -138,8 +141,6 @@ impl<'a, C: ParseContext> ViewWriteEvaluation<'a, C> {
         ResolutionFailure::finish(result, self.context)
     }
 }
-#[cfg(test)]
-mod tests;
 
 /// Effective operation-specific writable-view analysis results.
 pub struct ViewWriteSupport {
@@ -671,7 +672,7 @@ struct ViewColumnMapper<'a, C> {
     source: &'a FullName,
     complete: bool,
 }
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for ViewColumnMapper<'_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for ViewColumnMapper<'_, C> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         let Some(column) = expression.bound_view_column(self.view.id) else {
             return Ok(());
@@ -772,7 +773,7 @@ struct ProjectionRows<'a, C> {
     preserves: bool,
     depth: usize,
 }
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for ProjectionRows<'_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for ProjectionRows<'_, C> {
     fn enter_query(&mut self) {
         self.depth += 1;
     }

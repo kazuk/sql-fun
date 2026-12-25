@@ -1,5 +1,5 @@
 use crate::sem::{ColumnCollection, ColumnRename, ParseContext, create_index::ConstraintIndex};
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 use crate::{
     names::{ColumnName, FullName, LocalName, TableName},

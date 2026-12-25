@@ -1,12 +1,14 @@
-use crate::context::BaseParseContext;
-use crate::sem::{
-    FunctionParam, ParseContext, TypeReference,
-    overload_rank::OverloadRank,
-    type_system::{
-        CommonInferContext, SimpleInferContext, TypeError,
-        func_params::{
-            in_out_param::FunctionParamInOut, in_param::FunctionParamIn,
-            variadic_param::FunctionParamVariadic,
+use crate::{
+    context::BaseParseContext,
+    sem::{
+        FunctionParam, ParseContext, TypeReference,
+        overload_rank::OverloadRank,
+        type_system::{
+            CommonInferContext, SimpleInferContext, TypeError,
+            func_params::{
+                in_out_param::FunctionParamInOut, in_param::FunctionParamIn,
+                variadic_param::FunctionParamVariadic,
+            },
         },
     },
 };

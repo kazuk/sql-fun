@@ -118,13 +118,13 @@ mod test_local_declarations {
     use crate::{
         context::{CastCatalogLayer, CastInfoRead},
         sem::CastContext,
-        test_helpers::cast_layers,
+        test_helpers,
     };
 
     #[test]
     fn local_keys_and_declarations_keep_ineligible_shadowing_entries() {
-        let (mut layer, source, shared, inherited) = cast_layers::cast_layer();
-        cast_layers::register(&mut layer, &source, &shared, CastContext::explicit());
+        let (mut layer, source, shared, inherited) = test_helpers::cast_layer();
+        test_helpers::register(&mut layer, &source, &shared, CastContext::explicit());
 
         assert_eq!(layer.local_cast_sources(), vec![source.clone()]);
         assert_eq!(layer.local_cast_targets(&source), vec![shared.clone()]);

@@ -1,10 +1,13 @@
 mod fragment_many;
 mod hygiene;
 mod parameter_source;
+mod builders;
+mod runtime;
+
 
 use std::future::Future;
 
-use tokio_postgres::Client;
+use ::tokio_postgres::Client;
 
 #[derive(derive_builder::Builder)]
 struct IdWithName {
@@ -46,7 +49,6 @@ async fn delete_user_by_id(client: Client, id: i64) -> Result<u64, anyhow::Error
 
 
 
-mod builders;
 use self::builders::{BonRow, ConsumingRow, MutableRow, QueryError};
 
 #[sql_fun::sql_query_one(sql = "select u.id, u.name from users AS u", builder_setter = "mutable", builder_build_fallible = true)]
@@ -128,6 +130,5 @@ async fn consuming_false_many_true<F, Fut>(client: &Client, #[interrupt_future] 
 })]
 async fn conditional_bon(client: &Client, #[cond] choice: bool) -> Result<BonRow, QueryError> {}
 
-mod runtime;
 
 fn main() { runtime::verify(); }

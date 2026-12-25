@@ -146,8 +146,7 @@ mod application_tests {
         names::FullName,
         sem::{AnalysisProblem, SemAst, pg_type::TypeStorage},
         test_helpers::{
-            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
-            schema_layer,
+            apply_located_ownership_sql, apply_ownership_sql, ownership_context, schema_layer,
         },
     };
     use std::path::Path;
@@ -464,8 +463,7 @@ impl TypeLength {
 #[cfg(test)]
 mod length_tests {
     use crate::{
-        ast::StatementNode, sem::create_base_type::TypeLength,
-        test_helpers::ownership::ownership_statement,
+        ast::StatementNode, sem::create_base_type::TypeLength, test_helpers::ownership_statement,
     };
 
     #[rstest::rstest]

@@ -1,7 +1,6 @@
 //! Minimal real-server lifecycle CLI.
 
-use std::path::PathBuf;
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 #[derive(clap::Parser)]
 #[command(about = "Connect to an authenticated per-user sql-fun server, then disconnect")]

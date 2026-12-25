@@ -77,10 +77,10 @@ impl PgFunctionProto {
 
 #[cfg(test)]
 mod test_declared_builtin_results {
-    use crate::test_helpers::builtin_functions::functions_with_scalar_and_output_overloads;
     use crate::{
         names::{ColumnName, FullName},
         sem::{ColumnCollection, ColumnDefinition, FunctionParam, TypeReference},
+        test_helpers::functions_with_scalar_and_output_overloads,
     };
 
     #[rstest::rstest]

@@ -1,9 +1,9 @@
-use crate::sem::{
-    operators::BinaryCastCandidate, scalar_expr::arith_expr::binary::ResolvedBinaryOperator,
-};
 use crate::{
     names::OperatorName,
-    sem::{AnalysisError, OperatorDefinition, ParseContext, SemScalarExpr},
+    sem::{
+        AnalysisError, OperatorDefinition, ParseContext, SemScalarExpr,
+        operators::BinaryCastCandidate, scalar_expr::arith_expr::binary::ResolvedBinaryOperator,
+    },
 };
 
 impl super::ArithExpr {

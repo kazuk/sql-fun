@@ -1,7 +1,5 @@
 use crate::{
-    sem::{
-        CastContext, CastDefinition, PgBuiltInType, TypeReference, parameter_resolution::Signature,
-    },
+    sem::{CastContext, CastDefinition, PgBuiltInType, Signature, TypeReference},
     test_helpers::TestParseContext,
 };
 

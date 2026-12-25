@@ -5,10 +5,8 @@ use std::collections::BTreeMap;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
-        Literal, Name, ObjectKind,
-        option_declaration::{
-            DeclarationOption, DeclarationOptionValue, OptionDeclaration as Syntax,
-        },
+        DeclarationOption, DeclarationOptionValue, Literal, Name, ObjectKind,
+        OptionDeclaration as Syntax,
     },
     context::ParseContext,
     names::FullName,
@@ -259,7 +257,7 @@ impl CreateTextSearchParser {
     }
 }
 
-use TextSearchParserFailure as Failure;
+use self::TextSearchParserFailure as Failure;
 
 struct ValidationError {
     failure: Failure,

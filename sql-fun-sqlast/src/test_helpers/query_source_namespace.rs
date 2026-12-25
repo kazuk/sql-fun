@@ -1,9 +1,9 @@
-use crate::context::ParseContext;
-use crate::sem::SemAst;
+use crate::{context::ParseContext, sem::SemAst};
 
-use crate::names::FullName;
-use crate::sem::traversal::SemanticVisitorMut;
-use crate::sem::{AnalysisError, ResultColumnCollection, SemScalarExpr};
+use crate::{
+    names::FullName,
+    sem::{AnalysisError, ResultColumnCollection, SemScalarExpr, SemanticVisitorMut},
+};
 
 pub(crate) fn result_columns(ast: &SemAst) -> ResultColumnCollection {
     if let Some(statement) = ast.as_update() {

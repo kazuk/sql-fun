@@ -2,12 +2,10 @@
 
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, Expr as AstExpr, Literal as AstLiteral, Name as AstName,
+        AlterCommand as AstAlterCommand, AlterDefinition as AstAlterDefinition,
+        AlterOperation as AstAlterOperation, Expr as AstExpr, Literal as AstLiteral,
+        Name as AstName, PostgresAlterCommand as AstPostgresAlterCommand,
         SyntaxOption as AstSyntaxOption, SyntaxValue as AstSyntaxValue, TypeName as AstTypeName,
-        ddl::{
-            AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation,
-            PostgresAlterCommand as AstPostgresAlterCommand,
-        },
     },
     context::ParseContext,
     names::FullName,

@@ -1,12 +1,15 @@
 // See `./builtin-metadata-format.md` for the rationale and
 // expected replacement of this v1 representation.
 //
-use combine::EasyParser;
+use ::combine::EasyParser;
 
 pub fn parse_braced_list_tokens(input: &str) -> Result<Vec<String>, String> {
-    use combine::{
+    use ::combine::{
         Parser,
-        parser::{char::char, char::spaces, range::take_while1},
+        parser::{
+            char::{char, spaces},
+            range::take_while1,
+        },
         sep_by,
     };
 

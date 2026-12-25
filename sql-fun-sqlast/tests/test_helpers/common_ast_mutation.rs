@@ -1,5 +1,7 @@
-use ::sql_fun_sqlast::ast::{CteDefinition, Dialect, Statement, WithClause};
-use ::sql_fun_sqlast::parse_statements;
+use ::sql_fun_sqlast::{
+    ast::{CteDefinition, Dialect, Statement, WithClause},
+    parse_statements,
+};
 
 pub(crate) fn parse_statement(sql: &str, dialect: Dialect) -> Statement {
     let mut statements = parse_statements(sql, dialect);

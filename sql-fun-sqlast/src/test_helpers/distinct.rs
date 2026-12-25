@@ -1,10 +1,16 @@
-use crate::ast::Dialect;
-use crate::test_helpers::scalar_catalog::{categorized_scalar_catalog, schema_from_base};
-use crate::test_helpers::statements::schema_postgres;
+use crate::{
+    ast::Dialect,
+    test_helpers::{
+        scalar_catalog::{categorized_scalar_catalog, schema_from_base},
+        statements::schema_postgres,
+    },
+};
 
-use crate::context::SchemaFileContext;
-use crate::names::OperatorName;
-use crate::sem::{BinaryOperatorDefinition, OperatorDefinition};
+use crate::{
+    context::SchemaFileContext,
+    names::OperatorName,
+    sem::{BinaryOperatorDefinition, OperatorDefinition},
+};
 
 use crate::sem::PgBuiltInType;
 

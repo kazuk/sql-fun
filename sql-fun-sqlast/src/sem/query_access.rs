@@ -1,11 +1,10 @@
 //! Optional access-purpose extraction from completed semantic bindings.
 
-use crate::sem::TableId;
 use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ParseContext, SelectStatement, SemAst, SemScalarExpr,
-        ViewId, data_source::JoinExprDataSource, traversal::SemanticVisitor,
+        SemanticVisitor, TableId, ViewId, data_source::JoinExprDataSource,
     },
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -229,7 +228,7 @@ mod tests {
     use crate::{
         ast::Dialect,
         sem::query_access::{AccessKind, AccessObjectKind},
-        test_helpers::query_access,
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -541,7 +540,7 @@ mod tests {
         #[case] column: &str,
         #[case] kind: AccessKind,
     ) {
-        let accesses = query_access::analyze(sql);
+        let accesses = test_helpers::query_access_analyze(sql);
         assert!(
             accesses
                 .records()
@@ -565,13 +564,13 @@ mod tests {
     )]
     #[case::update("UPDATE a SET (id, value) = (SELECT id, value FROM b) RETURNING id")]
     fn collection_preserves_result_bindings(#[case] sql: &str) {
-        let accesses = query_access::analyze_preserving_output(sql);
+        let accesses = test_helpers::analyze_preserving_output(sql);
         assert!(!accesses.records().is_empty());
     }
 
     #[test]
     fn values_observation_only_publishes_bound_output_positions() {
-        let (accesses, _) = query_access::analyze_diagnosed("VALUES (1), (2, 3)");
+        let (accesses, _) = test_helpers::analyze_diagnosed("VALUES (1), (2, 3)");
         assert!(accesses.records().is_empty());
     }
 
@@ -579,13 +578,13 @@ mod tests {
     fn sql_visible_objects_stop_at_view_and_function_outputs() {
         let sql = "SELECT v.id, f.f, m.id FROM v CROSS JOIN f() CROSS JOIN m";
         let accesses =
-            query_access::analyze_in(sql, query_access::object_context(), Dialect::postgres());
+            test_helpers::analyze_in(sql, test_helpers::object_context(), Dialect::postgres());
         let independently_bound =
-            query_access::analyze_in(sql, query_access::object_context(), Dialect::postgres());
+            test_helpers::analyze_in(sql, test_helpers::object_context(), Dialect::postgres());
         assert_eq!(accesses.records(), independently_bound.records());
         let table_sql = "UPDATE a SET value = b.value FROM b WHERE a.id = b.id RETURNING a.id";
-        let original_tables = query_access::analyze(table_sql);
-        let independent_tables = query_access::analyze(table_sql);
+        let original_tables = test_helpers::query_access_analyze(table_sql);
+        let independent_tables = test_helpers::query_access_analyze(table_sql);
         assert_eq!(original_tables.records(), independent_tables.records());
         assert!(original_tables.records().iter().any(|record| {
             record.relation().local_name() == "a" && record.column_name().is_some()
@@ -618,9 +617,9 @@ mod tests {
     }
     #[test]
     fn rows_from_aliases_preserve_each_function_output() {
-        let accesses = query_access::analyze_in(
+        let accesses = test_helpers::analyze_in(
             "SELECT r.x FROM ROWS FROM (f()) AS r(x)",
-            query_access::object_context(),
+            test_helpers::object_context(),
             Dialect::postgres(),
         );
         assert!(
@@ -639,7 +638,7 @@ mod tests {
     }
     #[test]
     fn insertion_does_not_hide_a_nested_read_of_the_same_table() {
-        let accesses = query_access::analyze("INSERT INTO a(id) SELECT 1 FROM a");
+        let accesses = test_helpers::query_access_analyze("INSERT INTO a(id) SELECT 1 FROM a");
         for role in [AccessKind::insert_rows(), AccessKind::read_rows()] {
             assert!(
                 accesses
@@ -653,7 +652,7 @@ mod tests {
     }
     #[test]
     fn forward_cte_dependencies_preserve_filter_lineage() {
-        let (accesses, problems) = query_access::analyze_diagnosed(
+        let (accesses, problems) = test_helpers::analyze_diagnosed(
             "WITH RECURSIVE first_cte AS (SELECT id FROM later_cte), \
              later_cte AS (SELECT id FROM public.a) \
              SELECT 1 FROM first_cte WHERE id = 1",
@@ -675,7 +674,7 @@ mod tests {
 
     #[test]
     fn recursive_cte_accesses_are_attributed_to_the_anchor_relation() {
-        let (accesses, problems) = query_access::analyze_diagnosed(
+        let (accesses, problems) = test_helpers::analyze_diagnosed(
             "WITH RECURSIVE c(id) AS (SELECT id FROM a UNION ALL SELECT id FROM c WHERE false) SELECT id FROM c",
         );
         assert!(problems.is_empty(), "{problems:?}");
@@ -697,14 +696,13 @@ mod tests {
         use crate::{
             sem::QueryAccess,
             test_helpers::{
-                heavy::selected_root::selected_root,
-                statements::{apply, layer, schema_postgres},
+                heavy, schema_postgres, statements_apply as apply, statements_layer as layer,
             },
         };
         use std::path::Path;
 
         // CYCLE uses the real boolean equality family and negator.
-        let base = selected_root()?;
+        let base = heavy::selected_root()?;
         let context = schema_postgres(
             "CREATE TABLE public.a (id integer, value integer)",
             layer(&base, Path::new("query.sql")),
@@ -745,7 +743,7 @@ mod tests {
     }
     #[test]
     fn diagnosed_conflict_selection_preserves_bound_column_purpose() {
-        let (accesses, _) = query_access::analyze_diagnosed(
+        let (accesses, _) = test_helpers::analyze_diagnosed(
             "INSERT INTO a(id) VALUES(1) ON CONFLICT(id) DO NOTHING",
         );
         assert!(
@@ -767,7 +765,7 @@ mod tests {
         #[case] kind: &str,
         #[case] relations: &[&str],
     ) {
-        let accesses = query_access::analyze(&format!(
+        let accesses = test_helpers::query_access_analyze(&format!(
             "SELECT j.id FROM ((SELECT id FROM a) x {kind} JOIN (SELECT id FROM b) y USING(id)) j"
         ));
         let actual = accesses
@@ -789,7 +787,8 @@ mod tests {
     }
     #[test]
     fn identical_records_are_deduplicated_but_roles_are_preserved() {
-        let accesses = query_access::analyze("SELECT id, id FROM a WHERE id = 1 ORDER BY id");
+        let accesses =
+            test_helpers::query_access_analyze("SELECT id, id FROM a WHERE id = 1 ORDER BY id");
         assert_eq!(accesses.records().len(), 4, "{:?}", accesses.records());
         let roles = accesses
             .records()
@@ -807,7 +806,7 @@ mod tests {
     }
     #[test]
     fn relation_only_read_does_not_invent_a_column() {
-        let accesses = query_access::analyze("SELECT 1 FROM a");
+        let accesses = test_helpers::query_access_analyze("SELECT 1 FROM a");
         assert_eq!(accesses.records().len(), 1);
         assert_eq!(
             *accesses.records()[0].access_kind(),
@@ -818,8 +817,8 @@ mod tests {
     #[cfg(feature = "sqlite")]
     #[test]
     fn sqlite_uses_existing_semantic_bindings() {
-        let context = query_access::context().with_dialect(Dialect::sqlite());
-        let accesses = query_access::analyze_in("SELECT id FROM a", context, Dialect::sqlite());
+        let context = test_helpers::query_access_context().with_dialect(Dialect::sqlite());
+        let accesses = test_helpers::analyze_in("SELECT id FROM a", context, Dialect::sqlite());
         assert!(accesses.records().iter().any(|value| {
             value.relation().local_name() == "a"
                 && value
@@ -831,8 +830,9 @@ mod tests {
     }
     #[test]
     fn nested_where_does_not_replace_output_purpose() {
-        let accesses =
-            query_access::analyze("SELECT (SELECT b.value FROM b WHERE b.id = a.id) FROM a");
+        let accesses = test_helpers::query_access_analyze(
+            "SELECT (SELECT b.value FROM b WHERE b.id = a.id) FROM a",
+        );
         for access in accesses.records() {
             if access.column_name().is_some() {
                 assert_eq!(*access.access_kind(), AccessKind::select_output());
@@ -841,7 +841,7 @@ mod tests {
     }
     #[test]
     fn delete_action_does_not_invent_column_writes() {
-        let accesses = query_access::analyze("DELETE FROM a");
+        let accesses = test_helpers::query_access_analyze("DELETE FROM a");
         assert_eq!(accesses.records().len(), 1);
         assert_eq!(
             *accesses.records()[0].access_kind(),

@@ -1,19 +1,15 @@
 //! PostgreSQL ALTER OPERATOR SET analysis.
 
 use crate::{
-    ast::{
-        Literal, TypeName,
-        create_operator::{AlterOperator as Syntax, OperatorOption, OperatorOptionValue},
-    },
+    ast::{AlterOperator as Syntax, Literal, OperatorOption, OperatorOptionValue, TypeName},
     context::ParseContext,
     names::OperatorName,
     sem::{
-        AnalysisError, TypeReference,
+        AnalysisError, SemanticVisitor, TypeReference,
         create_operator::{
             Declaration, EstimatorSetting, OperatorIdentity, OperatorLinks, builtin,
         },
         search_path::expand_operator_search_path,
-        traversal::SemanticVisitor,
     },
 };
 use ::sql_fun_core::PostgresVersion;
@@ -362,11 +358,10 @@ mod tests {
         context::{BaseParseContext, OperatorInfoRead, ParseContext, SchemaFileContext},
         names::{FullName, SchemaName},
         sem::{
-            AnalysisError, AnalysisProblem, SemAst,
+            AnalysisError, AnalysisProblem, SemAst, SemanticVisitor,
             create_operator::{EstimatorSetting, builtin},
-            traversal::SemanticVisitor,
         },
-        test_helpers::{TestParseContext, ownership::apply_ownership_sql, schema_layer},
+        test_helpers::{TestParseContext, apply_ownership_sql, schema_layer},
     };
     use std::path::Path;
 

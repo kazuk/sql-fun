@@ -1,10 +1,11 @@
 use crate::{
     names::ColumnName,
     sem::{
-        AnalysisError, ColumnRename, ParseContext, SemScalarExpr, TypeReference,
+        AnalysisError, ColumnRename, ParseContext, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, TypeReference,
         parameter_resolution::ParameterResolution,
         scalar_expr::{RowExpr, indirect::IndirectionExpr},
-        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
+        traversal::ColumnReferenceKind,
     },
 };
 
@@ -59,7 +60,7 @@ impl MemberRef {
 
 #[cfg(test)]
 mod test_occurrence_member_preserves_source_nullability {
-    use crate::test_helpers::{query::expression, query_whole_rows as test_helpers};
+    use crate::{test_helpers, test_helpers::expression};
 
     #[rstest::rstest]
     #[case::direct("SELECT (r.*).x FROM t AS r(x)", true)]
@@ -150,7 +151,7 @@ impl MemberRef {
 
 #[cfg(test)]
 mod test_composite_member_nullability_survives_serialization {
-    use crate::{sem::SemScalarExpr, test_helpers::query::table_function_query};
+    use crate::{sem::SemScalarExpr, test_helpers::table_function_query};
 
     #[rstest::rstest]
     #[case::not_null("SELECT (ROW(1::integer)).*", Some(true))]
@@ -178,9 +179,8 @@ mod test_composite_member_nullability_survives_serialization {
 mod test_view_whole_row_fields_remain_accessible {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::{
-            query::expression, query_whole_rows as test_helpers, query_whole_rows::catalog_query,
-        },
+        test_helpers,
+        test_helpers::{catalog_query, expression},
     };
 
     #[rstest::rstest]
@@ -268,14 +268,12 @@ mod test_view_whole_row_fields_remain_accessible {
 mod domain_member_tests {
     use crate::{
         ast::Dialect,
-        context::ParameterTypeHintWrite,
-        context::ParseContext,
+        context::{ParameterTypeHintWrite, ParseContext},
         names::FullName,
         parse_statements,
         sem::{AnalysisProblem, IndirectionExpr, PgBuiltInType, SemAst},
-        test_helpers::{
-            column_rename::schema, composite_domains, create_cache_context, dynamic_types::record,
-        },
+        test_helpers,
+        test_helpers::{create_cache_context, record, schema},
     };
 
     use std::collections::BTreeMap;
@@ -295,7 +293,7 @@ mod domain_member_tests {
         #[values(false, true)] frozen: bool,
     ) {
         let mut cache = create_cache_context();
-        let mut context = composite_domains::context(frozen).unwrap();
+        let mut context = test_helpers::composite_domains_context(frozen).unwrap();
         context.setup_typehinting(&[hint]).unwrap();
         let analyzed = SemAst::from_ast(
             &parse_statements(sql, Dialect::postgres())
@@ -320,7 +318,7 @@ mod domain_member_tests {
             .unwrap();
         assert_eq!(
             expression.get_type(),
-            Some(composite_domains::reference(field_type).bind_in(analyzed.context()))
+            Some(test_helpers::composite_domains_reference(field_type).bind_in(analyzed.context()))
         );
         let IndirectionExpr::MemberRef(member) = expression.as_indirection().unwrap() else {
             panic!("member binding")
@@ -341,12 +339,16 @@ mod domain_member_tests {
                 }
             ))
         );
-        let field_binding = composite_domains::reference(field_type).bind_in(analyzed.context());
+        let field_binding =
+            test_helpers::composite_domains_reference(field_type).bind_in(analyzed.context());
         let constraints = analyzed.context().parameter_constraints().clone();
-        let source = composite_domains::reference("outer_d").bind_in(analyzed.context());
+        let source =
+            test_helpers::composite_domains_reference("outer_d").bind_in(analyzed.context());
         drop(analyzed);
-        let other =
-            composite_domains::owned_domain("other", &composite_domains::reference("outer_row"));
+        let other = test_helpers::owned_domain(
+            "other",
+            &test_helpers::composite_domains_reference("outer_row"),
+        );
         assert!(!constraints.allows(&BTreeMap::from([(1, other)])));
         assert!(constraints.allows(&BTreeMap::from([(1, source)])));
         assert!(!constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int4())])));
@@ -361,21 +363,22 @@ mod domain_member_tests {
                 .next()
                 .unwrap()
                 .unwrap(),
-            composite_domains::context(true).unwrap(),
+            test_helpers::composite_domains_context(true).unwrap(),
             &mut cache,
         )
         .unwrap();
         let constraints = analyzed.context().parameter_constraints().clone();
-        let source = composite_domains::reference("outer_d").bind_in(analyzed.context());
+        let source =
+            test_helpers::composite_domains_reference("outer_d").bind_in(analyzed.context());
         drop(analyzed);
         assert!(constraints.allows(&BTreeMap::from([(1, source)])));
         assert!(!constraints.allows(&BTreeMap::from([(
             1,
-            composite_domains::reference("leaf_dd")
+            test_helpers::composite_domains_reference("leaf_dd")
         )])));
         assert!(!constraints.allows(&BTreeMap::from([(
             1,
-            composite_domains::reference("arr_d")
+            test_helpers::composite_domains_reference("arr_d")
         )])));
     }
     #[test]
@@ -392,8 +395,8 @@ mod domain_member_tests {
         .unwrap();
         let constraints = analyzed.context().parameter_constraints().clone();
         drop(analyzed);
-        let inner = composite_domains::owned_domain("inner", &record(&PgBuiltInType::int4()));
-        let outer = composite_domains::owned_domain("outer", &record(&inner));
+        let inner = test_helpers::owned_domain("inner", &record(&PgBuiltInType::int4()));
+        let outer = test_helpers::owned_domain("outer", &record(&inner));
         assert!(constraints.allows(&BTreeMap::from([(1, outer)])));
         assert!(!constraints.allows(&BTreeMap::from([(1, inner)])));
     }
@@ -403,7 +406,7 @@ mod domain_member_tests {
         "SELECT (NULL::leaf_dd).missing",
         "leaf_dd",
         AnalysisProblem::composite_type_field_not_found(
-            &composite_domains::reference("leaf_dd"), "missing"
+            &test_helpers::composite_domains_reference("leaf_dd"), "missing"
         )
     )]
     #[case::scalar(
@@ -424,7 +427,7 @@ mod domain_member_tests {
         "SELECT ($1).missing, $1::leaf_dd",
         "leaf_dd",
         AnalysisProblem::composite_type_field_not_found(
-            &composite_domains::reference("leaf_dd"), "missing"
+            &test_helpers::composite_domains_reference("leaf_dd"), "missing"
         )
     )]
     #[case::deferred_scalar(
@@ -445,7 +448,7 @@ mod domain_member_tests {
                 .next()
                 .unwrap()
                 .unwrap(),
-            composite_domains::context(false).unwrap(),
+            test_helpers::composite_domains_context(false).unwrap(),
             &mut cache,
         )
         .unwrap();
@@ -468,13 +471,10 @@ mod domain_member_tests {
         assert!(member.member_type().is_none());
         // Conflicting deferred constraints may leave the parameter type unresolved.
         if !sql.contains("$1") {
-            assert!(
-                member
-                    .base()
-                    .get_type()
-                    .unwrap()
-                    .same_catalog_type(&composite_domains::reference(base), analyzed.context(),)
-            );
+            assert!(member.base().get_type().unwrap().same_catalog_type(
+                &test_helpers::composite_domains_reference(base),
+                analyzed.context(),
+            ));
         }
     }
 }

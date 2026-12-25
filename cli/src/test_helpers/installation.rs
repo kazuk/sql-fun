@@ -1,4 +1,4 @@
-use crate::init::install::{InstallationStage, REQUIRED, validate};
+use crate::init::{InstallationStage, REQUIRED, validate};
 
 use std::{fs, path::PathBuf};
 

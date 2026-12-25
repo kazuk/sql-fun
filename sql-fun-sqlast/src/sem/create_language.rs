@@ -1,12 +1,12 @@
 use crate::{
     AstAndContextPair,
-    ast::{Name, ObjectKind, create_language::CreateLanguage as Syntax},
+    ast::{CreateLanguage as Syntax, Name, ObjectKind},
     context::ParseContext,
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, OwnedObjectDefinition, OwnerSpecification,
-        OwnershipIdentity, OwnershipLookup, SemAst, TypeReference, ownership::RequestedIdentity,
-        traversal::SemanticVisitor,
+        OwnershipIdentity, OwnershipLookup, SemAst, SemanticVisitor, TypeReference,
+        ownership::RequestedIdentity,
     },
 };
 
@@ -297,9 +297,7 @@ mod catalog_tests {
         context::{MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{CreateLanguage, OwnerSpecification, SemAst},
-        test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_layer, source_span,
-        },
+        test_helpers::{TestParseContext, apply_ownership_sql, schema_layer, source_span},
     };
 
     #[test]

@@ -143,17 +143,13 @@ mod test_event_trigger_removal {
         },
         names::FullName,
         sem::{DropDependencyBehavior, EventTriggerEvent, OwnershipIdentity, SemAst},
-        test_helpers::{
-            event_trigger,
-            ownership::apply_ownership_sql,
-            schema_creation::{apply, child},
-            serial,
-        },
+        test_helpers,
+        test_helpers::{apply, apply_ownership_sql, schema_creation_child as child},
     };
 
     #[test]
     fn owning_script_can_drop_its_member_with_default_restrict() -> testresult::TestResult {
-        let (builtin, callback) = event_trigger::catalog("18");
+        let (builtin, callback) = test_helpers::event_trigger_catalog("18");
         let mut script = apply(child(builtin.freeze()), "CREATE EXTENSION ext")?;
         script.enter_extension_script("ext", None);
         let script = apply(
@@ -189,7 +185,7 @@ mod test_event_trigger_removal {
     fn inherited_event_trigger_changes_preserve_binding_and_isolate_snapshots()
     -> testresult::TestResult {
         use crate::sem::{EventTriggerMode, Role};
-        let (mut builtin, callback) = event_trigger::catalog("18");
+        let (mut builtin, callback) = test_helpers::event_trigger_catalog("18");
         builtin.insert_role(&Role::from("alice"));
         let parent = apply(
             child(builtin.freeze()),
@@ -274,8 +270,8 @@ mod test_event_trigger_removal {
     #[test]
     fn inherited_trigger_cascades_through_extension_and_detachment_preserves_its_routine_edge()
     -> testresult::TestResult {
-        let (mut builtin, callback) = event_trigger::catalog("18");
-        serial::register_nextval(&mut builtin);
+        let (mut builtin, callback) = test_helpers::event_trigger_catalog("18");
+        test_helpers::register_nextval(&mut builtin);
 
         let mut script = apply(child(builtin.freeze()), "
             CREATE EXTENSION ext;
@@ -419,7 +415,7 @@ mod test_event_trigger_removal {
         #[case] event: &str,
         #[case] filter: &str,
     ) -> testresult::TestResult {
-        let (builtin, callback) = event_trigger::catalog(version);
+        let (builtin, callback) = test_helpers::event_trigger_catalog(version);
         let original = apply(
             child(builtin.freeze()),
             "CREATE EXTENSION ext;

@@ -1,10 +1,13 @@
+mod check;
 mod ddl;
+mod foreign;
+mod primary;
+mod unique;
 
 pub use self::{
     check::CheckConstraint, foreign::ForeignKeyConstraint, primary::PrimaryKeyConstraint,
     unique::UniqueConstraint,
 };
-use crate::sem::TableExpression;
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect},
     catalog_objects::Table,
@@ -12,15 +15,10 @@ use crate::{
     sem::{
         AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ImplicitChange,
-        ParseContext, traversal::SemanticVisitor, traversal::SemanticVisitorMut,
+        ParseContext, SemanticVisitor, SemanticVisitorMut, TableExpression,
     },
 };
 use std::collections::HashMap;
-
-mod check;
-mod foreign;
-mod primary;
-mod unique;
 
 /// Analyzed table constraint.
 #[derive(Debug, Clone)]
@@ -269,8 +267,10 @@ impl Constraint {
 
 #[cfg(test)]
 mod test_rename_index_backed_constraint {
-    use crate::names::{ColumnName, FullName, TableName};
-    use crate::sem::constraint::{Constraint, PrimaryKeyConstraint, UniqueConstraint};
+    use crate::{
+        names::{ColumnName, FullName, TableName},
+        sem::constraint::{Constraint, PrimaryKeyConstraint, UniqueConstraint},
+    };
 
     #[rstest::rstest]
     #[case::primary_key(true)]

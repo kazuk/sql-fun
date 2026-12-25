@@ -87,8 +87,7 @@ pub(crate) fn validate(path: &Path, version: &PostgresVersion) -> Result<(), any
 
 #[cfg(test)]
 mod test_validate {
-    use crate::init::install::validate;
-    use crate::test_helpers::installation::InstallationFixture;
+    use crate::{init::install::validate, test_helpers::InstallationFixture};
 
     #[rstest::rstest]
     #[case::absent(None)]
@@ -209,7 +208,7 @@ mod test_publication {
 
     use crate::{
         init::install::{installed, validate},
-        test_helpers::installation::InstallationFixture,
+        test_helpers::InstallationFixture,
     };
     use std::{fs, sync::Barrier, thread};
 

@@ -1,6 +1,8 @@
+mod query_analysis;
+
 use crate::{
     Api,
-    schema_cache::test_helpers::SchemaProject,
+    schema_cache::SchemaProject,
     test_helpers::{
         assert_family_members, assert_layered_source_locations, assert_materialized_view_metadata,
         assert_operator_class_definition, cast_request, foreign_data_wrapper_project, heavy,
@@ -376,8 +378,6 @@ async fn initialization_accepts_core_configuration_transfer() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
-
-mod query_analysis;
 
 #[rstest::rstest]
 #[case::builtin("builtin", 0)]

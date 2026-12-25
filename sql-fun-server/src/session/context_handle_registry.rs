@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod test_context_handle_registry;
+
 use crate::InitializedSchema;
 use std::sync::{
     Arc,
@@ -5,7 +8,7 @@ use std::sync::{
 };
 
 use ::elsa::sync::FrozenMap;
-use sql_fun_server_api::payloads::ContextHandle;
+use ::sql_fun_server_api::payloads::ContextHandle;
 
 // Only issuance identity is process-wide; registrations and schemas belong to wrappers.
 static HANDLE_IDS: HandleIdAllocator = HandleIdAllocator::new();
@@ -92,9 +95,6 @@ impl ContextHandleRegistry {
             .map(RegisteredContext::rewrite_options)
     }
 }
-
-#[cfg(test)]
-mod test_context_handle_registry;
 
 /// Monotonic process-local issuance, independent of schema/cache identities.
 struct HandleIdAllocator(AtomicU64);

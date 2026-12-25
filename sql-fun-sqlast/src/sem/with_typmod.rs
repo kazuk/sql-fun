@@ -1,8 +1,7 @@
-use crate::sem::definition::Catalog;
 use crate::{
     ast::{Dialect, TypeName},
     context::ParseContext,
-    sem::{AnalysisError, TypeReference},
+    sem::{AnalysisError, TypeReference, definition::Catalog},
 };
 
 /// A declaration-local modifier, separate from the wrapped value's identity.
@@ -143,7 +142,7 @@ impl WithTypmod<TypeReference> {
 mod test_retains_and_interprets_record_typmods {
     use crate::{
         sem::{AnalysisError, ColumnReferenceExpr, SemScalarExpr},
-        test_helpers::query::table_function_query,
+        test_helpers::table_function_query,
     };
 
     #[rstest::rstest]
@@ -198,7 +197,7 @@ mod test_retains_and_interprets_record_typmods {
             expected: i32,
             found: bool,
         }
-        impl crate::sem::traversal::SemanticVisitorMut for Modifiers {
+        impl crate::sem::SemanticVisitorMut for Modifiers {
             fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
                 if let SemScalarExpr::ColumnRef(ColumnReferenceExpr::TableFuncColumn(column)) =
                     value
@@ -358,7 +357,7 @@ impl WithTypmod<TypeReference> {
 
 impl WithTypmod<TypeReference> {
     pub(crate) fn ast_modifier_arguments(ast: &TypeName) -> Result<Vec<String>, AnalysisError> {
-        use crate::ast::deparse::{SqlEmit, SqlWriter};
+        use crate::ast::{SqlEmit, SqlWriter};
         let mut arguments = Vec::new();
         for modifier in ast.modifiers() {
             let mut writer = SqlWriter::new(Dialect::postgres());

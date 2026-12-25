@@ -55,7 +55,7 @@ pub(super) fn validate_installed(home: &Path) -> Result<(), anyhow::Error> {
 
 #[cfg(test)]
 mod test_installed_validation {
-    use crate::{init::theme::validate_installed, test_helpers::theme::ThemeFixture};
+    use crate::{init::theme::validate_installed, test_helpers::ThemeFixture};
     #[rstest::rstest]
     #[case::toml("[[broken")]
     #[case::foreground("keyword = { foreground = 'invalid-color' }")]
@@ -327,7 +327,7 @@ mod test_theme_plan {
 
     use crate::{
         init::theme::{Operation, ThemePlan},
-        test_helpers::theme::ThemeFixture,
+        test_helpers::ThemeFixture,
     };
     use ::clap::Parser;
     use ::sql_fun_core::InitializeArgs;

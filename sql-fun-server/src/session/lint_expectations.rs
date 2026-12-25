@@ -111,7 +111,7 @@ mod test_reporting {
     use crate::{
         Api,
         session::{SessionState, SessionWrapper, facade::Session},
-        test_helpers::lint_expectations::{LintProject, rpc, rpc_failed, rule},
+        test_helpers::{LintProject, rpc, rpc_failed, rule},
     };
     use std::{num::NonZeroUsize, sync::OnceLock};
 

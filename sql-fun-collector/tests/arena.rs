@@ -1,7 +1,9 @@
 //! Demonstrates accessing related rows in an arena using sorted collections.
 #![allow(dead_code)]
 
-use sql_fun_collector::{ExtractKey, ExtractKeyWithContext, Sorted, SortedSlice, SortedSliceView};
+use ::sql_fun_collector::{
+    ExtractKey, ExtractKeyWithContext, Sorted, SortedSlice, SortedSliceView,
+};
 
 struct OrderArena {
     users: SortedSlice<UserRow, UserId>,

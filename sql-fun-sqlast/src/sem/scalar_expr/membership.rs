@@ -1,16 +1,18 @@
-use crate::sem::CommonType;
-use crate::sem::OperatorLookupService;
+#[cfg(test)]
+mod tests;
+
 use crate::{
     ast::Dialect,
     names::{AliasName, OperatorName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ArithExpr, BinaryOperatorDefinition, InputTypeConstraint,
-        OperatorDefinition, ParameterConstraints, ParseContext, PgBuiltInType, ResolvedOperator,
-        ResolvedTypes, SelectStatement, SemScalarExpr, TypeReference,
+        AnalysisError, AnalysisProblem, ArithExpr, BinaryOperatorDefinition, CommonType,
+        InputTypeConstraint, OperatorDefinition, OperatorLookupService, ParameterConstraints,
+        ParseContext, PgBuiltInType, ResolvedOperator, ResolvedTypes, SelectStatement,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         parameter_resolution::ParameterResolution,
         problem::MembershipProblem,
         scalar_expr::{SemScalarExprNode, arith_expr::UndefinedOperatorCallSite},
-        traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
+        traversal::RelationRenamer,
     },
 };
 
@@ -777,13 +779,9 @@ impl MembershipExpr {
 mod membership_visit_tests {
     use crate::{
         names::{OperatorName, SchemaName},
-        sem::{
-            AnalysisError, OperatorIdentity, ParseContext, SemScalarExpr,
-            traversal::SemanticVisitor,
-        },
-        test_helpers::{
-            heavy, membership::expression, schema_creation, statements::query_in_context,
-        },
+        sem::{AnalysisError, OperatorIdentity, ParseContext, SemScalarExpr, SemanticVisitor},
+        test_helpers,
+        test_helpers::{heavy, membership_expression as expression, query_in_context},
     };
 
     #[derive(Default)]
@@ -809,9 +807,9 @@ mod membership_visit_tests {
     #[test]
     fn membership_visits_written_inputs_once_and_keeps_selected_operators() -> testresult::TestResult
     {
-        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
+        let mut context = test_helpers::schema_creation_child(heavy::selected_root()?);
         context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             "CREATE OPERATOR public.= (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4eq);",
         )?;
@@ -893,9 +891,6 @@ impl SemScalarExprNode for MembershipExpr {
         self.comparisons.is_not_null(self.comparison_not_null)
     }
 }
-
-#[cfg(test)]
-mod tests;
 
 // RHS positions in source order eligible for PostgreSQL scalar-array comparison.
 struct CommonListGroup(Vec<usize>);

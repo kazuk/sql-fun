@@ -1,6 +1,6 @@
 use crate::syn::sqlite::Expr;
 
-use turso_parser::ast::FrameClause as FrameClauseIn;
+use ::turso_parser::ast::FrameClause as FrameClauseIn;
 
 /// frame clause
 #[derive(Clone, Debug, derive_getters::Getters)]
@@ -22,7 +22,7 @@ impl From<FrameClauseIn> for FrameClause {
     }
 }
 
-use turso_parser::ast::FrameMode as FrameModeIn;
+use ::turso_parser::ast::FrameMode as FrameModeIn;
 
 /// frame mode
 #[derive(Clone, Debug)]
@@ -45,7 +45,7 @@ impl From<FrameModeIn> for FrameMode {
     }
 }
 
-use turso_parser::ast::FrameBound as FrameBoundIn;
+use ::turso_parser::ast::FrameBound as FrameBoundIn;
 
 /// frame bound
 #[derive(Clone, Debug)]
@@ -74,7 +74,7 @@ impl From<FrameBoundIn> for FrameBound {
     }
 }
 
-use turso_parser::ast::FrameExclude as FrameExcludeIn;
+use ::turso_parser::ast::FrameExclude as FrameExcludeIn;
 
 /// frame exclude
 #[derive(Clone, Debug)]

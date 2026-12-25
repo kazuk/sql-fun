@@ -1,13 +1,14 @@
-use crate::catalog_objects::Table;
-use crate::catalog_objects::Type;
-use crate::context::{FrozenBaseContext, ParseContext, TypeInfoRead};
-use crate::names::FullName;
-use crate::sem::TableId;
-use crate::sem::{CreateSequence, SequenceId, TypeReference};
-use crate::test_helpers::TestParseContext;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use crate::{
+    catalog_objects::{Table, Type},
+    context::{FrozenBaseContext, ParseContext, TypeInfoRead},
+    names::FullName,
+    sem::{CreateSequence, SequenceId, TableId, TypeReference},
+    test_helpers::TestParseContext,
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 #[derive(Debug)]
 struct CountingRoot {

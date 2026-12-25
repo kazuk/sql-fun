@@ -1,8 +1,8 @@
 //! server API for `sql-fun`
 
-use clap::Parser;
+use ::clap::Parser;
+use ::typed_openrpc::{OpenRpcInfo, Registry};
 use std::path::PathBuf;
-use typed_openrpc::{OpenRpcInfo, Registry};
 
 #[derive(clap::Parser)]
 struct RpcSpecArgs {

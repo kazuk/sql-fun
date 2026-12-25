@@ -15,8 +15,9 @@ pub use self::{
 use crate::{
     names::FullName,
     sem::{
-        AnalysisError, FuncCallArgs, pg_type::TypeReference as PgTypeTypeReference,
-        scalar_expr::SemScalarExpr as ScalarExprSemScalarExpr, traversal::SemanticVisitor,
+        AnalysisError, FuncCallArgs, SemanticVisitor,
+        pg_type::TypeReference as PgTypeTypeReference,
+        scalar_expr::SemScalarExpr as ScalarExprSemScalarExpr,
     },
 };
 

@@ -1,4 +1,3 @@
-use crate::sem::query::OrderingResolution;
 use crate::{
     ast::{
         Call, Dialect, Expr, Frame, FrameBound, FrameExclusion, FrameMode, Grouping, Into, Literal,
@@ -11,7 +10,7 @@ use crate::{
         AnalysisError, AnalysisProblem, FunctionModifiers, OperatorLookupService, QueryFrame,
         QueryFrameBound, QueryGrouping, QueryLock, QueryName, QueryNameResolution, QueryOrder,
         QueryProblem, QueryWindow, ResolvedOperator, ResultColumnCollection, ScalarAnalysisContext,
-        SelectDestination, SemScalarExpr,
+        SelectDestination, SemScalarExpr, query::OrderingResolution,
     },
 };
 
@@ -276,7 +275,7 @@ impl QueryOrder {
 mod ordering_operator_tests {
     use crate::{
         sem::QueryNameResolution,
-        test_helpers::operator_names::{addition_context, analyze},
+        test_helpers::{addition_context, operator_names_analyze as analyze},
     };
 
     #[test]
@@ -284,11 +283,12 @@ mod ordering_operator_tests {
         use crate::{
             names::SchemaName,
             sem::ParseContext,
-            test_helpers::{heavy, schema_creation, statements::query_in_context},
+            test_helpers,
+            test_helpers::{heavy, query_in_context},
         };
-        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
+        let mut context = test_helpers::schema_creation_child(heavy::selected_root()?);
         context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
-        let context = schema_creation::apply(context,
+        let context = test_helpers::apply(context,
             "CREATE FUNCTION public.before_key(varchar,varchar) RETURNS bool LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR public.< (LEFTARG=varchar, RIGHTARG=varchar, FUNCTION=public.before_key);")?;
         let (query, context) = query_in_context(
@@ -468,9 +468,11 @@ impl QueryWindow {
 #[cfg(test)]
 mod test_missing_window_inheritance_is_an_explicit_failed_lookup {
     #[cfg(feature = "sqlite")]
-    use crate::sem::{ColumnReferenceExpr, SemScalarExpr};
+    use crate::sem::ColumnReferenceExpr;
+    #[cfg(feature = "sqlite")]
+    use crate::sem::SemScalarExpr;
 
-    use crate::{ast::Dialect, sem::QueryNameResolution, test_helpers::query::resolve};
+    use crate::{ast::Dialect, sem::QueryNameResolution, test_helpers::resolve};
 
     #[test]
     fn missing_window_inheritance_is_an_explicit_failed_lookup() {
@@ -550,7 +552,11 @@ impl QueryWindow {
 #[cfg(test)]
 mod test_sqlite_window_inheritance_records_dialect_binding {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, sem::QueryNameResolution, test_helpers::query::resolve};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::sem::QueryNameResolution;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::resolve;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -703,7 +709,7 @@ impl QueryLock {
 
 impl QueryOrder {
     pub(crate) fn ast_sqlite_comparison_sql(ast: &Expr) -> Option<String> {
-        use crate::ast::deparse::{SqlEmit, SqlWriter};
+        use crate::ast::{SqlEmit, SqlWriter};
         if let Expr::Parenthesized(values) = ast
             && let [expression] = values.as_slice()
         {
@@ -728,10 +734,11 @@ impl QueryOrder {
 #[cfg(test)]
 mod test_sqlite_binds_ordering_to_its_output {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        ast::Dialect,
-        test_helpers::query::{output_index, resolve},
-    };
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::output_index;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::resolve;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

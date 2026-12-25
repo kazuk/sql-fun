@@ -4,7 +4,7 @@ use crate::{
     names::{CatalogName, FullName},
     sem::{IndexId, IndexTarget, search_path::postgres_database},
 };
-use sql_fun_core::analysis_problem::DropIndexProblem;
+use ::sql_fun_core::analysis_problem::DropIndexProblem;
 use std::collections::HashSet;
 
 use crate::{
@@ -223,10 +223,8 @@ mod tests {
         },
         names::{FullName, SchemaName},
         sem::{DropIndex, ReplicaIdentity},
-        test_helpers::{
-            public_analysis,
-            schema_creation::{apply, child, postgres},
-        },
+        test_helpers,
+        test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
     #[test]
@@ -249,8 +247,10 @@ mod tests {
     #[test]
     fn rejected_list_retains_bindings_without_diagnostic_delivery() -> testresult::TestResult {
         let mut context = postgres("CREATE TABLE t (k integer); CREATE INDEX ix ON t(k);")?;
-        let statement =
-            public_analysis::statement("DROP INDEX ix, public.ix, absent", Dialect::postgres());
+        let statement = test_helpers::public_analysis_statement(
+            "DROP INDEX ix, public.ix, absent",
+            Dialect::postgres(),
+        );
         let StatementNode::DropIndex(ast) = statement.node() else {
             panic!("expected DROP INDEX")
         };

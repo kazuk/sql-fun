@@ -45,7 +45,7 @@ fn applies_storage_parameters(
     #[case] deduplicate: Option<bool>,
     #[case] scale: Option<f64>,
 ) -> testresult::TestResult {
-    let result = test_helpers::alter(test_helpers::catalog()?, command)?;
+    let result = test_helpers::alter(test_helpers::alter_index_catalog()?, command)?;
     let statement = result.ast().as_alter_index().expect("ALTER INDEX");
     assert!(statement.is_applicable(), "{:?}", statement.problems());
     assert!(!statement.is_skipped());
@@ -62,7 +62,7 @@ fn applies_storage_parameters(
         .storage_change()
         .expect("storage operation");
     assert_eq!(change.parameters().len(), 1);
-    let index = test_helpers::index(result.context());
+    let index = test_helpers::alter_index_index(result.context());
     assert_eq!(index.access_method(), "btree");
     assert_eq!(test_helpers::fillfactor(result.context()), fillfactor);
     assert_eq!(test_helpers::deduplicate(index), deduplicate);
@@ -134,7 +134,7 @@ fn rejects_without_changing_the_catalog(
     #[case] command: &str,
     #[case] kind: IndexProblemKind,
 ) -> testresult::TestResult {
-    let catalog = test_helpers::catalog()?;
+    let catalog = test_helpers::alter_index_catalog()?;
     let result = test_helpers::alter(catalog, command)?;
     let statement = result.ast().as_alter_index().expect("retained ALTER INDEX");
     assert!(!statement.is_applicable());
@@ -155,7 +155,7 @@ fn rejects_without_changing_the_catalog(
             .kind(),
         kind
     );
-    let index = test_helpers::index(result.context());
+    let index = test_helpers::alter_index_index(result.context());
     assert!(index.storage_parameter("fillfactor").is_none());
     assert!(index.statistics_target(2).is_none());
     let continued = test_helpers::alter(result.into_context(), "SET (fillfactor=85)")?;
@@ -176,7 +176,7 @@ fn statistics_retain_requested_and_effective_values(
     #[case] warned: bool,
 ) -> testresult::TestResult {
     let context = test_helpers::alter(
-        test_helpers::catalog()?,
+        test_helpers::alter_index_catalog()?,
         "ALTER COLUMN 2 SET STATISTICS 250",
     )?
     .into_context();
@@ -191,7 +191,7 @@ fn statistics_retain_requested_and_effective_values(
     assert_eq!(statistics.requested_target(), requested);
     assert_eq!(statistics.effective_target(), Some(requested.min(10000)));
     assert_eq!(
-        test_helpers::index(result.context()).statistics_target(2),
+        test_helpers::alter_index_index(result.context()).statistics_target(2),
         expected
     );
     assert_eq!(result.context().problems().len(), usize::from(warned));
@@ -215,7 +215,7 @@ fn reset_values_retain_failure_and_leave_existing_settings_unchanged(
     #[case] command: &str,
 ) -> testresult::TestResult {
     let original = test_helpers::alter(
-        test_helpers::catalog()?,
+        test_helpers::alter_index_catalog()?,
         "SET (fillfactor=65, deduplicate_items=off)",
     )?;
     let result = test_helpers::alter(original.into_context(), command)?;
@@ -229,7 +229,7 @@ fn reset_values_retain_failure_and_leave_existing_settings_unchanged(
     assert_eq!(result.context().problems().len(), 1);
     assert_eq!(test_helpers::fillfactor(result.context()), Some(65));
     assert_eq!(
-        test_helpers::deduplicate(test_helpers::index(result.context())),
+        test_helpers::deduplicate(test_helpers::alter_index_index(result.context())),
         Some(false)
     );
     let continued = test_helpers::alter(result.into_context(), "SET (fillfactor=85)")?;
@@ -243,7 +243,8 @@ fn reset_values_retain_failure_and_leave_existing_settings_unchanged(
 #[case::toast("RESET (toast.fillfactor)")]
 #[case::unknown_name("RESET (xyz.unknown)")]
 fn namespaced_resets_preserve_existing_settings(#[case] command: &str) -> testresult::TestResult {
-    let original = test_helpers::alter(test_helpers::catalog()?, "SET (fillfactor=65)")?;
+    let original =
+        test_helpers::alter(test_helpers::alter_index_catalog()?, "SET (fillfactor=65)")?;
     let result = test_helpers::alter(original.into_context(), command)?;
     let statement = result.ast().as_alter_index().expect("retained ALTER INDEX");
     assert!(statement.is_applicable());
@@ -259,7 +260,7 @@ fn namespaced_resets_preserve_existing_settings(#[case] command: &str) -> testre
 #[test]
 fn reset_and_repeated_changes_preserve_unrelated_settings() -> testresult::TestResult {
     let result = test_helpers::alter(
-        test_helpers::catalog()?,
+        test_helpers::alter_index_catalog()?,
         "SET (fillfactor=70, deduplicate_items=off), SET (fillfactor=80), ALTER COLUMN 2 SET STATISTICS 25",
     )?;
     assert!(result.ast().as_alter_index().unwrap().is_applicable());
@@ -272,11 +273,11 @@ fn reset_and_repeated_changes_preserve_unrelated_settings() -> testresult::TestR
     );
     assert_eq!(test_helpers::fillfactor(result.context()), None);
     assert_eq!(
-        test_helpers::deduplicate(test_helpers::index(result.context())),
+        test_helpers::deduplicate(test_helpers::alter_index_index(result.context())),
         Some(false)
     );
     assert_eq!(
-        test_helpers::index(result.context()).statistics_target(2),
+        test_helpers::alter_index_index(result.context()).statistics_target(2),
         Some(25)
     );
     assert_eq!(
@@ -299,7 +300,7 @@ fn retains_target_failure_and_skip_outcomes(
     #[case] missing: bool,
     #[case] if_exists: bool,
 ) -> testresult::TestResult {
-    let result = test_helpers::statement(test_helpers::catalog()?, sql)?;
+    let result = test_helpers::alter_index_statement(test_helpers::alter_index_catalog()?, sql)?;
     let statement = result.ast().as_alter_index().unwrap();
     assert_eq!(statement.target().is_missing(), missing);
     assert_eq!(statement.if_exists(), if_exists);
@@ -343,12 +344,15 @@ fn retains_target_failure_and_skip_outcomes(
 
 #[test]
 fn respects_wrong_kind_search_path_shadowing_and_qualification() -> testresult::TestResult {
-    let context = test_helpers::seed(
+    let context = test_helpers::alter_index_seed(
         "CREATE TABLE a.idx(id integer); CREATE TABLE b.items(id integer); CREATE INDEX idx ON b.items(id)",
     )?;
     let mut context = context;
     context.set_search_path(&[SchemaName::from("a"), SchemaName::from("b")]);
-    let result = test_helpers::statement(context, "ALTER INDEX IF EXISTS idx SET (fillfactor=70)")?;
+    let result = test_helpers::alter_index_statement(
+        context,
+        "ALTER INDEX IF EXISTS idx SET (fillfactor=70)",
+    )?;
     let target = result.ast().as_alter_index().unwrap().target();
     assert_eq!(target.kind(), Some(Kind::table()));
     assert_eq!(
@@ -363,7 +367,7 @@ fn respects_wrong_kind_search_path_shadowing_and_qualification() -> testresult::
             .storage_parameter("fillfactor")
             .is_none()
     );
-    let result = test_helpers::statement(
+    let result = test_helpers::alter_index_statement(
         result.into_context(),
         "ALTER INDEX b.idx SET (fillfactor=80)",
     )?;
@@ -377,12 +381,12 @@ fn respects_wrong_kind_search_path_shadowing_and_qualification() -> testresult::
 
 #[test]
 fn quoted_identity_and_catalog_layers_preserve_parent_and_sibling() -> testresult::TestResult {
-    let context = test_helpers::seed(
+    let context = test_helpers::alter_index_seed(
         r#"CREATE TABLE "a.b".items(id integer); CREATE INDEX "Mixed.Index" ON "a.b".items(id) WITH (fillfactor=65, deduplicate_items=off)"#,
     )?;
     let parent = context.freeze();
-    let child = test_helpers::child(&parent);
-    let result = test_helpers::statement(
+    let child = test_helpers::alter_index_child(&parent);
+    let result = test_helpers::alter_index_statement(
         child,
         r#"ALTER INDEX "a.b"."Mixed.Index" SET (fillfactor=75)"#,
     )?;
@@ -397,13 +401,13 @@ fn quoted_identity_and_catalog_layers_preserve_parent_and_sibling() -> testresul
         Some(75)
     );
     assert_eq!(
-        test_helpers::named_fillfactor(&test_helpers::child(&parent), &name),
+        test_helpers::named_fillfactor(&test_helpers::alter_index_child(&parent), &name),
         Some(65)
     );
     let frozen = result.into_context().freeze();
     assert_eq!(test_helpers::named_fillfactor(&frozen, &name), Some(75));
-    let result = test_helpers::statement(
-        test_helpers::child(&frozen),
+    let result = test_helpers::alter_index_statement(
+        test_helpers::alter_index_child(&frozen),
         r#"ALTER INDEX "a.b"."Mixed.Index" SET (fillfactor=80), SET (fillfactor=2)"#,
     )?;
     assert!(!result.ast().as_alter_index().unwrap().is_applicable());
@@ -417,10 +421,10 @@ fn quoted_identity_and_catalog_layers_preserve_parent_and_sibling() -> testresul
 
 #[test]
 fn create_settings_reach_the_existing_index_definition() -> testresult::TestResult {
-    let context = test_helpers::seed(
+    let context = test_helpers::alter_index_seed(
         "CREATE TABLE items(id integer); CREATE INDEX idx ON items(id) WITH (fillfactor=70, deduplicate_items=off, vacuum_cleanup_index_scale_factor=0.5)",
     )?;
-    let index = test_helpers::index(&context);
+    let index = test_helpers::alter_index_index(&context);
     assert_eq!(test_helpers::fillfactor(&context), Some(70));
     assert_eq!(test_helpers::deduplicate(index), Some(false));
     assert_eq!(test_helpers::scale(index), Some(0.5));
@@ -431,41 +435,39 @@ fn create_settings_reach_the_existing_index_definition() -> testresult::TestResu
 
 #[test]
 fn statistics_preserve_a_non_btree_access_method() -> testresult::TestResult {
-    let context = test_helpers::seed(
+    let context = test_helpers::alter_index_seed(
         "CREATE TABLE items(id integer); CREATE INDEX idx ON items USING hash ((1))",
     )?;
     let result = test_helpers::alter(context, "ALTER COLUMN 1 SET STATISTICS 100")?;
     assert!(result.ast().as_alter_index().unwrap().is_applicable());
     assert_eq!(
-        test_helpers::index(result.context()).access_method(),
+        test_helpers::alter_index_index(result.context()).access_method(),
         "hash"
     );
     assert_eq!(
-        test_helpers::index(result.context()).statistics_target(1),
+        test_helpers::alter_index_index(result.context()).statistics_target(1),
         Some(100)
     );
     Ok(())
 }
 
-use crate::test_helpers::alter_index as test_helpers;
+use crate::test_helpers;
 
 #[rstest::rstest]
 #[case::zero("ALTER INDEX idx ALTER COLUMN 0 SET STATISTICS 100")]
 #[case::ordinal_limit("ALTER INDEX idx ALTER COLUMN 32768 SET STATISTICS 100")]
 fn parser_rejects_column_numbers_outside_the_postgresql_syntax_range(#[case] sql: &str) {
-    assert!(crate::test_helpers::ast_query::postgres_syntax_rejected(
-        sql
-    ));
+    assert!(crate::test_helpers::postgres_syntax_rejected(sql));
 }
 
 #[test]
 fn altered_unique_partial_index_remains_an_insert_conflict_arbiter() -> testresult::TestResult {
     let context = test_helpers::alter(
-        test_helpers::catalog()?,
+        test_helpers::alter_index_catalog()?,
         "SET (fillfactor=75), ALTER COLUMN 2 SET STATISTICS 100",
     )?
     .into_context();
-    let result = test_helpers::statement(
+    let result = test_helpers::alter_index_statement(
         context,
         "INSERT INTO items(a,b) VALUES (1,2) ON CONFLICT (a,(1)) WHERE a IS NOT NULL DO NOTHING",
     )?;
@@ -495,7 +497,7 @@ fn altered_unique_partial_index_remains_an_insert_conflict_arbiter() -> testresu
 fn retained_options_and_rendered_diagnostics_describe_the_rejected_statement()
 -> testresult::TestResult {
     let result = test_helpers::alter(
-        test_helpers::catalog()?,
+        test_helpers::alter_index_catalog()?,
         "SET (fillfactor=70,deduplicate_items=o)",
     )?;
     let statement = result.ast().as_alter_index().unwrap();
@@ -525,13 +527,13 @@ fn retained_options_and_rendered_diagnostics_describe_the_rejected_statement()
 
 #[test]
 fn rename_moves_the_first_visible_index_within_its_schema() -> testresult::TestResult {
-    let mut context = test_helpers::seed(
+    let mut context = test_helpers::alter_index_seed(
         "CREATE TABLE a.items(id integer); CREATE TABLE b.items(id integer);
          CREATE INDEX idx ON a.items(id); CREATE INDEX idx ON b.items(id);
          CREATE TABLE b.renamed(id integer)",
     )?;
     context.set_search_path(&[SchemaName::from("a"), SchemaName::from("b")]);
-    let result = test_helpers::statement(context, "ALTER INDEX idx RENAME TO renamed")?;
+    let result = test_helpers::alter_index_statement(context, "ALTER INDEX idx RENAME TO renamed")?;
     let statement = result.ast().as_alter_index().unwrap();
     assert!(statement.is_applicable());
     assert_eq!(
@@ -551,7 +553,7 @@ fn rename_moves_the_first_visible_index_within_its_schema() -> testresult::TestR
             .is_some()
     );
 
-    let next = test_helpers::statement(
+    let next = test_helpers::alter_index_statement(
         result.into_context(),
         "ALTER INDEX idx SET (fillfactor = 80)",
     )?;

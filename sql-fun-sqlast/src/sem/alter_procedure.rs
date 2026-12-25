@@ -1,16 +1,12 @@
 //! PostgreSQL procedure alterations resolved against the current routine catalog.
 use crate::{
-    ast::{
-        self, ObjectKind, ProcedureChange, VariableSetKind,
-        ddl::FunctionOption,
-        deparse::{SqlEmit, SqlWriter},
-    },
+    ast::{self, FunctionOption, ObjectKind, ProcedureChange, SqlEmit, SqlWriter, VariableSetKind},
     context::ParseContext,
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, CreateFunction, OwnershipIdentity,
-        OwnershipLookup, SemAst, SourcePathWithSpan, create_function::ProcedureMetadata,
-        ownership::RequestedIdentity, problem::CreationProblem, traversal::SemanticVisitor,
+        OwnershipLookup, SemAst, SemanticVisitor, SourcePathWithSpan,
+        create_function::ProcedureMetadata, ownership::RequestedIdentity, problem::CreationProblem,
     },
 };
 

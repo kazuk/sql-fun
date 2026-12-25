@@ -5,10 +5,10 @@ pub(crate) use self::{
     generated_identifiers::GeneratedIdentifiers, parameter_bindings::ParameterBindings,
 };
 
-use proc_macro2::Span;
-use quote::ToTokens;
-use sql_fun_core::{CteAlias, CteCatalogReference, CteName, FragmentName};
-use syn::{
+use ::proc_macro2::Span;
+use ::quote::ToTokens;
+use ::sql_fun_core::{CteAlias, CteCatalogReference, CteName, FragmentName};
+use ::syn::{
     Arm, Attribute, Block, Expr, FnArg, GenericArgument, Ident, ItemFn, Lit, Pat, PatType,
     PathArguments, ReturnType, Signature, Token, Type, TypePath, parse::ParseStream,
     punctuated::Punctuated, spanned::Spanned, token::Comma,
@@ -575,9 +575,9 @@ impl syn::parse::Parse for SqlFragmentArgs {
 
 #[cfg(test)]
 mod test_item_func_get_fragment_spec_attr {
-    use assert_matches::assert_matches;
-    use sql_fun_core::FragmentName;
-    use testresult::TestResult;
+    use ::assert_matches::assert_matches;
+    use ::sql_fun_core::FragmentName;
+    use ::testresult::TestResult;
 
     use crate::rust_syn::ItemFunction;
 

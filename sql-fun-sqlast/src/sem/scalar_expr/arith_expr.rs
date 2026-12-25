@@ -1,5 +1,4 @@
 mod ast;
-
 mod between;
 mod binary;
 mod call_sites;
@@ -24,10 +23,9 @@ use crate::{
     ast::Dialect,
     names::OperatorName,
     sem::{
-        AnalysisError, ParseContext, PgBuiltInType, ResolvedOperator, SemScalarExpr, TypeReference,
-        parameter_resolution::ParameterResolution,
-        scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        AnalysisError, ParseContext, PgBuiltInType, ResolvedOperator, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, TypeReference,
+        parameter_resolution::ParameterResolution, scalar_expr::SemScalarExprNode,
     },
 };
 

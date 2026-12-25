@@ -3,11 +3,10 @@ use crate::{
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnCollection, DataSource, ForeignTableId,
-        Nullable, SemScalarExpr, WildcardTypedRecord,
+        Nullable, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
         definition::{Catalog, Definition},
         scalar_expr::{ColumnReferenceExpr, SubQueryColumnRef},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -200,7 +199,7 @@ impl Definition for ForeignTableDataSource {
         serializer: S,
         catalog: Catalog<'_>,
     ) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct as _;
+        use ::serde::ser::SerializeStruct as _;
         let mut fields = serializer.serialize_struct("ForeignTableDataSource", 2)?;
         fields.serialize_field("alias", &self.alias)?;
         let name = if let Some(catalog) = catalog {

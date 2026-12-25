@@ -1,4 +1,7 @@
 mod ddl;
+#[cfg(test)]
+mod tests;
+
 use crate::{
     names::{FullName, LocalName},
     sem::{
@@ -389,10 +392,10 @@ impl AlterIndex {
 
 #[cfg(test)]
 mod test_rename_scope {
-    use crate::sem::alter_index::{AlterIndex, IndexAlteration, IndexTarget};
     use crate::{
         names::{FullName, LocalName},
-        test_helpers::alter_index as test_helpers,
+        sem::alter_index::{AlterIndex, IndexAlteration, IndexTarget},
+        test_helpers,
     };
 
     #[rstest::rstest]
@@ -404,7 +407,7 @@ mod test_rename_scope {
         #[case] local: &str,
         #[case] collision_namespace: Option<&str>,
     ) -> testresult::TestResult {
-        let mut context = test_helpers::seed(
+        let mut context = test_helpers::alter_index_seed(
             "CREATE TABLE app.items (id integer CONSTRAINT idx PRIMARY KEY, \
              CONSTRAINT occupied CHECK (TRUE))",
         )?;
@@ -446,13 +449,13 @@ mod test_resolve_applicability {
             alter_index::{AlterIndex, IndexAlteration, IndexStorageParameter, IndexTarget},
             problem::IndexProblemKind,
         },
-        test_helpers::alter_index as test_helpers,
+        test_helpers,
     };
 
     #[test]
     fn rejected_alteration_is_inapplicable_even_when_diagnostics_are_suppressed()
     -> testresult::TestResult {
-        let mut context = test_helpers::catalog()?;
+        let mut context = test_helpers::alter_index_catalog()?;
         context.begin_parameter_type_analysis();
         let target = IndexTarget::resolve(&context, &test_helpers::index_name());
         let statement = AlterIndex::resolve(
@@ -516,6 +519,3 @@ impl AlterIndex {
         self.replacement.as_ref()
     }
 }
-
-#[cfg(test)]
-mod tests;

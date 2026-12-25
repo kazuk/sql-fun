@@ -104,9 +104,7 @@ impl QueryRequirement {
 
 #[cfg(test)]
 mod test_query_requirement {
-    use crate::{
-        query_requirements::QueryRequirements, test_helpers::query_requirements as test_helpers,
-    };
+    use crate::{query_requirements::QueryRequirements, test_helpers};
 
     #[test]
     fn generator_round_trip_restores_typed_cte_and_source() {
@@ -221,9 +219,7 @@ impl IntoIterator for QueryRequirements {
 mod test_query_requirements {
     use crate::query_requirements::{DATASOURCE, QueryRequirement};
 
-    use crate::{
-        query_requirements::QueryRequirements, test_helpers::query_requirements as test_helpers,
-    };
+    use crate::{query_requirements::QueryRequirements, test_helpers};
 
     #[test]
     fn separate_stubs_keep_their_own_fields() {
@@ -372,7 +368,7 @@ mod test_stub_constants {
 
     use crate::{
         query_requirements::{CODEGEN_VERSION, QueryRequirements},
-        test_helpers::query_requirements as test_helpers,
+        test_helpers,
     };
 
     #[test]
@@ -542,7 +538,7 @@ mod test_requirement_visitor {
 
     use crate::{
         query_requirements::{CODEGEN_VERSION, QueryRequirements},
-        test_helpers::query_requirements as test_helpers,
+        test_helpers,
     };
 
     #[test]

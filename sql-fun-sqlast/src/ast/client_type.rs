@@ -1,4 +1,5 @@
 //! Syntax of explicitly supplied client parameter type hints.
+
 mod postgres;
 #[cfg(feature = "sqlite")]
 mod sqlite;

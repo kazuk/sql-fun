@@ -1,68 +1,4 @@
-use self::{
-    cast_info::DependentCast,
-    dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
-};
-use crate::context::{
-    InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
-    trigger_info::DependentTrigger,
-};
-use crate::context::{ServerCatalog, WrapperCatalog};
-#[cfg(test)]
-use crate::sem::CastDefinition;
-use crate::sem::ForeignTableDefinition;
-use crate::sem::IndexId;
-use crate::sem::TableId;
-use crate::{
-    AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
-    ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Table},
-    context::{
-        BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
-        ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
-        MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead,
-        OperatorSignatureVisitor, OwnershipInfoRead, ParameterTypeHints, ParseContext,
-        RuleInfoRead, RuleInfoWrite, SearchPathRead, SourceAccessService, TableInfoRead,
-        TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
-        dependency::{
-            DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
-            DependencyRemovalSource, OperatorFamilySortIdentity,
-        },
-        ownership::{ConfiguredRoles, OwnershipCatalog},
-        rule_info::rule_entry,
-    },
-    names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
-    sem::{
-        AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
-        AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
-        CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateExtension,
-        CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema, CreateSequence,
-        CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension,
-        DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
-        EventTriggerDefinition, ExtensionMembershipChange, ImplicitChange, InsertConflict, Kind,
-        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
-        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration, RuleIdentity, SemAst,
-        SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport,
-        cast::CreateCast,
-        conflict_info::infer_from_catalog,
-        conflict_masters::{
-            lookup_collation as conflict_masters_lookup_collation,
-            lookup_operator_class as conflict_masters_lookup_operator_class,
-        },
-        problem::{CreationProblem, TriggerProblem},
-        traversal::TypeReferences,
-    },
-};
 mod cast_info;
-mod conversion_info;
-mod text_search_parser_info;
-mod transform_info;
-
 #[cfg(test)]
 mod check_tests;
 #[cfg(test)]
@@ -70,12 +6,10 @@ mod column_attribute_tests;
 mod column_rename;
 #[cfg(test)]
 mod column_rename_tests;
+mod conversion_info;
 #[cfg(test)]
 mod creation_tests;
 mod dependency;
-pub(crate) use self::dependency::{
-    DependentOperator, DependentOperatorClass, DependentOperatorFamily, OwnedIndex,
-};
 mod event_trigger_info;
 mod foreign_data_info;
 mod foreign_table_info;
@@ -99,16 +33,74 @@ mod table_rename;
 mod table_rename_tests;
 mod text_search_configuration_info;
 mod text_search_dictionary_info;
+mod text_search_parser_info;
 mod text_search_template_info;
+mod transform_info;
 mod type_info;
-pub(super) use type_info::TypeDeletion;
 mod view_info;
 
-pub(crate) use self::dependency::{IndexRenameTargetUpdate, table_dependency_targets};
+pub(crate) use self::dependency::{
+    DependentOperator, DependentOperatorClass, DependentOperatorFamily, IndexRenameTargetUpdate,
+    OwnedIndex, table_dependency_targets,
+};
+pub(super) use self::type_info::TypeDeletion;
 
 use self::{
-    layered_map::LayeredCatalogMap, layered_map::routine_catalog::RoutineCatalog,
-    ownership::LargeObjectDeclarations, table_info::TableDefinitionCollection,
+    cast_info::DependentCast,
+    dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
+};
+#[cfg(test)]
+use crate::sem::CastDefinition;
+use crate::{
+    AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
+    ast::{Dialect, ObjectKind},
+    catalog_objects::{Cast, Table},
+    context::{
+        BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
+        ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
+        InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
+        MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead,
+        OperatorSignatureVisitor, OwnershipInfoRead, ParameterTypeHints, ParseContext,
+        RuleInfoRead, RuleInfoWrite, SearchPathRead, ServerCatalog, SourceAccessService,
+        TableInfoRead, TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope,
+        ViewInfoRead, WrapperCatalog,
+        dependency::{
+            DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
+            DependencyRemovalSource, OperatorFamilySortIdentity,
+        },
+        ownership::{ConfiguredRoles, OwnershipCatalog},
+        rule_info::rule_entry,
+        trigger_info::DependentTrigger,
+    },
+    names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
+    sem::{
+        AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
+        AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
+        CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateCast,
+        CreateExtension, CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema,
+        CreateSequence, CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation,
+        DropExtension, DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
+        EventTriggerDefinition, ExtensionMembershipChange, ForeignTableDefinition, ImplicitChange,
+        IndexId, InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
+        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, RenameSchema, Role,
+        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
+        SourcePathWithSpan, TableId, TextSearchConfigurationDefinition,
+        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, TypeReferences,
+        VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
+        ViewUpdateSupport, infer_from_catalog,
+        lookup_collation as conflict_masters_lookup_collation,
+        lookup_operator_class as conflict_masters_lookup_operator_class,
+        problem::{CreationProblem, TriggerProblem},
+    },
+};
+
+use self::{
+    layered_map::{LayeredCatalogMap, routine_catalog::RoutineCatalog},
+    ownership::LargeObjectDeclarations,
+    table_info::TableDefinitionCollection,
 };
 use crate::context::type_info::{GeneratedArrayNames, TypeMap};
 use ::sql_fun_core::SqlFunArgs;
@@ -558,24 +550,19 @@ mod test_index_lookup {
     use crate::{
         context::{BaseParseContext, IndexInfoRead, ParseContext},
         names::{FullName, SchemaName as NamesSchemaName},
-        test_helpers::{
-            index_layers::{apply_index, index, layer},
-            schema_layer,
-        },
+        test_helpers::{apply_index, index, index_layers_layer as layer, schema_layer},
     };
 
     #[test]
     fn inherited_constraint_index_follows_owner_across_schemas() -> testresult::TestResult {
         use crate::{
             context::{TableInfoRead, dependency::DependencyIdentity},
-            test_helpers::{
-                schema_creation::{apply, child},
-                serial,
-            },
+            test_helpers,
+            test_helpers::{apply, schema_creation_child as child},
         };
 
         let parent = apply(
-            serial::context(),
+            test_helpers::serial_context(),
             "CREATE SCHEMA dst;
              CREATE TABLE public.items(id integer CONSTRAINT items_pk PRIMARY KEY);",
         )?
@@ -917,10 +904,7 @@ impl OperatorInfoRead for SchemaCatalog {
 
 #[cfg(test)]
 mod test_operator_layers {
-    use crate::{
-        context::BaseParseContext, names::OperatorName, sem::PgBuiltInType,
-        test_helpers::operator_layers as test_helpers,
-    };
+    use crate::{context::BaseParseContext, names::OperatorName, sem::PgBuiltInType, test_helpers};
 
     #[rstest::rstest]
     #[case::binary(true, true)]
@@ -1301,7 +1285,7 @@ mod test_handler_dependency {
             AccessMethodInfoRead, BaseParseContext,
             dependency::{DependencyIdentity, DependencyKind},
         },
-        test_helpers::schema_creation::{apply, postgres},
+        test_helpers::{apply, postgres},
     };
 
     #[test]
@@ -1338,7 +1322,9 @@ mod test_handler_dependency {
 
 impl SchemaCatalog {
     fn generated_inventory(&self, table: &Table, members: &mut Vec<TriggerInventoryMember>) {
-        use InternalTriggerRole::{ActionDelete, ActionUpdate, CheckInsert, CheckUpdate, Recheck};
+        use self::InternalTriggerRole::{
+            ActionDelete, ActionUpdate, CheckInsert, CheckUpdate, Recheck,
+        };
         let owner = table.id();
         let mut add = |generator: &InternalTriggerGenerator, role| {
             let id = InternalTriggerIdentity::new(owner, generator, role);
@@ -1408,7 +1394,7 @@ mod generated_inventory {
         context::{ParseContext, TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope},
         names::FullName,
         sem::ActivationMode,
-        test_helpers::schema_creation,
+        test_helpers,
     };
 
     fn assert_modes(
@@ -1438,7 +1424,7 @@ mod generated_inventory {
 
     #[test]
     fn index_rename_preserves_the_recheck_and_reuse_starts_fresh() -> testresult::TestResult {
-        let base = schema_creation::postgres(
+        let base = test_helpers::postgres(
             "CREATE TABLE t(a integer, b integer, CONSTRAINT original UNIQUE(a) DEFERRABLE);
              ALTER TABLE t DISABLE TRIGGER ALL",
         )?
@@ -1451,8 +1437,8 @@ mod generated_inventory {
         let [TriggerInventoryMember::Generated(recheck)] = original.as_slice() else {
             panic!("expected one recheck");
         };
-        let renamed = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let renamed = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "ALTER INDEX original RENAME TO renamed;
              ALTER TABLE t ADD CONSTRAINT original UNIQUE(b) DEFERRABLE",
         )?;
@@ -1471,7 +1457,7 @@ mod generated_inventory {
             }
         }
         assert_eq!(retained, 1);
-        let enabled = schema_creation::apply(renamed, "ALTER TABLE t ENABLE TRIGGER ALL")?;
+        let enabled = test_helpers::apply(renamed, "ALTER TABLE t ENABLE TRIGGER ALL")?;
         assert_modes(&enabled, "t", 2, ActivationMode::Ordinary);
         assert_modes(&base, "t", 1, ActivationMode::Disabled);
         Ok(())
@@ -1479,7 +1465,7 @@ mod generated_inventory {
 
     #[test]
     fn foreign_key_modes_follow_the_owner_and_constraint_lifetime() -> testresult::TestResult {
-        let base = schema_creation::postgres(
+        let base = test_helpers::postgres(
             "CREATE TABLE p(id integer CONSTRAINT p_key PRIMARY KEY);
              CREATE TABLE c(id integer);
              ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES p(id);
@@ -1489,48 +1475,48 @@ mod generated_inventory {
         .freeze();
         assert_modes(&base, "p", 2, ActivationMode::Disabled);
         assert_modes(&base, "c", 2, ActivationMode::Ordinary);
-        let renamed = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let renamed = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "ALTER TABLE c DISABLE TRIGGER ALL;
              ALTER INDEX p_key RENAME TO renamed_key",
         )?;
         assert_modes(&renamed, "p", 2, ActivationMode::Disabled);
         assert_modes(&renamed, "c", 2, ActivationMode::Disabled);
-        let enabled = schema_creation::apply(renamed, "ALTER TABLE c ENABLE TRIGGER ALL")?;
+        let enabled = test_helpers::apply(renamed, "ALTER TABLE c ENABLE TRIGGER ALL")?;
         assert_modes(&enabled, "p", 2, ActivationMode::Disabled);
         assert_modes(&enabled, "c", 2, ActivationMode::Ordinary);
-        let rejected = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "ALTER TABLE p ENABLE TRIGGER ALL, DISABLE TRIGGER missing",
         )?;
         assert_modes(&rejected, "p", 2, ActivationMode::Disabled);
-        let dropped = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let dropped = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "ALTER TABLE c DROP CONSTRAINT fk",
         )?;
         assert_modes(&dropped, "p", 0, ActivationMode::Ordinary);
         assert_modes(&dropped, "c", 0, ActivationMode::Ordinary);
         assert_modes(&base, "p", 2, ActivationMode::Disabled);
-        let recreated = schema_creation::apply(
-            schema_creation::child(dropped.freeze()),
+        let recreated = test_helpers::apply(
+            test_helpers::schema_creation_child(dropped.freeze()),
             "ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES p(id)",
         )?;
         assert_modes(&recreated, "p", 2, ActivationMode::Ordinary);
-        let removed = schema_creation::apply(recreated, "DROP TABLE p CASCADE")?;
+        let removed = test_helpers::apply(recreated, "DROP TABLE p CASCADE")?;
         assert_modes(&removed, "c", 0, ActivationMode::Ordinary);
         Ok(())
     }
 
     #[test]
     fn self_references_and_deferred_keys_have_distinct_roles() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE TABLE t(id integer PRIMARY KEY, a integer REFERENCES t(id),
               b integer REFERENCES t(id), UNIQUE(a) DEFERRABLE);
              ALTER TABLE t DISABLE TRIGGER ALL",
         )?;
         assert_modes(&context, "t", 9, ActivationMode::Disabled);
-        let enabled = schema_creation::apply(
-            schema_creation::child(context.freeze()),
+        let enabled = test_helpers::apply(
+            test_helpers::schema_creation_child(context.freeze()),
             "ALTER TABLE t ENABLE TRIGGER ALL",
         )?;
         assert_modes(&enabled, "t", 9, ActivationMode::Ordinary);
@@ -1863,12 +1849,12 @@ mod test_internal_activation {
         context::{ParseContext, TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope},
         names::FullName,
         sem::{ActivationIdentity, ActivationMode},
-        test_helpers::schema_creation,
+        test_helpers,
     };
 
     #[test]
     fn generated_modes_are_independent_across_layers() -> testresult::TestResult {
-        let mut first = schema_creation::postgres(
+        let mut first = test_helpers::postgres(
             "CREATE TABLE p(id integer PRIMARY KEY);
              CREATE TABLE c(id integer REFERENCES p(id))",
         )?;
@@ -1886,7 +1872,7 @@ mod test_internal_activation {
             ActivationMode::Replica,
         )?;
         let parent = first.freeze();
-        let mut child = schema_creation::child(parent.clone());
+        let mut child = test_helpers::schema_creation_child(parent.clone());
         child.update_activation(
             &ActivationIdentity::internal_trigger(b.identity()),
             ActivationMode::Always,
@@ -2024,7 +2010,8 @@ impl SchemaFileContext {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_trigger_registration {
     use crate::{
         context::{
@@ -2033,7 +2020,7 @@ mod test_sqlite_trigger_registration {
         },
         names::FullName,
         sem::TriggerIdentity,
-        test_helpers::column_rename::{sqlite, sqlite_schema},
+        test_helpers::{sqlite, sqlite_schema},
     };
     use std::sync::Arc;
 
@@ -2168,7 +2155,7 @@ mod test_parameter_type_hint_read {
     use crate::{
         context::{ParameterTypeHintRead, ParameterTypeHintWrite},
         sem::TypeReference,
-        test_helpers::type_hint::context,
+        test_helpers::type_hint_context as context,
     };
 
     #[rstest::rstest]
@@ -2205,7 +2192,7 @@ mod test_parameter_type_hint_write {
         context::{ParameterTypeHintRead, ParameterTypeHintWrite},
         names::{FullName as NamesFullName, SchemaName},
         sem::{PgBuiltInType, TypeReference},
-        test_helpers::{TestParseContext, type_hint::context},
+        test_helpers::{TestParseContext, type_hint_context as context},
     };
 
     #[rstest::rstest]
@@ -2846,10 +2833,11 @@ fn search_path_assignment_preserves_schema_context(
         context::SearchPathRead,
         parse_statements,
         sem::{SearchPathValue, SemAst},
-        test_helpers::{schema_layer, search_path},
+        test_helpers,
+        test_helpers::schema_layer,
     };
 
-    let base = search_path::catalog_with_search_path(&["public"]);
+    let base = test_helpers::catalog_with_search_path(&["public"]);
     let context = schema_layer(std::path::Path::new("schema.sql"), &base);
     let statement = parse_statements(sql, Dialect::postgres())
         .next()
@@ -2878,7 +2866,7 @@ fn reset_search_path_preserves_schema_lookup() -> testresult::TestResult {
         context::{ParseContext, SearchPathRead},
         names::SchemaName,
         sem::{SearchPathValue, SemAst},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     let mut context = ownership_context();
@@ -2905,10 +2893,7 @@ mod test_index_provenance {
     use crate::{
         context::{IndexInfoRead, ParseContext},
         names::FullName,
-        test_helpers::{
-            ownership::{apply_located_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_located_ownership_sql, ownership_context, schema_layer},
     };
 
     #[test]
@@ -3004,7 +2989,8 @@ mod test_freeze {
             TableInfoWrite,
         },
         names::{ColumnName, SchemaName},
-        test_helpers::{freeze as test_helpers, schema_layer},
+        test_helpers,
+        test_helpers::schema_layer,
     };
     use std::path::Path;
 
@@ -3102,7 +3088,8 @@ mod test_search_path {
     use crate::{
         context::{BaseParseContext, ParseContext, SearchPathRead},
         names::{FullName, SchemaName},
-        test_helpers::{schema_layer, search_path as test_helpers},
+        test_helpers,
+        test_helpers::schema_layer,
     };
     use std::path::Path;
 

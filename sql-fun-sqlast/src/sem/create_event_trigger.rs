@@ -1,16 +1,17 @@
 mod event;
 mod tags;
 
-pub use event::EventTriggerEvent;
+pub use self::event::EventTriggerEvent;
 
-use crate::ast::event_trigger::Change;
-use crate::sem::{EventTriggerAction, EventTriggerMode, OwnerSpecification};
-use sql_fun_core::analysis_problem::{AnalysisProblem, TriggerProblem};
+use crate::{
+    ast::Change,
+    sem::{EventTriggerAction, EventTriggerMode, OwnerSpecification},
+};
+use ::sql_fun_core::analysis_problem::{AnalysisProblem, TriggerProblem};
 
-use crate::sem::traversal::SemanticVisitor;
 use crate::{
     AstAndContextPair,
-    ast::{ObjectKind, event_trigger::EventTrigger},
+    ast::{EventTrigger, ObjectKind},
     context::{
         ParseContext, SchemaFileContext,
         dependency::{
@@ -20,8 +21,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, DropDependencyBehavior, OwnershipIdentity, SemAst, SourcePathWithSpan,
-        TypeReference, search_path::postgres_local_name,
+        AnalysisError, DropDependencyBehavior, OwnershipIdentity, SemAst, SemanticVisitor,
+        SourcePathWithSpan, TypeReference, search_path::postgres_local_name,
     },
 };
 

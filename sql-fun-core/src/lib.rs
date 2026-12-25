@@ -37,16 +37,19 @@
 mod access_kind;
 /// Structured semantic diagnostics without terminal presentation.
 pub mod analysis_problem;
-pub use self::access_kind::AccessKind;
 mod args;
 mod builtin;
 mod codegen_options;
 mod coll;
 mod cte_catalog;
 mod diagnostic_presentation;
+/// lint diagnostics configurations
+pub mod diagnostics;
 mod extensions;
 mod highlighter;
 mod lint_configuration;
+/// `sql-fun` code generator lockfile
+pub mod lockfile;
 mod lookup_result;
 mod metadata;
 mod placehlodered_sql;
@@ -55,36 +58,12 @@ mod registration_lock;
 mod rewrite_options;
 mod schema_level;
 mod sql_tokens;
-pub use self::schema_level::SchemaLevel;
-
-/// `sql-fun` code generator lockfile
-pub mod lockfile;
-
-use sha2::{Digest, Sha256};
-
-pub use self::{
-    cte_catalog::{
-        CatalogFileIndex, CteAlias, CteCatalog, CteCatalogCheckError, CteCatalogEntry,
-        CteCatalogError, CteCatalogReference, CteName, CteParameter, CteParameterBinding,
-        CteParameterBindingCollection, CteParameterCollection, CteParameterRename,
-        ParameterRenameCollection, ResolvedCteCatalog,
-    },
-    diagnostic_presentation::DiagnosticPresentation,
-    lint_configuration::{DeprecatedLintItem, LintConfigurationError, LintConfigurations},
-    placehlodered_sql::{
-        FragmentName, ParameterName, PlaceholderTypeHint, PlaceholderedSql, PlaceholderedSqlError,
-        PlaceholderedSqlToken,
-    },
-    sql_tokens::{SqlToken, TokenKind, TokenStream, TokenStreamError},
-};
-
 #[cfg(test)]
 /// Shared helpers for crate unit tests.
 pub mod test_helpers;
 
-use std::{fmt::Display, path::Path, str::FromStr};
-
 pub use self::{
+    access_kind::AccessKind,
     args::{
         InitializeArgs, SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsBuilderError, SqlFunArgsError,
         resolve_sql_fun_home_path,
@@ -92,21 +71,39 @@ pub use self::{
     builtin::PostgresBuiltinPaths,
     codegen_options::{BuilderSetter, CodegenOptions},
     coll::IVec,
+    cte_catalog::{
+        CatalogFileIndex, CteAlias, CteCatalog, CteCatalogCheckError, CteCatalogEntry,
+        CteCatalogError, CteCatalogReference, CteName, CteParameter, CteParameterBinding,
+        CteParameterBindingCollection, CteParameterCollection, CteParameterRename,
+        ParameterRenameCollection, ResolvedCteCatalog,
+    },
+    diagnostic_presentation::DiagnosticPresentation,
     extensions::{
         ExtensionConfigError, ExtensionNameVersionPair, ExtensionScript, ExtensionScriptSettings,
         ExtensionVersion, PostgresExtensionsCollection, PostgresExtensionsParseError,
         RequiredExtensionError, ScheduledExtensionScript,
     },
     highlighter::TerminalColor,
+    lint_configuration::{DeprecatedLintItem, LintConfigurationError, LintConfigurations},
     lookup_result::LookupResult,
     metadata::{
         InitializationDatasources, MetadataError, PostgresEngineVersion, RoleInventory,
         SqlFunMetadata, SqlFunMetadataCollection,
     },
+    placehlodered_sql::{
+        FragmentName, ParameterName, PlaceholderTypeHint, PlaceholderedSql, PlaceholderedSqlError,
+        PlaceholderedSqlToken,
+    },
     postgres_version::{PostgresVersion, PostgresVersionInventory},
     registration_lock::{RegistrationGuard, RegistrationLock},
     rewrite_options::RewriteOptions,
+    schema_level::SchemaLevel,
+    sql_tokens::{SqlToken, TokenKind, TokenStream, TokenStreamError},
 };
+
+use ::sha2::{Digest, Sha256};
+
+use std::{fmt::Display, path::Path, str::FromStr};
 
 /// SQL Dialect
 #[cfg_attr(feature = "openrpc-schema", derive(schemars::JsonSchema))]
@@ -151,67 +148,6 @@ impl Display for SqlDialect {
             Self::PostgreSQL => write!(f, "postgresql"),
             #[cfg(feature = "sqlite")]
             Self::SQLite => write!(f, "sqlite"),
-        }
-    }
-}
-
-/// lint diagnostics configurations
-pub mod diagnostics {
-    use indexmap::IndexMap;
-
-    /// diagnostics level
-    #[derive(Debug, serde::Deserialize, Clone, Copy, PartialEq)]
-    pub enum DiagnosticsLevel {
-        /// hide always
-        Suppress,
-        /// show only verbose flagged
-        OnlyVerbose,
-        /// show warning
-        Warning,
-        /// show as error, require fail
-        Error,
-    }
-
-    /// diagnostics kind
-    #[derive(Debug, serde::Deserialize, Clone, Copy, Eq, PartialEq, Hash)]
-    pub enum DiagnosticsKind {
-        /// table not found
-        TableNotFound,
-        /// column not found
-        ColumnNotFound,
-        /// type not found
-        TypeNotFound,
-    }
-
-    impl DiagnosticsKind {
-        const fn get_diagnostics_level_default(self) -> DiagnosticsLevel {
-            #[expect(clippy::match_same_arms)]
-            match self {
-                Self::TableNotFound => DiagnosticsLevel::Warning,
-                Self::ColumnNotFound => DiagnosticsLevel::Warning,
-                Self::TypeNotFound => DiagnosticsLevel::Warning,
-            }
-        }
-    }
-
-    /// diagnostics configurations
-    pub struct DiagnosticsConfigurations {
-        defaults: Option<Box<Self>>,
-
-        configurations: IndexMap<DiagnosticsKind, DiagnosticsLevel>,
-    }
-
-    impl DiagnosticsConfigurations {
-        /// get diagnostics level for kind
-        #[must_use]
-        pub fn get_diagnostics_lebel(&self, kind: DiagnosticsKind) -> DiagnosticsLevel {
-            if let Some(level) = self.configurations.get(&kind).copied() {
-                level
-            } else if let Some(defaults) = &self.defaults {
-                defaults.get_diagnostics_lebel(kind)
-            } else {
-                kind.get_diagnostics_level_default()
-            }
         }
     }
 }

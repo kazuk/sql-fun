@@ -401,10 +401,7 @@ mod view_removal_tests {
         context::{ObjectInfoRead, ParseContext, TableInfoRead, ViewInfoRead},
         names::FullName,
         sem::{Kind, ViewDropCause},
-        test_helpers::{
-            ownership::{apply_located_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_located_ownership_sql, ownership_context, schema_layer},
     };
     use std::path::Path;
 
@@ -461,7 +458,7 @@ mod test_query_type_dependencies {
         },
         names::FullName,
         sem::TypeReference,
-        test_helpers::schema_creation,
+        test_helpers,
     };
 
     fn dependent_views(
@@ -492,7 +489,7 @@ mod test_query_type_dependencies {
 
     #[test]
     fn query_type_edges_follow_view_lifecycle() -> testresult::TestResult {
-        let base = schema_creation::postgres(
+        let base = test_helpers::postgres(
             "CREATE DOMAIN public.d AS integer;
              CREATE DOMAIN public.e AS integer;
              CREATE VIEW public.v AS
@@ -522,15 +519,15 @@ mod test_query_type_dependencies {
         assert_edge(&base, &ordinary, &scalar);
         assert_edge(&base, &materialized, &array);
 
-        let child = schema_creation::apply(
-            schema_creation::child(base.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
             "CREATE OR REPLACE VIEW public.v AS SELECT (NULL::public.e IS NULL) AS b;",
         )?;
         assert!(dependent_views(&child, &scalar).is_empty());
         assert_edge(&child, &ordinary, &replacement);
         assert_edge(&child, &materialized, &array);
 
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             "DROP VIEW public.v; DROP MATERIALIZED VIEW public.m;",
         )?;
@@ -787,10 +784,7 @@ mod test_view_provenance {
         context::{ParseContext, SchemaFileContext, ViewInfoRead},
         names::FullName,
         sem::{AnalysisError, CreateView, QueryAccess, SourcePathWithSpan},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
     use std::path::Path;
 
@@ -1014,7 +1008,7 @@ mod test_view_provenance {
     #[cfg(feature = "sqlite")]
     #[test]
     fn skipped_create_keeps_view_location() -> testresult::TestResult {
-        use crate::test_helpers::column_rename::{sqlite, sqlite_schema};
+        use crate::test_helpers::{sqlite, sqlite_schema};
 
         let create = "CREATE VIEW v AS SELECT 1 AS id";
         let skipped = "CREATE VIEW IF NOT EXISTS v AS SELECT 2 AS id";
@@ -1070,28 +1064,27 @@ mod registered_view_drop_tests {
         },
         names::{ColumnName, FullName},
         sem::{SemAst, TypeReference, ViewAlterRejection},
-        test_helpers::{
-            column_rename, oid_alias, ownership::apply_ownership_sql, schema_creation, serial,
-        },
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
 
     #[rstest::rstest]
     #[case::ordinary("VIEW")]
     #[case::materialized("MATERIALIZED VIEW")]
     fn bound_row_and_array_follow_view_relocation(#[case] kind: &str) -> testresult::TestResult {
-        let parent = schema_creation::postgres(&format!(
+        let parent = test_helpers::postgres(&format!(
             "CREATE SCHEMA reports;
              CREATE {kind} public.v AS SELECT 1 AS id;
              CREATE TABLE public.holder (item public.v, items public.v[]);"
         ))?
         .freeze();
-        let original = column_rename::name("v");
+        let original = test_helpers::name("v");
         let id = parent.type_id_impl(&original).unwrap();
         let array = parent
-            .array_type_by_catalog_name(&column_rename::name("_v"))
+            .array_type_by_catalog_name(&test_helpers::name("_v"))
             .unwrap();
-        let child = schema_creation::apply(
-            column_rename::child(&parent),
+        let child = test_helpers::apply(
+            test_helpers::child(&parent),
             &format!(
                 "ALTER {kind} public.v RENAME TO renamed;
              ALTER {kind} public.renamed SET SCHEMA reports;
@@ -1109,16 +1102,14 @@ mod registered_view_drop_tests {
             Some(array.clone())
         );
         assert_ne!(
-            child.array_type_by_catalog_name(&column_rename::name("_v")),
+            child.array_type_by_catalog_name(&test_helpers::name("_v")),
             Some(array.clone())
         );
         assert_eq!(
-            parent.array_type_by_catalog_name(&column_rename::name("_v")),
+            parent.array_type_by_catalog_name(&test_helpers::name("_v")),
             Some(array)
         );
-        let holder = child
-            .get_table_impl(&column_rename::name("holder"))
-            .unwrap();
+        let holder = child.get_table_impl(&test_helpers::name("holder")).unwrap();
         for (column, is_array) in [("item", false), ("items", true)] {
             let bound = holder.get_column_def(&ColumnName::from(column)).unwrap();
             assert_eq!(
@@ -1146,13 +1137,13 @@ mod registered_view_drop_tests {
         #[case] create: &str,
         #[case] sql: &str,
     ) -> testresult::TestResult {
-        let parent = schema_creation::postgres(&format!(
+        let parent = test_helpers::postgres(&format!(
             "CREATE SCHEMA reports; CREATE TABLE reports.taken (id integer); {create};"
         ))?
         .freeze();
-        let name = column_rename::name("v");
+        let name = test_helpers::name("v");
         let id = parent.get_view_impl(&name).unwrap().id();
-        let mut context = column_rename::child(&parent);
+        let mut context = test_helpers::child(&parent);
         context.begin_parameter_type_analysis();
         let result = apply_ownership_sql(context, sql)?;
         let SemAst::AlterView(change) = result.ast() else {
@@ -1197,7 +1188,7 @@ mod registered_view_drop_tests {
 
     #[test]
     fn materialized_extension_dependency_controls_removal() -> testresult::TestResult {
-        let context = schema_creation::postgres(
+        let context = test_helpers::postgres(
             "CREATE EXTENSION bundle;
              CREATE MATERIALIZED VIEW public.attached AS SELECT 1 AS id;
              CREATE MATERIALIZED VIEW public.detached AS SELECT 2 AS id;
@@ -1209,12 +1200,12 @@ mod registered_view_drop_tests {
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         assert!(
             context
-                .get_view_impl(&column_rename::name("attached"))
+                .get_view_impl(&test_helpers::name("attached"))
                 .is_none()
         );
         assert!(
             context
-                .get_view_impl(&column_rename::name("detached"))
+                .get_view_impl(&test_helpers::name("detached"))
                 .is_some()
         );
         Ok(())
@@ -1222,21 +1213,21 @@ mod registered_view_drop_tests {
 
     #[test]
     fn rejected_view_changes_preserve_the_inherited_definition() -> testresult::TestResult {
-        let base = schema_creation::postgres(
+        let base = test_helpers::postgres(
             "CREATE TABLE public.items (id integer);
              CREATE VIEW public.v AS SELECT id FROM public.items;
              ALTER VIEW public.v SET (security_invoker=true, check_option=local);",
         )?
         .freeze();
-        let child = schema_creation::apply(
-            column_rename::child(&base),
+        let child = test_helpers::apply(
+            test_helpers::child(&base),
             "ALTER VIEW public.v RENAME TO items;
              ALTER VIEW public.v RENAME COLUMN absent TO missing;
              ALTER VIEW public.v SET (security_invoker=false, unknown=true);
              ALTER VIEW IF EXISTS public.absent RENAME TO missing;",
         )?;
         assert_eq!(child.problems().len(), 3, "{:?}", child.problems());
-        let view = child.get_view_impl(&column_rename::name("v")).unwrap();
+        let view = child.get_view_impl(&test_helpers::name("v")).unwrap();
         let definition = view.ordinary_definition().unwrap();
         assert_eq!(definition.alter_statements().len(), 1);
         assert_eq!(definition.options().len(), 2);
@@ -1249,7 +1240,7 @@ mod registered_view_drop_tests {
 
     #[test]
     fn materialized_view_changes_follow_identity() -> testresult::TestResult {
-        let mut context = serial::context();
+        let mut context = test_helpers::serial_context();
         for statement in [
             "CREATE MATERIALIZED VIEW public.summary AS SELECT 1 AS id",
             "ALTER MATERIALIZED VIEW public.summary RENAME TO report",
@@ -1269,7 +1260,7 @@ mod registered_view_drop_tests {
             );
         }
         let view = context
-            .get_view_impl(&column_rename::name("report"))
+            .get_view_impl(&test_helpers::name("report"))
             .unwrap();
         let definition = view.materialized_definition().unwrap();
         assert_eq!(definition.tablespace(), Some("final_space"));
@@ -1289,7 +1280,7 @@ mod registered_view_drop_tests {
         context.finish_analysis(Ok(()))?;
         assert!(context.problems().is_empty());
         let report = context
-            .get_view_impl(&column_rename::name("report"))
+            .get_view_impl(&test_helpers::name("report"))
             .unwrap()
             .materialized_definition()
             .unwrap();
@@ -1300,7 +1291,7 @@ mod registered_view_drop_tests {
 
     #[test]
     fn renamed_view_preserves_ownership_and_defaults() -> testresult::TestResult {
-        let mut context = serial::context();
+        let mut context = test_helpers::serial_context();
         for statement in [
             "CREATE VIEW public.v AS SELECT 1 AS a",
             "CREATE SEQUENCE public.counter OWNED BY public.v.a",
@@ -1309,9 +1300,9 @@ mod registered_view_drop_tests {
             context = apply_ownership_sql(context, statement)?.into_context();
         }
         let parent = context.freeze();
-        let original = column_rename::name("v");
+        let original = test_helpers::name("v");
         let id = parent.get_view_impl(&original).unwrap().id();
-        let mut context = column_rename::child(&parent);
+        let mut context = test_helpers::child(&parent);
         for statement in [
             "ALTER VIEW public.v RENAME TO renamed",
             "ALTER TABLE IF EXISTS public.renamed RENAME COLUMN a TO b",
@@ -1328,13 +1319,13 @@ mod registered_view_drop_tests {
         }
         assert!(context.get_view_impl(&original).is_none());
         let (name, view) = context.get_view_by_id(id).unwrap();
-        assert_eq!(name, &column_rename::name("renamed"));
+        assert_eq!(name, &test_helpers::name("renamed"));
         let definition = view.ordinary_definition().unwrap();
         assert!(definition.options().is_empty());
         assert_eq!(definition.alter_statements().len(), 5);
         let column = ColumnName::from("b");
         assert!(definition.column_default(&column).is_some());
-        let counter = column_rename::name("counter");
+        let counter = test_helpers::name("counter");
         let sequence = context.get_sequence_impl(&counter).unwrap();
         assert_eq!(sequence.owning_column(), Some(&column));
         let owner = DependencyIdentity::ViewColumn(id, column);
@@ -1347,7 +1338,7 @@ mod registered_view_drop_tests {
                 .any(|edge| edge.dependent() == &dependent)
         );
         let base = context.freeze();
-        let moved = apply_ownership_sql(column_rename::child(&base), "CREATE SCHEMA reports")?
+        let moved = apply_ownership_sql(test_helpers::child(&base), "CREATE SCHEMA reports")?
             .into_context();
         let moved = apply_ownership_sql(moved, "ALTER VIEW public.renamed SET SCHEMA reports")?
             .into_context();
@@ -1362,7 +1353,7 @@ mod registered_view_drop_tests {
                 .get_sequence_impl(&moved_sequence)
                 .is_none()
         );
-        let context = column_rename::child(&base);
+        let context = test_helpers::child(&base);
         let dropped = apply_ownership_sql(context, "DROP VIEW public.renamed")?;
         assert!(dropped.context().get_sequence_impl(&counter).is_none());
         assert!(
@@ -1376,7 +1367,7 @@ mod registered_view_drop_tests {
 
     #[test]
     fn view_drop_plans_owned_sequence_and_external_default() -> testresult::TestResult {
-        let mut context = serial::context();
+        let mut context = test_helpers::serial_context();
         for statement in [
             "CREATE VIEW public.root_view AS SELECT 1 AS id",
             "CREATE VIEW public.owner_view AS SELECT id AS output FROM public.root_view WHERE NULL::public.root_view IS NULL",
@@ -1386,9 +1377,9 @@ mod registered_view_drop_tests {
         }
         assert!(context.problems().is_empty());
         let base = context.freeze();
-        let owner = column_rename::name("owner_view");
-        let counter = column_rename::name("counter");
-        let consumer = column_rename::name("consumer");
+        let owner = test_helpers::name("owner_view");
+        let counter = test_helpers::name("counter");
+        let consumer = test_helpers::name("consumer");
         let column = ColumnName::from("id");
         let sequence_id =
             DependencyIdentity::Sequence(base.get_sequence_impl(&counter).unwrap().id());
@@ -1398,14 +1389,14 @@ mod registered_view_drop_tests {
         );
 
         let direct = apply_ownership_sql(
-            column_rename::child(&base),
+            test_helpers::child(&base),
             "DROP VIEW public.owner_view RESTRICT",
         )?;
         assert!(direct.ast().as_drop_view().unwrap().applicable());
         assert!(direct.context().get_sequence_impl(&counter).is_none());
 
         let parent = apply_ownership_sql(
-            column_rename::child(&base),
+            test_helpers::child(&base),
             "CREATE TABLE public.consumer (id bigint DEFAULT nextval('public.counter'))",
         )?
         .into_context()
@@ -1415,7 +1406,7 @@ mod registered_view_drop_tests {
             column.clone(),
         );
         let rejected = apply_ownership_sql(
-            column_rename::child(&parent),
+            test_helpers::child(&parent),
             "DROP VIEW public.owner_view RESTRICT",
         )?;
         assert!(!rejected.ast().as_drop_view().unwrap().applicable());
@@ -1439,7 +1430,7 @@ mod registered_view_drop_tests {
                 &sequence_id
             );
             assert_eq!(
-                serial::sequence_targets(catalog.dependency_targets(&default_id)),
+                test_helpers::sequence_targets(catalog.dependency_targets(&default_id)),
                 std::slice::from_ref(&sequence_id)
             );
         }
@@ -1448,7 +1439,7 @@ mod registered_view_drop_tests {
             "DROP VIEW public.owner_view CASCADE",
             "DROP VIEW public.root_view CASCADE",
         ] {
-            let dropped = apply_ownership_sql(column_rename::child(&parent), sql)?;
+            let dropped = apply_ownership_sql(test_helpers::child(&parent), sql)?;
             assert!(dropped.ast().as_drop_view().unwrap().applicable());
             let catalog = dropped.into_context();
             assert!(catalog.get_view_impl(&owner).is_none());
@@ -1476,19 +1467,19 @@ mod registered_view_drop_tests {
 
     #[test]
     fn type_drop_cascades_through_view_outputs_and_view_row_arrays() -> testresult::TestResult {
-        let parent = column_rename::schema(&[
+        let parent = test_helpers::schema(&[
             "CREATE TYPE public.mood AS ENUM ('ok')",
             "CREATE VIEW public.v AS SELECT NULL::public.mood AS first, NULL::public.mood[] AS second",
             "CREATE VIEW public.consumer AS SELECT NULL::public.v[] AS payload",
         ])?
         .freeze();
         let result = apply_ownership_sql(
-            column_rename::child(&parent),
+            test_helpers::child(&parent),
             "DROP TYPE public.mood CASCADE",
         )?;
         assert!(result.context().problems().is_empty());
         for name in ["v", "consumer"] {
-            let name = column_rename::name(name);
+            let name = test_helpers::name(name);
             assert!(result.context().get_view_impl(&name).is_none());
             assert!(parent.get_view_impl(&name).is_some());
         }
@@ -1497,21 +1488,21 @@ mod registered_view_drop_tests {
 
     #[test]
     fn view_drop_cascades_to_table_column_and_check() -> testresult::TestResult {
-        let parent = column_rename::schema(&[
+        let parent = test_helpers::schema(&[
             "CREATE VIEW public.v AS SELECT 1 AS n",
             "CREATE TABLE public.t (payload public.v, x integer CHECK (payload IS NULL))",
         ])?
         .freeze();
         let result =
-            apply_ownership_sql(column_rename::child(&parent), "DROP VIEW public.v CASCADE")?;
+            apply_ownership_sql(test_helpers::child(&parent), "DROP VIEW public.v CASCADE")?;
         assert!(result.ast().as_drop_view().unwrap().applicable());
         assert!(
             result
                 .context()
-                .get_view_impl(&column_rename::name("v"))
+                .get_view_impl(&test_helpers::name("v"))
                 .is_none()
         );
-        let name = column_rename::name("t");
+        let name = test_helpers::name("t");
         let table = result.context().get_table_impl(&name).unwrap();
         let x = ColumnName::from("x");
         assert_eq!(table.column_names(), vec![x.clone()]);
@@ -1532,16 +1523,16 @@ mod registered_view_drop_tests {
 
     #[test]
     fn view_drop_cascades_through_a_view_column_of_its_row_type() -> testresult::TestResult {
-        let parent = column_rename::schema(&[
+        let parent = test_helpers::schema(&[
             "CREATE VIEW public.v AS SELECT 1 AS id",
             "CREATE VIEW public.consumer AS SELECT NULL::public.v AS payload FROM public.v",
         ])?
         .freeze();
         let result =
-            apply_ownership_sql(column_rename::child(&parent), "DROP VIEW public.v CASCADE")?;
+            apply_ownership_sql(test_helpers::child(&parent), "DROP VIEW public.v CASCADE")?;
         assert!(result.ast().as_drop_view().unwrap().applicable());
         for name in ["v", "consumer"] {
-            let name = column_rename::name(name);
+            let name = test_helpers::name(name);
             assert!(result.context().get_view_impl(&name).is_none());
             assert!(parent.get_view_impl(&name).is_some());
         }
@@ -1551,15 +1542,15 @@ mod registered_view_drop_tests {
     #[test]
     fn ordinary_view_cascade_removes_inherited_materialized_view_and_index()
     -> testresult::TestResult {
-        let catalog = column_rename::schema(&[
+        let catalog = test_helpers::schema(&[
             "CREATE VIEW public.v AS SELECT 1 AS n",
             "CREATE MATERIALIZED VIEW public.mv AS SELECT * FROM public.v WHERE NULL::public.v IS NULL",
             "CREATE INDEX mv_idx ON public.mv (n)",
         ])?
         .freeze();
-        let view = column_rename::name("v");
-        let materialized = column_rename::name("mv");
-        let index = column_rename::name("mv_idx");
+        let view = test_helpers::name("v");
+        let materialized = test_helpers::name("mv");
+        let index = test_helpers::name("mv_idx");
         let view_id = DependencyIdentity::View(catalog.get_view_impl(&view).unwrap().id());
         let materialized_id =
             DependencyIdentity::View(catalog.get_view_impl(&materialized).unwrap().id());
@@ -1582,7 +1573,7 @@ mod registered_view_drop_tests {
         );
 
         let result =
-            apply_ownership_sql(column_rename::child(&catalog), "DROP VIEW public.v CASCADE")?;
+            apply_ownership_sql(test_helpers::child(&catalog), "DROP VIEW public.v CASCADE")?;
         assert!(result.ast().as_drop_view().unwrap().applicable());
         let applied = result.into_context();
         assert!(applied.get_view_impl(&view).is_none());
@@ -1601,23 +1592,23 @@ mod registered_view_drop_tests {
 
     #[test]
     fn registered_removals_work_across_statement_kinds() -> testresult::TestResult {
-        use crate::{ast::Dialect, context::TableInfoRead, test_helpers::checks};
+        use crate::{ast::Dialect, context::TableInfoRead, test_helpers};
 
-        let mut context = checks::context(Dialect::postgres());
+        let mut context = test_helpers::checks_context(Dialect::postgres());
         for ddl in [
             "CREATE TABLE parent (id integer CONSTRAINT parent_pk PRIMARY KEY)",
             "CREATE TABLE child (id integer, CONSTRAINT fk FOREIGN KEY (id) REFERENCES parent(id))",
             "CREATE VIEW public.v AS SELECT 1 AS n",
             "CREATE VIEW public.dependent AS SELECT n FROM public.v WHERE NULL::public.v IS NULL",
         ] {
-            context = checks::apply(context, ddl)?.into_context();
+            context = test_helpers::checks_apply(context, ddl)?.into_context();
             assert!(context.problems().is_empty());
         }
-        let view = column_rename::name("v");
-        let dependent_view = column_rename::name("dependent");
+        let view = test_helpers::name("v");
+        let dependent_view = test_helpers::name("dependent");
         let index = DependencyIdentity::Index(
             context
-                .get_index_impl(&column_rename::name("parent_pk"))
+                .get_index_impl(&test_helpers::name("parent_pk"))
                 .unwrap()
                 .id(),
         );
@@ -1640,7 +1631,7 @@ mod registered_view_drop_tests {
             .clone();
         let parent_key = DependencyIdentity::Constraint(
             context
-                .get_table_impl(&column_rename::name("parent"))
+                .get_table_impl(&test_helpers::name("parent"))
                 .unwrap()
                 .id(),
             "parent_pk".to_owned(),
@@ -1648,9 +1639,9 @@ mod registered_view_drop_tests {
 
         // Use the real registered removal actions with the other initiating statement.
         let frozen = context.freeze();
-        let mut layer = column_rename::child(&frozen);
+        let mut layer = test_helpers::child(&frozen);
         layer.register_dependency(parent_key, view_edge);
-        let applied = checks::apply(
+        let applied = test_helpers::checks_apply(
             layer,
             "ALTER TABLE parent DROP CONSTRAINT parent_pk CASCADE",
         )?
@@ -1667,17 +1658,18 @@ mod registered_view_drop_tests {
                 .is_some()
         );
 
-        let mut layer = column_rename::child(&frozen);
+        let mut layer = test_helpers::child(&frozen);
         layer.register_dependency(view_id, foreign_key_edge);
-        let applied = checks::apply(layer, "DROP VIEW public.v CASCADE")?.into_context();
+        let applied =
+            test_helpers::checks_apply(layer, "DROP VIEW public.v CASCADE")?.into_context();
         assert!(applied.problems().is_empty());
         let child = applied
-            .get_table_impl(&column_rename::name("child"))
+            .get_table_impl(&test_helpers::name("child"))
             .unwrap();
         assert!(child.catalog_foreign_keys().next().is_none());
         assert!(
             applied
-                .get_index_impl(&column_rename::name("parent_pk"))
+                .get_index_impl(&test_helpers::name("parent_pk"))
                 .is_some()
         );
         assert!(applied.dependency_targets(&foreign_key_id).is_empty());
@@ -1686,7 +1678,7 @@ mod registered_view_drop_tests {
 
     #[test]
     fn inherited_index_ownership_follows_rename_and_atomic_drop() -> testresult::TestResult {
-        let parent = column_rename::schema(&[
+        let parent = test_helpers::schema(&[
             "CREATE MATERIALIZED VIEW public.mv AS SELECT 1::integer AS n",
             "CREATE INDEX mv_idx ON public.mv (n)",
             "ALTER MATERIALIZED VIEW public.mv CLUSTER ON mv_idx",
@@ -1694,12 +1686,12 @@ mod registered_view_drop_tests {
         ])?
         .freeze();
         let catalog = apply_ownership_sql(
-            column_rename::child(&parent),
+            test_helpers::child(&parent),
             "ALTER INDEX public.mv_idx RENAME TO mv_key",
         )?
         .into_context()
         .freeze();
-        let mv = column_rename::name("mv");
+        let mv = test_helpers::name("mv");
         assert_eq!(
             parent
                 .get_view_impl(&mv)
@@ -1718,9 +1710,9 @@ mod registered_view_drop_tests {
                 .clustered_on(),
             Some("mv_key")
         );
-        let idx = column_rename::name("mv_key");
-        let old = column_rename::name("mv_idx");
-        let dependent = column_rename::name("dependent");
+        let idx = test_helpers::name("mv_key");
+        let old = test_helpers::name("mv_idx");
+        let dependent = test_helpers::name("dependent");
         let identity = DependencyIdentity::ViewColumn(
             catalog.get_view_impl(&mv).unwrap().id(),
             ColumnName::from("n"),
@@ -1733,7 +1725,7 @@ mod registered_view_drop_tests {
             parent.get_index_impl(&old).unwrap().id()
         );
         let rejected = apply_ownership_sql(
-            column_rename::child(&catalog),
+            test_helpers::child(&catalog),
             "DROP MATERIALIZED VIEW public.mv",
         )?;
         assert!(!rejected.ast().as_drop_view().unwrap().applicable());
@@ -1755,7 +1747,7 @@ mod registered_view_drop_tests {
 
     #[test]
     fn cascade_removes_only_registered_defaults_from_a_surviving_view() -> testresult::TestResult {
-        let catalog = column_rename::schema(&[
+        let catalog = test_helpers::schema(&[
             "CREATE MATERIALIZED VIEW public.mv AS SELECT 1::integer AS n",
             "CREATE INDEX mv_idx ON public.mv (n)",
             "CREATE TYPE public.mood AS ENUM ('ok')",
@@ -1765,9 +1757,9 @@ mod registered_view_drop_tests {
             "ALTER VIEW public.defaults ALTER COLUMN c SET DEFAULT (NULL::public.mood IS NULL)",
         ])?;
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
-        let owner = column_rename::name("defaults");
-        let mv = column_rename::name("mv");
-        let mood = column_rename::name("mood");
+        let owner = test_helpers::name("defaults");
+        let mv = test_helpers::name("mv");
+        let mood = test_helpers::name("mood");
         let id = catalog.get_view_impl(&owner).unwrap().id();
         let defaults =
             ["a", "b", "c"].map(|name| DependencyIdentity::ViewColumnDefault(id, name.into()));
@@ -1782,7 +1774,7 @@ mod registered_view_drop_tests {
         let catalog = catalog.freeze();
 
         let blocked = apply_ownership_sql(
-            column_rename::child(&catalog),
+            test_helpers::child(&catalog),
             "DROP MATERIALIZED VIEW public.mv RESTRICT",
         )?;
         assert!(!blocked.ast().as_drop_view().unwrap().applicable());
@@ -1798,7 +1790,7 @@ mod registered_view_drop_tests {
         }
 
         let result = apply_ownership_sql(
-            column_rename::child(&catalog),
+            test_helpers::child(&catalog),
             "DROP MATERIALIZED VIEW public.mv CASCADE",
         )?;
         assert!(result.ast().as_drop_view().unwrap().applicable());
@@ -1806,7 +1798,7 @@ mod registered_view_drop_tests {
         assert!(child.get_view_impl(&mv).is_none());
         assert!(
             child
-                .get_index_impl(&column_rename::name("mv_idx"))
+                .get_index_impl(&test_helpers::name("mv_idx"))
                 .is_none()
         );
         assert_eq!(child.get_view_impl(&owner).unwrap().id(), id);
@@ -1845,7 +1837,7 @@ mod registered_view_drop_tests {
         );
         assert!(
             catalog
-                .get_index_impl(&column_rename::name("mv_idx"))
+                .get_index_impl(&test_helpers::name("mv_idx"))
                 .is_some()
         );
         Ok(())
@@ -1853,8 +1845,8 @@ mod registered_view_drop_tests {
 
     #[test]
     fn view_default_cascade_clears_registered_sequence_and_type_edges() -> testresult::TestResult {
-        let catalog = schema_creation::apply(
-            oid_alias::catalog(),
+        let catalog = test_helpers::apply(
+            test_helpers::oid_alias_catalog(),
             r#"
                 CREATE TYPE public.mood AS ENUM ('ok');
                 CREATE SEQUENCE public.counter;
@@ -1864,14 +1856,14 @@ mod registered_view_drop_tests {
             "#,
         )?;
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
-        let owner = column_rename::name("defaults");
-        let sequence = column_rename::name("counter");
+        let owner = test_helpers::name("defaults");
+        let sequence = test_helpers::name("counter");
         let id = catalog.get_view_impl(&owner).unwrap().id();
         let default = DependencyIdentity::ViewColumnDefault(id, "a".into());
         let sequence_id =
             DependencyIdentity::Sequence(catalog.get_sequence_impl(&sequence).unwrap().id());
         let mood_id = DependencyIdentity::Type(TypeReference::bound(
-            catalog.type_id_impl(&column_rename::name("mood")).unwrap(),
+            catalog.type_id_impl(&test_helpers::name("mood")).unwrap(),
             false,
         ));
         let edges = catalog.direct_dependents(&sequence_id);
@@ -1879,8 +1871,8 @@ mod registered_view_drop_tests {
         assert_eq!(edges[0].dependent(), &default);
         assert!(catalog.direct_dependencies(&default).contains(&edges[0]));
         let parent = catalog.freeze();
-        let rejected = schema_creation::apply(
-            column_rename::child(&parent),
+        let rejected = test_helpers::apply(
+            test_helpers::child(&parent),
             "DROP SEQUENCE public.counter RESTRICT",
         )?;
         assert_eq!(rejected.problems().len(), 1);
@@ -1888,8 +1880,8 @@ mod registered_view_drop_tests {
         assert_eq!(rejected.direct_dependents(&sequence_id), edges);
         assert!(rejected.direct_dependencies(&default).contains(&edges[0]));
 
-        let child = schema_creation::apply(
-            column_rename::child(&parent),
+        let child = test_helpers::apply(
+            test_helpers::child(&parent),
             "DROP SEQUENCE public.counter CASCADE",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
@@ -1918,19 +1910,19 @@ mod registered_view_drop_tests {
 
     #[test]
     fn view_default_registration_follows_definition_changes() -> testresult::TestResult {
-        let catalog = column_rename::schema(&[
+        let catalog = test_helpers::schema(&[
             "CREATE TYPE public.mood AS ENUM ('ok')",
             "CREATE TYPE public.tone AS ENUM ('ok')",
             "CREATE VIEW public.defaults AS SELECT true AS a",
             "ALTER VIEW public.defaults ALTER COLUMN a SET DEFAULT (NULL::public.mood IS NULL)",
         ])?;
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
-        let name = column_rename::name("defaults");
+        let name = test_helpers::name("defaults");
         let id = catalog.get_view_impl(&name).unwrap().id();
         let dependent = DependencyIdentity::ViewColumnDefault(id, "a".into());
         let target = |name| {
             DependencyIdentity::Type(TypeReference::bound(
-                catalog.type_id_impl(&column_rename::name(name)).unwrap(),
+                catalog.type_id_impl(&test_helpers::name(name)).unwrap(),
                 false,
             ))
         };
@@ -1939,7 +1931,7 @@ mod registered_view_drop_tests {
         let catalog = catalog.freeze();
 
         let child = apply_ownership_sql(
-            column_rename::child(&catalog),
+            test_helpers::child(&catalog),
             "CREATE OR REPLACE VIEW public.defaults AS SELECT false AS a",
         )?
         .into_context();
@@ -1977,7 +1969,7 @@ mod registered_view_drop_tests {
             "ALTER VIEW public.defaults ALTER COLUMN a DROP DEFAULT",
             "DROP VIEW public.defaults RESTRICT",
         ] {
-            let child = apply_ownership_sql(column_rename::child(&replaced), sql)?.into_context();
+            let child = apply_ownership_sql(test_helpers::child(&replaced), sql)?.into_context();
             assert!(child.problems().is_empty(), "{:?}", child.problems());
             assert!(child.dependency_targets(&dependent).is_empty());
             assert!(
@@ -1993,7 +1985,8 @@ mod registered_view_drop_tests {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_drop_view {
     use crate::{
         ast::Dialect,
@@ -2004,11 +1997,7 @@ mod test_sqlite_drop_view {
         names::FullName,
         parse_statements,
         sem::{SemAst, TriggerIdentity},
-        test_helpers::{
-            TestParseContext,
-            column_rename::{child, sqlite, sqlite_schema},
-            create_cache_context,
-        },
+        test_helpers::{TestParseContext, child, create_cache_context, sqlite, sqlite_schema},
     };
 
     #[test]
@@ -2153,10 +2142,7 @@ mod drop_view_tests {
         },
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, SourcePathWithSpan, ViewDropCause},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer, source_span,
-        },
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer, source_span},
     };
 
     #[rstest::rstest]
@@ -2311,7 +2297,7 @@ mod test_replacement_preserves_view_privileges {
     use crate::{
         context::ViewInfoRead,
         names::FullName,
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{apply_ownership_sql, ownership_context},
     };
 
     #[test]
@@ -2345,17 +2331,14 @@ mod test_replacement_preserves_view_privileges {
 #[cfg(test)]
 mod test_set_operation_catalog {
     use crate::{
-        ast::Dialect,
-        context::ViewInfoRead,
-        names::FullName,
-        sem::PgBuiltInType,
-        test_helpers::{ownership::apply_ownership_sql, set_operations},
+        ast::Dialect, context::ViewInfoRead, names::FullName, sem::PgBuiltInType, test_helpers,
+        test_helpers::apply_ownership_sql,
     };
 
     #[test]
     fn rejected_set_queries_preserve_catalog_and_allow_following_statements()
     -> testresult::TestResult {
-        let context = set_operations::context(Dialect::postgres());
+        let context = test_helpers::set_operations_context(Dialect::postgres());
         let initial = apply_ownership_sql(context, "CREATE VIEW kept AS SELECT 1::bigint AS x")?;
         let rejected = apply_ownership_sql(
             initial.into_context(),

@@ -60,8 +60,10 @@ impl SupportingIndex {
 
 #[cfg(test)]
 mod test_rename_supporting_index {
-    use crate::names::FullName;
-    use crate::sem::{IndexId, foreign_key_target::SupportingIndex};
+    use crate::{
+        names::FullName,
+        sem::{IndexId, foreign_key_target::SupportingIndex},
+    };
 
     #[rstest::rstest]
     #[case::bound(SupportingIndex::Bound)]
@@ -353,60 +355,60 @@ mod test_foreign_key_bindings {
         },
         names::{ColumnName, FullName},
         sem::{AlterObjSubCommand, AnalysisProblem, Constraint, CreateTable, SemAst},
-        test_helpers::foreign_keys as fk,
-        test_helpers::schema_creation,
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_statement},
-            source_span,
-        },
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_statement, source_span},
     };
 
     #[rstest::rstest]
     fn search_path_changes_do_not_rebind_existing_foreign_keys(
         #[values(
-            fk::Declaration::inline(),
-            fk::Declaration::create(),
-            fk::Declaration::alter()
+            test_helpers::Declaration::inline(),
+            test_helpers::Declaration::create(),
+            test_helpers::Declaration::alter()
         )]
-        declaration: fk::Declaration,
+        declaration: test_helpers::Declaration,
     ) {
-        let mut context = declaration.bind(fk::parents(), "child", "parent(id)");
+        let mut context = declaration.bind(test_helpers::parents(), "child", "parent(id)");
         assert!(context.problems().is_empty());
         assert_eq!(
             declaration.target(&context, "child"),
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
-        fk::reversed_path(&mut context);
+        test_helpers::reversed_path(&mut context);
         let context = declaration.bind(context, "later", "parent(id)");
         assert_eq!(
             declaration.target(&context, "later"),
-            Some(fk::name("b", "parent"))
+            Some(test_helpers::foreign_keys_name("b", "parent"))
         );
         let parent = context.freeze();
-        let context = fk::apply(fk::child(&parent), "ALTER TABLE b.parent RENAME TO other");
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_child(&parent),
+            "ALTER TABLE b.parent RENAME TO other",
+        );
         assert_eq!(
             declaration.target(&context, "child"),
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
         assert_eq!(
             declaration.target(&context, "later"),
-            Some(fk::name("b", "other"))
+            Some(test_helpers::foreign_keys_name("b", "other"))
         );
-        let context = fk::apply(context, "ALTER TABLE a.parent RENAME TO renamed");
+        let context =
+            test_helpers::foreign_keys_apply(context, "ALTER TABLE a.parent RENAME TO renamed");
         assert_eq!(
             declaration.target(&context, "child"),
-            Some(fk::name("a", "renamed"))
+            Some(test_helpers::foreign_keys_name("a", "renamed"))
         );
         assert_eq!(
-            declaration.target(&fk::child(&parent), "child"),
-            Some(fk::name("a", "parent"))
+            declaration.target(&test_helpers::foreign_keys_child(&parent), "child"),
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
         assert_eq!(
-            declaration.target(&fk::child(&parent), "later"),
-            Some(fk::name("b", "parent"))
+            declaration.target(&test_helpers::foreign_keys_child(&parent), "later"),
+            Some(test_helpers::foreign_keys_name("b", "parent"))
         );
         assert!(context.problems().is_empty());
-        let context = fk::apply(context, "SELECT id FROM a.child");
+        let context = test_helpers::foreign_keys_apply(context, "SELECT id FROM a.child");
         assert!(context.problems().is_empty());
     }
 
@@ -418,35 +420,38 @@ mod test_foreign_key_bindings {
         #[case] schema: &str,
         #[case] local: &str,
         #[values(
-            fk::Declaration::inline(),
-            fk::Declaration::create(),
-            fk::Declaration::alter()
+            test_helpers::Declaration::inline(),
+            test_helpers::Declaration::create(),
+            test_helpers::Declaration::alter()
         )]
-        declaration: fk::Declaration,
+        declaration: test_helpers::Declaration,
     ) {
-        let mut context = fk::apply(
-            fk::parents(),
+        let mut context = test_helpers::foreign_keys_apply(
+            test_helpers::parents(),
             r#"CREATE TABLE a."Parent"(id integer PRIMARY KEY)"#,
         );
-        fk::reversed_path(&mut context);
+        test_helpers::reversed_path(&mut context);
         let context = declaration.bind(context, "child", reference);
         assert!(context.problems().is_empty());
         assert_eq!(
             declaration.target(&context, "child"),
-            Some(fk::name(schema, local))
+            Some(test_helpers::foreign_keys_name(schema, local))
         );
     }
 
     #[rstest::rstest]
     fn binding_uses_the_catalog_key_not_the_stored_declaration(
         #[values(
-            fk::Declaration::inline(),
-            fk::Declaration::create(),
-            fk::Declaration::alter()
+            test_helpers::Declaration::inline(),
+            test_helpers::Declaration::create(),
+            test_helpers::Declaration::alter()
         )]
-        declaration: fk::Declaration,
+        declaration: test_helpers::Declaration,
     ) {
-        let context = fk::apply(fk::context(), "CREATE TABLE parent(id integer PRIMARY KEY)");
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
+            "CREATE TABLE parent(id integer PRIMARY KEY)",
+        );
         let definition = context
             .get_table_impl(&FullName::with_schema("a", "parent"))
             .unwrap();
@@ -454,7 +459,7 @@ mod test_foreign_key_bindings {
         let context = declaration.bind(context, "child", "parent(id)");
         assert_eq!(
             declaration.target(&context, "child"),
-            Some(fk::name("a", "parent"))
+            Some(test_helpers::foreign_keys_name("a", "parent"))
         );
         assert!(context.problems().is_empty());
     }
@@ -507,7 +512,10 @@ mod test_foreign_key_bindings {
     }
 
     fn failed_reference_sql(declaration: &str, reference: &str) -> (SchemaFileContext, String) {
-        let context = fk::apply(fk::parents(), "CREATE TABLE a.nonunique(id integer)");
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::parents(),
+            "CREATE TABLE a.nonunique(id integer)",
+        );
         match declaration {
             "inline" => (
                 context,
@@ -520,13 +528,13 @@ mod test_foreign_key_bindings {
                 ),
             ),
             "alter" => (
-                fk::apply(context, "CREATE TABLE a.child(id integer)"),
+                test_helpers::foreign_keys_apply(context, "CREATE TABLE a.child(id integer)"),
                 format!(
                     "ALTER TABLE a.child ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES {reference}"
                 ),
             ),
             _ => (
-                fk::apply(context, "CREATE TABLE a.child(id integer)"),
+                test_helpers::foreign_keys_apply(context, "CREATE TABLE a.child(id integer)"),
                 format!(
                     "ALTER TABLE a.child ADD COLUMN added integer CONSTRAINT fk REFERENCES {reference}"
                 ),
@@ -551,7 +559,7 @@ mod test_foreign_key_bindings {
                 )?)
             }
             StatementNode::AlterRelation(alteration) => {
-                schema_creation::analyze_alter(&mut context, &alteration)?
+                test_helpers::analyze_alter(&mut context, &alteration)?
             }
             _ => panic!("foreign key declaration"),
         };
@@ -577,7 +585,7 @@ mod test_foreign_key_bindings {
         declaration: &str,
         resolved: Option<&str>,
     ) {
-        let canonical = resolved.map(|name| fk::name("a", name));
+        let canonical = resolved.map(|name| test_helpers::foreign_keys_name("a", name));
         if let Some(table) = result.ast().as_create_table() {
             assert!(!table.declarations_can_apply());
             if declaration == "inline" {
@@ -616,7 +624,7 @@ mod test_foreign_key_bindings {
     }
 
     fn assert_unpublished_then_retry(mut context: SchemaFileContext, declaration: &str) {
-        let name = fk::name("a", "child");
+        let name = test_helpers::foreign_keys_name("a", "child");
         if declaration == "alter" || declaration == "add-column" {
             let table = context
                 .get_table_impl(name.full_name())
@@ -626,9 +634,9 @@ mod test_foreign_key_bindings {
             assert!(table.alter_statements().is_empty());
         } else {
             assert!(context.get_table_impl(name.full_name()).is_none());
-            context = fk::apply(context, "CREATE TABLE a.child(id integer)");
+            context = test_helpers::foreign_keys_apply(context, "CREATE TABLE a.child(id integer)");
         }
-        context = fk::apply(
+        context = test_helpers::foreign_keys_apply(
             context,
             "ALTER TABLE a.child ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES a.parent(id)",
         );
@@ -655,15 +663,15 @@ mod test_foreign_key_bindings {
         #[case] declaration: &str,
         #[case] reference: &str,
     ) {
-        let context = fk::apply(
-            fk::context(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
             &format!("CREATE TABLE a.parent({declaration})"),
         );
-        let context = fk::apply(
+        let context = test_helpers::foreign_keys_apply(
             context,
             &format!("CREATE TABLE a.child(id integer REFERENCES {reference})"),
         );
-        let key = fk::inline(&context, &FullName::with_schema("a", "child"));
+        let key = test_helpers::inline(&context, &FullName::with_schema("a", "child"));
         assert!(key.references_can_apply());
         assert!(key.supporting_index().is_none());
         assert!(key.supporting_index_id().is_some());
@@ -672,15 +680,21 @@ mod test_foreign_key_bindings {
 
     #[rstest::rstest]
     fn relation_shadowing_does_not_bind_a_table_in_a_later_schema(
-        #[values(fk::Declaration::inline(), fk::Declaration::alter())] declaration: fk::Declaration,
+        #[values(
+            test_helpers::Declaration::inline(),
+            test_helpers::Declaration::alter()
+        )]
+        declaration: test_helpers::Declaration,
     ) {
-        let context = fk::apply(
-            fk::context(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
             "CREATE TABLE b.parent(id integer PRIMARY KEY)",
         );
-        let context = fk::apply(context, "CREATE VIEW a.parent AS SELECT 1 AS id");
+        let context =
+            test_helpers::foreign_keys_apply(context, "CREATE VIEW a.parent AS SELECT 1 AS id");
         let context = declaration.bind(context, "child", "parent(id)");
-        let child = context.get_table_impl(fk::name("a", "child").full_name());
+        let child =
+            context.get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name());
         if declaration.is_table() {
             assert!(child.unwrap().constraint("fk").is_none());
         } else {
@@ -692,25 +706,34 @@ mod test_foreign_key_bindings {
     #[cfg(feature = "sqlite")]
     #[test]
     fn sqlite_target_identity_follows_case_insensitive_table_rename() -> testresult::TestResult {
-        let context = fk::apply_sqlite(fk::sqlite_context(), "CREATE TABLE Parent(id PRIMARY KEY)");
-        let context = fk::apply_sqlite(context, "CREATE TABLE child(id REFERENCES PARENT(id))");
-        let constraint = fk::inline(&context, &FullName::with_schema("main", "child"));
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            test_helpers::foreign_keys_sqlite_context(),
+            "CREATE TABLE Parent(id PRIMARY KEY)",
+        );
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            context,
+            "CREATE TABLE child(id REFERENCES PARENT(id))",
+        );
+        let constraint = test_helpers::inline(&context, &FullName::with_schema("main", "child"));
         assert_eq!(
             constraint.primary_key_table(&context),
-            Some(fk::name("main", "parent"))
+            Some(test_helpers::foreign_keys_name("main", "parent"))
         );
         let parent = context.freeze();
-        let context = fk::apply_sqlite(fk::child(&parent), "ALTER TABLE pArEnT RENAME TO renamed");
-        let constraint = fk::inline(&context, &FullName::with_schema("main", "child"));
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            test_helpers::foreign_keys_child(&parent),
+            "ALTER TABLE pArEnT RENAME TO renamed",
+        );
+        let constraint = test_helpers::inline(&context, &FullName::with_schema("main", "child"));
         assert_eq!(
             constraint.primary_key_table(&context),
-            Some(fk::name("main", "renamed"))
+            Some(test_helpers::foreign_keys_name("main", "renamed"))
         );
         assert!(context.problems().is_empty());
         assert_eq!(
-            fk::inline(&parent, &FullName::with_schema("main", "child"))
-                .primary_key_table(&fk::child(&parent)),
-            Some(fk::name("main", "parent"))
+            test_helpers::inline(&parent, &FullName::with_schema("main", "child"))
+                .primary_key_table(&test_helpers::foreign_keys_child(&parent)),
+            Some(test_helpers::foreign_keys_name("main", "parent"))
         );
         let oracle = ::rusqlite::Connection::open_in_memory()?;
         oracle.execute_batch("CREATE TABLE Parent(id PRIMARY KEY); CREATE TABLE child(id REFERENCES PARENT(id)); ALTER TABLE pArEnT RENAME TO renamed;")?;
@@ -728,19 +751,19 @@ mod test_foreign_key_bindings {
     #[case::unqualified("child(id)")]
     #[case::omitted_columns("child")]
     fn create_table_self_reference_uses_in_progress_keys(#[case] reference: &str) {
-        let context = fk::apply(
-            fk::context(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
             &format!(
                 "CREATE TABLE a.child(id integer, parent_id integer, CONSTRAINT fk FOREIGN KEY(parent_id) REFERENCES {reference}, PRIMARY KEY(id))"
             ),
         );
         let child = context
-            .get_table_impl(fk::name("a", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         let constraint = child.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert_eq!(
             constraint.target_table(&context),
-            Some(fk::name("a", "child"))
+            Some(test_helpers::foreign_keys_name("a", "child"))
         );
         assert_eq!(
             constraint.target_columns(),
@@ -751,16 +774,16 @@ mod test_foreign_key_bindings {
 
     #[test]
     fn in_progress_self_reference_respects_an_earlier_search_path_relation() {
-        let context = fk::apply(
-            fk::context(),
+        let context = test_helpers::foreign_keys_apply(
+            test_helpers::foreign_keys_context(),
             "CREATE TABLE a.child(id integer PRIMARY KEY)",
         );
-        let context = fk::apply(
+        let context = test_helpers::foreign_keys_apply(
             context,
             "CREATE TABLE b.child(id integer PRIMARY KEY, parent_id integer, CONSTRAINT fk FOREIGN KEY(parent_id) REFERENCES child(id))",
         );
         let child = context
-            .get_table_impl(fk::name("b", "child").full_name())
+            .get_table_impl(test_helpers::foreign_keys_name("b", "child").full_name())
             .unwrap();
         assert_eq!(
             child
@@ -769,7 +792,7 @@ mod test_foreign_key_bindings {
                 .as_foreign_key()
                 .unwrap()
                 .target_table(&context),
-            Some(fk::name("a", "child"))
+            Some(test_helpers::foreign_keys_name("a", "child"))
         );
         assert!(context.problems().is_empty(), "{:?}", context.problems());
     }
@@ -782,16 +805,19 @@ mod test_foreign_key_bindings {
         #[case] own: &str,
         #[case] other: &str,
     ) -> testresult::TestResult {
-        let context = fk::apply_sqlite(
-            fk::sqlite_context(),
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            test_helpers::foreign_keys_sqlite_context(),
             "CREATE TABLE main.parent(id PRIMARY KEY)",
         );
-        let context = fk::apply_sqlite(context, "CREATE TEMP TABLE parent(id PRIMARY KEY)");
+        let context = test_helpers::foreign_keys_apply_sqlite(
+            context,
+            "CREATE TEMP TABLE parent(id PRIMARY KEY)",
+        );
         let sql = format!(
             "CREATE TABLE {own}.child(id, CONSTRAINT fk FOREIGN KEY(id) REFERENCES parent(id))"
         );
-        let context = fk::apply_sqlite(context, &sql);
-        let child_name = fk::name(own, "child");
+        let context = test_helpers::foreign_keys_apply_sqlite(context, &sql);
+        let child_name = test_helpers::foreign_keys_name(own, "child");
         let child = context.get_table_impl(child_name.full_name()).unwrap();
         assert_eq!(
             child
@@ -800,10 +826,10 @@ mod test_foreign_key_bindings {
                 .as_foreign_key()
                 .unwrap()
                 .target_table(&context),
-            Some(fk::name(own, "parent"))
+            Some(test_helpers::foreign_keys_name(own, "parent"))
         );
         let rename = format!("ALTER TABLE {other}.parent RENAME TO unrelated");
-        let context = fk::apply_sqlite(context, &rename);
+        let context = test_helpers::foreign_keys_apply_sqlite(context, &rename);
         let child = context.get_table_impl(child_name.full_name()).unwrap();
         assert_eq!(
             child
@@ -812,7 +838,7 @@ mod test_foreign_key_bindings {
                 .as_foreign_key()
                 .unwrap()
                 .target_table(&context),
-            Some(fk::name(own, "parent"))
+            Some(test_helpers::foreign_keys_name(own, "parent"))
         );
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let oracle = ::rusqlite::Connection::open_in_memory()?;

@@ -19,8 +19,8 @@ impl SqlFunArgs {
 
 #[cfg(test)]
 mod test_sql_fun_home {
-    use clap::Parser;
-    use testresult::TestResult;
+    use ::clap::Parser;
+    use ::testresult::TestResult;
 
     use crate::SqlFunArgs;
 

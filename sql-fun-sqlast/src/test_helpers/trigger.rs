@@ -1,4 +1,3 @@
-use crate::sem::TableId;
 use crate::{
     AstAndContextPair,
     ast::{CreateTableMode, CreateTrigger, Dialect, StatementKind, StatementNode},
@@ -8,7 +7,7 @@ use crate::{
     sem::{
         AnalysisError, ColumnDefinition, CreateTable, CreateTableAs, CreateView,
         FunctionOverloadCollection, OverloadVariant, PgBuiltInType, SelectStatement, SemAst,
-        TypeReference, ViewLike,
+        TableId, TypeReference, ViewLike,
     },
     test_helpers::{TestParseContext, create_cache_context, source_span},
 };
@@ -18,7 +17,7 @@ pub(crate) fn bound_sources<C: ParseContext>(
     context: &C,
 ) -> Result<Vec<String>, AnalysisError> {
     struct BoundSources<'a, C>(&'a C, Vec<String>);
-    impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for BoundSources<'_, C> {
+    impl<C: ParseContext> crate::sem::SemanticVisitorMut for BoundSources<'_, C> {
         fn table_identity(&mut self, id: TableId) {
             if let Some((name, _)) = self.0.get_table_by_id(id) {
                 self.relation_identity(name);

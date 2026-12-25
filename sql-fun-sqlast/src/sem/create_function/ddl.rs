@@ -1,20 +1,15 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::context::TypeId;
-use crate::sem::create_function::FunctionDeclarationOutcome;
-use crate::sem::create_function::ImplicitShell;
 use crate::{
     AstAndContextPair, StringSpan,
-    ast::{
-        Dialect, TypeName,
-        ddl::{Function as AstFunction, FunctionOption as AstFunctionOption},
-    },
-    context::ParseContext,
+    ast::{Dialect, Function as AstFunction, FunctionOption as AstFunctionOption, TypeName},
+    context::{ParseContext, TypeId},
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateFunction,
         FunctionOverloadCollection, FunctionParam, FunctionVolatility, LanguageDefinition,
         OverloadVariant, ParallelSafety, ProcedureAttribute, SemAst, TypeDefinition, TypeReference,
+        create_function::{FunctionDeclarationOutcome, ImplicitShell},
         problem::CreationProblem,
     },
 };
@@ -491,7 +486,7 @@ mod implicit_shell_tests {
         },
         names::FullName,
         sem::{CreateFunction, OwnershipIdentity, SemAst, TypeReference},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
     };
 
     #[rstest::rstest]

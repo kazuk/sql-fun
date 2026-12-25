@@ -1,4 +1,4 @@
-use sql_fun_server_api::SqlFunServerApiError;
+use ::sql_fun_server_api::SqlFunServerApiError;
 
 #[derive(serde::Deserialize)]
 pub struct JsonRpcRequest {

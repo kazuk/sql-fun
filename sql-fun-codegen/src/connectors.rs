@@ -5,9 +5,9 @@ use crate::{QueryRequirement, row_builder::RowBuilder, rust_syn::ParameterBindin
 
 use std::str::FromStr;
 
-use proc_macro2::{Span, TokenStream};
-use sql_fun_core::{SqlDialect, lockfile::LockfileStatement};
-use syn::{Ident, LitInt, LitStr};
+use ::proc_macro2::{Span, TokenStream};
+use ::sql_fun_core::{SqlDialect, lockfile::LockfileStatement};
+use ::syn::{Ident, LitInt, LitStr};
 
 use crate::{QueryFunctionSpec, error::SqlFunCodegenError, rust_syn::GeneratedIdentifiers};
 

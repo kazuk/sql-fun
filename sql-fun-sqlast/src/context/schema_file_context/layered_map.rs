@@ -2,6 +2,7 @@ pub(in crate::context) mod fdw;
 pub(in crate::context) mod routine_catalog;
 pub(in crate::context) mod server;
 pub(in crate::context) mod type_catalog;
+
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
 
@@ -168,7 +169,7 @@ mod tests {
             schema_file_context::layered_map::{LayeredCatalogMap, RekeyError},
         },
         names::FullName,
-        test_helpers::{schema_creation::postgres, source_span},
+        test_helpers::{postgres, source_span},
     };
 
     #[test]

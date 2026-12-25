@@ -9,12 +9,10 @@ use crate::{
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
-        ForeignTableId, ParseContext, PartitionChild, SemAst, SemScalarExpr, SourcePathWithSpan,
-        TableId, TypeReference, ViewId,
+        ForeignTableId, ParseContext, PartitionChild, SemAst, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, SourcePathWithSpan, TableId, TypeReference, ViewId,
         problem::TriggerProblem,
-        traversal::{
-            ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
-        },
+        traversal::{ColumnRenamer, RelationRenamer, optional},
     },
 };
 
@@ -800,13 +798,17 @@ impl CreateTrigger {
 #[cfg(test)]
 mod test_retains_resolved_old_new_bindings_and_body_dependencies {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, names::FullName, test_helpers::trigger as test_helpers};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::names::FullName;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers;
 
     #[cfg(feature = "sqlite")]
     #[test]
     fn retains_resolved_old_new_bindings_and_body_dependencies() -> testresult::TestResult {
-        let mut context = test_helpers::catalog(Dialect::sqlite());
-        let statement = test_helpers::resolve(
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
+        let statement = test_helpers::trigger_resolve(
             "CREATE TRIGGER audit AFTER UPDATE ON items BEGIN SELECT OLD.id, NEW.id; INSERT INTO other(id) VALUES(NEW.id); END",
             &mut context,
         )?;
@@ -952,30 +954,32 @@ impl CreateTrigger {
 #[cfg(test)]
 mod test_named_lookup_and_target_links_agree_across_layers {
     #[cfg(feature = "sqlite")]
-    use crate::{context::ViewInfoRead as ContextViewInfoRead, sem::SemAst};
+    use crate::context::ViewInfoRead as ContextViewInfoRead;
+    #[cfg(feature = "sqlite")]
+    use crate::sem::SemAst;
 
     use crate::{
         ast::Dialect,
         context::{ParseContext, TableInfoRead, TriggerInfoRead},
         names::FullName,
         sem::TriggerIdentity,
-        test_helpers::trigger as test_helpers,
+        test_helpers,
     };
 
     #[test]
     fn named_lookup_and_target_links_agree_across_layers() -> testresult::TestResult {
-        let root = test_helpers::catalog(Dialect::postgres()).freeze();
-        let parent = test_helpers::layer(&root);
-        let parent = test_helpers::apply(
+        let root = test_helpers::trigger_catalog(Dialect::postgres()).freeze();
+        let parent = test_helpers::trigger_layer(&root);
+        let parent = test_helpers::trigger_apply(
             "CREATE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
             parent,
         )?
         .into_context();
         let parent = parent.freeze();
-        let sibling = test_helpers::layer(&parent);
-        let child = test_helpers::apply(
+        let sibling = test_helpers::trigger_layer(&parent);
+        let child = test_helpers::trigger_apply(
             "CREATE TRIGGER second BEFORE UPDATE ON items EXECUTE FUNCTION audit_fn()",
-            test_helpers::layer(&parent),
+            test_helpers::trigger_layer(&parent),
         )?
         .into_context();
         let target = FullName::with_schema("public", "items");
@@ -1007,7 +1011,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
                 .len(),
             1
         );
-        let child = test_helpers::apply("CREATE OR REPLACE TRIGGER audit BEFORE UPDATE ON items EXECUTE FUNCTION audit_fn('changed')", child)?.into_context();
+        let child = test_helpers::trigger_apply("CREATE OR REPLACE TRIGGER audit BEFORE UPDATE ON items EXECUTE FUNCTION audit_fn('changed')", child)?.into_context();
         assert_eq!(
             child
                 .get_table_impl(&target)
@@ -1039,7 +1043,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
                 .arguments()
                 .is_empty()
         );
-        let descendant = test_helpers::layer(&child.freeze());
+        let descendant = test_helpers::trigger_layer(&child.freeze());
         assert_eq!(
             descendant
                 .get_table_impl(&target)
@@ -1050,7 +1054,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
             2
         );
         assert!(
-            test_helpers::apply(
+            test_helpers::trigger_apply(
                 "CREATE TRIGGER audit BEFORE UPDATE ON items EXECUTE FUNCTION audit_fn()",
                 sibling
             )
@@ -1087,14 +1091,15 @@ mod test_named_lookup_and_target_links_agree_across_layers {
                 .contains("NEW.missing")
         );
 
-        let root = test_helpers::catalog(Dialect::sqlite()).freeze();
+        let root = test_helpers::trigger_catalog(Dialect::sqlite()).freeze();
         let key = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
-        let invalid = test_helpers::apply(invalid, test_helpers::layer(&root))?;
+        let invalid = test_helpers::trigger_apply(invalid, test_helpers::trigger_layer(&root))?;
         assert!(matches!(invalid.ast(), SemAst::UnresolvedStatement));
         assert!(!invalid.context().problems().is_empty());
         assert!(invalid.context().trigger(&key).is_none());
 
-        let context = test_helpers::apply(valid, test_helpers::layer(&root))?.into_context();
+        let context =
+            test_helpers::trigger_apply(valid, test_helpers::trigger_layer(&root))?.into_context();
         let trigger = context.trigger(&key).unwrap();
         assert!(
             trigger.dependencies().tables().contains(
@@ -1112,28 +1117,28 @@ mod test_named_lookup_and_target_links_agree_across_layers {
     #[cfg(feature = "sqlite")]
     #[test]
     fn sqlite_duplicate_namespace_and_if_not_exists() -> testresult::TestResult {
-        let root = test_helpers::catalog(Dialect::sqlite()).freeze();
-        let context = test_helpers::apply(
+        let root = test_helpers::trigger_catalog(Dialect::sqlite()).freeze();
+        let context = test_helpers::trigger_apply(
             "CREATE TRIGGER Audit AFTER UPDATE ON items BEGIN SELECT NEW.id; END",
-            test_helpers::layer(&root),
+            test_helpers::trigger_layer(&root),
         )?
         .into_context();
         let key = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
         assert!(context.trigger(&key).is_some());
         let frozen = context.freeze();
         assert!(
-            test_helpers::apply(
+            test_helpers::trigger_apply(
                 "CREATE TRIGGER AUDIT AFTER UPDATE ON other BEGIN SELECT NEW.id; END",
-                test_helpers::layer(&frozen)
+                test_helpers::trigger_layer(&frozen)
             )
             .is_ok_and(|pair| matches!(
                 pair.ast(),
                 crate::sem::SemAst::UnresolvedStatement
             ) && !pair.context().problems().is_empty())
         );
-        let context = test_helpers::apply(
+        let context = test_helpers::trigger_apply(
             "CREATE TRIGGER IF NOT EXISTS AUDIT AFTER UPDATE ON other BEGIN SELECT NEW.id; END",
-            test_helpers::layer(&frozen),
+            test_helpers::trigger_layer(&frozen),
         )?
         .into_context();
         assert_eq!(
@@ -1165,13 +1170,14 @@ mod test_named_lookup_and_target_links_agree_across_layers {
         #[case] dialect: Dialect,
         #[case] sql: &str,
     ) -> testresult::TestResult {
-        let root = test_helpers::catalog(dialect).freeze();
+        let root = test_helpers::trigger_catalog(dialect).freeze();
         let target = if dialect == Dialect::sqlite() {
             FullName::with_schema("main", "item_view")
         } else {
             FullName::with_schema("public", "item_view")
         };
-        let context = test_helpers::apply(sql, test_helpers::layer(&root))?.into_context();
+        let context =
+            test_helpers::trigger_apply(sql, test_helpers::trigger_layer(&root))?.into_context();
         let view = ContextViewInfoRead::get_view_impl(&context, &target).unwrap();
         let references = view.triggers().unwrap();
         assert_eq!(references.names().len(), 1);
@@ -1232,7 +1238,7 @@ impl TriggerDependencies {
         }
     }
 }
-impl crate::sem::traversal::SemanticVisitorMut for TriggerDependencies {
+impl crate::sem::SemanticVisitorMut for TriggerDependencies {
     fn table_identity(&mut self, id: TableId) {
         if !self.tables.contains(&id) {
             self.tables.push(id);

@@ -1,5 +1,15 @@
 #[cfg(feature = "sqlite")]
-use crate::syn::sqlite::{Expr, IndexedColumn, Name, ResolveType, SortOrder, SortedColumn};
+use crate::syn::sqlite::Expr;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::IndexedColumn;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::Name;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::ResolveType;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::SortOrder;
+#[cfg(feature = "sqlite")]
+use crate::syn::sqlite::SortedColumn;
 
 /// primary key constraint
 #[derive(Debug, derive_getters::Getters)]
@@ -601,7 +611,11 @@ impl TableConstraint {
 #[cfg(test)]
 mod test_constraint_conversion {
     #[cfg(feature = "sqlite")]
-    use crate::syn::sqlite::constraints::{ColumnConstraint, GeneratedColumnType, TableConstraint};
+    use crate::syn::sqlite::constraints::ColumnConstraint;
+    #[cfg(feature = "sqlite")]
+    use crate::syn::sqlite::constraints::GeneratedColumnType;
+    #[cfg(feature = "sqlite")]
+    use crate::syn::sqlite::constraints::TableConstraint;
     #[cfg(feature = "sqlite")]
     use crate::test_helpers::SqliteSynBuilder;
     use ::turso_parser::ast::{

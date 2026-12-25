@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod test_helpers;
+
 use crate::{
     Collection, TcpJsonRpcClientAsync, TypedResponseError,
     payloads::{SqlToken, TokenizeSqlArgs},
@@ -101,9 +104,6 @@ mod tests {
         assert!(collection.token_stream("", SqlDialect::PostgreSQL).is_err());
     }
 }
-
-#[cfg(test)]
-mod test_helpers;
 
 #[cfg(test)]
 mod transport_tests {

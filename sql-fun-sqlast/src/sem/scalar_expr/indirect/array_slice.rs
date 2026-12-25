@@ -1,10 +1,8 @@
 use crate::sem::{
-    AnalysisError, ParseContext, SemScalarExpr, TypeReference,
+    AnalysisError, ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
     parameter_resolution::ParameterResolution,
     scalar_expr::indirect::IndirectionExpr,
-    traversal::{
-        ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, optional, visit_optional,
-    },
+    traversal::{ColumnReferenceKind, optional, visit_optional},
 };
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]

@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use crate::context::{ForeignDataWrapperId, ForeignServerBinding, ForeignServerId};
 use crate::{
     context::{
-        ExtensionInfoRead, ForeignServerInfoRead, ParseContext,
+        ExtensionInfoRead, ForeignDataWrapperId, ForeignServerBinding, ForeignServerId,
+        ForeignServerInfoRead, ParseContext,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -218,11 +218,9 @@ mod test_foreign_data_removal {
         },
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, TypeReference},
+        test_helpers,
         test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            query,
-            schema_creation::child,
-            statements::schema_postgres,
+            apply_ownership_sql, ownership_context, schema_creation_child as child, schema_postgres,
         },
     };
 
@@ -275,7 +273,7 @@ mod test_foreign_data_removal {
 
     #[test]
     fn wrapper_callbacks_have_distinct_removal_semantics() -> testresult::TestResult {
-        let mut base = query::catalog();
+        let mut base = test_helpers::catalog();
         base.setup_type(TypeReference::from_master_type_name("oid"));
         let mut catalog = schema_postgres(
             r#"CREATE FUNCTION public.check_options(text[], oid) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
@@ -327,7 +325,7 @@ mod test_foreign_data_removal {
 
     #[test]
     fn inherited_validator_promotes_removal_to_wrapper_extension() -> testresult::TestResult {
-        let mut base = query::catalog();
+        let mut base = test_helpers::catalog();
         base.setup_type(TypeReference::from_master_type_name("oid"));
         let parent = schema_postgres(
             "CREATE EXTENSION wrappers;

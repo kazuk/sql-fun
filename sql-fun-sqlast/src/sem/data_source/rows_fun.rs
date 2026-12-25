@@ -4,13 +4,12 @@ use crate::{
     names::{AliasName, ColumnName as NamesColumnName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, DataSource, FuncCallExpr, Nullable, QueryName,
-        ScalarAnalysisContext, SemScalarExpr, TableFunctionProblem, WildcardRowsFunction,
-        WildcardRowsSource, WithClause,
+        ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        TableFunctionProblem, WildcardRowsFunction, WildcardRowsSource, WithClause,
         data_source::{
             ColumnCandidates, ProjectionColumn, TableFunctionOutput,
             function_columns::OutputColumnNames, projection::ProjectionColumns,
         },
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 use ::sql_fun_core::IVec;
@@ -78,7 +77,7 @@ impl DataSourceRowFunctions {
 
 #[cfg(test)]
 mod test_preserves_distinct_rows_function_names_with_equal_signatures {
-    use crate::test_helpers::query::table_function_query;
+    use crate::test_helpers::table_function_query;
 
     #[test]
     fn preserves_distinct_rows_function_names_with_equal_signatures() {
@@ -151,17 +150,17 @@ enum RowsFromSource {
 
 #[cfg(test)]
 mod test_preserves_existing_invocation_wire_shape {
-    use crate::{
-        sem::DataSourceRowsFromFunc,
-        test_helpers::{rows_from, sampling},
-    };
+    use crate::{sem::DataSourceRowsFromFunc, test_helpers};
 
     #[test]
     fn preserves_existing_invocation_wire_shape() {
-        let mut context = sampling::context();
-        let query =
-            sampling::query("SELECT r.v FROM ROWS FROM(scalar507(1)) r(v)", &mut context).unwrap();
-        let source = rows_from::source(&query, "r");
+        let mut context = test_helpers::sampling_context();
+        let query = test_helpers::sampling_query(
+            "SELECT r.v FROM ROWS FROM(scalar507(1)) r(v)",
+            &mut context,
+        )
+        .unwrap();
+        let source = test_helpers::source(&query, "r");
         let value = ::serde_json::to_value(&source.functions()[0]).unwrap();
         assert!(value["source"].get("CallTableFunc").is_some());
         let restored: DataSourceRowsFromFunc = ::serde_json::from_value(value).unwrap();
@@ -306,16 +305,12 @@ impl DataSourceRowFunctions {
 
 #[cfg(test)]
 mod test_visits_unselected_operands_and_preserves_parameter_domains {
-    use crate::{
-        context::ParseContext,
-        sem::PgBuiltInType,
-        test_helpers::{rows_from, sampling},
-    };
+    use crate::{context::ParseContext, sem::PgBuiltInType, test_helpers};
 
     #[test]
     fn visits_unselected_operands_and_preserves_parameter_domains() {
-        let mut context = sampling::context();
-        let query = sampling::query(
+        let mut context = test_helpers::sampling_context();
+        let query = test_helpers::sampling_query(
             "SELECT r.v FROM ROWS FROM(COALESCE($1::int,1),CAST($2 AS int)) r(v,unused)",
             &mut context,
         )
@@ -335,8 +330,9 @@ mod test_visits_unselected_operands_and_preserves_parameter_domains {
             (1, PgBuiltInType::bool()),
             (2, PgBuiltInType::int4())
         ])));
-        let parameters: std::collections::BTreeMap<_, _> =
-            rows_from::parameter_bindings(&query).into_iter().collect();
+        let parameters: std::collections::BTreeMap<_, _> = test_helpers::parameter_bindings(&query)
+            .into_iter()
+            .collect();
         assert_eq!(
             parameters,
             std::collections::BTreeMap::from([
@@ -424,7 +420,7 @@ impl DataSourceRowFunctions {
 mod test_preserves_ordinality_and_join_nullability {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::query::{output_type, table_function_query},
+        test_helpers::{output_type, table_function_query},
     };
 
     #[rstest::rstest]
@@ -464,7 +460,7 @@ mod test_preserves_ordinality_and_join_nullability {
 
 #[cfg(test)]
 mod test_composes_multiple_record_calls_in_written_order {
-    use crate::{sem::PgBuiltInType, test_helpers::query::table_function_query};
+    use crate::{sem::PgBuiltInType, test_helpers::table_function_query};
 
     #[test]
     fn composes_multiple_record_calls_in_written_order() {
@@ -612,7 +608,7 @@ struct FromExpressionValidator<'a, C> {
     root_depth: usize,
     invalid: bool,
 }
-impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for FromExpressionValidator<'_, C> {
+impl<C: ParseContext> crate::sem::SemanticVisitorMut for FromExpressionValidator<'_, C> {
     fn walk_source_column_values(&self) -> bool {
         false
     }
@@ -674,20 +670,17 @@ impl DataSourceRowsFromFunc {
 
 #[cfg(test)]
 mod test_retains_rejected_expression_and_its_operands {
-    use crate::{
-        sem::DataSourceRowFunctions,
-        test_helpers::{rows_from, sampling},
-    };
+    use crate::{sem::DataSourceRowFunctions, test_helpers};
 
     #[test]
     fn retains_rejected_expression_and_its_operands() {
-        let mut context = sampling::context();
-        let query = sampling::query(
+        let mut context = test_helpers::sampling_context();
+        let query = test_helpers::sampling_query(
             "SELECT 1 FROM ROWS FROM(COALESCE(set507(1),0)) r",
             &mut context,
         )
         .unwrap();
-        let source = rows_from::source(&query, "r");
+        let source = test_helpers::source(&query, "r");
         assert!(source.functions()[0].has_invalid_expression());
         assert!(matches!(
             source.functions()[0].value().unwrap(),
@@ -705,13 +698,13 @@ mod test_retains_rejected_expression_and_its_operands {
         #[case] argument: &str,
         #[case] invalid: bool,
     ) {
-        let mut context = rows_from::deferred_returns_context();
-        let query = sampling::query(
+        let mut context = test_helpers::deferred_returns_context();
+        let query = test_helpers::sampling_query(
             &format!("SELECT 1 FROM ROWS FROM(CAST(pending508(n => {argument}) AS int)) r"),
             &mut context,
         )
         .unwrap();
-        let source = rows_from::source(&query, "r");
+        let source = test_helpers::source(&query, "r");
         let element = &source.functions()[0];
         assert!(!element.has_pending_placement());
         assert_eq!(element.has_invalid_expression(), invalid);
@@ -802,13 +795,13 @@ mod test_retains_expression_binding_and_serialization {
     use crate::{
         names::AliasName,
         sem::{DataSourceRowFunctions, PgBuiltInType},
-        test_helpers::{rows_from, sampling},
+        test_helpers,
     };
 
     #[test]
     fn retains_expression_binding_and_serialization() {
-        let mut context = sampling::context();
-        let query = sampling::query(
+        let mut context = test_helpers::sampling_context();
+        let query = test_helpers::sampling_query(
             "SELECT r.v FROM ROWS FROM(CAST(1 AS int)) r(v)",
             &mut context,
         )
@@ -819,7 +812,7 @@ mod test_retains_expression_binding_and_serialization {
             "{:?}",
             context.reported_problems()
         );
-        let source = rows_from::source(&query, "r");
+        let source = test_helpers::source(&query, "r");
         assert!(source.functions()[0].source().is_none());
         assert!(source.functions()[0].value().is_some());
         let restored: DataSourceRowFunctions =
@@ -843,7 +836,7 @@ mod test_retains_expression_binding_and_serialization {
     #[case::coalesce("COALESCE(NULL::int,1)")]
     #[case::cast("CAST(1 AS int)")]
     fn legacy_entry_retains_special_expression(#[case] expression: &str) {
-        let source = rows_from::legacy_element(expression, sampling::context());
+        let source = test_helpers::legacy_element(expression, test_helpers::sampling_context());
         assert!(source.source().is_none());
         assert!(source.value().is_some());
         assert!(!source.has_invalid_expression());

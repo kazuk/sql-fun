@@ -119,8 +119,10 @@ impl MappingEffect {
     }
 
     fn resolve(syntax: &UserMapping, target: &MappingTarget, context: &impl ParseContext) -> Self {
-        use MappingEffect::{Drop, Reject, Skip};
-        use UserMappingOperation as Operation;
+        use self::{
+            MappingEffect::{Drop, Reject, Skip},
+            UserMappingOperation as Operation,
+        };
         let missing = |problem| {
             if matches!(syntax.operation(), Operation::Drop) && syntax.conditional() {
                 Skip
@@ -214,9 +216,7 @@ mod tests {
         },
         sem::{MappingEffect, MappingTarget, PrivilegeRole, SemAst},
         test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_creation::child,
-            statements::schema_postgres,
+            apply_ownership_sql, ownership_context, schema_creation_child as child, schema_postgres,
         },
     };
     use ::sql_fun_core::analysis_problem::{AnalysisProblem, UserMappingProblem};

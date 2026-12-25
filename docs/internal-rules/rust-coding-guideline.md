@@ -60,37 +60,26 @@ solution that yields **the fewest moving parts** and
 
 ## module structure
 
-Basic structure defined in bellow.
+Place all file module declarations together after the module documentation
+and inner attributes. Follow them with re-exports, imports and definitions.
+Keep each attribute and doc comment with the item it describes.
+
+Use private submodules and explicitly re-export the items other modules need.
+Do not declare `pub(crate) mod` or widen module visibility to avoid this rule.
+For costly test helpers, use `pub(super) mod heavy;` under the crate's
+`test_helpers` module. Re-export the required items inside `heavy` so callers
+can see the cost.
 
 ```rust
+mod input;
+mod output;
 
-// all separated file sub module list in head of module 
-mod sub_module1;
-mod sub_module2;
+pub use self::output::Report;
 
-// re-exporting symbol definitions
-//   `self::` specifier is required
-pub use self::sub_module1::{SomeWhat, OtherSomeWhat};
-
-// importing item from sub modules
-//   `self::` specifiter is required
-use self::sub_module2::{Foo,Bar};
-
-// crate internal import
-//   `crate::` specifier is required
-use crate::foo::bar::{Baz};
-
-// imports from `std` 
-use std::io::Error as IoError;
-// external create import `::crate-name` required
+use self::input::{Reader, Source};
+use crate::{config::Options, names::Name};
 use ::url::Url;
-
-// item definitions goes here.
-// - function
-// - enum
-// - struct
-// - inline module 
-
+use std::io::Error as IoError;
 ```
 
 ### Module file paths
@@ -167,6 +156,10 @@ than `pub` inside a private module.
   names or import paths.
 
 ### Test placement
+
+Inline modules are prohibited except for focused tests. Give each inline
+test module its own `#[cfg(test)]` guard, even when an enclosing module
+already has one. Keep additional feature or platform guards separate.
 
 - **Test placement is mandatory (MUST), not a stylistic preference.**
   Unit tests MUST be placed immediately after the implementation block or
@@ -406,6 +399,16 @@ fn parses_integer_with_surrounding_whitespace(
 
 ### Importing items
 
+For imports and re-exports, use `self::` for child modules, including private
+children, and `crate::` for other paths within the crate. Use `std::` for
+the standard library and `::crate_name::` for external crates. Apply these
+rules to each root of a grouped import, including aliases. A scoped group
+supplies the prefix for all its branches. A local `macro_rules!` definition
+can be re-exported by its bare name in the same scope.
+
+The formatting step groups compatible declarations by crate. Keep distinct
+visibility and conditional compilation boundaries intact.
+
 Import items from the current crate at the module boundary. Use their local
 names for types, trait bounds, generic arguments, impl targets, expressions,
 patterns, constants and functions. This concentrates module dependencies in
@@ -465,7 +468,7 @@ Generated and vendored source files are excluded from the maintained-source scan
   Do NOT!
 
     ```rust
-    use serde::Deserialize;
+    use ::serde::Deserialize;
 
     #[derive(Deserialize)]
     pub struct SomeWhat(String)
@@ -494,7 +497,7 @@ Generated and vendored source files are excluded from the maintained-source scan
   Do NOT!
 
     ```rust
-    use anyhow::Result;
+    use ::anyhow::Result;
     ```
 
 ## for `lib.rs`

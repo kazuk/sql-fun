@@ -10,42 +10,49 @@
 #![doc = include_str!("lib.md")]
 
 pub mod ast;
-pub mod catalog_objects;
-pub mod context;
-pub mod engine_specific;
-pub mod names;
-pub mod sem;
-pub mod syn;
-
 #[cfg(test)]
 mod ast_integration_tests;
 mod cache_context;
+pub mod catalog_objects;
+pub mod context;
+mod create_access_method;
+pub mod engine_specific;
 mod error;
+mod event_trigger;
 mod identifier;
+pub mod names;
+mod operator_lookup;
 mod parse_statements;
 mod placeholdered_sql;
 mod schema_dump_file;
+pub mod sem;
 mod sql_file;
 mod sql_tokens;
-
 #[cfg(feature = "sqlite")]
 mod sqlite;
 #[cfg(all(feature = "sqlite", feature = "workaround_turso_9791"))]
 mod sqlite_parser;
 mod stack;
+pub mod syn;
+pub mod test_helpers;
 mod trie_map;
 
 #[cfg(feature = "sqlite")]
-pub use self::sqlite::{SqliteDialect, SqliteLexer, SqliteToken};
-pub use self::{cache_context::CacheContext, sql_file::SqlFileSnapshot};
+pub use self::sqlite::SqliteDialect;
+#[cfg(feature = "sqlite")]
+pub use self::sqlite::SqliteLexer;
+#[cfg(feature = "sqlite")]
+pub use self::sqlite::SqliteToken;
 pub use self::{
+    cache_context::CacheContext,
     parse_statements::{ParseStatementError, parse_statements},
     placeholdered_sql::PlaceholderedSqlRenderError,
     schema_dump_file::{ParseDumpFileError, ParsedSchemaDump},
+    sql_file::SqlFileSnapshot,
     sql_tokens::{TokenizeSqlError, tokenize_sql},
     trie_map::TrieMap,
 };
-pub use sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
+pub use ::sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
 
 use crate::{
     ast::{Dialect, Statement, StatementNode, TryFromWithTokens},
@@ -58,7 +65,7 @@ use crate::{
     syn::{ListOpt, ParseResult, ScanToken},
 };
 
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 use std::{io::SeekFrom, path::Path, string::String as StdString};
 
@@ -185,10 +192,8 @@ impl PostgresDialect {
 #[cfg(test)]
 mod test_schema_content_hash {
     use crate::{
-        PostgresDialect,
-        ast::Dialect,
-        context::BaseParseContext,
-        test_helpers::{TestParseContext, schema_content_hash as test_helpers},
+        PostgresDialect, ast::Dialect, context::BaseParseContext, test_helpers,
+        test_helpers::TestParseContext,
     };
 
     use ::sql_fun_core::Hasher;
@@ -435,7 +440,7 @@ mod test_extension_function_attributes {
         },
         names::{FullName, SchemaName},
         sem::{FunctionVolatility, OwnershipIdentity, ParallelSafety, PgBuiltInType},
-        test_helpers::{ownership::ownership_context, schema_content_hash::schema_file},
+        test_helpers::{ownership_context, schema_file},
     };
 
     // Exercise the real extension loader, including its search path and the
@@ -592,8 +597,6 @@ impl StringSpan {
     }
 }
 
-pub mod test_helpers;
-
 #[cfg(test)]
 mod tests {
 
@@ -602,11 +605,11 @@ mod tests {
         syn::{ListOpt, Opt},
     };
 
-    use testresult::TestResult;
+    use ::testresult::TestResult;
 
     #[ctor::ctor(unsafe)]
     fn init_tracing() {
-        use tracing_subscriber::{
+        use ::tracing_subscriber::{
             EnvFilter,
             fmt::format::{FmtSpan, debug_fn},
         };

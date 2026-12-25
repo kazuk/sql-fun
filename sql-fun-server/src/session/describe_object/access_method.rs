@@ -9,11 +9,13 @@ use ::sql_fun_server_api::payloads::{
     DescribeAccessMethodAttributes, DescribeAccessMethodKind, DescribeLocation, DescribeMetadata,
     DescribeReference,
 };
-use ::sql_fun_sqlast::context::{
-    BaseParseContext,
-    dependency::{DependencyEdge, DependencyIdentity},
+use ::sql_fun_sqlast::{
+    context::{
+        BaseParseContext,
+        dependency::{DependencyEdge, DependencyIdentity},
+    },
+    sem::{AccessMethodDefinition, AccessMethodKind},
 };
-use ::sql_fun_sqlast::sem::{AccessMethodDefinition, AccessMethodKind};
 
 pub(super) struct AccessMethodTarget<'a> {
     catalog: &'a dyn BaseParseContext,

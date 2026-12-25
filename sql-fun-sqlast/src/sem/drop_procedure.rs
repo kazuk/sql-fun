@@ -135,7 +135,7 @@ impl DropProcedure {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_helpers::ownership::{apply_ownership_sql, ownership_context};
+    use crate::test_helpers::{apply_ownership_sql, ownership_context};
 
     #[test]
     fn preserves_ordered_bindings_even_when_removal_is_rejected() -> testresult::TestResult {

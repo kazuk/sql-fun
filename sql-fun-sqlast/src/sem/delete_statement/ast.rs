@@ -37,20 +37,21 @@ mod test_analyzes_unused_cte_and_resets_statement_parameter_state {
         ast::Dialect,
         context::ParseContext,
         sem::{PgBuiltInType, ResultColumn},
-        test_helpers::{delete as test_helpers, delete::catalog},
+        test_helpers,
+        test_helpers::delete_catalog as catalog,
     };
 
     #[test]
     fn analyzes_unused_cte_and_resets_statement_parameter_state() {
         let mut context = catalog(Dialect::postgres());
-        test_helpers::resolve(
+        test_helpers::delete_resolve(
             "WITH d AS (DELETE FROM items WHERE $1) SELECT 1",
             &mut context,
             Dialect::postgres(),
         )
         .unwrap();
         assert!(context.parameter_constraints().parameter(1).is_some());
-        let result = test_helpers::resolve(
+        let result = test_helpers::delete_resolve(
             "DELETE FROM items RETURNING id",
             &mut context,
             Dialect::postgres(),
@@ -128,7 +129,7 @@ impl DeleteStatement {
 #[cfg(test)]
 mod test_retains_delete_bindings {
 
-    use crate::{ast::Dialect, test_helpers::delete::analyze};
+    use crate::{ast::Dialect, test_helpers::delete_analyze as analyze};
 
     #[rstest::rstest]
     #[case::plain("DELETE FROM items")]
@@ -211,7 +212,7 @@ mod test_respects_delete_capabilities {
         names::FullName,
         parse_statements,
         sem::{CreateView, SemAst, ViewDeleteSupport, ViewLike},
-        test_helpers::{create_cache_context, delete::catalog},
+        test_helpers::{create_cache_context, delete_catalog as catalog},
     };
 
     #[rstest::rstest]
@@ -288,10 +289,7 @@ mod test_respects_delete_capabilities {
 #[cfg(test)]
 mod test_retains_destination_lookup_outcome {
 
-    use crate::{
-        ast::Dialect,
-        test_helpers::{delete as test_helpers, delete::catalog},
-    };
+    use crate::{ast::Dialect, test_helpers, test_helpers::delete_catalog as catalog};
 
     #[rstest::rstest]
     #[case::missing("DELETE FROM absent WHERE $1::boolean RETURNING absent.id", false)]
@@ -299,7 +297,8 @@ mod test_retains_destination_lookup_outcome {
     #[case::found("DELETE FROM items RETURNING id", true)]
     fn retains_destination_lookup_outcome(#[case] sql: &str, #[case] found: bool) {
         let mut context = catalog(Dialect::postgres());
-        let statement = test_helpers::resolve(sql, &mut context, Dialect::postgres()).unwrap();
+        let statement =
+            test_helpers::delete_resolve(sql, &mut context, Dialect::postgres()).unwrap();
         let delete = statement.as_delete().unwrap();
         assert_eq!(delete.target_found(), found);
         assert_eq!(context.reported_problem_count() == 0, found);
@@ -352,15 +351,17 @@ impl DeleteStatement {
 #[cfg(test)]
 mod test_sqlite_index_hint_belongs_to_the_target {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        ast::Dialect,
-        context::ParseContext,
-        names::ColumnName,
-        test_helpers::{
-            delete as test_helpers,
-            delete::{analyze, catalog},
-        },
-    };
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::context::ParseContext;
+    #[cfg(feature = "sqlite")]
+    use crate::names::ColumnName;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::delete_analyze as analyze;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::delete_catalog as catalog;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -378,7 +379,7 @@ mod test_sqlite_index_hint_belongs_to_the_target {
             &IndexElementCollection::from_column_names(&vec![ColumnName::from("id")].into()),
         );
         let mut context = context.apply_create_index(&index).unwrap();
-        let result = test_helpers::resolve(
+        let result = test_helpers::delete_resolve(
             "DELETE FROM items INDEXED BY items_idx RETURNING id",
             &mut context,
             Dialect::sqlite(),
@@ -492,10 +493,11 @@ impl DeleteStatement {
 #[cfg(test)]
 mod test_sqlite_delete {
     #[cfg(feature = "sqlite")]
-    use crate::{
-        ast::Dialect,
-        test_helpers::{delete as test_helpers, delete::analyze},
-    };
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::delete_analyze as analyze;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -507,7 +509,7 @@ mod test_sqlite_delete {
     #[case::not_indexed("DELETE FROM items NOT INDEXED RETURNING id")]
     #[case::parameter("DELETE FROM items WHERE ?1 RETURNING ?2")]
     fn sqlite_delete(#[case] sql: &str) {
-        test_helpers::sqlite_accepts(sql);
+        test_helpers::delete_sqlite_accepts(sql);
         let (statement, context) = analyze(sql, Dialect::sqlite());
         assert_eq!(
             context.reported_problem_count(),
@@ -554,7 +556,13 @@ impl DeleteStatement {
 #[cfg(test)]
 mod test_sqlite_delete_cte_reports_an_unsupported_operation {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, parse_statements, sem::SemAst, test_helpers::delete::catalog};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::parse_statements;
+    #[cfg(feature = "sqlite")]
+    use crate::sem::SemAst;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::delete_catalog as catalog;
 
     #[cfg(feature = "sqlite")]
     #[test]

@@ -177,9 +177,7 @@ impl<'a> MergedProjection<'a> {
 #[cfg(test)]
 mod test_full_join_using_keeps_merged_key_and_order {
 
-    use crate::{
-        names::FullName, sem::PgBuiltInType, test_helpers::query::source_namespace_statement,
-    };
+    use crate::{names::FullName, sem::PgBuiltInType, test_helpers::source_namespace_statement};
 
     #[rstest::rstest]
     #[case::star("SELECT * FROM a.t FULL JOIN b.t USING(id)")]
@@ -894,7 +892,7 @@ impl<'a> WildcardProjection<'a> {
 
 #[cfg(test)]
 mod test_expands_qualified_join_star {
-    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::insert::analyze};
+    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::insert_analyze as analyze};
 
     #[rstest::rstest]
     #[case::on(
@@ -935,9 +933,7 @@ mod test_expands_qualified_join_star {
 mod test_star_preserves_occurrences_and_output_order {
 
     use crate::{
-        names::FullName,
-        sem::PgBuiltInType,
-        test_helpers::{query::source_namespace_statement, query_source_namespace as test_helpers},
+        names::FullName, sem::PgBuiltInType, test_helpers, test_helpers::source_namespace_statement,
     };
 
     #[rstest::rstest]
@@ -1018,7 +1014,7 @@ mod test_star_preserves_occurrences_and_output_order {
 mod test_qualified_star_expands_only_its_selected_source {
     use crate::{
         sem::PgBuiltInType,
-        test_helpers::query::{output_type, table_function_query},
+        test_helpers::{output_type, table_function_query},
     };
 
     #[rstest::rstest]
@@ -1042,13 +1038,15 @@ mod test_qualified_star_expands_only_its_selected_source {
 #[cfg(test)]
 mod test_wildcard_projection_metadata {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, test_helpers::query::resolve};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::resolve;
 
     use crate::{
         context::ParseContext,
         test_helpers::{
-            query::{source_namespace_statement, table_function_query},
-            wildcard::{RetainedColumnsAssertions as _, WildcardGroupsAssertions as _},
+            RetainedColumnsAssertions as _, WildcardGroupsAssertions as _,
+            source_namespace_statement, table_function_query,
         },
     };
 
@@ -1423,7 +1421,7 @@ impl<'a> WildcardProjection<'a> {
 
 #[cfg(test)]
 mod test_row_source_star_expands_fields_before_positional_member_access {
-    use crate::{context::ParseContext, test_helpers::query::source_namespace_statement};
+    use crate::{context::ParseContext, test_helpers::source_namespace_statement};
 
     #[test]
     fn row_source_star_expands_fields_before_positional_member_access() {

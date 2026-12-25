@@ -1,15 +1,15 @@
 //! Deferred overload relations. Retained ranks are inference facts, not a catalog.
 
-use crate::sem::cast_resolution::CastResolution;
-use crate::sem::parameter_constraints::environment::InferenceEnvironment;
 use crate::{
     CacheContext,
     ast::Dialect,
     sem::{
         CastContext, CommonType, ParseContext, TypeReference,
+        cast_resolution::CastResolution,
         overload_rank::OverloadRank,
         parameter_constraints::{
             ConstraintGraph, InputTypeConstraint, SignatureAlternative, default_types,
+            environment::InferenceEnvironment,
         },
         parameter_resolution::Signature,
         with_stack,
@@ -865,7 +865,7 @@ mod call_facts_tests {
 
     use crate::{
         sem::parameter_constraints::call::{CallFacts, InputTypeConstraint, default_types},
-        test_helpers::parameter_calls as test_helpers,
+        test_helpers,
     };
 
     #[test]
@@ -1036,10 +1036,7 @@ mod tests {
     use crate::{
         sem::{OperatorDefinition, parameter_resolution::Signature},
         test_helpers::{
-            create_cache_context,
-            domain_casts::{
-                context as domain_casts_context, domain as domain_casts_domain, operators,
-            },
+            create_cache_context, domain as domain_casts_domain, domain_casts_context, operators,
         },
     };
 
@@ -1048,7 +1045,7 @@ mod tests {
             ParameterConstraints, PgBuiltInType, TypeReference,
             parameter_constraints::call::{ConstraintGraph, InputTypeConstraint},
         },
-        test_helpers::parameter_calls as test_helpers,
+        test_helpers,
     };
     use std::collections::BTreeMap;
 

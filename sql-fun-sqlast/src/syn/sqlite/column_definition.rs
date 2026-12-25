@@ -1,4 +1,4 @@
-use turso_parser::ast::ColumnDefinition as ColumnDefinitionIn;
+use ::turso_parser::ast::ColumnDefinition as ColumnDefinitionIn;
 
 use crate::syn::sqlite::{Name, NamedColumnConstraint, Type};
 

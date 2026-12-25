@@ -867,7 +867,7 @@ mod test_deparse_errors {
             QueryBody, StatementNode,
         },
         parse_statements,
-        test_helpers::deparse::statement,
+        test_helpers::statement,
     };
 
     #[test]

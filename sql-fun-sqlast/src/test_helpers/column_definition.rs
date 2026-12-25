@@ -1,8 +1,10 @@
 use crate::ast::Dialect;
 
-use crate::names::{FullName, SchemaName};
-use crate::sem::TypeReference;
-use crate::test_helpers::TestParseContext;
+use crate::{
+    names::{FullName, SchemaName},
+    sem::TypeReference,
+    test_helpers::TestParseContext,
+};
 
 pub(crate) fn setup_context() -> TestParseContext {
     let mut context = TestParseContext::default().with_dialect(Dialect::sqlite());
@@ -19,7 +21,9 @@ pub(crate) fn setup_context() -> TestParseContext {
 }
 
 #[cfg(feature = "sqlite")]
-use crate::{SqliteDialect, ast::Table};
+use crate::SqliteDialect;
+#[cfg(feature = "sqlite")]
+use crate::ast::Table;
 
 #[cfg(feature = "sqlite")]
 #[rstest::fixture]

@@ -5,8 +5,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, ColumnCollection, ColumnDefinition, DeclarationCollation,
-        Nullable, ObjectPrivilegeDeclaration, OwnerSpecification, SourcePathWithSpan,
-        TypeReference, WithTypmod, traversal::SemanticVisitor,
+        Nullable, ObjectPrivilegeDeclaration, OwnerSpecification, SemanticVisitor,
+        SourcePathWithSpan, TypeReference, WithTypmod,
     },
 };
 use std::convert::Infallible;

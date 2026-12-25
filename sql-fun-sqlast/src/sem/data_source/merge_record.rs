@@ -2,10 +2,10 @@ use crate::{
     context::ParseContext,
     names::{AliasName, ColumnName, FullName},
     sem::{
-        AliasSpec, AnalysisError, DataSource, Nullable, SemScalarExpr, WithClause,
+        AliasSpec, AnalysisError, DataSource, Nullable, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, WithClause,
         data_source::{ColumnCandidates, ProjectionColumn, QualifiedSource},
         scalar_expr::ColumnReferenceExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -180,7 +180,7 @@ impl MergeRecordDataSource {
 #[cfg(test)]
 mod test_merge_projection_keeps_source_role_and_join_alias {
 
-    use crate::test_helpers::query::source_namespace_statement;
+    use crate::test_helpers::source_namespace_statement;
 
     #[test]
     fn merge_projection_keeps_source_role_and_join_alias() {

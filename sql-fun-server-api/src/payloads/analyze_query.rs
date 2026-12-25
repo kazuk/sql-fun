@@ -1,7 +1,10 @@
+/// Why a top-level SQL operation needs a relation or column.
+pub use ::sql_fun_core::AccessKind;
+
 use crate::payloads::CollectionReference;
 use std::path::PathBuf;
 
-use url::Url;
+use ::url::Url;
 
 use crate::{
     Collection,
@@ -277,9 +280,6 @@ pub struct ParameterDescribe {
 }
 
 impl super::CollectionTraversal for ParameterDescribe {}
-
-/// Why a top-level SQL operation needs a relation or column.
-pub use ::sql_fun_core::AccessKind;
 
 /// Resolved SQL-visible object name, preserving logical identifier components.
 #[cfg_attr(feature = "openrpc-schema", derive(schemars::JsonSchema))]

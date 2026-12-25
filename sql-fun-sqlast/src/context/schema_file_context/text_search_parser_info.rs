@@ -102,7 +102,8 @@ mod tests {
             OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserDefinition,
             TextSearchParserFailure, TypeReference,
         },
-        test_helpers::{TestParseContext, ownership::apply_ownership_sql, schema_creation},
+        test_helpers,
+        test_helpers::{TestParseContext, apply_ownership_sql},
     };
 
     const OPTIONS: &str =
@@ -117,14 +118,14 @@ mod tests {
                 false,
             ));
         }
-        Ok(schema_creation::apply(
-            schema_creation::child(base.freeze()),
+        Ok(test_helpers::apply(
+            test_helpers::schema_creation_child(base.freeze()),
             include_str!("../../../../tests/sqlast-regressions/text-search-parsers.sql"),
         )?)
     }
 
     fn member_fixture() -> testresult::TestResult<FrozenBaseContext> {
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             callbacks()?,
             &format!(
                 "CREATE SCHEMA other;
@@ -136,7 +137,7 @@ mod tests {
         )?;
         let mut context = context;
         context.enter_extension_script("parsers", Some("public"));
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             &format!(
                 "CREATE TEXT SEARCH PARSER public.script_member ({OPTIONS}, HEADLINE = parser_headline);"
@@ -168,8 +169,8 @@ mod tests {
             |edge| edge.dependent() == &owner && edge.kind() == DependencyKind::ExtensionOwner
         ));
 
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "ALTER EXTENSION parsers DROP TEXT SEARCH PARSER script_member;",
         )?;
         assert_clean(&child);
@@ -185,7 +186,7 @@ mod tests {
         assert_eq!(callback_targets(&child, &name), callbacks);
         assert_callback_edges(&child, &parser, &callbacks);
 
-        let child = schema_creation::apply(child, "DROP EXTENSION parsers CASCADE;")?;
+        let child = test_helpers::apply(child, "DROP EXTENSION parsers CASCADE;")?;
         assert_clean(&child);
         assert!(!child.extension_exists("parsers"));
         assert_eq!(callback_targets(&child, &name), callbacks);
@@ -209,7 +210,7 @@ mod tests {
         let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
         let owner = DependencyIdentity::Extension("parsers".into());
         let old_targets = callback_targets(&parent, &name);
-        let child = schema_creation::child(parent.clone());
+        let child = test_helpers::schema_creation_child(parent.clone());
         let start = parent
             .text_search_parser(&name)
             .unwrap()
@@ -223,7 +224,7 @@ mod tests {
                 .same_catalog_type(&PgBuiltInType::int4(), &child)
         );
 
-        let child = schema_creation::apply(child, drop_sql)?;
+        let child = test_helpers::apply(child, drop_sql)?;
         assert_clean(&child);
         assert!(child.text_search_parser(&name).is_none());
         assert_eq!(child.extension_membership(&member), None);
@@ -240,7 +241,7 @@ mod tests {
 
         let fixture = include_str!("../../../../tests/sqlast-regressions/text-search-parsers.sql");
         let (functions, _) = fixture.split_once("CREATE TEXT SEARCH PARSER").unwrap();
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             &format!(
                 "{} CREATE TEXT SEARCH PARSER public.existing (START = parser_start, {}, HEADLINE = replacement_headline);",
@@ -275,7 +276,7 @@ mod tests {
     ) -> testresult::TestResult {
         let parent = member_fixture()?;
         let baseline = member_fixture()?;
-        let child = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
+        let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), sql)?;
         assert_eq!(child.problems().len(), 1, "{:?}", child.problems());
         assert_unchanged(&child, &baseline);
         assert_unchanged(&parent, &baseline);
@@ -479,7 +480,7 @@ mod tests {
         assert!(context.direct_dependencies(&parser).is_empty());
         assert!(context.direct_dependents(&parser).is_empty());
 
-        let context = schema_creation::apply(
+        let context = test_helpers::apply(
             context,
             &format!("CREATE TEXT SEARCH PARSER invalid ({OPTIONS});"),
         )?;

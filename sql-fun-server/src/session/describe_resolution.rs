@@ -115,8 +115,7 @@ fn lookup<'a>(
     catalog: &'a dyn BaseParseContext,
     key: &'a ResourceKey,
 ) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
-    use ResolvedTarget as Target;
-    use ResourceKey as Key;
+    use self::{ResolvedTarget as Target, ResourceKey as Key};
     let target = match key {
         Key::Language(name) => catalog.language_definition(name).map(Target::Language),
         Key::Schema(name) => {
@@ -336,7 +335,7 @@ fn cast<'a>(
 #[cfg(test)]
 mod exact_resolution_tests {
     use crate::{
-        schema_cache::test_helpers::SchemaProject,
+        schema_cache::SchemaProject,
         session::{
             describe_resolution::{ResolvedTarget, resolve},
             resource_id::ResourceKey,

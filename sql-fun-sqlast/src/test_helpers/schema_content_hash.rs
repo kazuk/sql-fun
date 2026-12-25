@@ -1,6 +1,4 @@
-use crate::ast::Dialect;
-use crate::context::FrozenBaseContext;
-use crate::test_helpers::TestParseContext;
+use crate::{ast::Dialect, context::FrozenBaseContext, test_helpers::TestParseContext};
 
 pub(crate) fn base_with_public_schema(dialect: Dialect) -> FrozenBaseContext {
     use crate::{context::ParseContext, names::SchemaName};

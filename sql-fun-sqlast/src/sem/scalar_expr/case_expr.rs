@@ -1,13 +1,13 @@
-use crate::sem::CommonType;
 use crate::{
     ast::Dialect,
     names::OperatorName,
     sem::{
-        AnalysisError, AnalysisProblem, ArithExpr, InputTypeConstraint, ParameterConstraints,
-        ParseContext, PgBuiltInType, ResolvedOperator, ResolvedTypes, SemScalarExpr, TypeReference,
+        AnalysisError, AnalysisProblem, ArithExpr, CommonType, InputTypeConstraint,
+        ParameterConstraints, ParseContext, PgBuiltInType, ResolvedOperator, ResolvedTypes,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TypeReference,
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
-        traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
+        traversal::{optional, visit_optional},
         with_stack,
     },
 };
@@ -249,9 +249,10 @@ impl SqliteCaseBuilder {
     }
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
 mod test_sqlite_case_raise {
-    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::trigger as test_helpers};
+    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers};
 
     #[rstest::rstest]
     #[case("CASE WHEN NEW.id IS NULL THEN RAISE(IGNORE) ELSE 42 END", Some(true))]
@@ -270,8 +271,8 @@ mod test_sqlite_case_raise {
     ) -> testresult::TestResult {
         let sql =
             format!("CREATE TRIGGER audit AFTER INSERT ON items BEGIN SELECT {expression}; END");
-        let mut context = test_helpers::catalog(Dialect::sqlite());
-        let statement = test_helpers::resolve(&sql, &mut context)?;
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
+        let statement = test_helpers::trigger_resolve(&sql, &mut context)?;
         let command = &statement.trigger().unwrap().body().statements()[0];
         let expression = command
             .result_columns()
@@ -312,8 +313,8 @@ mod test_sqlite_case_raise {
 
         let sql =
             format!("CREATE TRIGGER audit BEFORE INSERT ON items BEGIN SELECT {expression}; END");
-        let mut context = test_helpers::catalog(Dialect::sqlite());
-        let statement = test_helpers::resolve(&sql, &mut context)?;
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
+        let statement = test_helpers::trigger_resolve(&sql, &mut context)?;
         assert_eq!(context.reported_problem_count(), 0);
         let command = &statement.trigger().unwrap().body().statements()[0];
         let expression = command

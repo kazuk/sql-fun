@@ -1,6 +1,6 @@
 use crate::syn::sqlite::{As, Expr, Name, QualifiedName, Select};
 
-use turso_parser::ast::FromClause as FromClauseIn;
+use ::turso_parser::ast::FromClause as FromClauseIn;
 
 /// from clause
 #[derive(Clone, Debug, derive_getters::Getters)]
@@ -92,7 +92,7 @@ impl SelectTableSub {
     }
 }
 
-use turso_parser::ast::SelectTable as SelectTableIn;
+use ::turso_parser::ast::SelectTable as SelectTableIn;
 
 /// select table
 #[derive(Clone, Debug)]
@@ -136,7 +136,7 @@ impl From<SelectTableIn> for SelectTable {
     }
 }
 
-use turso_parser::ast::JoinedSelectTable as JoinedSelectTableIn;
+use ::turso_parser::ast::JoinedSelectTable as JoinedSelectTableIn;
 
 /// joined select table
 #[derive(Clone, Debug, derive_getters::Getters)]
@@ -156,7 +156,7 @@ impl From<JoinedSelectTableIn> for JoinedSelectTable {
     }
 }
 
-use turso_parser::ast::Indexed as IndexedIn;
+use ::turso_parser::ast::Indexed as IndexedIn;
 
 /// indexed
 #[derive(Clone, Debug)]
@@ -176,7 +176,7 @@ impl From<IndexedIn> for Indexed {
     }
 }
 
-use turso_parser::ast::JoinOperator as JoinOperatorIn;
+use ::turso_parser::ast::JoinOperator as JoinOperatorIn;
 
 /// join operator
 #[derive(Clone, Debug)]
@@ -196,7 +196,7 @@ impl From<JoinOperatorIn> for JoinOperator {
     }
 }
 
-use turso_parser::ast::JoinConstraint as JoinConstraintIn;
+use ::turso_parser::ast::JoinConstraint as JoinConstraintIn;
 
 /// join constraint
 #[derive(Clone, Debug)]
@@ -218,7 +218,7 @@ impl From<JoinConstraintIn> for JoinConstraint {
     }
 }
 
-use turso_parser::ast::JoinType as JoinTypeIn;
+use ::turso_parser::ast::JoinType as JoinTypeIn;
 
 /// join type
 #[derive(Clone, Debug)]

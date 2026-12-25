@@ -1,6 +1,6 @@
 //! Unresolved PostgreSQL access method declarations.
 
-use sql_fun_core::IVec;
+use ::sql_fun_core::IVec;
 
 use crate::{
     StringSpan,
@@ -101,7 +101,8 @@ impl TryFromWithTokens<&syn::CreateAmStmt> for CreateAccessMethod {
 #[cfg(test)]
 mod test_create_access_method_conversion {
     use crate::{
-        ast::{Dialect, StatementKind, StatementNode, create_access_method::AccessMethodKind},
+        ast::{Dialect, StatementKind, StatementNode},
+        create_access_method::AccessMethodKind,
         parse_statements,
     };
 
@@ -143,7 +144,7 @@ TYPE TABLE HANDLER "App" /* schema */ . "Table Handler";"#,
         };
         assert_eq!(method.kind, kind);
         assert_eq!(method.name, name);
-        assert_eq!(method.handler.0, handler);
+        assert_eq!(method.handler(), handler);
 
         let statement_sql = statement.span().get_from(&sql).unwrap();
         assert!(

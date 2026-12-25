@@ -1,10 +1,7 @@
 use crate::{
     context::ParseContext,
     names::{FullName, TableName},
-    sem::{
-        AccessKind, AnalysisError, TableId, ViewId,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
-    },
+    sem::{AccessKind, AnalysisError, SemanticVisitor, SemanticVisitorMut, TableId, ViewId},
 };
 
 /// Destination of a DML statement.
@@ -124,12 +121,12 @@ mod tests {
         context::{TableInfoRead, ViewInfoRead},
         names::FullName,
         sem::dml_target::{DmlTarget, DmlViewTarget},
-        test_helpers::query_access,
+        test_helpers,
     };
 
     #[test]
     fn serde_cannot_create_or_serialize_a_bound_target() -> testresult::TestResult {
-        let catalog = query_access::object_context();
+        let catalog = test_helpers::object_context();
         let name = FullName::with_schema("public", "v");
         let id = catalog.get_view_impl(&name).unwrap().id();
         let target = DmlTarget::View(DmlViewTarget { id });

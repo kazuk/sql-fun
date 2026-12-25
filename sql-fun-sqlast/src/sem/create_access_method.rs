@@ -2,7 +2,7 @@
 
 use crate::{
     AstAndContextPair,
-    ast::create_access_method::CreateAccessMethod as Syntax,
+    ast::CreateAccessMethod as Syntax,
     context::ParseContext,
     sem::{AccessMethodKind, AnalysisError, AnalysisProblem, SemAst},
 };
@@ -129,21 +129,18 @@ mod test_analyze_and_apply {
         context::{AccessMethodInfoRead, BaseParseContext, ParseContext},
         names::SchemaName,
         sem::{AccessMethodKind, SemAst},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_content_hash::schema_file,
-            schema_creation,
-        },
+        test_helpers,
+        test_helpers::{apply_ownership_sql, ownership_context, schema_file},
     };
 
     #[test]
     fn freezes_registration_and_rejects_inherited_duplicate() -> testresult::TestResult {
-        let parent = schema_creation::postgres(
+        let parent = test_helpers::postgres(
             r#"CREATE ACCESS METHOD "App Method" TYPE TABLE HANDLER "App"."Table Handler""#,
         )?
         .freeze();
         let result = apply_ownership_sql(
-            schema_creation::child(parent),
+            test_helpers::schema_creation_child(parent),
             r#"CREATE ACCESS METHOD "App Method" TYPE INDEX HANDLER other_handler"#,
         )?;
         let SemAst::CreateAccessMethod(statement) = result.ast() else {

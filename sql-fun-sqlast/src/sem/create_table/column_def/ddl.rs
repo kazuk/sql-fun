@@ -1,17 +1,15 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::names::LocalName;
-use crate::sem::GeneratedColumnConstraint;
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect},
     context::ParseContext,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnCollection,
-        ColumnConstraint, ColumnDefinition, CommonType, ConstraintNames, ScalarAnalysisContext,
-        SemScalarExpr, TableId, TypeReference, WithTypmod,
+        ColumnConstraint, ColumnDefinition, CommonType, ConstraintNames, GeneratedColumnConstraint,
+        ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, TableId, TypeReference, WithTypmod,
         create_table::generated_sequences::GeneratedSequences, problem::AlterColumnProblem,
-        search_path::postgres_local_name, traversal::SemanticVisitor,
+        search_path::postgres_local_name,
     },
 };
 
@@ -32,7 +30,7 @@ impl ColumnDefinition {
 #[cfg(all(test, feature = "sqlite"))]
 #[cfg(test)]
 mod test_analyze_sqlite_column_definition_collects_constraints {
-    use crate::test_helpers::column_definition::create_table_statement;
+    use crate::test_helpers::create_table_statement;
 
     use crate::{
         ast::Table,
@@ -41,10 +39,10 @@ mod test_analyze_sqlite_column_definition_collects_constraints {
             SemScalarExpr,
             create_table::column_def::{ColumnConstraint, ColumnDefinition},
         },
-        test_helpers::column_definition::setup_context,
+        test_helpers::setup_context,
     };
 
-    use assert_matches::assert_matches;
+    use ::assert_matches::assert_matches;
 
     #[rstest::rstest]
     fn analyze_sqlite_column_definition_collects_constraints(create_table_statement: Table) {
@@ -130,12 +128,12 @@ mod test_analyze_sqlite_column_definition_collects_constraints {
 #[cfg(all(test, feature = "sqlite"))]
 #[cfg(test)]
 mod test_analyze_sqlite_column_definition_reports_unknown_collation {
-    use crate::test_helpers::column_definition::parse_create_table;
+    use crate::test_helpers::parse_create_table;
 
     use crate::{
         names::{FullName, TableName},
         sem::{ColumnConstraint, ColumnDefinition},
-        test_helpers::column_definition::setup_context,
+        test_helpers::setup_context,
     };
 
     #[test]
@@ -404,7 +402,8 @@ mod serial_catalog_tests {
         context::{ParseContext, SequenceInfoRead},
         names::{ColumnName, FullName},
         sem::{PgBuiltInType, TypeReference},
-        test_helpers::{ownership::apply_ownership_sql, serial},
+        test_helpers,
+        test_helpers::apply_ownership_sql,
     };
 
     #[rstest::rstest]
@@ -423,7 +422,7 @@ mod serial_catalog_tests {
         #[case] expected: TypeReference,
     ) -> testresult::TestResult {
         let pair = apply_ownership_sql(
-            serial::context(),
+            test_helpers::serial_context(),
             &format!("CREATE TABLE users(id {spelling})"),
         )?;
         let table = pair.ast().as_create_table().unwrap();

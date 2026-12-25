@@ -2,7 +2,7 @@
 
 use crate::{
     AstAndContextPair,
-    ast::{Dialect as AstDialect, ddl::Domain as AstDomain},
+    ast::{Dialect as AstDialect, Domain as AstDomain},
     context::ParseContext,
     names::FullName,
     sem::{

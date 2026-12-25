@@ -1,9 +1,10 @@
-use crate::ast::Dialect;
-use crate::test_helpers::data_source_table::analyze;
-use crate::test_helpers::data_source_table::assert_problem;
 use crate::{
+    ast::Dialect,
     names::FullName,
     sem::{ColumnReferenceExpr, ParseContext, SemScalarExpr, TypeReference},
+    test_helpers::{
+        data_source_table_analyze as analyze, data_source_table_assert_problem as assert_problem,
+    },
 };
 
 #[rstest::rstest]

@@ -4,12 +4,12 @@ use crate::{
     names::{AliasName, ColumnName, FullName},
     sem::{
         AliasSpec, AnalysisError, ColumnReferenceExpr, DataSource, JoinKind, Nullable,
-        SemScalarExpr, WithClause,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, WithClause,
         data_source::{
             ColumnCandidates, ProjectionColumn, QualifiedSource, SourceNamespace,
             projection::ProjectionColumns,
         },
-        traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
+        traversal::{optional, visit_optional},
     },
 };
 
@@ -79,7 +79,7 @@ impl JoinExprDataSource {
 #[cfg(test)]
 mod test_join_alias_hides_colliding_inner_occurrences {
 
-    use crate::{names::FullName, test_helpers::query::source_namespace_statement};
+    use crate::{names::FullName, test_helpers::source_namespace_statement};
 
     #[test]
     fn join_alias_hides_colliding_inner_occurrences() {
@@ -233,7 +233,7 @@ impl JoinExprDataSource {
 #[cfg(test)]
 mod test_joined_alias_keeps_its_exposed_column_name {
 
-    use crate::{sem::PgBuiltInType, test_helpers::query::source_namespace_statement};
+    use crate::{sem::PgBuiltInType, test_helpers::source_namespace_statement};
 
     #[rstest::rstest]
     #[case::table("SELECT j.z FROM (a.t CROSS JOIN b.t) j(x,y,z,w)")]
@@ -499,7 +499,9 @@ impl JoinExprDataSource {
 #[cfg(test)]
 mod test_sqlite_full_join_using_keeps_left_position_and_right_fallback {
     #[cfg(feature = "sqlite")]
-    use crate::{ast::Dialect, test_helpers::query::resolve};
+    use crate::ast::Dialect;
+    #[cfg(feature = "sqlite")]
+    use crate::test_helpers::resolve;
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]

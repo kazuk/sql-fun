@@ -1,9 +1,8 @@
 //! Read-only facts derived from the existing completed semantic traversal.
 
-use crate::sem::TableId;
 use crate::{
     names::FullName,
-    sem::{AnalysisError, ParseContext as SemParseContext, SemAst, ViewId},
+    sem::{AnalysisError, ParseContext as SemParseContext, SemAst, TableId, ViewId},
 };
 
 /// Relation identities already established by semantic analysis.
@@ -41,7 +40,7 @@ struct RelationMetadata<'a, C> {
     metadata: QueryMetadata,
 }
 
-impl<C: SemParseContext> crate::sem::traversal::SemanticVisitorMut for RelationMetadata<'_, C> {
+impl<C: SemParseContext> crate::sem::SemanticVisitorMut for RelationMetadata<'_, C> {
     fn table_identity(&mut self, id: TableId) {
         if let Some((name, _)) = self.context.get_table_by_id(id) {
             self.relation_identity(name);

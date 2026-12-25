@@ -4,10 +4,9 @@ use crate::{
     context::{BaseParseContext, ParseContext},
     names::{OperatorName, SchemaName},
     sem::{
-        BinaryOperatorDefinition, CommonType, OperatorDefinition, OperatorFamilyKey,
-        OperatorIdentity, TypeReference, UnaryOperatorDefinition,
-        conflict_masters::OperatorClasses, operator_family::OperatorFamilyStrategy,
-        search_path::operator_search_keys,
+        BinaryOperatorDefinition, CommonType, OperatorClasses, OperatorDefinition,
+        OperatorFamilyKey, OperatorFamilyStrategy, OperatorIdentity, TypeReference,
+        UnaryOperatorDefinition, operator_search_keys,
     },
 };
 
@@ -300,15 +299,14 @@ mod tests {
             BinaryOperatorDefinition, OperatorDefinition, OperatorFamilyKey, OperatorLookupService,
             PgBuiltInType, TypeReference,
         },
-        test_helpers::heavy::selected_root::selected_root,
-        test_helpers::operator_names::lookup_context,
+        test_helpers,
+        test_helpers::{heavy, lookup_context},
     };
 
     #[test]
     fn ordering_requires_a_compatible_btree_pair() -> testresult::TestResult {
-        use crate::test_helpers::schema_creation;
-        let context = schema_creation::apply(
-            schema_creation::child(selected_root()?),
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
              CREATE OPERATOR public.<# (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4lt);
              CREATE OPERATOR FAMILY public.partial USING btree;
@@ -369,7 +367,8 @@ mod tests {
     #[test]
     fn extracted_catalog_supplies_operator_facts_through_frozen_context() -> testresult::TestResult
     {
-        let catalog = selected_root().map_err(|error| std::io::Error::other(error.to_string()))?;
+        let catalog =
+            heavy::selected_root().map_err(|error| std::io::Error::other(error.to_string()))?;
         let service = OperatorLookupService::new(&catalog);
         for (method, family, name, operand) in [
             ("btree", "integer_ops", "=", "int4"),
@@ -427,10 +426,9 @@ mod tests {
             context::ParseContext,
             names::SchemaName,
             sem::{ArithExpr, ScalarConstExpr, SemScalarExpr},
-            test_helpers::schema_creation,
         };
-        let mut context = schema_creation::apply(
-            schema_creation::child(catalog),
+        let mut context = test_helpers::apply(
+            test_helpers::schema_creation_child(catalog),
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
             CREATE OPERATOR public.= (
                 LEFTARG = integer, RIGHTARG = integer,

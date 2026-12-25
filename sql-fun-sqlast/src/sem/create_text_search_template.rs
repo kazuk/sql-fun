@@ -3,10 +3,8 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
-        Literal, Name, ObjectKind,
-        option_declaration::{
-            DeclarationOption, DeclarationOptionValue, OptionDeclaration as Syntax,
-        },
+        DeclarationOption, DeclarationOptionValue, Literal, Name, ObjectKind,
+        OptionDeclaration as Syntax,
     },
     context::ParseContext,
     names::FullName,
@@ -215,10 +213,8 @@ mod test_catalog_application {
         context::{ParseContext, TextSearchTemplateInfoRead},
         names::FullName,
         sem::{SemAst, TextSearchTemplateFailure, TypeReference},
-        test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_creation,
-            search_path::search_path,
-        },
+        test_helpers,
+        test_helpers::{TestParseContext, apply_ownership_sql, search_path},
     };
 
     #[test]
@@ -227,8 +223,8 @@ mod test_catalog_application {
         inventory.set_search_path(&search_path(&["public"]));
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
         inventory.setup_type(TypeReference::from_master_type_name("int4"));
-        let context = schema_creation::apply(
-            schema_creation::child(inventory.freeze()),
+        let context = test_helpers::apply(
+            test_helpers::schema_creation_child(inventory.freeze()),
             r#"
             CREATE FUNCTION public.first_callback(internal, internal, internal, internal)
                 RETURNS internal AS 'fixture' LANGUAGE C;
@@ -249,7 +245,7 @@ mod test_catalog_application {
         assert_eq!(entry.lexize(), &FullName::with_schema("public", "Second"));
 
         let duplicate = apply_ownership_sql(
-            schema_creation::child(parent.clone()),
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE TEXT SEARCH TEMPLATE public.demo (LEXIZE = first_callback)",
         )?;
         let SemAst::CreateTextSearchTemplate(statement) = duplicate.ast() else {
@@ -313,7 +309,7 @@ mod test_catalog_application {
     }
 }
 
-use TextSearchTemplateFailure as Failure;
+use self::TextSearchTemplateFailure as Failure;
 
 struct ValidationError {
     failure: Failure,

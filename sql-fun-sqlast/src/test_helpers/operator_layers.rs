@@ -1,12 +1,16 @@
-use crate::context::{FrozenBaseContext, ParseContext as _};
-use crate::test_helpers::schema_layer;
-
-use crate::context::SchemaFileContext;
-use crate::sem::{
-    BinaryOperatorDefinition, OperatorDefinition, PgBuiltInType, TypeReference,
-    UnaryOperatorDefinition,
+use crate::{
+    context::{FrozenBaseContext, ParseContext as _},
+    test_helpers::schema_layer,
 };
-use crate::test_helpers::TestParseContext;
+
+use crate::{
+    context::SchemaFileContext,
+    sem::{
+        BinaryOperatorDefinition, OperatorDefinition, PgBuiltInType, TypeReference,
+        UnaryOperatorDefinition,
+    },
+    test_helpers::TestParseContext,
+};
 use std::path::Path;
 
 pub(crate) fn operator_layer(has_left: bool, has_right: bool) -> FrozenBaseContext {

@@ -4,8 +4,7 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, AstAndContextPair, SemScalarExpr, TableId, TypeReference,
-        traversal::SemanticVisitor,
+        AnalysisError, AstAndContextPair, SemScalarExpr, SemanticVisitor, TableId, TypeReference,
     },
     syn::ColumnDef,
     test_helpers::{

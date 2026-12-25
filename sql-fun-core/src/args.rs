@@ -24,7 +24,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use clap::Parser;
+use ::clap::Parser;
 
 use crate::{
     PostgresExtensionsCollection, SqlDialect, SqlFunMetadata, TerminalColor,
@@ -903,8 +903,8 @@ mod test_analysis_transfer {
 #[cfg(test)]
 mod tests {
 
-    use clap::Parser;
-    use testresult::TestResult;
+    use ::clap::Parser;
+    use ::testresult::TestResult;
 
     use crate::SqlFunArgs;
 

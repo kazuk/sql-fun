@@ -1,5 +1,5 @@
-use crate::catalog_objects::Type;
 use crate::{
+    catalog_objects::Type,
     context::{FrozenBaseContext, TypeId, TypeInfoRead},
     names::FullName,
     sem::{AnalysisError, AnalysisProblem, SemAst, TypeReference},
@@ -92,7 +92,7 @@ mod test_extension_catalog {
         PostgresDialect, SqlFileSnapshot,
         context::{BaseParseContext, OwnershipInfoRead, ParseContext},
         sem::SemAst,
-        test_helpers::ownership::ownership_context,
+        test_helpers::ownership_context,
     };
     use std::path::Path;
 

@@ -1,11 +1,10 @@
-use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateTrigger, DataSourceRowsFromFunc, SelectStatement,
-        SemScalarExpr, ViewId, WithClause,
+        SemScalarExpr, TableId, ViewId, WithClause,
         data_source::{
             AliasSpec, CteDataSource, DataSource, DataSourceRowFunctions, JoinExprDataSource,
             JoinKind, SubQueryDataSource, TableDataSource, UndefinedTableFuncDataSource,
@@ -100,7 +99,8 @@ mod test_analyze_range_var_node_table {
             SemScalarExpr, SourcePathWithSpan, ViewLike, WithClause,
             select_statement::{ResultColumnCollection, SelectStatementNode},
         },
-        test_helpers::{TestParseContext, source_span, source_syntax, test_context},
+        test_helpers,
+        test_helpers::{TestParseContext, source_span, test_context},
     };
 
     use ::testresult::TestResult;
@@ -111,7 +111,7 @@ mod test_analyze_range_var_node_table {
         source_span: SourcePathWithSpan,
     ) -> TestResult {
         let with_clause = WithClause::default();
-        let syntax = source_syntax::relation("table1", "t1")?;
+        let syntax = test_helpers::relation("table1", "t1")?;
 
         test_context.set_get_search_path_result(&[
             SchemaName::from("public"),
@@ -140,7 +140,7 @@ mod test_analyze_range_var_node_table {
 
     #[rstest::rstest]
     fn test_analyze_range_var_node_view(mut test_context: TestParseContext) -> TestResult {
-        let syntax = source_syntax::relation("view1", "v1")?;
+        let syntax = test_helpers::relation("view1", "v1")?;
 
         test_context.set_get_search_path_result(&[
             SchemaName::from("public"),
@@ -178,13 +178,13 @@ mod test_action_lookup_retains_the_first_relation_on_the_search_path {
     use crate::{
         names::FullName,
         sem::{CreateView, ViewLike},
-        test_helpers::{rule as test_helpers, statements},
+        test_helpers,
     };
 
     #[test]
     fn action_lookup_retains_the_first_relation_on_the_search_path() -> testresult::TestResult {
-        let mut context = test_helpers::catalog();
-        let query = statements::resolve_postgres("SELECT id FROM public.sink", &mut context)?
+        let mut context = test_helpers::rule_catalog();
+        let query = test_helpers::resolve_postgres("SELECT id FROM public.sink", &mut context)?
             .into_select_statemtnt()
             .unwrap();
         let name = FullName::with_schema("pg_catalog", "items");
@@ -192,7 +192,7 @@ mod test_action_lookup_retains_the_first_relation_on_the_search_path {
         let view = ViewLike::from(&view);
         let id = view.id();
         context.set_get_view_impl_result(&name, &Some(view));
-        let statement = statements::resolve_postgres(
+        let statement = test_helpers::resolve_postgres(
             "CREATE RULE r AS ON UPDATE TO public.sink DO SELECT id FROM items",
             &mut context,
         )?;
@@ -211,7 +211,7 @@ mod test_action_lookup_retains_the_first_relation_on_the_search_path {
 #[cfg(test)]
 mod test_sqlite_cte_precedes_case_insensitive_catalog_lookup {
 
-    use crate::{ast::Dialect, test_helpers::trigger as test_helpers};
+    use crate::{ast::Dialect, test_helpers};
 
     #[cfg(feature = "sqlite")]
     #[rstest::rstest]
@@ -241,8 +241,8 @@ mod test_sqlite_cte_precedes_case_insensitive_catalog_lookup {
     ) -> testresult::TestResult {
         let oracle = test_helpers::sqlite_oracle()?;
         oracle.execute_batch("INSERT INTO items VALUES (42); INSERT INTO other VALUES (42);")?;
-        let mut context = test_helpers::catalog(Dialect::sqlite());
-        let statement = test_helpers::resolve(sql, &mut context)?;
+        let mut context = test_helpers::trigger_catalog(Dialect::sqlite());
+        let statement = test_helpers::trigger_resolve(sql, &mut context)?;
         let command = if let Some(trigger) = statement.trigger() {
             oracle.execute_batch(sql)?;
             trigger.body().statements()[0].clone()
@@ -292,8 +292,8 @@ mod test_sqlite_cte_precedes_case_insensitive_catalog_lookup {
         #[case] sql: &str,
         #[case] expected_source: &str,
     ) -> testresult::TestResult {
-        let mut context = test_helpers::catalog(Dialect::postgres());
-        let mut query = test_helpers::resolve(sql, &mut context)?
+        let mut context = test_helpers::trigger_catalog(Dialect::postgres());
+        let mut query = test_helpers::trigger_resolve(sql, &mut context)?
             .into_select_statemtnt()
             .unwrap();
         assert_eq!(context.reported_problem_count(), 0);

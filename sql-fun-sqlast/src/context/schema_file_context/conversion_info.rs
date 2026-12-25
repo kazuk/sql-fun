@@ -143,13 +143,13 @@ mod tests {
         },
         names::FullName,
         sem::{AnalysisError, AnalysisProblem, ConversionDefinition, OwnershipIdentity},
-        test_helpers::{conversion, schema_creation},
+        test_helpers,
     };
 
     #[test]
     fn cascade_masks_inherited_conversion_and_releases_default_slot() -> testresult::TestResult {
-        let parent = schema_creation::apply(
-            conversion::context(),
+        let parent = test_helpers::apply(
+            test_helpers::conversion_context(),
             "CREATE SCHEMA other;
              CREATE EXTENSION conversion_probe;
              CREATE TABLE public.owner (id integer);
@@ -189,7 +189,7 @@ mod tests {
         );
 
         let child = reject_duplicate(&parent, parent_definition, &routine, &extension)?;
-        let child = schema_creation::apply(child, "DROP TABLE public.owner CASCADE;")?;
+        let child = test_helpers::apply(child, "DROP TABLE public.owner CASCADE;")?;
         assert!(child.conversion(&member).is_none());
         assert!(child.conversion(&other).is_some());
         assert!(child.default_conversion(&default_key).is_none());
@@ -205,7 +205,7 @@ mod tests {
                 .all(|edge| edge.dependent() != &conversion)
         );
 
-        let child = schema_creation::apply(
+        let child = test_helpers::apply(
             child,
             r#"CREATE DEFAULT CONVERSION public.member
              FOR 'KOI8-R' TO 'windows-1251' FROM public."Mixed.name";"#,
@@ -256,8 +256,8 @@ mod tests {
         let conversion = DependencyIdentity::Conversion(member.name().clone());
         let reuse = FullName::with_schema("public", "reuse");
         let rejected_conversion = DependencyIdentity::Conversion(reuse.clone());
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
             "CREATE DEFAULT CONVERSION public.reuse
              FOR 'KOI8-R' TO 'windows-1251' FROM public.callback;",
         )?;
@@ -296,8 +296,8 @@ mod tests {
     #[case::restrict("DROP EXTENSION callback_probe RESTRICT")]
     #[case::cascade("DROP EXTENSION callback_probe CASCADE")]
     fn dropping_callback_owner_preserves_conversion(#[case] sql: &str) -> testresult::TestResult {
-        let parent = schema_creation::apply(
-            conversion::context(),
+        let parent = test_helpers::apply(
+            test_helpers::conversion_context(),
             "CREATE FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean)
                 RETURNS integer AS 'callback_fixture' LANGUAGE C;
              CREATE EXTENSION callback_probe;
@@ -310,7 +310,7 @@ mod tests {
         let key = parent.conversion(&name).unwrap().default_key().unwrap();
         let target = DependencyIdentity::opaque(&["public".into(), "callback".into()]);
         let conversion = DependencyIdentity::Conversion(name.clone());
-        let child = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
+        let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), sql)?;
         assert!(child.problems().is_empty());
         assert!(!child.extension_exists("callback_probe"));
         assert!(child.conversion(&name).is_some());
@@ -324,9 +324,9 @@ mod tests {
 
     #[test]
     fn detaching_preserves_the_default_slot() -> testresult::TestResult {
-        let mut install = conversion::context();
+        let mut install = test_helpers::conversion_context();
         install.enter_extension_script("conversion_probe", Some("public"));
-        let installed = schema_creation::apply(
+        let installed = test_helpers::apply(
             install,
             "CREATE DEFAULT CONVERSION public.member FOR 'KOI8R' TO 'WIN1251' FROM callback;",
         )?
@@ -343,8 +343,8 @@ mod tests {
         let conversion = DependencyIdentity::Conversion(name.clone());
         let routine = DependencyIdentity::opaque(definition.callback());
         let extension = DependencyIdentity::Extension("conversion_probe".into());
-        let child = schema_creation::apply(
-            schema_creation::child(installed.clone()),
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(installed.clone()),
             "ALTER EXTENSION conversion_probe DROP CONVERSION member;",
         )?;
         assert_eq!(child.default_conversion(&key), Some(&name));
@@ -369,7 +369,7 @@ mod tests {
             Some("conversion_probe")
         );
 
-        let child = schema_creation::apply(child,
+        let child = test_helpers::apply(child,
             "DROP EXTENSION conversion_probe;
              CREATE DEFAULT CONVERSION public.reuse FOR 'KOI8-R' TO 'WIN1251' FROM public.callback;"
         )?;

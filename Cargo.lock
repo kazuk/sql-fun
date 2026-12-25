@@ -3207,6 +3207,7 @@ dependencies = [
  "ctor",
  "derive-getters",
  "derive_builder",
+ "hashlink",
  "hex",
  "indexmap",
  "itertools 0.15.0",

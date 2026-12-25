@@ -2,7 +2,6 @@
 
 use crate::{
     ast::ObjectKind,
-    context::ForeignDataWrapperId,
     names::FullName,
     sem::{OwnedObjectDefinition, OwnershipIdentity, Role},
 };
@@ -35,7 +34,8 @@ impl ConfiguredRoles {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct OwnershipCatalog {
     roles: std::collections::HashMap<String, Role>,
-    definitions: Vec<OwnedObjectDefinition>,
+    // Replacement moves the entry to the end of legacy overload lookup order.
+    definitions: hashlink::LinkedHashMap<OwnershipIdentity, OwnedObjectDefinition>,
     removed: std::collections::HashSet<OwnershipIdentity>,
 }
 impl OwnershipCatalog {
@@ -46,14 +46,13 @@ impl OwnershipCatalog {
         self.roles.get(name)
     }
     pub(crate) fn insert(&mut self, definition: &OwnedObjectDefinition) {
+        let identity = definition.identity();
+        self.removed.remove(identity);
         self.definitions
-            .retain(|existing| existing.identity() != definition.identity());
-        self.removed.remove(definition.identity());
-        self.definitions.push(definition.clone());
+            .insert(identity.clone(), definition.clone());
     }
     pub(crate) fn remove(&mut self, identity: &OwnershipIdentity) {
-        self.definitions
-            .retain(|definition| definition.identity() != identity);
+        self.definitions.remove(identity);
         self.removed.insert(identity.clone());
     }
 
@@ -61,11 +60,8 @@ impl OwnershipCatalog {
         self.removed.contains(identity)
     }
 
-    pub(crate) fn wrapper(&self, id: ForeignDataWrapperId) -> Option<&OwnedObjectDefinition> {
-        let key = OwnershipIdentity::foreign_data_wrapper(id);
-        self.definitions
-            .iter()
-            .find(|definition| definition.identity() == &key)
+    pub(crate) fn get(&self, identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
+        self.definitions.get(identity)
     }
 
     pub(crate) fn definitions(
@@ -74,7 +70,7 @@ impl OwnershipCatalog {
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
         self.definitions
-            .iter()
+            .values()
             .filter(|definition| {
                 OwnershipIdentity::accepts_owner_kind(kind, definition.identity().kind())
                     && definition.identity().legacy_name() == Some(name)

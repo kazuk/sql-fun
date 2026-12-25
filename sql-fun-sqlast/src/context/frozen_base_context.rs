@@ -4,9 +4,12 @@ use crate::context::TypeId;
 use crate::context::WrapperCatalog;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
 use crate::{
-    context::{BaseContext, BaseParseContext, ForeignDataWrapperId},
+    context::{BaseContext, BaseParseContext},
     names::FullName,
-    sem::{CreateSequence, OwnedObjectDefinition, SequenceId, TypeDefinition, TypeReference},
+    sem::{
+        CreateSequence, OwnedObjectDefinition, OwnershipIdentity, SequenceId, TypeDefinition,
+        TypeReference,
+    },
 };
 use std::sync::Arc;
 
@@ -14,7 +17,7 @@ use crate::context::type_info::TypeEntry;
 
 /// Only internal catalog providers can be frozen.
 pub(crate) trait FrozenCatalog: BaseParseContext {
-    fn wrapper_ownership(&self, _id: ForeignDataWrapperId) -> Option<&OwnedObjectDefinition> {
+    fn exact_ownership(&self, _identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
         None
     }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
@@ -86,11 +89,11 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
 pub struct FrozenBaseContext(Arc<dyn FrozenCatalog + Send + Sync>);
 
 impl FrozenBaseContext {
-    pub(super) fn wrapper_ownership(
+    pub(super) fn exact_ownership(
         &self,
-        id: ForeignDataWrapperId,
+        identity: &OwnershipIdentity,
     ) -> Option<&OwnedObjectDefinition> {
-        self.0.wrapper_ownership(id)
+        self.0.exact_ownership(identity)
     }
     pub(super) fn wrappers(&self) -> Option<&WrapperCatalog> {
         self.0.wrappers()

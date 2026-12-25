@@ -158,13 +158,8 @@ impl ForeignServerId {
             catalog.foreign_server_by_id(self)?.name(),
         ))
     }
-    fn ownership_name(self, context: &impl ParseContext) -> Option<FullName> {
-        Some(FullName::from_local_name(
-            context.foreign_server_by_id(self)?.name(),
-        ))
-    }
     fn display_ownership(self, context: &impl ParseContext) -> Option<String> {
-        Some(format!("foreign server {}", self.ownership_name(context)?))
+        Some(format!("foreign server {}", self.catalog_name(context)?))
     }
 }
 
@@ -174,15 +169,10 @@ impl ForeignDataWrapperId {
             catalog.foreign_data_wrapper_by_id(self)?.name(),
         ))
     }
-    fn ownership_name(self, context: &impl ParseContext) -> Option<FullName> {
-        Some(FullName::from_local_name(
-            context.foreign_data_wrapper_by_id(self)?.name(),
-        ))
-    }
     fn display_ownership(self, context: &impl ParseContext) -> Option<String> {
         Some(format!(
             "foreign data wrapper {}",
-            self.ownership_name(context)?
+            self.catalog_name(context)?
         ))
     }
 }
@@ -256,11 +246,7 @@ impl OwnershipIdentity {
     }
     /// Resolve the name in this catalog, returning None for a dropped wrapper or server.
     pub fn name(&self, context: &impl ParseContext) -> Option<FullName> {
-        match self {
-            Self::Legacy(value) => Some(value.name().clone()),
-            Self::ForeignServer(id) => id.ownership_name(context),
-            Self::ForeignDataWrapper(id) => id.ownership_name(context),
-        }
+        self.catalog_name(context)
     }
     /// Format a live catalog object including its kind and signature.
     pub fn display(&self, context: &impl ParseContext) -> Option<String> {

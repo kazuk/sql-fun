@@ -1,12 +1,13 @@
 //! PostgreSQL procedure alterations resolved against the current routine catalog.
 use crate::{
     ast::{self, FunctionOption, ObjectKind, ProcedureChange, SqlEmit, SqlWriter, VariableSetKind},
+    catalog_objects::Function,
     context::ParseContext,
     names::{FullName, SchemaName},
     sem::{
-        AnalysisError, AnalysisProblem, AstAndContextPair, CreateFunction, OwnershipIdentity,
-        OwnershipLookup, SemAst, SemanticVisitor, SourcePathWithSpan,
-        create_function::ProcedureMetadata, ownership::RequestedIdentity, problem::CreationProblem,
+        AnalysisError, AnalysisProblem, AstAndContextPair, OwnershipIdentity, OwnershipLookup,
+        SemAst, SemanticVisitor, SourcePathWithSpan, create_function::ProcedureMetadata,
+        ownership::RequestedIdentity, problem::CreationProblem,
     },
 };
 
@@ -228,7 +229,7 @@ impl ProcedureAction {
         matches!(self, Self::SetSchema(_))
     }
 
-    fn apply_to(&self, definition: &mut CreateFunction) {
+    fn apply_to(&self, definition: &mut Function) {
         match self {
             Self::Attributes(attributes) => Self::apply_attributes(attributes, definition),
             Self::AddDependency(name) => definition.add_procedure_dependency(name),
@@ -238,7 +239,7 @@ impl ProcedureAction {
         }
     }
 
-    fn apply_attributes(attributes: &[ProcedureAttribute], definition: &mut CreateFunction) {
+    fn apply_attributes(attributes: &[ProcedureAttribute], definition: &mut Function) {
         for attribute in attributes {
             definition.apply_procedure_attribute(attribute);
         }
@@ -348,7 +349,7 @@ impl AlterProcedure {
         self.destination = Some(destination);
     }
 
-    pub(crate) fn apply_to(&self, definition: &mut CreateFunction) {
+    pub(crate) fn apply_to(&self, definition: &mut Function) {
         self.action.apply_to(definition);
         if let Some(destination) = self.destination() {
             definition.move_procedure(destination);

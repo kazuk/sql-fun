@@ -286,14 +286,15 @@ impl CreateFunction {
 }
 
 impl CreateFunction {
-    pub(crate) fn previous_definition<'a>(
+    pub(crate) fn previous_definition<'a, T>(
         &self,
-        existing: &'a [Self],
-        pending: &'a [Self],
-    ) -> Option<&'a Self> {
+        existing: &'a [T],
+        pending: &'a [T],
+        definition: impl Fn(&T) -> &Self,
+    ) -> Option<&'a T> {
         for definitions in [existing, pending] {
             for previous in definitions {
-                if self.same_signature(previous) {
+                if self.same_signature(definition(previous)) {
                     return Some(previous);
                 }
             }
@@ -368,16 +369,16 @@ impl CreateFunction {
             metadata.retain_dependencies(original);
         }
     }
-    pub(super) fn add_procedure_dependency(&mut self, name: &str) {
+    pub(crate) fn add_procedure_dependency(&mut self, name: &str) {
         self.procedure_mut().add_dependency(name);
     }
-    pub(super) fn remove_procedure_dependency(&mut self, name: &str) {
+    pub(crate) fn remove_procedure_dependency(&mut self, name: &str) {
         self.procedure_mut().remove_dependency(name);
     }
-    pub(super) fn move_procedure(&mut self, destination: &FullName) {
+    pub(crate) fn move_procedure(&mut self, destination: &FullName) {
         self.name = destination.clone();
     }
-    pub(super) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {
+    pub(crate) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {
         attribute.apply_to(self.procedure_mut());
     }
 

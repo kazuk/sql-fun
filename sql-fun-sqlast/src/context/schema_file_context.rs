@@ -54,7 +54,7 @@ use crate::sem::{CastDefinition, OperatorKind};
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Operator, Table},
+    catalog_objects::{Cast, Function, Operator, Table},
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -77,9 +77,9 @@ use crate::{
         AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateCast,
-        CreateExtension, CreateFunction, CreateIndex, CreateOperator, CreateRule, CreateSchema,
-        CreateSequence, CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation,
-        DropExtension, DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
+        CreateExtension, CreateIndex, CreateOperator, CreateRule, CreateSchema, CreateSequence,
+        CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension,
+        DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
         EventTriggerDefinition, ExtensionMembershipChange, ForeignTableDefinition, ImplicitChange,
         IndexId, InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange,
         OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
@@ -1729,7 +1729,7 @@ impl BaseParseContext for SchemaCatalog {
         }
     }
 
-    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
+    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &Function)) {
         self.functions.visit_definitions(visit);
     }
     #[cfg(not(test))]

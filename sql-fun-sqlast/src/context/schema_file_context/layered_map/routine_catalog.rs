@@ -1,15 +1,13 @@
 //! Storage and overload selection for declared routines.
 use crate::{
+    catalog_objects::Function,
     context::{
         FrozenBaseContext, OwnershipInfoRead,
         dependency::DependencyRemovalSource,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap, Slot},
     },
     names::FullName,
-    sem::{
-        AnalysisError, CreateFunction, OwnershipIdentity, RemovalCause, SourcePathWithSpan,
-        TypeReference,
-    },
+    sem::{AnalysisError, OwnershipIdentity, RemovalCause, SourcePathWithSpan, TypeReference},
 };
 use std::{
     collections::HashMap,
@@ -115,7 +113,7 @@ mod test_routine_key {
 #[derive(Clone, Debug)]
 struct RoutineEntry {
     id: RoutineId,
-    definition: CreateFunction,
+    definition: Function,
 }
 #[derive(Clone)]
 struct RoutineDeletion {
@@ -181,7 +179,7 @@ impl RoutineCatalog {
             }
         }
     }
-    pub(in crate::context) fn insert(&mut self, name: &FullName, definition: &CreateFunction) {
+    pub(in crate::context) fn insert(&mut self, name: &FullName, definition: &Function) {
         for definition in definition.split_definitions() {
             let key = RoutineKey(definition.ownership_identity(name));
             let id = self
@@ -236,7 +234,7 @@ impl RoutineCatalog {
         self.retire(&key, id);
         Ok(())
     }
-    pub(in crate::context) fn exact(&self, identity: &OwnershipIdentity) -> Option<CreateFunction> {
+    pub(in crate::context) fn exact(&self, identity: &OwnershipIdentity) -> Option<Function> {
         if !RoutineKey::is_declared_signature(identity) {
             return None;
         }
@@ -256,7 +254,7 @@ impl RoutineCatalog {
                 Some(Slot::Moved | Slot::Dropped(..))
             )
     }
-    pub(in crate::context) fn definitions(&self, name: &FullName) -> Vec<CreateFunction> {
+    pub(in crate::context) fn definitions(&self, name: &FullName) -> Vec<Function> {
         let mut result = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut layer = self;
@@ -294,7 +292,7 @@ impl RoutineCatalog {
     }
     pub(in crate::context) fn visit_definitions(
         &self,
-        visit: &mut dyn FnMut(&FullName, &CreateFunction),
+        visit: &mut dyn FnMut(&FullName, &Function),
     ) {
         for (id, key) in &self.map.keys {
             if let Some((_, entry)) = self.map.by_id(*id) {
@@ -323,7 +321,7 @@ impl RoutineCatalog {
     pub(in crate::context) fn deleted(
         &self,
         identity: &OwnershipIdentity,
-    ) -> Option<(&CreateFunction, &RemovalCause, Option<&SourcePathWithSpan>)> {
+    ) -> Option<(&Function, &RemovalCause, Option<&SourcePathWithSpan>)> {
         let (entry, deletion) = self.map.deleted(&RoutineKey(identity.clone()))?;
         Some((&entry.definition, &deletion.cause, deletion.source.as_ref()))
     }

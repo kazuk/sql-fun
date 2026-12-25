@@ -3,6 +3,7 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{Dialect, Function as AstFunction, FunctionOption as AstFunctionOption, TypeName},
+    catalog_objects::Function,
     context::{ParseContext, TypeId},
     names::{FullName, SchemaName},
     sem::{
@@ -146,7 +147,9 @@ impl CreateFunction {
         let existing = context.routine_definitions(&name);
         let mut candidates = Vec::new();
         for candidate in self.split_definitions() {
-            if let Some(previous) = candidate.previous_definition(&existing, &candidates) {
+            if let Some(previous) =
+                Function::previous_declaration(&candidate, &existing, &candidates)
+            {
                 if !self.replace() || !candidate.can_replace(previous) {
                     let span = context
                         .get_source_path_with_span()

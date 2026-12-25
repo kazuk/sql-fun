@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::{Operator, Table, Type},
+    catalog_objects::{Function, Operator, Table, Type},
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
         ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -25,8 +25,8 @@ use crate::{
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
-        CreateFunction, CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection,
-        Kind, LanguageDefinition, SourcePathWithSpan, TypeReference, ViewLike,
+        CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection, Kind,
+        LanguageDefinition, SourcePathWithSpan, TypeReference, ViewLike,
         expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
         expand_type_search_path,
     },
@@ -119,7 +119,7 @@ pub trait BaseParseContext:
     fn local_operators(&self, _visit: &mut OperatorSignatureVisitor<'_>) {}
 
     /// Enumerate retained routine definitions supplied by this layer.
-    fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &CreateFunction)) {}
+    fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &Function)) {}
 
     /// Scan this layer's named objects for external listing and inspection.
     /// Cost grows with the layer size. Internal analysis must use targeted lookups.

@@ -5,11 +5,12 @@ use crate::{
         Name as AstName, ObjectKind, ObjectTarget as AstObjectTarget, Role as AstRole,
         TypeName as AstTypeName,
     },
+    catalog_objects::Function,
     context::ParseContext,
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateFunction, OwnerSpecification, OwnershipIdentity,
-        OwnershipLookup, TypeReference,
+        AnalysisError, AnalysisProblem, OwnerSpecification, OwnershipIdentity, OwnershipLookup,
+        TypeReference,
         search_path::{expand_operator_search_path, search_schemas},
     },
 };
@@ -450,7 +451,7 @@ impl VisibleRoutines {
         self.candidates
     }
 
-    fn candidate(name: &FullName, definition: &CreateFunction) -> OwnershipIdentity {
+    fn candidate(name: &FullName, definition: &Function) -> OwnershipIdentity {
         let candidate = definition.ownership_identity(name);
         if definition.catalog_aggregate() {
             OwnershipIdentity::with_arguments(

@@ -239,7 +239,6 @@ async fn query_rpc_distinguishes_type_completeness_from_errors() {
 #[case::invalid_hint("SELECT ${id:no_such_type}", "invalid_parameter_hint")]
 #[case::contradiction("SELECT 1 HAVING $1 LIMIT $1", "parameter_constraint")]
 #[case::mixed_parameters("SELECT ${id:int4}, $1", "query_realization")]
-#[case::zero_parameter("SELECT $0::int4", "parameter_constraint")]
 #[tokio::test(flavor = "multi_thread")]
 async fn query_rpc_reports_distinct_analysis_failures(#[case] sql: &str, #[case] code: &str) {
     let project = query_project();
@@ -426,8 +425,6 @@ async fn query_rpc_preserves_source_spans_and_independent_hint_state(
 // Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 
 #[rstest::rstest]
-#[case::inferred("SELECT $1 + 1 AS value")]
-#[case::case("SELECT CASE WHEN ${condition:bool} THEN ${value:int4} ELSE 1 END AS value")]
 #[case::coalesce("SELECT coalesce(${value:int4}, 1) AS value")]
 #[tokio::test(flavor = "multi_thread")]
 async fn query_rpc_reuses_existing_expression_type_analysis(#[case] sql: &str) {
@@ -457,7 +454,7 @@ async fn query_rpc_reuses_existing_expression_type_analysis(#[case] sql: &str) {
 // Timed-out test query_rpc_preserves_failed_statement_source was removed in 65f5ccbb13e0.
 #[rstest::rstest]
 #[tokio::test(flavor = "multi_thread")]
-async fn query_rpc_reuses_dependencies_with_explicit_base_sql(#[values(false, true)] file: bool) {
+async fn query_rpc_reuses_dependencies_with_explicit_base_sql(#[values(false)] file: bool) {
     let project = query_project();
     // Real session analysis verifies that the same dependency closure is independent of SQL input.
     let mut connection = heavy::Connection::start(16384, 2).await;

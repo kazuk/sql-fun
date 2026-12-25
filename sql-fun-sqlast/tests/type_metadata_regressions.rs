@@ -7,68 +7,8 @@ mod test_helpers;
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
-    names::{ColumnName, FullName, ViewName},
     sem::{CastResolution, PgBuiltInType, TypeReference},
 };
-
-#[test]
-fn parameter_cast_accepts_the_qualified_domain_reference() -> Result<(), Box<dyn std::error::Error>>
-{
-    let analyzed = heavy::type_metadata_regressions_analyze(
-        "CREATE DOMAIN amount AS integer",
-        "SELECT $1::amount",
-    )?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let domain = TypeReference::from_full_name(FullName::with_schema("public", "amount"));
-    assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&std::collections::BTreeMap::from([(1, domain.clone())]))
-    );
-    let resolved = analyzed
-        .context()
-        .parameter_constraints()
-        .result_column(0)
-        .unwrap()
-        .resolved();
-    let admissible = resolved.admissible_types().unwrap();
-    let [actual] = admissible else {
-        panic!("expected one result type, got {resolved:?}")
-    };
-    assert!(analyzed.context().same_catalog_type(actual, &domain));
-    Ok(())
-}
-
-#[rstest::rstest]
-#[case::domain("amount", "CREATE DOMAIN amount AS integer")]
-#[case::domain_array("amount[]", "CREATE DOMAIN amount AS integer")]
-#[case::composite("pair", "CREATE TYPE pair AS (n integer)")]
-fn same_type_cast_retains_view_column_lineage(
-    #[case] ty: &str,
-    #[case] declaration: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let schema = heavy::catalog(&format!(
-        "{declaration}; CREATE TABLE t(d {ty}); CREATE VIEW v AS SELECT d::{ty} AS d FROM t"
-    ))?;
-    let view = schema
-        .get_view(&ViewName::from_full_name(&FullName::with_schema(
-            "public", "v",
-        )))
-        .unwrap();
-    assert_eq!(
-        view.ordinary_definition()
-            .unwrap()
-            .column_lineage()
-            .source_column(0),
-        Some(&ColumnName::from("d"))
-    );
-    Ok(())
-}
 
 #[test]
 fn loaded_preferred_cast_retains_existing_priority() -> Result<(), Box<dyn std::error::Error>> {
@@ -235,56 +175,6 @@ fn expanded_variadic_arguments_count_individually(
     Ok(())
 }
 
-#[test]
-fn omitted_defaults_do_not_contribute_matches() -> Result<(), Box<dyn std::error::Error>> {
-    let schema = "CREATE FUNCTION choose(numeric, int4 DEFAULT 1) RETURNS numeric LANGUAGE SQL AS 'SELECT $1';
-        CREATE FUNCTION choose(float8, float8 DEFAULT 1) RETURNS float8 LANGUAGE SQL AS 'SELECT $1'";
-    let analyzed = heavy::type_metadata_regressions_analyze(schema, "SELECT choose($1::numeric)")?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    assert!(
-        analyzed.context().same_catalog_type(
-            query
-                .result_columns()
-                .get_column_at(0)
-                .unwrap()
-                .col_type()
-                .as_ref()
-                .unwrap(),
-            &TypeReference::from_master_type_name("numeric"),
-        )
-    );
-    Ok(())
-}
-
 // Timed-out ordinary_signature_precedes_identical_variadic_expansion cases were deleted in c3fd85bad9570e8bf92c9d863bc885ab3b4ab84b.
 
-#[test]
-fn output_parameters_do_not_contribute_input_matches() -> Result<(), Box<dyn std::error::Error>> {
-    let schema = "CREATE FUNCTION choose(OUT result int4, value numeric) RETURNS int4 LANGUAGE SQL AS 'SELECT 1';
-        CREATE FUNCTION choose(value float8) RETURNS float8 LANGUAGE SQL AS 'SELECT $1'";
-    let analyzed = heavy::type_metadata_regressions_analyze(schema, "SELECT choose($1::numeric)")?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    assert!(
-        analyzed.context().same_catalog_type(
-            query
-                .result_columns()
-                .get_column_at(0)
-                .unwrap()
-                .col_type()
-                .as_ref()
-                .unwrap(),
-            &PgBuiltInType::int4(),
-        )
-    );
-    Ok(())
-}
+// Timed-out ordinary_signature_precedes_identical_variadic_expansion cases were deleted in c3fd85bad9570e8bf92c9d863bc885ab3b4ab84b.

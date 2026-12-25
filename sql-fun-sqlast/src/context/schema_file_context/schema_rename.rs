@@ -25,7 +25,10 @@ use crate::{
         TextSearchConfigurationId, TypeDefinition, TypeReference, ViewId,
     },
 };
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 impl SchemaFileContext {
     pub(super) fn rename_schema(mut self, statement: &RenameSchema) -> Result<Self, AnalysisError> {
@@ -569,7 +572,7 @@ impl SchemaCatalog {
 
     fn move_routine(
         &mut self,
-        identity: &std::sync::Arc<OwnershipIdentity>,
+        identity: &Arc<OwnershipIdentity>,
         namespace: &SchemaName,
     ) -> Result<(), AnalysisError> {
         let destination = identity.with_name(&identity.name().replace_schema(namespace));
@@ -850,7 +853,7 @@ impl SchemaCatalog {
             self.move_extension_member(member.clone(), member.with_name(&new));
         }
         let operands = identity.operands();
-        let renamed = std::sync::Arc::new(OperatorIdentity::from_signature(
+        let renamed = Arc::new(OperatorIdentity::from_signature(
             dest,
             operands.left().cloned(),
             operands.right().clone(),
@@ -859,7 +862,7 @@ impl SchemaCatalog {
             DependencyRegistration::new(
                 DependencyIdentity::Operator(renamed.clone()),
                 kind,
-                std::sync::Arc::new(DependentOperator::new(renamed.clone())),
+                Arc::new(DependentOperator::new(renamed.clone())),
             )
         })
     }

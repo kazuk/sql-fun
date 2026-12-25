@@ -215,9 +215,7 @@ mod tests {
         assert!(fresh.problems().is_empty());
         assert!(
             !fresh
-                .registered_dependents(&DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&fresh, "a").unwrap()
-                ))
+                .registered_dependents(&DependencyIdentity::Schema(fresh.schema_id("a").unwrap()))
                 .is_empty()
         );
         assert!(parent.get_view_impl(&view).is_some());
@@ -246,9 +244,7 @@ mod tests {
         assert!(fresh.extension_membership_history(&member).is_empty());
         assert!(
             fresh
-                .dependency_targets(&DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&fresh, "app").unwrap()
-                ))
+                .dependency_targets(&DependencyIdentity::Schema(fresh.schema_id("app").unwrap()))
                 .is_empty()
         );
         assert_eq!(original.extension_membership(&member), Some("bundle"));

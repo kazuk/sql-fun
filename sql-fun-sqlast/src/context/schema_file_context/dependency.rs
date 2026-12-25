@@ -1238,6 +1238,7 @@ fn table_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &TableExpr
 // Integration coverage for DDL publication, bound identities and layered graph queries.
 #[cfg(test)]
 mod type_dependency_tests {
+    use crate::context::OwnershipInfoRead;
     use std::sync::Arc;
 
     use crate::{
@@ -2058,7 +2059,6 @@ mod type_dependency_tests {
 
     #[test]
     fn table_default_replacement_tracks_the_selected_overload() -> testresult::TestResult {
-        use crate::context::OwnershipInfoRead;
         let catalog = schema_creation::postgres(
             "CREATE FUNCTION public.probe(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
              CREATE FUNCTION public.probe(x text) RETURNS integer LANGUAGE sql AS 'SELECT 0';
@@ -2791,7 +2791,7 @@ mod type_dependency_tests {
         assert_eq!(
             child.dependency_targets(routine.dependent()),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                child.schema_id("public").unwrap()
             )]
         );
         assert!(
@@ -2868,8 +2868,6 @@ mod type_dependency_tests {
         #[case] declaration: &str,
         #[case] drop: &str,
     ) -> testresult::TestResult {
-        use crate::context::OwnershipInfoRead;
-
         let parent = schema_creation::postgres(&format!(
             "{declaration}
              CREATE FUNCTION f(integer DEFAULT CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END)
@@ -2962,8 +2960,6 @@ mod type_dependency_tests {
 
     #[test]
     fn view_cascade_removes_routine_using_its_array_type() -> testresult::TestResult {
-        use crate::context::OwnershipInfoRead;
-
         let context = schema_creation::postgres(
             "CREATE VIEW v AS SELECT 1 AS x;
              CREATE FUNCTION f(v[]) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
@@ -3620,6 +3616,7 @@ impl CatalogDependent for DependentCollation {
 
 #[cfg(test)]
 mod test_collation_removal {
+    use crate::context::OwnershipInfoRead;
     use crate::{
         ast::ObjectKind,
         context::{
@@ -3654,9 +3651,7 @@ mod test_collation_removal {
         assert_eq!(
             project.dependency_targets(&DependencyIdentity::Extension("locale_probe".into())),
             [
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&project, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(project.schema_id("public").unwrap()),
                 DependencyIdentity::collation(&name)
             ]
         );
@@ -4283,6 +4278,7 @@ impl CatalogDependent for DependentOperatorFamily {
 
 #[cfg(test)]
 mod test_operator_family_removal {
+    use crate::context::OwnershipInfoRead;
     use crate::{
         ast::ObjectKind,
         context::{
@@ -4522,10 +4518,7 @@ mod test_operator_family_removal {
                     targets,
                     &[
                         DependencyIdentity::AccessMethod("btree".into()),
-                        DependencyIdentity::Schema(
-                            crate::context::OwnershipInfoRead::schema_id(&recreated, "public")
-                                .unwrap()
-                        )
+                        DependencyIdentity::Schema(recreated.schema_id("public").unwrap())
                     ]
                 );
             } else {

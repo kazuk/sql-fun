@@ -297,6 +297,7 @@ impl CreateSequence {
 
 #[cfg(test)]
 mod owning_column_tests {
+    use crate::context::OwnershipInfoRead;
     use crate::{
         context::{
             BaseParseContext, SequenceInfoRead, ViewInfoRead, dependency::DependencyIdentity,
@@ -337,9 +338,7 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(context.schema_id("public").unwrap()),
                 view_column.clone()
             ]
         );
@@ -353,9 +352,7 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(context.schema_id("public").unwrap()),
                 view_column.clone()
             ]
         );
@@ -367,9 +364,7 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(context.schema_id("public").unwrap()),
                 view_column.clone()
             ]
         );
@@ -395,7 +390,7 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
+                context.schema_id("public").unwrap()
             )]
         );
         assert!(context.registered_dependents(&view_column).is_empty());

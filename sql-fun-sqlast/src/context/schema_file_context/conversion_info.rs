@@ -132,6 +132,7 @@ impl CatalogDependent for DependentConversion {
 
 #[cfg(test)]
 mod tests {
+    use crate::context::OwnershipInfoRead;
     use crate::{
         ast::ObjectKind,
         context::{
@@ -217,9 +218,7 @@ mod tests {
             child.dependency_targets(&conversion),
             &[
                 replacement.clone(),
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
-                )
+                DependencyIdentity::Schema(child.schema_id("public").unwrap())
             ]
         );
         assert_eq!(
@@ -319,9 +318,7 @@ mod tests {
             child.dependency_targets(&conversion),
             &[
                 target.clone(),
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
-                )
+                DependencyIdentity::Schema(child.schema_id("public").unwrap())
             ]
         );
         Ok(())
@@ -358,9 +355,7 @@ mod tests {
             child.dependency_targets(&conversion),
             &[
                 routine.clone(),
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
-                )
+                DependencyIdentity::Schema(child.schema_id("public").unwrap())
             ]
         );
         assert_eq!(
@@ -387,9 +382,7 @@ mod tests {
             child.dependency_targets(&conversion),
             &[
                 routine,
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
-                )
+                DependencyIdentity::Schema(child.schema_id("public").unwrap())
             ]
         );
         assert!(child.conversion(&name).is_some());

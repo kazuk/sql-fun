@@ -683,9 +683,14 @@ pub struct NamedSummary<'a> {
 }
 
 impl<'a> NamedSummary<'a> {
-    /// Consume the presentation identity for resource formatting.
-    pub fn into_parts(self) -> (NamedCatalogKind<'a>, FullName) {
-        (self.kind, self.name)
+    /// Catalog kind and qualifiers used to format the resource ID.
+    pub const fn kind(&self) -> NamedCatalogKind<'a> {
+        self.kind
+    }
+
+    /// Take the current catalog name for display and sorting.
+    pub fn into_name(self) -> FullName {
+        self.name
     }
 
     /// Category used by listing filters.

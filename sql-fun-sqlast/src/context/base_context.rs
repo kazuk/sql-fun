@@ -101,7 +101,7 @@ pub(crate) struct BootstrapSchemas(LayeredCatalogMap<String, SchemaEntry>);
 impl BootstrapSchemas {
     pub(crate) fn new(dialect: Dialect, information_schema: bool) -> Self {
         if dialect != Dialect::postgres() {
-            return Self(Default::default());
+            return Self(LayeredCatalogMap::default());
         }
         let names: &[&str] = if information_schema {
             &["pg_catalog", "pg_toast", "public", "information_schema"]

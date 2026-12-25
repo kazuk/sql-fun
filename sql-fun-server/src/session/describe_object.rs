@@ -195,7 +195,7 @@ mod test_sqlite_description {
         test_helpers::sqlite_schema,
     };
     use ::sql_fun_sqlast::{
-        context::{BaseParseContext, NamedCatalogKind},
+        context::{BaseParseContext, NamedCatalogKind, NamedQuery},
         sem::Kind,
     };
 
@@ -235,11 +235,11 @@ mod test_sqlite_description {
         );
         let catalog = schema.base_context();
         let mut id = None;
-        for item in catalog.named_summaries(&Default::default()) {
-            let (kind, name) = item.into_parts();
-            let name = &name;
+        for item in catalog.named_summaries(&NamedQuery::default()) {
+            let kind = item.kind();
+            let name = item.into_name();
             if matches!(kind, NamedCatalogKind::Trigger(_)) {
-                id = Some(named_resource_id(kind, "trigger", name));
+                id = Some(named_resource_id(kind, "trigger", &name));
             }
         }
         let id = id.unwrap();
@@ -274,10 +274,12 @@ mod test_sqlite_description {
     fn sqlite_catalog_excludes_postgres_global_objects() {
         let project = SchemaProject::new();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
-        for item in catalog.base_context().named_summaries(&Default::default()) {
-            let (kind, _) = item.into_parts();
+        for item in catalog
+            .base_context()
+            .named_summaries(&NamedQuery::default())
+        {
             assert!(!matches!(
-                kind,
+                item.kind(),
                 NamedCatalogKind::TextSearchDictionary
                     | NamedCatalogKind::OperatorClass(_)
                     | NamedCatalogKind::OperatorFamily(_)
@@ -382,16 +384,16 @@ mod test_sqlite_description {
         let catalog = catalog.base_context();
         let mut resource_id = None;
         let mut trigger_id = None;
-        for item in catalog.named_summaries(&Default::default()) {
-            let (kind, name) = item.into_parts();
-            let name = &name;
+        for item in catalog.named_summaries(&NamedQuery::default()) {
+            let kind = item.kind();
+            let name = item.into_name();
             if matches!(kind, NamedCatalogKind::Relation(Kind::View)) {
                 assert!(resource_id.is_none());
-                resource_id = Some(named_resource_id(kind, "view", name));
+                resource_id = Some(named_resource_id(kind, "view", &name));
             }
             if matches!(kind, NamedCatalogKind::Trigger(_)) {
                 assert!(trigger_id.is_none());
-                trigger_id = Some(named_resource_id(kind, "trigger", name));
+                trigger_id = Some(named_resource_id(kind, "trigger", &name));
             }
         }
         let Err(error) = describe(catalog, "index:main.item%2Eids") else {

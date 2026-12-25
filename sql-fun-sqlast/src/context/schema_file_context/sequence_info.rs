@@ -398,6 +398,7 @@ mod test_sequence_provenance {
 
 #[cfg(test)]
 mod drop_sequence_tests {
+    use crate::context::OwnershipInfoRead;
     use crate::test_helpers::ownership::apply_located_ownership_sql;
     use crate::{
         context::{
@@ -530,7 +531,7 @@ mod drop_sequence_tests {
         assert_eq!(
             parent.dependency_targets(&sequence),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&parent, "public").unwrap()
+                parent.schema_id("public").unwrap()
             )]
         );
         assert_eq!(
@@ -797,6 +798,7 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod sequence_dependency_lifecycle_tests {
     //! Integration tests for sequence DDL, table changes, and frozen catalog layers.
+    use crate::context::OwnershipInfoRead;
     use std::path::Path;
 
     use crate::{
@@ -921,11 +923,8 @@ mod sequence_dependency_lifecycle_tests {
         let new = FullName::with_schema("public", "counter");
         let id = parent.get_sequence_impl(&old).unwrap().id();
         let sequence = DependencyIdentity::Sequence(id);
-        use crate::context::OwnershipInfoRead;
-        let source =
-            DependencyIdentity::Schema(OwnershipInfoRead::schema_id(&parent, "app").unwrap());
-        let destination =
-            DependencyIdentity::Schema(OwnershipInfoRead::schema_id(&parent, "public").unwrap());
+        let source = DependencyIdentity::Schema(parent.schema_id("app").unwrap());
+        let destination = DependencyIdentity::Schema(parent.schema_id("public").unwrap());
         let peer = DependencyIdentity::Extension("peer".into());
         let moved = apply(
             child(parent.clone()),
@@ -1414,9 +1413,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(
             context.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(context.schema_id("public").unwrap()),
                 source.clone()
             ]
         );
@@ -1453,9 +1450,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(
             child.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(child.schema_id("public").unwrap()),
                 source.clone()
             ]
         );
@@ -1473,9 +1468,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(
             child.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(child.schema_id("public").unwrap()),
                 reassigned.clone()
             ]
         );
@@ -1489,9 +1482,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(
             base.dependency_targets(&sequence),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&base, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(base.schema_id("public").unwrap()),
                 source.clone()
             ]
         );
@@ -1507,7 +1498,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(
             detached.dependency_targets(&sequence),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&detached, "public").unwrap()
+                detached.schema_id("public").unwrap()
             )]
         );
         assert_eq!(detached.registered_dependents(&sequence).len(), 3);

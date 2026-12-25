@@ -234,10 +234,10 @@ macro_rules! forward_catalog_reads {
                 crate::context::OwnershipInfoRead::schema_comment(self.$catalog(), name)
             }
             fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
-                crate::context::OwnershipInfoRead::schema_entry(self.$catalog(), name)
+                self.$catalog().schema_entry(name)
             }
             fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
-                crate::context::OwnershipInfoRead::schema_key(self.$catalog(), id)
+                self.$catalog().schema_key(id)
             }
             fn ownership_definitions(
                 &self,

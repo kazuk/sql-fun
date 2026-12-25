@@ -111,7 +111,8 @@ fn named_summaries(
     );
     for item in catalog.named_summaries(&query) {
         let kind = named_kind(item.category());
-        let (identity, name) = item.into_parts();
+        let identity = item.kind();
+        let name = item.into_name();
         let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
         let resource_id = named_resource_id(identity, kind.resource_token(), &name);
         summaries.push((

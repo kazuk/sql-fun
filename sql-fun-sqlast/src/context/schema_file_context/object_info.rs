@@ -475,7 +475,7 @@ impl SchemaFileContext {
         let name = member.name();
         match member.kind() {
             ObjectKind::SCHEMA => Some(DependencyRegistration::schema_removal(
-                OwnershipInfoRead::schema_id(self, name.name().as_str())?,
+                self.schema_id(name.name().as_str())?,
                 DependencyKind::ExtensionMember,
             )),
             ObjectKind::FOREIGN_TABLE => {

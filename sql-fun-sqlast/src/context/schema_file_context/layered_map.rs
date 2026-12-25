@@ -254,10 +254,10 @@ impl Definition<String> for SchemaEntry {
         self.id()
     }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        OwnershipInfoRead::schema_entry(base, key)
+        base.schema_entry(key)
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        OwnershipInfoRead::schema_key(base, id)
+        base.schema_key(id)
     }
 }
 

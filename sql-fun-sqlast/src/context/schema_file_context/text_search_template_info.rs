@@ -210,9 +210,7 @@ mod tests {
             recreated.dependency_targets(&template),
             &[
                 replacement,
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&recreated, "public").unwrap()
-                )
+                DependencyIdentity::Schema(recreated.schema_id("public").unwrap())
             ]
         );
         for callback in &callbacks {

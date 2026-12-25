@@ -487,6 +487,7 @@ mod rename_analysis_tests {
 
 #[cfg(test)]
 mod rename_tests {
+    use crate::context::OwnershipInfoRead;
     use std::path::Path;
 
     use crate::{
@@ -556,9 +557,7 @@ mod rename_tests {
         assert_eq!(
             child.dependency_targets(&destination),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(child.schema_id("public").unwrap()),
                 owner.clone()
             ]
         );
@@ -624,7 +623,7 @@ mod rename_tests {
         assert_eq!(
             next.dependency_targets(&DependencyIdentity::Sequence(replacement)),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&next, "public").unwrap()
+                next.schema_id("public").unwrap()
             )]
         );
         assert_eq!(next.registered_dependents(&destination).len(), 2);
@@ -657,7 +656,7 @@ mod rename_tests {
         assert_eq!(
             parent.dependency_targets(&key),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&parent, "public").unwrap()
+                parent.schema_id("public").unwrap()
             )]
         );
         assert!(parent.registered_dependents(&key).is_empty());
@@ -678,7 +677,7 @@ mod rename_tests {
         assert_eq!(
             child.dependency_targets(&key),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&child, "public").unwrap()
+                child.schema_id("public").unwrap()
             )]
         );
         assert!(child.registered_dependents(&key).is_empty());
@@ -892,6 +891,7 @@ impl AlterSequence {
 
 #[cfg(test)]
 mod owning_column_tests {
+    use crate::context::OwnershipInfoRead;
     use crate::context::TableInfoRead;
     use crate::{
         context::{BaseParseContext, SequenceInfoRead, dependency::DependencyIdentity},
@@ -941,9 +941,7 @@ mod owning_column_tests {
         assert_eq!(
             context.dependency_targets(&identity),
             &[
-                DependencyIdentity::Schema(
-                    crate::context::OwnershipInfoRead::schema_id(&context, "public").unwrap()
-                ),
+                DependencyIdentity::Schema(context.schema_id("public").unwrap()),
                 previous
             ]
         );

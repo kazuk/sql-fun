@@ -150,6 +150,7 @@ impl CatalogDependent for DependentTextSearchConfiguration {
 
 #[cfg(test)]
 mod tests {
+    use crate::context::OwnershipInfoRead;
     use crate::{
         context::{
             BaseParseContext, ParseContext, TextSearchConfigurationInfoRead,
@@ -202,7 +203,7 @@ mod tests {
         assert_eq!(
             detached.dependency_targets(&member),
             &[DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&detached, "public").unwrap()
+                detached.schema_id("public").unwrap()
             )]
         );
         assert!(detached.direct_dependents(&owner).is_empty());

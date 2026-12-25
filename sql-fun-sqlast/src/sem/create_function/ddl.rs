@@ -406,9 +406,16 @@ impl CreateFunction {
             return Some(overload.returning_table());
         }
         if reference.is_array() != Some(true)
-            && let Some(ty) = reference.composite(context)
+            && let Some(owned) = reference.type_definition()
+            && owned.is_composite_type()
         {
-            return Some(ty.get_column_collection());
+            return Some(owned.get_composite_type_columns());
+        }
+        if reference.is_array() != Some(true)
+            && let Some(ty) = reference.definition_from_catalog(context)
+            && ty.is_composite_type()
+        {
+            return Some(ty.get_composite_type_columns());
         }
         Some(ColumnCollection::new(vec![ColumnDefinition::new(
             &None,

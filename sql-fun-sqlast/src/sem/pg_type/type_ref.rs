@@ -8,8 +8,7 @@ use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
-        ColumnCollection as SemColumnCollection, CommonType, CreateCompositeType, CreateDomain,
-        PhysicalTypeLayout, TypeCategory, TypeStorage,
+        ColumnCollection as SemColumnCollection, CommonType, CreateDomain, TypeKind,
         pg_type::{
             TypeDefinition, concrete_type::ConcreteTypeReference,
             dynamic_type::DynamicTypeReference,
@@ -542,25 +541,6 @@ impl TypeReference {
         context.type_reference_definition(self)
     }
 
-    pub(crate) fn definition_display<'a>(
-        &'a self,
-        context: &'a impl ParseContext,
-    ) -> Option<&'a dyn std::fmt::Display> {
-        if let Some(owned) = self.type_definition() {
-            Some(owned)
-        } else {
-            Some(self.definition_from_catalog(context)?)
-        }
-    }
-
-    pub(crate) fn category(&self, context: &impl ParseContext) -> Option<TypeCategory> {
-        if let Some(owned) = self.type_definition() {
-            owned.category(context)
-        } else {
-            self.definition_from_catalog(context)?.category(context)
-        }
-    }
-
     pub(crate) fn definition_columns(
         &self,
         context: &impl ParseContext,
@@ -581,74 +561,14 @@ impl TypeReference {
         }
     }
 
-    pub(crate) fn typed_table_columns(
-        &self,
-        context: &impl ParseContext,
-    ) -> Option<SemColumnCollection> {
-        if let Some(owned) = self.type_definition() {
-            owned.typed_table_columns()
-        } else {
-            self.definition_from_catalog(context)?.typed_table_columns()
-        }
-    }
-
-    pub(crate) fn domain<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a CreateDomain> {
-        match self.type_definition() {
-            Some(TypeDefinition::Domain(value)) => Some(value),
-            Some(_) => None,
-            None => self.definition_from_catalog(context)?.domain(),
-        }
-    }
-
-    pub(crate) fn composite<'a>(
+    pub(crate) fn as_domain<'a>(
         &'a self,
         context: &'a impl ParseContext,
-    ) -> Option<&'a CreateCompositeType> {
-        match self.type_definition() {
-            Some(TypeDefinition::CompositeType(value)) => Some(value),
-            Some(_) => None,
-            None => self.definition_from_catalog(context)?.composite(),
-        }
-    }
-
-    pub(crate) fn is_shell(&self, context: &impl ParseContext) -> bool {
+    ) -> Option<&'a CreateDomain> {
         if let Some(owned) = self.type_definition() {
-            owned.is_shell()
+            owned.as_domain()
         } else {
-            self.definition_from_catalog(context)
-                .is_some_and(Type::is_shell)
-        }
-    }
-
-    pub(crate) fn intrinsic_category(&self, context: &impl ParseContext) -> Option<TypeCategory> {
-        if let Some(owned) = self.type_definition() {
-            owned.intrinsic_category()
-        } else {
-            self.definition_from_catalog(context)?.intrinsic_category()
-        }
-    }
-
-    pub(crate) fn layout_and_storage(
-        &self,
-        context: &impl ParseContext,
-    ) -> Option<(PhysicalTypeLayout, Option<TypeStorage>)> {
-        if let Some(owned) = self.type_definition() {
-            Some((owned.physical_layout().unwrap_or_default(), owned.storage()))
-        } else {
-            let installed = self.definition_from_catalog(context)?;
-            Some((
-                installed.physical_layout().unwrap_or_default(),
-                installed.storage(),
-            ))
-        }
-    }
-
-    pub(crate) fn has_structural_ordering(&self, context: &impl ParseContext) -> bool {
-        if let Some(owned) = self.type_definition() {
-            owned.has_structural_ordering()
-        } else {
-            self.definition_from_catalog(context)
-                .is_some_and(Type::has_structural_ordering)
+            self.definition_from_catalog(context)?.as_domain()
         }
     }
 
@@ -1379,25 +1299,18 @@ impl TypeReference {
                 .schema()
                 .is_some_and(|schema| schema.as_str() == "pg_catalog")
         {
-            let (composite, enumeration) = if let Some(ty) = source.type_definition() {
-                (
-                    ty.is_composite_type() || ty.is_relation_type(),
-                    matches!(ty, TypeDefinition::Enum(_)),
-                )
-            } else if let Some(ty) = source.definition_from_catalog(context) {
-                (
-                    ty.is_composite_type() || ty.is_relation_type(),
-                    ty.enum_definition().is_some(),
-                )
+            let kind = if let Some(owned) = source.type_definition() {
+                Some(owned.kind())
             } else {
-                (false, false)
+                source.definition_from_catalog(context).map(Type::kind)
             };
+            let composite = matches!(kind, Some(TypeKind::Composite | TypeKind::TableRef));
             let is_array = context.get_array_item_type(&source).is_some();
             let accepts = match (name.name().as_str(), target.is_array() == Some(true)) {
                 ("any" | "anyelement" | "anycompatible", false) => true,
                 ("anyarray" | "anycompatiblearray", false) => is_array,
                 ("anynonarray" | "anycompatiblenonarray", false) => !is_array,
-                ("anyenum", false) => !is_array && enumeration,
+                ("anyenum", false) => !is_array && kind == Some(TypeKind::Enum),
                 ("anyrange" | "anycompatiblerange", false) => {
                     source.accepts_builtin_range_family(context, false)
                 }
@@ -1424,23 +1337,22 @@ impl TypeReference {
         } else {
             self.is_range(context)
         };
+        if let Some(owned) = self.type_definition() {
+            return has_range_kind
+                && owned.is_builtin()
+                && owned
+                    .intrinsic_category()
+                    .is_some_and(|kind| kind.code() == 'R');
+        }
         has_range_kind
             && self
-                .builtin_category(context)
-                .is_some_and(|kind| kind.code() == 'R')
-    }
-
-    pub(crate) fn builtin_category(&self, context: &impl ParseContext) -> Option<TypeCategory> {
-        if let Some(ty) = self.type_definition() {
-            if ty.is_builtin() {
-                return ty.intrinsic_category();
-            }
-        } else if let Some(ty) = self.definition_from_catalog(context)
-            && ty.is_builtin()
-        {
-            return ty.intrinsic_category();
-        }
-        None
+                .definition_from_catalog(context)
+                .is_some_and(|definition| {
+                    definition.is_builtin()
+                        && definition
+                            .intrinsic_category()
+                            .is_some_and(|kind| kind.code() == 'R')
+                })
     }
 
     /// Missing domain bases and cycles cannot establish coercion eligibility.

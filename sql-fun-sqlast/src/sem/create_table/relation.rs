@@ -397,7 +397,8 @@ impl Relation {
             self.of_type = context.resolve_bound_type(&TypeReference::from_ast(ty)?);
             if let Some(reference) = &self.of_type
                 && reference.is_array() != Some(true)
-                && let Some(columns) = reference.typed_table_columns(context)
+                && let Some(definition) = reference.definition_from_catalog(context)
+                && let Some(columns) = definition.typed_table_columns()
             {
                 return Ok(columns);
             }
@@ -2009,9 +2010,13 @@ impl AlterObjSubCommand {
             Some(ty) => context.resolve_bound_type(ty),
             None => None,
         };
-        let definition = match &bound {
-            Some(ty) if ty.is_array() != Some(true) => ty.composite(context),
-            _ => None,
+        let definition = if let Some(ty) = &bound
+            && ty.is_array() != Some(true)
+            && let Some(ty) = ty.definition_from_catalog(context)
+        {
+            ty.as_composite()
+        } else {
+            None
         };
         let failure = match table {
             None => Some("missing typed table"),

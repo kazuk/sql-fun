@@ -1,3 +1,4 @@
+use crate::catalog_objects::Type;
 mod alter;
 
 pub use self::alter::{BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange};
@@ -96,8 +97,16 @@ impl CreateType {
         }
         let definition =
             TypeDefinition::base(name, category, collatable).with_base_type_options(metadata);
+        // A structural array reference names its element, whose layout is unrelated.
+        let source = if let Some(reference) = &like_type
+            && reference.is_array() != Some(true)
+        {
+            reference.definition_from_catalog(context)
+        } else {
+            None
+        };
         let definition =
-            TypeLayout::retain_catalog_facts(definition, options, like_type.as_ref(), context);
+            TypeLayout::retain_catalog_facts(definition, options, like_type.is_some(), source);
         Ok(BaseTypeDeclaration {
             definition,
             options: options.to_vec(),
@@ -195,7 +204,7 @@ mod application_tests {
         let layer = apply_located_ownership_sql(layer, &source, complete)?;
         assert_eq!(layer.problems().len(), 1);
         let completed = layer.get_type_impl(&name).unwrap();
-        assert!(completed.base().is_some());
+        assert!(completed.as_base().is_some());
         for key in [&name, &array] {
             let location = layer.type_creation_location(key).unwrap();
             assert_eq!(location.source_path(), Path::new("completion.sql"));
@@ -492,27 +501,27 @@ impl TypeLayout {
     fn retain_catalog_facts(
         definition: TypeDefinition,
         options: &[BaseTypeOption],
-        source: Option<&TypeReference>,
-        context: &impl ParseContext,
+        has_like: bool,
+        source: Option<&Type>,
     ) -> TypeDefinition {
-        let mut layout = Self::from_source(source, context);
+        let mut layout = Self::from_source(has_like, source);
         for option in options {
             layout.apply_override(option);
         }
-        layout.publish(definition, source.is_some())
+        layout.publish(definition, has_like)
     }
 
-    fn from_source(source: Option<&TypeReference>, context: &impl ParseContext) -> Self {
-        // A structural array reference names its element, whose layout is unrelated.
-        let (layout, storage) = match source {
-            None => (
+    fn from_source(has_like: bool, source: Option<&Type>) -> Self {
+        let (layout, storage) = match (has_like, source) {
+            (false, _) => (
                 PhysicalTypeLayout::new(-1, 'i', false),
                 Some(TypeStorage::Plain),
             ),
-            Some(reference) if reference.is_array() != Some(true) => {
-                reference.layout_and_storage(context).unwrap_or_default()
-            }
-            Some(_) => (PhysicalTypeLayout::default(), None),
+            (true, Some(source)) => (
+                source.physical_layout().unwrap_or_default(),
+                source.storage(),
+            ),
+            (true, None) => (PhysicalTypeLayout::default(), None),
         };
         Self {
             length: layout.length(),

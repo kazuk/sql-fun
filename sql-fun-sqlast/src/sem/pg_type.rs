@@ -46,6 +46,127 @@ pub enum TypeDefinition {
     ImplicitComposite(ColumnCollection),
 }
 
+/// Classification of a SQL type, independent of its payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypeKind {
+    /// Array type.
+    Array,
+    /// Enum type.
+    Enum,
+    /// Composite type.
+    Composite,
+    /// Domain type.
+    Domain,
+    /// Builtin type.
+    Builtin,
+    /// Shell type.
+    Shell,
+    /// Base type.
+    Base,
+    /// Row type of a table.
+    TableRef,
+    /// Implicit composite type.
+    ImplicitComposite,
+}
+impl TypeDefinition {
+    /// Returns the SQL type kind.
+    #[must_use]
+    pub const fn kind(&self) -> TypeKind {
+        match self {
+            Self::Array(..) => TypeKind::Array,
+            Self::Enum(..) => TypeKind::Enum,
+            Self::CompositeType(..) => TypeKind::Composite,
+            Self::Domain(..) => TypeKind::Domain,
+            Self::Builtin(..) => TypeKind::Builtin,
+            Self::Shell(..) => TypeKind::Shell,
+            Self::Base(..) => TypeKind::Base,
+            Self::TableRef(..) => TypeKind::TableRef,
+            Self::ImplicitComposite(..) => TypeKind::ImplicitComposite,
+        }
+    }
+    /// Borrows the array component when present.
+    #[must_use]
+    pub const fn as_array(&self) -> Option<&ArrayTypeDefinition> {
+        if let Self::Array(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Borrows the enum component when present.
+    #[must_use]
+    pub const fn as_enum(&self) -> Option<&CreateEnum> {
+        if let Self::Enum(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Borrows the composite component when present.
+    #[must_use]
+    pub const fn as_composite(&self) -> Option<&CreateCompositeType> {
+        if let Self::CompositeType(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Borrows the domain component when present.
+    #[must_use]
+    pub const fn as_domain(&self) -> Option<&CreateDomain> {
+        if let Self::Domain(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Borrows the builtin component when present.
+    #[must_use]
+    pub const fn as_builtin(&self) -> Option<&BuiltinTypeDefinition> {
+        if let Self::Builtin(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Borrows the shell component when present.
+    #[must_use]
+    pub const fn as_shell(&self) -> Option<&ShellTypeDefinition> {
+        if let Self::Shell(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Borrows the base component when present.
+    #[must_use]
+    pub const fn as_base(&self) -> Option<&BuiltinTypeDefinition> {
+        if let Self::Base(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Returns the table identity for a table row type.
+    #[must_use]
+    pub const fn as_table_ref(&self) -> Option<&TableId> {
+        if let Self::TableRef(value, _) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// Borrows the implicit composite component when present.
+    #[must_use]
+    pub const fn as_implicit_composite(&self) -> Option<&ColumnCollection> {
+        if let Self::ImplicitComposite(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+}
+
 /// A shell type's nominal reference and in-memory provenance.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]

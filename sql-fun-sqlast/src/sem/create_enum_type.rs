@@ -116,7 +116,7 @@ impl AlterEnum {
         let mut definition = context
             .get_type_impl(name)
             .ok_or("target is not an enum type")?
-            .enum_definition()
+            .as_enum()
             .ok_or("target is not an enum type")?
             .clone();
         if !definition.apply_label_change(self.change())? {
@@ -293,7 +293,7 @@ mod label_change_tests {
         let definition = context
             .get_type_impl(&FullName::with_schema("public", "mood"))
             .expect("enum type");
-        let Some(enumeration) = definition.enum_definition() else {
+        let Some(enumeration) = definition.as_enum() else {
             panic!("expected enum type");
         };
         let labels: Vec<_> = enumeration

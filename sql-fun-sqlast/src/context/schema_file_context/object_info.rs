@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
-    catalog_objects::Table,
+    catalog_objects::{Table, Type},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
@@ -241,7 +241,8 @@ impl SchemaCatalog {
         self.insert_view(&name, definition);
         if let Some(row_type) = row_type {
             let columns = row_type.get_column_collection();
-            self.store_relation_row(&name, row_type);
+            let row = Type::relation_row(row_type, self.type_id_impl(&name));
+            self.store_type_definition(&name, row);
             self.register_view_types(&name, definition.id(), &columns);
         }
         let kind = if definition.is_materialized() {

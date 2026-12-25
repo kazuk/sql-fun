@@ -361,8 +361,7 @@ mod catalog_transition_tests {
         )?;
         assert!(matches!(accepted.ast(), SemAst::AlterTypeSettings(change) if change.applicable()));
         let context = accepted.into_context();
-        let mut expected = original;
-        expected.set_storage(Some(TypeStorage::Main));
+        let mut expected = original.with_storage(Some(TypeStorage::Main));
         expected.remove_base_type_support_function("send");
         assert_eq!(context.get_type_impl(&name), Some(&expected));
 

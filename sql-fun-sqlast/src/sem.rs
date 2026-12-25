@@ -372,7 +372,7 @@ pub use {
         parameter_constraints::{InputTypeConstraint, ParameterConstraint, ParameterConstraints},
         pg_type::{
             ArrayTypeDefinition, BuiltinTypeDefinition, PgBuiltInType, TypeCategory,
-            TypeDefinition, TypeReference,
+            TypeDefinition, TypeKind, TypeReference,
         },
         problem::{
             AnalysisProblem, ParameterConstraintProblem, QueryProblem, TableFunctionProblem,

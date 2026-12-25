@@ -1,3 +1,4 @@
+use crate::catalog_objects::Type;
 use crate::context::schema_file_context::layered_map::Definition;
 use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
 use crate::context::{ForeignTableBinding, FrozenBaseContext};
@@ -224,7 +225,8 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         catalog
             .objects
             .insert(&table.name().to_string(), Kind::ForeignTable);
-        catalog.store_relation_row(table.name(), row);
+        let row = Type::relation_row(row, catalog.type_id_impl(table.name()));
+        catalog.store_type_definition(table.name(), row);
         if previous.is_none() {
             for sequence in table.sequences() {
                 catalog.store_sequence(sequence.name(), sequence);

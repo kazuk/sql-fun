@@ -1,5 +1,7 @@
+use crate::catalog_objects::Table;
 use crate::context::{FrozenBaseContext, ParseContext, TypeInfoRead};
 use crate::names::FullName;
+use crate::sem::TableId;
 use crate::sem::{CreateSequence, SequenceId, TypeDefinition, TypeReference};
 use crate::test_helpers::TestParseContext;
 use std::sync::Arc;

@@ -4,6 +4,7 @@ mod dependencies;
 
 use crate::{
     ast::{AlterCommand as AstCommand, AlterRelation as AstRelation, Dialect, ddl::AlterOperation},
+    catalog_objects::Table,
     context::{
         ParseContext,
         dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
@@ -13,7 +14,6 @@ use crate::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition, IndexId,
         SemAst, SourcePathWithSpan, TableId, problem::AlterColumnProblem,
     },
-    semast::catalog_objects::Table,
 };
 
 /// Completed local outcome; application may still reject an applicable operation.

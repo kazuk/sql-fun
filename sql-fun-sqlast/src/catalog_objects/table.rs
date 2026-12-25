@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::{
     ast::CreateTableMode,
     context::{GetSourcePathWithSpan, ParseContext, TableInfoRead, dependency::DependencyIdentity},
@@ -491,7 +493,7 @@ impl Table {
     pub fn effective_columns<'a>(
         &'a self,
         context: &(impl TableInfoRead + ?Sized),
-    ) -> std::borrow::Cow<'a, ColumnCollection> {
+    ) -> Cow<'a, ColumnCollection> {
         self.0.effective_columns(context)
     }
 

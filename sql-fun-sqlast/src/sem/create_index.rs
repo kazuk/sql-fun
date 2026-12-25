@@ -11,6 +11,7 @@ pub use self::target::IndexTargetBinding;
 pub use self::settings::IndexStorageValue;
 
 use crate::{
+    catalog_objects::Table,
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, CreateTable, ParseContext,
@@ -21,7 +22,6 @@ use crate::{
             SemanticVisitorMut, optional,
         },
     },
-    semast::catalog_objects::Table,
 };
 
 use sql_fun_core::IVec;

@@ -544,10 +544,10 @@ pub struct CreateTable {
 #[cfg(test)]
 mod test_create_table_clone {
     use crate::{
+        catalog_objects::Table,
         context::{BaseParseContext, TableInfoWrite},
         names::ColumnName,
         sem::ParseContext,
-        semast::catalog_objects::Table,
         test_helpers::{TestParseContext, schema_layer, table_clone as test_helpers},
     };
     use std::path::Path;

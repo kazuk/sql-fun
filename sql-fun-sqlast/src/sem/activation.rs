@@ -2,6 +2,7 @@
 
 use crate::{
     ast::{AlterCommand, AlterRelation, AlterRelationKind, ddl::AlterOperation},
+    catalog_objects::Table,
     context::{
         InternalTriggerIdentity, ParseContext, TriggerInventoryMember, TriggerInventoryScope,
     },
@@ -12,7 +13,6 @@ use crate::{
         problem::{RuleProblem, TriggerProblem, ViewProblem},
         search_path::expand_relation_search_path,
     },
-    semast::catalog_objects::Table,
 };
 
 /// PostgreSQL activation mode.

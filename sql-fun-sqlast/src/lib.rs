@@ -10,11 +10,11 @@
 #![doc = include_str!("lib.md")]
 
 pub mod ast;
+pub mod catalog_objects;
 pub mod context;
 pub mod engine_specific;
 pub mod names;
 pub mod sem;
-pub mod semast;
 pub mod syn;
 
 #[cfg(test)]

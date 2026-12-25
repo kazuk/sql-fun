@@ -1,8 +1,10 @@
+use crate::catalog_objects::Table;
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::context::TypeId;
 use crate::context::WrapperCatalog;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
+use crate::sem::TableId;
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,
@@ -505,15 +507,15 @@ macro_rules! forward_catalog_reads {
 
             fn get_table_by_id(
                 &self,
-                id: crate::sem::TableId,
-            ) -> Option<(&crate::names::FullName, &crate::semast::catalog_objects::Table)> {
+                id: TableId,
+            ) -> Option<(&FullName, &Table)> {
                 crate::context::TableInfoRead::get_table_by_id(self.$catalog(), id)
             }
 
             fn get_table_impl(
                 &self,
-                name: &crate::names::FullName,
-            ) -> Option<&crate::semast::catalog_objects::Table> {
+                name: &FullName,
+            ) -> Option<&Table> {
                 crate::context::TableInfoRead::get_table_impl(self.$catalog(), name)
             }
         }

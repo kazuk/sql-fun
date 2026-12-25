@@ -7,6 +7,7 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
+    catalog_objects::Table,
     context::{BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId},
     names::{FullName, OperatorName},
     sem::{
@@ -18,7 +19,6 @@ use ::sql_fun_sqlast::{
         TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
         UnaryOperatorDefinition, ViewLike,
     },
-    semast::catalog_objects::Table,
 };
 
 #[expect(

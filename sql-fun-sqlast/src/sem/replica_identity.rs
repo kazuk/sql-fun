@@ -4,6 +4,7 @@ use crate::{
     ast::{
         AlterCommand, AlterRelation, AlterRelationKind, ddl::ReplicaIdentity as AstReplicaIdentity,
     },
+    catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
@@ -11,7 +12,6 @@ use crate::{
         CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId, ViewLike,
         problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
     },
-    semast::catalog_objects::Table,
 };
 
 /// The configured mode and, when present, its selected index.

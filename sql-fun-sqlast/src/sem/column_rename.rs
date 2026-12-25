@@ -5,10 +5,10 @@ mod sqlite;
 
 use crate::{
     ast::{AlterCommand as AstAlterCommand, Dialect},
+    catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{AnalysisError, AnalysisProblem, ColumnDefinition, TableId, ViewId},
-    semast::catalog_objects::Table,
 };
 
 /// A column rename retains its source binding and applicability independently of diagnostics.

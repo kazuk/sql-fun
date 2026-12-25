@@ -2,6 +2,7 @@ use crate::sem::TableId;
 use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Table,
     context::{
         AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
         OperatorFamilyInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
@@ -33,7 +34,6 @@ use crate::{
         TypeDefinition, TypeReference, ViewId,
         traversal::{ColumnReferenceKind, SemanticVisitor},
     },
-    semast::catalog_objects::Table,
 };
 use std::{collections::HashMap, sync::Arc};
 

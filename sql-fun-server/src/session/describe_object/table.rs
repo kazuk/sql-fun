@@ -19,6 +19,7 @@ use ::sql_fun_server_api::payloads::{
 };
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
+    catalog_objects::Table,
     context::{BaseParseContext, NamedCatalogKind, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
@@ -26,7 +27,6 @@ use ::sql_fun_sqlast::{
         Constraint, ForeignTableDefinition, PrimaryKeyColumnConstraint, ReplicaIdentity,
         SemScalarExpr, TableId, TriggerIdentity,
     },
-    semast::catalog_objects::Table,
 };
 
 pub(super) struct TableTarget<'a> {

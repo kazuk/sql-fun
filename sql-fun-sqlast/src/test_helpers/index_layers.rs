@@ -1,4 +1,5 @@
 use crate::ast::{IndexExpression, ddl::Index};
+use crate::catalog_objects::Table;
 use crate::context::ParseContext as _;
 use crate::sem::AnalysisError;
 use crate::test_helpers::schema_layer;
@@ -42,7 +43,6 @@ pub(crate) fn apply_index(
         ast::CreateTableMode,
         context::{TableInfoRead, TableInfoWrite},
         sem::CreateTable,
-        semast::catalog_objects::Table,
         test_helpers::source_span,
     };
     let target = index.target().current_name(&context).unwrap().clone();

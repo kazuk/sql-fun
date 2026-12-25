@@ -7,6 +7,7 @@ use crate::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Deferrability,
         ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
     },
+    catalog_objects::Table,
     context::{
         ParseContext,
         dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
@@ -17,7 +18,6 @@ use crate::{
         ColumnConstraintTrait, ColumnDefinition, Constraint, SemAst, SourcePathWithSpan,
         problem::AlterColumnProblem, traversal::SemanticVisitor,
     },
-    semast::catalog_objects::Table,
 };
 
 /// An ALTER TABLE constraint operation and its completed local analysis.

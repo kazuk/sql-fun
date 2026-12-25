@@ -4,8 +4,7 @@ use crate::context::{
     ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
 };
 use crate::{
-    context::schema_file_context::table_dependency_targets, sem::TableId,
-    semast::catalog_objects::Table,
+    catalog_objects::Table, context::schema_file_context::table_dependency_targets, sem::TableId,
 };
 use std::path::Path;
 

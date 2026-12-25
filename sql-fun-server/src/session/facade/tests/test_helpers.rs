@@ -6,9 +6,9 @@ use std::sync::{
 
 use ::sql_fun_sqlast::context::BaseParseContext;
 use ::sql_fun_sqlast::{
+    catalog_objects::Table,
     names::{FullName, TableName},
     sem::ColumnDefinition,
-    semast::catalog_objects::Table,
 };
 
 /// Real schema borrow with a destructor that observes schema data on teardown.

@@ -109,6 +109,7 @@ use crate::sem::cast::CreateCast;
 use crate::{
     AstAndContextPair, CacheContext, StringSpan,
     ast::Dialect,
+    catalog_objects::Table,
     names::{FullName, SchemaName, TableName},
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
@@ -121,7 +122,6 @@ use crate::{
         SemScalarExpr, VariableSet, parameter_resolution::ParameterResolution,
         problem::CreationProblem,
     },
-    semast::catalog_objects::Table,
 };
 
 use sql_fun_core::analysis_problem::AnalysisProblem;

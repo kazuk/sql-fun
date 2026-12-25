@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::Cast,
     context::{
         CastCatalogLayer, CastInfoRead, ExtensionInfoRead, SchemaFileContext,
         dependency::{
@@ -8,8 +9,8 @@ use crate::{
         schema_file_context::SchemaCatalog,
     },
     sem::{
-        AnalysisError, CastDefinition, ExtensionMembershipChange, OwnershipIdentity,
-        OwnershipIdentityLegacy, TypeReference,
+        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, OwnershipIdentityLegacy,
+        TypeReference,
     },
 };
 
@@ -83,11 +84,7 @@ impl CastInfoRead for SchemaCatalog {
         CastCatalogLayer::Schema(&self.base)
     }
 
-    fn local_declared_cast(
-        &self,
-        source: &TypeReference,
-        target: &TypeReference,
-    ) -> Option<&CastDefinition> {
+    fn local_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<&Cast> {
         self.casts.get(source)?.get(target)?.as_ref()
     }
 

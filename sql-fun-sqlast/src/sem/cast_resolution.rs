@@ -4,9 +4,10 @@ use std::collections::HashSet;
 
 use crate::{
     ast::Dialect,
+    catalog_objects::Cast,
     context::{CastDeclarationLayer, ParseContext},
     names::FullName,
-    sem::{CastContext, CastDefinition, ResolvedCast, TypeReference},
+    sem::{CastContext, ResolvedCast, TypeReference},
 };
 
 /// Semantic cast operations for the shared analysis environment.
@@ -251,9 +252,9 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
             && cast.use_in_explicit()
         {
             return Some(if source_array {
-                ResolvedCast::direct(cast).array_elements()
+                cast.resolve_direct().array_elements()
             } else {
-                ResolvedCast::direct(cast)
+                cast.resolve_direct()
             });
         }
         if let Some(cast) = self.vector_array_cast(source_type, target_type, false) {
@@ -293,9 +294,9 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
 
         if cast_def.use_in_implicit() {
             Some(if source_array {
-                ResolvedCast::direct(cast_def).array_elements()
+                cast_def.resolve_direct().array_elements()
             } else {
-                ResolvedCast::direct(cast_def)
+                cast_def.resolve_direct()
             })
         } else {
             None
@@ -324,7 +325,7 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
                 .0
                 .catalog
                 .local_declared_cast(&source, &target)
-                .is_some_and(CastDefinition::use_in_implicit)
+                .is_some_and(Cast::use_in_implicit)
             {
                 results.insert(if source_array {
                     target.array_type()
@@ -364,7 +365,7 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
         };
         Some(cast.derived_array_elements(context))
     }
-    fn declaration(&self, source: &str, target: &str) -> Option<&CastDefinition> {
+    fn declaration(&self, source: &str, target: &str) -> Option<&Cast> {
         self.0.catalog.local_declared_cast(
             &TypeReference::from_master_type_name(source),
             &TypeReference::from_master_type_name(target),
@@ -649,7 +650,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         if !declaration.has_conversion_method() || !declaration.use_in_explicit() {
             return None;
         }
-        let element = ResolvedCast::direct(declaration);
+        let element = declaration.resolve_direct();
         let context = if element.use_in_implicit() {
             CastContext::implicit()
         } else {
@@ -712,7 +713,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         {
             if self
                 .local_declaration(source_type, &target)
-                .is_some_and(CastDefinition::use_in_implicit)
+                .is_some_and(Cast::use_in_implicit)
             {
                 castable.insert(target);
             }
@@ -741,7 +742,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
     ) -> Option<ResolvedCast> {
         if let Some(t) = self.local_declaration(source_type, target_type) {
             if t.use_in_implicit() {
-                Some(ResolvedCast::direct(t))
+                Some(t.resolve_direct())
             } else {
                 None
             }
@@ -761,7 +762,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
     ) -> Option<ResolvedCast> {
         if let Some(t) = self.local_declaration(source_type, target_type) {
             if t.use_in_explicit() {
-                Some(ResolvedCast::direct(t))
+                Some(t.resolve_direct())
             } else {
                 None
             }
@@ -780,11 +781,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         }
     }
 
-    fn local_declaration(
-        &self,
-        source: &TypeReference,
-        target: &TypeReference,
-    ) -> Option<&CastDefinition> {
+    fn local_declaration(&self, source: &TypeReference, target: &TypeReference) -> Option<&Cast> {
         self.layer.catalog.local_declared_cast(
             &source.bind_if_known(self.layer.context),
             &target.bind_if_known(self.layer.context),

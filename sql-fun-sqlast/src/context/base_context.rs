@@ -15,7 +15,7 @@ use crate::sem::pg_type::{PhysicalTypeLayout, TypeStorage};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::Table,
+    catalog_objects::{Cast, Table},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -26,9 +26,9 @@ use crate::{
     },
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
-        AnalysisError, CastDefinition, CatalogNameLookup, CollationDefinition,
-        ConflictArbiterInference, CreateFunction, CreateIndex, CreateSchema, CreateSequence,
-        CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
+        AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
+        CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTrigger,
+        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
         OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
         OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition, Role,
         SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
@@ -57,10 +57,7 @@ pub struct BaseContext {
     types: TypeMap,
     array_names: GeneratedArrayNames,
     binary_ordered_types: std::collections::HashSet<FullName>,
-    casts: std::collections::HashMap<
-        TypeReference,
-        std::collections::HashMap<TypeReference, CastDefinition>,
-    >,
+    casts: std::collections::HashMap<TypeReference, std::collections::HashMap<TypeReference, Cast>>,
     binary_operators: TrieMap<OperatorDefinition>,
     left_unary_operators: TrieMap<OperatorDefinition>,
     right_unary_operators: TrieMap<OperatorDefinition>,

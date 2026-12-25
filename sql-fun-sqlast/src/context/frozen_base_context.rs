@@ -287,7 +287,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 source: &TypeReference,
                 target: &TypeReference,
-            ) -> Option<&crate::sem::CastDefinition> {
+            ) -> Option<&crate::catalog_objects::Cast> {
                 self.$catalog().local_declared_cast(source, target)
             }
 

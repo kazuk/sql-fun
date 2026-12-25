@@ -1,4 +1,4 @@
-use crate::catalog_objects::Type;
+use crate::catalog_objects::{Cast, Type};
 use crate::context::ForeignTableBinding;
 use crate::context::{
     ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ServerCatalog, WrapperCatalog,
@@ -85,7 +85,7 @@ pub struct TestContext<Constraints> {
     expected_conflict_modifiers: Option<Vec<InsertInferenceModifiers>>,
     conflict_arbiters: Vec<InsertArbiter>,
     metadata: Option<::sql_fun_core::SqlFunMetadata>,
-    cast_declarations: HashMap<TypeReference, HashMap<TypeReference, CastDefinition>>,
+    cast_declarations: HashMap<TypeReference, HashMap<TypeReference, Cast>>,
     operator_op_results: HashMap<(OperatorName, bool, bool), Option<OperatorDefinition>>,
     search_path: Vec<SchemaName>,
     type_definitions: HashMap<FullName, Type>,

@@ -1,7 +1,5 @@
 use crate::{
-    context::BaseParseContext,
-    names::FullName,
-    sem::{CastDefinition, TypeReference},
+    catalog_objects::Cast, context::BaseParseContext, names::FullName, sem::TypeReference,
 };
 
 /// Provenance of the current cast declaration layer.
@@ -19,11 +17,7 @@ pub trait CastInfoRead {
     fn cast_catalog_layer(&self) -> CastCatalogLayer<'_>;
 
     /// Exact declaration in this layer, independent of eligibility.
-    fn local_declared_cast(
-        &self,
-        source: &TypeReference,
-        target: &TypeReference,
-    ) -> Option<&CastDefinition>;
+    fn local_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<&Cast>;
 
     /// Whether this layer masks an inherited declaration for this pair.
     fn local_cast_is_removed(&self, _source: &TypeReference, _target: &TypeReference) -> bool {
@@ -68,7 +62,7 @@ impl<'a> CastDeclarationLayer<'a> {
         self,
         source: &TypeReference,
         target: &TypeReference,
-    ) -> Option<&'a CastDefinition> {
+    ) -> Option<&'a Cast> {
         self.0.local_declared_cast(source, target)
     }
 

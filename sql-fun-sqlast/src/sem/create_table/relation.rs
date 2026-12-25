@@ -6,6 +6,7 @@ use crate::{
         PartitionDatum, Table, TableExtras,
         ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
     },
+    catalog_objects::Table as CatalogTable,
     context::{ParseContext, TableInfoRead, dependency::DependencyIdentity},
     names::{AliasName, ColumnName, FullName, OperatorName, TableName},
     sem::{
@@ -126,7 +127,7 @@ impl<'a> TablePartitionBound<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Strategy {
+pub(crate) enum Strategy {
     List,
     Range,
     Hash,
@@ -601,8 +602,7 @@ impl InheritedRow {
                 .push(format!("invalid partition parent {key}"));
             return Ok(());
         };
-        let parent = parent.definition();
-        let Some(Some(strategy)) = parent.relation.as_ref().map(|r| r.strategy) else {
+        let Some(strategy) = parent.partition_strategy_kind() else {
             self.relation
                 .failures
                 .push(format!("invalid partition parent {key}"));
@@ -702,7 +702,7 @@ impl InheritedRow {
             .extend(inline_checks(source).filter(|c| !c.no_inherit()));
     }
 
-    fn partition_constraints(&mut self, parent: &CreateTable) {
+    fn partition_constraints(&mut self, parent: &CatalogTable) {
         for (name, column) in parent.declared_columns().named_columns() {
             if let Some(identity) = column.identity_constraint()
                 && let Some(child) = self.columns.get_column_mut(name)
@@ -710,7 +710,7 @@ impl InheritedRow {
                 child.push_constraint(ColumnConstraint::identity(identity.clone()));
             }
         }
-        for constraint in parent.constraints.values() {
+        for constraint in parent.partition_constraints() {
             if matches!(
                 constraint,
                 Constraint::PrimaryKey(_) | Constraint::Unique(_) | Constraint::Foreign(_)
@@ -884,7 +884,8 @@ impl CreateTable {
             }
             let target =
                 TableName::from(context.creation_name(self.name.full_name(), ast.temporary())?);
-            let scope = ScalarAnalysisContext::declared_table(self, &target);
+            let scope =
+                ScalarAnalysisContext::declared_table(self.declared_columns(), self.id(), &target);
             for key in spec.keys() {
                 let expr = if let Some(name) = key.name() {
                     scope
@@ -1018,7 +1019,8 @@ impl CreateTable {
     ) -> Result<(), AnalysisError> {
         let target =
             TableName::from(context.creation_name(self.name.full_name(), ast.temporary())?);
-        let scope = ScalarAnalysisContext::declared_table(self, &target);
+        let scope =
+            ScalarAnalysisContext::declared_table(self.declared_columns(), self.id(), &target);
         let mut row = ChildRow {
             scope: &scope,
             context,
@@ -1197,15 +1199,11 @@ impl PartitionChange {
     }
     fn validate(
         &mut self,
-        parent: &CreateTable,
+        parent: &CatalogTable,
         child: PartitionChild,
         context: &mut impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
-        let Some(Relation {
-            strategy: Some(strategy),
-            ..
-        }) = parent.relation.as_deref()
-        else {
+        let Some(strategy) = parent.partition_strategy_kind() else {
             return Ok(Some("table is not partitioned".into()));
         };
         let id = DependencyIdentity::table(parent.id());
@@ -1256,7 +1254,7 @@ impl PartitionChange {
             .partition_keys()
             .map(SemScalarExpr::get_type)
             .collect::<Vec<_>>();
-        self.relation.resolve_bounds(*strategy, &types, context)?;
+        self.relation.resolve_bounds(strategy, &types, context)?;
         Ok(self.relation.failures.first().cloned())
     }
 }
@@ -1276,7 +1274,7 @@ impl PartitionChild {
     }
     fn validate_attachment(
         self,
-        parent: &CreateTable,
+        parent: &CatalogTable,
         context: &mut impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         match self {
@@ -1285,7 +1283,6 @@ impl PartitionChild {
                     .get_table_by_id(key)
                     .expect("resolved child")
                     .1
-                    .definition()
                     .clone();
                 child.validate_attachment(parent, context)
             }
@@ -1303,7 +1300,7 @@ impl PartitionChild {
         match self {
             Self::Table(id) => context
                 .get_table_by_id(id)
-                .is_some_and(|(_, t)| t.definition().partition_trigger_conflict(name, context)),
+                .is_some_and(|(_, t)| t.partition_trigger_conflict(name, context)),
             Self::ForeignTable(id) => context.foreign_table_binding(id).is_some_and(|t| {
                 context
                     .trigger(&TriggerIdentity::postgres(t.name(), name))
@@ -1336,7 +1333,7 @@ impl ForeignTableDefinition {
 
     fn validate_attachment(
         &self,
-        parent: &CreateTable,
+        parent: &CatalogTable,
         context: &mut impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         if self.partition_parent().is_some()
@@ -1383,9 +1380,15 @@ impl ForeignTableDefinition {
     }
 }
 impl CreateTable {
-    fn validate_attachment(
+    pub(crate) fn partition_strategy_kind(&self) -> Option<Strategy> {
+        self.relation.as_ref()?.strategy
+    }
+    pub(crate) fn partition_constraints(&self) -> impl Iterator<Item = &Constraint> {
+        self.constraints.values()
+    }
+    pub(crate) fn validate_attachment(
         &self,
-        parent: &Self,
+        parent: &CatalogTable,
         context: &mut impl ParseContext,
     ) -> Result<Option<String>, AnalysisError> {
         let id = DependencyIdentity::Table(parent.id());
@@ -1428,7 +1431,11 @@ impl CreateTable {
         }
         Ok(())
     }
-    fn partition_trigger_conflict(&self, name: &FullName, context: &impl ParseContext) -> bool {
+    pub(crate) fn partition_trigger_conflict(
+        &self,
+        name: &FullName,
+        context: &impl ParseContext,
+    ) -> bool {
         if context
             .trigger(&TriggerIdentity::on_table(self.id(), name))
             .is_some()
@@ -1441,7 +1448,7 @@ impl CreateTable {
     fn direct_partitions<'a>(
         &self,
         context: &'a impl TableInfoRead,
-    ) -> impl Iterator<Item = &'a Self> {
+    ) -> impl Iterator<Item = &'a CatalogTable> {
         context
             .partition_children(&DependencyIdentity::table(self.id()))
             .iter()
@@ -1449,7 +1456,7 @@ impl CreateTable {
                 let DependencyIdentity::Table(id) = id else {
                     return None;
                 };
-                Some(context.get_table_by_id(*id)?.1.definition())
+                Some(context.get_table_by_id(*id)?.1)
             })
     }
     fn partition_ids<'a>(
@@ -1461,7 +1468,7 @@ impl CreateTable {
             .iter()
             .filter_map(PartitionChild::from_dependency)
     }
-    fn has_default_partition(&self, context: &impl ParseContext) -> bool {
+    pub(crate) fn has_default_partition(&self, context: &impl ParseContext) -> bool {
         self.partition_ids(context).any(|child| match child {
             PartitionChild::Table(id) => context.get_table_by_id(id).is_some_and(|(_, table)| {
                 matches!(table.partition_bound(), Some(TablePartitionBound::Default))
@@ -1478,7 +1485,8 @@ impl CreateTable {
         expr: &mut SemScalarExpr,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        let scope = ScalarAnalysisContext::declared_table(self, self.name());
+        let scope =
+            ScalarAnalysisContext::declared_table(self.declared_columns(), self.id(), self.name());
         expr.walk(&mut ChildRow {
             scope: &scope,
             context,
@@ -1487,17 +1495,22 @@ impl CreateTable {
     fn partition_ancestors<'a>(
         &'a self,
         context: &'a (impl TableInfoRead + ?Sized),
-    ) -> impl Iterator<Item = &'a Self> {
-        std::iter::successors(Some(self), move |table| {
-            let DependencyIdentity::Table(id) = table.partition_parent()? else {
+    ) -> impl Iterator<Item = &'a CatalogTable> {
+        let mut parent = self.partition_parent();
+        std::iter::from_fn(move || {
+            let DependencyIdentity::Table(id) = parent? else {
                 return None;
             };
-            Some(context.get_table_by_id(*id)?.1.definition())
+            let table = context.get_table_by_id(*id)?.1;
+            parent = table.partition_parent();
+            Some(table)
         })
-        .skip(1)
     }
 
-    fn inheritable_not_null(&self, name: &ColumnName) -> Option<ColumnNullabilityConstraint> {
+    pub(crate) fn inheritable_not_null(
+        &self,
+        name: &ColumnName,
+    ) -> Option<ColumnNullabilityConstraint> {
         let column = self.get_column_def(name)?;
         let explicit = self.constraints.values().find_map(|c| match c {
             Constraint::NotNull(n, true) if n.column_name() == name => Some(n),
@@ -1622,7 +1635,8 @@ impl CreateTable {
         parent: &Self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        let scope = ScalarAnalysisContext::declared_table(self, self.name());
+        let scope =
+            ScalarAnalysisContext::declared_table(self.declared_columns(), self.id(), self.name());
         let Some((table, _)) = context.get_table_by_id(self.id()) else {
             return Ok(());
         };
@@ -1922,12 +1936,14 @@ impl CreateTable {
     pub(super) fn change_of_type(&mut self, change: &TypedTableChange) {
         self.relation.get_or_insert_default().of_type = change.bound.clone();
     }
+}
 
+impl AlterObjSubCommand {
     pub(crate) fn association(
-        table: Option<&Self>,
+        table: Option<&CatalogTable>,
         command: &PostgresAlterCommand,
         context: &mut impl ParseContext,
-    ) -> Result<(AlterObjSubCommand, Option<String>), AnalysisError> {
+    ) -> Result<(Self, Option<String>), AnalysisError> {
         if let AlterDefinition::Partition(spec) = command.definition() {
             let requested = FullName::from_ast_name(spec.relation())?;
             let child = match InheritanceChange::resolve(&requested, context) {
@@ -1936,7 +1952,7 @@ impl CreateTable {
             };
             let mut change = PartitionChange {
                 requested,
-                parent: table.map(Self::id),
+                parent: table.map(CatalogTable::id),
                 child,
                 concurrent: *spec.concurrent(),
                 finalize: matches!(command.operation(), AlterOperation::DetachPartitionFinalize),
@@ -1954,7 +1970,7 @@ impl CreateTable {
                 )),
             };
             change.applicable = failure.is_none();
-            return Ok((AlterObjSubCommand::Partition(Box::new(change)), failure));
+            return Ok((Self::Partition(Box::new(change)), failure));
         }
         if let AlterDefinition::Relation(name) = command.definition() {
             let requested = FullName::from_ast_name(name)?;
@@ -1967,7 +1983,7 @@ impl CreateTable {
                 )),
             };
             return Ok((
-                AlterObjSubCommand::Inheritance(Box::new(InheritanceChange {
+                Self::Inheritance(Box::new(InheritanceChange {
                     requested,
                     parent,
                     attach,
@@ -1980,10 +1996,10 @@ impl CreateTable {
     }
 
     fn typed_association(
-        table: Option<&Self>,
+        table: Option<&CatalogTable>,
         command: &PostgresAlterCommand,
         context: &impl ParseContext,
-    ) -> Result<(AlterObjSubCommand, Option<String>), AnalysisError> {
+    ) -> Result<(Self, Option<String>), AnalysisError> {
         let requested = match command.definition() {
             AlterDefinition::Type(name) => Some(TypeReference::from_ast(name)?),
             AlterDefinition::None => None,
@@ -2036,7 +2052,7 @@ impl CreateTable {
             },
         };
         Ok((
-            AlterObjSubCommand::TypedTable(Box::new(TypedTableChange {
+            Self::TypedTable(Box::new(TypedTableChange {
                 requested,
                 bound,
                 applicable: failure.is_none(),
@@ -2044,8 +2060,10 @@ impl CreateTable {
             failure.map(str::to_owned),
         ))
     }
+}
 
-    fn validate_parent(
+impl CreateTable {
+    pub(crate) fn validate_parent(
         &self,
         id: &DependencyIdentity,
         attach: bool,
@@ -2513,11 +2531,10 @@ mod tests {
         };
         assert!(matches!(lower.as_slice(), [RangeComponent::Expression(_)]));
         assert!(matches!(upper.as_slice(), [RangeComponent::MaxValue]));
-        let data = child.definition().relation.as_ref().unwrap();
-        assert_eq!(data.parents.len(), 1);
-        assert_eq!(data.bound.as_ref().unwrap().lower().len(), 1);
-        assert_eq!(data.values.len(), 1);
-        assert!(data.values[0].expression().get_type().is_some());
+        assert_eq!(child.parents().len(), 1);
+        let mut values = child.partition_bound_expressions();
+        assert!(values.next().unwrap().get_type().is_some());
+        assert_eq!(values.count(), 0);
         let rejected = apply_ownership_sql(
             pair.into_context(),
             "CREATE TABLE bad PARTITION OF p FOR VALUES IN (1)",

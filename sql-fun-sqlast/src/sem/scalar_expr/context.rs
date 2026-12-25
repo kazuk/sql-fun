@@ -4,7 +4,7 @@ use crate::{
     names::{AliasName, ColumnName, FullName, SchemaName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, ColumnReferenceExpr,
-        CreateTable, DataSource, DeleteRowVersion, FromClause, MergeMatchKind, QueryNameResolution,
+        DataSource, DeleteRowVersion, FromClause, MergeMatchKind, QueryNameResolution,
         QueryProblem, ResultColumnCollection, RuleEvent, RuleIdentity, SemScalarExpr,
         SubQueryColumnRef, TableId, WholeRowExpr, WholeRowFields, WithClause,
         data_source::{MergeRecordRole, QualifiedSource, WildcardProjection},
@@ -61,11 +61,15 @@ struct RuleScope {
 }
 
 impl<'a> ScalarAnalysisContext<'a> {
-    pub(crate) fn declared_table(table: &CreateTable, identity: &TableName) -> Self {
+    pub(crate) fn declared_table(
+        columns: &ColumnCollection,
+        id: TableId,
+        identity: &TableName,
+    ) -> Self {
         Self::declared_columns(
-            Cow::Owned(table.declared_columns().check_scope_columns()),
+            Cow::Owned(columns.check_scope_columns()),
             identity,
-            Some(table.id()),
+            Some(id),
         )
     }
 

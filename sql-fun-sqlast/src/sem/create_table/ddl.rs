@@ -84,7 +84,7 @@ impl<'a> DeclaredKey<'a> {
             &[ColumnName::from(column)],
         )?;
         key.mark_inline_key();
-        key.bind_index(table, context);
+        key.bind_index(table.declared_columns(), context);
         key.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
             self.syntax,
             self.following,
@@ -452,7 +452,8 @@ impl CreateTable {
         }
         let target =
             TableName::from(context.creation_name(self.name().full_name(), ast.temporary())?);
-        let scope = ScalarAnalysisContext::declared_table(self, &target);
+        let scope =
+            ScalarAnalysisContext::declared_table(self.declared_columns(), self.id(), &target);
         for (index, syntax) in pending {
             let name = ColumnName::from(syntax.name().as_str());
             ColumnDefinition::resolve_constraints_in(
@@ -654,9 +655,12 @@ impl CreateTable {
             if let Some(name) = definition.name() {
                 LocalName::from(name.as_str()).lint_identifier_length(context)?;
             }
-            if let Some(mut constraint) =
-                Constraint::from_ast_not_null(definition, context, self.name(), Some(self))?
-            {
+            if let Some(mut constraint) = Constraint::from_ast_not_null(
+                definition,
+                context,
+                self.name(),
+                Some(self.declared_columns()),
+            )? {
                 if let Constraint::NotNull(value, _) = &mut constraint {
                     value.mark_validated();
                 }
@@ -750,8 +754,9 @@ impl CreateTable {
         }
         let identity = context.creation_name(self.name().full_name(), self.temporary())?;
         let indexes = self.declared_indexes(&identity)?;
-        let definition = self.clone();
-        let scope = ForeignKeyIndexScope::new(&identity, Some(&definition), &indexes);
+        let primary_key = self.retained_primary_key_identity().map(str::to_owned);
+        let scope =
+            ForeignKeyIndexScope::new(&identity, Some(self.id()), primary_key.as_deref(), &indexes);
         for constraint in self.constraints.values_mut() {
             if let Constraint::Foreign(key) = constraint {
                 key.resolve_supporting_index(context, &scope)?;
@@ -770,11 +775,11 @@ impl CreateTable {
         let id = target.id()?;
         let column = column?;
         let definition = if id == self.id() {
-            self
+            self.get_column_def(column)
         } else {
-            context.get_table_by_id(id)?.1.definition()
+            context.get_table_by_id(id)?.1.get_column_def(column)
         };
-        definition.get_column_def(column)?.get_type_cloned()
+        definition?.get_type_cloned()
     }
 
     fn resolve_postgres_inline_foreign_keys(
@@ -898,7 +903,7 @@ impl CreateTable {
                 syntax,
                 context,
                 &target,
-                Some(table),
+                Some((table.declared_columns(), table.id())),
                 names,
                 &mut column,
             )?;
@@ -919,8 +924,11 @@ impl CreateTable {
         let target = context.creation_name(table.name().full_name(), ast.temporary())?;
         for definition in ast.constraints() {
             if definition.is_check() {
-                let scope =
-                    ScalarAnalysisContext::declared_table(table, &TableName::from(target.clone()));
+                let scope = ScalarAnalysisContext::declared_table(
+                    table.declared_columns(),
+                    table.id(),
+                    &TableName::from(target.clone()),
+                );
                 let mut check =
                     CheckConstraint::from_ast_expression(definition, context, &scope, false)?;
                 if table

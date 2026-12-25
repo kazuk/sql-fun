@@ -1,17 +1,22 @@
 use std::borrow::Cow;
 
 use crate::{
-    ast::CreateTableMode,
+    ast::{
+        ColumnConstraint as AstColumnConstraint, CreateTableMode,
+        TableConstraint as AstTableConstraint,
+    },
     context::{GetSourcePathWithSpan, ParseContext, TableInfoRead, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, CheckConstraint, ColumnCollection,
-        ColumnConstraint, ColumnDefinition, ColumnDrop, ColumnRename, Constraint, ConstraintTarget,
+        AlterColumnAttributes, AlterConstraint, AlterTable, AnalysisError, CheckConstraint,
+        ColumnCollection, ColumnConstraint, ColumnDefinition, ColumnDrop,
+        ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames, ConstraintTarget,
         CreateIndex, CreateSequence, CreateTable, DropTable, ForeignKeyColumnConstraint,
-        ForeignKeyConstraint, IndexStorageParameter, InsertArbiter, ObjectPrivilegeDeclaration,
-        OwnerSpecification, PartitionChange, ReplicaIdentity, RuleIdentity, RuleReferences,
-        SemScalarExpr, SequenceId, SourcePathWithSpan, TableExpression, TableId,
-        TablePartitionBound, TriggerReferences, TypeReference,
+        ForeignKeyConstraint, ForeignTableDefinition, IndexStorageParameter, InsertArbiter,
+        ObjectPrivilegeDeclaration, OwnerSpecification, PartitionChange, PartitionStrategy,
+        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SequenceId,
+        SourcePathWithSpan, TableExpression, TableId, TablePartitionBound, TriggerReferences,
+        TypeReference,
     },
 };
 
@@ -20,11 +25,6 @@ use crate::{
 pub struct Table(CreateTable);
 
 impl Table {
-    /// Shared analysis routines also operate on pending CREATE definitions.
-    pub(crate) const fn definition(&self) -> &CreateTable {
-        &self.0
-    }
-
     pub(crate) fn from_create_table(dto: &CreateTable, _context: &impl ParseContext) -> Self {
         Self(dto.clone())
     }
@@ -66,8 +66,8 @@ impl Table {
     pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
         self.0.append_privilege(declaration)
     }
-    pub(crate) fn for_alter_analysis(&self, target: &TableName) -> CreateTable {
-        self.0.for_alter_analysis(target)
+    pub(crate) fn for_alter_analysis(&self, target: &TableName) -> Self {
+        Self(self.0.for_alter_analysis(target))
     }
     pub(crate) fn record_added_sequences(&mut self, sequences: &[CreateSequence]) {
         self.0.record_added_sequences(sequences)
@@ -95,7 +95,6 @@ impl Table {
     ) -> Result<(), AnalysisError> {
         self.0.rename_column_dependencies(rename, owned)
     }
-    #[cfg(test)]
     pub(crate) fn retain_generated_sequences(&mut self, sequences: Vec<CreateSequence>) {
         self.0.retain_generated_sequences(sequences)
     }
@@ -531,5 +530,119 @@ impl Table {
     }
     pub(crate) fn apply_partition(&mut self, change: &PartitionChange) {
         self.0.apply_partition(change)
+    }
+}
+
+impl Table {
+    pub(crate) fn apply_column_change(&mut self, change: &AlterColumnAttributes) {
+        change.apply(&mut self.0)
+    }
+    pub(crate) fn foreign_detach_check(
+        &self,
+        child: &ForeignTableDefinition,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<CheckConstraint>, AnalysisError> {
+        child.detach_check_for_foreign(&self.0, context)
+    }
+    pub(crate) fn partition_strategy_kind(&self) -> Option<PartitionStrategy> {
+        self.0.partition_strategy_kind()
+    }
+    pub(crate) fn partition_constraints(&self) -> impl Iterator<Item = &Constraint> {
+        self.0.partition_constraints()
+    }
+    pub(crate) fn validate_parent(
+        &self,
+        id: &DependencyIdentity,
+        attach: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        self.0.validate_parent(id, attach, context)
+    }
+    pub(crate) fn validate_attachment(
+        &self,
+        parent: &Self,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        self.0.validate_attachment(parent, context)
+    }
+    pub(crate) fn has_default_partition(&self, context: &impl ParseContext) -> bool {
+        self.0.has_default_partition(context)
+    }
+    pub(crate) fn partition_trigger_conflict(
+        &self,
+        name: &FullName,
+        context: &impl ParseContext,
+    ) -> bool {
+        self.0.partition_trigger_conflict(name, context)
+    }
+    pub(crate) fn inheritable_not_null(
+        &self,
+        name: &ColumnName,
+    ) -> Option<ColumnNullabilityConstraint> {
+        self.0.inheritable_not_null(name)
+    }
+    pub(crate) fn matching_temporal_key(
+        &self,
+        columns: &[ColumnName],
+        primary_only: bool,
+    ) -> Option<&str> {
+        self.0.matching_temporal_key(columns, primary_only)
+    }
+    pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
+        self.0.retained_primary_key_identity()
+    }
+    pub(crate) fn reserve_constraint_names(&self, names: &mut ConstraintNames) {
+        self.0.reserve_constraint_names(names)
+    }
+    pub(crate) fn append_declared_column(&mut self, column: &ColumnDefinition) {
+        self.0.append_declared_column(column)
+    }
+    pub(crate) fn named_not_null(
+        &self,
+        column: &ColumnName,
+    ) -> Option<&ColumnNullabilityConstraint> {
+        self.0.named_not_null(column)
+    }
+    pub(crate) fn permits_generated_sequence_creation(
+        &self,
+        context: &mut impl ParseContext,
+        indexes: &[CreateIndex],
+    ) -> Result<bool, AnalysisError> {
+        self.0.permits_generated_sequence_creation(context, indexes)
+    }
+    pub(crate) fn has_constraint_name(&self, name: &str) -> bool {
+        self.0.has_constraint_name(name)
+    }
+    pub(crate) fn validate_added_not_null(
+        &self,
+        context: &mut impl ParseContext,
+        target: &TableName,
+        value: &ColumnNullabilityConstraint,
+    ) -> Result<bool, AnalysisError> {
+        self.0.validate_added_not_null(context, target, value)
+    }
+    pub(crate) fn check_reference_columns(
+        &self,
+        context: &mut impl ParseContext,
+        target: &TableName,
+        columns: &[ColumnName],
+    ) -> Result<bool, AnalysisError> {
+        self.0.check_reference_columns(context, target, columns)
+    }
+    pub(crate) fn declared_foreign_key(
+        &self,
+        ast: &AstTableConstraint,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<Constraint>, AnalysisError> {
+        Constraint::from_ast_declared_foreign_key(ast, context, &self.0)
+    }
+    pub(crate) fn column_foreign_key(
+        &self,
+        ast: &AstColumnConstraint,
+        context: &mut impl ParseContext,
+        name: &str,
+        keys: &[ColumnName],
+    ) -> Result<Option<Constraint>, AnalysisError> {
+        Constraint::from_ast_column_foreign_key(ast, context, &self.0, name, keys)
     }
 }

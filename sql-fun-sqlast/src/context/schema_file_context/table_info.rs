@@ -689,7 +689,7 @@ impl SchemaFileContext {
             .catalog
             .semantic_dependency_targets(|v| child.visit_references(v))?
             .into_vec();
-        child.apply_partition(change, parent.definition(), self)?;
+        child.apply_partition(change, parent, self)?;
         self.sync_foreign_partition_dependencies(&child, &old_targets)?;
         self.inner.catalog.sync_partitions(
             &id,

@@ -7,11 +7,12 @@ pub use self::{
 use crate::sem::TableExpression;
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect},
+    catalog_objects::Table,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnConstraintTrait, ColumnDrop, ColumnNullabilityConstraint,
-        ColumnRename, CreateIndex, CreateTable, DropDependencyKind, ImplicitChange, ParseContext,
-        traversal::SemanticVisitor, traversal::SemanticVisitorMut,
+        AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDrop,
+        ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ImplicitChange,
+        ParseContext, traversal::SemanticVisitor, traversal::SemanticVisitorMut,
     },
 };
 use std::collections::HashMap;
@@ -55,7 +56,7 @@ impl Constraint {
     pub(crate) fn validate_added_column_types(
         &mut self,
         context: &mut impl ParseContext,
-        pending: &CreateTable,
+        pending: &Table,
     ) -> Result<(), AnalysisError> {
         if let Self::Foreign(key) = self {
             key.validate_added_column_types(context, pending)?;
@@ -69,7 +70,7 @@ impl Constraint {
             None
         }
     }
-    pub(crate) fn bind_index(&mut self, table: &CreateTable, context: &impl ParseContext) {
+    pub(crate) fn bind_index(&mut self, table: &ColumnCollection, context: &impl ParseContext) {
         if context.dialect() == Dialect::postgres() {
             match self {
                 Self::PrimaryKey(key) => key.bind_index(table, context),

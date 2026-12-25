@@ -5,10 +5,11 @@ use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
     },
+    catalog_objects::Table,
     names::TableName,
     sem::{
-        AnalysisError, AnalysisProblem, CheckColumnConstraint, ColumnRename, CreateTable,
-        ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr, TruthTestExpr,
+        AnalysisError, AnalysisProblem, CheckColumnConstraint, ColumnRename, ParseContext,
+        PgBuiltInType, ScalarAnalysisContext, SemScalarExpr, TruthTestExpr,
         problem::CheckProblem,
         traversal::{ColumnRenamer, SemanticVisitorMut},
     },
@@ -252,11 +253,11 @@ impl CheckConstraint {
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
         target: &TableName,
-        table: Option<&CreateTable>,
+        table: Option<&Table>,
         alter: bool,
     ) -> Result<Self, AnalysisError> {
         let scope = if let Some(table) = table {
-            ScalarAnalysisContext::declared_table(table, target)
+            ScalarAnalysisContext::declared_table(table.declared_columns(), table.id(), target)
         } else {
             ScalarAnalysisContext::default()
         };

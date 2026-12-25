@@ -87,6 +87,7 @@ mod create_rule;
 mod create_schema;
 mod create_seq;
 mod create_table;
+pub(crate) use create_table::relation::Strategy as PartitionStrategy;
 mod create_table_as;
 pub(crate) mod create_trigger;
 mod create_view;

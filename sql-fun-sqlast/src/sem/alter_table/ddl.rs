@@ -12,15 +12,15 @@ use crate::{
             PostgresAlterCommand as AstPostgresAlterCommand,
         },
     },
+    catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         AccessMethodDefinition, AlterColumnAttributes, AlterObjSubCommand, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, ColumnAttributeAction, ColumnAttributeBinding,
-        ColumnDefinition, Constraint, CreateTable, DefaultColumnConstraint, FromClause,
-        IndexStorageChange, IndexStorageParameter, OwnerSpecification, ResolutionFailure,
-        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, ViewAlterRejection, ViewLike,
-        WithClause,
+        ColumnDefinition, Constraint, DefaultColumnConstraint, FromClause, IndexStorageChange,
+        IndexStorageParameter, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
+        SemScalarExpr, SourcePathWithSpan, ViewAlterRejection, ViewLike, WithClause,
         problem::{IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -354,10 +354,10 @@ impl AlterObjSubCommand {
             | AstAlterOperation::AddOf
             | AstAlterOperation::DropOf => {
                 let target = match context.resolve_relation_name(table.full_name()) {
-                    Some(key) => context.get_table_impl(&key).map(|t| t.definition().clone()),
+                    Some(key) => context.get_table_impl(&key).cloned(),
                     None => None,
                 };
-                let (command, failure) = CreateTable::association(target.as_ref(), ast, context)?;
+                let (command, failure) = Self::association(target.as_ref(), ast, context)?;
                 if let Some(message) = failure {
                     context.report_analysis_problem(AnalysisProblem::query_analysis(
                         sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
@@ -568,7 +568,7 @@ impl AlterObjSubCommand {
         ast: &AstAlterCommand,
         context: &mut impl ParseContext,
         table: &TableName,
-        staged: &mut Option<CreateTable>,
+        staged: &mut Option<Table>,
         if_exists: bool,
     ) -> Result<Self, AnalysisError> {
         let AstAlterCommand::Postgres(command) = ast else {
@@ -583,7 +583,7 @@ impl AlterObjSubCommand {
         ast: &AstPostgresAlterCommand,
         context: &mut impl ParseContext,
         table: &TableName,
-        staged: &mut Option<CreateTable>,
+        staged: &mut Option<Table>,
         if_exists: bool,
     ) -> Result<Self, AnalysisError> {
         let column = ColumnName::from(ast.name().as_str());
@@ -605,7 +605,7 @@ impl AlterObjSubCommand {
                 .report_analysis_problem(AnalysisProblem::alter_column(table, &column, problem))?;
         }
         if let Some(staged) = staged {
-            change.apply(staged);
+            staged.apply_column_change(&change);
         }
         Ok(Self::column_attributes(&change))
     }

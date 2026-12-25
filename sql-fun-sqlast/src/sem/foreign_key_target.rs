@@ -86,7 +86,8 @@ mod test_rename_supporting_index {
 
 pub(crate) struct ForeignKeyIndexScope<'a> {
     table: &'a NamesFullName,
-    definition: Option<&'a CreateTable>,
+    table_id: Option<TableId>,
+    primary_key: Option<&'a str>,
     indexes: &'a [CreateIndex],
     adoptions: Option<&'a IndexAdoptions>,
 }
@@ -94,12 +95,14 @@ pub(crate) struct ForeignKeyIndexScope<'a> {
 impl<'a> ForeignKeyIndexScope<'a> {
     pub(crate) const fn new(
         table: &'a NamesFullName,
-        definition: Option<&'a CreateTable>,
+        table_id: Option<TableId>,
+        primary_key: Option<&'a str>,
         indexes: &'a [CreateIndex],
     ) -> Self {
         Self {
             table,
-            definition,
+            table_id,
+            primary_key,
             indexes,
             adoptions: None,
         }
@@ -269,20 +272,20 @@ impl ForeignKeyTarget {
         let Some(id) = self.id() else {
             return Ok(SupportingIndex::Rejected);
         };
-        let local = scope.definition.is_some_and(|table| table.id() == id);
+        let local = scope.table_id == Some(id);
         let bound = if local {
-            scope.definition.map(|table| (scope.table, table))
+            Some((scope.table, scope.primary_key))
         } else {
             context
                 .get_table_by_id(id)
-                .map(|(name, table)| (name, table.definition()))
+                .map(|(name, table)| (name, table.retained_primary_key_identity()))
         };
-        let Some((name, definition)) = bound else {
+        let Some((name, primary_key)) = bound else {
             return Ok(SupportingIndex::Rejected);
         };
         let table = TableName::from(name.clone());
         let primary = if omitted {
-            let Some(name) = definition.retained_primary_key_identity() else {
+            let Some(name) = primary_key else {
                 context.report_analysis_problem(AnalysisProblem::foreign_key_target_not_unique(
                     &table,
                 ))?;

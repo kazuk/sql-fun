@@ -7,6 +7,7 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
         ddl::AlterOperation,
     },
+    catalog_objects::Table,
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -57,7 +58,7 @@ impl ColumnAddition {
     fn declare(
         context: &mut impl ParseContext,
         table: &TableName,
-        staged: &mut Option<CreateTable>,
+        staged: &mut Option<Table>,
         syntax: &AstColumn,
         if_not_exists: bool,
         skip_missing: bool,
@@ -170,7 +171,7 @@ impl ColumnAddition {
         &mut self,
         context: &mut impl ParseContext,
         table: &TableName,
-        pending: &CreateTable,
+        pending: &Table,
     ) -> Result<(), AnalysisError> {
         self.validate_nullability(context, table)?;
         let mut has_primary_key = !pending.primary_key_columns().is_empty();
@@ -306,7 +307,7 @@ impl ColumnAddition {
 impl ColumnAddition {
     fn resolve_keys(
         &mut self,
-        pending: &mut CreateTable,
+        pending: &mut Table,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         for (position, definition) in self.requested.constraints().iter().enumerate() {
@@ -321,7 +322,7 @@ impl ColumnAddition {
                     &[self.name()],
                 )?;
                 constraint.mark_inline_key();
-                constraint.bind_index(pending, context);
+                constraint.bind_index(pending.declared_columns(), context);
                 constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
                     definition,
                     &self.requested.constraints()[position + 1..],
@@ -336,14 +337,13 @@ impl ColumnAddition {
     }
     fn resolve_references(
         &mut self,
-        pending: &mut CreateTable,
+        pending: &mut Table,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         for definition in self.requested.constraints() {
-            if let Some(mut constraint) = Constraint::from_ast_column_foreign_key(
+            if let Some(mut constraint) = pending.column_foreign_key(
                 definition.constraint(),
                 context,
-                pending,
                 definition.name().as_deref().unwrap_or_default(),
                 &[self.name()],
             )? {
@@ -372,7 +372,7 @@ impl ColumnAdditions {
 
     fn resolve_constraints(
         &mut self,
-        pending: &mut CreateTable,
+        pending: &mut Table,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let declared = |addition: &&mut ColumnAddition| addition.definition.is_some();
@@ -390,7 +390,7 @@ impl ColumnAdditions {
         &mut self,
         context: &mut impl ParseContext,
         table: &TableName,
-        pending: Option<&CreateTable>,
+        pending: Option<&Table>,
         names: &mut ConstraintNames,
         commands: &mut Vec<AlterObjSubCommand>,
     ) -> Result<(), AnalysisError> {
@@ -401,7 +401,7 @@ impl ColumnAdditions {
                     &declaration,
                     context,
                     table,
-                    pending,
+                    pending.map(|t| (t.declared_columns(), t.id())),
                     names,
                     column,
                 )?;
@@ -416,7 +416,7 @@ impl ColumnAdditions {
         Ok(())
     }
 
-    fn retain_not_null_names(&mut self, pending: &CreateTable) {
+    fn retain_not_null_names(&mut self, pending: &Table) {
         for addition in &mut self.0 {
             let column = addition.name();
             if let Some(definition) = &mut addition.definition
@@ -447,7 +447,7 @@ impl ColumnAdditions {
 struct AdditionAnalysis {
     requested: TableName,
     target: Option<TableName>,
-    staged: Option<CreateTable>,
+    staged: Option<Table>,
     names: ConstraintNames,
     additions: ColumnAdditions,
     commands: Vec<AlterObjSubCommand>,
@@ -754,8 +754,12 @@ impl AdditionAnalysis {
     ) -> Result<(), AnalysisError> {
         let table = self.target.as_ref().unwrap_or(&self.requested);
 
+        let (table_id, primary_key) = match &self.staged {
+            Some(table) => (Some(table.id()), table.retained_primary_key_identity()),
+            None => (None, None),
+        };
         let scope =
-            ForeignKeyIndexScope::new(table.full_name(), self.staged.as_ref(), &self.indexes)
+            ForeignKeyIndexScope::new(table.full_name(), table_id, primary_key, &self.indexes)
                 .with_adoptions(&self.adopted_indexes);
         for command in &mut self.commands {
             match command {
@@ -782,8 +786,8 @@ impl AdditionAnalysis {
         context: &mut impl ParseContext,
         source: &SourcePathWithSpan,
     ) -> Result<SemAst, AnalysisError> {
-        let sequences = std::mem::take(&mut self.serials)
-            .into_sequences(self.staged.as_ref().map(CreateTable::id));
+        let sequences =
+            std::mem::take(&mut self.serials).into_sequences(self.staged.as_ref().map(Table::id));
         let table = self.target.as_ref().unwrap_or(&self.requested);
         self.additions.collect_indexes(table, &mut self.indexes)?;
         for command in &self.commands {

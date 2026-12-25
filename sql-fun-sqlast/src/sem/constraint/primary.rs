@@ -1,4 +1,4 @@
-use crate::sem::{ColumnRename, CreateTable, ParseContext, create_index::ConstraintIndex};
+use crate::sem::{ColumnCollection, ColumnRename, ParseContext, create_index::ConstraintIndex};
 use sql_fun_core::IVec;
 
 use crate::{
@@ -18,7 +18,7 @@ pub struct PrimaryKeyConstraint {
 }
 
 impl PrimaryKeyConstraint {
-    pub(super) fn bind_index(&mut self, table: &CreateTable, context: &impl ParseContext) {
+    pub(super) fn bind_index(&mut self, table: &ColumnCollection, context: &impl ParseContext) {
         self.index.bind(&self.keys, table, context);
     }
 

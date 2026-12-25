@@ -7,9 +7,9 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnConstraint,
-        ColumnDefinition, CommonType, ConstraintNames, CreateTable, ScalarAnalysisContext,
-        SemScalarExpr, TypeReference, WithTypmod,
+        AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnCollection,
+        ColumnConstraint, ColumnDefinition, CommonType, ConstraintNames, ScalarAnalysisContext,
+        SemScalarExpr, TableId, TypeReference, WithTypmod,
         create_table::generated_sequences::GeneratedSequences, problem::AlterColumnProblem,
         search_path::postgres_local_name, traversal::SemanticVisitor,
     },
@@ -458,15 +458,15 @@ impl ColumnDefinition {
         ast: &AstColumn,
         context: &mut impl ParseContext,
         target: &TableName,
-        table: Option<&CreateTable>,
+        table: Option<(&ColumnCollection, TableId)>,
         names: &mut ConstraintNames,
         column: &mut Self,
     ) -> Result<(), AnalysisError> {
         if !CheckColumnConstraint::has_ast_column_checks(ast) {
             return Ok(());
         }
-        let scope = if let Some(table) = table {
-            ScalarAnalysisContext::declared_table(table, target)
+        let scope = if let Some((columns, id)) = table {
+            ScalarAnalysisContext::declared_table(columns, id, target)
         } else {
             ScalarAnalysisContext::column_declaration(context, target, column)
         };

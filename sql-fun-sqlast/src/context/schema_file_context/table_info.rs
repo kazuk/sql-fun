@@ -869,7 +869,9 @@ mod foreign_partition_tests {
         let row_type = base.type_id_impl(&f).unwrap();
         let id = DependencyIdentity::ForeignTable(original.id());
         let dependencies = base.dependency_targets(&id);
-        assert!(dependencies.contains(&DependencyIdentity::foreign_server("srv")));
+        assert!(dependencies.contains(&DependencyIdentity::foreign_server(
+            original.server().unwrap().id()
+        )));
         let attach = "ALTER TABLE p ATTACH PARTITION f FOR VALUES IN (1)";
         let attached = schema_postgres(attach, child(base.clone()))?.freeze();
         let rejected = apply_ownership_sql(child(attached.clone()), attach)?.into_context();

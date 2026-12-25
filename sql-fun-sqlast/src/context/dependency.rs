@@ -1,6 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::context::ForeignDataWrapperId;
+use crate::context::{ForeignDataWrapperId, ForeignServerId};
 use crate::sem::IndexId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
 use crate::sem::{SequenceId, UserMappingIdentity};
@@ -114,8 +114,8 @@ pub enum DependencyIdentity {
     TextSearchParser(FullName),
     /// A foreign-data wrapper bound to a particular creation.
     ForeignDataWrapper(ForeignDataWrapperId),
-    /// A foreign server identified by its exact database-wide name.
-    ForeignServer(String),
+    /// A single foreign server creation.
+    ForeignServer(ForeignServerId),
     /// A mapping identified by server and local principal.
     UserMapping(UserMappingIdentity),
     /// A PostgreSQL operator class qualified by name and index access method.
@@ -363,8 +363,8 @@ impl DependencyIdentity {
     pub(crate) fn user_mapping(key: &UserMappingIdentity) -> Self {
         Self::UserMapping(key.clone())
     }
-    pub(crate) fn foreign_server(name: &str) -> Self {
-        Self::ForeignServer(name.to_owned())
+    pub(crate) const fn foreign_server(id: ForeignServerId) -> Self {
+        Self::ForeignServer(id)
     }
 
     /// Identify a collation by its canonical PostgreSQL catalog name.
@@ -494,12 +494,16 @@ impl DependencyIdentity {
             Self::Schema(name)
             | Self::Extension(name)
             | Self::AccessMethod(name)
-            | Self::EventTrigger(name)
-            | Self::ForeignServer(name) => {
+            | Self::EventTrigger(name) => {
                 return Some((&FullName::from_local_name(name)).into());
             }
+            Self::ForeignServer(id) => {
+                return Some(
+                    (&FullName::from_local_name(context.foreign_server_by_id(*id)?.name())).into(),
+                );
+            }
             Self::UserMapping(key) => {
-                return Some((&FullName::from_local_name(&key.display_name())).into());
+                return Some((&FullName::from_local_name(&key.display_name(context)?)).into());
             }
             Self::Language(name) => return Some(name.into()),
             Self::Operator(identity) => {

@@ -26,7 +26,7 @@ impl<'a> ForeignServerTarget<'a> {
     ) -> Self {
         Self {
             catalog,
-            identity: DependencyIdentity::ForeignServer(server.name().to_owned()),
+            identity: DependencyIdentity::ForeignServer(server.id()),
             server,
         }
     }

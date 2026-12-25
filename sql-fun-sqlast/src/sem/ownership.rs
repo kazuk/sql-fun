@@ -4,7 +4,10 @@ mod ddl;
 pub(crate) use self::ddl::RequestedIdentity;
 use crate::{
     ast::ObjectKind,
-    context::{BaseParseContext, ForeignDataWrapperId, ForeignDataWrapperInfoRead},
+    context::{
+        BaseParseContext, ForeignDataWrapperId, ForeignDataWrapperInfoRead, ForeignServerId,
+        ForeignServerInfoRead,
+    },
     identifier::CanonicalIdentifier,
     names::FullName,
     sem::{ObjectPrivilegeDeclaration, RoleMembershipDeclaration, TypeReference},
@@ -175,6 +178,8 @@ impl ForeignDataWrapperId {
 /// Ownership and extension membership key for a resolved catalog object.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum OwnershipIdentity {
+    /// One foreign server creation.
+    ForeignServer(ForeignServerId),
     /// One foreign-data wrapper creation.
     ForeignDataWrapper(ForeignDataWrapperId),
     /// Existing name and signature based representation.
@@ -211,6 +216,7 @@ impl OwnershipIdentity {
     pub const fn kind(&self) -> ObjectKind {
         match self {
             Self::Legacy(value) => value.kind(),
+            Self::ForeignServer(_) => ObjectKind::FOREIGN_SERVER,
             Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
         }
     }
@@ -218,23 +224,33 @@ impl OwnershipIdentity {
     pub(crate) const fn legacy_name(&self) -> Option<&FullName> {
         match self {
             Self::Legacy(value) => Some(value.name()),
-            Self::ForeignDataWrapper(_) => None,
+            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
         }
     }
     pub(crate) const fn routine_name(&self) -> &FullName {
         self.legacy_name().expect("routine identity")
     }
-    /// Resolve the name in this catalog, returning None for a dropped wrapper.
-    pub fn name(&self, context: &(impl ForeignDataWrapperInfoRead + ?Sized)) -> Option<FullName> {
+    /// Resolve the name in this catalog, returning None for a dropped wrapper or server.
+    pub fn name(
+        &self,
+        context: &(impl ForeignDataWrapperInfoRead + ForeignServerInfoRead + ?Sized),
+    ) -> Option<FullName> {
         match self {
             Self::Legacy(value) => Some(value.name().clone()),
+            Self::ForeignServer(id) => Some(FullName::from_local_name(
+                context.foreign_server_by_id(*id)?.name(),
+            )),
             Self::ForeignDataWrapper(id) => id.ownership_name(context),
         }
     }
     /// Format a live catalog object including its kind and signature.
-    pub fn display(&self, context: &(impl ForeignDataWrapperInfoRead + ?Sized)) -> Option<String> {
+    pub fn display(
+        &self,
+        context: &(impl ForeignDataWrapperInfoRead + ForeignServerInfoRead + ?Sized),
+    ) -> Option<String> {
         match self {
             Self::Legacy(value) => Some(value.to_string()),
+            Self::ForeignServer(_) => Some(format!("foreign server {}", self.name(context)?)),
             Self::ForeignDataWrapper(id) => id.display_ownership(context),
         }
     }
@@ -242,14 +258,14 @@ impl OwnershipIdentity {
     pub fn arguments(&self) -> Option<&[Option<TypeReference>]> {
         match self {
             Self::Legacy(value) => value.arguments(),
-            Self::ForeignDataWrapper(_) => None,
+            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
         }
     }
     /// Access method for an operator class or family.
     pub fn access_method(&self) -> Option<&str> {
         match self {
             Self::Legacy(value) => value.access_method(),
-            Self::ForeignDataWrapper(_) => None,
+            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
         }
     }
     pub(crate) fn cast(types: &[Option<TypeReference>; 2]) -> Self {
@@ -258,18 +274,24 @@ impl OwnershipIdentity {
     pub(crate) fn with_name(&self, name: &FullName) -> Self {
         match self {
             Self::Legacy(value) => Self::Legacy(value.with_name(name)),
-            Self::ForeignDataWrapper(_) => self.clone(),
+            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => self.clone(),
         }
     }
     pub(crate) fn matches(
         &self,
         definition: &Self,
-        context: &impl ForeignDataWrapperInfoRead,
+        context: &(impl ForeignDataWrapperInfoRead + ForeignServerInfoRead),
     ) -> bool {
         match (self, definition) {
             (Self::Legacy(request), Self::Legacy(value)) => request.matches(value),
             (Self::Legacy(request), Self::ForeignDataWrapper(id)) => {
                 request.matches_wrapper(*id, context)
+            }
+            (Self::Legacy(request), Self::ForeignServer(id)) => {
+                request.kind == ObjectKind::FOREIGN_SERVER
+                    && context
+                        .foreign_server_by_id(*id)
+                        .is_some_and(|server| server.name() == request.name.name().as_str())
             }
             _ => self == definition,
         }

@@ -653,8 +653,8 @@ fn reference(
         DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
         DependencyIdentity::Operator(identity) => return operator_reference(catalog, identity),
-        DependencyIdentity::ForeignServer(name) => {
-            global_name = FullName::from_local_name(name);
+        DependencyIdentity::ForeignServer(id) => {
+            global_name = FullName::from_local_name(catalog.foreign_server_by_id(*id)?.name());
             (ListObjectKind::ForeignServer.resource_token(), &global_name)
         }
         DependencyIdentity::ForeignDataWrapper(id) => {

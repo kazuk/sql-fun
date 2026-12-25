@@ -2,8 +2,8 @@ use crate::catalog_objects::Table;
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::context::TypeId;
-use crate::context::WrapperCatalog;
 use crate::context::schema_file_context::layered_map::routine_catalog::RoutineCatalog;
+use crate::context::{ServerCatalog, WrapperCatalog};
 use crate::sem::TableId;
 use crate::{
     context::{BaseContext, BaseParseContext},
@@ -23,6 +23,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn wrappers(&self) -> Option<&WrapperCatalog> {
+        None
+    }
+    fn servers(&self) -> Option<&ServerCatalog> {
         None
     }
     fn routines(&self) -> Option<&RoutineCatalog> {
@@ -99,6 +102,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn wrappers(&self) -> Option<&WrapperCatalog> {
         self.0.wrappers()
+    }
+    pub(super) fn servers(&self) -> Option<&ServerCatalog> {
+        self.0.servers()
     }
     pub(super) fn routines(&self) -> Option<&RoutineCatalog> {
         self.0.routines()
@@ -637,6 +643,12 @@ macro_rules! forward_catalog_reads {
         impl crate::context::ForeignServerInfoRead for $context {
             fn has_user_mapping(&self, key: &crate::sem::UserMappingIdentity) -> bool {
                 self.$catalog().has_user_mapping(key)
+            }
+            fn foreign_server_by_id(
+                &self,
+                id: crate::context::ForeignServerId,
+            ) -> Option<&crate::sem::ForeignServerDefinition> {
+                self.$catalog().foreign_server_by_id(id)
             }
             fn foreign_server(&self, name: &str) -> Option<&crate::sem::ForeignServerDefinition> {
                 self.$catalog().foreign_server(name)

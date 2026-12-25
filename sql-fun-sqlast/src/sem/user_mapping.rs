@@ -2,7 +2,7 @@
 use crate::{
     AstAndContextPair,
     ast::{FdwOption, UserMapping, UserMappingOperation},
-    context::ParseContext,
+    context::{ForeignServerId, ParseContext},
     sem::{AnalysisError, PrivilegeRole, SemAst},
 };
 use ::sql_fun_core::analysis_problem::{AnalysisProblem, UserMappingProblem};
@@ -10,24 +10,24 @@ use ::sql_fun_core::analysis_problem::{AnalysisProblem, UserMappingProblem};
 /// Catalog key for a local principal on one foreign server.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct UserMappingIdentity {
-    server: String,
+    server: Result<ForeignServerId, String>,
     principal: PrivilegeRole,
 }
 impl UserMappingIdentity {
-    /// Logical foreign server identifier.
-    pub fn server(&self) -> &str {
-        &self.server
+    /// Resolved creation ID or the unresolved server name.
+    pub fn server(&self) -> Result<ForeignServerId, &str> {
+        self.server.as_ref().copied().map_err(String::as_str)
     }
     /// Local role binding or PUBLIC.
     pub const fn principal(&self) -> &PrivilegeRole {
         &self.principal
     }
-    pub(crate) fn display_name(&self) -> String {
-        format!(
+    pub(crate) fn display_name(&self, context: &impl ParseContext) -> Option<String> {
+        Some(format!(
             "user mapping for {} on server {:?}",
             self.principal().display_name(),
-            self.server
-        )
+            context.foreign_server_by_id(self.server().ok()?)?.name()
+        ))
     }
 }
 
@@ -55,7 +55,6 @@ impl MappingEffect {
     fn resolve(
         syntax: &UserMapping,
         key: &UserMappingIdentity,
-        server_resolved: bool,
         context: &impl ParseContext,
     ) -> Self {
         use MappingEffect::{Drop, Reject, Skip};
@@ -70,8 +69,8 @@ impl MappingEffect {
         if let Some(name) = key.principal().missing_name() {
             return missing(UserMappingProblem::missing_role(name));
         }
-        if !server_resolved {
-            return missing(UserMappingProblem::missing_server(key.server()));
+        if key.server.is_err() {
+            return missing(UserMappingProblem::missing_server(syntax.server()));
         }
         match (syntax.operation(), context.has_user_mapping(key)) {
             (Operation::Create(options), false) => Self::validate_options(options),
@@ -79,11 +78,11 @@ impl MappingEffect {
             (Operation::Create(_), true) if syntax.conditional() => Skip,
             (Operation::Create(_), true) => Reject(UserMappingProblem::duplicate(
                 &key.principal().display_name(),
-                key.server(),
+                syntax.server(),
             )),
             (Operation::Drop, false) => missing(UserMappingProblem::missing(
                 &key.principal().display_name(),
-                key.server(),
+                syntax.server(),
             )),
         }
     }
@@ -93,7 +92,6 @@ impl MappingEffect {
 #[derive(Clone, Debug)]
 pub struct UserMappingChange {
     identity: UserMappingIdentity,
-    server_resolved: bool,
     effect: MappingEffect,
 }
 impl UserMappingChange {
@@ -103,7 +101,7 @@ impl UserMappingChange {
     }
     /// Whether the server name resolved.
     pub const fn server_resolved(&self) -> bool {
-        self.server_resolved
+        self.identity.server.is_ok()
     }
     /// Recorded applicability, independent of diagnostic policy.
     pub const fn effect(&self) -> &MappingEffect {
@@ -118,20 +116,16 @@ impl UserMappingChange {
         let server = context.foreign_server(syntax.server());
         let identity = UserMappingIdentity {
             server: server
-                .map_or(syntax.server(), |definition| definition.name())
-                .to_owned(),
+                .map(|definition| definition.id())
+                .ok_or_else(|| syntax.server().to_owned()),
             principal,
         };
-        let server_resolved = server.is_some();
-        let effect = MappingEffect::resolve(syntax, &identity, server_resolved, context);
+
+        let effect = MappingEffect::resolve(syntax, &identity, context);
         if let MappingEffect::Reject(problem) = &effect {
             context.report_analysis_problem(AnalysisProblem::invalid_user_mapping(problem))?;
         }
-        Ok(Self {
-            identity,
-            server_resolved,
-            effect,
-        })
+        Ok(Self { identity, effect })
     }
 
     pub(super) fn analyze_and_apply<C: ParseContext>(
@@ -178,7 +172,7 @@ mod tests {
             ",
             ownership_context(),
         )?;
-        let server = DependencyIdentity::foreign_server("s");
+        let server = DependencyIdentity::foreign_server(context.foreign_server("s").unwrap().id());
         let before = context.direct_dependents(&server);
         let (ast, context) = apply_ownership_sql(
             context,
@@ -228,7 +222,7 @@ mod tests {
         };
         assert_eq!(role.resolved_role().unwrap().name(), "alice");
         let parent = context.freeze();
-        let server = DependencyIdentity::foreign_server("s");
+        let server = DependencyIdentity::foreign_server(parent.foreign_server("s").unwrap().id());
         let mapping = DependencyIdentity::user_mapping(key);
         let restricted =
             apply_ownership_sql(child(parent.clone()), "DROP EXTENSION servers RESTRICT")?
@@ -249,7 +243,9 @@ mod tests {
         assert!(removed.dependency_targets(&mapping).is_empty());
         assert_eq!(
             removed
-                .direct_dependents(&DependencyIdentity::foreign_server("other"))
+                .direct_dependents(&DependencyIdentity::foreign_server(
+                    removed.foreign_server("other").unwrap().id()
+                ))
                 .len(),
             1
         );
@@ -259,6 +255,19 @@ mod tests {
                 .direct_dependents(&server)
                 .iter()
                 .any(|edge| edge.dependent() == &mapping)
+        );
+        let (ast, recreated) =
+            apply_ownership_sql(removed, "CREATE USER MAPPING FOR alice SERVER s")?.into_parts();
+        let SemAst::UserMapping(replacement) = ast else {
+            panic!("expected mapping")
+        };
+        assert_eq!(replacement.effect(), &MappingEffect::Create);
+        assert_ne!(replacement.identity(), key);
+        assert!(!recreated.has_user_mapping(key));
+        assert!(recreated.has_user_mapping(replacement.identity()));
+        assert_eq!(
+            replacement.identity().server(),
+            Ok(recreated.foreign_server("s").unwrap().id())
         );
         let explicit = schema_postgres(
             "DROP USER MAPPING FOR alice SERVER s; DROP EXTENSION servers RESTRICT;",
@@ -285,7 +294,7 @@ mod tests {
             ",
             ownership_context(),
         )?;
-        let server = DependencyIdentity::foreign_server("s");
+        let server = DependencyIdentity::foreign_server(context.foreign_server("s").unwrap().id());
         assert_eq!(context.direct_dependents(&server).len(), 3);
         let (ast, context) =
             apply_ownership_sql(context, "CREATE USER MAPPING FOR missing_role SERVER s")?

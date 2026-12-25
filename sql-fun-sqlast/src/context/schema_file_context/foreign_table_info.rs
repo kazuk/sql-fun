@@ -264,7 +264,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             .into_iter()
             .chain(table.parents().iter().cloned())
             .chain(std::iter::once(DependencyIdentity::foreign_server(
-                server.name(),
+                server.id(),
             )))
         {
             if target == DependencyIdentity::foreign_table(table.id())
@@ -460,7 +460,7 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
         .freeze();
         let name = FullName::with_schema("public", "remote_data");
         let id = parent.foreign_table(&name).unwrap().id();
-        let target = DependencyIdentity::foreign_server("srv");
+        let target = DependencyIdentity::foreign_server(parent.foreign_server("srv").unwrap().id());
         let dependent = DependencyIdentity::ForeignTable(id);
         assert!(parent.dependency_targets(&dependent).contains(&target));
         assert!(
@@ -554,7 +554,9 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
         assert!(
             detached
                 .dependency_targets(&table)
-                .contains(&DependencyIdentity::foreign_server("srv"))
+                .contains(&DependencyIdentity::foreign_server(
+                    detached.foreign_server("srv").unwrap().id()
+                ))
         );
         assert!(detached.get_type_impl(&name).is_some());
         let array = FullName::with_schema("public", "_f");

@@ -354,7 +354,7 @@ impl AlterObjSubCommand {
             | AstAlterOperation::AddOf
             | AstAlterOperation::DropOf => {
                 let target = match context.resolve_relation_name(table.full_name()) {
-                    Some(key) => context.get_table_impl(&key).cloned(),
+                    Some(key) => context.get_table_impl(&key).map(|t| t.definition().clone()),
                     None => None,
                 };
                 let (command, failure) = CreateTable::association(target.as_ref(), ast, context)?;

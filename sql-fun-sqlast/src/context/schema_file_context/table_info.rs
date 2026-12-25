@@ -18,20 +18,21 @@ use crate::{
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
-        CreateTable, CreateTrigger, DropTable, ExtensionMembershipChange, ForeignTableDefinition,
-        Kind, OwnershipIdentity, PartitionChange, PartitionChild, SemAst, SourcePathWithSpan,
+        CreateTrigger, DropTable, ExtensionMembershipChange, ForeignTableDefinition, Kind,
+        OwnershipIdentity, PartitionChange, PartitionChild, SemAst, SourcePathWithSpan,
         TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity, problem::CreationProblem,
         search_path::expand_relation_search_path,
     },
+    semast::catalog_objects::Table,
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 enum PartitionTarget<'a> {
-    Table(&'a mut CreateTable),
+    Table(&'a mut Table),
     Foreign(&'a mut ForeignTableDefinition),
 }
 impl<'a> PartitionTarget<'a> {
-    const fn table(child: &'a mut CreateTable) -> Self {
+    const fn table(child: &'a mut Table) -> Self {
         Self::Table(child)
     }
     const fn foreign(child: &'a mut ForeignTableDefinition) -> Self {
@@ -204,7 +205,7 @@ impl CatalogDependent for NamedCheck {
     }
 }
 
-impl Definition<FullName> for CreateTable {
+impl Definition<FullName> for Table {
     type Id = TableId;
     type Deletion = SourcePathWithSpan;
     fn identity(&self) -> TableId {
@@ -222,7 +223,7 @@ impl Definition<FullName> for CreateTable {
 pub struct TableDefinitionCollection {
     children: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
     partitions: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
-    definitions: LayeredCatalogMap<FullName, CreateTable>,
+    definitions: LayeredCatalogMap<FullName, Table>,
     constraints: ConstraintIndex,
 }
 
@@ -241,7 +242,7 @@ impl TableDefinitionCollection {
         Some(self.definitions.by_id(table.id())?.0.clone())
     }
 
-    pub(super) fn insert_create_table(&mut self, name: &FullName, mut definition: CreateTable) {
+    pub(super) fn insert_create_table(&mut self, name: &FullName, mut definition: Table) {
         definition.publish_generated_sequences();
         if let Some(old) = self.definitions.get(name) {
             self.constraints.update(name, old, false);
@@ -250,7 +251,7 @@ impl TableDefinitionCollection {
         self.definitions.insert(name, definition);
     }
 
-    fn remove(&mut self, key: &FullName, table: CreateTable, source: SourcePathWithSpan) {
+    fn remove(&mut self, key: &FullName, table: Table, source: SourcePathWithSpan) {
         let (removed, _) = self
             .definitions
             .remove(key, table, source)
@@ -292,7 +293,7 @@ impl ConstraintIndex {
         }
     }
 
-    fn update(&mut self, key: &FullName, table: &CreateTable, add: bool) {
+    fn update(&mut self, key: &FullName, table: &Table, add: bool) {
         for name in table.stored_constraint_names() {
             let qualified = key.replace_local_name(name);
             let ids = self.bindings.entry(qualified).or_insert_with_key(|key| {
@@ -382,11 +383,11 @@ impl TableInfoRead for SchemaCatalog {
             .map_or_else(|| self.base.partition_children(parent), Vec::as_slice)
     }
 
-    fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &CreateTable)> {
+    fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &Table)> {
         self.tables.definitions.by_id(id)
     }
 
-    fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable> {
+    fn get_table_impl(&self, key: &FullName) -> Option<&Table> {
         self.tables.definitions.get(&self.relation_identity(key))
     }
 }
@@ -447,7 +448,7 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    fn table_for_update(&self, name: &TableName) -> Option<(FullName, CreateTable)> {
+    fn table_for_update(&self, name: &TableName) -> Option<(FullName, Table)> {
         expand_relation_search_path(self, name.full_name(), |key| {
             let table = self.get_table_impl(key)?.clone();
             // A declaration may be unqualified even when its catalog key is
@@ -622,7 +623,7 @@ impl SchemaFileContext {
 
     fn apply_partition_changes(
         &mut self,
-        table: &CreateTable,
+        table: &Table,
         alter_table: &AlterTable,
     ) -> Result<(), AnalysisError> {
         for command in alter_table.commands() {
@@ -670,7 +671,7 @@ impl SchemaFileContext {
     }
     fn apply_foreign_partition(
         &mut self,
-        parent: &CreateTable,
+        parent: &Table,
         key: FullName,
         mut child: ForeignTableDefinition,
         change: &PartitionChange,
@@ -688,7 +689,7 @@ impl SchemaFileContext {
             .catalog
             .semantic_dependency_targets(|v| child.visit_references(v))?
             .into_vec();
-        child.apply_partition(change, parent, self)?;
+        child.apply_partition(change, parent.definition(), self)?;
         self.sync_foreign_partition_dependencies(&child, &old_targets)?;
         self.inner.catalog.sync_partitions(
             &id,
@@ -918,8 +919,8 @@ mod foreign_partition_tests {
 impl SchemaFileContext {
     fn partition_objects(
         &mut self,
-        parent: &CreateTable,
-        child: &mut CreateTable,
+        parent: &Table,
+        child: &mut Table,
         attach: bool,
     ) -> Result<(), AnalysisError> {
         let indexes = self
@@ -952,7 +953,7 @@ impl SchemaFileContext {
     }
     fn partition_triggers(
         &mut self,
-        parent: &CreateTable,
+        parent: &Table,
         child: &mut PartitionTarget<'_>,
         attach: bool,
     ) -> Result<(), AnalysisError> {
@@ -1126,7 +1127,7 @@ impl SchemaFileContext {
     fn attach_partition_index(
         &mut self,
         index: &CreateIndex,
-        child: &mut CreateTable,
+        child: &mut Table,
         constraint: Option<&Constraint>,
     ) -> Result<(), AnalysisError> {
         let attached = if let Some(existing) = self
@@ -1158,7 +1159,7 @@ impl SchemaFileContext {
     fn ensure_partition_index(
         &mut self,
         index: &CreateIndex,
-        child: &mut CreateTable,
+        child: &mut Table,
         constraint: Option<&Constraint>,
     ) -> Result<CreateIndex, AnalysisError> {
         let (table, _) = self
@@ -1216,10 +1217,10 @@ impl SchemaFileContext {
         self.store_created_index(&copy)?;
         Ok(copy)
     }
-    fn sync_associations(&mut self, table: &CreateTable, previous: Option<&CreateTable>) {
+    fn sync_associations(&mut self, table: &Table, previous: Option<&Table>) {
         let child = DependencyIdentity::Table(table.id());
-        let old = previous.map_or(&[][..], CreateTable::parents);
-        let kind = if table.is_partition() || previous.is_some_and(CreateTable::is_partition) {
+        let old = previous.map_or(&[][..], Table::parents);
+        let kind = if table.is_partition() || previous.is_some_and(Table::is_partition) {
             self.inner
                 .catalog
                 .sync_partitions(&child, old, table.parents());
@@ -1241,7 +1242,7 @@ impl SchemaFileContext {
                 self.register_dependency(parent.clone(), action.clone());
             }
         }
-        let type_target = |table: Option<&CreateTable>| {
+        let type_target = |table: Option<&Table>| {
             self.inner
                 .catalog
                 .catalog_type_dependency(table?.of_type()?)
@@ -1260,7 +1261,7 @@ impl SchemaFileContext {
         }
     }
 
-    fn sync_table_method(&mut self, table: &CreateTable, previous: Option<&str>) {
+    fn sync_table_method(&mut self, table: &Table, previous: Option<&str>) {
         if previous == table.access_method() {
             return;
         }
@@ -1843,7 +1844,7 @@ impl TableInfoWrite for SchemaFileContext {
     fn register_created_table_dependencies(
         &mut self,
         name: &FullName,
-        table: &CreateTable,
+        table: &Table,
     ) -> Result<(), AnalysisError> {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
@@ -1872,7 +1873,7 @@ impl TableInfoWrite for SchemaFileContext {
         Ok(())
     }
 
-    fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
+    fn insert_create_table(&mut self, name: &FullName, create_table: &Table) {
         self.inner.catalog.store_table(name, create_table);
         self.inner.catalog.register_namespace(
             name,

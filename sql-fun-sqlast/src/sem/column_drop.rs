@@ -10,9 +10,10 @@ use crate::{
     },
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
-        CreateTable, IndexId, SemAst, SourcePathWithSpan, TableId, problem::AlterColumnProblem,
+        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition, IndexId,
+        SemAst, SourcePathWithSpan, TableId, problem::AlterColumnProblem,
     },
+    semast::catalog_objects::Table,
 };
 
 /// Completed local outcome; application may still reject an applicable operation.
@@ -235,7 +236,7 @@ impl ColumnDrop {
     pub(crate) fn resolve(
         context: &impl ParseContext,
         table: &TableName,
-        definition: Option<&CreateTable>,
+        definition: Option<&Table>,
         column: &ColumnName,
         if_exists: bool,
         cascade: bool,
@@ -349,7 +350,7 @@ impl ColumnDrop {
         Ok(())
     }
 
-    fn stage(&self, table: &mut CreateTable, retired: &mut Vec<DropDependency>) {
+    fn stage(&self, table: &mut Table, retired: &mut Vec<DropDependency>) {
         if self.outcome != ColumnDropOutcome::applicable() {
             return;
         }

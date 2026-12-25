@@ -21,6 +21,7 @@ use crate::{
             SemanticVisitorMut, optional,
         },
     },
+    semast::catalog_objects::Table,
 };
 
 use sql_fun_core::IVec;
@@ -379,7 +380,7 @@ impl CreateIndex {
     }
     pub(crate) fn for_partition(
         &self,
-        child: &CreateTable,
+        child: &Table,
         name: &FullName,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {

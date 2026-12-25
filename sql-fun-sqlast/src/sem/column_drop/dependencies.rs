@@ -8,10 +8,11 @@ use crate::{
     },
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, CreateTable, DropDependency, DropDependencyDecision,
-        DropDependencyKind, DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr, TableId,
-        TriggerReferences, WholeRowExpr, traversal::SemanticVisitorMut,
+        AnalysisError, ColumnDrop, DropDependency, DropDependencyDecision, DropDependencyKind,
+        DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr, TableId, TriggerReferences,
+        WholeRowExpr, traversal::SemanticVisitorMut,
     },
+    semast::catalog_objects::Table,
 };
 
 impl ColumnDrop {
@@ -76,7 +77,7 @@ impl ColumnDrop {
     pub(super) fn analyze_dependencies(
         &mut self,
         context: &impl ParseContext,
-        table: &CreateTable,
+        table: &Table,
     ) -> Result<(), AnalysisError> {
         let sqlite = context.dialect() == Dialect::sqlite();
         table.collect_drop_dependencies(context, self, &self.table.full_name().clone())?;

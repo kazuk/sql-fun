@@ -2,10 +2,11 @@ use crate::{
     ast::{Dialect, Insert},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnDefinition, Constraint, CreateTable, ParseContext,
+        AnalysisError, AnalysisProblem, ColumnDefinition, Constraint, ParseContext,
         ResolutionFailure, ScalarAnalysisContext, ViewId, ViewInsertSupport, ViewLike,
         ViewMergeSupport, problem::InsertProblemKind, search_path::expand_relation_search_path,
     },
+    semast::catalog_objects::Table,
 };
 
 /// INSERT-owned projection of existing relation definitions.
@@ -13,7 +14,7 @@ pub(crate) struct InsertDestination {
     name: TableName,
     view: Option<ViewId>,
     columns: Vec<ColumnDefinition>,
-    table: Option<CreateTable>,
+    table: Option<Table>,
     view_support: Option<ViewInsertSupport>,
     merge_view_support: Option<ViewMergeSupport>,
 }

@@ -38,7 +38,7 @@ impl CatalogDependent for DependentRule {
 /// Read named rules through context layers without falling through tombstones.
 ///
 /// Rule names belong to their target relation. `RuleInfoRead::rule` retrieves an
-/// exact `RuleIdentity`; `CreateTable::rules`, `CreateView::rules` and
+/// exact `RuleIdentity`; `Table::rules`, `CreateView::rules` and
 /// `ViewLike::rules` expose target links whose `resolve` method yields the
 /// effective analyzed definitions.
 ///

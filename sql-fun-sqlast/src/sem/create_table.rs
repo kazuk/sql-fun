@@ -547,6 +547,7 @@ mod test_create_table_clone {
         context::{BaseParseContext, TableInfoWrite},
         names::ColumnName,
         sem::ParseContext,
+        semast::catalog_objects::Table,
         test_helpers::{TestParseContext, schema_layer, table_clone as test_helpers},
     };
     use std::path::Path;
@@ -564,6 +565,7 @@ mod test_create_table_clone {
             Path::new("schema.sql"),
             &TestParseContext::default().freeze(),
         );
+        let cloned = Table::from_create_table(&cloned, &context);
         context.insert_create_table(cloned.name().full_name(), &cloned);
         let inserted = context.get_table(cloned.name()).expect("inserted table");
         assert_eq!(inserted.primary_key_columns(), vec![&id]);

@@ -21,6 +21,7 @@ use crate::{
         problem::{CreationProblem, ViewProblem},
         traversal::SemanticVisitor,
     },
+    semast::catalog_objects::Table,
 };
 
 use crate::{
@@ -668,7 +669,7 @@ impl AlterTable {
             })
     }
 
-    pub(crate) fn conflicting_constraint(&self, table: &CreateTable) -> Option<String> {
+    pub(crate) fn conflicting_constraint(&self, table: &Table) -> Option<String> {
         let mut names = ConstraintNames::default();
         for command in &self.commands {
             if let Some(constraint) = command.added_constraint()

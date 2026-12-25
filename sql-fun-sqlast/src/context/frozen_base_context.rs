@@ -506,14 +506,14 @@ macro_rules! forward_catalog_reads {
             fn get_table_by_id(
                 &self,
                 id: crate::sem::TableId,
-            ) -> Option<(&crate::names::FullName, &crate::sem::CreateTable)> {
+            ) -> Option<(&crate::names::FullName, &crate::semast::catalog_objects::Table)> {
                 crate::context::TableInfoRead::get_table_by_id(self.$catalog(), id)
             }
 
             fn get_table_impl(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::CreateTable> {
+            ) -> Option<&crate::semast::catalog_objects::Table> {
                 crate::context::TableInfoRead::get_table_impl(self.$catalog(), name)
             }
         }

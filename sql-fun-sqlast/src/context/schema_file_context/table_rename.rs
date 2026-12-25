@@ -9,9 +9,10 @@ use crate::{
     },
     names::{FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTable,
-        CreateTrigger, RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences, ViewLike,
+        AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTrigger,
+        RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences, ViewLike,
     },
+    semast::catalog_objects::Table,
 };
 
 impl SchemaFileContext {
@@ -72,7 +73,7 @@ impl SchemaFileContext {
 
 #[derive(Default)]
 pub(super) struct RenameUpdates {
-    tables: Vec<(FullName, CreateTable)>,
+    tables: Vec<(FullName, Table)>,
     views: Vec<(FullName, ViewLike)>,
     triggers: Vec<(TriggerIdentity, CreateTrigger)>,
     rules: Vec<(RuleIdentity, CreateRule)>,
@@ -234,7 +235,7 @@ impl<'a> RenameChange<'a> {
             Self::Column(rename) => rename.table(),
         }
     }
-    fn table(&self, table: &mut CreateTable) -> Result<(), AnalysisError> {
+    fn table(&self, table: &mut Table) -> Result<(), AnalysisError> {
         match self {
             Self::Relation(old, new) => {
                 table.rename_relation(old, new);

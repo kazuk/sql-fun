@@ -3,7 +3,10 @@ use crate::context::{
     ExtensionInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead, ViewDeleteInfoRead,
     ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
 };
-use crate::{context::schema_file_context::table_dependency_targets, sem::TableId};
+use crate::{
+    context::schema_file_context::table_dependency_targets, sem::TableId,
+    semast::catalog_objects::Table,
+};
 use std::path::Path;
 
 use ::sql_fun_core::SqlFunArgs;
@@ -22,9 +25,9 @@ use crate::{
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
-        CreateFunction, CreateIndex, CreateSequence, CreateTable, ExactFunction,
-        FunctionOverloadCollection, Kind, LanguageDefinition, OperatorDefinition,
-        SourcePathWithSpan, TypeDefinition, TypeReference, ViewLike,
+        CreateFunction, CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection,
+        Kind, LanguageDefinition, OperatorDefinition, SourcePathWithSpan, TypeDefinition,
+        TypeReference, ViewLike,
         search_path::{
             expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
             expand_type_search_path,
@@ -297,8 +300,8 @@ pub trait BaseParseContext:
         resolve_type_reference(self, name, array, allow_shell, true)
     }
 
-    /// get `CREATE TABLE` statement by table name
-    fn get_table(&self, name: &TableName) -> Option<&CreateTable> {
+    /// Resolve an installed table using the relation search path.
+    fn get_table(&self, name: &TableName) -> Option<&Table> {
         expand_relation_search_path(self, name.full_name(), |key| self.get_table_impl(key))
     }
 

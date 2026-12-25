@@ -1764,7 +1764,9 @@ impl RelationAlteration {
         let requested = TableName::from(FullName::from_ast_name(ast.name())?);
         let target = context.resolve_table_name(&requested);
         let mut staged = if let Some(name) = &target {
-            context.get_table_impl(name.full_name()).cloned()
+            context
+                .get_table_impl(name.full_name())
+                .map(|t| t.definition().clone())
         } else {
             None
         };

@@ -26,8 +26,8 @@ use crate::{
     sem::{
         AnalysisError, CastDefinition, CatalogNameLookup, CollationDefinition,
         ConflictArbiterInference, CreateFunction, CreateIndex, CreateSchema, CreateSequence,
-        CreateTable, CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict,
-        Kind, OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
+        CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
         OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition, Role,
         SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
         TypeReference, ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport,
@@ -40,6 +40,7 @@ use crate::{
         operator_family::seed as operator_family_seed,
         ownership::model_definitions,
     },
+    semast::catalog_objects::Table,
 };
 use ::sql_fun_core::{PostgresBuiltinPaths, SqlFunArgs, SqlFunMetadata};
 use serde::de::DeserializeOwned;
@@ -575,7 +576,7 @@ impl TypeInfoRead for BaseContext {
 }
 
 impl TableInfoRead for BaseContext {
-    fn get_table_impl(&self, _key: &FullName) -> Option<&CreateTable> {
+    fn get_table_impl(&self, _key: &FullName) -> Option<&Table> {
         None
     }
 }

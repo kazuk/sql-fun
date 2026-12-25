@@ -221,7 +221,7 @@ impl Constraint {
             LocalName::from(name.as_str()).lint_identifier_length(context)?;
         }
         if ast.is_check() {
-            let definition = context.get_table(table).cloned();
+            let definition = context.get_table(table).map(|t| t.definition().clone());
             return CheckConstraint::from_ast_table_constraint(
                 ast,
                 context,
@@ -235,7 +235,7 @@ impl Constraint {
             ast.constraint(),
             AstColumnConstraint::Nullability(true, _, _)
         ) {
-            let definition = context.get_table(table).cloned();
+            let definition = context.get_table(table).map(|t| t.definition().clone());
             if let Some(constraint) =
                 Self::from_ast_added_not_null(ast, context, table, definition.as_ref())?
             {
@@ -255,7 +255,7 @@ impl Constraint {
             Self::from_ast_column_table(ast.constraint(), context, table, name, &keys)?;
         constraint.retain_key_deferrability(ast.extras().deferrable());
         if ast.extras().without_overlaps() {
-            let definition = context.get_table(table).cloned();
+            let definition = context.get_table(table).map(|t| t.definition().clone());
             let valid = if let Some(definition) = &definition {
                 Self::validate_temporal_key(context, definition, &keys)?
                     && keys
@@ -269,7 +269,7 @@ impl Constraint {
         if ast.constraint().is_unique_key()
             && let Some(definition) = context.get_table(table)
         {
-            constraint.bind_index(definition, context);
+            constraint.bind_index(definition.definition(), context);
         }
         constraint.set_foreign_key_delete_columns(&Self::delete_columns_from_ast(ast));
         constraint.bind_ast_temporal_foreign_key(ast, context, None)?;

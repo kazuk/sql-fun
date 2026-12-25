@@ -100,7 +100,9 @@ impl ForeignKeyConstraint {
         let referenced = if target == pending.id() {
             Some(pending)
         } else {
-            context.get_table_by_id(target).map(|(_, table)| table)
+            context
+                .get_table_by_id(target)
+                .map(|(_, table)| table.definition())
         };
         let mut mismatches = Vec::new();
         for (source_name, target_name) in self.source_columns.iter().zip(columns) {
@@ -312,7 +314,7 @@ impl ForeignKeyConstraint {
         let columns = self.target_columns()?;
         let table = match pending_target {
             Some(table) => table,
-            None => context.get_table_by_id(id)?.1,
+            None => context.get_table_by_id(id)?.1.definition(),
         };
         table
             .matching_temporal_key(columns, primary_only)

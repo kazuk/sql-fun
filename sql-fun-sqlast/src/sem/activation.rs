@@ -7,11 +7,12 @@ use crate::{
     },
     names::{FullName, LocalName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateTable, Kind,
-        RuleIdentity, SemAst, SourcePathWithSpan, TriggerIdentity,
+        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, Kind, RuleIdentity, SemAst,
+        SourcePathWithSpan, TriggerIdentity,
         problem::{RuleProblem, TriggerProblem, ViewProblem},
         search_path::expand_relation_search_path,
     },
+    semast::catalog_objects::Table,
 };
 
 /// PostgreSQL activation mode.
@@ -481,7 +482,7 @@ impl ActivationChange {
                     let recurse = !ast.only()
                         && context
                             .get_table_impl(target.full_name())
-                            .is_some_and(CreateTable::is_partitioned);
+                            .is_some_and(Table::is_partitioned);
                     change.resolve(context, target.full_name(), recurse)?
                 }
                 None if binding.is_none() && ast.if_exists() => ActivationOutcome::skipped(),

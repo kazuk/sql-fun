@@ -1,7 +1,8 @@
 use crate::sem::{SequenceId, TableId};
 use crate::{
     names::{FullName, TableName},
-    sem::{AlterSequence, AnalysisError, CreateSequence, CreateTable, DropSequence},
+    sem::{AlterSequence, AnalysisError, CreateSequence, DropSequence},
+    semast::catalog_objects::Table,
 };
 
 /// get sequence definition
@@ -22,7 +23,7 @@ pub trait SequenceInfoRead {
     }
 
     /// Resolve a table's retained serial sequence references in table order.
-    fn serial_sequences_for_table(&self, table: &CreateTable) -> Vec<&CreateSequence> {
+    fn serial_sequences_for_table(&self, table: &Table) -> Vec<&CreateSequence> {
         table
             .generated_sequence_ids()
             .filter_map(|id| {

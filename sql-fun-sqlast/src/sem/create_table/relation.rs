@@ -601,6 +601,7 @@ impl InheritedRow {
                 .push(format!("invalid partition parent {key}"));
             return Ok(());
         };
+        let parent = parent.definition();
         let Some(Some(strategy)) = parent.relation.as_ref().map(|r| r.strategy) else {
             self.relation
                 .failures
@@ -1284,6 +1285,7 @@ impl PartitionChild {
                     .get_table_by_id(key)
                     .expect("resolved child")
                     .1
+                    .definition()
                     .clone();
                 child.validate_attachment(parent, context)
             }
@@ -1301,7 +1303,7 @@ impl PartitionChild {
         match self {
             Self::Table(id) => context
                 .get_table_by_id(id)
-                .is_some_and(|(_, t)| t.partition_trigger_conflict(name, context)),
+                .is_some_and(|(_, t)| t.definition().partition_trigger_conflict(name, context)),
             Self::ForeignTable(id) => context.foreign_table_binding(id).is_some_and(|t| {
                 context
                     .trigger(&TriggerIdentity::postgres(t.name(), name))
@@ -1447,7 +1449,7 @@ impl CreateTable {
                 let DependencyIdentity::Table(id) = id else {
                     return None;
                 };
-                Some(context.get_table_by_id(*id)?.1)
+                Some(context.get_table_by_id(*id)?.1.definition())
             })
     }
     fn partition_ids<'a>(
@@ -1490,7 +1492,7 @@ impl CreateTable {
             let DependencyIdentity::Table(id) = table.partition_parent()? else {
                 return None;
             };
-            Some(context.get_table_by_id(*id)?.1)
+            Some(context.get_table_by_id(*id)?.1.definition())
         })
         .skip(1)
     }
@@ -2511,7 +2513,7 @@ mod tests {
         };
         assert!(matches!(lower.as_slice(), [RangeComponent::Expression(_)]));
         assert!(matches!(upper.as_slice(), [RangeComponent::MaxValue]));
-        let data = child.relation.as_ref().unwrap();
+        let data = child.definition().relation.as_ref().unwrap();
         assert_eq!(data.parents.len(), 1);
         assert_eq!(data.bound.as_ref().unwrap().lower().len(), 1);
         assert_eq!(data.values.len(), 1);

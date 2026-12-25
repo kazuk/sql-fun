@@ -121,6 +121,7 @@ use crate::{
         SemScalarExpr, VariableSet, parameter_resolution::ParameterResolution,
         problem::CreationProblem,
     },
+    semast::catalog_objects::Table,
 };
 
 use sql_fun_core::analysis_problem::AnalysisProblem;
@@ -694,6 +695,7 @@ where
 
     /// apply `create table` statement to current schema
     fn apply_create_table(mut self, create_table: &CreateTable) -> Result<Self, AnalysisError> {
+        let create_table = &Table::from_create_table(create_table, &self);
         if self.dialect() == Dialect::postgres() && !create_table.declarations_can_apply() {
             return Ok(self);
         }

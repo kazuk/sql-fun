@@ -1,7 +1,8 @@
 use crate::context::dependency::DependencyIdentity;
 use crate::{
     names::FullName,
-    sem::{AlterTable, AnalysisError, CreateTable, DropTable, SemAst, TableAlterRequest, TableId},
+    sem::{AlterTable, AnalysisError, DropTable, SemAst, TableAlterRequest, TableId},
+    semast::catalog_objects::Table,
 };
 
 /// get table definition
@@ -22,12 +23,12 @@ pub trait TableInfoRead {
     }
 
     /// Resolve a visible table identity in the effective catalog.
-    fn get_table_by_id(&self, _id: TableId) -> Option<(&FullName, &CreateTable)> {
+    fn get_table_by_id(&self, _id: TableId) -> Option<(&FullName, &Table)> {
         None
     }
 
-    /// get `CREATE TABLE` statement by `full_name`
-    fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable>;
+    /// Look up an installed table by its catalog key.
+    fn get_table_impl(&self, key: &FullName) -> Option<&Table>;
 }
 
 /// Successful ALTER TABLE application.
@@ -85,11 +86,11 @@ where
     fn register_created_table_dependencies(
         &mut self,
         _name: &FullName,
-        _table: &CreateTable,
+        _table: &Table,
     ) -> Result<(), AnalysisError> {
         Ok(())
     }
 
-    /// insert create table statement
-    fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable);
+    /// Install a table under its resolved name.
+    fn insert_create_table(&mut self, name: &FullName, create_table: &Table);
 }

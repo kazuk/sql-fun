@@ -4,11 +4,12 @@ use crate::{
     context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AliasSpec, AnalysisError, AnalysisProblem, CreateTable, CreateTableAs, DataSource, Kind,
-        TableId, ViewId,
+        AliasSpec, AnalysisError, AnalysisProblem, CreateTableAs, DataSource, Kind, TableId,
+        ViewId,
         problem::{IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },
+    semast::catalog_objects::Table,
 };
 
 /// Completed relation lookup for a CREATE INDEX statement.
@@ -227,7 +228,7 @@ pub(crate) trait IndexTargetBehavior {
     fn index_key_is_not_null(&self, column: &ColumnName) -> bool;
 }
 
-impl IndexTargetBehavior for CreateTable {
+impl IndexTargetBehavior for Table {
     fn is_partitioned_target(&self) -> bool {
         self.is_partitioned()
     }

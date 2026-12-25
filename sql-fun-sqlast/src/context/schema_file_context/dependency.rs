@@ -26,13 +26,14 @@ use crate::{
     names::{ColumnName, FullName, OperatorName},
     sem::{
         AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop,
-        ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable, CreateTableAs,
+        ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTableAs,
         DropDependency, DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
         OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SequenceId, TableExpression,
         TypeDefinition, TypeReference, ViewId,
         traversal::{ColumnReferenceKind, SemanticVisitor},
     },
+    semast::catalog_objects::Table,
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -732,7 +733,7 @@ impl SchemaCatalog {
     pub(super) fn sync_table_column_collations(
         &mut self,
         previous: Vec<(ColumnName, FullName)>,
-        table: &CreateTable,
+        table: &Table,
     ) {
         let id = table.id();
         for (column, collation) in previous {
@@ -940,10 +941,7 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn prepare_table_expressions(
-        &self,
-        table: &mut CreateTable,
-    ) -> Result<(), AnalysisError> {
+    pub(super) fn prepare_table_expressions(&self, table: &mut Table) -> Result<(), AnalysisError> {
         for expression in table.expressions_mut() {
             expression.prepare(|bound| {
                 self.semantic_dependency_targets(|visitor| bound.visit(visitor))
@@ -974,8 +972,8 @@ impl SchemaCatalog {
 
     pub(super) fn sync_table_expression_dependencies(
         &mut self,
-        table: &mut CreateTable,
-        previous: &CreateTable,
+        table: &mut Table,
+        previous: &Table,
     ) -> Result<(), AnalysisError> {
         self.prepare_table_expressions(table)?;
         let current = table_expression_edges(table);
@@ -1001,7 +999,7 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn clear_dropped_table_dependencies(&mut self, table: &CreateTable) {
+    pub(super) fn clear_dropped_table_dependencies(&mut self, table: &Table) {
         let id = table.id();
         self.clear_dependencies(&DependencyIdentity::Table(id));
         for column in table.dependency_column_names() {
@@ -1021,7 +1019,7 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn register_table_column_types(&mut self, table: &CreateTable) {
+    pub(super) fn register_table_column_types(&mut self, table: &Table) {
         for (attribute, reference) in table.declared_columns().named_types() {
             let dependent = DependencyIdentity::TableColumn(table.id(), attribute.clone());
             if let Some(target) = self.catalog_type_dependency(reference) {
@@ -1145,7 +1143,7 @@ impl SchemaCatalog {
 
 pub(crate) fn table_dependency_targets(
     catalog: &(impl BaseParseContext + ?Sized),
-    table: &CreateTable,
+    table: &Table,
 ) -> Vec<DependencyIdentity> {
     let id = table.id();
     let columns = table
@@ -1170,7 +1168,7 @@ pub(crate) fn table_dependency_targets(
     DependencyTargets::union(expressions.chain(declarations)).into_vec()
 }
 
-fn table_expression_edges(table: &CreateTable) -> Vec<DependencyEdge> {
+fn table_expression_edges(table: &Table) -> Vec<DependencyEdge> {
     let mut edges = Vec::new();
     for (owner, expression) in table_expressions(table) {
         for target in expression.targets() {
@@ -1191,7 +1189,7 @@ fn table_expression_edges(table: &CreateTable) -> Vec<DependencyEdge> {
     edges
 }
 
-fn table_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &TableExpression)> {
+fn table_expressions(table: &Table) -> Vec<(DependencyIdentity, &TableExpression)> {
     let id = table.id();
     let mut expressions: Vec<_> = table
         .table_check_expressions()
@@ -4761,7 +4759,7 @@ impl SchemaFileContext {
     }
 
     fn column_constraint_action(
-        table: &CreateTable,
+        table: &Table,
         identity: &DependencyIdentity,
     ) -> Option<Arc<dyn CatalogDependent>> {
         let action: Arc<dyn CatalogDependent> = match identity {
@@ -4945,7 +4943,7 @@ impl IndexRenameTargetUpdate for CreateTableAs {
     }
 }
 
-impl IndexRenameTargetUpdate for CreateTable {
+impl IndexRenameTargetUpdate for Table {
     fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError> {
         context.inner.catalog.store_table(name, self);
         Ok(())
@@ -5462,11 +5460,7 @@ mod test_index_operator_classes {
 }
 
 impl SchemaFileContext {
-    pub(super) fn register_new_foreign_keys(
-        &mut self,
-        table: &CreateTable,
-        previous: Option<&CreateTable>,
-    ) {
+    pub(super) fn register_new_foreign_keys(&mut self, table: &Table, previous: Option<&Table>) {
         for (identity, key) in table.catalog_foreign_keys() {
             if previous.is_some_and(|previous| {
                 previous

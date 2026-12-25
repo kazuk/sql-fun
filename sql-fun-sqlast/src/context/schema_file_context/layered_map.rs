@@ -166,7 +166,7 @@ mod tests {
             schema_file_context::layered_map::{LayeredCatalogMap, RekeyError},
         },
         names::FullName,
-        sem::CreateTable,
+        semast::catalog_objects::Table,
         test_helpers::{schema_creation::postgres, source_span},
     };
 
@@ -181,7 +181,7 @@ mod tests {
         let source = FullName::with_schema("public", "t");
         let destination = FullName::with_schema("public", "u");
         let id = parent.get_table_impl(&source).unwrap().id();
-        let mut map = LayeredCatalogMap::<FullName, CreateTable>::new(&parent);
+        let mut map = LayeredCatalogMap::<FullName, Table>::new(&parent);
         let other = map.get(&destination).unwrap().clone();
         assert_eq!(
             map.rekey(&source, &destination),

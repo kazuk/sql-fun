@@ -2,12 +2,13 @@ use crate::{
     context::ParseContext,
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
-        AliasSpec, AnalysisError, AnalysisProblem, CreateTable, DataSource, Nullable,
-        SemScalarExpr, TableId, WildcardTypedRecord,
+        AliasSpec, AnalysisError, AnalysisProblem, DataSource, Nullable, SemScalarExpr, TableId,
+        WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
         scalar_expr::{ColumnReferenceExpr, SystemColumnRef},
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
+    semast::catalog_objects::Table,
 };
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
@@ -86,7 +87,7 @@ impl TableDataSource {
         Some(context.get_table_by_id(self.id)?.0)
     }
 
-    fn definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a CreateTable> {
+    fn definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a Table> {
         Some(context.get_table_by_id(self.id)?.1)
     }
 

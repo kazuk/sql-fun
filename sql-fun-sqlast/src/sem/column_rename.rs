@@ -1,6 +1,6 @@
 //! Completed column-rename analysis and exact dependency matching.
 
-use crate::sem::{ColumnCollection, CreateTable, ForeignTableId};
+use crate::sem::{ColumnCollection, ForeignTableId};
 mod sqlite;
 
 use crate::{
@@ -8,6 +8,7 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{AnalysisError, AnalysisProblem, ColumnDefinition, TableId, ViewId},
+    semast::catalog_objects::Table,
 };
 
 /// A column rename retains its source binding and applicability independently of diagnostics.
@@ -48,7 +49,7 @@ impl ColumnRename {
         let sqlite = context.dialect() == Dialect::sqlite();
         let mut rename = Self::bind_columns(
             table,
-            definition.as_ref().map(CreateTable::declared_columns),
+            definition.as_ref().map(Table::declared_columns),
             from,
             to,
             sqlite,
@@ -68,7 +69,7 @@ impl ColumnRename {
             context.report_analysis_problem(AnalysisProblem::column_already_exists(table, to))?;
         }
 
-        rename.table_id = definition.as_ref().map(CreateTable::id);
+        rename.table_id = definition.as_ref().map(Table::id);
         rename.validate_dependencies(context)?;
         Ok((target, rename))
     }

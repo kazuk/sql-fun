@@ -42,6 +42,7 @@ pub(crate) fn apply_index(
         ast::CreateTableMode,
         context::{TableInfoRead, TableInfoWrite},
         sem::CreateTable,
+        semast::catalog_objects::Table,
         test_helpers::source_span,
     };
     let target = index.target().current_name(&context).unwrap().clone();
@@ -53,6 +54,7 @@ pub(crate) fn apply_index(
             false,
             &source_span(),
         );
+        let table = Table::from_create_table(&table, &context);
         context.insert_create_table(&target, &table);
     }
     context.apply_create_index(index)

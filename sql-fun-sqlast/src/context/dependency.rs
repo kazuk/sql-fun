@@ -10,11 +10,12 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnDrop, CreateTable, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence,
-        DropTable, DropView, LanguageDefinition, OperatorClassDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity,
-        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        ColumnDrop, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence, DropTable,
+        DropView, LanguageDefinition, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SourcePathWithSpan,
+        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
+    semast::catalog_objects::Table,
 };
 use std::{
     borrow::Cow,
@@ -968,7 +969,7 @@ impl<'a> DependencyRemovalSource<'a> {
             .any(|edge| edge.dependent() == identity)
     }
 
-    pub(crate) fn record_table_history(self, table: &mut CreateTable) {
+    pub(crate) fn record_table_history(self, table: &mut Table) {
         if let RemovalStatement::AlterTable(statement) = self.statement
             && statement.table_id() != Some(table.id())
         {

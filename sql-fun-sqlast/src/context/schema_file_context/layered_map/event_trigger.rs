@@ -10,12 +10,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 struct EventTriggerBinding {
-    id: u64,
+    id: EventTriggerId,
     definition: EventTriggerDefinition,
 }
 
-impl EventTriggerBinding {
-    fn allocate_id() -> u64 {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(in crate::context) struct EventTriggerId(u64);
+
+impl EventTriggerId {
+    fn allocate() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut current = NEXT.load(Ordering::Relaxed);
         loop {
@@ -23,7 +26,7 @@ impl EventTriggerBinding {
                 .checked_add(1)
                 .expect("event trigger identity counter exhausted");
             match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return previous,
+                Ok(previous) => return Self(previous),
                 Err(observed) => current = observed,
             }
         }
@@ -31,7 +34,7 @@ impl EventTriggerBinding {
 }
 
 impl Definition<String> for EventTriggerBinding {
-    type Id = u64;
+    type Id = EventTriggerId;
     type Deletion = Option<SourcePathWithSpan>;
     fn identity(&self) -> Self::Id {
         self.id
@@ -65,7 +68,7 @@ impl EventTriggerCatalog {
         self.0.insert(
             &definition.name().to_owned(),
             EventTriggerBinding {
-                id: EventTriggerBinding::allocate_id(),
+                id: EventTriggerId::allocate(),
                 definition: definition.clone(),
             },
         );
@@ -116,7 +119,7 @@ impl EventTriggerCatalog {
 
 #[cfg(test)]
 impl EventTriggerCatalog {
-    pub(in crate::context) fn binding_id(&self, name: &str) -> u64 {
+    pub(in crate::context) fn binding_id(&self, name: &str) -> EventTriggerId {
         let id = self.0.get(&name.to_owned()).unwrap().id;
         let (key, binding) = self.0.by_id(id).unwrap();
         assert_eq!(key, name);
@@ -124,25 +127,32 @@ impl EventTriggerCatalog {
         id
     }
 
-    pub(in crate::context) fn was_removed(&self, name: &str, id: u64) -> bool {
-        self.0.by_id(id).is_none()
-            && self
-                .0
-                .deleted(&name.to_owned())
-                .is_some_and(|(binding, source)| binding.id == id && source.is_some())
+    pub(in crate::context) fn assert_removed_at(
+        &self,
+        name: &str,
+        id: EventTriggerId,
+        expected: &SourcePathWithSpan,
+    ) {
+        assert!(self.0.by_id(id).is_none());
+        let (binding, source) = self.0.deleted(&name.to_owned()).unwrap();
+        assert_eq!(binding.id, id);
+        let source = source.as_ref().unwrap();
+        assert_eq!(source.source_path(), expected.source_path());
+        assert_eq!(source.span(), expected.span());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{
+        StringSpan,
         ast::ObjectKind,
         context::{
-            EventTriggerInfoRead, EventTriggerInfoWrite, FrozenCatalog, OwnershipInfoRead,
-            ParseContext,
+            EventTriggerInfoRead, EventTriggerInfoWrite, FrozenCatalog, MutSourcePathWithSpan,
+            OwnershipInfoRead, ParseContext,
         },
         names::FullName,
-        sem::{OwnedObjectDefinition, OwnershipIdentity},
+        sem::{OwnedObjectDefinition, OwnershipIdentity, SourcePathWithSpan},
         test_helpers::{apply, event_trigger_catalog, schema_creation_child as child},
     };
 
@@ -183,10 +193,17 @@ mod tests {
         assert_eq!(owners.len(), 1);
         assert!(owners[0].owner().unwrap().is_session_dependent());
 
-        let dropped = apply(child(parent.clone()), "DROP EVENT TRIGGER audit")?.freeze();
+        let drop_sql = "DROP EVENT TRIGGER audit";
+        let source =
+            SourcePathWithSpan::new("drop-trigger.sql", &StringSpan::new(17, drop_sql.len()));
+        let mut layer = child(parent.clone());
+        layer.set_source_path_with_span(&source);
+        let dropped = apply(layer, drop_sql)?.freeze();
         let next = child(dropped);
         assert!(next.ownership_definitions(kind, &name).is_empty());
-        assert!(next.catalog().event_triggers.was_removed("audit", id));
+        next.catalog()
+            .event_triggers
+            .assert_removed_at("audit", id, &source);
         let recreated = apply(next, create)?;
         assert_ne!(recreated.catalog().event_triggers.binding_id("audit"), id);
         assert_eq!(parent.event_triggers().unwrap().binding_id("audit"), id);

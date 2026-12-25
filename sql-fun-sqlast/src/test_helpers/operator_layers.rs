@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::Operator,
     context::{FrozenBaseContext, ParseContext as _},
     test_helpers::schema_layer,
 };
@@ -6,7 +7,7 @@ use crate::{
 use crate::{
     context::SchemaFileContext,
     sem::{
-        BinaryOperatorDefinition, OperatorDefinition, PgBuiltInType, TypeReference,
+        BinaryOperatorDefinition, OperatorKind, PgBuiltInType, TypeReference,
         UnaryOperatorDefinition,
     },
     test_helpers::TestParseContext,
@@ -45,25 +46,36 @@ fn register(
     let argument = PgBuiltInType::int4();
     if left && right {
         let overload = BinaryOperatorDefinition::new(&argument, &argument, result, true);
-        context.set_test_operator(name, OperatorDefinition::binary(&[overload]));
+        context.set_test_operator(name, Operator::binary(&[overload]));
     } else if left {
         let overload = UnaryOperatorDefinition::new(&argument, result, true);
-        context.set_test_operator(name, OperatorDefinition::left_unary(&[overload]));
+        context.set_test_operator(name, Operator::left_unary(&[overload]));
     } else {
         let overload = UnaryOperatorDefinition::new(&argument, result, true);
-        context.set_test_operator(name, OperatorDefinition::right_unary(&[overload]));
+        context.set_test_operator(name, Operator::right_unary(&[overload]));
     }
 }
 
-pub(crate) fn assert_returns(operator: &OperatorDefinition, expected: &TypeReference) {
-    match operator {
-        OperatorDefinition::Binary(overloads) => {
-            assert_eq!(overloads.len(), 1);
-            assert_eq!(overloads[0].get_return_type(), expected);
+pub(crate) fn assert_returns(operator: &Operator, expected: &TypeReference) {
+    let result = match operator.kind() {
+        OperatorKind::Binary => {
+            let [entry] = operator.as_binary().expect("matching operator kind") else {
+                panic!("expected one overload")
+            };
+            entry.get_return_type()
         }
-        OperatorDefinition::LeftUnary(overloads) | OperatorDefinition::RightUnary(overloads) => {
-            assert_eq!(overloads.len(), 1);
-            assert_eq!(overloads[0].get_return_type(), expected);
+        OperatorKind::LeftUnary => {
+            let [entry] = operator.as_left_unary().expect("matching operator kind") else {
+                panic!("expected one overload")
+            };
+            entry.get_return_type()
         }
-    }
+        OperatorKind::RightUnary => {
+            let [entry] = operator.as_right_unary().expect("matching operator kind") else {
+                panic!("expected one overload")
+            };
+            entry.get_return_type()
+        }
+    };
+    assert_eq!(result, expected);
 }

@@ -1,6 +1,7 @@
 use crate::{
+    catalog_objects::Operator,
     names::OperatorName,
-    sem::{OperatorDefinition, OperatorIdentity, OperatorLinks},
+    sem::{OperatorIdentity, OperatorLinks},
 };
 
 /// get operator definition
@@ -33,5 +34,5 @@ pub trait OperatorInfoRead {
         name: &OperatorName,
         has_left: bool,
         has_right: bool,
-    ) -> Option<&OperatorDefinition>;
+    ) -> Option<&Operator>;
 }

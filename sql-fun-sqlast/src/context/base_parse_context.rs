@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::{Table, Type},
+    catalog_objects::{Operator, Table, Type},
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
         ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -26,7 +26,7 @@ use crate::{
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
         CreateFunction, CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection,
-        Kind, LanguageDefinition, OperatorDefinition, SourcePathWithSpan, TypeReference, ViewLike,
+        Kind, LanguageDefinition, SourcePathWithSpan, TypeReference, ViewLike,
         expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
         expand_type_search_path,
     },
@@ -228,12 +228,7 @@ pub trait BaseParseContext:
 
     /// Look up an operator through the effective routine search path.
     /// Qualified names are looked up directly without selecting another schema.
-    fn get_operator(
-        &self,
-        name: &OperatorName,
-        left: bool,
-        right: bool,
-    ) -> Option<&OperatorDefinition> {
+    fn get_operator(&self, name: &OperatorName, left: bool, right: bool) -> Option<&Operator> {
         expand_operator_search_path(self, name, |key| self.get_operator_op(key, left, right))
     }
 

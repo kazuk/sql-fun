@@ -16,7 +16,7 @@ use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Table, Type},
+    catalog_objects::{Cast, Operator, Table, Type},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -30,12 +30,11 @@ use crate::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
         CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTrigger,
         DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
-        PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
-        TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
-        ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport,
-        infer_from_catalog, load_operator_families,
+        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
+        OperatorLinks, OverloadVariant, OwnedObjectDefinition, PhysicalTypeLayout, Role,
+        SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
+        TypeReference, TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewLike,
+        ViewMergeSupport, ViewUpdateSupport, infer_from_catalog, load_operator_families,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
     },
@@ -55,9 +54,9 @@ pub struct BaseContext {
     array_names: GeneratedArrayNames,
     binary_ordered_types: std::collections::HashSet<FullName>,
     casts: std::collections::HashMap<TypeReference, std::collections::HashMap<TypeReference, Cast>>,
-    binary_operators: TrieMap<OperatorDefinition>,
-    left_unary_operators: TrieMap<OperatorDefinition>,
-    right_unary_operators: TrieMap<OperatorDefinition>,
+    binary_operators: TrieMap<Operator>,
+    left_unary_operators: TrieMap<Operator>,
+    right_unary_operators: TrieMap<Operator>,
     search_path: Vec<SchemaName>,
     functions: PgBuiltInFunctions,
     masters: ConflictMasters,
@@ -628,11 +627,15 @@ impl BaseContext {
 
 impl OperatorInfoRead for BaseContext {
     fn operator_is_system_required(&self, identity: &OperatorIdentity) -> bool {
-        self.bind_operator_identity(identity).exists_in(self)
+        let identity = self.bind_operator_identity(identity);
+        self.get_operator_op(identity.name(), identity.binary(), true)
+            .is_some_and(|definition| identity.exists_in(definition))
     }
 
     fn operator_links(&self, identity: &OperatorIdentity) -> Option<&OperatorLinks> {
-        self.bind_operator_identity(identity).builtin_settings(self)
+        let identity = self.bind_operator_identity(identity);
+        let definition = self.get_operator_op(identity.name(), identity.binary(), true)?;
+        identity.builtin_settings(definition)
     }
 
     fn operator_result_is_not_null(&self, name: &OperatorName) -> Option<bool> {
@@ -657,7 +660,7 @@ impl OperatorInfoRead for BaseContext {
         name: &OperatorName,
         has_left: bool,
         has_right: bool,
-    ) -> Option<&OperatorDefinition> {
+    ) -> Option<&Operator> {
         if !name.is_valid() {
             return None;
         }

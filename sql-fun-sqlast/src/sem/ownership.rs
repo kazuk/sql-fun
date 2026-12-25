@@ -4,10 +4,7 @@ mod ddl;
 pub(crate) use self::ddl::RequestedIdentity;
 use crate::{
     ast::ObjectKind,
-    context::{
-        BaseParseContext, ForeignDataWrapperId, ForeignDataWrapperInfoRead, ForeignServerId,
-        ForeignServerInfoRead,
-    },
+    context::{BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext},
     identifier::CanonicalIdentifier,
     names::FullName,
     sem::{ObjectPrivilegeDeclaration, RoleMembershipDeclaration, TypeReference},
@@ -155,19 +152,24 @@ impl OwnerSpecification {
     }
 }
 
+impl ForeignServerId {
+    fn ownership_name(self, context: &impl ParseContext) -> Option<FullName> {
+        Some(FullName::from_local_name(
+            context.foreign_server_by_id(self)?.name(),
+        ))
+    }
+    fn display_ownership(self, context: &impl ParseContext) -> Option<String> {
+        Some(format!("foreign server {}", self.ownership_name(context)?))
+    }
+}
+
 impl ForeignDataWrapperId {
-    fn ownership_name(
-        self,
-        context: &(impl ForeignDataWrapperInfoRead + ?Sized),
-    ) -> Option<FullName> {
+    fn ownership_name(self, context: &impl ParseContext) -> Option<FullName> {
         Some(FullName::from_local_name(
             context.foreign_data_wrapper_by_id(self)?.name(),
         ))
     }
-    fn display_ownership(
-        self,
-        context: &(impl ForeignDataWrapperInfoRead + ?Sized),
-    ) -> Option<String> {
+    fn display_ownership(self, context: &impl ParseContext) -> Option<String> {
         Some(format!(
             "foreign data wrapper {}",
             self.ownership_name(context)?
@@ -188,6 +190,10 @@ pub enum OwnershipIdentity {
 }
 
 impl OwnershipIdentity {
+    /// Ownership key for one registered foreign server.
+    pub const fn foreign_server(id: ForeignServerId) -> Self {
+        Self::ForeignServer(id)
+    }
     /// Construct a name-based lookup key.
     pub fn named(kind: ObjectKind, name: &FullName) -> Self {
         Self::Legacy(OwnershipIdentityLegacy::named(kind, name))
@@ -221,7 +227,7 @@ impl OwnershipIdentity {
         }
     }
     /// Name retained by a legacy lookup key or catalog object.
-    pub(crate) const fn legacy_name(&self) -> Option<&FullName> {
+    pub const fn legacy_name(&self) -> Option<&FullName> {
         match self {
             Self::Legacy(value) => Some(value.name()),
             Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
@@ -231,26 +237,18 @@ impl OwnershipIdentity {
         self.legacy_name().expect("routine identity")
     }
     /// Resolve the name in this catalog, returning None for a dropped wrapper or server.
-    pub fn name(
-        &self,
-        context: &(impl ForeignDataWrapperInfoRead + ForeignServerInfoRead + ?Sized),
-    ) -> Option<FullName> {
+    pub fn name(&self, context: &impl ParseContext) -> Option<FullName> {
         match self {
             Self::Legacy(value) => Some(value.name().clone()),
-            Self::ForeignServer(id) => Some(FullName::from_local_name(
-                context.foreign_server_by_id(*id)?.name(),
-            )),
+            Self::ForeignServer(id) => id.ownership_name(context),
             Self::ForeignDataWrapper(id) => id.ownership_name(context),
         }
     }
     /// Format a live catalog object including its kind and signature.
-    pub fn display(
-        &self,
-        context: &(impl ForeignDataWrapperInfoRead + ForeignServerInfoRead + ?Sized),
-    ) -> Option<String> {
+    pub fn display(&self, context: &impl ParseContext) -> Option<String> {
         match self {
             Self::Legacy(value) => Some(value.to_string()),
-            Self::ForeignServer(_) => Some(format!("foreign server {}", self.name(context)?)),
+            Self::ForeignServer(id) => id.display_ownership(context),
             Self::ForeignDataWrapper(id) => id.display_ownership(context),
         }
     }
@@ -277,21 +275,14 @@ impl OwnershipIdentity {
             Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => self.clone(),
         }
     }
-    pub(crate) fn matches(
-        &self,
-        definition: &Self,
-        context: &(impl ForeignDataWrapperInfoRead + ForeignServerInfoRead),
-    ) -> bool {
+    pub(crate) fn matches(&self, definition: &Self, context: &impl ParseContext) -> bool {
         match (self, definition) {
             (Self::Legacy(request), Self::Legacy(value)) => request.matches(value),
             (Self::Legacy(request), Self::ForeignDataWrapper(id)) => {
                 request.matches_wrapper(*id, context)
             }
             (Self::Legacy(request), Self::ForeignServer(id)) => {
-                request.kind == ObjectKind::FOREIGN_SERVER
-                    && context
-                        .foreign_server_by_id(*id)
-                        .is_some_and(|server| server.name() == request.name.name().as_str())
+                request.matches_server(*id, context)
             }
             _ => self == definition,
         }
@@ -360,11 +351,13 @@ impl OwnershipIdentityLegacy {
         value.name = name.clone();
         value
     }
-    fn matches_wrapper(
-        &self,
-        id: ForeignDataWrapperId,
-        context: &impl ForeignDataWrapperInfoRead,
-    ) -> bool {
+    fn matches_server(&self, id: ForeignServerId, context: &impl ParseContext) -> bool {
+        self.kind == ObjectKind::FOREIGN_SERVER
+            && context
+                .foreign_server_by_id(id)
+                .is_some_and(|server| server.name() == self.name.name().as_str())
+    }
+    fn matches_wrapper(&self, id: ForeignDataWrapperId, context: &impl ParseContext) -> bool {
         self.kind == ObjectKind::FOREIGN_DATA_WRAPPER
             && context.foreign_data_wrapper_id(self.name.name().as_str()) == Some(id)
     }

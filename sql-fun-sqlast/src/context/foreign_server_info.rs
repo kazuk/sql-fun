@@ -1,10 +1,19 @@
-use crate::sem::{ForeignServerDefinition, UserMappingIdentity};
+use crate::sem::{
+    ForeignServerDefinition, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
+    UserMappingIdentity,
+};
 
 /// Stable identity of a single foreign server creation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ForeignServerId(u64);
 impl ForeignServerId {
-    pub(crate) fn allocate() -> Self {
+    pub(crate) fn ownership(self) -> OwnedObjectDefinition {
+        OwnedObjectDefinition::new(
+            &OwnershipIdentity::foreign_server(self),
+            Some(&OwnerSpecification::current_user()),
+        )
+    }
+    fn allocate() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut current = NEXT.load(Ordering::Relaxed);
@@ -20,6 +29,38 @@ impl ForeignServerId {
     }
 }
 
+/// A registered server and the wrapper binding resolved by its declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignServerBinding {
+    id: ForeignServerId,
+    definition: ForeignServerDefinition,
+}
+
+impl ForeignServerBinding {
+    pub(super) fn new(definition: &ForeignServerDefinition) -> Self {
+        Self {
+            id: ForeignServerId::allocate(),
+            definition: definition.clone(),
+        }
+    }
+    /// Identity of this creation.
+    pub const fn id(&self) -> ForeignServerId {
+        self.id
+    }
+    /// Validated declaration with its original wrapper binding.
+    pub const fn definition(&self) -> &ForeignServerDefinition {
+        &self.definition
+    }
+    /// Database-wide server name.
+    pub fn name(&self) -> &str {
+        self.definition.name()
+    }
+    /// Resolved wrapper name.
+    pub fn wrapper(&self) -> &str {
+        self.definition.wrapper()
+    }
+}
+
 /// Database-wide foreign server lookup.
 pub trait ForeignServerInfoRead {
     /// Whether this server/principal pair has a visible mapping.
@@ -27,11 +68,11 @@ pub trait ForeignServerInfoRead {
         false
     }
     /// Resolve a live server creation, excluding masked or replaced definitions.
-    fn foreign_server_by_id(&self, _id: ForeignServerId) -> Option<&ForeignServerDefinition> {
+    fn foreign_server_by_id(&self, _id: ForeignServerId) -> Option<&ForeignServerBinding> {
         None
     }
     /// Look up a server by its logical identifier.
-    fn foreign_server(&self, _name: &str) -> Option<&ForeignServerDefinition> {
+    fn foreign_server(&self, _name: &str) -> Option<&ForeignServerBinding> {
         None
     }
 }

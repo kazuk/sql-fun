@@ -1,5 +1,7 @@
 use crate::context::ForeignTableBinding;
-use crate::context::{ForeignDataWrapperId, ForeignServerId, ServerCatalog, WrapperCatalog};
+use crate::context::{
+    ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ServerCatalog, WrapperCatalog,
+};
 use crate::sem::ForeignActions;
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
@@ -762,10 +764,10 @@ impl<Constraints> crate::context::ForeignServerInfoRead for TestContext<Constrai
     fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
         self.user_mappings.contains(key)
     }
-    fn foreign_server_by_id(&self, id: ForeignServerId) -> Option<&ForeignServerDefinition> {
+    fn foreign_server_by_id(&self, id: ForeignServerId) -> Option<&ForeignServerBinding> {
         self.foreign_servers.by_id(id)
     }
-    fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {
+    fn foreign_server(&self, name: &str) -> Option<&ForeignServerBinding> {
         self.foreign_servers.get(name)
     }
 }
@@ -807,7 +809,8 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
         self.user_mappings.remove(key);
     }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
-        self.foreign_servers.insert(definition);
+        let id = self.foreign_servers.insert(definition);
+        self.ownership.insert(&id.ownership());
     }
 }
 
@@ -1575,7 +1578,7 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
             };
             return self
                 .ownership
-                .get(&OwnershipIdentity::ForeignServer(server.id()))
+                .get(&OwnershipIdentity::foreign_server(server.id()))
                 .cloned()
                 .into_iter()
                 .collect();

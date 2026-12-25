@@ -1574,7 +1574,7 @@ mod test_ownership_lifecycle {
                 &format!("CREATE {target} FOREIGN DATA WRAPPER wrapper"),
             )?
             .into_context();
-            OwnershipIdentity::ForeignServer(context.foreign_server(local).unwrap().id())
+            OwnershipIdentity::foreign_server(context.foreign_server(local).unwrap().id())
         } else if signed {
             OwnershipIdentity::with_arguments(kind, &name, &[Some(SemPgBuiltInType::int4())])
         } else if let Some(method) = method {

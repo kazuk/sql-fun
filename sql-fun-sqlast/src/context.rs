@@ -63,7 +63,9 @@ pub use self::{
     foreign_data_wrapper_info::{
         ForeignDataWrapperId, ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite,
     },
-    foreign_server_info::{ForeignServerId, ForeignServerInfoRead, ForeignServerInfoWrite},
+    foreign_server_info::{
+        ForeignServerBinding, ForeignServerId, ForeignServerInfoRead, ForeignServerInfoWrite,
+    },
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite},
     index_info::IndexInfoRead,

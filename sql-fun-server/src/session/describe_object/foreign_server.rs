@@ -7,23 +7,20 @@ use crate::{
 use ::sql_fun_server_api::payloads::{
     DescribeForeignServerAttributes, DescribeLocation, DescribeMetadata, DescribeReference,
 };
+use ::sql_fun_sqlast::context::ForeignServerBinding;
 use ::sql_fun_sqlast::context::{
     BaseParseContext,
     dependency::{DependencyEdge, DependencyIdentity},
 };
-use ::sql_fun_sqlast::sem::ForeignServerDefinition;
 
 pub(super) struct ForeignServerTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,
-    server: &'a ForeignServerDefinition,
+    server: &'a ForeignServerBinding,
 }
 
 impl<'a> ForeignServerTarget<'a> {
-    pub(super) fn new(
-        catalog: &'a dyn BaseParseContext,
-        server: &'a ForeignServerDefinition,
-    ) -> Self {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, server: &'a ForeignServerBinding) -> Self {
         Self {
             catalog,
             identity: DependencyIdentity::ForeignServer(server.id()),

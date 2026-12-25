@@ -8,16 +8,18 @@ use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::Table,
-    context::{BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId},
+    context::{
+        BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
+        ForeignServerBinding,
+    },
     names::{FullName, OperatorName},
     sem::{
         AccessMethodDefinition, BinaryOperatorDefinition, CastDefinition, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTrigger,
-        ForeignServerDefinition, ForeignTableDefinition, Kind as RelationKind, LanguageDefinition,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
-        OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
-        UnaryOperatorDefinition, ViewLike,
+        ForeignTableDefinition, Kind as RelationKind, LanguageDefinition, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OverloadVariant, RuleIdentity,
+        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
+        TypeDefinition, TypeReference, UnaryOperatorDefinition, ViewLike,
     },
 };
 
@@ -37,7 +39,7 @@ pub(super) enum ResolvedTarget<'a> {
     Index(&'a CreateIndex),
     Extension(&'a str, ExtensionDefinition<'a>),
     ForeignDataWrapper(ForeignDataWrapperId, &'a CreateForeignDataWrapper),
-    ForeignServer(&'a ForeignServerDefinition),
+    ForeignServer(&'a ForeignServerBinding),
     AccessMethod(&'a AccessMethodDefinition),
     TextSearchTemplate(&'a TextSearchTemplateDefinition),
     TextSearchDictionary(&'a TextSearchDictionaryDefinition),

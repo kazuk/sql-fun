@@ -647,10 +647,10 @@ macro_rules! forward_catalog_reads {
             fn foreign_server_by_id(
                 &self,
                 id: crate::context::ForeignServerId,
-            ) -> Option<&crate::sem::ForeignServerDefinition> {
+            ) -> Option<&crate::context::ForeignServerBinding> {
                 self.$catalog().foreign_server_by_id(id)
             }
-            fn foreign_server(&self, name: &str) -> Option<&crate::sem::ForeignServerDefinition> {
+            fn foreign_server(&self, name: &str) -> Option<&crate::context::ForeignServerBinding> {
                 self.$catalog().foreign_server(name)
             }
         }

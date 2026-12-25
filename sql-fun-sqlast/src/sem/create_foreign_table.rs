@@ -8,12 +8,11 @@ use crate::sem::{TriggerReferences, TypeStorage};
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
     catalog_objects::Table,
-    context::{ParseContext, dependency::DependencyIdentity},
+    context::{ForeignServerBinding, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnDefinition,
-        ForeignServerDefinition, ScalarAnalysisContext, create_table::GeneratedSequences,
-        traversal::SemanticVisitor,
+        ScalarAnalysisContext, create_table::GeneratedSequences, traversal::SemanticVisitor,
     },
 };
 pub(in crate::sem) use alter::ActionResult;
@@ -46,12 +45,24 @@ impl ForeignTableId {
     }
 }
 
+/// A foreign table references a server absent from the effective catalog.
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("server {0} does not exist")]
+pub struct MissingForeignServer(String);
+
+impl MissingForeignServer {
+    /// Name written in the SERVER clause.
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
+
 /// An independently stored foreign relation.
 #[derive(Debug, Clone)]
 pub struct ForeignTableDefinition {
     id: ForeignTableId,
     name: FullName,
-    server: Result<ForeignServerDefinition, String>,
+    server: Result<ForeignServerBinding, MissingForeignServer>,
     columns: ColumnCollection,
     parents: Vec<DependencyIdentity>,
     like_sources: Vec<DependencyIdentity>,
@@ -123,8 +134,8 @@ impl ForeignTableDefinition {
     ///
     /// # Errors
     /// Returns the requested server name if lookup failed.
-    pub fn server(&self) -> Result<&ForeignServerDefinition, &str> {
-        self.server.as_ref().map_err(String::as_str)
+    pub fn server(&self) -> Result<&ForeignServerBinding, &MissingForeignServer> {
+        self.server.as_ref()
     }
     /// Ordered output columns.
     pub const fn columns(&self) -> &ColumnCollection {
@@ -212,10 +223,10 @@ impl CreateForeignTable {
         let server = context
             .foreign_server(ast.server())
             .cloned()
-            .ok_or_else(|| ast.server().to_owned());
+            .ok_or_else(|| MissingForeignServer(ast.server().to_owned()));
         let mut failures = Vec::new();
         if let Err(missing) = &server {
-            failures.push(format!("server {missing} does not exist"));
+            failures.push(missing.to_string());
         }
         for options in
             std::iter::once(ast.options()).chain(ast.elements().iter().map(|e| e.fdw_options()))

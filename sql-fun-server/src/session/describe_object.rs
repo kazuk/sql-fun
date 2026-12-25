@@ -236,8 +236,8 @@ mod test_sqlite_description {
         let catalog = schema.base_context();
         let mut id = None;
         for item in catalog.named_summaries(&Default::default()) {
-            let kind = item.kind;
-            let name = &item.name;
+            let (kind, name) = item.into_parts();
+            let name = &name;
             if matches!(kind, NamedCatalogKind::Trigger(_)) {
                 id = Some(named_resource_id(kind, "trigger", name));
             }
@@ -275,7 +275,7 @@ mod test_sqlite_description {
         let project = SchemaProject::new();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
         for item in catalog.base_context().named_summaries(&Default::default()) {
-            let kind = item.kind;
+            let (kind, _) = item.into_parts();
             assert!(!matches!(
                 kind,
                 NamedCatalogKind::TextSearchDictionary
@@ -383,8 +383,8 @@ mod test_sqlite_description {
         let mut resource_id = None;
         let mut trigger_id = None;
         for item in catalog.named_summaries(&Default::default()) {
-            let kind = item.kind;
-            let name = &item.name;
+            let (kind, name) = item.into_parts();
+            let name = &name;
             if matches!(kind, NamedCatalogKind::Relation(Kind::View)) {
                 assert!(resource_id.is_none());
                 resource_id = Some(named_resource_id(kind, "view", name));

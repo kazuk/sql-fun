@@ -2,6 +2,10 @@ use self::{
     cast_info::DependentCast,
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
+use crate::context::NamedQuery;
+use crate::context::NamedSummary;
+use crate::context::SchemaEntry;
+use crate::context::base_parse_context::Listing;
 use crate::context::{
     InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
     trigger_info::DependentTrigger,
@@ -240,7 +244,7 @@ pub(super) struct SchemaCatalog {
     extension_memberships:
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     variables: TrieMap<SemScalarExpr>,
-    schemas: LayeredCatalogMap<String, super::SchemaEntry>,
+    schemas: LayeredCatalogMap<String, SchemaEntry>,
     sequences: LayeredCatalogMap<FullName, CreateSequence>,
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     schema_comments: TrieMap<Option<String>>,
@@ -1627,10 +1631,7 @@ fn defined_keys<K, V>(
 }
 
 impl SchemaCatalog {
-    fn list_objects<'a>(
-        &'a self,
-        listing: &mut crate::context::base_parse_context::Listing<'a, '_>,
-    ) {
+    fn list_objects<'a>(&'a self, listing: &mut Listing<'a, '_>) {
         self.schemas
             .list_unqualified(NamedCatalogKind::Schema, listing);
         for name in defined_keys(&self.languages) {
@@ -1687,7 +1688,7 @@ impl SchemaCatalog {
         }
     }
 
-    fn list_relations(&self, listing: &mut crate::context::base_parse_context::Listing<'_, '_>) {
+    fn list_relations(&self, listing: &mut Listing<'_, '_>) {
         for (key, kind) in self.objects.iter() {
             let name: FullName = key.parse().expect("canonical relation key");
             if self.renamed_relations.contains(&name)
@@ -1699,7 +1700,7 @@ impl SchemaCatalog {
         }
     }
 
-    fn list_extensions(&self, listing: &mut crate::context::base_parse_context::Listing<'_, '_>) {
+    fn list_extensions(&self, listing: &mut Listing<'_, '_>) {
         for (name, _) in self.extensions.iter() {
             if self.dropped_extensions.contains(&name) {
                 continue;
@@ -1742,17 +1743,11 @@ impl BaseParseContext for SchemaCatalog {
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
         self.functions.visit_definitions(visit);
     }
-    fn named_summaries(
-        &self,
-        query: &crate::context::NamedQuery<'_>,
-    ) -> Vec<crate::context::NamedSummary<'_>> {
-        let mut listing = crate::context::base_parse_context::Listing {
-            query,
-            items: Vec::new(),
-        };
+    fn named_summaries(&self, query: &NamedQuery<'_>) -> Vec<NamedSummary<'_>> {
+        let mut listing = Listing::new(query);
         self.list_objects(&mut listing);
         self.types.list_types(&mut listing);
-        listing.items
+        listing.finish()
     }
 
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
@@ -2732,10 +2727,10 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        self.inner.catalog.schemas.insert(
-            &name.to_owned(),
-            super::SchemaEntry::new(create_schema.clone()),
-        );
+        self.inner
+            .catalog
+            .schemas
+            .insert(&name.to_owned(), SchemaEntry::new(create_schema.clone()));
         let identity =
             OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
         // A reused name begins a new membership history, even in a staged child layer.

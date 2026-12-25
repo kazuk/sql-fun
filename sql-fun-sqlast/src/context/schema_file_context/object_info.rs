@@ -1,3 +1,4 @@
+use crate::context::OwnershipInfoRead;
 use std::sync::Arc;
 
 use crate::{
@@ -353,7 +354,7 @@ impl SchemaCatalog {
     ) {
         if Dialect::from(self.metadata()) == Dialect::postgres()
             && let Some(schema) = name.schema()
-            && let Some(id) = crate::context::OwnershipInfoRead::schema_id(self, schema.as_str())
+            && let Some(id) = OwnershipInfoRead::schema_id(self, schema.as_str())
         {
             self.register_dependency(DependencyIdentity::Schema(id), registration);
         }
@@ -361,7 +362,7 @@ impl SchemaCatalog {
 
     pub(super) fn register_installation_schema(&mut self, name: &str, schema: Option<&str>) {
         if let Some(schema) = schema
-            && let Some(id) = crate::context::OwnershipInfoRead::schema_id(self, schema)
+            && let Some(id) = OwnershipInfoRead::schema_id(self, schema)
         {
             self.register_dependency(
                 DependencyIdentity::Schema(id),
@@ -458,7 +459,7 @@ impl SchemaFileContext {
         let name = member.name();
         match member.kind() {
             ObjectKind::SCHEMA => Some(DependencyRegistration::schema_removal(
-                crate::context::OwnershipInfoRead::schema_id(self, name.name().as_str())?,
+                OwnershipInfoRead::schema_id(self, name.name().as_str())?,
                 DependencyKind::ExtensionMember,
             )),
             ObjectKind::FOREIGN_TABLE => {

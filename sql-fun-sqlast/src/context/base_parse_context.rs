@@ -638,24 +638,46 @@ impl NamedCategory {
 #[derive(Default)]
 pub struct NamedQuery<'a> {
     /// Empty selects every named category.
-    pub categories: Vec<NamedCategory>,
+    categories: Vec<NamedCategory>,
     /// Exact namespace filter.
-    pub schema: Option<&'a str>,
+    schema: Option<&'a str>,
     /// Required local name prefix.
-    pub prefix: Option<&'a str>,
+    prefix: Option<&'a str>,
     /// Required local name fragment.
-    pub contains: Option<&'a str>,
+    contains: Option<&'a str>,
+}
+
+impl<'a> NamedQuery<'a> {
+    /// Select named objects matching all supplied filters.
+    pub const fn new(
+        categories: Vec<NamedCategory>,
+        schema: Option<&'a str>,
+        prefix: Option<&'a str>,
+        contains: Option<&'a str>,
+    ) -> Self {
+        Self {
+            categories,
+            schema,
+            prefix,
+            contains,
+        }
+    }
 }
 
 /// Presentation identity for one matching object.
 pub struct NamedSummary<'a> {
     /// Kind and resource qualifiers.
-    pub kind: NamedCatalogKind<'a>,
+    kind: NamedCatalogKind<'a>,
     /// Current display and sort name.
-    pub name: FullName,
+    name: FullName,
 }
 
-impl NamedSummary<'_> {
+impl<'a> NamedSummary<'a> {
+    /// Consume the presentation identity for resource formatting.
+    pub fn into_parts(self) -> (NamedCatalogKind<'a>, FullName) {
+        (self.kind, self.name)
+    }
+
     /// Category used by listing filters.
     pub const fn category(&self) -> NamedCategory {
         category(self.kind)
@@ -663,10 +685,20 @@ impl NamedSummary<'_> {
 }
 
 pub(super) struct Listing<'a, 'q> {
-    pub(super) query: &'q NamedQuery<'q>,
-    pub(super) items: Vec<NamedSummary<'a>>,
+    query: &'q NamedQuery<'q>,
+    items: Vec<NamedSummary<'a>>,
 }
-impl<'a> Listing<'a, '_> {
+impl<'a, 'q> Listing<'a, 'q> {
+    pub(super) const fn new(query: &'q NamedQuery<'q>) -> Self {
+        Self {
+            query,
+            items: Vec::new(),
+        }
+    }
+    pub(super) fn finish(self) -> Vec<NamedSummary<'a>> {
+        self.items
+    }
+
     pub(super) fn include(&mut self, kind: NamedCatalogKind<'a>, name: &FullName) {
         let local = name.name().as_str();
         let schema = if kind == NamedCatalogKind::Schema {

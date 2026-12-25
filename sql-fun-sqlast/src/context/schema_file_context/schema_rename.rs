@@ -12,8 +12,8 @@ use crate::{
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, Kind, OperatorDefinition, OperatorFamilyKey, OwnershipIdentity,
-        RenameSchema, TypeDefinition, TypeReference,
+        AnalysisError, Kind, OperatorDefinition, OperatorFamilyKey, OperatorIdentity,
+        OwnershipIdentity, RenameSchema, TypeDefinition, TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -604,7 +604,7 @@ impl SchemaCatalog {
         name: &FullName,
         namespace: &SchemaName,
     ) -> Result<(), AnalysisError> {
-        use super::{
+        use crate::context::schema_file_context::{
             conversion_info::DependentConversion,
             dependency::{
                 DependentCollation, DependentOperator, DependentOperatorClass,
@@ -629,7 +629,7 @@ impl SchemaCatalog {
             D::OperatorClass(_, method) => DependentOperatorClass::registration(&new, method, kind),
             D::Operator(identity) => {
                 let operands = identity.operands();
-                let renamed = std::sync::Arc::new(crate::sem::OperatorIdentity::from_signature(
+                let renamed = std::sync::Arc::new(OperatorIdentity::from_signature(
                     OperatorName::from_full_name(&new),
                     operands.left().cloned(),
                     operands.right().clone(),

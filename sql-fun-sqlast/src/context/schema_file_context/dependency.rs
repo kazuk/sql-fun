@@ -1,3 +1,4 @@
+use crate::context::SchemaId;
 use crate::sem::TableId;
 use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use crate::{
@@ -3199,10 +3200,10 @@ impl CatalogDependent for DependentOperator {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentSchema(crate::context::SchemaId);
+pub(super) struct DependentSchema(SchemaId);
 
 impl DependencyRegistration {
-    pub(crate) fn schema_removal(id: crate::context::SchemaId, kind: DependencyKind) -> Self {
+    pub(crate) fn schema_removal(id: SchemaId, kind: DependencyKind) -> Self {
         Self::new(
             DependencyIdentity::Schema(id),
             kind,
@@ -3352,9 +3353,7 @@ mod test_schema_removal {
                 catalog.text_search_configuration(&config).unwrap().id(),
             ),
         ];
-        let schema = DependencyIdentity::Schema(
-            crate::context::OwnershipInfoRead::schema_id(&catalog, "app").unwrap(),
-        );
+        let schema = DependencyIdentity::Schema(catalog.schema_id("app").unwrap());
         for identity in &identities {
             assert!(catalog.dependency_targets(identity).contains(&schema));
         }
@@ -3440,12 +3439,8 @@ mod test_schema_removal {
         assert!(!parent.schema_is_system_required("information_schema"));
         let nodes = [
             DependencyIdentity::Extension("mixed".into()),
-            DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&parent, "peer").unwrap(),
-            ),
-            DependencyIdentity::Schema(
-                crate::context::OwnershipInfoRead::schema_id(&parent, "pg_catalog").unwrap(),
-            ),
+            DependencyIdentity::Schema(parent.schema_id("peer").unwrap()),
+            DependencyIdentity::Schema(parent.schema_id("pg_catalog").unwrap()),
         ];
         for sql in [
             "DROP EXTENSION mixed RESTRICT",
@@ -3528,9 +3523,7 @@ mod test_schema_removal {
             installed.problems()
         );
         let parent = installed.freeze();
-        let schema = DependencyIdentity::Schema(
-            crate::context::OwnershipInfoRead::schema_id(&parent, "app").unwrap(),
-        );
+        let schema = DependencyIdentity::Schema(parent.schema_id("app").unwrap());
         let before = FullName::with_schema("app", "before_join");
         let table = DependencyIdentity::Table(parent.get_table_impl(&before).unwrap().id());
         let restricted = apply(child(parent.clone()), "DROP EXTENSION bundle")?;

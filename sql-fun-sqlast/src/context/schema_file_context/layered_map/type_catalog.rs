@@ -1,5 +1,6 @@
 //! Type catalog bindings and local projections for listing and cast resolution.
 use crate::context::NamedCatalogKind;
+use crate::context::base_parse_context::Listing;
 use crate::{
     context::{
         FrozenBaseContext, TypeId, TypeInfoRead,
@@ -173,10 +174,7 @@ impl TypeMap {
             Some(Slot::Moved | Slot::Dropped(..))
         )
     }
-    pub(in crate::context) fn list_types(
-        &self,
-        listing: &mut crate::context::base_parse_context::Listing<'_, '_>,
-    ) {
+    pub(in crate::context) fn list_types(&self, listing: &mut Listing<'_, '_>) {
         for name in self.keys.values() {
             listing.include(NamedCatalogKind::Type, name);
         }

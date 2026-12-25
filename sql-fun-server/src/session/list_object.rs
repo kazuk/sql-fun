@@ -93,27 +93,27 @@ fn named_summaries(
     dialect: Dialect,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
-    let query = NamedQuery {
-        categories: NamedCategory::ALL
-            .iter()
-            .copied()
-            .filter(|category| {
-                args.object_kinds().is_empty()
-                    || args.object_kinds().contains(&named_kind(*category))
-            })
-            .collect(),
-        schema: args.schema(),
-        prefix: args.name_prefix(),
-        contains: args.name_contains(),
-    };
-    if !args.object_kinds().is_empty() && query.categories.is_empty() {
+    let categories: Vec<_> = NamedCategory::ALL
+        .iter()
+        .copied()
+        .filter(|category| {
+            args.object_kinds().is_empty() || args.object_kinds().contains(&named_kind(*category))
+        })
+        .collect();
+    if !args.object_kinds().is_empty() && categories.is_empty() {
         return;
     }
+    let query = NamedQuery::new(
+        categories,
+        args.schema(),
+        args.name_prefix(),
+        args.name_contains(),
+    );
     for item in catalog.named_summaries(&query) {
         let kind = named_kind(item.category());
-        let name = item.name;
+        let (identity, name) = item.into_parts();
         let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
-        let resource_id = named_resource_id(item.kind, kind.resource_token(), &name);
+        let resource_id = named_resource_id(identity, kind.resource_token(), &name);
         summaries.push((
             name,
             ObjectSummary::new(qualified_name, String::new(), resource_id),

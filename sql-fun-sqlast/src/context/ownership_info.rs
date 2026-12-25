@@ -93,11 +93,18 @@ pub struct SchemaId(u64);
 /// Schema identity and original DDL, independent of the current binding.
 #[derive(Clone, Debug)]
 pub struct SchemaEntry {
-    pub(super) id: SchemaId,
-    pub(super) definition: CreateSchema,
+    id: SchemaId,
+    definition: CreateSchema,
 }
 
 impl SchemaEntry {
+    pub(super) const fn id(&self) -> SchemaId {
+        self.id
+    }
+    pub(super) const fn definition_mut(&mut self) -> &mut CreateSchema {
+        &mut self.definition
+    }
+
     pub(super) fn new(definition: CreateSchema) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);

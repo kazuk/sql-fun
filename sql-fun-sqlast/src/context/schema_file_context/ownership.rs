@@ -1,3 +1,5 @@
+use crate::context::SchemaEntry;
+use crate::context::SchemaId;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -89,10 +91,10 @@ impl OwnershipInfoRead for SchemaCatalog {
         }
     }
 
-    fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
+    fn schema_entry(&self, name: &str) -> Option<&SchemaEntry> {
         self.schemas.get(&name.to_owned())
     }
-    fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
+    fn schema_key(&self, id: SchemaId) -> Option<&String> {
         Some(self.schemas.by_id(id)?.0)
     }
     fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
@@ -526,7 +528,7 @@ impl SchemaFileContext {
     fn change_schema_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
         let name = identity.name();
         if let Some(mut entry) = self.schema_entry(name.name().as_str()).cloned() {
-            entry.definition.change_owner(owner);
+            entry.definition_mut().change_owner(owner);
             self.inner
                 .catalog
                 .schemas
@@ -739,7 +741,7 @@ impl SchemaFileContext {
         declaration: &ObjectPrivilegeDeclaration,
     ) {
         if let Some(mut entry) = self.schema_entry(name.name().as_str()).cloned() {
-            entry.definition.append_privilege(declaration);
+            entry.definition_mut().append_privilege(declaration);
             self.inner
                 .catalog
                 .schemas

@@ -1,4 +1,10 @@
 use crate::context::NamedCatalogKind;
+use crate::context::NamedQuery;
+use crate::context::NamedSummary;
+use crate::context::SchemaEntry;
+use crate::context::SchemaId;
+use crate::context::base_parse_context::Listing;
+use crate::context::schema_file_context::layered_map::LayeredCatalogMap;
 use crate::context::{FrozenCatalog, type_info::TypeEntry};
 use crate::sem::OwnershipIdentity;
 mod aggregate_info;
@@ -86,9 +92,7 @@ impl CatalogMetadata {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct BootstrapSchemas(
-    super::schema_file_context::layered_map::LayeredCatalogMap<String, super::SchemaEntry>,
-);
+pub(crate) struct BootstrapSchemas(LayeredCatalogMap<String, SchemaEntry>);
 
 impl BootstrapSchemas {
     pub(crate) fn new(dialect: Dialect, information_schema: bool) -> Self {
@@ -100,19 +104,19 @@ impl BootstrapSchemas {
         } else {
             &["pg_catalog", "pg_toast", "public"]
         };
-        let mut schemas = super::schema_file_context::layered_map::LayeredCatalogMap::default();
+        let mut schemas = LayeredCatalogMap::default();
         for &name in names {
             schemas.insert(
                 &name.to_owned(),
-                super::SchemaEntry::new(CreateSchema::new(name, &[])),
+                SchemaEntry::new(CreateSchema::new(name, &[])),
             );
         }
         Self(schemas)
     }
-    pub(crate) fn get(&self, name: &str) -> Option<&super::SchemaEntry> {
+    pub(crate) fn get(&self, name: &str) -> Option<&SchemaEntry> {
         self.0.get(&name.to_owned())
     }
-    pub(crate) fn key(&self, id: super::SchemaId) -> Option<&String> {
+    pub(crate) fn key(&self, id: SchemaId) -> Option<&String> {
         Some(self.0.by_id(id)?.0)
     }
 }
@@ -847,14 +851,8 @@ impl BaseParseContext for BaseContext {
         }
     }
 
-    fn named_summaries(
-        &self,
-        query: &crate::context::NamedQuery<'_>,
-    ) -> Vec<crate::context::NamedSummary<'_>> {
-        let mut listing = crate::context::base_parse_context::Listing {
-            query,
-            items: Vec::new(),
-        };
+    fn named_summaries(&self, query: &NamedQuery<'_>) -> Vec<NamedSummary<'_>> {
+        let mut listing = Listing::new(query);
         self.bootstrap_schemas
             .0
             .list_unqualified(NamedCatalogKind::Schema, &mut listing);
@@ -868,7 +866,7 @@ impl BaseParseContext for BaseContext {
             listing.include(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
         self.types.list_types(&mut listing);
-        listing.items
+        listing.finish()
     }
 
     fn sqlite_relation_identity(&self, _name: &FullName) -> Option<FullName> {
@@ -962,10 +960,10 @@ impl crate::context::RoleInfoRead for BaseContext {
     }
 }
 impl crate::context::OwnershipInfoRead for BaseContext {
-    fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
+    fn schema_entry(&self, name: &str) -> Option<&SchemaEntry> {
         self.bootstrap_schemas.get(name)
     }
-    fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
+    fn schema_key(&self, id: SchemaId) -> Option<&String> {
         self.bootstrap_schemas.key(id)
     }
     fn schema_is_system_required(&self, name: &str) -> bool {

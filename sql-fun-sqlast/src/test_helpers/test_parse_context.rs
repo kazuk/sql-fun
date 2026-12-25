@@ -1,4 +1,7 @@
+use crate::context::BootstrapSchemas;
 use crate::context::ForeignTableBinding;
+use crate::context::SchemaEntry;
+use crate::context::SchemaId;
 use crate::sem::ForeignActions;
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
@@ -53,7 +56,7 @@ use std::collections::{HashMap, HashSet};
 /// ParseContext implementation for tests
 #[derive(Clone, Debug, Default)]
 pub struct TestContext<Constraints> {
-    schemas: std::sync::OnceLock<crate::context::BootstrapSchemas>,
+    schemas: std::sync::OnceLock<BootstrapSchemas>,
     lint_configuration: ::sql_fun_core::LintConfigurations,
     rules: HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
@@ -1527,18 +1530,17 @@ impl<Constraints: std::fmt::Debug> crate::context::RoleInfoRead for TestContext<
     }
 }
 impl<Constraints: std::fmt::Debug> TestContext<Constraints> {
-    fn bootstrap_schemas(&self) -> &crate::context::BootstrapSchemas {
-        self.schemas.get_or_init(|| {
-            crate::context::BootstrapSchemas::new(Dialect::from(self.metadata()), false)
-        })
+    fn bootstrap_schemas(&self) -> &BootstrapSchemas {
+        self.schemas
+            .get_or_init(|| BootstrapSchemas::new(Dialect::from(self.metadata()), false))
     }
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestContext<Constraints> {
-    fn schema_entry(&self, name: &str) -> Option<&crate::context::SchemaEntry> {
+    fn schema_entry(&self, name: &str) -> Option<&SchemaEntry> {
         self.bootstrap_schemas().get(name)
     }
-    fn schema_key(&self, id: crate::context::SchemaId) -> Option<&String> {
+    fn schema_key(&self, id: SchemaId) -> Option<&String> {
         self.bootstrap_schemas().key(id)
     }
     fn schema_is_system_required(&self, name: &str) -> bool {

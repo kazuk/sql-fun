@@ -1,3 +1,4 @@
+use crate::context::OwnershipInfoRead;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -1292,7 +1293,7 @@ impl SchemaFileContext {
         let row = *plan.row();
         let catalog = &mut self.inner.catalog;
         catalog.rekey_table(&original, destination)?;
-        if let Some(schema) = crate::context::OwnershipInfoRead::schema_id(
+        if let Some(schema) = OwnershipInfoRead::schema_id(
             &**catalog,
             original.schema().expect("qualified table").as_str(),
         ) {

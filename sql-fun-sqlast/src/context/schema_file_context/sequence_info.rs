@@ -1,3 +1,4 @@
+use crate::context::OwnershipInfoRead;
 use crate::sem::{RemovalCause, SequenceId, SourcePathWithSpan, TableId};
 use std::collections::HashSet;
 
@@ -770,7 +771,7 @@ impl SchemaCatalog {
         self.sequences.rekey(old, new)?;
         if old.schema() != new.schema()
             && let Some(schema) = old.schema()
-            && let Some(id) = crate::context::OwnershipInfoRead::schema_id(self, schema.as_str())
+            && let Some(id) = OwnershipInfoRead::schema_id(self, schema.as_str())
         {
             self.unregister_dependency(
                 &DependencyIdentity::Schema(id),
@@ -911,12 +912,11 @@ mod sequence_dependency_lifecycle_tests {
         let new = FullName::with_schema("public", "counter");
         let id = parent.get_sequence_impl(&old).unwrap().id();
         let sequence = DependencyIdentity::Sequence(id);
-        let source = DependencyIdentity::Schema(
-            crate::context::OwnershipInfoRead::schema_id(&parent, "app").unwrap(),
-        );
-        let destination = DependencyIdentity::Schema(
-            crate::context::OwnershipInfoRead::schema_id(&parent, "public").unwrap(),
-        );
+        use crate::context::OwnershipInfoRead;
+        let source =
+            DependencyIdentity::Schema(OwnershipInfoRead::schema_id(&parent, "app").unwrap());
+        let destination =
+            DependencyIdentity::Schema(OwnershipInfoRead::schema_id(&parent, "public").unwrap());
         let peer = DependencyIdentity::Extension("peer".into());
         let moved = apply(
             child(parent.clone()),

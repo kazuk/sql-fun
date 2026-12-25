@@ -1,5 +1,12 @@
 pub(in crate::context) mod routine_catalog;
 pub(in crate::context) mod type_catalog;
+use crate::context::NamedCatalogKind;
+use crate::context::OwnershipInfoRead;
+use crate::context::SchemaEntry;
+use crate::context::SchemaId;
+use crate::context::base_parse_context::Listing;
+use crate::names::FullName;
+use crate::sem::SourcePathWithSpan;
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
 
@@ -207,29 +214,29 @@ mod tests {
     }
 }
 
-impl Definition<String> for crate::context::SchemaEntry {
-    type Id = crate::context::SchemaId;
-    type Deletion = Option<crate::sem::SourcePathWithSpan>;
+impl Definition<String> for SchemaEntry {
+    type Id = SchemaId;
+    type Deletion = Option<SourcePathWithSpan>;
     fn identity(&self) -> Self::Id {
-        self.id
+        self.id()
     }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        crate::context::OwnershipInfoRead::schema_entry(base, key)
+        OwnershipInfoRead::schema_entry(base, key)
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        crate::context::OwnershipInfoRead::schema_key(base, id)
+        OwnershipInfoRead::schema_key(base, id)
     }
 }
 
 impl<V: Definition<String>> LayeredCatalogMap<String, V> {
     pub(in crate::context) fn list_unqualified(
         &self,
-        kind: crate::context::NamedCatalogKind<'static>,
-        listing: &mut crate::context::base_parse_context::Listing<'_, '_>,
+        kind: NamedCatalogKind<'static>,
+        listing: &mut Listing<'_, '_>,
     ) {
         for (key, slot) in self.slots.iter() {
             if slot.live().is_some() {
-                listing.include(kind, &crate::names::FullName::from_local_name(&key));
+                listing.include(kind, &FullName::from_local_name(&key));
             }
         }
     }

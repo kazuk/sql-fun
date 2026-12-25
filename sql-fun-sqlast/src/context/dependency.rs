@@ -1,5 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::context::SchemaId;
 use crate::sem::IndexId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
 use crate::sem::{SequenceId, UserMappingIdentity};
@@ -49,7 +50,7 @@ pub enum DependencyIdentity {
     /// An inspectable reference with no catalog object to remove.
     Opaque(OpaqueIdentity),
     /// An exact PostgreSQL namespace.
-    Schema(super::SchemaId),
+    Schema(SchemaId),
     /// An installed database extension.
     Extension(String),
     /// A relation identified by its canonical name.

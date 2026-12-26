@@ -71,7 +71,7 @@ impl SchemaFileContext {
                 catalog.move_access_method_keys(&name, &replacement, &method);
             } else {
                 catalog.move_schema_entry(&name, &replacement)?;
-                catalog.move_named_bindings(&name, &replacement);
+                catalog.move_named_bindings(&name, &replacement)?;
             }
         }
         catalog.move_schema_dependencies(&source, &target, new);
@@ -631,14 +631,13 @@ impl SchemaCatalog {
         }
     }
 
-    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) {
+    fn move_named_bindings(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
         if let Some(definition) = self.conversion(old).cloned() {
             self.conversions.move_binding(old, new, definition);
             self.rename_extension_member(ObjectKind::CONVERSION, old, new);
         }
         self.move_operator_bindings(old, new);
-        if let Some(value) = self.collation_definition(old).cloned() {
-            move_binding(&mut self.collations.entries, old, new, value);
+        if self.collations.rename_for_schema(old, new)? {
             self.rename_extension_member(ObjectKind::COLLATION, old, new);
         }
         if let Some(value) = self.text_search_parser(old).cloned() {
@@ -657,6 +656,7 @@ impl SchemaCatalog {
             move_binding(&mut self.text_search_dictionaries, old, new, value);
             self.rename_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, old, new);
         }
+        Ok(())
     }
 
     // Drop dependencies are installed for local DDL only. The keyed catalog

@@ -6,7 +6,7 @@ use crate::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
         RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
         schema_file_context::layered_map::{
-            ExtensionCatalog, LanguageCatalog, routine_catalog::RoutineCatalog,
+            CollationCatalog, ExtensionCatalog, LanguageCatalog, routine_catalog::RoutineCatalog,
         },
     },
     names::FullName,
@@ -32,6 +32,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn rules(&self) -> Option<&RuleCatalog> {
+        None
+    }
+    fn collations(&self) -> Option<&CollationCatalog> {
         None
     }
     fn transforms(&self) -> Option<&TransformCatalog> {
@@ -135,6 +138,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn rules(&self) -> Option<&RuleCatalog> {
         self.0.rules()
+    }
+    pub(super) fn collations(&self) -> Option<&CollationCatalog> {
+        self.0.collations()
     }
     pub(super) fn transforms(&self) -> Option<&TransformCatalog> {
         self.0.transforms()

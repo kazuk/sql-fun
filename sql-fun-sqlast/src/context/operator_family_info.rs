@@ -1,6 +1,8 @@
-use crate::context::type_info::TypeMap;
-use crate::sem::{
-    OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, TypeReference,
+use crate::{
+    context::type_info::TypeMap,
+    sem::{
+        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, TypeReference,
+    },
 };
 
 /// One search strategy in a method-qualified operator family.

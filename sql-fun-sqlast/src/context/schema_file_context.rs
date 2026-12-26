@@ -99,8 +99,9 @@ use crate::{
 
 use self::{
     layered_map::{
-        EventTriggerCatalog, LanguageCatalog, LargeObjectCatalog, LayeredCatalogMap, RuleCatalog,
-        TransformCatalog, TriggerCatalog, routine_catalog::RoutineCatalog,
+        EventTriggerCatalog, ExtensionCatalog, LanguageCatalog, LargeObjectCatalog,
+        LayeredCatalogMap, RuleCatalog, TransformCatalog, TriggerCatalog,
+        routine_catalog::RoutineCatalog,
     },
     table_info::TableDefinitionCollection,
 };
@@ -231,10 +232,8 @@ pub(super) struct SchemaCatalog {
     tables: TableDefinitionCollection,
     functions: RoutineCatalog,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
-    extensions: TrieMap<CreateExtension>,
+    extensions: ExtensionCatalog,
     collations: LocalCollations,
-    dropped_extensions: std::collections::HashSet<String>,
-    installed_extensions: std::collections::HashMap<String, Option<String>>,
     extension_memberships:
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     variables: TrieMap<SemScalarExpr>,
@@ -364,10 +363,8 @@ impl SchemaCatalog {
             tables: TableDefinitionCollection::new(base),
             functions: RoutineCatalog::new(base),
             function_view_rows: std::collections::HashMap::default(),
-            extensions: TrieMap::default(),
+            extensions: ExtensionCatalog::new(base),
             collations: LocalCollations::default(),
-            dropped_extensions: std::collections::HashSet::new(),
-            installed_extensions: std::collections::HashMap::new(),
             extension_memberships: std::collections::HashMap::new(),
             variables: TrieMap::default(),
             schemas: TrieMap::default(),
@@ -2017,7 +2014,7 @@ impl SchemaCatalog {
         }
         self.languages.list(visit);
         self.visit_relation_names(visit);
-        self.visit_extension_names(visit);
+        self.extensions.list(visit);
         self.foreign_servers.list(visit);
         for name in defined_keys(&self.access_methods) {
             visit(
@@ -2065,26 +2062,6 @@ impl SchemaCatalog {
                 continue;
             }
             visit(NamedCatalogKind::Relation(*kind), &name);
-        }
-    }
-
-    fn visit_extension_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        for (name, _) in self.extensions.iter() {
-            if self.dropped_extensions.contains(&name) {
-                continue;
-            }
-            visit(
-                NamedCatalogKind::Extension,
-                &FullName::from_local_name(&name),
-            );
-        }
-        for name in self.installed_extensions.keys() {
-            if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
-                visit(
-                    NamedCatalogKind::Extension,
-                    &FullName::from_local_name(name),
-                );
-            }
         }
     }
 }
@@ -3095,11 +3072,7 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        self.inner.catalog.dropped_extensions.remove(name);
-        self.inner
-            .catalog
-            .extensions
-            .insert(name, create_extension.clone());
+        self.inner.catalog.extensions.create(create_extension);
         self.inner
             .catalog
             .register_installation_schema(name, create_extension.schema());
@@ -3362,6 +3335,8 @@ mod test_extension_record {
                 .catalog
                 .extensions
                 .get(extension.name())
+                .unwrap()
+                .declaration()
                 .expect("local extension record")
                 .name(),
             extension.name()

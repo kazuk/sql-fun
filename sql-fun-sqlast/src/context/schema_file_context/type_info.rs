@@ -11,7 +11,7 @@ use crate::{
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
-            layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
+            layered_map::{ExtensionCatalog, LanguageCatalog, routine_catalog::RoutineCatalog},
             table_rename::RenameUpdates,
         },
     },
@@ -293,6 +293,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn languages(&self) -> Option<&LanguageCatalog> {
         Some(&self.languages)
+    }
+    fn extensions(&self) -> Option<&ExtensionCatalog> {
+        Some(&self.extensions)
     }
     fn servers(&self) -> Option<&ServerCatalog> {
         Some(&self.foreign_servers)

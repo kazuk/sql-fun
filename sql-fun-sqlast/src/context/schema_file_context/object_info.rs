@@ -98,40 +98,13 @@ impl ObjectInfoRead for SchemaCatalog {
 }
 impl ExtensionInfoRead for SchemaCatalog {
     fn extension_exists(&self, name: &str) -> bool {
-        !self.dropped_extensions.contains(name)
-            && (self.installed_extensions.contains_key(name)
-                || self.extensions.contains(name)
-                || self.base.extension_exists(name))
+        self.extensions.get(name).is_some()
     }
-
     fn extension_schema(&self, name: &str) -> Option<&str> {
-        if self.dropped_extensions.contains(name) {
-            return None;
-        }
-        match self.installed_extensions.get(name) {
-            Some(schema) => schema.as_deref(),
-            None => match self.extensions.get(name) {
-                Some(extension) => extension.schema(),
-                None => self.base.extension_schema(name),
-            },
-        }
+        self.extensions.get(name)?.schema()
     }
-
     fn extension_definition(&self, name: &str) -> Option<ExtensionDefinition<'_>> {
-        if self.dropped_extensions.contains(name) {
-            return None;
-        }
-        let declaration = self.extensions.get(name);
-        if let Some(schema) = self.installed_extensions.get(name) {
-            Some(ExtensionDefinition::new(declaration, schema.as_deref()))
-        } else if let Some(declaration) = declaration {
-            Some(ExtensionDefinition::new(
-                Some(declaration),
-                declaration.schema(),
-            ))
-        } else {
-            self.base.extension_definition(name)
-        }
+        self.extensions.get(name)
     }
 
     fn extension_membership_history(
@@ -591,11 +564,7 @@ impl SchemaFileContext {
         ))
     }
     pub(crate) fn enter_extension_script(&mut self, name: &str, schema: Option<&str>) {
-        self.inner.catalog.dropped_extensions.remove(name);
-        self.inner
-            .catalog
-            .installed_extensions
-            .insert(name.to_owned(), schema.map(str::to_owned));
+        self.inner.catalog.extensions.install(name, schema);
         self.inner
             .catalog
             .register_installation_schema(name, schema);

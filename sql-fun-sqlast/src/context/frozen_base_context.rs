@@ -5,7 +5,9 @@ use crate::{
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
         RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
-        schema_file_context::layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
+        schema_file_context::layered_map::{
+            ExtensionCatalog, LanguageCatalog, routine_catalog::RoutineCatalog,
+        },
     },
     names::FullName,
     sem::{OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId, TypeReference},
@@ -39,6 +41,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn languages(&self) -> Option<&LanguageCatalog> {
+        None
+    }
+    fn extensions(&self) -> Option<&ExtensionCatalog> {
         None
     }
     fn servers(&self) -> Option<&ServerCatalog> {
@@ -139,6 +144,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn languages(&self) -> Option<&LanguageCatalog> {
         self.0.languages()
+    }
+    pub(super) fn extensions(&self) -> Option<&ExtensionCatalog> {
+        self.0.extensions()
     }
     pub(super) fn servers(&self) -> Option<&ServerCatalog> {
         self.0.servers()

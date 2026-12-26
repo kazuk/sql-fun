@@ -1040,9 +1040,9 @@ impl CatalogDependent for DependentExtension {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.remove_extension(&self.0);
+        context.remove_extension(&self.0, source.source_span());
         Ok(())
     }
 }

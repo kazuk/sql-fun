@@ -1,4 +1,5 @@
 mod event_trigger;
+mod extension;
 pub(in crate::context) mod fdw;
 mod language;
 mod large_object;
@@ -15,7 +16,8 @@ pub(crate) use self::{
     transform::TransformCatalog, trigger::TriggerCatalog,
 };
 pub(in crate::context) use self::{
-    language::LanguageCatalog, rule::RuleUpdates, trigger::TriggerUpdates,
+    extension::ExtensionCatalog, language::LanguageCatalog, rule::RuleUpdates,
+    trigger::TriggerUpdates,
 };
 use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
 use std::{collections::HashMap, fmt::Write, hash::Hash};

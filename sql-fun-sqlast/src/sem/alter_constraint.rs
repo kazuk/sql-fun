@@ -2,13 +2,14 @@
 
 use crate::sem::CreateIndex;
 use ::sql_fun_core::{PostgresVersion, analysis_problem::AlterConstraintReason};
+use std::collections::HashSet;
 
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterDefinition, AlterOperation,
         AlterRelation as AstAlterRelation, Deferrability, PostgresAlterCommand,
     },
-    catalog_objects::Table,
+    catalog_objects::{ForeignTable, Table},
     context::{
         ParseContext,
         dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
@@ -697,85 +698,26 @@ impl AlterConstraint {
         new: &ConstraintName,
         only: bool,
     ) -> Result<Option<AlterObjSubCommand>, AnalysisError> {
-        let mut tables = vec![id];
-        let mut stored = Vec::new();
-        let mut seen = std::collections::HashSet::from([id]);
-        let mut pos = 0;
-        let mut index = None;
-        while pos < tables.len() {
-            let current = tables[pos];
-            pos += 1;
-            let Some((_, table)) = context.get_table_by_id(current) else {
-                return AnalysisError::raise_unexpected_none("constraint owner");
-            };
-            let local = Self::rename_inheritance(table, old, context);
-            if local.is_some() {
-                stored.push(current);
-            }
-            // Partitions read inherited CHECK and NOT NULL declarations from their ancestors.
-            let inherits = if let Some(inherits) = local {
-                inherits
-            } else if table.is_partition() && current != id {
-                true
-            } else if Self::has_external_parent(context, current, old, &seen) {
-                context.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
-                    old.to_string(),
-                    AlterConstraintReason::InheritedRename,
-                ))?;
-                return Ok(None);
-            } else {
-                context.report_analysis_problem(AnalysisProblem::AlterConstraintNotFound(
-                    old.to_string(),
-                ))?;
-                return Ok(None);
-            };
-            if Self::rename_inheritance(table, new, context).is_some() {
-                context.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
-                    new.to_string(),
-                    AlterConstraintReason::RenameCollision,
-                ))?;
-                return Ok(None);
-            }
-            if inherits {
-                let parent = DependencyIdentity::Table(current);
-                for child in context
-                    .inheritance_children(&parent)
-                    .iter()
-                    .chain(context.partition_children(&parent))
-                {
-                    if let DependencyIdentity::Table(child) = child
-                        && seen.insert(*child)
-                    {
-                        tables.push(*child);
-                    }
-                }
-            }
-            if matches!(
-                table.constraint(old),
-                Some(Constraint::Unique(_) | Constraint::PrimaryKey(_))
-            ) {
-                let Some(replacement) = Self::rename_backing_index(context, current, old, new)?
-                else {
-                    return Ok(None);
-                };
-                index = Some(Box::new(replacement));
-            }
-        }
-        if only && tables.len() > 1
-            || tables
-                .iter()
-                .any(|id| Self::has_external_parent(context, *id, old, &seen))
-        {
-            context.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
-                old.to_string(),
-                AlterConstraintReason::InheritedRename,
-            ))?;
+        let root = DependencyIdentity::Table(id);
+        let owner = RenameOwner::lookup(context, &root)?;
+        let indexed = owner.index_backed(old);
+        let mut hierarchy = RenameHierarchy::new(root);
+        if let Some(problem) = hierarchy.validate(context, old, new, only)? {
+            context.report_analysis_problem(problem)?;
             return Ok(None);
         }
+        let index = if indexed {
+            let Some(replacement) = Self::rename_backing_index(context, id, old, new)? else {
+                return Ok(None);
+            };
+            Some(Box::new(replacement))
+        } else {
+            None
+        };
         Ok(Some(AlterObjSubCommand::RenameConstraint(
             old.clone(),
             new.clone(),
-            stored,
+            hierarchy.stored,
             index,
         )))
     }
@@ -799,52 +741,307 @@ impl AlterConstraint {
         };
         AlterIndex::prepare_rename(context, definition.clone(), &LocalName::from(new.as_str()))
     }
+}
 
-    fn has_external_parent(
-        context: &impl ParseContext,
-        id: TableId,
-        name: &ConstraintName,
-        seen: &std::collections::HashSet<TableId>,
-    ) -> bool {
-        let Some((_, table)) = context.get_table_by_id(id) else {
-            return false;
+enum RenameOwner<'a> {
+    Table(&'a Table),
+    Foreign(&'a ForeignTable),
+}
+
+impl<'a> RenameOwner<'a> {
+    fn lookup(
+        context: &'a impl ParseContext,
+        id: &DependencyIdentity,
+    ) -> Result<Self, AnalysisError> {
+        let owner = match id {
+            DependencyIdentity::Table(id) => {
+                context.get_table_by_id(*id).map(|(_, t)| Self::Table(t))
+            }
+            DependencyIdentity::ForeignTable(id) => {
+                context.foreign_table_by_id(*id).map(Self::Foreign)
+            }
+            _ => None,
         };
-        table.parents().iter().any(|parent| {
-            let DependencyIdentity::Table(parent) = parent else {
-                return false;
-            };
-            !seen.contains(parent)
-                && context.get_table_by_id(*parent).is_some_and(|(_, parent)| {
-                    Self::rename_inheritance(parent, name, context) == Some(true)
-                        || (parent.is_partition()
-                            && Self::has_external_parent(context, parent.id(), name, seen))
-                })
-        })
+        owner.ok_or_else(|| AnalysisError::unexpected_input_error("constraint owner"))
     }
 
-    fn rename_inheritance(
+    fn index_backed(&self, name: &ConstraintName) -> bool {
+        matches!(self,Self::Table(t) if matches!(t.constraint(name),Some(Constraint::PrimaryKey(_) | Constraint::Unique(_))))
+    }
+
+    fn parents(&self) -> &[DependencyIdentity] {
+        match self {
+            Self::Table(t) => t.parents(),
+            Self::Foreign(t) => t.parents(),
+        }
+    }
+
+    fn partition(&self) -> bool {
+        match self {
+            Self::Table(t) => t.is_partition(),
+            Self::Foreign(t) => t.partition_parent().is_some(),
+        }
+    }
+
+    // None denotes an absent local declaration. Partitions may still inherit
+    // the constraint through a live parent link.
+    fn inheritance(&self, name: &ConstraintName, context: &impl ParseContext) -> Option<bool> {
+        match self {
+            Self::Table(t) => Self::table_inheritance(t, name, context),
+            Self::Foreign(t) => t.check(name).map(|check| !check.no_inherit()),
+        }
+    }
+
+    fn table_inheritance(
         table: &Table,
         name: &ConstraintName,
         context: &impl ParseContext,
     ) -> Option<bool> {
-        match table.constraint(name) {
-            Some(Constraint::Check(c)) => Some(!c.no_inherit()),
-            Some(Constraint::NotNull(n, _)) => {
-                if is_postgres18_or_later(context) {
-                    Some(!n.no_inherit())
-                } else {
-                    None
-                }
-            }
-            Some(_) => Some(false),
-            None => match table.indexed_inline(name)? {
-                ColumnConstraint::Check(c) => Some(!c.no_inherit()),
-                ColumnConstraint::Nullability(n) if is_postgres18_or_later(context) => {
+        if let Some(c) = table.constraint(name) {
+            return match c {
+                Constraint::Check(c) => Some(!c.no_inherit()),
+                Constraint::NotNull(n, _) if is_postgres18_or_later(context) => {
                     Some(!n.no_inherit())
                 }
-                ColumnConstraint::ForeignKey(_) => Some(false),
-                _ => None,
-            },
+                Constraint::NotNull(..) => None,
+                _ => Some(false),
+            };
         }
+        match table.indexed_inline(name)? {
+            ColumnConstraint::Check(c) => Some(!c.no_inherit()),
+            ColumnConstraint::Nullability(n) if is_postgres18_or_later(context) => {
+                Some(!n.no_inherit())
+            }
+            ColumnConstraint::ForeignKey(_) => Some(false),
+            _ => None,
+        }
+    }
+
+    fn outside_parent(
+        &self,
+        context: &'a impl ParseContext,
+        name: &ConstraintName,
+        seen: &HashSet<DependencyIdentity>,
+    ) -> Result<bool, AnalysisError> {
+        for id in self.parents() {
+            if seen.contains(id) {
+                continue;
+            }
+            let parent = Self::lookup(context, id)?;
+            if parent.inheritance(name, context) == Some(true)
+                || parent.partition() && parent.outside_parent(context, name, seen)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+struct RenameHierarchy {
+    relations: Vec<DependencyIdentity>,
+    seen: HashSet<DependencyIdentity>,
+    stored: Vec<DependencyIdentity>,
+}
+
+impl RenameHierarchy {
+    fn new(root: DependencyIdentity) -> Self {
+        Self {
+            relations: vec![root.clone()],
+            seen: HashSet::from([root]),
+            stored: Vec::new(),
+        }
+    }
+
+    fn enqueue_children(&mut self, context: &impl ParseContext, id: &DependencyIdentity) {
+        for child in context
+            .inheritance_children(id)
+            .iter()
+            .chain(context.partition_children(id))
+        {
+            if self.seen.insert(child.clone()) {
+                self.relations.push(child.clone());
+            }
+        }
+    }
+
+    fn validate(
+        &mut self,
+        context: &impl ParseContext,
+        old: &ConstraintName,
+        new: &ConstraintName,
+        only: bool,
+    ) -> Result<Option<AnalysisProblem>, AnalysisError> {
+        let mut pos = 0;
+        while pos < self.relations.len() {
+            let id = self.relations[pos].clone();
+            let owner = RenameOwner::lookup(context, &id)?;
+            if let Some(problem) = self.visit(context, &owner, &id, old, new)? {
+                return Ok(Some(problem));
+            }
+            pos += 1;
+        }
+        // Check outside parents only after collecting all paths through a diamond.
+        for id in &self.relations {
+            let owner = RenameOwner::lookup(context, id)?;
+            if only && self.relations.len() > 1 || owner.outside_parent(context, old, &self.seen)? {
+                return Ok(Some(Self::inherited_error(old)));
+            }
+        }
+        Ok(None)
+    }
+
+    fn inherited_error(name: &ConstraintName) -> AnalysisProblem {
+        AnalysisProblem::AlterConstraintInvalid(
+            name.to_string(),
+            AlterConstraintReason::InheritedRename,
+        )
+    }
+
+    fn visit(
+        &mut self,
+        context: &impl ParseContext,
+        owner: &RenameOwner<'_>,
+        id: &DependencyIdentity,
+        old: &ConstraintName,
+        new: &ConstraintName,
+    ) -> Result<Option<AnalysisProblem>, AnalysisError> {
+        let inherits = if let Some(local) = owner.inheritance(old, context) {
+            self.stored.push(id.clone());
+            local
+        } else if owner.partition() && id != &self.relations[0] {
+            true
+        } else if owner.outside_parent(context, old, &self.seen)? {
+            return Ok(Some(Self::inherited_error(old)));
+        } else {
+            return Ok(Some(AnalysisProblem::AlterConstraintNotFound(
+                old.to_string(),
+            )));
+        };
+        if owner.inheritance(new, context).is_some() {
+            return Ok(Some(AnalysisProblem::AlterConstraintInvalid(
+                new.to_string(),
+                AlterConstraintReason::RenameCollision,
+            )));
+        }
+        if inherits {
+            self.enqueue_children(context, id);
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod constraint_rename_tests {
+    use crate::{
+        context::{
+            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead,
+            dependency::DependencyIdentity,
+        },
+        test_helpers::{self, name},
+    };
+    #[test]
+    fn diamond_rename_visits_each_declaration_once() -> testresult::TestResult {
+        let base = test_helpers::schema(&[
+            "CREATE TABLE root(i integer, CONSTRAINT ck CHECK(i IS NOT NULL))",
+            "CREATE TABLE a() INHERITS(root)",
+            "CREATE TABLE b() INHERITS(root)",
+            "CREATE TABLE leaf(CONSTRAINT occupied CHECK(i IS NULL)) INHERITS(a,b)",
+        ])?
+        .freeze();
+        let result = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE root RENAME CONSTRAINT ck TO moved",
+        )?;
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE root RENAME CONSTRAINT ck TO occupied",
+        )?;
+        assert!(!rejected.problems().is_empty());
+        let partial = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE a RENAME CONSTRAINT ck TO partial_name",
+        )?;
+        assert!(!partial.problems().is_empty());
+        for key in ["root", "a", "b", "leaf"] {
+            let original = base.get_table_impl(&name(key)).unwrap();
+            let changed = result.get_table_impl(&name(key)).unwrap();
+            let unchanged = rejected.get_table_impl(&name(key)).unwrap();
+            assert_eq!(original.id(), unchanged.id());
+            assert_eq!(
+                unchanged.alter_statements().len(),
+                original.alter_statements().len()
+            );
+            assert!(unchanged.constraint("ck").is_some());
+            assert_eq!(unchanged.constraint("occupied").is_some(), key == "leaf");
+            let owner = DependencyIdentity::Table(original.id());
+            assert_eq!(
+                rejected.inheritance_children(&owner),
+                base.inheritance_children(&owner)
+            );
+            for local in ["ck", "occupied"] {
+                let member = DependencyIdentity::Constraint(original.id(), local.into());
+                assert_eq!(
+                    rejected.dependency_targets(&member),
+                    base.dependency_targets(&member)
+                );
+                assert_eq!(
+                    rejected.direct_dependents(&member),
+                    base.direct_dependents(&member)
+                );
+            }
+            assert_eq!(original.id(), changed.id());
+            assert!(original.constraint("ck").is_some());
+            assert!(changed.constraint("ck").is_none());
+            assert!(changed.constraint("moved").is_some());
+        }
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::only("ALTER TABLE ONLY root RENAME CONSTRAINT ck TO fresh")]
+    #[case::collision("ALTER TABLE root RENAME CONSTRAINT ck TO occupied")]
+    fn foreign_descendant_rejection_is_atomic(#[case] sql: &str) -> testresult::TestResult {
+        let base = test_helpers::schema(&[
+            "CREATE FOREIGN DATA WRAPPER wrapper",
+            "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
+            "CREATE TABLE root(i integer, CONSTRAINT ck CHECK(i IS NOT NULL))",
+            "CREATE FOREIGN TABLE branch() INHERITS(root) SERVER srv",
+            "CREATE FOREIGN TABLE leaf(CONSTRAINT occupied CHECK(i IS NULL)) INHERITS(branch) SERVER srv",
+        ])?
+        .freeze();
+        let rejected = test_helpers::apply(test_helpers::schema_creation_child(base.clone()), sql)?;
+        assert!(!rejected.problems().is_empty());
+        let original = base.get_table_impl(&name("root")).unwrap();
+        let root = rejected.get_table_impl(&name("root")).unwrap();
+        assert_eq!(original.id(), root.id());
+        assert!(root.constraint("ck").is_some());
+        assert!(root.constraint("fresh").is_none());
+        assert!(root.constraint("occupied").is_none());
+        assert_eq!(
+            root.alter_statements().len(),
+            original.alter_statements().len()
+        );
+        let key = DependencyIdentity::Constraint(root.id(), "ck".into());
+        assert_eq!(
+            rejected.dependency_targets(&key),
+            base.dependency_targets(&key)
+        );
+        let changed = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE root RENAME CONSTRAINT ck TO fresh",
+        )?;
+        for relation in ["branch", "leaf"] {
+            let parent = base.foreign_table(&name(relation)).unwrap();
+            let unchanged = rejected.foreign_table(&name(relation)).unwrap();
+            let updated = changed.foreign_table(&name(relation)).unwrap();
+            assert_eq!(unchanged.id(), parent.id());
+            assert!(parent.check(&"ck".into()).is_some());
+            assert!(unchanged.check(&"ck".into()).is_some());
+            assert!(unchanged.check(&"fresh".into()).is_none());
+            assert!(updated.check(&"ck".into()).is_none());
+            assert!(updated.check(&"fresh".into()).is_some());
+        }
+        Ok(())
     }
 }

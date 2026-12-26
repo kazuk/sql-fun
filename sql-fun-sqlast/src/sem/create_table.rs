@@ -550,6 +550,7 @@ pub struct CreateTable {
     replica_identity: ReplicaIdentity,
     row_security_forced: bool,
     constraints: HashMap<ConstraintName, Constraint>,
+    inline_locations_dirty: bool,
     inline_slots: HashMap<usize, (usize, usize)>,
     inline_locations: HashMap<ConstraintName, (usize, usize)>,
     mode: CreateTableMode,
@@ -687,6 +688,7 @@ impl CreateTable {
     }
 
     pub(crate) fn append_declared_column(&mut self, column: &ColumnDefinition) {
+        self.inline_locations_dirty = true;
         self.columns.0.push(column.clone());
     }
 
@@ -704,6 +706,7 @@ impl CreateTable {
         })
     }
     pub(crate) fn stage_column_removal(&mut self, column: &ColumnName) {
+        self.inline_locations_dirty = true;
         self.columns
             .0
             .retain(|definition| definition.name().as_ref() != Some(column));
@@ -723,6 +726,7 @@ impl CreateTable {
 
     pub(crate) fn replace_declared_column(&mut self, column: &ColumnDefinition) {
         let name = column.name().as_ref().expect("declared column name");
+        self.inline_locations_dirty = true;
         *self.columns.get_column_mut(name).expect("declared column") = column.clone();
     }
 
@@ -972,6 +976,7 @@ impl CreateTable {
             replica_identity: ReplicaIdentity::default(),
             row_security_forced: false,
             constraints: Default::default(),
+            inline_locations_dirty: true,
             inline_slots: Default::default(),
             inline_locations: Default::default(),
             mode,
@@ -1066,12 +1071,14 @@ impl CreateTable {
 
     fn apply_analyzed_default(&mut self, default: &DefaultColumnConstraint) {
         if let Some(column) = self.columns.get_column_mut(default.column_name()) {
+            self.inline_locations_dirty = true;
             column.replace_default(Some(default.clone()));
         }
     }
 
     pub(crate) fn clear_column_default(&mut self, column: &ColumnName) {
         if let Some(definition) = self.columns.get_column_mut(column) {
+            self.inline_locations_dirty = true;
             definition.replace_default(None);
         }
     }
@@ -1122,6 +1129,7 @@ impl CreateTable {
             definition.set_not_null(Some(true));
             return;
         }
+        self.inline_locations_dirty = true;
         action.apply(&self.name, definition);
     }
 
@@ -1319,6 +1327,7 @@ impl CreateTable {
                 }
             }
             AlterObjSubCommand::SetColumnDefault(column_name, sem_scalar_expr) => {
+                self.inline_locations_dirty = true;
                 self.columns
                     .set_column_default(column_name, sem_scalar_expr);
             }
@@ -1441,11 +1450,13 @@ impl CreateTable {
                     let remaining = self.constraints.values().filter(|other| {
                         other.is_inline_key() && other.unique_key_columns().first() == Some(key)
                     });
+                    self.inline_locations_dirty = true;
                     column.retain_inline_keys(remaining);
                 }
             }
             ConstraintTarget::Inline(target) => {
                 if let Some(column) = self.columns.get_column_mut(target.column_name()) {
+                    self.inline_locations_dirty = true;
                     column.apply_constraint_change(
                         target,
                         &ConstraintAction::drop_constraint(false, false),
@@ -1523,6 +1534,7 @@ impl CreateTable {
                 let name =
                     self.choose_column_constraint_name(context, identity, &column, "not_null");
                 if let Some(definition) = self.columns.get_column_mut(&column) {
+                    self.inline_locations_dirty = true;
                     definition.name_unnamed_not_null(&name);
                 }
             } else if let Some(key) = unnamed_table_key {
@@ -1764,6 +1776,7 @@ impl CreateTable {
 
     pub(crate) fn remove_unnamed_check(&mut self, column: &ColumnName, ordinal: usize) {
         if let Some(column) = self.columns.get_column_mut(column) {
+            self.inline_locations_dirty = true;
             column.remove_unnamed_check(ordinal);
         }
     }
@@ -1777,6 +1790,7 @@ impl CreateTable {
             self.constraints.remove(name);
             return;
         }
+        self.inline_locations_dirty = true;
         for column in &mut self.columns.0 {
             column.remove_named_check(name);
         }
@@ -1887,22 +1901,24 @@ impl CreateTable {
             .chain(self.inline_constraint_names().map(|(name, _)| name))
     }
 
+    // Called by SchemaCatalog::store_table before publication. Initial installation
+    // and edits that can shift a column or declaration invalidate both position
+    // maps. A rename changes only a key, so cloned layers retain their positions.
     pub(crate) fn index_inline_constraints(&mut self) {
+        if !self.inline_locations_dirty {
+            return;
+        }
+        self.inline_locations_dirty = false;
         self.inline_locations.clear();
         self.inline_slots.clear();
         for (i, column) in self.columns.0.iter().enumerate() {
             for (j, item) in column.constraints().iter().enumerate() {
-                let name = match item {
-                    ColumnConstraint::Check(c) => c.name(),
-                    ColumnConstraint::ForeignKey(k) => {
-                        if let Some(slot) = k.catalog_slot() {
-                            self.inline_slots.insert(slot, (i, j));
-                        }
-                        k.name()
-                    }
-                    ColumnConstraint::Nullability(n) if n.is_not_null() => n.name(),
-                    _ => None,
-                };
+                if let Some(key) = item.as_foreign_key()
+                    && let Some(slot) = key.catalog_slot()
+                {
+                    self.inline_slots.insert(slot, (i, j));
+                }
+                let name = item.catalog_constraint_name();
                 if let Some(name) = name {
                     self.inline_locations.insert(name.into(), (i, j));
                 }
@@ -1919,46 +1935,60 @@ impl CreateTable {
         new: &ConstraintName,
     ) -> Result<(), AnalysisError> {
         if let Some(mut constraint) = self.constraints.remove(old) {
-            match &mut constraint {
-                Constraint::Check(c) => c.rename_constraint(new),
-                Constraint::Foreign(k) => k.rename_constraint(new),
-                Constraint::NotNull(n, _) => n.retain_declaration(Some(new), n.no_inherit()),
-                _ => {
-                    return AnalysisError::raise_unexpected_input("index-backed constraint rename");
-                }
-            }
+            constraint.rename_unindexed(new)?;
             self.constraints.insert(new.clone(), constraint);
-        } else {
-            let Some((i, j)) = self.inline_locations.remove(old) else {
-                return AnalysisError::raise_unexpected_none("inline constraint location");
-            };
-            match self.columns.0[i].constraint_mut(j) {
-                ColumnConstraint::Check(c) => c.rename_constraint(new),
-                ColumnConstraint::ForeignKey(k) => k.retain_name(Some(new)),
-                ColumnConstraint::Nullability(n) => n.retain_declaration(Some(new), n.no_inherit()),
-                _ => return AnalysisError::raise_unexpected_input("inline constraint rename"),
-            }
-            self.inline_locations.insert(new.clone(), (i, j));
+            return Ok(());
+        }
+        let Some(&(i, j)) = self.inline_locations.get(old) else {
+            return AnalysisError::raise_unexpected_none("inline constraint location");
+        };
+        self.columns.0[i].constraint_mut(j).rename_constraint(new)?;
+        self.inline_locations.remove(old);
+        self.inline_locations.insert(new.clone(), (i, j));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod constraint_rename_tests {
+    use crate::{
+        context::TableInfoRead,
+        names::ConstraintName,
+        sem::ColumnConstraintTrait,
+        test_helpers::{self, name},
+    };
+    #[test]
+    fn inline_positions_follow_column_and_declaration_changes() -> testresult::TestResult {
+        let context = test_helpers::schema(&[
+            "CREATE TABLE p(i integer PRIMARY KEY)",
+            "CREATE TABLE c(discard integer, i integer CONSTRAINT ck CHECK(i IS NOT NULL) CONSTRAINT fk REFERENCES p)",
+            "ALTER TABLE c DROP COLUMN discard",
+            "ALTER TABLE c DROP CONSTRAINT ck",
+            "ALTER TABLE c RENAME CONSTRAINT fk TO moved",
+            "ALTER TABLE c ADD COLUMN j integer CONSTRAINT added CHECK(j IS NOT NULL)",
+            "ALTER TABLE c RENAME CONSTRAINT added TO second",
+        ])?;
+        let table = context.get_table_impl(&name("c")).unwrap();
+        for (key, column) in [("moved", "i"), ("second", "j")] {
+            let constraint = table.indexed_inline(&ConstraintName::from(key)).expect(key);
+            assert_eq!(constraint.catalog_constraint_name(), Some(key));
+            assert_eq!(constraint.column_name().as_str(), column);
+        }
+        for key in ["ck", "fk", "added"] {
+            assert!(table.indexed_inline(&key.into()).is_none());
         }
         Ok(())
     }
+}
+
+impl CreateTable {
     fn inline_constraint_names(&self) -> impl Iterator<Item = (&str, &ColumnConstraint)> {
         self.columns
             .0
             .iter()
             .flat_map(ColumnDefinition::constraints)
             .filter_map(|constraint| {
-                let name = if let Some(check) = constraint.as_check() {
-                    check.name()
-                } else if let Some(key) = constraint.as_foreign_key() {
-                    key.name()
-                } else if let Some(value) = constraint.as_nullability()
-                    && value.is_not_null()
-                {
-                    value.name()
-                } else {
-                    None
-                };
+                let name = constraint.catalog_constraint_name();
                 Some((name?, constraint))
             })
     }

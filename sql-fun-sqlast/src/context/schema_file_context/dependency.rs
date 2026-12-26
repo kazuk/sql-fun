@@ -4801,6 +4801,9 @@ impl SchemaFileContext {
 struct DependentTableConstraint(TableId, ConstraintName);
 
 impl CatalogDependent for DependentTableConstraint {
+    fn renamed_constraint(&self, name: &ConstraintName) -> Option<Arc<dyn CatalogDependent>> {
+        Some(Arc::new(Self(self.0, name.clone())))
+    }
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
     }
@@ -4891,6 +4894,17 @@ struct RegisteredForeignKey {
 }
 
 impl CatalogDependent for RegisteredForeignKey {
+    fn renamed_constraint(&self, name: &ConstraintName) -> Option<Arc<dyn CatalogDependent>> {
+        let identity = match self.identity {
+            ForeignKeyIdentity::Table(_) => ForeignKeyIdentity::Table(name.clone()),
+            ForeignKeyIdentity::Inline(_) => ForeignKeyIdentity::Inline(name.clone()),
+            ForeignKeyIdentity::UnnamedInline(_) => return None,
+        };
+        Some(Arc::new(Self {
+            table: self.table,
+            identity,
+        }))
+    }
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
     }
@@ -4998,12 +5012,9 @@ impl SchemaFileContext {
         self.inner.catalog.clear_dependency_sources(&original);
         if let Some((previous, id)) = owner {
             let next = ConstraintName::from(new.name().as_str());
-            self.inner.catalog.move_constraint_edges(
-                id,
-                &previous,
-                &next,
-                Arc::new(DependentTableConstraint(id, next.clone())),
-            );
+            self.inner
+                .catalog
+                .move_constraint_edges(id, &previous, &next);
         }
         self.inner.catalog.indexes.rekey(old, new)?;
         self.store_created_index(replacement)?;
@@ -6836,43 +6847,27 @@ impl SchemaFileContext {
         };
         let name = name.clone();
         let mut table = table.clone();
-        let mut referenced = None;
-        let action: Arc<dyn CatalogDependent> =
-            if let Some(Constraint::Foreign(key)) = table.constraint(old) {
-                referenced = key.target_table_id();
-                Arc::new(RegisteredForeignKey {
-                    table: id,
-                    identity: ForeignKeyIdentity::Table(new.clone()),
-                })
-            } else if let Some(ColumnConstraint::ForeignKey(key)) = table.indexed_inline(old) {
-                referenced = key.primary_key_table_id();
-                Arc::new(RegisteredForeignKey {
-                    table: id,
-                    identity: ForeignKeyIdentity::Inline(new.clone()),
-                })
-            } else {
-                Arc::new(NamedCheck::new(id, new.clone()))
-            };
+        let referenced = if let Some(Constraint::Foreign(key)) = table.constraint(old) {
+            key.target_table_id()
+        } else if let Some(ColumnConstraint::ForeignKey(key)) = table.indexed_inline(old) {
+            key.primary_key_table_id()
+        } else {
+            None
+        };
         table.rename_constraint(old, new)?;
         table.record_cascade_source(statement);
         let catalog = &mut self.inner.catalog;
         if let Some(target) = referenced {
             catalog.rename_fk_modes(id, target, old, new);
         }
-        catalog.move_constraint_edges(id, old, new, action);
+        catalog.move_constraint_edges(id, old, new);
         catalog.store_table(&name, &table);
         Ok(())
     }
 }
 
 impl SchemaCatalog {
-    fn move_constraint_edges(
-        &mut self,
-        id: TableId,
-        old: &ConstraintName,
-        new: &ConstraintName,
-        action: Arc<dyn CatalogDependent>,
-    ) {
+    fn move_constraint_edges(&mut self, id: TableId, old: &ConstraintName, new: &ConstraintName) {
         let original = DependencyIdentity::Constraint(id, old.clone());
         let destination = DependencyIdentity::Constraint(id, new.clone());
         for target in self.dependency_targets(&original).to_vec() {
@@ -6880,14 +6875,11 @@ impl SchemaCatalog {
                 .registered_dependents(&target)
                 .iter()
                 .filter(|edge| edge.dependent() == &original)
-                .map(|edge| edge.kind())
+                .cloned()
                 .collect::<Vec<_>>();
             self.unregister_dependency(&target, &original);
-            for kind in edges {
-                self.register_dependency(
-                    target.clone(),
-                    DependencyRegistration::new(destination.clone(), kind, action.clone()),
-                );
+            for edge in edges {
+                self.register_dependency(target.clone(), edge.rename_constraint(id, new));
             }
         }
         self.rekey_dependency_target(&original, &destination);
@@ -6920,5 +6912,57 @@ impl SchemaCatalog {
                 .insert(InternalTriggerIdentity::new(table, &to, role), mode);
         }
         self.removed_generators.insert(from);
+    }
+}
+
+#[cfg(test)]
+mod constraint_rename_tests {
+    use crate::{
+        context::{
+            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
+            dependency::DependencyIdentity,
+        },
+        test_helpers::{self, name},
+    };
+
+    #[test]
+    fn reused_name_has_independent_dependency_edges() -> testresult::TestResult {
+        let base = test_helpers::postgres(
+            "CREATE TABLE p(i integer CONSTRAINT pk PRIMARY KEY);
+            CREATE TABLE q(i integer CONSTRAINT qk PRIMARY KEY);
+            CREATE TABLE c(i integer CONSTRAINT fk REFERENCES p)",
+        )?
+        .freeze();
+        let owner = base.get_table_impl(&name("c")).unwrap().id();
+        let original = DependencyIdentity::Constraint(owner, "fk".into());
+        let renamed = DependencyIdentity::Constraint(owner, "renamed".into());
+        let p = DependencyIdentity::Index(base.get_index_impl(&name("pk")).unwrap().id());
+        let q = DependencyIdentity::Index(base.get_index_impl(&name("qk")).unwrap().id());
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE c RENAME CONSTRAINT fk TO renamed;
+             ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY(i) REFERENCES q",
+        )?;
+        for (key, index) in [(&original, &q), (&renamed, &p)] {
+            assert_eq!(child.dependency_targets(key), std::slice::from_ref(index));
+            assert!(
+                child
+                    .registered_dependents(index)
+                    .iter()
+                    .any(|edge| edge.dependent() == key)
+            );
+        }
+        let dropped = test_helpers::apply(child, "ALTER TABLE p DROP CONSTRAINT pk CASCADE")?;
+        assert!(dropped.dependency_targets(&renamed).is_empty());
+        assert!(dropped.registered_dependents(&p).is_empty());
+        assert_eq!(
+            dropped.dependency_targets(&original),
+            std::slice::from_ref(&q)
+        );
+        let table = dropped.get_table_impl(&name("c")).unwrap();
+        assert!(table.constraint("fk").is_some());
+        assert!(table.indexed_inline(&"renamed".into()).is_none());
+        assert_eq!(base.dependency_targets(&original), &[p]);
+        Ok(())
     }
 }

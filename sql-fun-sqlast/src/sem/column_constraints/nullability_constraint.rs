@@ -58,6 +58,9 @@ impl ColumnNullabilityConstraint {
         copy.table_name = table.clone();
         copy
     }
+    pub(crate) fn rename_constraint(&mut self, name: &ConstraintName) {
+        self.name = Some(name.clone());
+    }
     pub(crate) fn retain_declaration(&mut self, name: Option<&str>, no_inherit: bool) {
         self.name = name.map(ConstraintName::from);
         self.no_inherit = no_inherit;

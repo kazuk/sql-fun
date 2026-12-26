@@ -255,6 +255,16 @@ impl Constraint {
 }
 
 impl Constraint {
+    pub(crate) fn rename_unindexed(&mut self, name: &ConstraintName) -> Result<(), AnalysisError> {
+        match self {
+            Self::Check(c) => c.rename_constraint(name),
+            Self::Foreign(k) => k.rename_constraint(name),
+            Self::NotNull(n, _) => n.rename_constraint(name),
+            _ => return AnalysisError::raise_unexpected_input("index-backed constraint rename"),
+        }
+        Ok(())
+    }
+
     pub(crate) fn rename_index_backed_constraint(&mut self, name: &str) -> bool {
         match self {
             Self::PrimaryKey(key) => key.rename(name),

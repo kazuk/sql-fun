@@ -987,6 +987,12 @@ impl<'a> DependencyRemovalSource<'a> {
 /// Implementations keep all changes in the supplied context so the enclosing
 /// statement can discard catalog and source-history changes together.
 pub trait CatalogDependent: std::fmt::Debug + Send + Sync {
+    /// Replace a captured constraint name when this action removes the renamed constraint.
+    /// Actions without a captured name keep their original registration.
+    fn renamed_constraint(&self, _name: &ConstraintName) -> Option<Arc<dyn CatalogDependent>> {
+        None
+    }
+
     /// Remove this object from the staged catalog, recording the source change.
     ///
     /// # Errors
@@ -1077,6 +1083,20 @@ impl DependencyRegistration {
         self.removal_target.as_ref().unwrap_or(&self.dependent)
     }
 
+    pub(crate) fn rename_constraint(mut self, table: TableId, name: &ConstraintName) -> Self {
+        let destination = DependencyIdentity::Constraint(table, name.clone());
+        if self.removal_target() == &self.dependent {
+            if let Some(action) = self.action.renamed_constraint(name) {
+                self.action = action;
+            }
+            if self.removal_target.is_some() {
+                self.removal_target = Some(destination.clone());
+            }
+        }
+        self.dependent = destination;
+        self
+    }
+
     pub(crate) fn with_dependent(mut self, dependent: DependencyIdentity) -> Self {
         self.dependent = dependent;
         self
@@ -1125,6 +1145,37 @@ impl DependencyRegistration {
     /// Deletion behavior of the relationship.
     pub const fn kind(&self) -> DependencyKind {
         self.kind
+    }
+}
+
+#[cfg(test)]
+mod constraint_registration_tests {
+    use crate::{
+        context::dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
+        sem::TableId,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn explicit_removal_targets_follow_only_the_renamed_constraint() {
+        let table = TableId::for_test(1);
+        let old = DependencyIdentity::Constraint(table, "old".into());
+        let new = DependencyIdentity::Constraint(table, "new".into());
+        let edge = DependencyRegistration::extension_removal("ext", DependencyKind::Normal)
+            .with_dependent(old.clone());
+        let external = DependencyIdentity::Table(table);
+        let retained = edge
+            .clone()
+            .with_removal_target(external.clone())
+            .rename_constraint(table, &"new".into());
+        assert_eq!(retained.dependent(), &new);
+        assert_eq!(retained.removal_target(), &external);
+        assert!(Arc::ptr_eq(&retained.action, &edge.action));
+        let moved = edge
+            .with_removal_target(old)
+            .rename_constraint(table, &"new".into());
+        assert_eq!(moved.removal_target, Some(new));
+        assert_eq!(moved.kind(), DependencyKind::Normal);
     }
 }
 

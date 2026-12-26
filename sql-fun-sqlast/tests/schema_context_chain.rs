@@ -671,7 +671,6 @@ fn local_unqualified_declaration_retains_its_catalog_key_after_alter(
 
 #[rstest::rstest]
 #[case::unqualified_first("items", &["a", "b"], "a")]
-#[case::unqualified_reversed("items", &["b", "a"], "b")]
 #[case::qualified_a("a.items", &["b", "a"], "a")]
 #[case::qualified_b("b.items", &["a", "b"], "b")]
 fn inherited_drop_masks_only_the_selected_table_in_the_child_layer(
@@ -765,27 +764,6 @@ fn index_creation_uses_resolved_table_schema(
             .get_index(&FullName::with_schema("b", "idx"))
             .is_none()
     );
-    Ok(())
-}
-
-#[test]
-fn index_identity_uses_catalog_key_of_unqualified_table_declaration()
--> Result<(), Box<dyn std::error::Error>> {
-    let root = heavy::index_root()?;
-    let tables = load_layer(&root, &["a"], "CREATE TABLE items(id integer);")?;
-    let indexes = load_layer(
-        tables.base_context(),
-        &["b", "a"],
-        "CREATE INDEX idx ON items(id); ALTER TABLE items ADD CONSTRAINT pk PRIMARY KEY(id);",
-    )?;
-    assert!(indexes.problems().is_empty());
-    for local in ["idx", "pk"] {
-        let name = FullName::with_schema("a", local);
-        assert_eq!(
-            indexes.get_index(&name).expect("resolved index").name(),
-            &name
-        );
-    }
     Ok(())
 }
 

@@ -30,7 +30,8 @@ use crate::{
         DropFunction, DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint,
         ForeignTableId, IndexId, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
         OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SemanticVisitor, SequenceId,
-        TableExpression, TableId, TextSearchConfigurationId, TypeReference, ViewId,
+        SourcePathWithSpan, TableExpression, TableId, TextSearchConfigurationId, TypeReference,
+        ViewId,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -155,12 +156,8 @@ impl CatalogDependent for DependentNamedType {
 }
 
 impl SchemaFileContext {
-    pub(crate) fn remove_extension(&mut self, name: &str) {
-        self.inner
-            .catalog
-            .dropped_extensions
-            .insert(name.to_owned());
-        self.inner.catalog.installed_extensions.remove(name);
+    pub(crate) fn remove_extension(&mut self, name: &str, source: Option<&SourcePathWithSpan>) {
+        self.inner.catalog.extensions.remove(name, source);
     }
 
     pub(crate) fn register_extension_requirements(&mut self, name: &str, requires: &[String]) {

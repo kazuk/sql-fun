@@ -1,8 +1,8 @@
 use crate::{
-    catalog_objects::{Index, Table, Type},
+    catalog_objects::{Index, Sequence, Table, Type},
     context::{FrozenBaseContext, ParseContext, TypeInfoRead},
     names::FullName,
-    sem::{CreateSequence, SequenceId, TableId, TypeReference},
+    sem::{SequenceId, TableId, TypeReference},
     test_helpers::TestParseContext,
 };
 use std::sync::{

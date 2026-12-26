@@ -5,6 +5,7 @@ mod foreign_table;
 mod function;
 mod index;
 mod operator;
+mod sequence;
 mod sql_type;
 mod table;
 mod view;
@@ -15,6 +16,7 @@ pub use self::{
     function::Function,
     index::Index,
     operator::Operator,
+    sequence::Sequence,
     sql_type::Type,
     table::Table,
     view::{View, ViewId},

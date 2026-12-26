@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Index, Table, Type, View},
+    catalog_objects::{Index, Sequence, Table, Type, View},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
@@ -35,8 +35,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, CreateCompositeType, CreateSequence, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, OwnershipIdentityLegacy,
+        AnalysisError, CreateCompositeType, ExtensionMembershipChange, Kind, OwnershipIdentity,
+        OwnershipIdentityLegacy,
     },
 };
 
@@ -379,7 +379,7 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn store_sequence(&mut self, name: &FullName, definition: &CreateSequence) {
+    pub(super) fn store_sequence(&mut self, name: &FullName, definition: &Sequence) {
         self.renamed_relations.remove(name);
         self.sequences.insert(name, definition.clone());
         self.register_namespace(

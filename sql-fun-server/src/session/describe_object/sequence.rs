@@ -8,20 +8,17 @@ use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeSequenceAttributes,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::Sequence,
     context::{BaseParseContext, dependency::DependencyIdentity},
-    sem::CreateSequence,
 };
 
 pub(super) struct SequenceTarget<'a> {
     catalog: &'a dyn BaseParseContext,
-    sequence: &'a CreateSequence,
+    sequence: &'a Sequence,
 }
 
 impl<'a> SequenceTarget<'a> {
-    pub(super) const fn new(
-        catalog: &'a dyn BaseParseContext,
-        sequence: &'a CreateSequence,
-    ) -> Self {
+    pub(super) const fn new(catalog: &'a dyn BaseParseContext, sequence: &'a Sequence) -> Self {
         Self { catalog, sequence }
     }
 }

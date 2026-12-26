@@ -1,5 +1,6 @@
 use crate::{
     ast::{AlterSequence as AstAlterSequence, Name as AstName},
+    catalog_objects::Sequence,
     names::{CatalogName, ColumnName, FullName, LocalName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, CreateSequence, Kind,
@@ -57,7 +58,7 @@ impl AlterSequence {
     }
 
     pub(crate) fn change_owner(
-        sequence: &CreateSequence,
+        sequence: &Sequence,
         owner: &OwnerSpecification,
         location: Option<&SourcePathWithSpan>,
     ) -> Self {
@@ -88,7 +89,7 @@ impl AlterSequence {
     pub(super) fn validate_role_owner(
         &mut self,
         context: &mut impl ParseContext,
-        sequence: Option<&CreateSequence>,
+        sequence: Option<&Sequence>,
     ) -> Result<(), AnalysisError> {
         if self.can_apply()
             && let Some(sequence) = sequence
@@ -793,9 +794,8 @@ impl AlterSequence {
         if sequence.is_none() {
             context.report_analysis_problem(AnalysisProblem::sequence_not_found(&requested))?;
         }
-        let mut alter_sequence =
-            Self::new(&requested, sequence.as_ref().map(CreateSequence::id), &[])
-                .with_source_location(context.get_source_path_with_span());
+        let mut alter_sequence = Self::new(&requested, sequence.as_ref().map(Sequence::id), &[])
+            .with_source_location(context.get_source_path_with_span());
         for option in ast.options() {
             if option.name() != "owned_by" {
                 continue;

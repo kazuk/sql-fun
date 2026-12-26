@@ -524,14 +524,12 @@ macro_rules! forward_catalog_reads {
             fn get_operator_op(
                 &self,
                 name: &crate::names::OperatorName,
-                left: bool,
-                right: bool,
+                kind: crate::sem::OperatorKind,
             ) -> Option<&crate::catalog_objects::Operator> {
                 crate::context::OperatorInfoRead::get_operator_op(
                     self.$catalog(),
                     name,
-                    left,
-                    right,
+                    kind,
                 )
             }
         }

@@ -5,7 +5,7 @@ use crate::{
         ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
         schema_file_context::table_dependency_targets,
     },
-    sem::TableId,
+    sem::{OperatorKind, TableId},
 };
 use std::path::Path;
 
@@ -228,26 +228,25 @@ pub trait BaseParseContext:
 
     /// Look up an operator through the effective routine search path.
     /// Qualified names are looked up directly without selecting another schema.
-    fn get_operator(&self, name: &OperatorName, left: bool, right: bool) -> Option<&Operator> {
-        expand_operator_search_path(self, name, |key| self.get_operator_op(key, left, right))
+    fn get_operator(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator> {
+        expand_operator_search_path(self, name, |key| self.get_operator_op(key, kind))
     }
 
     /// Retain the exact catalog identity selected for an operator reference.
     fn resolve_operator_name(
         &self,
         name: &OperatorName,
-        left: bool,
-        right: bool,
+        kind: OperatorKind,
     ) -> Option<OperatorName> {
         expand_operator_search_path(self, name, |key| {
-            self.get_operator_op(key, left, right)?;
+            self.get_operator_op(key, kind)?;
             Some(key.clone())
         })
     }
 
     /// Non-null result guarantee for the operator selected by name resolution.
     fn resolved_operator_result_is_not_null(&self, name: &OperatorName) -> Option<bool> {
-        let name = self.resolve_operator_name(name, true, true)?;
+        let name = self.resolve_operator_name(name, OperatorKind::Binary)?;
         self.operator_result_is_not_null(&name)
     }
 
@@ -464,7 +463,10 @@ fn resolve_type_reference(
 
 #[cfg(test)]
 mod base_parse_context_tests {
-    use crate::{sem::PgBuiltInType, test_helpers::record};
+    use crate::{
+        sem::{OperatorKind, PgBuiltInType},
+        test_helpers::record,
+    };
 
     use crate::{
         context::{BaseParseContext, ParseContext},
@@ -535,20 +537,19 @@ mod base_parse_context_tests {
     ) {
         let context = lookup_context(path, operands.0, operands.1);
         let name = OperatorName::from_parts(schema, "+");
-        let resolved = context.resolve_operator_name(&name, operands.0, operands.1);
+        let kind = OperatorKind::from_operands(operands.0, operands.1).unwrap();
+        let resolved = context.resolve_operator_name(&name, kind);
         assert_eq!(
             resolved,
             expected.map(|schema| OperatorName::from_parts(Some(schema), "+"))
         );
         assert_eq!(
-            context
-                .get_operator(&name, operands.0, operands.1)
-                .is_some(),
+            context.get_operator(&name, kind).is_some(),
             expected.is_some()
         );
         assert!(
             context
-                .get_operator(&OperatorName::invalid(), operands.0, operands.1)
+                .get_operator(&OperatorName::invalid(), kind)
                 .is_none()
         );
     }

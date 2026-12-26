@@ -1,7 +1,7 @@
 use crate::{
     catalog_objects::Operator,
     names::OperatorName,
-    sem::{OperatorIdentity, OperatorLinks},
+    sem::{OperatorIdentity, OperatorKind, OperatorLinks},
 };
 
 /// get operator definition
@@ -25,14 +25,5 @@ pub trait OperatorInfoRead {
 
     /// Read an exact catalog identity, without search-path expansion.
     /// Use `BaseParseContext::get_operator` to resolve SQL references.
-    ///
-    /// `has_left`, `has_right` both true then returns Binary operator.
-    /// one of `has_left`, `has_right` is true then returns Left unary or Right unary operator.
-    ///
-    fn get_operator_op(
-        &self,
-        name: &OperatorName,
-        has_left: bool,
-        has_right: bool,
-    ) -> Option<&Operator>;
+    fn get_operator_op(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator>;
 }

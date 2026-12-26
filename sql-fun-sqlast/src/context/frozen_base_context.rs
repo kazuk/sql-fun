@@ -3,8 +3,8 @@ use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{Index, Table, Type},
     context::{
-        BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, ServerCatalog,
-        TriggerCatalog, TypeId, WrapperCatalog,
+        BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, RuleCatalog,
+        ServerCatalog, TriggerCatalog, TypeId, WrapperCatalog,
         schema_file_context::layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
     },
     names::FullName,
@@ -27,6 +27,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
+        None
+    }
+    fn rules(&self) -> Option<&RuleCatalog> {
         None
     }
     fn triggers(&self) -> Option<&TriggerCatalog> {
@@ -118,6 +121,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
         self.0.event_triggers()
+    }
+    pub(super) fn rules(&self) -> Option<&RuleCatalog> {
+        self.0.rules()
     }
     pub(super) fn triggers(&self) -> Option<&TriggerCatalog> {
         self.0.triggers()
@@ -631,20 +637,17 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::RuleInfoRead for $context {
-            fn local_rule(
+            fn rule_entry(
                 &self,
                 identity: &crate::sem::RuleIdentity,
             ) -> Option<Option<&crate::sem::CreateRule>> {
-                crate::context::RuleInfoRead::local_rule(self.$catalog(), identity)
+                crate::context::RuleInfoRead::rule_entry(self.$catalog(), identity)
             }
             fn rule(
                 &self,
                 identity: &$crate::sem::RuleIdentity,
             ) -> Option<&$crate::sem::CreateRule> {
                 crate::context::RuleInfoRead::rule(self.$catalog(), identity)
-            }
-            fn rule_parent(&self) -> Option<&dyn crate::context::RuleInfoRead> {
-                crate::context::RuleInfoRead::rule_parent(self.$catalog())
             }
         }
 

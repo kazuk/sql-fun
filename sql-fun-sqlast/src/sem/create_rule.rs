@@ -331,6 +331,12 @@ impl CreateRule {
     pub(crate) fn retain_select_lineage(&mut self, lineage: &ViewColumnLineage) {
         self.select_lineage = Some(lineage.clone());
     }
+    pub(crate) fn for_registration(&self, identity: RuleIdentity) -> Self {
+        Self {
+            identity,
+            ..self.clone()
+        }
+    }
     /// Registered object identity.
     pub const fn identity(&self) -> &RuleIdentity {
         &self.identity

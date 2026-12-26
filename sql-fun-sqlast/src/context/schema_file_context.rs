@@ -99,8 +99,8 @@ use crate::{
 
 use self::{
     layered_map::{
-        EventTriggerCatalog, ExtensionCatalog, LanguageCatalog, LargeObjectCatalog,
-        LayeredCatalogMap, RuleCatalog, TransformCatalog, TriggerCatalog,
+        CollationCatalog, EventTriggerCatalog, ExtensionCatalog, LanguageCatalog,
+        LargeObjectCatalog, LayeredCatalogMap, RuleCatalog, TransformCatalog, TriggerCatalog,
         routine_catalog::RoutineCatalog,
     },
     table_info::TableDefinitionCollection,
@@ -167,32 +167,6 @@ struct SchemaFileContextInner {
     parameter_type_hints: ParameterTypeHints,
 }
 
-// A local None masks an inherited definition. Inserting a new definition replaces the mask.
-#[derive(Clone, Debug, Default)]
-struct LocalCollations {
-    entries: std::collections::HashMap<FullName, Option<CollationDefinition>>,
-}
-
-impl LocalCollations {
-    fn install(&mut self, definition: &CollationDefinition) {
-        self.entries
-            .insert(definition.qualified_name(), Some(definition.clone()));
-    }
-    fn remove(&mut self, name: &FullName) {
-        self.entries.insert(name.clone(), None);
-    }
-    fn lookup<'a>(
-        &'a self,
-        name: &FullName,
-        base: &'a FrozenBaseContext,
-    ) -> Option<&'a CollationDefinition> {
-        match self.entries.get(name) {
-            Some(local) => local.as_ref(),
-            None => base.collation_definition(name),
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub(super) struct SchemaCatalog {
     dependencies: std::sync::Arc<DependencyLayer>,
@@ -233,7 +207,7 @@ pub(super) struct SchemaCatalog {
     functions: RoutineCatalog,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
     extensions: ExtensionCatalog,
-    collations: LocalCollations,
+    collations: CollationCatalog,
     extension_memberships:
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     variables: TrieMap<SemScalarExpr>,
@@ -364,7 +338,7 @@ impl SchemaCatalog {
             functions: RoutineCatalog::new(base),
             function_view_rows: std::collections::HashMap::default(),
             extensions: ExtensionCatalog::new(base),
-            collations: LocalCollations::default(),
+            collations: CollationCatalog::new(base),
             extension_memberships: std::collections::HashMap::new(),
             variables: TrieMap::default(),
             schemas: TrieMap::default(),
@@ -2076,7 +2050,8 @@ impl BaseParseContext for SchemaCatalog {
             _ => visit(name, None),
         });
         self.local_operators(&mut |name, _, _| visit(name, None));
-        for name in defined_keys(&self.collations.entries).chain(self.conversions.names()) {
+        self.collations.visit_schema_keys(visit);
+        for name in self.conversions.names() {
             visit(name, None);
         }
     }
@@ -3573,7 +3548,7 @@ impl ConflictInfoRead for SchemaCatalog {
         self.base.database_collation()
     }
     fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
-        self.collations.lookup(name, &self.base)
+        self.collations.lookup(name)
     }
     fn operator_class_definition(
         &self,

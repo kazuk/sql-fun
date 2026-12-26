@@ -3584,7 +3584,11 @@ impl CatalogDependent for DependentCollation {
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        context.inner.catalog.collations.remove(&self.0);
+        context
+            .inner
+            .catalog
+            .collations
+            .remove(&self.0, source.source_span());
         Ok(())
     }
 }

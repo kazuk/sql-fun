@@ -1,3 +1,4 @@
+mod collation;
 mod event_trigger;
 mod extension;
 pub(in crate::context) mod fdw;
@@ -11,13 +12,13 @@ mod trigger;
 pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
+pub(in crate::context) use self::{
+    collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,
+    rule::RuleUpdates, trigger::TriggerUpdates,
+};
 pub(crate) use self::{
     event_trigger::EventTriggerCatalog, large_object::LargeObjectCatalog, rule::RuleCatalog,
     transform::TransformCatalog, trigger::TriggerCatalog,
-};
-pub(in crate::context) use self::{
-    extension::ExtensionCatalog, language::LanguageCatalog, rule::RuleUpdates,
-    trigger::TriggerUpdates,
 };
 use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
 use std::{collections::HashMap, fmt::Write, hash::Hash};

@@ -11,7 +11,10 @@ use crate::{
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
-            layered_map::{ExtensionCatalog, LanguageCatalog, routine_catalog::RoutineCatalog},
+            layered_map::{
+                CollationCatalog, ExtensionCatalog, LanguageCatalog,
+                routine_catalog::RoutineCatalog,
+            },
             table_rename::RenameUpdates,
         },
     },
@@ -284,6 +287,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn rules(&self) -> Option<&RuleCatalog> {
         Some(&self.rules)
+    }
+    fn collations(&self) -> Option<&CollationCatalog> {
+        Some(&self.collations)
     }
     fn transforms(&self) -> Option<&TransformCatalog> {
         Some(&self.transforms)

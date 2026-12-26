@@ -104,6 +104,46 @@ mod tests {
     };
 
     #[test]
+    fn ordering_only_member_follows_operator_schema_in_a_child() -> testresult::TestResult {
+        use crate::sem::{OperatorLookupService, TypeReference};
+        // Use the shipped distance function and B-tree ordering family.
+        let parent = apply(
+            child(heavy::selected_root()?),
+            "CREATE SCHEMA measures;
+             CREATE SCHEMA families;
+             CREATE ACCESS METHOD gist TYPE INDEX HANDLER pg_catalog.gisthandler;
+             CREATE OPERATOR measures.<#> (LEFTARG=point, RIGHTARG=point, FUNCTION=pg_catalog.point_distance);
+             CREATE OPERATOR FAMILY families.spatial USING gist;
+             ALTER OPERATOR FAMILY families.spatial USING gist ADD
+                OPERATOR 15 measures.<#> (point, point) FOR ORDER BY pg_catalog.float_ops;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let renamed = apply(
+            child(parent.clone()),
+            "ALTER SCHEMA measures RENAME TO distances;",
+        )?;
+        assert!(renamed.problems().is_empty(), "{:?}", renamed.problems());
+        let renamed = renamed.freeze();
+        let key = OperatorFamilyKey::new(FullName::with_schema("families", "spatial"), "gist");
+        let point = TypeReference::from_master_type_name("point");
+        for (snapshot, schema) in [(&renamed, "distances"), (&parent, "measures")] {
+            let family = snapshot.operator_family(&key).unwrap();
+            let member = family.members().next().unwrap();
+            let name = FullName::with_schema(schema, "<#>");
+            assert_eq!(member.name(), Some(name.clone()));
+            assert!(member.order_family().is_some());
+            let service = OperatorLookupService::new(snapshot);
+            let (identity, _) = service
+                .exact(&OperatorName::from_full_name(&name), Some(&point), &point)
+                .unwrap();
+            assert_eq!(service.search_strategies(&identity, &key), Some(vec![]));
+            assert_eq!(snapshot.operator_registrations(&identity).len(), 1);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cascade_masks_moved_foreign_table_only_in_child() -> testresult::TestResult {
         let parent = schema_postgres(
             "CREATE SCHEMA src;
@@ -619,22 +659,28 @@ impl SchemaCatalog {
         }
     }
 
-    fn move_search_members(&mut self, old: &OperatorName, new: &OperatorName) {
+    // Drop dependencies are installed for local DDL only. The keyed catalog
+    // read also includes extracted families and ordering-only registrations.
+    fn member_families(&self, old: &OperatorName) -> HashSet<OperatorFamilyKey> {
+        let mut keys = HashSet::new();
         let Some(definition) = self.get_operator_op(old, true, true) else {
-            return;
+            return keys;
         };
         let Some(entries) = definition.as_binary() else {
-            return;
+            return keys;
         };
-        let mut keys = HashSet::new();
         for entry in entries {
             let operator =
                 OperatorIdentity::bound(old, Some(entry.left_arg_type()), entry.right_arg_type());
-            for registration in self.operator_search_members(&operator) {
+            for registration in self.operator_registrations(&operator) {
                 keys.insert(registration.family().clone());
             }
         }
-        for key in keys {
+        keys
+    }
+
+    fn move_operator_members(&mut self, old: &OperatorName, new: &OperatorName) {
+        for key in self.member_families(old) {
             if let Some(mut family) = self.operator_family(&key).cloned() {
                 family.rename_member_operator(old, new);
                 self.store_operator_family(&family);
@@ -644,7 +690,7 @@ impl SchemaCatalog {
 
     fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {
         let operator = OperatorName::from_full_name(old);
-        self.move_search_members(&operator, &OperatorName::from_full_name(new));
+        self.move_operator_members(&operator, &OperatorName::from_full_name(new));
         let key = operator.to_name_string();
         let destination = OperatorName::from_full_name(new).to_name_string();
         for (left, right) in [(true, true), (true, false), (false, true)] {

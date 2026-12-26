@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::{
-    context::{BaseParseContext, ParseContext, SearchRegistration},
+    context::{BaseParseContext, OperatorRegistration, ParseContext, SearchRegistration},
     names::{FullName, OperatorName, SchemaName},
     sem::{
         BinaryOperatorDefinition, CommonType, OperatorClasses, OperatorDefinition,
@@ -29,6 +29,19 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         Self(context)
     }
 
+    fn search_members(
+        &self,
+        declaration: &OperatorIdentity,
+    ) -> impl Iterator<Item = SearchRegistration<'a>> {
+        self.0
+            .operator_registrations(declaration)
+            .into_iter()
+            .filter_map(|entry| match entry {
+                OperatorRegistration::Search(search) => Some(search),
+                OperatorRegistration::Ordering(_) => None,
+            })
+    }
+
     /// Read search strategies for an already resolved declaration in a selected
     /// family. An unavailable family differs from a known empty match set.
     #[must_use]
@@ -39,9 +52,7 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
     ) -> Option<Vec<i32>> {
         self.0.operator_family(family)?;
         let mut strategies = self
-            .0
-            .operator_search_members(declaration)
-            .into_iter()
+            .search_members(declaration)
             .filter(|entry| entry.family() == family)
             .map(|entry| entry.strategy())
             .collect::<Vec<_>>();
@@ -77,8 +88,10 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         declaration: &OperatorIdentity,
         method: &str,
     ) -> Vec<SearchRegistration<'a>> {
-        let mut registrations = self.0.operator_search_members(declaration);
-        registrations.retain(|entry| entry.family().method() == method);
+        let mut registrations = self
+            .search_members(declaration)
+            .filter(|entry| entry.family().method() == method)
+            .collect::<Vec<_>>();
         registrations.sort_by(|left, right| {
             let a = left.family();
             let b = right.family();
@@ -339,6 +352,51 @@ mod test_search_registrations {
             assert_eq!(service.search_strategies(identity, &family), Some(vec![3]));
             assert_eq!(service.search_strategies(identity, &local), Some(vec![3]));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn copied_family_survives_late_type_binding_and_replacement() -> testresult::TestResult {
+        use crate::context::{OperatorFamilyInfoRead, OperatorFamilyInfoWrite};
+        // Copy a loaded snapshot into the mutable layer before its project
+        // type exists. Later publication must remove the original name key.
+        let base = heavy::selected_families(include_str!(
+            "../../tests/operator-registration/families.json"
+        ))?;
+        let key = OperatorFamilyKey::new(FullName::with_schema("z", "grades"), "btree");
+        let original = base.operator_family(&key).unwrap().clone();
+        let grade = TypeReference::from_full_name(FullName::with_schema("z", "grade"));
+        let name = OperatorName::from_parts(Some("z"), "===");
+        let named = OperatorIdentity::bound(&name, Some(&grade), &grade);
+        let layer =
+            test_helpers::schema_creation_child(base.clone()).publish_operator_family(&original);
+        assert_eq!(
+            OperatorLookupService::new(&layer).search_strategies(&named, &key),
+            Some(vec![3])
+        );
+        let layer = test_helpers::apply(
+            layer,
+            include_str!("../../tests/operator-registration/schema.sql"),
+        )?;
+        assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+        let service = OperatorLookupService::new(&layer);
+        let (resolved, _) = service.exact(&name, Some(&grade), &grade).unwrap();
+        assert_ne!(resolved, named);
+        assert_eq!(service.search_strategies(&resolved, &key), Some(vec![3]));
+        let layer = test_helpers::apply(layer,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
+             ALTER OPERATOR FAMILY z.grades USING btree ADD OPERATOR 1 pg_catalog.< (integer,integer);")?;
+        assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+        assert_eq!(
+            OperatorLookupService::new(&layer).search_strategies(&resolved, &key),
+            Some(vec![3])
+        );
+        let dropped = test_helpers::apply(layer, "DROP OPERATOR FAMILY z.grades USING btree;")?;
+        assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+        for identity in [&named, &resolved] {
+            assert!(dropped.operator_registrations(identity).is_empty());
+        }
+        assert_eq!(base.operator_registrations(&named).len(), 1);
         Ok(())
     }
 
@@ -723,21 +781,17 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
             .left()
             .is_some_and(|left| self.0.same_catalog_type(left, input))
             && key.is_binary_coercible_to(input, self.0)
-            && self
-                .0
-                .operator_search_members(declaration)
-                .into_iter()
-                .any(|entry| {
-                    let family = entry.family();
-                    let strategy = entry.strategy();
-                    family.method() == "btree"
-                        && OperatorFamilyStrategy::is_ordering(strategy)
-                        && self.0.operator_family(family).is_some_and(|family| {
-                            family
-                                .operator_at(OperatorFamilyStrategy::BTREE_EQUALITY, input)
-                                .is_some()
-                        })
-                })
+            && self.search_members(declaration).any(|entry| {
+                let family = entry.family();
+                let strategy = entry.strategy();
+                family.method() == "btree"
+                    && OperatorFamilyStrategy::is_ordering(strategy)
+                    && self.0.operator_family(family).is_some_and(|family| {
+                        family
+                            .operator_at(OperatorFamilyStrategy::BTREE_EQUALITY, input)
+                            .is_some()
+                    })
+            })
     }
 }
 

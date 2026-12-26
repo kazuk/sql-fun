@@ -705,11 +705,11 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::OperatorFamilyInfoRead for $context {
-            fn operator_search_members(
+            fn operator_registrations(
                 &self,
                 operator: &crate::sem::OperatorIdentity,
-            ) -> Vec<crate::context::SearchRegistration<'_>> {
-                self.$catalog().operator_search_members(operator)
+            ) -> Vec<crate::context::OperatorRegistration<'_>> {
+                self.$catalog().operator_registrations(operator)
             }
 
             fn operator_classes(&self) -> Vec<&crate::sem::OperatorClassDefinition> {

@@ -19,10 +19,10 @@ use crate::{
     catalog_objects::{Cast, Function, Index, Operator, Schema, Sequence, Table, Type, View},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
-        IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
-        SearchRegistration, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
+        IndexInfoRead, OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor,
+        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
-        operator_family_info::SearchIndex,
+        operator_family_info::RegistrationIndex,
         ownership::ConfiguredRoles,
         type_info::{GeneratedArrayNames, TypeMap},
     },
@@ -60,7 +60,7 @@ pub struct BaseContext {
     search_path: Vec<SchemaName>,
     functions: PgBuiltInFunctions,
     masters: ConflictMasters,
-    search_index: SearchIndex,
+    registration_index: RegistrationIndex,
     operator_families: std::collections::HashMap<OperatorFamilyKey, OperatorFamily>,
     catalog_metadata: CatalogMetadata,
 }
@@ -347,10 +347,10 @@ impl BaseContext {
             metadata: metadata.clone(),
             functions,
             masters,
-            search_index: {
-                let mut index = SearchIndex::default();
+            registration_index: {
+                let mut index = RegistrationIndex::default();
                 for family in operator_families.values() {
-                    index.insert(&types, family);
+                    index.insert(family);
                 }
                 index
             },
@@ -756,8 +756,8 @@ impl crate::context::TextSearchParserInfoRead for BaseContext {}
 impl crate::context::TextSearchConfigurationInfoRead for BaseContext {}
 impl crate::context::TextSearchDictionaryInfoRead for BaseContext {}
 impl crate::context::OperatorFamilyInfoRead for BaseContext {
-    fn operator_search_members(&self, operator: &OperatorIdentity) -> Vec<SearchRegistration<'_>> {
-        self.search_index.get(&self.types, operator)
+    fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {
+        self.registration_index.get(&self.types, operator)
     }
 
     fn operator_classes(&self) -> Vec<&OperatorClassDefinition> {

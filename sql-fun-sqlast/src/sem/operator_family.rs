@@ -145,19 +145,23 @@ impl OperatorFamily {
             .any(|member| matches!(member.owner, MemberOwner::Builtin))
     }
 
-    /// PostgreSQL search slots use the operator's declared operand types.
+    /// PostgreSQL operator slots use the operator's declared operand types.
     /// Concrete expression types never replace polymorphic keys here.
-    pub(crate) fn search_members(&self) -> impl Iterator<Item = (OperatorIdentity, i32)> + '_ {
+    pub(crate) fn operator_members(
+        &self,
+    ) -> impl Iterator<Item = (OperatorIdentity, Option<i32>)> + '_ {
         self.members.iter().filter_map(|(slot, member)| {
             let MemberObject::Operator(name) = &member.object else {
                 return None;
             };
-            if member.order_family.is_some() {
-                return None;
-            }
+            let search = if member.order_family.is_none() {
+                Some(slot.number)
+            } else {
+                None
+            };
             Some((
                 OperatorIdentity::bound(name, Some(&slot.left), &slot.right),
-                slot.number,
+                search,
             ))
         })
     }

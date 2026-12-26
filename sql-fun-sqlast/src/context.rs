@@ -58,7 +58,9 @@ pub use self::{
     function_info::{FunctionInfoRead, FunctionInfoWrite},
     index_info::IndexInfoRead,
     object_info::{ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead},
-    operator_family_info::{OperatorFamilyInfoRead, OperatorFamilyInfoWrite, SearchRegistration},
+    operator_family_info::{
+        OperatorFamilyInfoRead, OperatorFamilyInfoWrite, OperatorRegistration, SearchRegistration,
+    },
     operator_info::OperatorInfoRead,
     ownership_info::{OwnershipInfoRead, RoleInfoRead},
     rule_info::{RuleInfoRead, RuleInfoWrite},

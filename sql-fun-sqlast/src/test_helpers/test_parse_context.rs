@@ -10,8 +10,8 @@ use crate::{
         CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
         ForeignServerBinding, ForeignServerId, ForeignTableBinding, FrozenBaseContext,
         FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
-        MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OwnershipCatalog,
-        ParameterTypeHints, ParseContext, RuleCatalog, SearchPathRead, SearchRegistration,
+        MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OperatorRegistration,
+        OwnershipCatalog, ParameterTypeHints, ParseContext, RuleCatalog, SearchPathRead,
         SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead,
         TableInfoWrite, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
         TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
@@ -642,7 +642,7 @@ impl DiagnosticContext for TestParseContext {
 }
 
 impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constraints> {
-    fn operator_search_members(&self, _: &OperatorIdentity) -> Vec<SearchRegistration<'_>> {
+    fn operator_registrations(&self, _: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {
         Vec::new()
     }
 }

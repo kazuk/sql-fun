@@ -8,8 +8,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        ActivationMode, AnalysisError, CreateTrigger, IndexId, TableId, TriggerIdentity,
-        TriggerReferences, TriggerRelation,
+        ActivationMode, AnalysisError, CreateTrigger, IndexId, SourcePathWithSpan, TableId,
+        TriggerIdentity, TriggerReferences, TriggerRelation,
     },
 };
 
@@ -30,9 +30,9 @@ impl CatalogDependent for DependentTrigger {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.remove_dependent_trigger(&self.0)
+        context.remove_dependent_trigger(source.source_span(), &self.0)
     }
 }
 
@@ -323,7 +323,11 @@ pub trait TriggerInfoWrite: Sized {
 
     /// Mask a trigger identity in this layer, stopping inherited lookup.
     /// DDL separately selects the matching target-link update.
-    fn cancel_trigger(self, identity: &TriggerIdentity) -> Result<Self, AnalysisError>;
+    fn cancel_trigger(
+        self,
+        identity: &TriggerIdentity,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<Self, AnalysisError>;
     /// Remove an explicitly selected trigger reference from a current-layer target clone.
     fn dissociate_trigger(self, target: &FullName, name: &FullName) -> Result<Self, AnalysisError>;
 }

@@ -469,6 +469,9 @@ impl ColumnCollection {
 pub struct TableId(u64);
 
 impl TableId {
+    pub(crate) const fn storage_id(self) -> u64 {
+        self.0
+    }
     pub(crate) fn allocate() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut current = NEXT.load(Ordering::Relaxed);

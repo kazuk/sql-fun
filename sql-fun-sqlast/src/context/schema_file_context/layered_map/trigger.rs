@@ -1,0 +1,490 @@
+//! Trigger storage keeps creation identity separate from SQL ownership.
+use crate::{
+    context::{
+        FrozenBaseContext,
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+    },
+    names::FullName,
+    sem::{AnalysisError, CreateTrigger, SourcePathWithSpan, TriggerIdentity, TriggerRelation},
+};
+use std::{
+    collections::HashSet,
+    fmt::Write,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+#[derive(Clone, Debug)]
+struct TriggerBinding {
+    id: TriggerId,
+    definition: CreateTrigger,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct TriggerId(u64);
+
+impl TriggerId {
+    fn allocate() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("trigger identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return Self(previous),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
+// Mirror TriggerIdentity equality, independent of SQL quoting and display.
+fn field(key: &mut String, text: &str) {
+    write!(key, "{}:{text}", text.len()).expect("writing to String");
+}
+
+fn full_name(key: &mut String, name: &FullName) {
+    for part in [
+        name.catalog().map(|n| n.as_str()),
+        name.schema().map(|n| n.as_str()),
+    ] {
+        if let Some(text) = part {
+            key.push('1');
+            field(key, text);
+        } else {
+            key.push('0');
+        }
+    }
+    field(key, name.name().as_str());
+}
+
+fn storage_key(identity: &TriggerIdentity) -> String {
+    let Some(relation) = identity.bound_relation() else {
+        let mut key = String::from("S");
+        full_name(&mut key, identity.name());
+        return key;
+    };
+    let mut key = String::from("R");
+    match relation {
+        TriggerRelation::Named(name) => {
+            key.push('N');
+            full_name(&mut key, name);
+        }
+        TriggerRelation::Table(id) => {
+            key.push('T');
+            field(&mut key, &id.storage_id().to_string());
+        }
+        TriggerRelation::ForeignTable(id) => {
+            key.push('F');
+            field(&mut key, &id.storage_id().to_string());
+        }
+        TriggerRelation::View(id) => {
+            key.push('V');
+            field(&mut key, &id.storage_id().to_string());
+        }
+    }
+    field(&mut key, identity.name().name().as_str());
+    key
+}
+
+#[cfg(test)]
+mod key_tests {
+    use crate::{
+        context::schema_file_context::layered_map::trigger::storage_key, names::FullName,
+        sem::TriggerIdentity,
+    };
+    #[test]
+    fn keys_follow_identity_equality() {
+        let owner = FullName::with_catalog("db", "a.b", "表:1");
+        let a = FullName::with_schema("a", "x:2");
+        let b = FullName::with_schema("b", "x:2");
+        let keys = [
+            TriggerIdentity::postgres(&owner, &a),
+            TriggerIdentity::postgres(&owner, &b),
+            TriggerIdentity::postgres(&FullName::with_catalog("db.a", "b", "表:1"), &a),
+            TriggerIdentity::postgres(&FullName::with_schema("a.b", "表:1"), &a),
+            TriggerIdentity::sqlite(&a),
+            TriggerIdentity::sqlite(&b),
+            TriggerIdentity::sqlite(&owner),
+        ];
+        for left in &keys {
+            for right in &keys {
+                assert_eq!(storage_key(left) == storage_key(right), left == right);
+            }
+        }
+    }
+}
+
+impl Definition<String> for TriggerBinding {
+    type Id = TriggerId;
+    type Deletion = Option<SourcePathWithSpan>;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
+        base.triggers()?.0.get(key)
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.triggers()?.0.by_id(id)?.0)
+    }
+    fn inherited_deletion<'a>(
+        base: &'a FrozenBaseContext,
+        key: &String,
+    ) -> Option<(&'a Self, &'a Self::Deletion)> {
+        base.triggers()?.0.deleted(key)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TriggerCatalog(LayeredCatalogMap<String, TriggerBinding>);
+
+impl TriggerCatalog {
+    pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
+        Self(LayeredCatalogMap::new(base))
+    }
+    pub(crate) fn entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
+        self.0
+            .effective_entry(&storage_key(identity), |base| Some(&base.triggers()?.0))
+            .map(|slot| slot.map(|binding| &binding.definition))
+    }
+    pub(crate) fn store(&mut self, definition: &CreateTrigger) {
+        let key = storage_key(definition.identity());
+        let id = self
+            .0
+            .get(&key)
+            .map_or_else(TriggerId::allocate, |binding| binding.id);
+        self.0.insert(
+            &key,
+            TriggerBinding {
+                id,
+                definition: definition.clone(),
+            },
+        );
+    }
+    pub(crate) fn remove(
+        &mut self,
+        identity: &TriggerIdentity,
+        source: Option<&SourcePathWithSpan>,
+    ) {
+        let key = storage_key(identity);
+        if let Some(binding) = self.0.get(&key).cloned() {
+            self.0.remove(&key, binding, source.cloned());
+        } else if self.entry(identity).is_none() {
+            self.0.mask(&key);
+        }
+    }
+    pub(in crate::context) fn visit_local(&self, mut visit: impl FnMut(&TriggerIdentity)) {
+        for (_, slot) in self.0.slots.iter() {
+            if let Some(binding) = slot.live() {
+                visit(binding.definition.identity());
+            }
+        }
+    }
+}
+
+// Most relation and column renames keep the bound owner ID. Stage only the
+// affected definitions in that case. A real key change needs a private map
+// so that a late conflict cannot escape preparation.
+#[derive(Default)]
+pub(in crate::context) struct TriggerUpdates {
+    moved: Option<TriggerCatalog>,
+    replacements: Vec<TriggerBinding>,
+    sources: HashSet<TriggerId>,
+}
+
+impl TriggerUpdates {
+    pub(in crate::context) fn prepare(
+        &mut self,
+        catalog: &TriggerCatalog,
+        original: &TriggerIdentity,
+        definition: CreateTrigger,
+    ) -> Result<(), AnalysisError> {
+        let old = storage_key(original);
+        let new = storage_key(definition.identity());
+        let id = catalog
+            .0
+            .get(&old)
+            .ok_or_else(|| AnalysisError::unexpected_input_error("missing trigger during rename"))?
+            .id;
+        if !self.sources.insert(id) {
+            return Err(AnalysisError::unexpected_input_error(
+                "duplicate trigger in rename batch",
+            ));
+        }
+        if old != new {
+            let staged = self.moved.get_or_insert_with(|| catalog.clone());
+            staged.0.rekey(&old, &new)?;
+        }
+        self.replacements.push(TriggerBinding { id, definition });
+        Ok(())
+    }
+
+    pub(in crate::context) fn commit(self, catalog: &mut TriggerCatalog) {
+        if let Some(moved) = self.moved {
+            *catalog = moved;
+        }
+        for binding in self.replacements {
+            let key = storage_key(binding.definition.identity());
+            catalog.0.insert(&key, binding);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        StringSpan,
+        context::{
+            MutSourcePathWithSpan, ParseContext, TriggerInfoRead, TriggerInfoWrite,
+            schema_file_context::layered_map::trigger::{
+                TriggerCatalog, TriggerId, TriggerUpdates, storage_key,
+            },
+        },
+        sem::{SourcePathWithSpan, TriggerIdentity},
+        test_helpers::{TestParseContext, apply, name, schema, schema_creation_child as child},
+    };
+
+    impl TriggerCatalog {
+        fn checked_id(&self, identity: &TriggerIdentity) -> TriggerId {
+            let key = storage_key(identity);
+            let id = self.0.get(&key).unwrap().id;
+            let (reverse, binding) = self.0.by_id(id).unwrap();
+            assert_eq!(reverse, &key);
+            assert_eq!(binding.definition.identity(), identity);
+            id
+        }
+
+        fn assert_deleted(
+            &self,
+            identity: &TriggerIdentity,
+            id: TriggerId,
+            expected: &SourcePathWithSpan,
+        ) {
+            let key = storage_key(identity);
+            assert!(self.0.by_id(id).is_none());
+            assert!(matches!(self.entry(identity), Some(None)));
+            let (old, location) = self.0.deleted(&key).unwrap();
+            assert_eq!(old.id, id);
+            let location = location.as_ref().unwrap();
+            assert_eq!(location.source_path(), expected.source_path());
+            assert_eq!(location.span(), expected.span());
+        }
+    }
+
+    #[test]
+    fn rejected_batch_preserves_owner_inventory_and_edges() -> testresult::TestResult {
+        use crate::{
+            context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
+            sem::PartitionChild,
+        };
+        use std::sync::Arc;
+        let parent = schema(&[
+            "CREATE TABLE a(i integer)",
+            "CREATE TABLE b(i integer)",
+            "CREATE TABLE c(i integer)",
+            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON a FOR EACH ROW EXECUTE FUNCTION f()",
+            "CREATE TRIGGER audit BEFORE INSERT ON b FOR EACH ROW EXECUTE FUNCTION f()",
+        ])?
+        .freeze();
+        let [a, b, c] = ["a", "b", "c"].map(|owner| {
+            TriggerIdentity::postgres(&name(owner), &name("audit")).bind_in_catalog(&parent)
+        });
+        let mut layer = child(parent.clone());
+        let catalog = &layer.inner.catalog.triggers;
+        let id = catalog.checked_id(&a);
+        let other = catalog.checked_id(&b);
+        let target = PartitionChild::Table(c.table_id().unwrap());
+        let first = parent.trigger(&a).unwrap().clone_for_partition(target);
+        let second = parent.trigger(&b).unwrap().clone_for_partition(target);
+        let mut batch = TriggerUpdates::default();
+        batch.prepare(catalog, &a, first.clone())?;
+        assert!(batch.prepare(catalog, &b, second).is_err());
+        drop(batch);
+        for (key, expected) in [(&a, id), (&b, other)] {
+            assert_eq!(catalog.checked_id(key), expected);
+            let edge = DependencyIdentity::Trigger(Arc::new(key.clone()));
+            assert!(!parent.dependency_targets(&edge).is_empty());
+            assert_eq!(
+                layer.dependency_targets(&edge),
+                parent.dependency_targets(&edge)
+            );
+            let owner = key.table_id().unwrap();
+            assert_eq!(
+                layer.get_table_by_id(owner).unwrap().1.triggers().names(),
+                parent.get_table_by_id(owner).unwrap().1.triggers().names()
+            );
+        }
+        assert!(catalog.entry(&c).is_none());
+        let mut accepted = TriggerUpdates::default();
+        accepted.prepare(catalog, &a, first)?;
+        accepted.commit(&mut layer.inner.catalog.triggers);
+        let next = child(layer.freeze()).freeze();
+        assert!(next.trigger_is_cancelled(&a));
+        let moved = next.triggers().unwrap();
+        assert!(moved.0.deleted(&storage_key(&a)).is_none());
+        assert_eq!(moved.checked_id(&c), id);
+        assert_eq!(parent.triggers().unwrap().checked_id(&a), id);
+        Ok(())
+    }
+
+    #[test]
+    fn cancellation_of_an_unbound_key_stops_lookup() -> testresult::TestResult {
+        let key = TriggerIdentity::postgres(&name("t"), &name("missing"));
+        let root = TestParseContext::default();
+        assert!(root.trigger_entry(&key).is_none());
+        let masked = root.cancel_trigger(&key, None)?.freeze();
+        assert!(child(masked).trigger_is_cancelled(&key));
+        Ok(())
+    }
+
+    #[test]
+    fn table_rename_preserves_id_and_lists_current_owner() -> testresult::TestResult {
+        use crate::context::NamedCatalogKind;
+        let parent = schema(&[
+            "CREATE TABLE t(i integer)",
+            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        ])?
+        .freeze();
+        let key = TriggerIdentity::postgres(&name("t"), &name("audit")).bind_in_catalog(&parent);
+        let id = parent.triggers().unwrap().checked_id(&key);
+        let layer = apply(child(parent.clone()), "ALTER TABLE t RENAME TO renamed")?;
+        assert_eq!(layer.inner.catalog.triggers.checked_id(&key), id);
+        let mut owners = Vec::new();
+        layer.inner.catalog.visit_local_names(&mut |kind, trigger| {
+            if let NamedCatalogKind::Trigger(owner) = kind {
+                assert_eq!(trigger.name(), name("audit").name());
+                owners.push(owner.cloned());
+            }
+        });
+        assert_eq!(owners, [Some(name("renamed"))]);
+        assert_eq!(key.current_relation(&parent), Some(&name("t")));
+        Ok(())
+    }
+
+    #[test]
+    fn test_context_preserves_masks_and_bindings() -> testresult::TestResult {
+        let context = schema(&[
+            "CREATE TABLE t(i integer)",
+            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        ])?;
+        let definition = context
+            .trigger(&TriggerIdentity::postgres(&name("t"), &name("audit")))
+            .unwrap();
+        let key = definition.identity();
+        let root = TestParseContext::default().register_trigger(definition)?;
+        let snapshot = root.clone().freeze();
+        let id = snapshot.triggers().unwrap().checked_id(key);
+        let source = SourcePathWithSpan::new("mask.sql", &StringSpan::new(12, 34));
+        let masked = root.cancel_trigger(key, Some(&source))?.freeze();
+        let next = child(masked).freeze();
+        next.triggers().unwrap().assert_deleted(key, id, &source);
+        assert!(next.trigger_is_cancelled(key));
+        let replacement = child(next).register_trigger(definition)?.freeze();
+        assert_ne!(replacement.triggers().unwrap().checked_id(key), id);
+        assert!(!replacement.trigger_is_cancelled(key));
+        assert_eq!(snapshot.triggers().unwrap().checked_id(key), id);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::explicit("DROP TRIGGER audit ON t")]
+    #[case::dependent("DROP FUNCTION f() CASCADE")]
+    fn deletion_source_survives_freeze(#[case] sql: &str) -> testresult::TestResult {
+        let parent = schema(&[
+            "CREATE TABLE t(i integer)",
+            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        ])?
+        .freeze();
+        let identity =
+            TriggerIdentity::postgres(&name("t"), &name("audit")).bind_in_catalog(&parent);
+        let id = parent.triggers().unwrap().checked_id(&identity);
+        let mut layer = child(parent.clone());
+        let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(17, sql.len()));
+        layer.set_source_path_with_span(&source);
+        let next = child(apply(layer, sql)?.freeze()).freeze();
+        next.triggers()
+            .unwrap()
+            .assert_deleted(&identity, id, &source);
+        assert_eq!(parent.triggers().unwrap().checked_id(&identity), id);
+        Ok(())
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_view_removal_retains_source() -> testresult::TestResult {
+        use crate::{
+            names::FullName,
+            test_helpers::{apply_sqlite, sqlite_schema},
+        };
+        let parent = sqlite_schema(&[
+            "CREATE TABLE t(i)",
+            "CREATE VIEW v AS SELECT i FROM t",
+            "CREATE TRIGGER audit INSTEAD OF INSERT ON v BEGIN SELECT 1; END",
+        ])?
+        .freeze();
+        let identity = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+        let id = parent.triggers().unwrap().checked_id(&identity);
+        let mut layer = child(parent);
+        let sql = "DROP VIEW v";
+        let source = SourcePathWithSpan::new("view.sql", &StringSpan::new(37, sql.len()));
+        layer.set_source_path_with_span(&source);
+        let next = child(apply_sqlite(layer, sql)?.freeze()).freeze();
+        next.triggers()
+            .unwrap()
+            .assert_deleted(&identity, id, &source);
+        Ok(())
+    }
+
+    #[test]
+    fn partition_clones_have_independent_lifetimes() -> testresult::TestResult {
+        let parent = schema(&[
+            "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
+            "CREATE TABLE a(i integer)",
+            "CREATE TABLE b(i integer)",
+            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON p FOR EACH ROW EXECUTE FUNCTION f()",
+            "ALTER TABLE p ATTACH PARTITION a FOR VALUES IN (1)",
+            "ALTER TABLE p ATTACH PARTITION b FOR VALUES IN (2)",
+        ])?
+        .freeze();
+        let keys = ["p", "a", "b"].map(|owner| {
+            TriggerIdentity::postgres(&name(owner), &name("audit")).bind_in_catalog(&parent)
+        });
+        let ids = keys
+            .each_ref()
+            .map(|key| parent.triggers().unwrap().checked_id(key));
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[0], ids[2]);
+        assert_ne!(ids[1], ids[2]);
+        let updated = apply(child(parent), "ALTER TABLE p ENABLE ALWAYS TRIGGER audit")?.freeze();
+        for (key, id) in keys.iter().zip(ids) {
+            assert_eq!(updated.triggers().unwrap().checked_id(key), id);
+        }
+        let mut layer = child(updated);
+        let sql = "ALTER TABLE p DETACH PARTITION a";
+        let source = SourcePathWithSpan::new("detach.sql", &StringSpan::new(51, sql.len()));
+        layer.set_source_path_with_span(&source);
+        let detached = child(apply(layer, sql)?.freeze()).freeze();
+        detached
+            .triggers()
+            .unwrap()
+            .assert_deleted(&keys[1], ids[1], &source);
+        let again = apply(
+            child(detached),
+            "ALTER TABLE p ATTACH PARTITION a FOR VALUES IN (1)",
+        )?
+        .freeze();
+        let catalog = again.triggers().unwrap();
+        assert_ne!(catalog.checked_id(&keys[1]), ids[1]);
+        assert_eq!(catalog.checked_id(&keys[2]), ids[2]);
+        assert_eq!(
+            again.trigger(&keys[1]).unwrap().partition_parent(),
+            Some(&keys[0])
+        );
+        Ok(())
+    }
+}

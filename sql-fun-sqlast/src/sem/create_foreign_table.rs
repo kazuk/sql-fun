@@ -28,6 +28,9 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ForeignTableId(u64);
 impl ForeignTableId {
+    pub(crate) const fn storage_id(self) -> u64 {
+        self.0
+    }
     fn allocate() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut current = NEXT.load(Ordering::Relaxed);

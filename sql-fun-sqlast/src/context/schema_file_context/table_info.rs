@@ -643,6 +643,7 @@ impl SchemaFileContext {
                             binding.name().clone(),
                             binding.definition().clone(),
                             change,
+                            alter_table.get_source_path_with_span(),
                         )?;
                         continue;
                     }
@@ -660,7 +661,12 @@ impl SchemaFileContext {
                         child.retain_detach_check(table, self)?;
                     }
                 }
-                self.partition_objects(table, &mut child, change.attach())?;
+                self.partition_objects(
+                    table,
+                    &mut child,
+                    change.attach(),
+                    Some(alter_table.get_source_path_with_span()),
+                )?;
                 child.apply_partition(change);
                 self.sync_associations(&child, Some(&original));
                 self.inner
@@ -677,11 +683,13 @@ impl SchemaFileContext {
         key: FullName,
         mut child: ForeignTable,
         change: &PartitionChange,
+        location: &SourcePathWithSpan,
     ) -> Result<(), AnalysisError> {
         self.partition_triggers(
             parent,
             &mut PartitionTarget::foreign(&mut child),
             change.attach(),
+            Some(location),
         )?;
         let id = DependencyIdentity::ForeignTable(child.id());
         let target = DependencyIdentity::Table(parent.id());
@@ -922,6 +930,7 @@ impl SchemaFileContext {
         parent: &Table,
         child: &mut Table,
         attach: bool,
+        location: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         let indexes = self
             .indexes_for_table_id(parent.id())
@@ -949,13 +958,14 @@ impl SchemaFileContext {
                 self.inner.catalog.store_index(&copy);
             }
         }
-        self.partition_triggers(parent, &mut PartitionTarget::table(child), attach)
+        self.partition_triggers(parent, &mut PartitionTarget::table(child), attach, location)
     }
     fn partition_triggers(
         &mut self,
         parent: &Table,
         child: &mut PartitionTarget<'_>,
         attach: bool,
+        location: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         for name in parent.triggers().names() {
             let identity = TriggerIdentity::on_table(parent.id(), name);
@@ -965,7 +975,7 @@ impl SchemaFileContext {
             if trigger.granularity() != TriggerGranularity::Row {
                 continue;
             }
-            self.change_partition_trigger(&trigger.clone(), child, attach)?;
+            self.change_partition_trigger(&trigger.clone(), child, attach, location)?;
         }
         Ok(())
     }
@@ -975,6 +985,7 @@ impl SchemaFileContext {
         source: &CreateTrigger,
         child: &mut PartitionTarget<'_>,
         attach: bool,
+        location: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         let copy = source.clone_for_partition(child.id());
         let name = copy.identity().name();
@@ -987,7 +998,7 @@ impl SchemaFileContext {
             {
                 return Ok(());
             }
-            self.inner.catalog.mask_trigger(copy.identity());
+            self.inner.catalog.mask_trigger(copy.identity(), location);
         }
         child.update_trigger(name, attach);
         let PartitionTarget::Table(child) = child else {
@@ -1006,6 +1017,7 @@ impl SchemaFileContext {
                     &copy,
                     &mut PartitionTarget::table(&mut next),
                     attach,
+                    location,
                 )?;
                 self.inner.catalog.store_table(&key, &next);
             } else if let DependencyIdentity::ForeignTable(id) = id
@@ -1017,6 +1029,7 @@ impl SchemaFileContext {
                     &copy,
                     &mut PartitionTarget::foreign(&mut next),
                     attach,
+                    location,
                 )?;
                 self.inner.catalog.foreign_tables.insert(&key, next);
             }
@@ -1860,7 +1873,7 @@ impl TableInfoWrite for SchemaFileContext {
                     .get_table_impl(name)
                     .expect("created partition")
                     .clone();
-                self.partition_objects(&parent, &mut child, true)?;
+                self.partition_objects(&parent, &mut child, true, None)?;
                 self.inner.catalog.store_table(name, &child);
             }
             self.sync_table_method(table, None);

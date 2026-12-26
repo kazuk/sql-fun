@@ -251,7 +251,7 @@ impl RoutineCatalog {
                 self.map
                     .slots
                     .get(&RoutineKey(identity.clone()).to_string()),
-                Some(Slot::Moved | Slot::Dropped(..))
+                Some(Slot::Masked | Slot::Dropped(..))
             )
     }
     pub(in crate::context) fn definitions(&self, name: &FullName) -> Vec<Function> {

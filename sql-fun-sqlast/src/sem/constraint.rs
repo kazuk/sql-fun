@@ -348,8 +348,8 @@ impl Constraint {
 
 #[derive(Default)]
 pub(crate) struct ConstraintNames {
-    occurrences: HashMap<String, usize>,
-    first_duplicate: Option<String>,
+    occurrences: HashMap<crate::names::ConstraintName, usize>,
+    first_duplicate: Option<crate::names::ConstraintName>,
 }
 
 impl ConstraintNames {
@@ -358,11 +358,11 @@ impl ConstraintNames {
         if name.is_empty() {
             return true;
         }
-        let count = self.occurrences.entry(name.to_owned()).or_default();
+        let count = self.occurrences.entry(name.into()).or_default();
         *count += 1;
         if *count > 1 {
             if self.first_duplicate.is_none() {
-                self.first_duplicate = Some(name.to_owned());
+                self.first_duplicate = Some(name.into());
             }
             return false;
         }

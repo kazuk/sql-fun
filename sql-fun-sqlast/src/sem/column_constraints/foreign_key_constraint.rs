@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Deferrability, ForeignKeyAction,
@@ -25,7 +26,7 @@ pub struct ForeignKeyColumnConstraint {
     update_action: Option<ForeignKeyAction>,
     deferrablity: Option<Deferrability>,
     validity: Option<Validity>,
-    name: Option<String>,
+    name: Option<ConstraintName>,
     catalog_slot: Option<usize>,
     target_columns_omitted: bool,
     supporting_index: SupportingIndex,
@@ -158,7 +159,7 @@ impl ForeignKeyColumnConstraint {
 
     pub(crate) fn dependency_identity(&self, table: TableId) -> Option<DependencyIdentity> {
         match self.name() {
-            Some(name) => Some(DependencyIdentity::Constraint(table, name.to_owned())),
+            Some(name) => Some(DependencyIdentity::Constraint(table, name.into())),
             None => self
                 .catalog_slot()
                 .map(|slot| DependencyIdentity::InlineForeignKey(table, slot)),
@@ -208,7 +209,7 @@ impl ForeignKeyColumnConstraint {
     }
 
     pub(crate) fn retain_name(&mut self, name: Option<&str>) {
-        self.name = name.map(str::to_owned);
+        self.name = name.map(ConstraintName::from);
     }
 
     pub(crate) fn retain_postgres_deferrability(&mut self, following: &[AstTableConstraint]) {

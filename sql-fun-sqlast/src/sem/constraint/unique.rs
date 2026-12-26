@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use crate::sem::{ColumnCollection, ColumnRename, ParseContext, create_index::ConstraintIndex};
 use ::sql_fun_core::IVec;
 
@@ -8,7 +9,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct UniqueConstraint {
-    name: String,
+    name: ConstraintName,
     keys: IVec<ColumnName>,
     index: ConstraintIndex,
     applicable: bool,
@@ -22,7 +23,7 @@ impl UniqueConstraint {
     }
 
     pub(super) fn rename(&mut self, name: &str) {
-        self.name = name.to_owned();
+        self.name = name.into();
     }
 
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {
@@ -44,7 +45,7 @@ impl UniqueConstraint {
 
     pub(crate) fn new(name: &str, keys: &[ColumnName]) -> Self {
         Self {
-            name: name.to_owned(),
+            name: name.into(),
             keys: keys.to_vec().into(),
             index: ConstraintIndex::default(),
             applicable: true,

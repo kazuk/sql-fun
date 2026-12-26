@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use crate::{
     ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
     catalog_objects::Table,
@@ -11,7 +12,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct ForeignKeyConstraint {
-    name: String,
+    name: ConstraintName,
     target_table: ForeignKeyTarget,
     source_columns: Vec<ColumnName>,
     target_columns: Option<Vec<ColumnName>>,
@@ -28,6 +29,10 @@ pub struct ForeignKeyConstraint {
 }
 
 impl ForeignKeyConstraint {
+    pub(crate) fn rename_constraint(&mut self, name: &ConstraintName) {
+        self.name = name.clone();
+    }
+
     pub(crate) fn set_deferrability(&mut self, value: &Deferrability) {
         self.deferrability = Some(value.clone());
     }
@@ -288,7 +293,7 @@ impl ForeignKeyConstraint {
         target_columns: &Option<Vec<ColumnName>>,
     ) -> Self {
         Self {
-            name: name.to_owned(),
+            name: name.into(),
             target_table: ForeignKeyTarget::new(target_table),
             source_columns: source_columns.to_vec(),
             target_columns: target_columns.clone(),

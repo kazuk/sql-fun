@@ -632,6 +632,12 @@ impl SqlEmit for AlterCommand {
                 "ALTER COLUMN",
                 "replacement column definitions are a Turso parser extension",
             ),
+            Self::RenameConstraint(from, to) => {
+                writer.sql("RENAME CONSTRAINT ");
+                writer.ident(from)?;
+                writer.sql(" TO ");
+                writer.ident(to)
+            }
             Self::RenameColumn(from, to) => Self::emit_renamed_column(from, to, writer),
             Self::DropColumn(name) => {
                 writer.sql("DROP COLUMN ");

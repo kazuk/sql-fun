@@ -1315,6 +1315,9 @@ impl StatementNode {
             ) => Ok(Self::alter_relation(AlterRelation::try_from_with_tokens(
                 rename, tokens,
             )?)),
+            Some(syn::ObjectType::ObjectTabconstraint) => Ok(Self::alter_relation(
+                AlterRelation::try_from_with_tokens(rename, tokens)?,
+            )),
             Some(syn::ObjectType::ObjectColumn)
                 if matches!(
                     rename.get_relation_type().as_inner(),

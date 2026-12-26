@@ -174,10 +174,10 @@ impl CatalogDependent for UnnamedCheck {
 }
 
 #[derive(Debug)]
-pub(super) struct NamedCheck(TableId, String);
+pub(super) struct NamedCheck(TableId, crate::names::ConstraintName);
 
 impl NamedCheck {
-    pub(super) const fn new(table: TableId, name: String) -> Self {
+    pub(super) const fn new(table: TableId, name: crate::names::ConstraintName) -> Self {
         Self(table, name)
     }
 }
@@ -1359,6 +1359,22 @@ impl SchemaFileContext {
                 .apply_table_rename(alter_table, destination)
                 .map_err(Into::into);
         }
+        if let Some(crate::sem::AlterObjSubCommand::RenameConstraint(old, new, tables, index)) =
+            alter_table.constraint_rename()
+        {
+            if let Some(index) = index {
+                let original = self
+                    .index_name_by_id(index.id())
+                    .cloned()
+                    .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?;
+                self.apply_index_rename(&original, index)?;
+            } else {
+                for id in tables {
+                    self.rename_table_constraint(alter_table, *id, old, new)?;
+                }
+            }
+            return Ok(());
+        }
         if let Some(rename) = alter_table.column_rename_change() {
             return self
                 .apply_column_rename(alter_table, rename)
@@ -1518,10 +1534,7 @@ mod test_index_adoption {
         let owner = original_index.target().table_id().unwrap();
         let dependencies =
             context.dependency_targets(&DependencyIdentity::Index(original_index.id()));
-        assert!(dependencies.contains(&DependencyIdentity::Constraint(
-            owner,
-            constraint.to_owned()
-        )));
+        assert!(dependencies.contains(&DependencyIdentity::Constraint(owner, constraint.into())));
         assert!(dependencies.contains(&DependencyIdentity::Table(owner)));
         let indexes = context.indexes_for_table(&table);
         assert_eq!(indexes.len(), 1);

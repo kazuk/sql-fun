@@ -365,6 +365,15 @@ impl AlterIndex {
         else {
             return AnalysisError::raise_unexpected_none("resolved index definition");
         };
+        statement.replacement = Self::prepare_rename(context, definition, local)?;
+        Ok(statement)
+    }
+    pub(crate) fn prepare_rename(
+        context: &mut impl ParseContext,
+        definition: CreateIndex,
+        local: &LocalName,
+    ) -> Result<Option<CreateIndex>, AnalysisError> {
+        let original = definition.name();
         let destination = FullName::new(
             &original.catalog().cloned(),
             &original.schema().cloned(),
@@ -372,13 +381,16 @@ impl AlterIndex {
         );
         local.lint_identifier_length(context)?;
         if !context.permits_relation_creation(&destination, Kind::index(), false, false)? {
-            return Ok(statement);
+            return Ok(None);
         }
         if definition.owning_constraint().is_some()
             && let Some(table) = definition.target().current_name(context)
-            && context
-                .get_table_impl(table)
-                .is_some_and(|table| table.has_stored_constraint_name(local.as_str()))
+            && context.get_table_impl(table).is_some_and(|table| {
+                table.constraint(local.as_str()).is_some()
+                    || table
+                        .indexed_inline(&crate::names::ConstraintName::from(local.as_str()))
+                        .is_some()
+            })
         {
             let span = context
                 .get_source_path_with_span()
@@ -386,10 +398,9 @@ impl AlterIndex {
             context.report_analysis_problem(AnalysisProblem::creation(
                 CreationProblem::constraint(table, &destination, &span),
             ))?;
-            return Ok(statement);
+            return Ok(None);
         }
-        statement.replacement = Some(definition.with_name(&destination));
-        Ok(statement)
+        Ok(Some(definition.with_name(&destination)))
     }
 }
 

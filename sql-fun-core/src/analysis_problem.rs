@@ -113,6 +113,10 @@ fn fragments_text(fragments: &[DiagnosticMessageFragment<'_>]) -> String {
 #[derive(Debug, Clone, Copy, ::serde::Serialize, ::serde::Deserialize)]
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 pub enum AlterConstraintReason {
+    /// Inheritance requires renaming the entire hierarchy.
+    InheritedRename,
+    /// The new name is already in use.
+    RenameCollision,
     /// The constraint is not a foreign key.
     Deferrability,
     /// The constraint kind cannot be validated.
@@ -126,6 +130,10 @@ pub enum AlterConstraintReason {
 impl AlterConstraintReason {
     const fn message(self) -> &'static str {
         match self {
+            Self::InheritedRename => {
+                "rename the inherited constraint on the parent and all descendants"
+            }
+            Self::RenameCollision => "constraint name already exists",
             Self::Deferrability => "deferrability can only be changed for foreign keys",
             Self::ValidationKind => "this constraint kind cannot be validated",
             Self::DependentObjects => "dependent objects require CASCADE",

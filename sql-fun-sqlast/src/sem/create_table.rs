@@ -16,6 +16,7 @@ pub(crate) use self::{
     generated_sequences::GeneratedSequences,
     relation::{Relation, Strategy},
 };
+use crate::names::ConstraintName;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -548,7 +549,9 @@ pub struct CreateTable {
     row_security_enabled: bool,
     replica_identity: ReplicaIdentity,
     row_security_forced: bool,
-    constraints: HashMap<String, Constraint>,
+    constraints: HashMap<ConstraintName, Constraint>,
+    inline_slots: HashMap<usize, (usize, usize)>,
+    inline_locations: HashMap<ConstraintName, (usize, usize)>,
     mode: CreateTableMode,
     temporary: bool,
     source: SourcePathWithSpan,
@@ -864,19 +867,14 @@ impl CreateTable {
         let table_constraints = self
             .catalog_constraints()
             .into_iter()
-            .map(|(constraint, _)| {
-                DependencyIdentity::Constraint(self.id(), constraint.to_owned())
-            });
+            .map(|(constraint, _)| DependencyIdentity::Constraint(self.id(), constraint.into()));
         let inline_foreign_keys = self
             .columns()
             .flat_map(ColumnDefinition::constraints)
             .filter_map(ColumnConstraint::as_foreign_key)
             .filter_map(|key| {
                 if let Some(constraint) = key.name() {
-                    Some(DependencyIdentity::Constraint(
-                        self.id(),
-                        constraint.to_owned(),
-                    ))
+                    Some(DependencyIdentity::Constraint(self.id(), constraint.into()))
                 } else {
                     key.catalog_slot()
                         .map(|slot| DependencyIdentity::InlineForeignKey(self.id(), slot))
@@ -974,6 +972,8 @@ impl CreateTable {
             replica_identity: ReplicaIdentity::default(),
             row_security_forced: false,
             constraints: Default::default(),
+            inline_slots: Default::default(),
+            inline_locations: Default::default(),
             mode,
             temporary,
             source: source.clone(),
@@ -1165,7 +1165,7 @@ impl CreateTable {
             }
             self.constraints.remove(name);
             self.constraints
-                .insert(new.name().as_str().to_owned(), definition);
+                .insert(new.name().as_str().into(), definition);
         }
         self.replica_identity.rename_index(old, new);
         Ok(())
@@ -1234,14 +1234,27 @@ mod test_rename_owned_index {
 }
 
 impl CreateTable {
-    pub(crate) fn rename_supporting_index(&mut self, old: &FullName, new: &FullName) {
-        for constraint in self.constraints.values_mut() {
-            if let Constraint::Foreign(key) = constraint {
-                key.rename_supporting_index(old, new);
+    pub(crate) fn rename_supporting_index(
+        &mut self,
+        dependent: &DependencyIdentity,
+        old: &FullName,
+        new: &FullName,
+    ) {
+        let location = match dependent {
+            DependencyIdentity::Constraint(_, name) => {
+                if let Some(Constraint::Foreign(key)) = self.constraints.get_mut(name) {
+                    key.rename_supporting_index(old, new);
+                    return;
+                }
+                self.inline_locations.get(name)
             }
-        }
-        for column in &mut self.columns.0 {
-            column.rename_supporting_index(old, new);
+            DependencyIdentity::InlineForeignKey(_, slot) => self.inline_slots.get(slot),
+            _ => None,
+        };
+        if let Some(&(i, j)) = location
+            && let ColumnConstraint::ForeignKey(key) = self.columns.0[i].constraint_mut(j)
+        {
+            key.rename_supporting_index(old, new);
         }
     }
 
@@ -1339,6 +1352,7 @@ impl CreateTable {
             AlterObjSubCommand::AlterColumn(_, _) => {
                 todo!()
             }
+            AlterObjSubCommand::RenameConstraint(..) => {}
             AlterObjSubCommand::RenameColumn(rename) => {
                 if rename.can_apply() {
                     self.columns.rename_column(rename);
@@ -1519,7 +1533,7 @@ impl CreateTable {
                 {
                     value.retain_declaration(Some(&name), value.no_inherit());
                     self.constraints
-                        .insert(name, Constraint::NotNull(value, applicable));
+                        .insert(name.into(), Constraint::NotNull(value, applicable));
                 }
             }
         }
@@ -1644,7 +1658,7 @@ impl CreateTable {
             self.record_declared_constraint(constraint)?;
         } else {
             self.constraints
-                .insert(constraint.name().to_owned(), constraint.clone());
+                .insert(constraint.name().into(), constraint.clone());
         }
         Ok(())
     }
@@ -1661,7 +1675,7 @@ impl CreateTable {
             let mut slot = self.constraints.len();
             loop {
                 let candidate = format!("<unnamed:{slot}>");
-                if !self.constraints.contains_key(&candidate) {
+                if !self.constraints.contains_key(candidate.as_str()) {
                     break candidate;
                 }
                 slot += 1;
@@ -1669,7 +1683,7 @@ impl CreateTable {
         } else {
             constraint.name().to_owned()
         };
-        let key = if self.constraints.contains_key(&key)
+        let key = if self.constraints.contains_key(key.as_str())
             && constraint
                 .as_check()
                 .is_some_and(|check| !check.can_apply())
@@ -1678,12 +1692,12 @@ impl CreateTable {
         } else {
             key
         };
-        if self.constraints.contains_key(&key) {
+        if self.constraints.contains_key(key.as_str()) {
             return Err(AnalysisError::unexpected_input_error(
                 "duplicate constraint name",
             ));
         }
-        self.constraints.insert(key, constraint.clone());
+        self.constraints.insert(key.into(), constraint.clone());
         Ok(())
     }
 }
@@ -1873,6 +1887,61 @@ impl CreateTable {
             .chain(self.inline_constraint_names().map(|(name, _)| name))
     }
 
+    pub(crate) fn index_inline_constraints(&mut self) {
+        self.inline_locations.clear();
+        self.inline_slots.clear();
+        for (i, column) in self.columns.0.iter().enumerate() {
+            for (j, item) in column.constraints().iter().enumerate() {
+                let name = match item {
+                    ColumnConstraint::Check(c) => c.name(),
+                    ColumnConstraint::ForeignKey(k) => {
+                        if let Some(slot) = k.catalog_slot() {
+                            self.inline_slots.insert(slot, (i, j));
+                        }
+                        k.name()
+                    }
+                    ColumnConstraint::Nullability(n) if n.is_not_null() => n.name(),
+                    _ => None,
+                };
+                if let Some(name) = name {
+                    self.inline_locations.insert(name.into(), (i, j));
+                }
+            }
+        }
+    }
+    pub(crate) fn indexed_inline(&self, name: &ConstraintName) -> Option<&ColumnConstraint> {
+        let &(i, j) = self.inline_locations.get(name)?;
+        Some(&self.columns.0[i].constraints()[j])
+    }
+    pub(crate) fn rename_constraint(
+        &mut self,
+        old: &ConstraintName,
+        new: &ConstraintName,
+    ) -> Result<(), AnalysisError> {
+        if let Some(mut constraint) = self.constraints.remove(old) {
+            match &mut constraint {
+                Constraint::Check(c) => c.rename_constraint(new),
+                Constraint::Foreign(k) => k.rename_constraint(new),
+                Constraint::NotNull(n, _) => n.retain_declaration(Some(new), n.no_inherit()),
+                _ => {
+                    return AnalysisError::raise_unexpected_input("index-backed constraint rename");
+                }
+            }
+            self.constraints.insert(new.clone(), constraint);
+        } else {
+            let Some((i, j)) = self.inline_locations.remove(old) else {
+                return AnalysisError::raise_unexpected_none("inline constraint location");
+            };
+            match self.columns.0[i].constraint_mut(j) {
+                ColumnConstraint::Check(c) => c.rename_constraint(new),
+                ColumnConstraint::ForeignKey(k) => k.retain_name(Some(new)),
+                ColumnConstraint::Nullability(n) => n.retain_declaration(Some(new), n.no_inherit()),
+                _ => return AnalysisError::raise_unexpected_input("inline constraint rename"),
+            }
+            self.inline_locations.insert(new.clone(), (i, j));
+        }
+        Ok(())
+    }
     fn inline_constraint_names(&self) -> impl Iterator<Item = (&str, &ColumnConstraint)> {
         self.columns
             .0

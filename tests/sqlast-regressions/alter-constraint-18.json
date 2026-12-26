@@ -48,5 +48,13 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "rename-nullability",
+    "sql": "ALTER TABLE pg18_constraints.t RENAME CONSTRAINT nn TO next_nn",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

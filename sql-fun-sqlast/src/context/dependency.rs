@@ -1,5 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::names::ConstraintName;
 use crate::{
     catalog_objects::Table,
     context::{
@@ -85,7 +86,7 @@ pub enum DependencyIdentity {
     /// A default of a named column in a bound ordinary view.
     ViewColumnDefault(ViewId, ColumnName),
     /// A constraint identified by its canonical table and local constraint name.
-    Constraint(TableId, String),
+    Constraint(TableId, ConstraintName),
     /// An index identified by its declaration.
     Index(IndexId),
     /// An operator identified by its qualified name and exact operand types.

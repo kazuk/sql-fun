@@ -173,7 +173,7 @@ impl SchemaFileContext {
         };
         index.visit_references(&mut references)?;
         let owner = match (index.target().table_id(), index.owning_constraint()) {
-            (Some(id), Some(name)) => Some(DependencyIdentity::Constraint(id, name.to_owned())),
+            (Some(id), Some(name)) => Some(DependencyIdentity::Constraint(id, name.into())),
             _ => None,
         };
         let relation = if let Some(id) = index.target().table_id() {

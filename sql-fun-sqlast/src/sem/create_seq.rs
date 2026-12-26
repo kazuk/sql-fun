@@ -352,6 +352,7 @@ impl CreateSequence {
                 | AlterObjSubCommand::RenameTo(_)
                 | AlterObjSubCommand::AddColumn(_)
                 | AlterObjSubCommand::AlterColumn(_, _)
+                | AlterObjSubCommand::RenameConstraint(..)
                 | AlterObjSubCommand::RenameColumn(_)
                 | AlterObjSubCommand::DropColumn(_)
                 | AlterObjSubCommand::DropColumnDefault(_)

@@ -131,7 +131,7 @@ impl DropDependency {
     pub(crate) fn constraint_identity(&self, table: TableId) -> DependencyIdentity {
         self.bound_identity
             .clone()
-            .unwrap_or_else(|| DependencyIdentity::Constraint(table, self.member.clone()))
+            .unwrap_or_else(|| DependencyIdentity::Constraint(table, self.member.clone().into()))
     }
 
     pub(crate) const fn bound_identity(&self) -> Option<&DependencyIdentity> {

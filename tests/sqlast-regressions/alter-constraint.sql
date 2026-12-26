@@ -69,3 +69,16 @@ CREATE TABLE equivalent_keys (id integer UNIQUE, CONSTRAINT same_key UNIQUE (id)
 CREATE TABLE added_parent (id integer);
 ALTER TABLE added_parent ADD UNIQUE (id);
 CREATE UNIQUE INDEX independent_added ON added_parent (id);
+
+CREATE TABLE rename_parent(i integer CONSTRAINT original_pk PRIMARY KEY,
+    CONSTRAINT positive CHECK (i > 0)) PARTITION BY RANGE (i);
+CREATE TABLE rename_part PARTITION OF rename_parent DEFAULT;
+ALTER TABLE rename_parent RENAME CONSTRAINT positive TO inherited_check;
+ALTER TABLE rename_parent RENAME CONSTRAINT original_pk TO renamed_pk;
+ALTER INDEX renamed_pk RENAME TO final_pk;
+CREATE TABLE rename_child(i integer CONSTRAINT original_fk REFERENCES rename_parent);
+ALTER TABLE rename_child RENAME CONSTRAINT original_fk TO "New FK";
+ALTER TABLE rename_child ADD CONSTRAINT original_fk FOREIGN KEY (i) REFERENCES rename_parent;
+CREATE TABLE check_root(i integer, CONSTRAINT before_change CHECK (i > 0));
+CREATE TABLE check_leaf(CONSTRAINT occupied CHECK (i < 100)) INHERITS (check_root);
+ALTER TABLE check_root RENAME CONSTRAINT before_change TO after_change;

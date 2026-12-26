@@ -613,12 +613,6 @@ impl ColumnDefinition {
             })
     }
 
-    pub(super) fn rename_supporting_index(&mut self, old: &NamesFullName, new: &NamesFullName) {
-        for key in self.inline_foreign_keys_mut() {
-            key.rename_supporting_index(old, new);
-        }
-    }
-
     pub(super) fn apply_constraint_change(
         &mut self,
         target: &ColumnConstraint,
@@ -710,7 +704,10 @@ impl ColumnDefinition {
         });
     }
 
-    /// get column constraints
+    pub(super) fn constraint_mut(&mut self, index: usize) -> &mut ColumnConstraint {
+        &mut self.constraints[index]
+    }
+    /// Constraints in declaration order.
     #[must_use]
     pub const fn constraints(&self) -> &[ColumnConstraint] {
         self.constraints.as_slice()

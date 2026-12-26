@@ -44,6 +44,18 @@ impl TryFromWithTokens<&syn::RenameStmt> for AlterRelation {
     ) -> Result<Self, Self::Error> {
         let object = required(value.get_rename_type().as_inner(), "rename.rename_type")?;
         let (kind, name, command, only) = match object {
+            syn::ObjectType::ObjectTabconstraint => {
+                let relation = required(value.get_relation().as_inner(), "rename.relation")?;
+                (
+                    AstAlterRelationKind::Table,
+                    Name::try_from(&relation)?,
+                    AstAlterCommand::RenameConstraint(
+                        value.get_subname().into(),
+                        value.get_newname().into(),
+                    ),
+                    !relation.get_inh(),
+                )
+            }
             syn::ObjectType::ObjectColumn => {
                 let relation = required(value.get_relation().as_inner(), "rename.relation")?;
                 (

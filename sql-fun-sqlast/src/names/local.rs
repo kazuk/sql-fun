@@ -45,6 +45,11 @@ mod identity_tests {
 }
 
 impl LocalName {
+    #[cfg(test)]
+    pub(crate) fn quoted_for_test(text: &str) -> Self {
+        Self(CanonicalIdentifier::quoted_for_test(text))
+    }
+
     pub(crate) const fn canonical(&self) -> &CanonicalIdentifier {
         &self.0
     }

@@ -65,6 +65,14 @@ mod initialization_tests {
 }
 
 impl CanonicalIdentifier {
+    #[cfg(test)]
+    pub(crate) fn quoted_for_test(text: &str) -> Self {
+        Self {
+            text: CompactString::new(text),
+            quoted: true,
+        }
+    }
+
     pub(crate) fn as_str(&self) -> &str {
         &self.text
     }

@@ -129,7 +129,7 @@ impl ForeignAlterProblem {
     pub(super) const fn partition() -> Self {
         Self::Partition
     }
-    pub(super) const fn invalid_action() -> Self {
+    pub(crate) const fn invalid_action() -> Self {
         Self::InvalidAction
     }
     pub(super) const fn invalid_owner() -> Self {

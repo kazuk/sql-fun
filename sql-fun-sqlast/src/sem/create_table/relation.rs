@@ -10,8 +10,8 @@ use crate::{
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
         ColumnCollection, ColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
-        ColumnNullabilityConstraint, ColumnReferenceExpr, CommonType, Constraint, CreateTable,
-        DeclarationCollation, DistinctExpr, ForeignTableDefinition, ForeignTableId,
+        ColumnNullabilityConstraint, ColumnReferenceExpr, ColumnRename, CommonType, Constraint,
+        CreateTable, DeclarationCollation, DistinctExpr, ForeignTableDefinition, ForeignTableId,
         IndexStorageChange, IndexStorageParameter, ScalarAnalysisContext, SemScalarExpr,
         SemanticVisitor, SemanticVisitorMut, TableExpression, TableId, TriggerGranularity,
         TriggerIdentity, TypeReference, WithTypmod,
@@ -273,8 +273,150 @@ impl<C: ParseContext> SemanticVisitor for PartitionExpression<'_, C> {
     }
 }
 
+/// Facts that cannot be recovered from the current direct parent links.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InheritedDeclarations {
+    columns: HashSet<ColumnName>,
+    checks: HashSet<String>,
+    required: HashSet<ColumnName>,
+}
+
+impl ColumnDefinition {
+    pub(crate) fn can_merge_inherited(&self, parent: &Self, context: &impl ParseContext) -> bool {
+        same_attribute(
+            self,
+            parent.get_type(),
+            parent.requested_type(),
+            parent.declaration_collation(),
+            context,
+        )
+    }
+}
+
+impl InheritedDeclarations {
+    pub(crate) fn inherit_column(&mut self, name: &ColumnName) {
+        self.columns.insert(name.clone());
+    }
+    pub(crate) fn inherit_required(&mut self, name: &ColumnName) {
+        self.required.insert(name.clone());
+    }
+    pub(crate) fn localize(&mut self, name: &ColumnName) {
+        self.columns.remove(name);
+    }
+    pub(crate) fn localize_required(&mut self, name: &ColumnName) {
+        self.required.remove(name);
+    }
+    pub(crate) fn inherited_column(&self, name: &ColumnName) -> bool {
+        self.columns.contains(name)
+    }
+    pub(crate) fn inherited_required(&self, name: &ColumnName) -> bool {
+        self.required.contains(name)
+    }
+    pub(crate) fn inherit_check(&mut self, name: &str) {
+        self.checks.insert(name.to_owned());
+    }
+    pub(crate) fn release_check(&mut self, name: &str) -> bool {
+        self.checks.remove(name)
+    }
+
+    pub(crate) fn retain_sources(
+        &mut self,
+        parents: &[DependencyIdentity],
+        context: &impl ParseContext,
+    ) {
+        self.columns.retain(|name| {
+            parents.iter().any(|id| match id {
+                DependencyIdentity::Table(id) => context
+                    .get_table_by_id(*id)
+                    .is_some_and(|(_, t)| t.declared_columns().has_column(name)),
+                DependencyIdentity::ForeignTable(id) => context
+                    .foreign_table_by_id(*id)
+                    .is_some_and(|t| t.columns().has_column(name)),
+                _ => false,
+            })
+        });
+        self.required.retain(|name| {
+            parents.iter().any(|id| {
+                match id {
+                    DependencyIdentity::Table(id) => context
+                        .get_table_by_id(*id)
+                        .map(|(_, t)| t.declared_columns()),
+                    DependencyIdentity::ForeignTable(id) => {
+                        context.foreign_table_by_id(*id).map(|t| t.columns())
+                    }
+                    _ => None,
+                }
+                .is_some_and(|columns| {
+                    columns
+                        .get_column_def(name)
+                        .is_some_and(ColumnDefinition::has_inheritable_not_null)
+                })
+            })
+        });
+        self.checks.retain(|name| {
+            parents.iter().any(|id| match id {
+                DependencyIdentity::Table(id) => context
+                    .get_table_by_id(*id)
+                    .is_some_and(|(_, t)| t.checks().any(|c| c.name() == name && !c.no_inherit())),
+                DependencyIdentity::ForeignTable(id) => {
+                    context.foreign_table_by_id(*id).is_some_and(|t| {
+                        t.checks()
+                            .iter()
+                            .any(|c| c.name() == name && !c.no_inherit())
+                    })
+                }
+                _ => false,
+            })
+        });
+    }
+
+    pub(crate) fn rename_check(&mut self, old: &str, new: &str) {
+        if self.checks.remove(old) {
+            self.checks.insert(new.to_owned());
+        }
+    }
+
+    pub(crate) fn rename(&mut self, rename: &ColumnRename) {
+        if self.required.remove(rename.requested()) {
+            self.required.insert(rename.destination().clone());
+        }
+        if self.columns.remove(rename.requested()) {
+            self.columns.insert(rename.destination().clone());
+        }
+    }
+
+    pub(crate) fn remove(&mut self, name: &ColumnName) {
+        self.columns.remove(name);
+        self.required.remove(name);
+    }
+
+    pub(crate) fn from_columns(inherited: &ColumnCollection, local: &ColumnCollection) -> Self {
+        let columns = inherited
+            .named_columns()
+            .filter(|(name, _)| !local.has_column(name))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let required = inherited
+            .named_columns()
+            .filter(|(name, column)| {
+                column.has_inheritable_not_null()
+                    && !local
+                        .get_column_def(name)
+                        .is_some_and(ColumnDefinition::has_inheritable_not_null)
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        Self {
+            columns,
+            required,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Relation {
+    inherited: InheritedDeclarations,
     parents: Vec<DependencyIdentity>,
     of_type: Option<TypeReference>,
     unlogged: bool,
@@ -328,6 +470,10 @@ impl KeyModifiers {
 }
 
 impl Relation {
+    pub(super) const fn origins_mut(&mut self) -> &mut InheritedDeclarations {
+        &mut self.inherited
+    }
+
     pub(crate) const fn valid(&self) -> bool {
         self.failures.is_empty()
     }
@@ -991,6 +1137,7 @@ impl CreateTable {
                 context,
             )?;
         } else {
+            relation.inherited = InheritedDeclarations::from_columns(&columns, &self.columns);
             columns.merge_foreign_declarations(
                 std::mem::take(&mut self.columns),
                 &overrides,
@@ -1039,6 +1186,7 @@ impl CreateTable {
                     .push(format!("conflicting inherited check {}", check.name()));
                 continue;
             }
+            relation.inherited.checks.insert(check.name().to_owned());
             self.record_declared_constraint(&Constraint::check(&check))?;
         }
         Ok(())
@@ -1079,6 +1227,32 @@ struct PartitionRow {
     alias: AliasName,
     columns: ColumnCollection,
 }
+impl CheckConstraint {
+    pub(crate) fn bind_inherited(
+        &self,
+        owner: &DependencyIdentity,
+        context: &impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        match owner {
+            DependencyIdentity::Table(id) => {
+                let (_, table) = context.get_table_by_id(*id).expect("visible child");
+                PartitionRow::new(table.definition()).bind(self.clone())
+            }
+            DependencyIdentity::ForeignTable(id) => {
+                let binding = context
+                    .foreign_table_binding(*id)
+                    .expect("visible foreign child");
+                let table = binding.definition().for_alter_analysis(binding.name());
+                let mut check = self.clone();
+                check.bind_foreign_row();
+                check.walk(&mut table.destination_row(None))?;
+                Ok(check)
+            }
+            _ => unreachable!("inheritance child"),
+        }
+    }
+}
+
 impl PartitionRow {
     fn new(table: &CreateTable) -> Self {
         Self {
@@ -1923,6 +2097,15 @@ pub struct TypedTableChange {
 }
 
 impl CreateTable {
+    pub(crate) fn origins(&self) -> Option<&InheritedDeclarations> {
+        Some(&self.relation.as_ref()?.inherited)
+    }
+    pub(crate) fn set_origins(&mut self, origins: &InheritedDeclarations) {
+        self.relation
+            .get_or_insert_default()
+            .inherited
+            .clone_from(origins);
+    }
     pub(super) fn change_parent(&mut self, change: &InheritanceChange) {
         let parent = change.parent.as_ref().expect("validated parent");
         let parents = &mut self.relation.get_or_insert_default().parents;

@@ -14,7 +14,7 @@ use crate::{
     sem::{
         ActivationChange, ActivationSelector, AlterColumnAttributes, AlterColumnType,
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnAttributeAction,
-        ColumnDefinition, ColumnDrop, ColumnRename, DefaultColumnConstraint,
+        ColumnDefinition, ColumnDrop, ColumnRename, DefaultColumnConstraint, DescendantChange,
         ForeignTableDefinition, ForeignTableId, GeneratedColumnConstraint, InheritanceChange, Kind,
         OwnerSpecification, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, TypeStorage,
         create_foreign_table::ForeignChecks,
@@ -166,9 +166,13 @@ pub enum ForeignAction {
 
 /// Bound actions in SQL source order, after PostgreSQL pass ordering.
 #[derive(Clone, Debug)]
-pub struct ForeignActions(IVec<ForeignAction>);
+pub struct ForeignActions(IVec<ForeignAction>, Vec<DescendantChange>);
 
 impl ForeignActions {
+    pub(crate) const fn descendants_mut(&mut self) -> &mut Vec<DescendantChange> {
+        &mut self.1
+    }
+
     fn iter(&self) -> std::slice::Iter<'_, ForeignAction> {
         self.0.iter()
     }
@@ -232,6 +236,7 @@ impl ForeignActions {
         actions.sort_by_key(|(index, _)| *index);
         Ok(Ok(Self(
             actions.into_iter().map(|(_, action)| action).collect(),
+            Vec::new(),
         )))
     }
 }
@@ -292,6 +297,7 @@ impl ForeignActions {
                 catalog.activate_foreign_triggers(change)?;
             }
         }
+        catalog.publish_descendants(&self.1)?;
         Ok(())
     }
 }
@@ -375,6 +381,20 @@ impl AlterForeignTable {
             Ok(actions) => actions,
             Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
         };
+        if ast.local_not_null(context, &DependencyIdentity::foreign_table(table.id())) {
+            for action in actions.iter() {
+                if let ForeignAction::Nullability(key, true) = action
+                    && let Some(previous) = context.foreign_table(&name)
+                    && previous
+                        .columns()
+                        .get_column_def(key)
+                        .is_some_and(|c| c.is_not_null() != Some(true))
+                    && let Some(column) = table.columns.get_column_mut(key)
+                {
+                    column.exclude_required_children();
+                }
+            }
+        }
         let mut failures = Vec::new();
         table.bind_expressions(context, &mut failures, actions.column_rename())?;
         if let Some(problem) = failures.into_iter().next() {
@@ -606,6 +626,7 @@ impl ForeignTableDefinition {
             return Ok(Err(ForeignAlterProblem::duplicate_column(&new)));
         }
         self.columns.rename_column(&rename);
+        self.inherited.rename(&rename);
 
         self.column_options.rename(&rename);
         for (name, _) in &mut self.storage {
@@ -972,7 +993,9 @@ impl ForeignTableDefinition {
         let Some(index) = self.parents.iter().position(|id| id == &parent.id) else {
             return Ok(Err(ForeignAlterProblem::inheritance(&parent.name)));
         };
-        Ok(Ok(ForeignAction::detach(self.parents.remove(index))))
+        let removed = self.parents.remove(index);
+        self.inherited.retain_sources(&self.parents, context);
+        Ok(Ok(ForeignAction::detach(removed)))
     }
 }
 
@@ -1255,6 +1278,7 @@ impl ForeignTableDefinition {
         self.checks.remove_referencing(self.id, &names)?;
         for key in &names {
             self.columns.remove_column(key);
+            self.inherited.remove(key);
         }
         self.column_options.remove(&names);
         self.storage.retain(|(key, _)| !names.contains(key));

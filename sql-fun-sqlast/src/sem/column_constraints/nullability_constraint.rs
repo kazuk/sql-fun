@@ -76,6 +76,10 @@ impl ColumnNullabilityConstraint {
         self.no_inherit
     }
 
+    pub(crate) const fn exclude_children(&mut self) {
+        self.no_inherit = true;
+    }
+
     pub(crate) const fn mark_validated(&mut self) {
         self.validated = Some(true);
     }

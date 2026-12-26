@@ -13,11 +13,11 @@ use crate::{
         ColumnCollection, ColumnConstraint, ColumnDefinition, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames, ConstraintTarget,
         CreateIndex, CreateSequence, CreateTable, DropTable, ForeignKeyColumnConstraint,
-        ForeignKeyConstraint, ForeignTableDefinition, IndexStorageParameter, InsertArbiter,
-        ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification, PartitionChange,
-        PartitionStrategy, ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr,
-        SequenceId, SourcePathWithSpan, TableExpression, TableId, TablePartitionBound,
-        TriggerReferences, TypeReference,
+        ForeignKeyConstraint, ForeignTableDefinition, IndexStorageParameter, InheritedDeclarations,
+        InsertArbiter, ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification,
+        PartitionChange, PartitionStrategy, ReplicaIdentity, RuleIdentity, RuleReferences,
+        SemScalarExpr, SequenceId, SourcePathWithSpan, TableExpression, TableId,
+        TablePartitionBound, TriggerReferences, TypeReference,
     },
 };
 
@@ -26,6 +26,10 @@ use crate::{
 pub struct Table(CreateTable);
 
 impl Table {
+    pub(crate) fn set_origins(&mut self, origins: &InheritedDeclarations) {
+        self.0.set_origins(origins);
+    }
+
     pub(crate) fn indexed_inline(&self, name: &ConstraintName) -> Option<&ColumnConstraint> {
         self.0.indexed_inline(name)
     }

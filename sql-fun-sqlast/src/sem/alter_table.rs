@@ -4,7 +4,8 @@ use crate::{
     ast::AlterRelationKind,
     names::ConstraintName,
     sem::{
-        AlterForeignTable, InheritanceChange, PartitionChange, SemAst, TableId, TypedTableChange,
+        AlterForeignTable, DescendantChange, InheritanceChange, PartitionChange, SemAst, TableId,
+        TypedTableChange,
     },
 };
 
@@ -161,6 +162,10 @@ pub struct AlterTable {
     implicit_indexes: Vec<CreateIndex>,
     #[getter(skip)]
     schema_move: Option<Box<TableSchemaMove>>,
+    #[getter(skip)]
+    descendants: Vec<DescendantChange>,
+    #[getter(skip)]
+    local_not_null: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -317,6 +322,18 @@ impl AlterTable {
             return AnalysisError::raise_unexpected_input("statement and context dialects differ");
         }
         if let Some(change) = AlterForeignTable::analyze(relation, &mut context)? {
+            if let AlterForeignTable::Apply(table, _) = &change
+                && (!table.parents().is_empty()
+                    || !context
+                        .inheritance_children(&DependencyIdentity::foreign_table(table.id()))
+                        .is_empty())
+            {
+                let source = context.get_source_path_with_span().cloned();
+                let statement = context.execute_table_alter(
+                    TableAlterRequest::new(relation, source.as_ref(), false).with_foreign(change),
+                )?;
+                return Ok(AstAndContextPair::new(statement, context));
+            }
             return Ok(AstAndContextPair::new(
                 SemAst::AlterForeignTable(Box::new(change)),
                 context,
@@ -503,6 +520,20 @@ impl AlterTable {
         result.skipped = passes.iter().all(Self::is_no_op);
         result.passes = passes;
         result
+    }
+
+    pub(crate) const fn set_local_not_null(&mut self) {
+        self.local_not_null = true;
+    }
+    pub(crate) const fn local_not_null(&self) -> bool {
+        self.local_not_null
+    }
+
+    pub(crate) fn descendants(&self) -> &[DescendantChange] {
+        &self.descendants
+    }
+    pub(crate) const fn descendants_mut(&mut self) -> &mut Vec<DescendantChange> {
+        &mut self.descendants
     }
 
     pub(crate) fn passes(&self) -> &[Self] {
@@ -730,6 +761,8 @@ impl AlterTable {
             passes: Vec::new(),
             implicit_indexes: Vec::new(),
             schema_move: None,
+            descendants: Vec::new(),
+            local_not_null: false,
         }
     }
 }

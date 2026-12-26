@@ -11,7 +11,7 @@ pub use self::{
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect},
     catalog_objects::Table,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ImplicitChange,
@@ -348,8 +348,8 @@ impl Constraint {
 
 #[derive(Default)]
 pub(crate) struct ConstraintNames {
-    occurrences: HashMap<crate::names::ConstraintName, usize>,
-    first_duplicate: Option<crate::names::ConstraintName>,
+    occurrences: HashMap<ConstraintName, usize>,
+    first_duplicate: Option<ConstraintName>,
 }
 
 impl ConstraintNames {

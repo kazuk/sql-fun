@@ -1,5 +1,6 @@
 //! PostgreSQL constraint-change analysis.
 
+use crate::sem::CreateIndex;
 use ::sql_fun_core::{PostgresVersion, analysis_problem::AlterConstraintReason};
 
 use crate::{
@@ -784,7 +785,7 @@ impl AlterConstraint {
         id: TableId,
         old: &ConstraintName,
         new: &ConstraintName,
-    ) -> Result<Option<crate::sem::CreateIndex>, AnalysisError> {
+    ) -> Result<Option<CreateIndex>, AnalysisError> {
         let owner = DependencyIdentity::Constraint(id, old.clone());
         let Some(definition) = context
             .registered_dependents(&owner)

@@ -1,4 +1,3 @@
-use crate::names::ConstraintName;
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Table, Type},
@@ -23,11 +22,12 @@ use crate::{
         trigger_info::DependentTrigger,
         type_info::composite_member_base,
     },
-    names::{ColumnName, FullName, OperatorName},
+    names::{ColumnName, ConstraintName, FullName, OperatorName},
     sem::{
-        AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop,
-        ColumnReferenceKind, ConstraintTarget, CreateCompositeType, CreateRule, CreateTableAs,
-        DropDependency, DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
+        AccessMethodKind, AlterTable, AnalysisError, CascadeTarget, ColumnCollection,
+        ColumnConstraint, ColumnDrop, ColumnReferenceKind, Constraint, ConstraintTarget,
+        CreateCompositeType, CreateRule, CreateTableAs, DropDependency,
+        DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, ForeignTableId, IndexId, OperatorFamilyKey, OperatorIdentity,
         OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SemanticVisitor,
         SequenceId, TableExpression, TableId, TextSearchConfigurationId, TypeReference, ViewId,
@@ -6826,7 +6826,7 @@ mod tests {
 impl SchemaFileContext {
     pub(super) fn rename_table_constraint(
         &mut self,
-        statement: &crate::sem::AlterTable,
+        statement: &AlterTable,
         id: TableId,
         old: &ConstraintName,
         new: &ConstraintName,
@@ -6838,15 +6838,13 @@ impl SchemaFileContext {
         let mut table = table.clone();
         let mut referenced = None;
         let action: Arc<dyn CatalogDependent> =
-            if let Some(crate::sem::Constraint::Foreign(key)) = table.constraint(old) {
+            if let Some(Constraint::Foreign(key)) = table.constraint(old) {
                 referenced = key.target_table_id();
                 Arc::new(RegisteredForeignKey {
                     table: id,
                     identity: ForeignKeyIdentity::Table(new.clone()),
                 })
-            } else if let Some(crate::sem::ColumnConstraint::ForeignKey(key)) =
-                table.indexed_inline(old)
-            {
+            } else if let Some(ColumnConstraint::ForeignKey(key)) = table.indexed_inline(old) {
                 referenced = key.primary_key_table_id();
                 Arc::new(RegisteredForeignKey {
                     table: id,

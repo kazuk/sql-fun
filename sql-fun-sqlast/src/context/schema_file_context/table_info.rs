@@ -18,7 +18,7 @@ use crate::{
             layered_map::{Definition, LayeredCatalogMap, RekeyError},
         },
     },
-    names::{ColumnName, FullName, LocalName, TableName},
+    names::{ColumnName, ConstraintName, FullName, LocalName, TableName},
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
@@ -174,10 +174,10 @@ impl CatalogDependent for UnnamedCheck {
 }
 
 #[derive(Debug)]
-pub(super) struct NamedCheck(TableId, crate::names::ConstraintName);
+pub(super) struct NamedCheck(TableId, ConstraintName);
 
 impl NamedCheck {
-    pub(super) const fn new(table: TableId, name: crate::names::ConstraintName) -> Self {
+    pub(super) const fn new(table: TableId, name: ConstraintName) -> Self {
         Self(table, name)
     }
 }
@@ -1359,7 +1359,7 @@ impl SchemaFileContext {
                 .apply_table_rename(alter_table, destination)
                 .map_err(Into::into);
         }
-        if let Some(crate::sem::AlterObjSubCommand::RenameConstraint(old, new, tables, index)) =
+        if let Some(AlterObjSubCommand::RenameConstraint(old, new, tables, index)) =
             alter_table.constraint_rename()
         {
             if let Some(index) = index {

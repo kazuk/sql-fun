@@ -130,6 +130,7 @@ pub(crate) use crate::create_access_method::CreateAccessMethod;
 use crate::{
     StringSpan,
     ast::projection::ProjectionError,
+    names::ConstraintName,
     syn::{self, Opt, ScanToken},
 };
 use ::sql_fun_core::IVec;
@@ -351,7 +352,7 @@ pub(crate) enum AlterCommand {
     AddColumn(Column),
     AlterColumn(String, Column),
     RenameColumn(String, String),
-    RenameConstraint(crate::names::ConstraintName, crate::names::ConstraintName),
+    RenameConstraint(ConstraintName, ConstraintName),
     DropColumn(String),
     Unsupported(String),
 }

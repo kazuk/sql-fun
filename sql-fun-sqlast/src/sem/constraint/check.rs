@@ -1,10 +1,9 @@
-use crate::names::ConstraintName;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
     },
     catalog_objects::Table,
-    names::TableName,
+    names::{ConstraintName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckColumnConstraint, ColumnRename, CommonType,
         ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr, SemanticVisitorMut,

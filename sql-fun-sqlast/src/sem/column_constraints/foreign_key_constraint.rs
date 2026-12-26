@@ -1,11 +1,10 @@
-use crate::names::ConstraintName;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Deferrability, ForeignKeyAction,
         ForeignKeyMatchType, TableConstraint as AstTableConstraint, Validity,
     },
     context::{ParseContext, dependency::DependencyIdentity},
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
         ForeignKeyIndexScope, ForeignKeyTarget, IndexId, SemanticVisitor, SupportingIndex, TableId,

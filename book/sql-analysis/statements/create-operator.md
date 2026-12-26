@@ -30,6 +30,11 @@ An invalid definition reports an
 [`invalid_operator_declaration` diagnostic](../../diagnostics/invalid_operator_declaration.md)
 and leaves the catalog unchanged.
 
+After `ALTER SCHEMA … RENAME TO`, sql-fun can resolve an operator under
+its new schema name while its commutator still refers to the old name.
+This also affects operators that are their own commutator. See
+[issue #1940](https://github.com/kazuk/sql-fun/issues/1940).
+
 sql-fun retains the `RESTRICT` and `JOIN` planner function names, including
 schema qualification and quoted identifiers. Analysis accepts these options
 when the functions are absent from the analysis catalog and skips checking

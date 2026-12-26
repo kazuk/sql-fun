@@ -5,8 +5,8 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
-        Cast, ForeignDataWrapper, ForeignTable, Function, Index, Operator, Sequence, Table, Type,
-        View,
+        Cast, ForeignDataWrapper, ForeignServer, ForeignTable, Function, Index, Operator, Sequence,
+        Table, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -808,7 +808,8 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
         self.user_mappings.remove(key, self.source.as_ref());
     }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
-        let id = self.foreign_servers.insert(definition);
+        let installed = ForeignServer::from_foreign_server_definition(definition, self);
+        let id = self.foreign_servers.insert(installed);
         self.ownership.insert(&id.ownership());
     }
 }

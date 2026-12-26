@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::{
-    catalog_objects::ForeignDataWrapper,
+    catalog_objects::{ForeignDataWrapper, ForeignServer},
     context::{
         ExtensionInfoRead, ForeignDataWrapperId, ForeignServerBinding, ForeignServerId,
         ParseContext,
@@ -67,9 +67,11 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
         self.clear_dependencies(&DependencyIdentity::user_mapping(key));
     }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
-        let id = self.inner.catalog.foreign_servers.insert(definition);
+        let installed = ForeignServer::from_foreign_server_definition(definition, self);
+        let wrapper_id = installed.wrapper_id();
+        let id = self.inner.catalog.foreign_servers.insert(installed);
         self.register_dependency(
-            DependencyIdentity::foreign_data_wrapper(definition.wrapper_id()),
+            DependencyIdentity::foreign_data_wrapper(wrapper_id),
             DependentForeignData::Server(id).registration(DependencyKind::Normal),
         );
         let owned = id.ownership();

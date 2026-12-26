@@ -70,10 +70,11 @@ CREATE TABLE added_parent (id integer);
 ALTER TABLE added_parent ADD UNIQUE (id);
 CREATE UNIQUE INDEX independent_added ON added_parent (id);
 
-CREATE TABLE rename_parent(i integer CONSTRAINT original_pk PRIMARY KEY,
+CREATE TABLE rename_parent(i integer CONSTRAINT original_pk PRIMARY KEY);
+CREATE TABLE rename_tree(i integer,
     CONSTRAINT positive CHECK (i > 0)) PARTITION BY RANGE (i);
-CREATE TABLE rename_part PARTITION OF rename_parent DEFAULT;
-ALTER TABLE rename_parent RENAME CONSTRAINT positive TO inherited_check;
+CREATE TABLE rename_part PARTITION OF rename_tree DEFAULT;
+ALTER TABLE rename_tree RENAME CONSTRAINT positive TO inherited_check;
 ALTER TABLE rename_parent RENAME CONSTRAINT original_pk TO renamed_pk;
 ALTER INDEX renamed_pk RENAME TO final_pk;
 CREATE TABLE rename_child(i integer CONSTRAINT original_fk REFERENCES rename_parent);

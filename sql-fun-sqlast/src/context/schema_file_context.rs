@@ -99,10 +99,9 @@ use crate::{
 
 use self::{
     layered_map::{
-        EventTriggerCatalog, LanguageCatalog, LayeredCatalogMap, RuleCatalog, TransformCatalog,
-        TriggerCatalog, routine_catalog::RoutineCatalog,
+        EventTriggerCatalog, LanguageCatalog, LargeObjectCatalog, LayeredCatalogMap, RuleCatalog,
+        TransformCatalog, TriggerCatalog, routine_catalog::RoutineCatalog,
     },
-    ownership::LargeObjectDeclarations,
     table_info::TableDefinitionCollection,
 };
 use crate::context::type_info::{GeneratedArrayNames, TypeMap};
@@ -199,7 +198,7 @@ pub(super) struct SchemaCatalog {
     renamed_relations: std::collections::HashSet<FullName>,
     rules: RuleCatalog,
     ownership: OwnershipCatalog,
-    large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
+    large_objects: LargeObjectCatalog,
     languages: LanguageCatalog,
     event_triggers: EventTriggerCatalog,
     foreign_data_wrappers: WrapperCatalog,
@@ -334,7 +333,7 @@ impl SchemaCatalog {
             renamed_relations: std::collections::HashSet::new(),
             rules: RuleCatalog::new(base),
             ownership: Default::default(),
-            large_objects: Default::default(),
+            large_objects: LargeObjectCatalog::new(base),
             languages: LanguageCatalog::new(base),
             event_triggers: EventTriggerCatalog::new(base),
             foreign_data_wrappers: WrapperCatalog::new(base),

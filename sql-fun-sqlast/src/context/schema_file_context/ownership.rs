@@ -54,17 +54,10 @@ mod test_roles_are_retained_in_the_selected_catalog {
         assert_eq!(frozen.role_by_name("alice").map(Role::name), Some("alice"));
     }
 }
-#[derive(Clone, Debug, Default)]
-pub(super) struct LargeObjectDeclarations {
-    privileges: Vec<ObjectPrivilegeDeclaration>,
-}
 
 impl OwnershipInfoRead for SchemaCatalog {
     fn large_object_privilege_declarations(&self, oid: u32) -> &[ObjectPrivilegeDeclaration] {
-        self.large_objects.get(&oid).map_or_else(
-            || self.base.large_object_privilege_declarations(oid),
-            |declarations| declarations.privileges.as_slice(),
-        )
+        self.large_objects.declarations(oid)
     }
 
     fn schema_routine_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
@@ -686,18 +679,7 @@ impl SchemaFileContext {
         }
         let declaration = change.declaration();
         for &oid in change.large_object_targets() {
-            let catalog = &mut *self.inner.catalog;
-            let declarations =
-                catalog
-                    .large_objects
-                    .entry(oid)
-                    .or_insert_with(|| LargeObjectDeclarations {
-                        privileges: catalog
-                            .base
-                            .large_object_privilege_declarations(oid)
-                            .to_vec(),
-                    });
-            declarations.privileges.push(declaration.clone());
+            self.inner.catalog.large_objects.append(oid, declaration);
         }
         for identity in change.targets() {
             match identity {

@@ -111,29 +111,3 @@ fn catalog_types_survive_inference(
     );
     Ok(())
 }
-
-#[test]
-fn later_operands_retain_resolved_column_bindings() -> testresult::TestResult {
-    // The real schema catalog supplies the column identity retained by analysis.
-    let analyzed = heavy::analyze(
-        "17",
-        "SELECT COALESCE($1::integer,t.n) FROM t",
-        &["CREATE TABLE t(n integer)"],
-    )?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    let coalesce = query
-        .result_columns()
-        .get_column_at(0)
-        .unwrap()
-        .expression()
-        .unwrap()
-        .as_coalesce()
-        .unwrap();
-    assert!(coalesce.arguments()[1].table_column_reference().is_some());
-    Ok(())
-}

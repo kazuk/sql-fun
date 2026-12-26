@@ -4,7 +4,7 @@ mod conflict_info;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::{Cast, ForeignTable, Function, Index, Operator, Table, Type, View},
+    catalog_objects::{Cast, ForeignTable, Function, Index, Operator, Sequence, Table, Type, View},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
@@ -91,7 +91,7 @@ pub struct TestContext<Constraints> {
     view_merge_support: HashMap<FullName, ViewMergeSupport>,
     function_definitions: HashMap<FullName, FunctionOverloadCollection>,
     aggregate_functions: HashSet<FullName>,
-    sequence_definitions: HashMap<FullName, CreateSequence>,
+    sequence_definitions: HashMap<FullName, Sequence>,
     function_row_properties: HashMap<(FullName, OverloadVariant), bool>,
     alter_tables: Vec<AlterTable>,
     drop_tables: Vec<DropTable>,
@@ -498,13 +498,13 @@ impl<Constraints: std::fmt::Debug> TypeInfoRead for TestContext<Constraints> {
 }
 
 impl<Constraints: std::fmt::Debug> SequenceInfoRead for TestContext<Constraints> {
-    fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+    fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &Sequence)> {
         self.sequence_definitions
             .iter()
             .find(|(_, sequence)| sequence.id() == id)
     }
 
-    fn get_sequence_impl(&self, key: &FullName) -> Option<&CreateSequence> {
+    fn get_sequence_impl(&self, key: &FullName) -> Option<&Sequence> {
         self.sequence_definitions.get(key)
     }
 }
@@ -1035,8 +1035,9 @@ impl SequenceInfoWrite for TestParseContext {
         create_sequence: &CreateSequence,
     ) -> Result<Self, AnalysisError> {
         let key = self.apply_default_schema(create_sequence.name())?;
-        self.sequence_definitions
-            .insert(key.clone(), create_sequence.with_catalog_name(&key));
+        let sequence =
+            Sequence::from_create_sequence(&create_sequence.with_catalog_name(&key), &self);
+        self.sequence_definitions.insert(key, sequence);
         Ok(self)
     }
 }

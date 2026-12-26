@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::{Function, Index, Operator, Table, Type},
+    catalog_objects::{Function, Index, Operator, Sequence, Table, Type},
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
         ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -26,9 +26,9 @@ use crate::{
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
-        CreateSequence, ExactFunction, FunctionOverloadCollection, Kind, LanguageDefinition,
-        SourcePathWithSpan, TypeReference, expand_operator_search_path,
-        expand_relation_search_path, expand_search_path_inst, expand_type_search_path,
+        ExactFunction, FunctionOverloadCollection, Kind, LanguageDefinition, SourcePathWithSpan,
+        TypeReference, expand_operator_search_path, expand_relation_search_path,
+        expand_search_path_inst, expand_type_search_path,
     },
 };
 
@@ -317,7 +317,7 @@ pub trait BaseParseContext:
     }
 
     /// get `CREATE SEQUENCE` statement by sequence name
-    fn get_sequence(&self, seq_name: &FullName) -> Option<&CreateSequence> {
+    fn get_sequence(&self, seq_name: &FullName) -> Option<&Sequence> {
         expand_relation_search_path(self, seq_name, |key| self.get_sequence_impl(key))
     }
 

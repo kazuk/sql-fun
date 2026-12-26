@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::Table,
+    catalog_objects::{Sequence, Table},
     names::{FullName, TableName},
     sem::{AlterSequence, AnalysisError, CreateSequence, DropSequence, SequenceId, TableId},
 };
@@ -7,22 +7,22 @@ use crate::{
 /// get sequence definition
 pub trait SequenceInfoRead {
     /// Resolve a sequence identity in the effective catalog.
-    fn get_sequence_by_id(&self, _id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+    fn get_sequence_by_id(&self, _id: SequenceId) -> Option<(&FullName, &Sequence)> {
         None
     }
 
     /// Enumerate sequences owned by the bound table.
-    fn sequences_owned_by_table(&self, _id: TableId) -> Vec<CreateSequence> {
+    fn sequences_owned_by_table(&self, _id: TableId) -> Vec<Sequence> {
         Vec::new()
     }
 
     /// Sequences dependent on the relation currently visible under this name.
-    fn sequences_owned_by(&self, _table: &TableName) -> Vec<CreateSequence> {
+    fn sequences_owned_by(&self, _table: &TableName) -> Vec<Sequence> {
         Vec::new()
     }
 
     /// Resolve a table's retained serial sequence references in table order.
-    fn serial_sequences_for_table(&self, table: &Table) -> Vec<&CreateSequence> {
+    fn serial_sequences_for_table(&self, table: &Table) -> Vec<&Sequence> {
         table
             .generated_sequence_ids()
             .filter_map(|id| {
@@ -33,8 +33,8 @@ pub trait SequenceInfoRead {
             .collect()
     }
 
-    /// get `CREATE SEQUENCE` statement by full name
-    fn get_sequence_impl(&self, key: &FullName) -> Option<&CreateSequence>;
+    /// Get an installed sequence by full name.
+    fn get_sequence_impl(&self, key: &FullName) -> Option<&Sequence>;
 }
 
 #[cfg(test)]

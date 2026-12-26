@@ -1,17 +1,14 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::{
-    catalog_objects::{Index, Table, Type},
+    catalog_objects::{Index, Sequence, Table, Type},
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, RuleCatalog,
         ServerCatalog, TriggerCatalog, TypeId, WrapperCatalog,
         schema_file_context::layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
     },
     names::FullName,
-    sem::{
-        CreateSequence, OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId,
-        TypeReference,
-    },
+    sem::{OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId, TypeReference},
 };
 use std::sync::Arc;
 
@@ -498,7 +495,7 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::SequenceInfoRead for $context {
-            fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+            fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &Sequence)> {
                 self.$catalog().get_sequence_by_id(id)
             }
 
@@ -506,21 +503,21 @@ macro_rules! forward_catalog_reads {
             fn sequences_owned_by_table(
                 &self,
                 id: crate::sem::TableId,
-            ) -> Vec<crate::sem::CreateSequence> {
+            ) -> Vec<Sequence> {
                 crate::context::SequenceInfoRead::sequences_owned_by_table(self.$catalog(), id)
             }
 
             fn sequences_owned_by(
                 &self,
                 table: &crate::names::TableName,
-            ) -> Vec<crate::sem::CreateSequence> {
+            ) -> Vec<Sequence> {
                 crate::context::SequenceInfoRead::sequences_owned_by(self.$catalog(), table)
             }
 
             fn get_sequence_impl(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::CreateSequence> {
+            ) -> Option<&Sequence> {
                 crate::context::SequenceInfoRead::get_sequence_impl(self.$catalog(), name)
             }
         }

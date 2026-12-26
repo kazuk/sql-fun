@@ -1,6 +1,6 @@
 use crate::{
     ast::ObjectKind,
-    catalog_objects::{ForeignTable, Type},
+    catalog_objects::{ForeignTable, Sequence, Type},
     context::{
         ExtensionInfoRead, ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite,
         FrozenBaseContext, GetSourcePathWithSpanOpt, TypeInfoRead, TypeInfoWrite,
@@ -225,9 +225,13 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         catalog.store_type_definition(table.name(), row);
         if previous.is_none() {
             for sequence in table.sequences() {
-                catalog.store_sequence(sequence.name(), sequence);
+                let installed_sequence = Sequence::from_create_sequence(sequence, self);
+                self.inner
+                    .catalog
+                    .store_sequence(sequence.name(), &installed_sequence);
             }
         }
+        let catalog = &mut self.inner.catalog;
         catalog.ensure_generated_array(table.name());
         let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(table.name(), false));
         let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(table.name(), true));

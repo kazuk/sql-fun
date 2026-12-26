@@ -4,7 +4,7 @@ mod drop_table_tests;
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{ForeignTable, Index, Table},
+    catalog_objects::{ForeignTable, Index, Sequence, Table},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
@@ -1504,7 +1504,10 @@ impl SchemaFileContext {
             self.store_created_index(&Index::from_create_index(index, self))?;
         }
         for sequence in alter_table.addition_sequences() {
-            self.inner.catalog.store_sequence(sequence.name(), sequence);
+            let installed = Sequence::from_create_sequence(sequence, self);
+            self.inner
+                .catalog
+                .store_sequence(sequence.name(), &installed);
         }
         self.apply_registered_constraint_changes(alter_table, table.id())?;
         self.register_new_foreign_keys(&table, Some(&previous_table));

@@ -16,7 +16,7 @@ use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Function, Index, Operator, Table, Type, View},
+    catalog_objects::{Cast, Function, Index, Operator, Sequence, Table, Type, View},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -28,13 +28,12 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        CreateSchema, CreateSequence, CreateTrigger, DatabaseCollation, FunctionOverloadCollection,
-        InsertConflict, Kind, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
-        PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
-        TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
-        ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
-        infer_from_catalog, load_operator_families,
+        CreateSchema, CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict,
+        Kind, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
+        OperatorLinks, OverloadVariant, OwnedObjectDefinition, PhysicalTypeLayout, Role,
+        SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
+        TypeReference, TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport,
+        ViewUpdateSupport, infer_from_catalog, load_operator_families,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
     },
@@ -587,7 +586,7 @@ impl IndexInfoRead for BaseContext {
 }
 
 impl SequenceInfoRead for BaseContext {
-    fn get_sequence_impl(&self, _seq_name: &FullName) -> Option<&CreateSequence> {
+    fn get_sequence_impl(&self, _seq_name: &FullName) -> Option<&Sequence> {
         None
     }
 }

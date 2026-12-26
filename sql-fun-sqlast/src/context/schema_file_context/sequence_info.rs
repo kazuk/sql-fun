@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::Sequence,
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ObjectInfoRead, ParseContext,
         SequenceInfoRead, SequenceInfoWrite, TableInfoRead, ViewInfoRead,
@@ -44,7 +45,7 @@ impl std::fmt::Debug for SequenceDeletion {
     }
 }
 
-impl Definition<FullName> for CreateSequence {
+impl Definition<FullName> for Sequence {
     type Id = SequenceId;
     type Deletion = SequenceDeletion;
 
@@ -62,7 +63,7 @@ impl Definition<FullName> for CreateSequence {
 }
 
 impl SchemaCatalog {
-    fn sequence_owner(definition: &CreateSequence) -> Option<DependencyIdentity> {
+    fn sequence_owner(definition: &Sequence) -> Option<DependencyIdentity> {
         let column = definition.owning_column()?;
         if let Some(id) = definition.foreign_owner() {
             return Some(DependencyIdentity::ForeignTable(id));
@@ -76,10 +77,7 @@ impl SchemaCatalog {
         ))
     }
 
-    fn owned_sequences(
-        &self,
-        columns: impl Iterator<Item = DependencyIdentity>,
-    ) -> Vec<CreateSequence> {
+    fn owned_sequences(&self, columns: impl Iterator<Item = DependencyIdentity>) -> Vec<Sequence> {
         let mut seen = HashSet::new();
         let mut sequences = Vec::new();
         for column in columns {
@@ -165,7 +163,7 @@ mod effective_sequence_ownership {
 }
 
 impl SequenceInfoRead for SchemaCatalog {
-    fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+    fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &Sequence)> {
         let (key, definition) = self.sequences.by_id(id)?;
         if self.sequence_visible(key) {
             Some((key, definition))
@@ -174,7 +172,7 @@ impl SequenceInfoRead for SchemaCatalog {
         }
     }
 
-    fn sequences_owned_by(&self, table: &TableName) -> Vec<CreateSequence> {
+    fn sequences_owned_by(&self, table: &TableName) -> Vec<Sequence> {
         if let Some(view) = self.get_view_impl(table.full_name()) {
             return self.owned_sequences(view.column_dependencies());
         }
@@ -184,7 +182,7 @@ impl SequenceInfoRead for SchemaCatalog {
         self.sequences_owned_by_table(table.id())
     }
 
-    fn sequences_owned_by_table(&self, id: TableId) -> Vec<CreateSequence> {
+    fn sequences_owned_by_table(&self, id: TableId) -> Vec<Sequence> {
         let Some((_, table)) = self.get_table_by_id(id) else {
             return Vec::new();
         };
@@ -195,7 +193,7 @@ impl SequenceInfoRead for SchemaCatalog {
         )
     }
 
-    fn get_sequence_impl(&self, key: &FullName) -> Option<&CreateSequence> {
+    fn get_sequence_impl(&self, key: &FullName) -> Option<&Sequence> {
         if !self.sequence_visible(key) {
             return None;
         }
@@ -273,9 +271,9 @@ impl SequenceInfoWrite for SchemaFileContext {
         )? {
             return Ok(self);
         }
-        self.inner
-            .catalog
-            .store_sequence(&name, &create_sequence.with_catalog_name(&name));
+        let sequence =
+            Sequence::from_create_sequence(&create_sequence.with_catalog_name(&name), &self);
+        self.inner.catalog.store_sequence(&name, &sequence);
         self.record_named_extension_member(ObjectKind::SEQUENCE, &name);
         Ok(self)
     }
@@ -585,7 +583,7 @@ mod drop_sequence_tests {
 }
 
 impl SchemaCatalog {
-    pub(super) fn register_sequence_owner(&mut self, definition: &CreateSequence) {
+    pub(super) fn register_sequence_owner(&mut self, definition: &Sequence) {
         let sequence = DependencyIdentity::Sequence(definition.id());
         let next = Self::sequence_owner(definition);
         let current = self.dependency_targets(&sequence).iter().find(|target| {
@@ -680,7 +678,7 @@ impl CatalogDependent for ColumnDefault {
 }
 
 impl SchemaFileContext {
-    pub(super) fn store_owned_sequence_update(&mut self, sequence: &CreateSequence) {
+    pub(super) fn store_owned_sequence_update(&mut self, sequence: &Sequence) {
         let (key, _) = self
             .get_sequence_by_id(sequence.id())
             .expect("owned sequence has a current catalog key");
@@ -691,7 +689,7 @@ impl SchemaFileContext {
     pub(super) fn store_altered_sequence(
         &mut self,
         name: &FullName,
-        mut sequence: CreateSequence,
+        mut sequence: Sequence,
         alteration: &AlterSequence,
     ) -> Result<(), AnalysisError> {
         if !sequence.apply_alter_if_applicable(alteration)? {
@@ -757,7 +755,7 @@ impl SchemaCatalog {
         &mut self,
         old: &FullName,
         new: &FullName,
-        definition: &CreateSequence,
+        definition: &Sequence,
     ) -> Result<(), AnalysisError> {
         self.sequences.rekey(old, new)?;
         if old.schema() != new.schema()

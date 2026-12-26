@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::{
+    catalog_objects::ForeignDataWrapper,
     context::{
         ExtensionInfoRead, ForeignDataWrapperId, ForeignServerBinding, ForeignServerId,
         ParseContext,
@@ -81,20 +82,18 @@ impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
     fn foreign_data_wrapper_id(&self, name: &str) -> Option<ForeignDataWrapperId> {
         self.foreign_data_wrappers.id(name)
     }
-    fn foreign_data_wrapper_by_id(
-        &self,
-        id: ForeignDataWrapperId,
-    ) -> Option<&CreateForeignDataWrapper> {
+    fn foreign_data_wrapper_by_id(&self, id: ForeignDataWrapperId) -> Option<&ForeignDataWrapper> {
         self.foreign_data_wrappers.by_id(id)
     }
-    fn foreign_data_wrapper(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
+    fn foreign_data_wrapper(&self, name: &str) -> Option<&ForeignDataWrapper> {
         self.foreign_data_wrappers.get(name)
     }
 }
 
 impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
-        let id = self.inner.catalog.foreign_data_wrappers.insert(definition);
+        let installed = ForeignDataWrapper::from_create_foreign_data_wrapper(definition, &self);
+        let id = self.inner.catalog.foreign_data_wrappers.insert(installed);
         let wrapper = || DependentForeignData::Wrapper(id).registration(DependencyKind::Normal);
         if let Some(handler) = definition.handler() {
             self.register_dependency(DependencyIdentity::opaque(handler), wrapper());

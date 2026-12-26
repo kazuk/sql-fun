@@ -1,5 +1,6 @@
-use crate::sem::{
-    CreateForeignDataWrapper, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
+use crate::{
+    catalog_objects::ForeignDataWrapper,
+    sem::{CreateForeignDataWrapper, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity},
 };
 
 /// Identity of one wrapper creation across catalog layers.
@@ -35,14 +36,11 @@ pub trait ForeignDataWrapperInfoRead {
         None
     }
     /// Resolve a live dependency for diagnostics and description.
-    fn foreign_data_wrapper_by_id(
-        &self,
-        _id: ForeignDataWrapperId,
-    ) -> Option<&CreateForeignDataWrapper> {
+    fn foreign_data_wrapper_by_id(&self, _id: ForeignDataWrapperId) -> Option<&ForeignDataWrapper> {
         None
     }
     /// Look up a visible wrapper. Builtin-only catalogs contain no wrappers.
-    fn foreign_data_wrapper(&self, _name: &str) -> Option<&CreateForeignDataWrapper> {
+    fn foreign_data_wrapper(&self, _name: &str) -> Option<&ForeignDataWrapper> {
         None
     }
 }

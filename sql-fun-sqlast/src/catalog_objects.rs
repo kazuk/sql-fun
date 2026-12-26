@@ -1,6 +1,7 @@
 //! Installed catalog state.
 
 mod cast;
+mod foreign_data_wrapper;
 mod foreign_table;
 mod function;
 mod index;
@@ -13,6 +14,7 @@ mod view;
 
 pub use self::{
     cast::Cast,
+    foreign_data_wrapper::ForeignDataWrapper,
     foreign_table::ForeignTable,
     function::Function,
     index::Index,

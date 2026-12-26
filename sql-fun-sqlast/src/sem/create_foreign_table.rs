@@ -13,7 +13,7 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnDefinition,
         ColumnRename, Constraint, ConstraintNames, CreateSequence, Kind, OwnerSpecification,
-        PartitionChange, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
+        PartitionChange, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SourcePathWithSpan,
         TablePartitionBound, TriggerReferences, TypeStorage,
         create_table::{GeneratedSequences, InheritedDeclarations, Relation},
     },
@@ -72,6 +72,7 @@ pub struct ForeignTableDefinition {
     columns: ColumnCollection,
     parents: Vec<DependencyIdentity>,
     inherited: InheritedDeclarations,
+    inherited_alter_sources: Vec<SourcePathWithSpan>,
     like_sources: Vec<DependencyIdentity>,
     sequences: Vec<CreateSequence>,
     checks: ForeignChecks,
@@ -83,6 +84,13 @@ pub struct ForeignTableDefinition {
     column_options: ForeignColumnOptions,
 }
 impl ForeignTableDefinition {
+    pub(crate) fn record_inherited_alter(&mut self, source: &SourcePathWithSpan) {
+        source.append_distinct(&mut self.inherited_alter_sources);
+    }
+    pub(crate) fn inherited_alter_sources(&self) -> &[SourcePathWithSpan] {
+        &self.inherited_alter_sources
+    }
+
     pub(crate) const fn origins(&self) -> &InheritedDeclarations {
         &self.inherited
     }
@@ -171,8 +179,10 @@ impl ForeignTableDefinition {
         &self.checks.items
     }
     pub(crate) fn rename_check(&mut self, position: usize, new: &ConstraintName) {
-        self.inherited
-            .rename_check(self.checks.items[position].name(), new.as_str());
+        self.inherited.rename_check(
+            &ConstraintName::from(self.checks.items[position].name()),
+            new,
+        );
         self.checks.items[position].rename_constraint(new);
     }
     /// Foreign server options declared for this relation.
@@ -265,6 +275,7 @@ impl CreateForeignTable {
             columns: ColumnCollection::default(),
             parents: vec![],
             inherited: InheritedDeclarations::default(),
+            inherited_alter_sources: Vec::new(),
             like_sources: vec![],
             sequences: vec![],
             checks: ForeignChecks::default(),
@@ -364,7 +375,8 @@ impl ForeignTableDefinition {
         self.sequences = sequences.into_foreign_sequences(self.id);
         self.inherited = InheritedDeclarations::from_columns(&inherited, &declared);
         for check in self.checks.items.iter().take(self.checks.inherited) {
-            self.inherited.inherit_check(check.name());
+            self.inherited
+                .inherit_check(&ConstraintName::from(check.name()));
         }
         inherited.merge_foreign_declarations(declared, &overrides, failures);
         self.columns = inherited;

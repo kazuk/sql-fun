@@ -70,5 +70,83 @@
         }
       ]
     }
+  },
+  {
+    "name": "only-drop-shared-check",
+    "sql": "ALTER TABLE cc DROP CONSTRAINT shared_check",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit_nn",
+    "sql": "SELECT * FROM explicit_nn",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "remaining_nn",
+    "sql": "SELECT * FROM remaining_nn",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "only_nn_child",
+    "sql": "SELECT * FROM only_nn_child",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "recursive-after-only",
+    "sql": "ALTER TABLE only_set_parent ALTER a SET NOT NULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "direct-drop-inherited",
+    "sql": "ALTER TABLE required_child ALTER a DROP NOT NULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

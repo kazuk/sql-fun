@@ -309,5 +309,116 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "keys-on-parent",
+    "sql": "SELECT * FROM key_child",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "u",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "r",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "k",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "parent_unique",
+    "sql": "ALTER TABLE key_child DROP CONSTRAINT parent_unique",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "parent_ref",
+    "sql": "ALTER TABLE key_child DROP CONSTRAINT parent_ref",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "parent_key",
+    "sql": "ALTER TABLE key_child DROP CONSTRAINT parent_key",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "both_nn",
+    "sql": "SELECT * FROM both_nn",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "detached_nn",
+    "sql": "SELECT * FROM detached_nn",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

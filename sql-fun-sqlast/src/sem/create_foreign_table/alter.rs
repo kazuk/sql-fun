@@ -16,7 +16,8 @@ use crate::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnAttributeAction,
         ColumnDefinition, ColumnDrop, ColumnRename, DefaultColumnConstraint, DescendantChange,
         ForeignTableDefinition, ForeignTableId, GeneratedColumnConstraint, InheritanceChange, Kind,
-        OwnerSpecification, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, TypeStorage,
+        OwnerSpecification, RelationAlteration, ScalarAnalysisContext, SemScalarExpr,
+        SemanticVisitor, TypeStorage,
         create_foreign_table::ForeignChecks,
         relation_alteration::AlterPass,
         search_path::{expand_relation_search_path, postgres_creation_schema},
@@ -297,7 +298,7 @@ impl ForeignActions {
                 catalog.activate_foreign_triggers(change)?;
             }
         }
-        catalog.publish_descendants(&self.1)?;
+        catalog.publish_descendants(&self.1, None)?;
         Ok(())
     }
 }
@@ -381,7 +382,11 @@ impl AlterForeignTable {
             Ok(actions) => actions,
             Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
         };
-        if ast.local_not_null(context, &DependencyIdentity::foreign_table(table.id())) {
+        if RelationAlteration::local_not_null(
+            ast,
+            context,
+            &DependencyIdentity::foreign_table(table.id()),
+        ) {
             for action in actions.iter() {
                 if let ForeignAction::Nullability(key, true) = action
                     && let Some(previous) = context.foreign_table(&name)

@@ -458,6 +458,14 @@ impl SourcePathWithSpan {
         }
     }
 
+    pub(crate) fn append_distinct(&self, history: &mut Vec<Self>) {
+        if history.last().is_none_or(|last| {
+            last.source_path() != self.source_path() || last.span() != self.span()
+        }) {
+            history.push(self.clone());
+        }
+    }
+
     /// get a source path
     pub fn source_path(&self) -> &Path {
         self.source_file.path()

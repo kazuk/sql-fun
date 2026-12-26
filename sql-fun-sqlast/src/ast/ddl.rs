@@ -31,7 +31,55 @@ impl From<&FullName> for Name {
     }
 }
 
+impl AstColumn {
+    fn inherited_declaration(&self) -> Self {
+        let mut column = self.clone();
+        column
+            .constraints
+            .retain(|constraint| constraint.inheritable_column_property());
+        if self
+            .constraints
+            .iter()
+            .any(|constraint| matches!(constraint.constraint(), ColumnConstraint::PrimaryKey(..)))
+        {
+            column.not_null = Some(true);
+        }
+        if self.constraints.iter().any(|constraint| {
+            constraint.extras().no_inherit()
+                && matches!(
+                    constraint.constraint(),
+                    ColumnConstraint::Nullability(true, ..)
+                )
+        }) {
+            column.not_null = Some(false);
+        }
+        column
+    }
+}
+
+impl TableConstraint {
+    fn inheritable_column_property(&self) -> bool {
+        !self.extras().no_inherit()
+            && matches!(
+                self.constraint(),
+                ColumnConstraint::Nullability(..)
+                    | ColumnConstraint::Default(_)
+                    | ColumnConstraint::Check(_)
+                    | ColumnConstraint::Generated(..)
+                    | ColumnConstraint::Collate(_)
+            )
+    }
+}
+
 impl AlterCommand {
+    pub(crate) fn inherited_addition(&self) -> Self {
+        match self {
+            Self::AddColumn(column) => Self::AddColumn(column.inherited_declaration()),
+            Self::Postgres(command) => Self::Postgres(Box::new(command.inherited_addition())),
+            _ => unreachable!("column addition"),
+        }
+    }
+
     pub(crate) fn inherited_not_null(name: &str) -> Self {
         Self::Postgres(Box::new(PostgresAlterCommand {
             operation: AlterOperation::SetNotNull,
@@ -42,6 +90,17 @@ impl AlterCommand {
             cascade: false,
             legacy: None,
         }))
+    }
+}
+
+impl PostgresAlterCommand {
+    fn inherited_addition(&self) -> Self {
+        let column = self.definition.as_column().expect("column addition");
+        Self {
+            definition: AlterDefinition::Column(column.inherited_declaration(), Vec::new()),
+            legacy: None,
+            ..self.clone()
+        }
     }
 }
 

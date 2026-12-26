@@ -1,4 +1,5 @@
 mod ddl;
+use std::sync::Arc;
 
 use crate::{
     ast::AlterRelationKind,
@@ -163,7 +164,9 @@ pub struct AlterTable {
     #[getter(skip)]
     schema_move: Option<Box<TableSchemaMove>>,
     #[getter(skip)]
-    descendants: Vec<DescendantChange>,
+    // A parent's history is retained by each affected ordinary child.
+    // Share the validated replay list across those statement copies.
+    descendants: Arc<[DescendantChange]>,
     #[getter(skip)]
     local_not_null: bool,
 }
@@ -532,8 +535,8 @@ impl AlterTable {
     pub(crate) fn descendants(&self) -> &[DescendantChange] {
         &self.descendants
     }
-    pub(crate) const fn descendants_mut(&mut self) -> &mut Vec<DescendantChange> {
-        &mut self.descendants
+    pub(crate) fn set_descendants(&mut self, changes: Vec<DescendantChange>) {
+        self.descendants = changes.into();
     }
 
     pub(crate) fn passes(&self) -> &[Self] {
@@ -761,7 +764,7 @@ impl AlterTable {
             passes: Vec::new(),
             implicit_indexes: Vec::new(),
             schema_move: None,
-            descendants: Vec::new(),
+            descendants: Arc::default(),
             local_not_null: false,
         }
     }

@@ -1,10 +1,8 @@
 use crate::{
     ast::ObjectKind,
-    catalog_objects::Function,
+    catalog_objects::{Function, Schema},
     names::FullName,
-    sem::{
-        CreateSchema, ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnershipIdentity, Role,
-    },
+    sem::{ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnershipIdentity, Role},
 };
 
 /// Exact-name role lookup supplied by the explicitly selected analysis environment.
@@ -47,7 +45,7 @@ pub trait OwnershipInfoRead {
     }
 
     /// Retained schema DDL by exact global schema name.
-    fn schema_definition(&self, _name: &str) -> Option<&CreateSchema> {
+    fn schema_definition(&self, _name: &str) -> Option<&Schema> {
         None
     }
 

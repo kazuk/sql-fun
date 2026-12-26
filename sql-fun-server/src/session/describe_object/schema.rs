@@ -11,14 +11,15 @@ use ::sql_fun_server_api::payloads::{
 };
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
+    catalog_objects::Schema,
     context::{BaseParseContext, dependency::DependencyIdentity},
     names::FullName,
-    sem::{CreateSchema, OwnershipIdentity, SemAst},
+    sem::{OwnershipIdentity, SemAst},
 };
 
 pub(super) struct SchemaTarget<'a> {
     catalog: &'a dyn BaseParseContext,
-    schema: &'a CreateSchema,
+    schema: &'a Schema,
     extension: Option<&'a str>,
 }
 
@@ -26,7 +27,7 @@ impl<'a> SchemaTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
         name: &FullName,
-        schema: &'a CreateSchema,
+        schema: &'a Schema,
     ) -> Self {
         let member = OwnershipIdentity::named(ObjectKind::SCHEMA, name);
         Self {

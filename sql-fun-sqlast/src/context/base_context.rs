@@ -16,7 +16,7 @@ use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Function, Index, Operator, Sequence, Table, Type, View},
+    catalog_objects::{Cast, Function, Index, Operator, Schema, Sequence, Table, Type, View},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -28,8 +28,8 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        CreateSchema, CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict,
-        Kind, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
+        CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
+        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
         OperatorLinks, OverloadVariant, OwnedObjectDefinition, PhysicalTypeLayout, Role,
         SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
         TypeReference, TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport,
@@ -45,7 +45,7 @@ use std::{fs::File, io::BufReader, path::Path};
 /// Builtin schema information initialized from the selected metadata.
 #[derive(Debug)]
 pub struct BaseContext {
-    bootstrap_schemas: std::collections::HashMap<String, CreateSchema>,
+    bootstrap_schemas: std::collections::HashMap<String, Schema>,
     configured_roles: ConfiguredRoles,
     context_args: SqlFunArgs,
     metadata: SqlFunMetadata,
@@ -72,10 +72,7 @@ struct CatalogMetadata {
 }
 
 impl CatalogMetadata {
-    fn bootstrap_schemas(
-        &self,
-        dialect: Dialect,
-    ) -> std::collections::HashMap<String, CreateSchema> {
+    fn bootstrap_schemas(&self, dialect: Dialect) -> std::collections::HashMap<String, Schema> {
         if dialect != Dialect::postgres() {
             return Default::default();
         }
@@ -87,7 +84,7 @@ impl CatalogMetadata {
         };
         names
             .iter()
-            .map(|&name| (name.to_owned(), CreateSchema::new(name, &[])))
+            .map(|&name| (name.to_owned(), Schema::bootstrap(name)))
             .collect()
     }
 }
@@ -931,7 +928,7 @@ impl crate::context::RoleInfoRead for BaseContext {
     }
 }
 impl crate::context::OwnershipInfoRead for BaseContext {
-    fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
+    fn schema_definition(&self, name: &str) -> Option<&Schema> {
         self.bootstrap_schemas.get(name)
     }
 

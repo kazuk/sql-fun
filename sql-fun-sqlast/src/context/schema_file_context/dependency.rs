@@ -3179,7 +3179,7 @@ impl CatalogDependent for DependentOperator {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         // Planned views and classes have already been removed. Replay any
         // remaining family registrations for operators added directly to a family.
@@ -3188,7 +3188,7 @@ impl CatalogDependent for DependentOperator {
                 action.remove(context)?;
             }
         }
-        context.remove_operator(&self.0)
+        context.remove_operator(&self.0, source.source_span())
     }
 }
 

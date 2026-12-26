@@ -3,7 +3,7 @@ use crate::{
     context::ParseContext,
     sem::{
         BinaryOperatorDefinition, CreateOperator, OperatorDefinition, OperatorIdentity,
-        OperatorKind, TypeReference, UnaryOperatorDefinition,
+        OperatorKind, OperatorLinks, TypeReference, UnaryOperatorDefinition,
     },
 };
 
@@ -38,6 +38,49 @@ impl Operator {
         visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),
     ) {
         self.definition.visit_operands(visit)
+    }
+
+    pub(crate) fn visit_declarations(
+        &self,
+        mut visit: impl FnMut(
+            Option<&TypeReference>,
+            Option<&TypeReference>,
+            Self,
+            Option<&OperatorLinks>,
+        ),
+    ) {
+        match &self.definition {
+            OperatorDefinition::Binary(entries) => {
+                for entry in entries {
+                    visit(
+                        Some(entry.left_arg_type()),
+                        Some(entry.right_arg_type()),
+                        Self::binary(std::slice::from_ref(entry)),
+                        entry.settings(),
+                    );
+                }
+            }
+            OperatorDefinition::LeftUnary(entries) => {
+                for entry in entries {
+                    visit(
+                        Some(entry.arg_type()),
+                        None,
+                        Self::left_unary(std::slice::from_ref(entry)),
+                        entry.settings(),
+                    );
+                }
+            }
+            OperatorDefinition::RightUnary(entries) => {
+                for entry in entries {
+                    visit(
+                        None,
+                        Some(entry.arg_type()),
+                        Self::right_unary(std::slice::from_ref(entry)),
+                        entry.settings(),
+                    );
+                }
+            }
+        }
     }
 
     pub(crate) const fn is_empty(&self) -> bool {

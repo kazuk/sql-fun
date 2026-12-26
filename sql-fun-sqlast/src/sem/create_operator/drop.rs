@@ -225,7 +225,7 @@ impl DropOperator {
         context: &impl ParseContext,
         identity: &OperatorIdentity,
     ) -> Vec<Box<dyn CascadeRemoval>> {
-        if let Some(definition) = context.get_operator_op(identity.name(), identity.binary(), true)
+        if let Some(definition) = context.get_operator_op(identity.name(), identity.kind())
             && let Some(dependents) = identity.dependents(definition)
         {
             dependents.entries().to_vec()
@@ -247,7 +247,7 @@ impl DropOperator {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_helpers;
+    use crate::{sem::OperatorKind, test_helpers};
     use std::path::Path;
 
     use crate::{
@@ -317,10 +317,10 @@ mod tests {
             assert!(
                 rejected
                     .context()
-                    .get_operator_op(&name, true, true)
+                    .get_operator_op(&name, OperatorKind::Binary)
                     .is_some()
             );
-            assert!(child.get_operator_op(&name, true, true).is_none());
+            assert!(child.get_operator_op(&name, OperatorKind::Binary).is_none());
         }
         let original_view = parent
             .get_view_impl(&view)
@@ -431,13 +431,13 @@ mod tests {
         assert!(
             restricted
                 .context()
-                .get_operator_op(&operator, false, true)
+                .get_operator_op(&operator, OperatorKind::RightUnary)
                 .is_some()
         );
         assert!(
             restricted
                 .context()
-                .get_operator_op(&operator, true, true)
+                .get_operator_op(&operator, OperatorKind::Binary)
                 .is_some()
         );
 
@@ -447,9 +447,21 @@ mod tests {
         )?;
         assert!(matches!(cascaded.ast(), SemAst::DropOperator(drop) if drop.applicable()));
         let child = cascaded.into_context().freeze();
-        assert!(child.get_operator_op(&operator, true, true).is_none());
-        assert!(child.get_operator_op(&operator, false, true).is_some());
-        assert!(parent.get_operator_op(&operator, true, true).is_some());
+        assert!(
+            child
+                .get_operator_op(&operator, OperatorKind::Binary)
+                .is_none()
+        );
+        assert!(
+            child
+                .get_operator_op(&operator, OperatorKind::RightUnary)
+                .is_some()
+        );
+        assert!(
+            parent
+                .get_operator_op(&operator, OperatorKind::Binary)
+                .is_some()
+        );
         Ok(())
     }
 }

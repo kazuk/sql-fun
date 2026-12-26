@@ -9,8 +9,8 @@ use crate::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
         RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
         schema_file_context::layered_map::{
-            CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorFamilyCatalog,
-            routine_catalog::RoutineCatalog,
+            CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
+            OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
         },
     },
     names::FullName,
@@ -39,6 +39,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn collations(&self) -> Option<&CollationCatalog> {
+        None
+    }
+    fn operators(&self) -> Option<&OperatorCatalog> {
         None
     }
     fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
@@ -148,6 +151,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn collations(&self) -> Option<&CollationCatalog> {
         self.0.collations()
+    }
+    pub(super) fn operators(&self) -> Option<&OperatorCatalog> {
+        self.0.operators()
     }
     pub(super) fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
         self.0.operator_families()
@@ -518,14 +524,12 @@ macro_rules! forward_catalog_reads {
             fn get_operator_op(
                 &self,
                 name: &crate::names::OperatorName,
-                left: bool,
-                right: bool,
+                kind: crate::sem::OperatorKind,
             ) -> Option<&crate::catalog_objects::Operator> {
                 crate::context::OperatorInfoRead::get_operator_op(
                     self.$catalog(),
                     name,
-                    left,
-                    right,
+                    kind,
                 )
             }
         }

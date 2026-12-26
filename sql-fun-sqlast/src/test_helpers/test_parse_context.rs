@@ -33,7 +33,7 @@ use crate::{
         ForeignActions, ForeignServerDefinition, ForeignTableDefinition, ForeignTableId,
         FromClause, FunctionOverloadCollection, FunctionParam, IndexId, InsertArbiter,
         InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorIdentity, OverloadVariant, OwnedObjectDefinition,
+        OperatorFamily, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
         SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
         TextSearchConfigurationDefinition, TextSearchConfigurationId,
@@ -81,7 +81,7 @@ pub struct TestContext<Constraints> {
     conflict_arbiters: Vec<InsertArbiter>,
     metadata: Option<::sql_fun_core::SqlFunMetadata>,
     cast_declarations: HashMap<TypeReference, HashMap<TypeReference, Cast>>,
-    operator_op_results: HashMap<(OperatorName, bool, bool), Option<Operator>>,
+    operator_op_results: HashMap<(OperatorName, OperatorKind), Option<Operator>>,
     search_path: Vec<SchemaName>,
     type_definitions: HashMap<FullName, Type>,
     forbid_type_enumeration: bool,
@@ -522,6 +522,7 @@ impl TestParseContext {
         has_right: bool,
         result: Option<&OperatorDefinition>,
     ) {
+        let kind = OperatorKind::from_operands(has_left, has_right).unwrap();
         let result = result.cloned().map(Operator::from_definition);
         // Test catalogs model builtin declarations in pg_catalog. Keep the supplied
         // key as well for exact-read mocks and SQLite's local operator namespace.
@@ -533,10 +534,10 @@ impl TestParseContext {
             };
             let name = OperatorName::from_full_name(&name);
             self.operator_op_results
-                .insert((name, has_left, has_right), result.clone());
+                .insert((name, kind), result.clone());
         }
         self.operator_op_results
-            .insert((operator_name.clone(), has_left, has_right), result);
+            .insert((operator_name.clone(), kind), result);
     }
 
     /// setup [OperatorInfoRead::get_operator_op] result
@@ -561,14 +562,9 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> OperatorInfoRead for TestContext<Constraints> {
-    fn get_operator_op(
-        &self,
-        name: &OperatorName,
-        has_left: bool,
-        has_right: bool,
-    ) -> Option<&Operator> {
+    fn get_operator_op(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator> {
         self.operator_op_results
-            .get(&(name.clone(), has_left, has_right))?
+            .get(&(name.clone(), kind))?
             .as_ref()
     }
 }

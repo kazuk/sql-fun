@@ -9,8 +9,8 @@ use crate::{
     context::ParseContext,
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, AnalysisProblem, OwnerSpecification, OwnershipIdentity, OwnershipLookup,
-        TypeReference,
+        AnalysisError, AnalysisProblem, OperatorKind, OwnerSpecification, OwnershipIdentity,
+        OwnershipLookup, TypeReference,
         problem::CreationProblem,
         search_path::{expand_operator_search_path, search_schemas},
     },
@@ -565,7 +565,10 @@ impl RequestedIdentity {
         let operator =
             OperatorName::from_full_name(identity.legacy_name().expect("name-based identity"));
         let resolved = expand_operator_search_path(context, &operator, |key| {
-            let definition = context.get_operator_op(key, left.is_some(), right.is_some())?;
+            let definition = context.get_operator_op(
+                key,
+                OperatorKind::from_operands(left.is_some(), right.is_some())?,
+            )?;
             if definition.has_operands(left.as_ref(), right.as_ref()) {
                 key.full_name()
             } else {

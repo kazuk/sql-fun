@@ -1,7 +1,6 @@
 //! Move catalog bindings without changing the SQL that defined the objects.
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::Operator,
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
         IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
@@ -13,8 +12,8 @@ use crate::{
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, IndexId, Kind, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        RenameSchema, TypeReference,
+        AnalysisError, IndexId, Kind, OperatorFamilyKey, OperatorIdentity, OperatorKind,
+        OwnershipIdentity, RenameSchema, TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -96,7 +95,7 @@ mod tests {
             TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, OperatorName},
-        sem::OperatorFamilyKey,
+        sem::{OperatorFamilyKey, OperatorKind},
         test_helpers::{
             apply, heavy, ownership_context, postgres, schema_creation_child as child,
             schema_postgres,
@@ -522,7 +521,10 @@ mod tests {
             );
             assert_eq!(
                 context
-                    .get_operator_op(&OperatorName::from_full_name(&name("%%")), true, true)
+                    .get_operator_op(
+                        &OperatorName::from_full_name(&name("%%")),
+                        OperatorKind::Binary
+                    )
                     .is_some(),
                 visible
             );
@@ -815,7 +817,7 @@ impl SchemaCatalog {
             self.conversions.move_binding(old, new, definition);
             self.rename_extension_member(ObjectKind::CONVERSION, old, new);
         }
-        self.move_operator_bindings(old, new);
+        self.move_operator_bindings(old, new)?;
         if self.collations.rename_for_schema(old, new)? {
             self.rename_extension_member(ObjectKind::COLLATION, old, new);
         }
@@ -842,7 +844,7 @@ impl SchemaCatalog {
     // read also includes extracted families and ordering-only registrations.
     fn member_families(&self, old: &OperatorName) -> HashSet<OperatorFamilyKey> {
         let mut keys = HashSet::new();
-        let Some(definition) = self.get_operator_op(old, true, true) else {
+        let Some(definition) = self.get_operator_op(old, OperatorKind::Binary) else {
             return keys;
         };
         let Some(entries) = definition.as_binary() else {
@@ -868,7 +870,7 @@ impl SchemaCatalog {
     }
 
     fn move_exclusion_operators(&mut self, old: &OperatorName, new: &OperatorName) {
-        let Some(definition) = self.get_operator_op(old, true, true).cloned() else {
+        let Some(definition) = self.get_operator_op(old, OperatorKind::Binary).cloned() else {
             return;
         };
         let Some(entries) = definition.as_binary() else {
@@ -919,27 +921,102 @@ impl SchemaCatalog {
         self.store_table(&name, &updated);
     }
 
-    fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {
+    fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
         let operator = OperatorName::from_full_name(old);
-        self.move_exclusion_operators(&operator, &OperatorName::from_full_name(new));
-        self.move_operator_members(&operator, &OperatorName::from_full_name(new));
-        let key = operator.to_name_string();
-        let destination = OperatorName::from_full_name(new).to_name_string();
-        for (left, right) in [(true, true), (true, false), (false, true)] {
-            if let Some(definition) = self.get_operator_op(&operator, left, right).cloned() {
-                let (map, empty) = if !left {
-                    (&mut self.right_unary_operators, Operator::right_unary(&[]))
-                } else if !right {
-                    (&mut self.left_unary_operators, Operator::left_unary(&[]))
-                } else {
-                    (&mut self.binary_operators, Operator::binary(&[]))
-                };
-                map.insert(&key, empty);
-                map.insert(&destination, definition);
-            }
-        }
+        let destination = OperatorName::from_full_name(new);
+        let plan = self.operators.prepare_move(&operator, &destination)?;
+        self.move_exclusion_operators(&operator, &destination);
+        self.move_operator_members(&operator, &destination);
+        self.operators.commit_move(plan);
+        Ok(())
     }
+}
 
+#[cfg(test)]
+mod test_move_operator_bindings {
+    use crate::{
+        context::{
+            BaseParseContext, IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead,
+            ParseContext, TableInfoRead, dependency::DependencyIdentity,
+            schema_file_context::layered_map::RekeyError,
+        },
+        names::{FullName, OperatorName},
+        sem::{Constraint, OperatorIdentity, OperatorKind},
+        test_helpers::{apply, heavy, name, schema_creation_child},
+    };
+
+    #[test]
+    fn rejected_move_preserves_consumers_and_catalog() -> testresult::TestResult {
+        let parent = apply(
+            heavy::exclusion_operator_catalog()?,
+            "CREATE SCHEMA dst;
+             CREATE OPERATOR dst.=== (LEFTARG=integer, RIGHTARG=integer, FUNCTION=pg_catalog.int4eq);",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let mut child = schema_creation_child(parent.clone());
+        let catalog = &mut child.inner.catalog;
+        let old = FullName::with_schema("ops", "===");
+        let new = FullName::with_schema("dst", "===");
+        assert_eq!(
+            catalog.move_operator_bindings(&old, &new),
+            Err(RekeyError::OccupiedDestination)
+        );
+        let index = DependencyIdentity::Index(parent.get_index_impl(&name("ex")).unwrap().id());
+        assert_eq!(
+            catalog.direct_dependencies(&index),
+            parent.direct_dependencies(&index)
+        );
+        let Some(Constraint::Exclusion(exclusion)) =
+            catalog.get_table_impl(&name("t")).unwrap().constraint("ex")
+        else {
+            panic!("missing exclusion")
+        };
+        let identity = exclusion.operators().next().unwrap().identity().unwrap();
+        assert_eq!(identity.name(), &OperatorName::from_full_name(&old));
+        let target = DependencyIdentity::operator(identity);
+        assert!(catalog.dependency_targets(&index).contains(&target));
+        assert_eq!(
+            catalog.direct_dependents(&target),
+            parent.direct_dependents(&target)
+        );
+        let registrations = parent.operator_registrations(identity);
+        assert!(!registrations.is_empty());
+        assert_eq!(catalog.operator_registrations(identity), registrations);
+        for registration in registrations {
+            assert_eq!(
+                catalog.operator_family(registration.family()),
+                parent.operator_family(registration.family())
+            );
+        }
+        for name in [&old, &new] {
+            let operator = OperatorName::from_full_name(name);
+            let group = catalog
+                .get_operator_op(&operator, OperatorKind::Binary)
+                .unwrap();
+            assert_eq!(
+                group.as_binary(),
+                parent
+                    .get_operator_op(&operator, OperatorKind::Binary)
+                    .unwrap()
+                    .as_binary()
+            );
+            let operands = identity.operands();
+            let exact = OperatorIdentity::bound(&operator, operands.left(), operands.right());
+            assert_eq!(
+                catalog.operators.checked_id(&exact),
+                parent.operators().unwrap().checked_id(&exact)
+            );
+            assert_eq!(
+                catalog.operator_links(&exact),
+                parent.operator_links(&exact)
+            );
+        }
+        Ok(())
+    }
+}
+
+impl SchemaCatalog {
     fn move_schema_entry(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
         let Some(kind) = self.object_kind(old) else {
             return Ok(());

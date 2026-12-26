@@ -255,7 +255,7 @@ pub enum OperatorDefinition {
 }
 
 /// Operand placement of an operator group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OperatorKind {
     /// Both operands are present.
     Binary,
@@ -263,6 +263,18 @@ pub enum OperatorKind {
     LeftUnary,
     /// Only the right operand is present.
     RightUnary,
+}
+
+impl OperatorKind {
+    /// Classify a pair of operand positions. An operator needs at least one operand.
+    pub const fn from_operands(left: bool, right: bool) -> Option<Self> {
+        match (left, right) {
+            (true, true) => Some(Self::Binary),
+            (true, false) => Some(Self::LeftUnary),
+            (false, true) => Some(Self::RightUnary),
+            (false, false) => None,
+        }
+    }
 }
 
 impl OperatorDefinition {

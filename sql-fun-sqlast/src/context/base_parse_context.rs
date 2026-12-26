@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::{Function, Index, Operator, Sequence, Table, Type},
+    catalog_objects::{Function, Index, Language, Operator, Sequence, Table, Type},
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
         ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -26,9 +26,9 @@ use crate::{
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
-        ExactFunction, FunctionOverloadCollection, Kind, LanguageDefinition, SourcePathWithSpan,
-        TypeReference, expand_operator_search_path, expand_relation_search_path,
-        expand_search_path_inst, expand_type_search_path,
+        ExactFunction, FunctionOverloadCollection, Kind, SourcePathWithSpan, TypeReference,
+        expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
+        expand_type_search_path,
     },
 };
 
@@ -133,7 +133,7 @@ pub trait BaseParseContext:
     fn visit_schema_keys(&self, _visit: &mut dyn FnMut(&FullName, Option<&str>)) {}
 
     /// Return the validated declaration for a visible procedural language.
-    fn language_definition(&self, _name: &FullName) -> Option<&LanguageDefinition> {
+    fn language_definition(&self, _name: &FullName) -> Option<&Language> {
         None
     }
 

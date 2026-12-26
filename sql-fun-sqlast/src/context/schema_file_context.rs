@@ -55,7 +55,7 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, ForeignTable, Function, Index, Operator, Schema, Sequence, Table, View,
+        Cast, ForeignTable, Function, Index, Language, Operator, Schema, Sequence, Table, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -2123,7 +2123,7 @@ impl BaseParseContext for SchemaCatalog {
             .unwrap_or_else(|| self.base.dependency_targets(dependent))
     }
 
-    fn language_definition(&self, name: &FullName) -> Option<&LanguageDefinition> {
+    fn language_definition(&self, name: &FullName) -> Option<&Language> {
         self.languages.get(name)
     }
 
@@ -2985,7 +2985,8 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn publish_language_definition(&mut self, definition: &LanguageDefinition, is_new: bool) {
-        self.store_language_definition(definition, is_new);
+        let language = Language::from_definition(definition, self);
+        self.store_language_definition(&language, is_new);
     }
 
     fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {

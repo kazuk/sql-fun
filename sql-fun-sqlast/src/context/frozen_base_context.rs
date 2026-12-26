@@ -1,7 +1,7 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::{
-    catalog_objects::{ForeignDataWrapper, Index, Schema, Sequence, Table, Type},
+    catalog_objects::{ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Type},
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
         RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
@@ -910,7 +910,7 @@ macro_rules! forward_catalog_reads {
             fn language_definition(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::catalog_objects::Language> {
+            ) -> Option<&Language> {
                 self.$catalog().language_definition(name)
             }
 

@@ -12,26 +12,27 @@ use ::sql_fun_server_api::payloads::{
     DescribeRuleAction, DescribeRuleActivation, DescribeRuleAttributes, DescribeRuleEvent,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::Rule,
     context::{
         BaseParseContext,
         dependency::{DependencyEdge, DependencyIdentity},
     },
     names::FullName,
-    sem::{ActivationMode, CreateRule, RuleEvent, SemAst},
+    sem::{ActivationMode, RuleEvent, SemAst},
 };
 
 pub(super) struct RuleTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,
     parent: &'a FullName,
-    definition: &'a CreateRule,
+    definition: &'a Rule,
 }
 
 impl<'a> RuleTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
         parent: &'a FullName,
-        definition: &'a CreateRule,
+        definition: &'a Rule,
     ) -> Self {
         Self {
             catalog,

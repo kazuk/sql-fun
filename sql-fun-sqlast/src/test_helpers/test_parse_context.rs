@@ -6,7 +6,7 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable, Function, Index,
-        Operator, Sequence, Table, Trigger, Type, View,
+        Operator, Rule, Sequence, Table, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -26,13 +26,13 @@ use crate::{
         AnalysisError, AnalysisProblem, AnalysisState, BinaryOperatorDefinition, CastContext,
         CastDefinition, CatalogNameLookup, CollationDefinition, ColumnDefinition, Comment,
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
-        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
-        CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence,
-        DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
-        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
-        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
+        CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation, DropExtension, DropIndex,
+        DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropType,
+        DropView, EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
+        ForeignActions, ForeignServerDefinition, ForeignTableDefinition, ForeignTableId,
+        FromClause, FunctionOverloadCollection, FunctionParam, IndexId, InsertArbiter,
+        InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorIdentity, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
         SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
@@ -862,12 +862,12 @@ impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<Constraints> {
-    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
+    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&Rule>> {
         self.rules.entry(&identity.clone().bind_in_catalog(self))
     }
 }
 impl crate::context::RuleInfoWrite for TestParseContext {
-    fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
+    fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&Rule>) {
         if let Some(rule) = definition {
             self.rules
                 .store(identity.clone().bind_in_catalog(self), rule);

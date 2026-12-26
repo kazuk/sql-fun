@@ -1,12 +1,13 @@
 //! Rule storage keeps creation identity separate from SQL ownership.
 use crate::{
+    catalog_objects::Rule,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{
             Definition, LayeredCatalogMap, RekeyError, field, full_name,
         },
     },
-    sem::{AnalysisError, CreateRule, RuleIdentity, SourcePathWithSpan},
+    sem::{AnalysisError, RuleIdentity, SourcePathWithSpan},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -16,7 +17,7 @@ use std::{
 #[derive(Clone, Debug)]
 struct RuleBinding {
     id: RuleId,
-    definition: CreateRule,
+    definition: Rule,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -122,12 +123,12 @@ impl RuleCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
-    pub(crate) fn entry(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
+    pub(crate) fn entry(&self, identity: &RuleIdentity) -> Option<Option<&Rule>> {
         self.0
             .effective_entry(&storage_key(identity), |base| Some(&base.rules()?.0))
             .map(|slot| slot.map(|binding| &binding.definition))
     }
-    pub(crate) fn store(&mut self, identity: RuleIdentity, definition: &CreateRule) {
+    pub(crate) fn store(&mut self, identity: RuleIdentity, definition: &Rule) {
         let definition = definition.for_registration(identity);
         let key = storage_key(definition.identity());
         let id = self
@@ -163,7 +164,9 @@ mod catalog_tests {
             schema_file_context::layered_map::rule::{RuleCatalog, RuleId, storage_key},
         },
         sem::{RuleIdentity, SourcePathWithSpan},
-        test_helpers::{apply, name, rule_catalog, schema, schema_creation_child as child},
+        test_helpers::{
+            apply, name, resolve_postgres, rule_catalog, schema, schema_creation_child as child,
+        },
     };
 
     use std::sync::Arc;
@@ -197,14 +200,15 @@ mod catalog_tests {
     #[test]
     fn test_context_preserves_masks_and_bindings() -> testresult::TestResult {
         let root = rule_catalog();
-        let context = apply(
-            child(root.clone().freeze()),
-            "CREATE RULE audit AS ON UPDATE TO items DO NOTHING",
-        )?;
-        let definition = context
+        let sql = "CREATE RULE audit AS ON UPDATE TO items DO NOTHING";
+        let mut layer = child(root.clone().freeze());
+        let statement = resolve_postgres(sql, &mut layer)?;
+        let definition = statement.rule().unwrap();
+        let context = definition.apply(layer)?;
+        let installed = context
             .rule(&RuleIdentity::new(&name("items"), "audit"))
             .unwrap();
-        let key = definition.identity();
+        let key = installed.identity();
         let root = root.register_rule(definition)?;
         let snapshot = root.clone().freeze();
         let id = snapshot.rules().unwrap().checked_id(key);
@@ -415,7 +419,7 @@ impl RuleUpdates {
         &mut self,
         catalog: &RuleCatalog,
         original: &RuleIdentity,
-        definition: CreateRule,
+        definition: Rule,
     ) -> Result<(), AnalysisError> {
         let old = storage_key(original);
         let new = storage_key(definition.identity());

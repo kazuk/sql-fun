@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
-    catalog_objects::View,
+    catalog_objects::{Rule, View},
     context::{
         BaseParseContext, ParseContext, SchemaFileContext, TableInfoWrite,
         dependency::{CatalogDependent, DependencyRemovalSource},
@@ -45,11 +45,11 @@ impl CatalogDependent for DependentRule {
 ///
 pub trait RuleInfoRead {
     /// Effective entry, distinguishing cancellation from absence.
-    fn rule_entry(&self, _identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
+    fn rule_entry(&self, _identity: &RuleIdentity) -> Option<Option<&Rule>> {
         None
     }
     /// Look up an exact identity, stopping at a cancellation in any layer.
-    fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
+    fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
         self.rule_entry(identity).flatten()
     }
 }
@@ -63,8 +63,8 @@ pub trait RuleInfoRead {
 /// parents and siblings intact.
 ///
 pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
-    /// Store an analyzed definition or cancellation in this layer.
-    fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>);
+    /// Store an installed rule or cancellation in this layer.
+    fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&Rule>);
     /// Remove a rule with the initiating DDL location when available.
     fn remove_rule_definition(
         &mut self,
@@ -75,8 +75,12 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     fn store_rule_view(&mut self, target: &FullName, view: &View);
 
     /// Register the supplied analyzed rule, replacing a cancellation.
-    fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {
-        self.store_rule(rule.identity(), Some(rule));
+    fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError>
+    where
+        Self: ParseContext,
+    {
+        let installed = Rule::from_definition(rule, &self);
+        self.store_rule(rule.identity(), Some(&installed));
         Ok(self)
     }
     /// Mask an identity. DDL must separately request target-link removal.
@@ -192,12 +196,9 @@ impl RuleIdentity {
 }
 
 impl RuleReferences {
-    /// Currently effective analyzed definitions, in attachment order.
+    /// Currently effective installed rules, in attachment order.
     /// Tombstones are excluded, and replacement uses the current definition.
-    pub fn resolve<'a>(
-        &self,
-        context: &'a (impl BaseParseContext + ?Sized),
-    ) -> Vec<&'a CreateRule> {
+    pub fn resolve<'a>(&self, context: &'a (impl BaseParseContext + ?Sized)) -> Vec<&'a Rule> {
         self.identities()
             .iter()
             .filter_map(|identity| context.rule(identity))

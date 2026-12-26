@@ -58,8 +58,8 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, ForeignTable, Function, Index, Language, Operator, Schema, Sequence, Table, Trigger,
-        View,
+        Cast, ForeignTable, Function, Index, Language, Operator, Rule, Schema, Sequence, Table,
+        Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -991,17 +991,17 @@ mod test_diagnostic_context {
 }
 
 impl crate::context::RuleInfoRead for SchemaCatalog {
-    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
+    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&Rule>> {
         self.rules.entry(&identity.clone().bind_in_catalog(self))
     }
-    fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
+    fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
         let binding = identity.clone().bind_in_catalog(self);
         binding.current_target(self)?;
         self.rules.entry(&binding)?
     }
 }
 impl crate::context::RuleInfoWrite for SchemaFileContext {
-    fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
+    fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&Rule>) {
         if let Some(rule) = definition {
             let identity = identity.clone().bind_in_catalog(self);
             self.inner.catalog.rules.store(identity, rule);
@@ -1021,11 +1021,12 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
         self.inner.catalog.rules.remove(&identity, source);
     }
     fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {
+        let rule = Rule::from_definition(rule, &self);
         let identity = rule.identity().clone().bind_in_catalog(&self);
         self.inner
             .catalog
-            .register_rule_dependencies(&identity, rule)?;
-        self.store_rule(&identity, Some(rule));
+            .register_rule_dependencies(&identity, &rule)?;
+        self.store_rule(&identity, Some(&rule));
         Ok(self)
     }
 

@@ -84,6 +84,20 @@ impl OperatorFamily {
         &self.key
     }
 
+    pub(crate) fn rekey(&mut self, key: OperatorFamilyKey) {
+        self.key = key;
+    }
+
+    pub(crate) fn rename_member_operator(&mut self, old: &OperatorName, new: &OperatorName) {
+        for member in self.members.values_mut() {
+            if let MemberObject::Operator(name) = &mut member.object
+                && name == old
+            {
+                name.clone_from(new);
+            }
+        }
+    }
+
     /// All effective slots, regardless of class ownership.
     pub fn members(&self) -> impl Iterator<Item = OperatorFamilyMember<'_>> {
         self.members

@@ -310,7 +310,8 @@ mod test_write_catalogs {
         for (_, marker) in &payloads[7..] {
             catalogs.push(serde_json::json!({"catalog":marker}));
         }
-        catalogs.push(serde_json::json!([{"name":"family","operators":[]}]));
+        let family_rows = include_str!("../../../tests/operator-registration/families.json");
+        catalogs.push(serde_json::from_str(family_rows).unwrap());
         catalogs.push(serde_json::json!({"gist": true, "gin": false}));
         let results = extraction_results(170_002, true, &catalogs);
         let directory = tempfile::tempdir().unwrap();
@@ -332,7 +333,7 @@ mod test_write_catalogs {
         }
         assert_eq!(
             std::fs::read_to_string(directory.path().join("operator_families.json")).unwrap(),
-            "[\n{\"name\":\"family\",\"operators\":[]}\n]\n"
+            family_rows
         );
         let metadata: serde_json::Value =
             serde_json::from_slice(&std::fs::read(directory.path().join("metadata.json")).unwrap())

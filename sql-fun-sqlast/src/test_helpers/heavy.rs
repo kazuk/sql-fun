@@ -11,7 +11,7 @@ pub(crate) use self::{
     drop_rule::catalog,
     drop_trigger::catalog as drop_trigger_catalog,
     selected_metadata::context,
-    selected_root::{postgres_root, selected_root},
+    selected_root::{postgres_root, selected_families, selected_root},
 };
 #[cfg(feature = "sqlite")]
 pub(crate) use self::{

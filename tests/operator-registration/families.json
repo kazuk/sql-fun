@@ -1,0 +1,3 @@
+[
+{"access_method":"btree","functions":[],"name":"grades","operators":[[3,["z","grade",false],["z","grade",false],["z","==="],null,"loose"]],"schema":"z"}
+]

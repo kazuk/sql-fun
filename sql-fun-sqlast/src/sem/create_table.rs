@@ -30,10 +30,10 @@ use crate::{
         ColumnDropOutcome, ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
         DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr,
-        InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity,
-        RuleIdentity, RuleReferences, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
-        SequenceId, SourcePathWithSpan, SystemColumnRef, TableExpression, TriggerReferences,
-        TypeReference,
+        InsertArbiter, Kind, ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification,
+        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, SequenceId, SourcePathWithSpan, SystemColumnRef, TableExpression,
+        TriggerReferences, TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::RelationRenamer,
@@ -1846,8 +1846,8 @@ impl CreateTable {
     pub(crate) fn rename_exclusion_operator(
         &mut self,
         owner: &str,
-        old: &crate::sem::OperatorIdentity,
-        new: &crate::sem::OperatorIdentity,
+        old: &OperatorIdentity,
+        new: &OperatorIdentity,
     ) {
         if let Some(Constraint::Exclusion(value)) = self.constraints.get_mut(owner) {
             value.rename_operator(old, new);

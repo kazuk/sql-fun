@@ -14,10 +14,10 @@ use crate::{
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames, ConstraintTarget,
         CreateIndex, CreateSequence, CreateTable, DropTable, ForeignKeyColumnConstraint,
         ForeignKeyConstraint, ForeignTableDefinition, IndexStorageParameter, InsertArbiter,
-        ObjectPrivilegeDeclaration, OwnerSpecification, PartitionChange, PartitionStrategy,
-        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SequenceId,
-        SourcePathWithSpan, TableExpression, TableId, TablePartitionBound, TriggerReferences,
-        TypeReference,
+        ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification, PartitionChange,
+        PartitionStrategy, ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr,
+        SequenceId, SourcePathWithSpan, TableExpression, TableId, TablePartitionBound,
+        TriggerReferences, TypeReference,
     },
 };
 
@@ -368,8 +368,8 @@ impl Table {
     pub(crate) fn rename_exclusion_operator(
         &mut self,
         owner: &str,
-        old: &crate::sem::OperatorIdentity,
-        new: &crate::sem::OperatorIdentity,
+        old: &OperatorIdentity,
+        new: &OperatorIdentity,
     ) {
         self.0.rename_exclusion_operator(owner, old, new);
     }

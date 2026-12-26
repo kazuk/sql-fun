@@ -1,11 +1,12 @@
 use crate::{
-    ast::{ColumnConstraint, Index as AstIndex, TableConstraint},
-    catalog_objects::Table,
+    ast::{ColumnConstraint, Index as AstIndex, Name, TableConstraint},
+    catalog_objects::{Index, Table},
+    context::IndexInfoRead,
     names::{ConstraintName, FullName, LocalName, OperatorName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnRename, Constraint, CreateIndex,
+        AnalysisError, AnalysisProblem, ColumnRename, Constraint, CreateIndex, CreateTable,
         IndexElementWithOrder, IndexTargetBinding, OperatorIdentity, OperatorLookupService,
-        ParseContext, PgBuiltInType, ScalarAnalysisContext, SemanticVisitor,
+        ParseContext, PgBuiltInType, ScalarAnalysisContext, SemanticVisitor, TypeReference,
         operators::BinaryCastCandidate,
     },
 };
@@ -72,7 +73,7 @@ impl ExclusionConstraint {
         context: &mut impl ParseContext,
         table: &TableName,
         scope: &ScalarAnalysisContext<'_>,
-        definition: Option<&crate::sem::CreateTable>,
+        definition: Option<&CreateTable>,
     ) -> Result<Self, AnalysisError> {
         let relation = table.full_name();
         let syntax = ast.exclusion_index(relation.name().as_str());
@@ -81,7 +82,7 @@ impl ExclusionConstraint {
             &relation.schema().cloned(),
             &LocalName::from(syntax.name().as_str()),
         );
-        let partitioned = definition.is_some_and(crate::sem::CreateTable::is_partitioned);
+        let partitioned = definition.is_some_and(CreateTable::is_partitioned);
         let index = Self::construct_index(ast, &syntax, context, table, scope, partitioned, &name)?;
         let (operators, valid) = Self::bind_elements(ast, &syntax, context, &name, &index)?;
         let covered = definition
@@ -132,7 +133,7 @@ impl ExclusionConstraint {
 
     fn covers_partitions(
         context: &impl ParseContext,
-        table: &crate::sem::CreateTable,
+        table: &CreateTable,
         index: &CreateIndex,
         operators: &[ExclusionOperator],
     ) -> bool {
@@ -231,7 +232,7 @@ impl ExclusionConstraint {
 
     fn requested_operator(
         context: &mut impl ParseContext,
-        operator: &crate::ast::Name,
+        operator: &Name,
     ) -> Result<OperatorName, AnalysisError> {
         match OperatorName::from_ast_name(operator) {
             Ok(value) => Ok(value),
@@ -315,7 +316,7 @@ impl ExclusionConstraint {
         context: &impl ParseContext,
         class: &FullName,
         method: &str,
-        ty: &crate::sem::TypeReference,
+        ty: &TypeReference,
     ) -> bool {
         let Some(definition) = context.operator_class_definition(class, method) else {
             return false;
@@ -328,7 +329,7 @@ impl ExclusionConstraint {
     fn overload(
         context: &impl ParseContext,
         name: &OperatorName,
-        ty: &crate::sem::TypeReference,
+        ty: &TypeReference,
     ) -> Option<OperatorIdentity> {
         let lookup = OperatorLookupService::new(context);
         let visible = lookup.visible(name, true, true)?;
@@ -369,10 +370,7 @@ impl ExclusionConstraint {
     }
 
     /// Installed index, including changes made since declaration.
-    pub fn current_index<'a>(
-        &self,
-        catalog: &'a impl crate::context::IndexInfoRead,
-    ) -> Option<&'a crate::catalog_objects::Index> {
+    pub fn current_index<'a>(&self, catalog: &'a impl IndexInfoRead) -> Option<&'a Index> {
         catalog.get_index_by_id(self.index.id())
     }
     /// Written operator and selected declaration for each key, in order.

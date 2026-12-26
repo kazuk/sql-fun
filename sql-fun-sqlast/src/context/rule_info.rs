@@ -9,7 +9,7 @@ use crate::{
     names::{FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, RuleReferences,
-        problem::RuleProblem,
+        SourcePathWithSpan, problem::RuleProblem,
     },
 };
 
@@ -30,9 +30,9 @@ impl CatalogDependent for DependentRule {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        self.0.remove_rule(context)
+        self.0.remove_rule(context, source.source_span())
     }
 }
 
@@ -44,28 +44,13 @@ impl CatalogDependent for DependentRule {
 /// effective analyzed definitions.
 ///
 pub trait RuleInfoRead {
-    /// Read the current layer: missing entry, cancellation, or analyzed definition.
-    fn local_rule(&self, _identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
-        None
-    }
-    /// Backing parent layer, if one exists.
-    fn rule_parent(&self) -> Option<&dyn RuleInfoRead> {
+    /// Effective entry, distinguishing cancellation from absence.
+    fn rule_entry(&self, _identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
         None
     }
     /// Look up an exact identity, stopping at a cancellation in any layer.
     fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
-        rule_entry(self, identity)?
-    }
-}
-
-pub(crate) fn rule_entry<'a, C: RuleInfoRead + ?Sized>(
-    catalog: &'a C,
-    identity: &RuleIdentity,
-) -> Option<Option<&'a CreateRule>> {
-    if let Some(entry) = catalog.local_rule(identity) {
-        Some(entry)
-    } else {
-        rule_entry(catalog.rule_parent()?, identity)
+        self.rule_entry(identity).flatten()
     }
 }
 
@@ -80,6 +65,12 @@ pub(crate) fn rule_entry<'a, C: RuleInfoRead + ?Sized>(
 pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     /// Store an analyzed definition or cancellation in this layer.
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>);
+    /// Remove a rule with the initiating DDL location when available.
+    fn remove_rule_definition(
+        &mut self,
+        identity: &RuleIdentity,
+        source: Option<&SourcePathWithSpan>,
+    );
     /// Store a cloned view whose rule links were explicitly updated.
     fn store_rule_view(&mut self, target: &FullName, view: &View);
 
@@ -131,11 +122,15 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
 }
 
 impl RuleIdentity {
-    pub(crate) fn remove_rule(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+    pub(crate) fn remove_rule(
+        &self,
+        context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<(), AnalysisError> {
         if let Some(target) = self.current_target(context).cloned() {
             self.update_rule_link(context, &target, false)?;
         }
-        context.store_rule(self, None);
+        context.remove_rule_definition(self, source);
         Ok(())
     }
 

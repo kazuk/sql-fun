@@ -6,11 +6,10 @@ mod tests;
 use crate::{
     ast::Dialect,
     catalog_objects::View,
-    context::RuleInfoRead,
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference, CreateRule,
-        CreateTrigger, CreateView, InsertConflict, ParseContext, ResolutionFailure, RuleIdentity,
+        CreateTrigger, CreateView, InsertConflict, ParseContext, ResolutionFailure,
         SelectStatement, SemScalarExpr, TriggerEvent as SemTriggerEvent, TriggerGranularity,
         TriggerIdentity, TriggerTiming, ViewId, ViewInsertSupport, ViewUpdateSupport,
         problem::ViewProblem,
@@ -213,7 +212,9 @@ impl<'a> EvaluationView<'a> {
             .ordinary_definition()
             .ok_or_else(|| missing_definition(name))?;
         for identity in definition.rules().identities() {
-            if context.rule(identity).is_none() && !rule_is_cancelled(context, identity) {
+            if context.rule(identity).is_none()
+                && !matches!(context.rule_entry(identity), Some(None))
+            {
                 return Err(missing_definition(identity.name()));
             }
         }
@@ -711,16 +712,6 @@ impl<C: ParseContext> crate::sem::SemanticVisitorMut for ViewColumnMapper<'_, C>
         };
         *expression = SemScalarExpr::column_reference(binding);
         Ok(())
-    }
-}
-
-fn rule_is_cancelled(context: &dyn RuleInfoRead, identity: &RuleIdentity) -> bool {
-    if let Some(entry) = context.local_rule(identity) {
-        entry.is_none()
-    } else if let Some(parent) = context.rule_parent() {
-        rule_is_cancelled(parent, identity)
-    } else {
-        false
     }
 }
 

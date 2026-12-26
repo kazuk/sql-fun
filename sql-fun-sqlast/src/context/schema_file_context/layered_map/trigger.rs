@@ -2,14 +2,14 @@
 use crate::{
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
+        schema_file_context::layered_map::{
+            Definition, LayeredCatalogMap, RekeyError, field, full_name,
+        },
     },
-    names::FullName,
     sem::{AnalysisError, CreateTrigger, SourcePathWithSpan, TriggerIdentity, TriggerRelation},
 };
 use std::{
     collections::{HashMap, HashSet},
-    fmt::Write,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -36,26 +36,6 @@ impl TriggerId {
             }
         }
     }
-}
-
-// Mirror TriggerIdentity equality, independent of SQL quoting and display.
-fn field(key: &mut String, text: &str) {
-    write!(key, "{}:{text}", text.len()).expect("writing to String");
-}
-
-fn full_name(key: &mut String, name: &FullName) {
-    for part in [
-        name.catalog().map(|n| n.as_str()),
-        name.schema().map(|n| n.as_str()),
-    ] {
-        if let Some(text) = part {
-            key.push('1');
-            field(key, text);
-        } else {
-            key.push('0');
-        }
-    }
-    field(key, name.name().as_str());
 }
 
 fn storage_key(identity: &TriggerIdentity) -> String {

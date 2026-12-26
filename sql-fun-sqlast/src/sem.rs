@@ -1301,7 +1301,8 @@ impl DropRule {
             .identity
             .as_ref()
             .expect("found rule has resolved identity");
-        identity.remove_rule(&mut context)?;
+        let source = context.get_source_path_with_span().cloned();
+        identity.remove_rule(&mut context, source.as_ref())?;
         Ok(context)
     }
 }

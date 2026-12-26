@@ -11,7 +11,7 @@ use crate::{
         ForeignServerBinding, ForeignServerId, ForeignTableBinding, FrozenBaseContext,
         FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
         MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OwnershipCatalog,
-        ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead,
+        ParameterTypeHints, ParseContext, RuleCatalog, SearchPathRead, SequenceInfoRead,
         SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
         TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
         TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
@@ -50,7 +50,7 @@ use std::collections::{HashMap, HashSet};
 #[derive(Clone, Debug, Default)]
 pub struct TestContext<Constraints> {
     lint_configuration: ::sql_fun_core::LintConfigurations,
-    rules: HashMap<RuleIdentity, Option<CreateRule>>,
+    rules: RuleCatalog,
     ownership: OwnershipCatalog,
     transforms: HashMap<TransformIdentity, TransformDefinition>,
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
@@ -853,19 +853,26 @@ impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<Constraints> {
-    fn local_rule(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
-        self.rules
-            .get(&identity.clone().bind_in_catalog(self))
-            .map(Option::as_ref)
-    }
-    fn rule_parent(&self) -> Option<&dyn RuleInfoRead> {
-        None
+    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
+        self.rules.entry(&identity.clone().bind_in_catalog(self))
     }
 }
 impl crate::context::RuleInfoWrite for TestParseContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
+        if let Some(rule) = definition {
+            self.rules
+                .store(identity.clone().bind_in_catalog(self), rule);
+        } else {
+            self.remove_rule_definition(identity, None);
+        }
+    }
+    fn remove_rule_definition(
+        &mut self,
+        identity: &RuleIdentity,
+        source: Option<&SourcePathWithSpan>,
+    ) {
         let identity = identity.clone().bind_in_catalog(self);
-        self.rules.insert(identity, definition.cloned());
+        self.rules.remove(&identity, source);
     }
     fn store_rule_view(&mut self, target: &FullName, view: &View) {
         self.view_definitions
@@ -923,6 +930,9 @@ impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext
     }
     fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
         Some(&self.event_triggers)
+    }
+    fn rules(&self) -> Option<&RuleCatalog> {
+        Some(&self.rules)
     }
     fn triggers(&self) -> Option<&TriggerCatalog> {
         Some(&self.triggers)

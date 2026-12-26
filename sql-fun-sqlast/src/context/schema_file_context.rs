@@ -69,7 +69,6 @@ use crate::{
             DependencyRemovalSource, OperatorFamilySortIdentity,
         },
         ownership::{ConfiguredRoles, OwnershipCatalog},
-        rule_info::rule_entry,
         trigger_info::DependentTrigger,
     },
     names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
@@ -98,7 +97,7 @@ use crate::{
 
 use self::{
     layered_map::{
-        EventTriggerCatalog, LanguageCatalog, LayeredCatalogMap, TriggerCatalog,
+        EventTriggerCatalog, LanguageCatalog, LayeredCatalogMap, RuleCatalog, TriggerCatalog,
         routine_catalog::RoutineCatalog,
     },
     ownership::LargeObjectDeclarations,
@@ -196,7 +195,7 @@ impl LocalCollations {
 pub(super) struct SchemaCatalog {
     dependencies: std::sync::Arc<DependencyLayer>,
     renamed_relations: std::collections::HashSet<FullName>,
-    rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
+    rules: RuleCatalog,
     ownership: OwnershipCatalog,
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
     languages: LanguageCatalog,
@@ -331,7 +330,7 @@ impl SchemaCatalog {
         Self {
             dependencies: Default::default(),
             renamed_relations: std::collections::HashSet::new(),
-            rules: std::collections::HashMap::new(),
+            rules: RuleCatalog::new(base),
             ownership: Default::default(),
             large_objects: Default::default(),
             languages: LanguageCatalog::new(base),
@@ -1015,30 +1014,34 @@ mod test_diagnostic_context {
 }
 
 impl crate::context::RuleInfoRead for SchemaCatalog {
-    fn local_rule(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
-        self.rules.get(identity).map(Option::as_ref)
+    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
+        self.rules.entry(&identity.clone().bind_in_catalog(self))
     }
     fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
         let binding = identity.clone().bind_in_catalog(self);
         binding.current_target(self)?;
-        rule_entry(self, &binding)?
-    }
-    fn rule_parent(&self) -> Option<&dyn RuleInfoRead> {
-        Some(&self.base)
+        self.rules.entry(&binding)?
     }
 }
 impl crate::context::RuleInfoWrite for SchemaFileContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
-        let identity = identity.clone().bind_in_catalog(self);
-        if definition.is_none() {
-            self.inner
-                .catalog
-                .clear_dependency_sources(&DependencyIdentity::Rule(Arc::new(identity.clone())));
+        if let Some(rule) = definition {
+            let identity = identity.clone().bind_in_catalog(self);
+            self.inner.catalog.rules.store(identity, rule);
+        } else {
+            self.remove_rule_definition(identity, None);
         }
+    }
+    fn remove_rule_definition(
+        &mut self,
+        identity: &RuleIdentity,
+        source: Option<&SourcePathWithSpan>,
+    ) {
+        let identity = identity.clone().bind_in_catalog(self);
         self.inner
             .catalog
-            .rules
-            .insert(identity, definition.cloned());
+            .clear_dependency_sources(&DependencyIdentity::Rule(Arc::new(identity.clone())));
+        self.inner.catalog.rules.remove(&identity, source);
     }
     fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {
         let identity = rule.identity().clone().bind_in_catalog(&self);
@@ -1642,11 +1645,11 @@ impl SchemaCatalog {
         for name in defined_keys(&self.text_search_dictionaries) {
             visit(NamedCatalogKind::TextSearchDictionary, name);
         }
-        for identity in defined_keys(&self.rules) {
+        self.rules.visit_local(|identity| {
             if let Some(name) = identity.current_target(self) {
                 visit(NamedCatalogKind::Rule(name), identity.name());
             }
-        }
+        });
         self.triggers.visit_local(|identity| {
             visit(
                 NamedCatalogKind::Trigger(identity.current_relation(self)),

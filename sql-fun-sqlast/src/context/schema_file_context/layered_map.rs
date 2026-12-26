@@ -2,15 +2,40 @@ mod event_trigger;
 pub(in crate::context) mod fdw;
 mod language;
 pub(in crate::context) mod routine_catalog;
+mod rule;
 pub(in crate::context) mod server;
 mod trigger;
 pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
-pub(crate) use self::{event_trigger::EventTriggerCatalog, trigger::TriggerCatalog};
-pub(in crate::context) use self::{language::LanguageCatalog, trigger::TriggerUpdates};
-use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
-use std::{collections::HashMap, hash::Hash};
+pub(crate) use self::{
+    event_trigger::EventTriggerCatalog, rule::RuleCatalog, trigger::TriggerCatalog,
+};
+pub(in crate::context) use self::{
+    language::LanguageCatalog, rule::RuleUpdates, trigger::TriggerUpdates,
+};
+use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
+use std::{collections::HashMap, fmt::Write, hash::Hash};
+
+// Compound keys follow identifier equality independently of SQL display quoting.
+fn field(key: &mut String, text: &str) {
+    write!(key, "{}:{text}", text.len()).expect("writing to String");
+}
+
+fn full_name(key: &mut String, name: &FullName) {
+    for part in [
+        name.catalog().map(|n| n.as_str()),
+        name.schema().map(|n| n.as_str()),
+    ] {
+        if let Some(text) = part {
+            key.push('1');
+            field(key, text);
+        } else {
+            key.push('0');
+        }
+    }
+    field(key, name.name().as_str());
+}
 
 pub(in crate::context) trait Definition<K>: Clone {
     type Deletion: Clone + std::fmt::Debug;

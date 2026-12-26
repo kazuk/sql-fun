@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::EventTrigger,
     context::{
         ExtensionInfoRead,
         dependency::{
@@ -18,16 +19,17 @@ use crate::{
 };
 
 impl crate::context::EventTriggerInfoRead for SchemaCatalog {
-    fn event_trigger(&self, name: &str) -> Option<&EventTriggerDefinition> {
+    fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {
         self.event_triggers.get(name)
     }
 }
 
 impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
-        let name = definition.name();
-        self.inner.catalog.event_triggers.register(definition);
-        self.register_callback(definition);
+        let trigger = EventTrigger::from_definition(definition, self);
+        let name = trigger.name();
+        self.inner.catalog.event_triggers.register(&trigger);
+        self.register_callback(&trigger);
         self.record_named_extension_member(
             ObjectKind::EVENT_TRIGGER,
             &FullName::from_local_name(name),
@@ -38,13 +40,14 @@ impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
         old: &str,
         definition: &EventTriggerDefinition,
     ) -> Result<(), AnalysisError> {
-        let name = definition.name();
-        self.inner.catalog.event_triggers.replace(old, definition)?;
+        let trigger = EventTrigger::from_definition(definition, self);
+        let name = trigger.name();
+        self.inner.catalog.event_triggers.replace(old, &trigger)?;
         if old == name {
             return Ok(());
         }
         self.clear_dependencies(&DependencyIdentity::EventTrigger(old.to_owned()));
-        self.register_callback(definition);
+        self.register_callback(&trigger);
         let new = FullName::from_local_name(name);
         self.inner.catalog.rename_extension_member(
             ObjectKind::EVENT_TRIGGER,
@@ -70,16 +73,16 @@ impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
     }
 }
 
-impl SchemaFileContext {
-    pub(crate) fn event_trigger_removal(name: &str) -> DependencyRegistration {
-        DependentEventTrigger::registration(name, DependencyKind::Normal)
-    }
+pub(crate) fn event_trigger_removal(name: &str) -> DependencyRegistration {
+    DependentEventTrigger::registration(name, DependencyKind::Normal)
+}
 
-    fn register_callback(&mut self, definition: &EventTriggerDefinition) {
+impl SchemaFileContext {
+    fn register_callback(&mut self, definition: &EventTrigger) {
         let name = definition.name();
         self.register_dependency(
             DependencyIdentity::Routine(Arc::new(definition.function().clone())),
-            Self::event_trigger_removal(name),
+            event_trigger_removal(name),
         );
     }
 }
@@ -239,7 +242,13 @@ mod test_event_trigger_removal {
         };
         assert_eq!(change.behavior(), Some(DropDependencyBehavior::cascade()));
         assert!(change.removals().is_none());
-        assert_eq!(change.target(), Some(current));
+        let target = change.target().unwrap();
+        assert_eq!(target.mode(), current.mode());
+        assert_eq!(target.owner(), current.owner());
+        assert_eq!(target.name(), current.name());
+        assert_eq!(target.event(), current.event());
+        assert_eq!(target.tags(), current.tags());
+        assert_eq!(target.function(), current.function());
         assert!(!change.is_applicable());
         assert!(change.problem().is_some());
         let mut rejected = result.into_context();

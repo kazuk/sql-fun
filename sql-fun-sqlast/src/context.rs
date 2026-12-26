@@ -99,7 +99,7 @@ pub(crate) use self::{
     frozen_base_context::FrozenCatalog,
     schema_file_context::{
         DependentOperator, DependentOperatorClass, DependentOperatorFamily,
-        IndexRenameTargetUpdate, OwnedIndex,
+        IndexRenameTargetUpdate, OwnedIndex, event_trigger_removal,
         layered_map::{
             EventTriggerCatalog, LargeObjectCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
             fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog,

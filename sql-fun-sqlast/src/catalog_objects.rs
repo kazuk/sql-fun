@@ -1,6 +1,7 @@
 //! Installed catalog state.
 
 mod cast;
+mod event_trigger;
 mod foreign_data_wrapper;
 mod foreign_server;
 mod foreign_table;
@@ -18,6 +19,7 @@ mod view;
 
 pub use self::{
     cast::Cast,
+    event_trigger::EventTrigger,
     foreign_data_wrapper::ForeignDataWrapper,
     foreign_server::ForeignServer,
     foreign_table::ForeignTable,

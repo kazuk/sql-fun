@@ -2,7 +2,7 @@
 use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
-        ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Trigger, Type,
+        EventTrigger, ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Trigger, Type,
     },
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
@@ -706,7 +706,7 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::EventTriggerInfoRead for $context {
-            fn event_trigger(&self, name: &str) -> Option<&crate::sem::EventTriggerDefinition> {
+            fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {
                 self.$catalog().event_trigger(name)
             }
         }

@@ -14,7 +14,7 @@ use crate::{
 pub struct Index(CreateIndex);
 
 impl Index {
-    pub(crate) fn from_create_index(dto: CreateIndex, _context: &impl ParseContext) -> Self {
+    pub(crate) const fn from_create_index(dto: CreateIndex, _context: &impl ParseContext) -> Self {
         Self(dto)
     }
     pub(crate) fn for_alter_analysis(&self) -> CreateIndex {

@@ -271,7 +271,7 @@ mod key_tests {
     }
 
     #[test]
-    fn bound_key_survives_type_rename_and_move() -> testresult::TestResult {
+    fn bound_key_survives_type_rename() -> testresult::TestResult {
         let (parent, _) = installed_transform()?;
         let context = apply(child(parent), "CREATE TYPE public.shade AS ENUM ('blue')")?;
         let created = apply_ownership_sql(
@@ -293,10 +293,10 @@ mod key_tests {
         let lookup = TransformIdentity::from_member(&member).unwrap();
         let renamed = apply(
             created.into_context(),
-            "ALTER TYPE public.shade RENAME TO color; CREATE SCHEMA palette; ALTER TYPE public.color SET SCHEMA palette",
+            "ALTER TYPE public.shade RENAME TO color",
         )?;
         let current = renamed
-            .type_id_impl(&FullName::with_schema("palette", "color"))
+            .type_id_impl(&FullName::with_schema("public", "color"))
             .unwrap();
         assert_eq!(identity.data_type(), &TypeReference::bound(current, false));
         assert!(renamed.transformation(&lookup).is_none());

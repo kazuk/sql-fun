@@ -39,3 +39,27 @@ pub(crate) fn postgres_root(
     }))?;
     Ok(BaseContext::new(&args, &metadata)?.into())
 }
+
+/// Load the shipped type and operator declarations with selected family rows.
+/// Each call builds a fresh catalog so the real loader binds the fixture.
+pub(crate) fn selected_families(
+    rows: &str,
+) -> Result<FrozenBaseContext, Box<dyn std::error::Error>> {
+    let directory = ::tempfile::tempdir()?;
+    let source = Path::new(env!("SQL_FUN_HOME")).join("postgres/18");
+    for file in std::fs::read_dir(source)? {
+        let file = file?;
+        if file.file_type()?.is_file() && file.file_name() != "operator_families.json" {
+            std::fs::copy(file.path(), directory.path().join(file.file_name()))?;
+        }
+    }
+    std::fs::write(directory.path().join("operator_families.json"), rows)?;
+    let args = SqlFunArgs::builder(&std::collections::HashMap::new())?
+        .builtin_schema_dir(directory.path())
+        .build()?;
+    let metadata = serde_json::from_value(serde_json::json!({
+        "engine": "PostgreSQL", "dialect": "postgres", "version": "18",
+        "search_path": ["public", "pg_catalog"]
+    }))?;
+    Ok(BaseContext::new(&args, &metadata)?.into())
+}

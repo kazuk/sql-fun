@@ -708,12 +708,8 @@ macro_rules! forward_catalog_reads {
             fn operator_search_members(
                 &self,
                 operator: &crate::sem::OperatorIdentity,
-            ) -> Vec<(&crate::sem::OperatorFamilyKey, i32)> {
+            ) -> Vec<crate::context::SearchRegistration<'_>> {
                 self.$catalog().operator_search_members(operator)
-            }
-
-            fn operator_families(&self) -> Vec<&crate::sem::OperatorFamily> {
-                self.$catalog().operator_families()
             }
 
             fn operator_classes(&self) -> Vec<&crate::sem::OperatorClassDefinition> {

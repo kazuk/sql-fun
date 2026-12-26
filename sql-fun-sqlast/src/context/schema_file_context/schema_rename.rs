@@ -12,7 +12,10 @@ use crate::{
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
     names::{FullName, OperatorName, SchemaName},
-    sem::{AnalysisError, Kind, OperatorFamilyKey, OwnershipIdentity, RenameSchema, TypeReference},
+    sem::{
+        AnalysisError, Kind, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RenameSchema,
+        TypeReference,
+    },
 };
 use std::collections::{HashMap, HashSet};
 
@@ -577,12 +580,11 @@ impl SchemaCatalog {
             self.move_extension_member(member.clone(), member.with_name(new));
         }
         let key = OperatorFamilyKey::new(old.clone(), method);
-        if let Some(family) = self.operator_family(&key).cloned() {
-            self.search_index.remove(&key, &family);
+        if let Some(mut family) = self.operator_family(&key).cloned() {
+            self.clear_operator_family_registrations(&key);
             self.operator_families.insert(key, None);
-            let renamed = OperatorFamilyKey::new(new.clone(), method);
-            self.search_index.insert(&renamed, &family);
-            self.operator_families.insert(renamed, Some(family));
+            family.rekey(OperatorFamilyKey::new(new.clone(), method));
+            self.store_operator_family(&family);
             let member =
                 OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
             self.move_extension_member(member.clone(), member.with_name(new));
@@ -617,8 +619,32 @@ impl SchemaCatalog {
         }
     }
 
+    fn move_search_members(&mut self, old: &OperatorName, new: &OperatorName) {
+        let Some(definition) = self.get_operator_op(old, true, true) else {
+            return;
+        };
+        let Some(entries) = definition.as_binary() else {
+            return;
+        };
+        let mut keys = HashSet::new();
+        for entry in entries {
+            let operator =
+                OperatorIdentity::bound(old, Some(entry.left_arg_type()), entry.right_arg_type());
+            for registration in self.operator_search_members(&operator) {
+                keys.insert(registration.family().clone());
+            }
+        }
+        for key in keys {
+            if let Some(mut family) = self.operator_family(&key).cloned() {
+                family.rename_member_operator(old, new);
+                self.store_operator_family(&family);
+            }
+        }
+    }
+
     fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {
         let operator = OperatorName::from_full_name(old);
+        self.move_search_members(&operator, &OperatorName::from_full_name(new));
         let key = operator.to_name_string();
         let destination = OperatorName::from_full_name(new).to_name_string();
         for (left, right) in [(true, true), (true, false), (false, true)] {

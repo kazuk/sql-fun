@@ -20,7 +20,7 @@ use crate::{
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
-        SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
+        SearchRegistration, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
         operator_family_info::SearchIndex,
         ownership::ConfiguredRoles,
@@ -349,8 +349,8 @@ impl BaseContext {
             masters,
             search_index: {
                 let mut index = SearchIndex::default();
-                for (key, family) in &operator_families {
-                    index.insert(key, family);
+                for family in operator_families.values() {
+                    index.insert(&types, family);
                 }
                 index
             },
@@ -756,15 +756,8 @@ impl crate::context::TextSearchParserInfoRead for BaseContext {}
 impl crate::context::TextSearchConfigurationInfoRead for BaseContext {}
 impl crate::context::TextSearchDictionaryInfoRead for BaseContext {}
 impl crate::context::OperatorFamilyInfoRead for BaseContext {
-    fn operator_search_members(
-        &self,
-        operator: &OperatorIdentity,
-    ) -> Vec<(&OperatorFamilyKey, i32)> {
-        self.search_index.get(operator)
-    }
-
-    fn operator_families(&self) -> Vec<&OperatorFamily> {
-        self.operator_families.values().collect()
+    fn operator_search_members(&self, operator: &OperatorIdentity) -> Vec<SearchRegistration<'_>> {
+        self.search_index.get(&self.types, operator)
     }
 
     fn operator_classes(&self) -> Vec<&OperatorClassDefinition> {

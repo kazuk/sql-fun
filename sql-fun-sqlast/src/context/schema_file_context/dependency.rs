@@ -4311,7 +4311,6 @@ mod test_operator_family_removal {
             test_helpers::apply(child, "DROP OPERATOR FAMILY family USING btree CASCADE;")?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert!(removed.operator_family(&key).is_none());
-        assert!(removed.operator_families().iter().all(|f| f.key() != &key));
         assert!(removed.operator_class_definition(&class, "btree").is_none());
         assert!(removed.get_index_impl(&index).is_none());
         assert!(
@@ -4432,12 +4431,6 @@ mod test_operator_family_removal {
 
         let child = child.freeze();
         assert!(child.operator_family(&key).is_none());
-        assert!(
-            !child
-                .operator_families()
-                .iter()
-                .any(|family| family.key() == &key)
-        );
         assert!(child.operator_class_definition(&name, "btree").is_none());
         assert!(child.operator_family(&other_method).is_some());
         assert!(child.operator_family(&other_schema).is_some());

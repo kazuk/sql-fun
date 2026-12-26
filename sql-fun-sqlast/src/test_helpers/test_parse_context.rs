@@ -11,10 +11,11 @@ use crate::{
         ForeignServerBinding, ForeignServerId, ForeignTableBinding, FrozenBaseContext,
         FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
         MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OwnershipCatalog,
-        ParameterTypeHints, ParseContext, RuleCatalog, SearchPathRead, SequenceInfoRead,
-        SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
-        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
-        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
+        ParameterTypeHints, ParseContext, RuleCatalog, SearchPathRead, SearchRegistration,
+        SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead,
+        TableInfoWrite, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
+        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
+        WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -29,9 +30,9 @@ use crate::{
         ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
         ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
         InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, RenameSchema, Role, RuleIdentity, SamplingMethodLookup, SemAst,
-        SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
+        OperatorFamily, OperatorIdentity, OverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
+        SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
         TextSearchConfigurationDefinition, TextSearchConfigurationId,
         TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
         TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
@@ -640,7 +641,11 @@ impl DiagnosticContext for TestParseContext {
     }
 }
 
-impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constraints> {}
+impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constraints> {
+    fn operator_search_members(&self, _: &OperatorIdentity) -> Vec<SearchRegistration<'_>> {
+        Vec::new()
+    }
+}
 
 impl crate::context::OperatorFamilyInfoWrite for TestParseContext {
     fn publish_operator_class(

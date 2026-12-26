@@ -1396,7 +1396,10 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod generated_inventory {
     use crate::{
-        context::{ParseContext, TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope},
+        context::{
+            IndexInfoRead, ParseContext, TriggerInfoRead, TriggerInventoryMember,
+            TriggerInventoryScope,
+        },
         names::FullName,
         sem::ActivationMode,
         test_helpers,
@@ -1457,6 +1460,24 @@ mod generated_inventory {
         Ok(())
     }
 
+    #[test]
+    fn self_reference_keeps_four_distinct_roles_after_rename() -> testresult::TestResult {
+        let base = test_helpers::postgres(
+            "CREATE TABLE t(i integer PRIMARY KEY, parent integer CONSTRAINT fk REFERENCES t);
+            ALTER TABLE t DISABLE TRIGGER ALL",
+        )?
+        .freeze();
+        let renamed = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE t RENAME CONSTRAINT fk TO moved;
+             ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY(parent) REFERENCES t;
+             ALTER TABLE t DROP CONSTRAINT fk",
+        )?;
+        assert_modes(&renamed, "t", 4, ActivationMode::Disabled);
+        assert_modes(&base, "t", 4, ActivationMode::Disabled);
+        Ok(())
+    }
+
     #[rstest::rstest]
     #[case::index("ALTER INDEX original RENAME TO renamed")]
     #[case::constraint("ALTER TABLE t RENAME CONSTRAINT original TO renamed")]
@@ -1480,6 +1501,24 @@ mod generated_inventory {
             test_helpers::schema_creation_child(base.clone()),
             &format!("{rename}; ALTER TABLE t ADD CONSTRAINT original UNIQUE(b) DEFERRABLE"),
         )?;
+        let old_id = base
+            .get_index_impl(&test_helpers::name("original"))
+            .unwrap()
+            .id();
+        assert_eq!(
+            renamed
+                .get_index_impl(&test_helpers::name("renamed"))
+                .unwrap()
+                .id(),
+            old_id
+        );
+        assert_ne!(
+            renamed
+                .get_index_impl(&test_helpers::name("original"))
+                .unwrap()
+                .id(),
+            old_id
+        );
         let members = inventory(&renamed);
         assert_eq!(members.len(), 2);
         let mut retained = 0;

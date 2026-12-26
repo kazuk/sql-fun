@@ -207,6 +207,9 @@ impl ForeignKeyColumnConstraint {
         self.supporting_index.rename(old, new);
     }
 
+    pub(crate) fn rename_constraint(&mut self, name: &ConstraintName) {
+        self.name = Some(name.clone());
+    }
     pub(crate) fn retain_name(&mut self, name: Option<&str>) {
         self.name = name.map(ConstraintName::from);
     }

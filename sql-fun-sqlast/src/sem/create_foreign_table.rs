@@ -9,7 +9,7 @@ use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
     catalog_objects::Table,
     context::{ForeignServerId, ParseContext, dependency::DependencyIdentity},
-    names::{AliasName, ColumnName, FullName, TableName},
+    names::{AliasName, ColumnName, ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnDefinition,
         ColumnRename, Constraint, ConstraintNames, CreateSequence, Kind, OwnerSpecification,
@@ -161,6 +161,9 @@ impl ForeignTableDefinition {
     /// Constraints evaluated against the complete foreign row.
     pub fn checks(&self) -> &[CheckConstraint] {
         &self.checks.items
+    }
+    pub(crate) fn rename_check(&mut self, position: usize, new: &ConstraintName) {
+        self.checks.items[position].rename_constraint(new);
     }
     /// Foreign server options declared for this relation.
     pub fn options(&self) -> &[FdwOption] {

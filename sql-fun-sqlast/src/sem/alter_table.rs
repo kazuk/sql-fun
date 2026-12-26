@@ -12,7 +12,7 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{AlterRelation as AstAlterRelation, Dialect, Statement, StatementNode},
     catalog_objects::Table,
-    context::{AlterTableApplicationError, GetSourcePathWithSpan},
+    context::{AlterTableApplicationError, GetSourcePathWithSpan, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         ActivationChange, ActivationOutcome, AlterColumnAttributes, AlterColumnDefinition,
@@ -963,7 +963,7 @@ pub enum AlterObjSubCommand {
     RenameConstraint(
         ConstraintName,
         ConstraintName,
-        Vec<TableId>,
+        Vec<DependencyIdentity>,
         Option<Box<CreateIndex>>,
     ),
     /// Analyzed removal, without schema-catalog application.

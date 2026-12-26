@@ -28,7 +28,7 @@ pub use self::{
     unique_constraint::UniqueColumnConstraint,
 };
 use crate::{
-    names::{ColumnName, TableName},
+    names::{ColumnName, ConstraintName, TableName},
     sem::{AnalysisError, ColumnRename, SemanticVisitor, SemanticVisitorMut, TableExpression},
 };
 
@@ -77,6 +77,24 @@ pub enum ColumnConstraint {
 }
 
 impl ColumnConstraint {
+    pub(crate) fn catalog_constraint_name(&self) -> Option<&str> {
+        match self {
+            Self::Check(c) => c.name(),
+            Self::ForeignKey(k) => k.name(),
+            Self::Nullability(n) if n.is_not_null() => n.name(),
+            _ => None,
+        }
+    }
+    pub(crate) fn rename_constraint(&mut self, name: &ConstraintName) -> Result<(), AnalysisError> {
+        match self {
+            Self::Check(c) => c.rename_constraint(name),
+            Self::ForeignKey(k) => k.rename_constraint(name),
+            Self::Nullability(n) => n.rename_constraint(name),
+            _ => return AnalysisError::raise_unexpected_input("inline constraint rename"),
+        }
+        Ok(())
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,

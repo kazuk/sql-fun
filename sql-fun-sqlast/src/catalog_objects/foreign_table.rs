@@ -2,7 +2,7 @@ use crate::{
     ast::FdwOption,
     catalog_objects::Table,
     context::{ForeignServerId, ParseContext, dependency::DependencyIdentity},
-    names::{ColumnName, FullName},
+    names::{ColumnName, ConstraintName, FullName},
     sem::{
         AnalysisError, CheckConstraint, ColumnCollection, ForeignTableDefinition, ForeignTableId,
         MissingForeignServer, OwnerSpecification, PartitionChange, SemanticVisitor,
@@ -12,14 +12,45 @@ use crate::{
 
 /// An installed foreign table.
 #[derive(Debug, Clone)]
-pub struct ForeignTable(ForeignTableDefinition);
+pub struct ForeignTable(
+    ForeignTableDefinition,
+    std::collections::HashMap<ConstraintName, usize>,
+);
 
 impl ForeignTable {
     pub(crate) fn from_foreign_table_definition(
         dto: &ForeignTableDefinition,
         _context: &impl ParseContext,
     ) -> Self {
-        Self(dto.clone())
+        Self(dto.clone(), Self::check_positions(dto))
+    }
+
+    // Rebuild on definition installation and partition changes, which can
+    // materialize checks. Renames preserve declaration positions.
+    fn check_positions(
+        dto: &ForeignTableDefinition,
+    ) -> std::collections::HashMap<ConstraintName, usize> {
+        dto.checks()
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.name().is_empty())
+            .map(|(i, c)| (ConstraintName::from(c.name()), i))
+            .collect()
+    }
+    pub(crate) fn check(&self, name: &ConstraintName) -> Option<&CheckConstraint> {
+        self.0.checks().get(*self.1.get(name)?)
+    }
+    pub(crate) fn rename_check(
+        &mut self,
+        old: &ConstraintName,
+        new: &ConstraintName,
+    ) -> Result<(), AnalysisError> {
+        let Some(position) = self.1.remove(old) else {
+            return AnalysisError::raise_unexpected_none("inherited foreign check");
+        };
+        self.0.rename_check(position, new);
+        self.1.insert(new.clone(), position);
+        Ok(())
     }
     pub(crate) fn for_alter_analysis(&self, name: &FullName) -> ForeignTableDefinition {
         self.0.for_alter_analysis(name)
@@ -45,7 +76,9 @@ impl ForeignTable {
         parent: &Table,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        self.0.apply_partition(change, parent, context)
+        self.0.apply_partition(change, parent, context)?;
+        self.1 = Self::check_positions(&self.0);
+        Ok(())
     }
     /// Explicitly assigned owner.
     pub const fn owner(&self) -> Option<&OwnerSpecification> {

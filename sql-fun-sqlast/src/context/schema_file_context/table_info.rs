@@ -22,9 +22,10 @@ use crate::{
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
-        CreateTrigger, DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity,
-        PartitionChange, PartitionChild, SemAst, SourcePathWithSpan, TableAlterRequest, TableId,
-        TriggerGranularity, TriggerIdentity, expand_relation_search_path, problem::CreationProblem,
+        CreateTrigger, DropTable, ExtensionMembershipChange, ForeignTableId, Kind,
+        OwnershipIdentity, PartitionChange, PartitionChild, SemAst, SourcePathWithSpan,
+        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
+        expand_relation_search_path, problem::CreationProblem,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -183,6 +184,9 @@ impl NamedCheck {
 }
 
 impl CatalogDependent for NamedCheck {
+    fn renamed_constraint(&self, name: &ConstraintName) -> Option<Arc<dyn CatalogDependent>> {
+        Some(Arc::new(Self(self.0, name.clone())))
+    }
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
     }
@@ -270,7 +274,10 @@ impl TableDefinitionCollection {
     }
 }
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// Copy only the affected name's owner set on first write in a layer.
 /// An empty set masks every inherited owner of that name.
@@ -1344,6 +1351,35 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    fn rename_constraint_owner(
+        &mut self,
+        statement: &AlterTable,
+        owner: &DependencyIdentity,
+        old: &ConstraintName,
+        new: &ConstraintName,
+    ) -> Result<(), AnalysisError> {
+        match owner {
+            DependencyIdentity::Table(id) => self.rename_table_constraint(statement, *id, old, new),
+            DependencyIdentity::ForeignTable(id) => self.rename_foreign_check(*id, old, new),
+            _ => AnalysisError::raise_unexpected_input("constraint owner"),
+        }
+    }
+    fn rename_foreign_check(
+        &mut self,
+        id: ForeignTableId,
+        old: &ConstraintName,
+        new: &ConstraintName,
+    ) -> Result<(), AnalysisError> {
+        let Some(binding) = self.foreign_table_binding(id) else {
+            return AnalysisError::raise_unexpected_none("foreign CHECK owner");
+        };
+        let key = binding.name().clone();
+        let mut child = binding.definition().clone();
+        child.rename_check(old, new)?;
+        self.inner.catalog.foreign_tables.insert(&key, child);
+        Ok(())
+    }
+
     fn prepare_alter_table(
         &mut self,
         alter_table: &AlterTable,
@@ -1370,7 +1406,7 @@ impl SchemaFileContext {
                 self.apply_index_rename(&original, index)?;
             } else {
                 for id in tables {
-                    self.rename_table_constraint(alter_table, *id, old, new)?;
+                    self.rename_constraint_owner(alter_table, id, old, new)?;
                 }
             }
             return Ok(());

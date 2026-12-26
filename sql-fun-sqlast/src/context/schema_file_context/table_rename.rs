@@ -6,12 +6,12 @@ use crate::{
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
         dependency::DependencyIdentity,
-        schema_file_context::{SchemaCatalog, SchemaFileContext},
+        schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::TriggerUpdates},
     },
     names::{FullName, TableName},
     sem::{
         AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTrigger,
-        RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences,
+        RuleIdentity, RuleReferences, TriggerReferences,
     },
 };
 
@@ -75,7 +75,7 @@ impl SchemaFileContext {
 pub(super) struct RenameUpdates {
     tables: Vec<(FullName, Table)>,
     views: Vec<(FullName, View)>,
-    triggers: Vec<(TriggerIdentity, CreateTrigger)>,
+    triggers: TriggerUpdates,
     rules: Vec<(RuleIdentity, CreateRule)>,
     indexes: Vec<CreateIndex>,
 }
@@ -189,18 +189,14 @@ impl RenameUpdates {
             let identity = trigger.identity().clone();
             let mut trigger = trigger.clone();
             change.trigger(context, &mut trigger)?;
-            self.triggers.push((identity, trigger));
+            self.triggers
+                .prepare(&context.inner.catalog.triggers, &identity, trigger)?;
         }
         Ok(())
     }
 
     pub(super) fn commit(self, catalog: &mut SchemaCatalog) {
-        for (identity, trigger) in self.triggers {
-            catalog.triggers.insert(identity, None);
-            catalog
-                .triggers
-                .insert(trigger.identity().clone(), Some(trigger));
-        }
+        self.triggers.commit(&mut catalog.triggers);
         for (identity, rule) in self.rules {
             catalog.rules.insert(identity, None);
             catalog.rules.insert(rule.identity().clone(), Some(rule));

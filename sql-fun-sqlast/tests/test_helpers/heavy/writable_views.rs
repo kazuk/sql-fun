@@ -93,7 +93,7 @@ impl ViewSchema {
             &self.args,
             &self.metadata,
         )
-        .cancel_trigger(identity)
+        .cancel_trigger(identity, None)
         .map(ParseContext::freeze)
         .map_err(|error| error.to_string())
     }

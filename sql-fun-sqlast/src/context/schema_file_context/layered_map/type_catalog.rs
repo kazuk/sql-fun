@@ -136,7 +136,7 @@ impl TypeMap {
     pub(in crate::context) fn masks_type(&self, name: &FullName) -> bool {
         matches!(
             self.slots.get(&name.to_string()),
-            Some(Slot::Moved | Slot::Dropped(..))
+            Some(Slot::Masked | Slot::Dropped(..))
         )
     }
     #[cfg(not(test))]

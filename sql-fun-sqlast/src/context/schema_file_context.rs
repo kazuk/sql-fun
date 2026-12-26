@@ -98,7 +98,8 @@ use crate::{
 
 use self::{
     layered_map::{
-        EventTriggerCatalog, LanguageCatalog, LayeredCatalogMap, routine_catalog::RoutineCatalog,
+        EventTriggerCatalog, LanguageCatalog, LayeredCatalogMap, TriggerCatalog,
+        routine_catalog::RoutineCatalog,
     },
     ownership::LargeObjectDeclarations,
     table_info::TableDefinitionCollection,
@@ -220,7 +221,7 @@ pub(super) struct SchemaCatalog {
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
     internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
     removed_generators: std::collections::HashSet<InternalTriggerGenerator>,
-    triggers: std::collections::HashMap<TriggerIdentity, Option<CreateTrigger>>,
+    triggers: TriggerCatalog,
     args: SqlFunArgs,
     metadata: ::sql_fun_core::SqlFunMetadata,
     search_path: Vec<SchemaName>,
@@ -352,7 +353,7 @@ impl SchemaCatalog {
             operator_families: Default::default(),
             internal_modes: Default::default(),
             removed_generators: Default::default(),
-            triggers: std::collections::HashMap::new(),
+            triggers: TriggerCatalog::new(base),
             args: args.clone(),
             metadata: metadata.clone(),
             search_path: base.get_search_path().to_vec(),
@@ -1587,11 +1588,7 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         result
     }
     fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
-        if let Some(entry) = self.triggers.get(identity) {
-            Some(entry.as_ref())
-        } else {
-            self.base.trigger_entry(identity)
-        }
+        self.triggers.entry(identity)
     }
     fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
         let binding = identity.clone().bind_in_catalog(self);
@@ -1650,12 +1647,12 @@ impl SchemaCatalog {
                 visit(NamedCatalogKind::Rule(name), identity.name());
             }
         }
-        for identity in defined_keys(&self.triggers) {
+        self.triggers.visit_local(|identity| {
             visit(
                 NamedCatalogKind::Trigger(identity.current_relation(self)),
                 identity.name(),
             );
-        }
+        });
         for (name, class) in &self.operator_classes {
             visit(NamedCatalogKind::OperatorClass(class.access_method()), name);
         }
@@ -1800,10 +1797,10 @@ impl BaseParseContext for SchemaCatalog {
 }
 
 impl SchemaCatalog {
-    fn mask_trigger(&mut self, identity: &TriggerIdentity) {
+    fn mask_trigger(&mut self, identity: &TriggerIdentity, source: Option<&SourcePathWithSpan>) {
         let identity = identity.clone().bind_in_catalog(self);
         self.clear_dependency_sources(&DependencyIdentity::Trigger(Arc::new(identity.clone())));
-        self.triggers.insert(identity, None);
+        self.triggers.remove(&identity, source);
     }
 }
 
@@ -1897,13 +1894,14 @@ mod test_internal_activation {
 impl SchemaFileContext {
     pub(super) fn remove_dependent_trigger(
         &mut self,
+        source: Option<&SourcePathWithSpan>,
         identity: &TriggerIdentity,
     ) -> Result<(), AnalysisError> {
         let target = identity.current_relation(self).cloned().ok_or_else(|| {
             AnalysisError::unexpected_input_error("dependent trigger owner is absent")
         })?;
         self.dissociate_trigger_from_relation(&target, identity.name())?;
-        self.inner.catalog.mask_trigger(identity);
+        self.inner.catalog.mask_trigger(identity, source);
         Ok(())
     }
 
@@ -1930,10 +1928,7 @@ impl SchemaFileContext {
     }
 
     fn store_trigger(&mut self, trigger: &CreateTrigger) {
-        self.inner
-            .catalog
-            .triggers
-            .insert(trigger.identity().clone(), Some(trigger.clone()));
+        self.inner.catalog.triggers.store(trigger);
     }
 }
 
@@ -2125,8 +2120,12 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
         }
         Ok(self)
     }
-    fn cancel_trigger(mut self, identity: &TriggerIdentity) -> Result<Self, AnalysisError> {
-        self.inner.catalog.mask_trigger(identity);
+    fn cancel_trigger(
+        mut self,
+        identity: &TriggerIdentity,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<Self, AnalysisError> {
+        self.inner.catalog.mask_trigger(identity, source);
         Ok(self)
     }
     fn dissociate_trigger(

@@ -124,8 +124,9 @@ impl DropTrigger {
         let Some(target) = self.target(&context).cloned() else {
             return Ok(context);
         };
+        let source = context.get_source_path_with_span().cloned();
         context
-            .cancel_trigger(identity)?
+            .cancel_trigger(identity, source.as_ref())?
             .dissociate_trigger(&target, identity.name())
     }
 }

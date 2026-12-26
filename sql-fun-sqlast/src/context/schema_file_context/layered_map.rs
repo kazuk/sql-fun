@@ -3,11 +3,12 @@ pub(in crate::context) mod fdw;
 mod language;
 pub(in crate::context) mod routine_catalog;
 pub(in crate::context) mod server;
+mod trigger;
 pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
-pub(crate) use self::event_trigger::EventTriggerCatalog;
-pub(in crate::context) use self::language::LanguageCatalog;
+pub(crate) use self::{event_trigger::EventTriggerCatalog, trigger::TriggerCatalog};
+pub(in crate::context) use self::{language::LanguageCatalog, trigger::TriggerUpdates};
 use crate::{TrieMap, context::FrozenBaseContext, sem::AnalysisError};
 use std::{collections::HashMap, hash::Hash};
 
@@ -28,7 +29,8 @@ pub(in crate::context) trait Definition<K>: Clone {
 #[derive(Clone, Debug)]
 enum Slot<V, D> {
     Live(V),
-    Moved,
+    // A move or explicit cancellation without a retained definition.
+    Masked,
     Dropped(Box<V>, D),
 }
 
@@ -36,7 +38,7 @@ impl<V, D> Slot<V, D> {
     const fn live(&self) -> Option<&V> {
         match self {
             Self::Live(value) => Some(value),
-            Self::Moved | Self::Dropped(_, _) => None,
+            Self::Masked | Self::Dropped(_, _) => None,
         }
     }
 }
@@ -85,6 +87,22 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
 
     pub(in crate::context) fn get(&self, key: &K) -> Option<&V> {
         self.get_with(key, std::convert::identity, V::inherited)
+    }
+
+    // A moved or dropped slot stops lookup even across frozen layers.
+    fn effective_entry<'a>(
+        &'a self,
+        key: &K,
+        inherited: impl Fn(&FrozenBaseContext) -> Option<&Self>,
+    ) -> Option<Option<&'a V>> {
+        let encoded = key.to_string();
+        let mut layer = self;
+        loop {
+            if let Some(slot) = layer.slots.get(&encoded) {
+                return Some(slot.live());
+            }
+            layer = inherited(layer.base.as_ref()?)?;
+        }
     }
 
     fn get_with<'a, T>(
@@ -144,17 +162,21 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         self.deleted(key)
     }
 
+    fn mask(&mut self, key: &K) {
+        self.replace(key, Slot::Masked);
+    }
+
     pub(in crate::context) fn is_locally_masked(&self, key: &K) -> bool {
         matches!(
             self.slots.get(&key.to_string()),
-            Some(Slot::Moved | Slot::Dropped(_, _))
+            Some(Slot::Masked | Slot::Dropped(_, _))
         )
     }
 
     pub(in crate::context) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {
         match self.slots.get(&key.to_string()) {
             Some(Slot::Dropped(value, source)) => Some((value, source)),
-            Some(Slot::Live(_) | Slot::Moved) => None,
+            Some(Slot::Live(_) | Slot::Masked) => None,
             None => V::inherited_deletion(self.base.as_ref()?, key),
         }
     }
@@ -166,7 +188,7 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
             return Err(RekeyError::OccupiedDestination);
         }
         let value = value.clone();
-        self.replace(old, Slot::Moved);
+        self.mask(old);
         self.insert(new, value);
         Ok(())
     }

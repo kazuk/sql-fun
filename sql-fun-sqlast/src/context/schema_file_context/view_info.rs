@@ -612,7 +612,7 @@ impl ViewInfoWrite for SchemaFileContext {
         let source = DependencyRemovalSource::from_view_drop(&cause);
         if self.dialect() == Dialect::sqlite() {
             for identity in statement.trigger_removals() {
-                self = self.cancel_trigger(identity)?;
+                self = self.cancel_trigger(identity, source.source_span())?;
             }
         }
         for id in statement.removals() {

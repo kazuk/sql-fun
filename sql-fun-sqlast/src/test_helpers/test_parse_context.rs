@@ -13,8 +13,8 @@ use crate::{
         MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OwnershipCatalog,
         ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead,
         SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
-        TransformationInfoWrite, TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead,
-        TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
+        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
+        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -64,7 +64,7 @@ pub struct TestContext<Constraints> {
     foreign_tables: HashMap<FullName, ForeignTable>,
     foreign_servers: ServerCatalog,
     user_mappings: MappingCatalog,
-    triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
+    triggers: TriggerCatalog,
     activation_triggers: HashMap<FullName, Vec<TriggerInventoryMember>>,
     partition_trigger_clones: HashMap<TriggerIdentity, Vec<TriggerIdentity>>,
     masters: Option<ConflictMasters>,
@@ -896,14 +896,10 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
     }
 
     fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
-        self.triggers.get(identity).is_some_and(Option::is_none)
+        matches!(self.triggers.entry(identity), Some(None))
     }
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&CreateTrigger> {
-        if let Some(trigger) = self.triggers.get(identity) {
-            trigger.as_ref()
-        } else {
-            None
-        }
+        self.triggers.entry(identity).flatten()
     }
 }
 
@@ -927,6 +923,9 @@ impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext
     }
     fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
         Some(&self.event_triggers)
+    }
+    fn triggers(&self) -> Option<&TriggerCatalog> {
+        Some(&self.triggers)
     }
     fn servers(&self) -> Option<&ServerCatalog> {
         Some(&self.foreign_servers)
@@ -1053,8 +1052,7 @@ impl FunctionInfoWrite for TestParseContext {
 
 impl crate::context::TriggerInfoWrite for TestParseContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
-        self.triggers
-            .insert(trigger.identity().clone(), Some(trigger.clone()));
+        self.triggers.store(trigger);
         Ok(self)
     }
     fn associate_trigger(
@@ -1073,8 +1071,12 @@ impl crate::context::TriggerInfoWrite for TestParseContext {
         }
         Ok(self)
     }
-    fn cancel_trigger(mut self, identity: &TriggerIdentity) -> Result<Self, AnalysisError> {
-        self.triggers.insert(identity.clone(), None);
+    fn cancel_trigger(
+        mut self,
+        identity: &TriggerIdentity,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<Self, AnalysisError> {
+        self.triggers.remove(identity, source);
         Ok(self)
     }
     fn dissociate_trigger(

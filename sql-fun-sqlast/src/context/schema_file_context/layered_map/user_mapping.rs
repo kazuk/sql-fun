@@ -1,38 +1,19 @@
-//! Keep mapping creation IDs and compound trie keys private to layered storage.
+//! Store user mappings by compound server and principal key.
 use crate::{
+    catalog_objects::UserMapping,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap},
     },
     sem::{PrivilegeRole, SourcePathWithSpan, UserMappingIdentity},
 };
-use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Clone, Copy, Debug)]
-struct MappingBinding(u64);
-
-impl MappingBinding {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut current = NEXT.load(Ordering::Relaxed);
-        loop {
-            let next = current
-                .checked_add(1)
-                .expect("mapping identity counter exhausted");
-            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
-                Err(observed) => current = observed,
-            }
-        }
-    }
-}
-
-impl Definition<String> for MappingBinding {
+impl Definition<String> for UserMapping {
     type Id = u64;
     type Deletion = Option<SourcePathWithSpan>;
 
     fn identity(&self) -> Self::Id {
-        self.0
+        self.id()
     }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
@@ -107,7 +88,7 @@ mod test_mapping_key {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MappingCatalog(LayeredCatalogMap<String, MappingBinding>);
+pub(crate) struct MappingCatalog(LayeredCatalogMap<String, UserMapping>);
 
 impl MappingCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -123,7 +104,7 @@ impl MappingCatalog {
     pub(crate) fn insert(&mut self, key: &UserMappingIdentity) {
         self.0.insert(
             &mapping_key(key.server().raw(), key.principal()),
-            MappingBinding::new(),
+            UserMapping::new(),
         );
     }
 
@@ -173,7 +154,8 @@ mod test_mapping_catalog {
         let encoded = mapping_key(key.server().raw(), key.principal());
         let server = DependencyIdentity::foreign_server(key.server());
         let mapping = DependencyIdentity::user_mapping(key);
-        let old = context.catalog().user_mappings.0.get(&encoded).unwrap().0;
+        let catalog = &context.catalog().user_mappings.0;
+        let old = catalog.get(&encoded).unwrap().id();
         let mapping_edges = |catalog: &dyn BaseParseContext| {
             catalog
                 .direct_dependents(&server)
@@ -206,11 +188,11 @@ mod test_mapping_catalog {
             removed
         };
         let (deleted, source) = next.catalog().user_mappings.0.deleted(&encoded).unwrap();
-        assert_eq!(deleted.0, old);
+        assert_eq!(deleted.id(), old);
         assert_eq!(source.as_ref().unwrap().span().offset(), "-- drop\n".len());
         let recreated = schema_postgres(create, next)?;
         let catalog = &recreated.catalog().user_mappings.0;
-        assert_ne!(catalog.get(&encoded).unwrap().0, old);
+        assert_ne!(catalog.get(&encoded).unwrap().id(), old);
         assert!(catalog.by_id(old).is_none());
         assert_eq!(mapping_edges(&recreated), 1);
         assert_eq!(

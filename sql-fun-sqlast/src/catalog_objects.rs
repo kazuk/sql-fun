@@ -11,6 +11,7 @@ mod schema;
 mod sequence;
 mod sql_type;
 mod table;
+mod user_mapping;
 mod view;
 
 pub use self::{
@@ -25,5 +26,6 @@ pub use self::{
     sequence::Sequence,
     sql_type::Type,
     table::Table,
+    user_mapping::UserMapping,
     view::{View, ViewId},
 };

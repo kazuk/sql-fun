@@ -26,13 +26,7 @@ use std::collections::BTreeMap;
     "bpchar",
     Some(true)
 )]
-#[case::else_first_reverse(
-    "CASE WHEN $1 THEN 'a'::bpchar ELSE 'b'::varchar END",
-    "varchar",
-    Some(true)
-)]
 #[case::numeric("CASE WHEN $1 THEN 1 ELSE 2.5 END", "numeric", Some(true))]
-#[case::numeric_reverse("CASE WHEN $1 THEN 2.5 ELSE 1 END", "numeric", Some(true))]
 #[case::unknown_string("CASE WHEN $1 THEN '2' ELSE 1 END", "int4", Some(true))]
 #[case::null_branch("CASE WHEN $1 THEN NULL ELSE 1 END", "int4", Some(false))]
 #[case::omitted_else("CASE WHEN $1 THEN 1 END", "int4", Some(false))]

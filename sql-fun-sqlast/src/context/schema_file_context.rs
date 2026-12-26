@@ -39,11 +39,14 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
-pub(crate) use self::dependency::{
-    DependentOperator, DependentOperatorClass, DependentOperatorFamily, IndexRenameTargetUpdate,
-    OwnedIndex, table_dependency_targets,
-};
 pub(super) use self::type_info::TypeDeletion;
+pub(crate) use self::{
+    dependency::{
+        DependentOperator, DependentOperatorClass, DependentOperatorFamily,
+        IndexRenameTargetUpdate, OwnedIndex, table_dependency_targets,
+    },
+    event_trigger_info::event_trigger_removal,
+};
 
 use self::{
     cast_info::DependentCast,

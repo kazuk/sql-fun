@@ -1,17 +1,18 @@
 //! Keep event trigger storage identity independent of name-based SQL ownership.
 use crate::{
+    catalog_objects::EventTrigger,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
     },
-    sem::{AnalysisError, EventTriggerDefinition, OwnerSpecification, SourcePathWithSpan},
+    sem::{AnalysisError, OwnerSpecification, SourcePathWithSpan},
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 struct EventTriggerBinding {
     id: EventTriggerId,
-    definition: EventTriggerDefinition,
+    definition: EventTrigger,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -60,11 +61,11 @@ impl EventTriggerCatalog {
     pub(crate) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
-    pub(crate) fn get(&self, name: &str) -> Option<&EventTriggerDefinition> {
+    pub(crate) fn get(&self, name: &str) -> Option<&EventTrigger> {
         Some(&self.0.get(&name.to_owned())?.definition)
     }
 
-    pub(crate) fn register(&mut self, definition: &EventTriggerDefinition) {
+    pub(crate) fn register(&mut self, definition: &EventTrigger) {
         self.0.insert(
             &definition.name().to_owned(),
             EventTriggerBinding {
@@ -77,7 +78,7 @@ impl EventTriggerCatalog {
     pub(crate) fn replace(
         &mut self,
         old: &str,
-        definition: &EventTriggerDefinition,
+        definition: &EventTrigger,
     ) -> Result<(), AnalysisError> {
         let old = old.to_owned();
         let new = definition.name().to_owned();
@@ -148,12 +149,14 @@ mod tests {
         StringSpan,
         ast::ObjectKind,
         context::{
-            EventTriggerInfoRead, EventTriggerInfoWrite, FrozenCatalog, MutSourcePathWithSpan,
-            OwnershipInfoRead, ParseContext,
+            EventTriggerInfoWrite, FrozenCatalog, MutSourcePathWithSpan, OwnershipInfoRead,
+            ParseContext,
         },
         names::FullName,
-        sem::{OwnedObjectDefinition, OwnershipIdentity, SourcePathWithSpan},
-        test_helpers::{apply, event_trigger_catalog, schema_creation_child as child},
+        sem::{OwnedObjectDefinition, OwnershipIdentity, SemAst, SourcePathWithSpan},
+        test_helpers::{
+            apply, apply_ownership_sql, event_trigger_catalog, schema_creation_child as child,
+        },
     };
 
     #[test]
@@ -168,8 +171,11 @@ mod tests {
         assert_eq!(inventory.ownership_definitions(kind, &name), [ownership]);
 
         let create = "CREATE EVENT TRIGGER audit ON sql_drop EXECUTE FUNCTION public.callback()";
-        let seed = apply(child(inventory), create)?;
-        base.register_event_trigger(seed.event_trigger("audit").unwrap());
+        let seed = apply_ownership_sql(child(inventory), create)?;
+        let SemAst::CreateEventTrigger(statement) = seed.ast() else {
+            panic!("expected CREATE EVENT TRIGGER")
+        };
+        base.register_event_trigger(statement.applicability().as_ref().unwrap());
         let id = base.event_triggers().unwrap().binding_id("audit");
         let parent = base.freeze();
         let altered = apply(child(parent.clone()), "ALTER EVENT TRIGGER audit DISABLE")?;

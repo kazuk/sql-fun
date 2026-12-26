@@ -1,9 +1,12 @@
-use crate::sem::{AnalysisError, EventTriggerChange, EventTriggerDefinition};
+use crate::{
+    catalog_objects::EventTrigger,
+    sem::{AnalysisError, EventTriggerChange, EventTriggerDefinition},
+};
 
 /// Look up database-wide event trigger definitions.
 pub trait EventTriggerInfoRead {
     /// Return the definition visible in this catalog layer.
-    fn event_trigger(&self, _name: &str) -> Option<&EventTriggerDefinition> {
+    fn event_trigger(&self, _name: &str) -> Option<&EventTrigger> {
         None
     }
 }

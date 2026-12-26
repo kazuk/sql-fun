@@ -12,12 +12,14 @@ use ::sql_fun_core::analysis_problem::{AnalysisProblem, TriggerProblem};
 use crate::{
     AstAndContextPair,
     ast::{EventTrigger, ObjectKind},
+    catalog_objects::EventTrigger as InstalledEventTrigger,
     context::{
-        ParseContext, SchemaFileContext,
+        ParseContext,
         dependency::{
             DependencyDropAnalysis, DependencyIdentity, DependencyRemovalPlan,
             DependencyRemovalSource,
         },
+        event_trigger_removal,
     },
     names::FullName,
     sem::{
@@ -26,7 +28,7 @@ use crate::{
     },
 };
 
-/// Validated event trigger declaration stored in the catalog.
+/// Validated event trigger declaration or pre-change snapshot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventTriggerDefinition {
     name: String,
@@ -38,6 +40,17 @@ pub struct EventTriggerDefinition {
 }
 
 impl EventTriggerDefinition {
+    fn snapshot(trigger: &InstalledEventTrigger) -> Self {
+        Self {
+            name: trigger.name().to_owned(),
+            event: trigger.event(),
+            tags: trigger.tags().map(<[String]>::to_vec),
+            mode: trigger.mode(),
+            owner: trigger.owner().cloned(),
+            function: trigger.function().clone(),
+        }
+    }
+
     /// Current enablement, including any inherited ALTER.
     #[must_use]
     pub const fn mode(&self) -> EventTriggerMode {
@@ -130,7 +143,9 @@ impl EventTriggerChange {
         let mut statement = Self {
             name: syntax.name().to_owned(),
             action: syntax.action().clone(),
-            target: context.event_trigger(syntax.name()).cloned(),
+            target: context
+                .event_trigger(syntax.name())
+                .map(EventTriggerDefinition::snapshot),
             problem: None,
             source: context.get_source_path_with_span().cloned(),
             removals: None,
@@ -195,7 +210,7 @@ impl EventTriggerChange {
         behavior: DropDependencyBehavior,
         context: &impl ParseContext,
     ) -> Result<Option<TriggerProblem>, AnalysisError> {
-        let root = SchemaFileContext::event_trigger_removal(self.name());
+        let root = event_trigger_removal(self.name());
         let plan = DependencyDropAnalysis::default().resolve_registered_roots(
             context,
             vec![root],

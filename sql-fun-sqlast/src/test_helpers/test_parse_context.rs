@@ -5,8 +5,8 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
-        Cast, ForeignDataWrapper, ForeignServer, ForeignTable, Function, Index, Operator, Sequence,
-        Table, Trigger, Type, View,
+        Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable, Function, Index,
+        Operator, Sequence, Table, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -815,7 +815,7 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constraints> {
-    fn event_trigger(&self, name: &str) -> Option<&EventTriggerDefinition> {
+    fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {
         self.event_triggers.get(name)
     }
 }
@@ -826,7 +826,8 @@ impl crate::context::EventTriggerInfoWrite for TestParseContext {
         old: &str,
         definition: &EventTriggerDefinition,
     ) -> Result<(), AnalysisError> {
-        self.event_triggers.replace(old, definition)
+        let trigger = EventTrigger::from_definition(definition, self);
+        self.event_triggers.replace(old, &trigger)
     }
     fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError> {
         self.event_triggers
@@ -834,7 +835,8 @@ impl crate::context::EventTriggerInfoWrite for TestParseContext {
         Ok(())
     }
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
-        self.event_triggers.register(definition);
+        let trigger = EventTrigger::from_definition(definition, self);
+        self.event_triggers.register(&trigger);
     }
 }
 

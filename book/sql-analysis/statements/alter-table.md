@@ -33,8 +33,37 @@ A row-level trigger that uses transition tables prevents the child from
 joining the hierarchy. A statement-level trigger can use transition tables.
 Duplicate parents and inheritance cycles are rejected. `NO INHERIT parent`
 removes a direct association and leaves the columns, constraints and other
-parents in place. Recursive changes to descendants are tracked in
-[#1756](https://github.com/kazuk/sql-fun/issues/1756).
+parents in place. When the last parent supplying a column is detached,
+the child keeps that column as a local declaration.
+
+By default, a column added to a parent also appears in ordinary and foreign
+descendants. An explicit `*` after the parent name has the same effect.
+
+```sql
+CREATE TABLE parent (id integer);
+CREATE TABLE child (title text) INHERITS (parent);
+ALTER TABLE parent * ADD COLUMN label text;
+SELECT * FROM child; -- id, title, label
+```
+
+An existing compatible column merges with the new declaration. An incompatible
+column in any descendant prevents the entire change. Dropping a column from a
+parent preserves a child's own declaration and contributions from other
+parents. `ALTER TABLE ONLY parent DROP COLUMN label` keeps the column in each
+direct child as a local column. You cannot use `ONLY` to add or rename a
+column on a parent with children.
+
+Setting or dropping a default also replaces or clears a child's own default.
+Use `ONLY` to leave child defaults unchanged. Inheritable `CHECK` constraints
+propagate to children. A `NO INHERIT` check applies to the named table alone.
+PostgreSQL 18 and later distinguish a child's own `NOT NULL` constraint from
+an inherited one. Dropping the parent's constraint preserves the child's own
+constraint. On earlier versions, a recursive drop also allows nulls in the
+child column.
+
+`ALTER TABLE ONLY parent ALTER COLUMN id SET NOT NULL` leaves existing
+children unchanged. If the parent already has children, PostgreSQL 18 and
+later also exclude this new constraint from future children.
 
 `OF composite_type` associates a table with a composite type whose fields
 match the table columns in order. A second `OF` can replace that type.
@@ -345,8 +374,8 @@ and compression changes. See [foreign tables](#foreign-tables) for foreign
 column options. Analysis also cannot apply column attributes through
 ALTER INDEX.
 Version-dependent validation for custom PostgreSQL version identifiers remains
-unimplemented. Inheritance and partition propagation are also outside the
-currently modeled schema behavior.
+unimplemented. See [inheritance](#inheritance-and-typed-tables) for changes to
+nullability. These rules do not cover partitions.
 
 ### Column type analysis
 
@@ -672,9 +701,10 @@ A missing target with `IF EXISTS` leaves the schema unchanged. A local
 table with the same name still produces a diagnostic. If a command fails,
 earlier changes in the same statement are discarded.
 
-Changes apply to the named table. For example, adding a column to a foreign
-parent does not yet add it to the rows returned by `SELECT *` on its children
-([#1756](https://github.com/kazuk/sql-fun/issues/1756)).
+Adding a column to a foreign parent changes the columns returned by
+`SELECT *` on its ordinary and foreign [children](#inheritance-and-typed-tables).
+A type change that reaches an ordinary child cannot be applied until
+[ordinary table type changes](#column-type-analysis) are supported.
 
 ALTER TYPE's composite-type
 analysis has its own [unsupported

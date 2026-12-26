@@ -31,7 +31,31 @@ impl From<&FullName> for Name {
     }
 }
 
+impl AlterCommand {
+    pub(crate) fn inherited_not_null(name: &str) -> Self {
+        Self::Postgres(Box::new(PostgresAlterCommand {
+            operation: AlterOperation::SetNotNull,
+            name: name.to_owned(),
+            number: 0,
+            definition: AlterDefinition::None,
+            missing_ok: false,
+            cascade: false,
+            legacy: None,
+        }))
+    }
+}
+
 impl super::AlterRelation {
+    pub(crate) fn descendant(&self, name: &FullName, commands: Vec<AlterCommand>) -> Self {
+        Self {
+            name: name.into(),
+            kind: AlterRelationKind::Table,
+            commands,
+            if_exists: false,
+            only: false,
+        }
+    }
+
     pub(crate) const fn with_view_kind(mut self, materialized: bool) -> Self {
         self.kind = AlterRelationKind::view(materialized);
         self

@@ -1,5 +1,8 @@
 //! Analysis owned by the semantic definitions in this module.
 
+mod inheritance;
+pub(crate) use self::inheritance::DescendantChange;
+
 use crate::{
     AstAndContextPair,
     ast::{
@@ -8,15 +11,17 @@ use crate::{
         Dialect as AstDialect, Role as AstRole,
     },
     catalog_objects::View,
-    context::{AlterTableApplicationError, ParseContext, SchemaFileContext},
+    context::{
+        AlterTableApplicationError, ParseContext, SchemaFileContext, dependency::DependencyIdentity,
+    },
     names::{FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint,
         AlterForeignTable, AlterIndex, AlterObjSubCommand, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction, ColumnDrop,
-        ColumnRename, Constraint, EngineFeatureValidation, IndexAlteration, Kind,
-        OwnerSpecification, ReplicaIdentityChange, ResolutionFailure, RowSecurityChange, SemAst,
-        SourcePathWithSpan, ViewAlterRejection,
+        ColumnRename, Constraint, EngineFeatureValidation, ForeignAlterProblem, IndexAlteration,
+        Kind, OwnerSpecification, ReplicaIdentityChange, ResolutionFailure, RowSecurityChange,
+        SemAst, SourcePathWithSpan, ViewAlterRejection,
         alter_index::IndexTarget,
         alter_table::IndexAdoptions,
         problem::{IndexProblem, ViewProblem},
@@ -64,6 +69,7 @@ pub struct TableAlterRequest<'a> {
     ast: &'a AstAlterRelation,
     source: Option<&'a SourcePathWithSpan>,
     publish: bool,
+    foreign: Option<AlterForeignTable>,
 }
 
 impl<'a> TableAlterRequest<'a> {
@@ -76,9 +82,14 @@ impl<'a> TableAlterRequest<'a> {
             ast,
             source,
             publish,
+            foreign: None,
         }
     }
 
+    pub(crate) fn with_foreign(mut self, change: AlterForeignTable) -> Self {
+        self.foreign = Some(change);
+        self
+    }
     pub(crate) const fn publishes(&self) -> bool {
         self.publish
     }
@@ -128,6 +139,26 @@ impl<'a> TableAlterRequest<'a> {
         context: &mut SchemaFileContext,
         original: &SchemaFileContext,
     ) -> Result<SemAst, AnalysisError> {
+        if let Some(mut change) = self.foreign.clone() {
+            if let AlterForeignTable::Apply(table, actions) = &mut change {
+                let id = DependencyIdentity::foreign_table(table.id());
+                if let Some(plan) = inheritance::Propagation::new(self.ast, id, context) {
+                    actions.publish(table, context)?;
+                    match plan.stage(self, context, actions.descendants_mut()) {
+                        Ok(()) => {}
+                        Err(AlterTableApplicationError::Rejected) => {
+                            change = AlterForeignTable::Reject(
+                                table.name().clone(),
+                                Some(table.id()),
+                                ForeignAlterProblem::invalid_action(),
+                            )
+                        }
+                        Err(AlterTableApplicationError::Fatal(error)) => return Err(error),
+                    }
+                }
+            }
+            return Ok(SemAst::alter_foreign_table(change));
+        }
         let schedule = self.schedule(context.dialect());
         let mut completed = Vec::new();
         for ast in &schedule {
@@ -142,8 +173,28 @@ impl<'a> TableAlterRequest<'a> {
             let SemAst::AlterTable(mut table) = result else {
                 return Ok(result);
             };
-            if !types && (self.publish || schedule.len() > 1) {
-                match context.validate_alter_pass(&table) {
+            if let Some(id) = table.table_id()
+                && ast.local_not_null(context, &DependencyIdentity::table(id))
+            {
+                table.set_local_not_null();
+            }
+            let plan = if !types
+                && !table.is_no_op()
+                && context.dialect() == AstDialect::postgres()
+                && let Some(id) = table.table_id()
+            {
+                inheritance::Propagation::new(ast, DependencyIdentity::table(id), context)
+            } else {
+                None
+            };
+            if !types && (self.publish || schedule.len() > 1 || plan.is_some()) {
+                let validation = context.validate_alter_pass(&table).and_then(|()| {
+                    if let Some(plan) = plan {
+                        plan.stage(self, context, table.descendants_mut())?;
+                    }
+                    Ok(())
+                });
+                match validation {
                     Ok(()) => {}
                     // A rejection rules out publication, but later commands
                     // still need bindings and independent semantic outcomes.
@@ -754,6 +805,17 @@ impl RelationAlteration {
             ));
         }
         if let Some(change) = AlterForeignTable::analyze(ast, &mut context)? {
+            if let AlterForeignTable::Apply(table, _) = &change
+                && (!table.parents().is_empty()
+                    || !context
+                        .inheritance_children(&DependencyIdentity::foreign_table(table.id()))
+                        .is_empty())
+            {
+                let statement = context.execute_table_alter(
+                    TableAlterRequest::new(ast, source, true).with_foreign(change),
+                )?;
+                return Ok(AstAndContextPair::new(statement, context));
+            }
             let statement = SemAst::alter_foreign_table(change);
             let context = statement.apply_relation_alter(context)?;
             return Ok(AstAndContextPair::new(statement, context));

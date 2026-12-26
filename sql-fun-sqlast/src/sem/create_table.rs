@@ -14,7 +14,7 @@ pub use self::{
 };
 pub(crate) use self::{
     generated_sequences::GeneratedSequences,
-    relation::{Relation, Strategy},
+    relation::{InheritedDeclarations, Relation, Strategy},
 };
 use crate::names::ConstraintName;
 
@@ -707,9 +707,10 @@ impl CreateTable {
     }
     pub(crate) fn stage_column_removal(&mut self, column: &ColumnName) {
         self.inline_locations_dirty = true;
-        self.columns
-            .0
-            .retain(|definition| definition.name().as_ref() != Some(column));
+        if let Some(relation) = &mut self.relation {
+            relation.origins_mut().remove(column);
+        }
+        self.columns.remove_column(column);
     }
     pub(crate) const fn declared_columns(&self) -> &ColumnCollection {
         &self.columns
@@ -1343,7 +1344,19 @@ impl CreateTable {
             AlterObjSubCommand::ColumnDefinition(_) | AlterObjSubCommand::ColumnType(_) => {
                 todo!("ALTER COLUMN TYPE catalog application (#1057)")
             }
-            AlterObjSubCommand::ColumnAttributes(_) => cmd.apply_column_attributes(self),
+            AlterObjSubCommand::ColumnAttributes(change) => {
+                cmd.apply_column_attributes(self);
+                if alter_table.local_not_null()
+                    && change.action().not_null_value() == Some(true)
+                    && change
+                        .binding()
+                        .definition()
+                        .is_some_and(|c| c.is_not_null() != Some(true))
+                    && let Some(column) = self.columns.get_column_mut(change.column())
+                {
+                    column.exclude_required_children();
+                }
+            }
             AlterObjSubCommand::ChangeOwner(new_owner) => {
                 if new_owner.can_apply() {
                     self.change_owner(new_owner);
@@ -1388,6 +1401,9 @@ impl CreateTable {
             AlterObjSubCommand::RenameColumn(rename) => {
                 if rename.can_apply() {
                     self.columns.rename_column(rename);
+                    if let Some(relation) = &mut self.relation {
+                        relation.origins_mut().rename(rename);
+                    }
                 }
             }
             AlterObjSubCommand::DropColumn(change)
@@ -1968,6 +1984,11 @@ impl CreateTable {
         old: &ConstraintName,
         new: &ConstraintName,
     ) -> Result<(), AnalysisError> {
+        if let Some(relation) = &mut self.relation {
+            relation
+                .origins_mut()
+                .rename_check(old.as_str(), new.as_str());
+        }
         if let Some(mut constraint) = self.constraints.remove(old) {
             constraint.rename_unindexed(new)?;
             self.constraints.insert(new.clone(), constraint);

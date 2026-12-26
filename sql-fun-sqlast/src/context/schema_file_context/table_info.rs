@@ -20,11 +20,11 @@ use crate::{
     },
     names::{ColumnName, ConstraintName, FullName, LocalName, TableName},
     sem::{
-        ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
-        CreateTrigger, DropTable, ExtensionMembershipChange, ForeignTableId, Kind,
-        OwnershipIdentity, PartitionChange, PartitionChild, SemAst, SourcePathWithSpan,
-        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
+        ActivationOutcome, AlterForeignTable, AlterObjSubCommand, AlterTable, AnalysisError,
+        AnalysisProblem, ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome,
+        CreateIndex, CreateTrigger, DescendantChange, DropTable, ExtensionMembershipChange,
+        ForeignTableId, Kind, OwnershipIdentity, PartitionChange, PartitionChild, SemAst,
+        SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
         expand_relation_search_path, problem::CreationProblem,
     },
 };
@@ -1475,6 +1475,12 @@ impl SchemaFileContext {
             }
         }
         table.stage_alter_pass(alter_table, history)?;
+        if table.parents().len() < previous_table.parents().len()
+            && let Some(mut origins) = table.definition().origins().cloned()
+        {
+            origins.retain_sources(table.parents(), self);
+            table.set_origins(&origins);
+        }
         table.name_explicit_not_null_constraints(self, &key);
         if alter_table.adds_primary_key() {
             table.retain_primary_key_not_null_names(self, &key)?;
@@ -1751,6 +1757,13 @@ impl SchemaFileContext {
         statement.validate_analysis()?;
         if !statement.is_no_op() {
             self.prepare_alter_table(statement, Some(statement))?;
+            for change in statement.descendants() {
+                if let DescendantChange::Ordinary(child) = change {
+                    self.validate_alter_pass(child)?;
+                } else {
+                    self.publish_descendants(std::slice::from_ref(change))?;
+                }
+            }
             if let Some(id) = statement.table_id()
                 && let Some((_, table)) = self.get_table_by_id(id)
                 && let Some(message) = table.partition_check_conflict(self)?
@@ -1765,11 +1778,50 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    pub(crate) fn publish_descendants(
+        &mut self,
+        changes: &[DescendantChange],
+    ) -> Result<(), AnalysisError> {
+        for change in changes {
+            match change {
+                DescendantChange::Ordinary(table) => {
+                    self.prepare_alter_table(table, None)
+                        .expect("validated descendant alteration");
+                }
+                DescendantChange::Foreign(change) => {
+                    if let AlterForeignTable::Apply(table, actions) = change.as_ref() {
+                        actions.publish(table, self)?;
+                    }
+                }
+                DescendantChange::Origins(DependencyIdentity::Table(id), origins) => {
+                    let (name, table) = self.get_table_by_id(*id).expect("validated descendant");
+                    let name = name.clone();
+                    let mut table = table.clone();
+                    table.set_origins(origins);
+                    self.inner.catalog.store_table(&name, &table);
+                }
+                DescendantChange::Origins(DependencyIdentity::ForeignTable(id), origins) => {
+                    let binding = self
+                        .foreign_table_binding(*id)
+                        .expect("validated foreign descendant");
+                    let name = binding.name().clone();
+                    let mut table = binding.definition().clone();
+                    table.set_origins(origins);
+                    self.inner.catalog.foreign_tables.insert(&name, table);
+                }
+                _ => unreachable!("inheritance relation"),
+            }
+        }
+        Ok(())
+    }
+
     fn publish_alter(&mut self, statement: &AlterTable) {
         let mut history = Some(statement);
         for pass in statement.passes().iter().filter(|pass| !pass.is_no_op()) {
             self.prepare_alter_table(pass, history.take())
                 .expect("validated ALTER TABLE failed during final application");
+            self.publish_descendants(pass.descendants())
+                .expect("validated descendants");
         }
     }
 
@@ -1858,6 +1910,12 @@ impl TableInfoWrite for SchemaFileContext {
             && table.validate_analysis().is_ok()
         {
             self.publish_alter(table);
+        }
+        if request.publishes()
+            && let Ok(SemAst::AlterForeignTable(change)) = &result
+            && let AlterForeignTable::Apply(table, actions) = change.as_ref()
+        {
+            actions.publish(table, self)?;
         }
         result
     }

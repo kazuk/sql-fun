@@ -357,7 +357,7 @@ pub(crate) use self::{
     create_index::{
         ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection, IndexTargetBehavior,
     },
-    create_table::Strategy as PartitionStrategy,
+    create_table::{InheritedDeclarations, Strategy as PartitionStrategy},
     create_trigger::TriggerRelation,
     data_source::{
         DeclaredOutput, JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput,
@@ -380,7 +380,7 @@ pub(crate) use self::{
     },
     parameter_resolution::{ParameterResolution, Signature},
     pg_type::deserialize_collatable,
-    relation_alteration::RelationAlteration,
+    relation_alteration::{DescendantChange, RelationAlteration},
     resolution::ResolutionFailure,
     scalar_expr::{
         DocumentFormat, DocumentOption, ReferenceCapture, SqliteCaseBuilder, WholeRowFields,

@@ -219,7 +219,7 @@ impl ColumnDefinition {
             .find(|constraint| constraint.is_not_null() && constraint.name().is_some())
     }
 
-    pub(super) fn has_inheritable_not_null(&self) -> bool {
+    pub(crate) fn has_inheritable_not_null(&self) -> bool {
         self.is_not_null() == Some(true)
             && !self
                 .constraints
@@ -333,6 +333,15 @@ impl ColumnDefinition {
     pub(super) fn clear_partition_nullability(&mut self) {
         self.constraints.retain(|c| c.as_nullability().is_none());
         self.set_not_null(Some(false));
+    }
+    pub(crate) fn exclude_required_children(&mut self) {
+        for constraint in &mut self.constraints {
+            if let ColumnConstraint::Nullability(value) = constraint
+                && value.is_not_null()
+            {
+                value.exclude_children();
+            }
+        }
     }
     pub(crate) fn apply_attribute_nullability(&mut self, table: &TableName, value: bool) {
         if value
@@ -954,7 +963,7 @@ impl ColumnDefinition {
                 .iter()
                 .any(|c| matches!(c,ColumnConstraint::Nullability(n) if n.no_inherit()))
         {
-            column.set_not_null(None);
+            column.set_not_null(Some(false));
         }
         column.constraints.retain(|c| match c {
             ColumnConstraint::Nullability(n) => options.is_some() || !n.no_inherit(),

@@ -408,6 +408,10 @@ to copy defaults, generation expressions and checks. Copying does not create
 local indexes or identity sequences. A copied generation expression such as
 `id + 1` refers to the destination table’s copy of `id`.
 
+PostgreSQL allows a foreign table to repeat an inherited `CHECK` with the same
+name and expression. sql-fun rejects this declaration and leaves the foreign
+table unavailable to later queries ([#1928](https://github.com/kazuk/sql-fun/issues/1928)).
+
 Analysis checks for duplicate options within each list. It does not run
 wrapper-specific validators, connect to the server or discover remote columns.
 See [query_analysis](../diagnostics/query_analysis.md).

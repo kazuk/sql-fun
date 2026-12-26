@@ -15,7 +15,7 @@ use crate::{
         ColumnRename, Constraint, ConstraintNames, CreateSequence, Kind, OwnerSpecification,
         PartitionChange, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
         TablePartitionBound, TriggerReferences, TypeStorage,
-        create_table::{GeneratedSequences, Relation},
+        create_table::{GeneratedSequences, InheritedDeclarations, Relation},
     },
 };
 use ::indexmap::IndexMap;
@@ -71,6 +71,7 @@ pub struct ForeignTableDefinition {
     server: Result<ForeignServerId, MissingForeignServer>,
     columns: ColumnCollection,
     parents: Vec<DependencyIdentity>,
+    inherited: InheritedDeclarations,
     like_sources: Vec<DependencyIdentity>,
     sequences: Vec<CreateSequence>,
     checks: ForeignChecks,
@@ -82,6 +83,13 @@ pub struct ForeignTableDefinition {
     column_options: ForeignColumnOptions,
 }
 impl ForeignTableDefinition {
+    pub(crate) const fn origins(&self) -> &InheritedDeclarations {
+        &self.inherited
+    }
+    pub(crate) fn set_origins(&mut self, origins: &InheritedDeclarations) {
+        self.inherited.clone_from(origins);
+    }
+
     /// Direct partition parent, distinct from INHERITS parents.
     pub fn partition_parent(&self) -> Option<&DependencyIdentity> {
         self.partition.as_ref()?.parent_ids().first()
@@ -163,6 +171,8 @@ impl ForeignTableDefinition {
         &self.checks.items
     }
     pub(crate) fn rename_check(&mut self, position: usize, new: &ConstraintName) {
+        self.inherited
+            .rename_check(self.checks.items[position].name(), new.as_str());
         self.checks.items[position].rename_constraint(new);
     }
     /// Foreign server options declared for this relation.
@@ -254,6 +264,7 @@ impl CreateForeignTable {
             server,
             columns: ColumnCollection::default(),
             parents: vec![],
+            inherited: InheritedDeclarations::default(),
             like_sources: vec![],
             sequences: vec![],
             checks: ForeignChecks::default(),
@@ -351,6 +362,10 @@ impl ForeignTableDefinition {
         }
         failures.extend(sequences.foreign_name_conflict(context, &self.name)?);
         self.sequences = sequences.into_foreign_sequences(self.id);
+        self.inherited = InheritedDeclarations::from_columns(&inherited, &declared);
+        for check in self.checks.items.iter().take(self.checks.inherited) {
+            self.inherited.inherit_check(check.name());
+        }
         inherited.merge_foreign_declarations(declared, &overrides, failures);
         self.columns = inherited;
         self.resolve_column_constraints(ast, context, &target, failures)?;

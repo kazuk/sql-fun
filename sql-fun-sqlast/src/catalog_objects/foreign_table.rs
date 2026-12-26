@@ -5,8 +5,8 @@ use crate::{
     names::{ColumnName, ConstraintName, FullName},
     sem::{
         AnalysisError, CheckConstraint, ColumnCollection, ForeignTableDefinition, ForeignTableId,
-        MissingForeignServer, OwnerSpecification, PartitionChange, SemanticVisitor,
-        TablePartitionBound, TriggerReferences, TypeStorage,
+        InheritedDeclarations, MissingForeignServer, OwnerSpecification, PartitionChange,
+        SemanticVisitor, TablePartitionBound, TriggerReferences, TypeStorage,
     },
 };
 
@@ -18,6 +18,12 @@ pub struct ForeignTable(
 );
 
 impl ForeignTable {
+    pub(crate) const fn origins(&self) -> &InheritedDeclarations {
+        self.0.origins()
+    }
+    pub(crate) fn set_origins(&mut self, origins: &InheritedDeclarations) {
+        self.0.set_origins(origins);
+    }
     pub(crate) fn from_foreign_table_definition(
         dto: &ForeignTableDefinition,
         _context: &impl ParseContext,

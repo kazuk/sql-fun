@@ -211,12 +211,19 @@ mod tests {
         let applied = empty.freeze();
         let child = schema_layer(Path::new("server-child.sql"), &applied);
         let inherited = child.foreign_server("server_one").unwrap();
-        assert_eq!(inherited.definition(), definition);
+        assert_eq!(inherited.definition().name(), definition.name());
+        assert_eq!(inherited.definition().wrapper(), definition.wrapper());
+        assert_eq!(inherited.definition().wrapper_id(), definition.wrapper_id());
         let mut independent = ownership_context();
         server.apply(&mut independent);
         let registered = independent.foreign_server("server_one").unwrap();
         assert_ne!(inherited.id(), registered.id());
-        assert_eq!(registered.definition(), definition);
+        assert_eq!(registered.definition().name(), definition.name());
+        assert_eq!(registered.definition().wrapper(), definition.wrapper());
+        assert_eq!(
+            registered.definition().wrapper_id(),
+            definition.wrapper_id()
+        );
         Ok(())
     }
 

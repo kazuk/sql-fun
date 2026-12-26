@@ -1,3 +1,4 @@
+use crate::catalog_objects::ForeignServer;
 use crate::sem::{
     ForeignServerDefinition, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
     UserMappingIdentity,
@@ -36,22 +37,22 @@ impl ForeignServerId {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForeignServerBinding {
     id: ForeignServerId,
-    definition: ForeignServerDefinition,
+    definition: ForeignServer,
 }
 
 impl ForeignServerBinding {
-    pub(super) fn new(definition: &ForeignServerDefinition) -> Self {
+    pub(super) fn new(definition: ForeignServer) -> Self {
         Self {
             id: ForeignServerId::allocate(),
-            definition: definition.clone(),
+            definition,
         }
     }
     /// Identity of this creation.
     pub const fn id(&self) -> ForeignServerId {
         self.id
     }
-    /// Validated declaration with its original wrapper binding.
-    pub const fn definition(&self) -> &ForeignServerDefinition {
+    /// Installed server with its original wrapper binding.
+    pub const fn definition(&self) -> &ForeignServer {
         &self.definition
     }
     /// Database-wide server name.

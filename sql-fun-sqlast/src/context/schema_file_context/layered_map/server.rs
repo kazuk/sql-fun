@@ -1,10 +1,11 @@
 use crate::{
+    catalog_objects::ForeignServer,
     context::{
         ForeignServerBinding, ForeignServerId, FrozenBaseContext, NamedCatalogKind,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap},
     },
     names::FullName,
-    sem::{ForeignServerDefinition, SourcePathWithSpan},
+    sem::SourcePathWithSpan,
 };
 
 impl Definition<String> for ForeignServerBinding {
@@ -33,10 +34,10 @@ impl ServerCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
-    pub(crate) fn insert(&mut self, definition: &ForeignServerDefinition) -> ForeignServerId {
+    pub(crate) fn insert(&mut self, definition: ForeignServer) -> ForeignServerId {
         let binding = ForeignServerBinding::new(definition);
         let id = binding.id();
-        self.0.insert(&definition.name().to_owned(), binding);
+        self.0.insert(&binding.name().to_owned(), binding);
         id
     }
     pub(crate) fn get(&self, name: &str) -> Option<&ForeignServerBinding> {

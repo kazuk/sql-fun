@@ -182,6 +182,7 @@ fn nullable_operands_do_not_prove_non_null() -> Result<(), Box<dyn std::error::E
 
 #[rstest::rstest]
 fn dynamic_composite_operands_retain_their_type(
+    // Removed timed-out greatest dynamic composite case in 193e10ff98dbd894d55c304b9cc07aa73f2038cc.
     #[values("least")] operation: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // The CLI contract records the public type as absent. This verifies the

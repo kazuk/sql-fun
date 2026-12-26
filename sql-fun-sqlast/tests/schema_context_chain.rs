@@ -671,7 +671,7 @@ fn local_unqualified_declaration_retains_its_catalog_key_after_alter(
 
 #[rstest::rstest]
 #[case::unqualified_first("items", &["a", "b"], "a")]
-// Reversed search path case removed in 25422661943d6d2ef45d5f434e6d20bc859f0e39 after a timeout.
+// Reversed search path case removed in 94445f0ffc7cfc6a108b6b71110d0a200786fdd9 after a timeout.
 #[case::qualified_a("a.items", &["b", "a"], "a")]
 #[case::qualified_b("b.items", &["a", "b"], "b")]
 fn inherited_drop_masks_only_the_selected_table_in_the_child_layer(
@@ -768,7 +768,7 @@ fn index_creation_uses_resolved_table_schema(
     Ok(())
 }
 
-// Index identity test removed in 25422661943d6d2ef45d5f434e6d20bc859f0e39 after a timeout.
+// Index identity test removed in 94445f0ffc7cfc6a108b6b71110d0a200786fdd9 after a timeout.
 
 #[test]
 fn explicit_and_constraint_indexes_in_distinct_schemas_coexist()

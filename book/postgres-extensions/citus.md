@@ -4,7 +4,7 @@
 
 This check used [Citus v14.0.0](https://github.com/citusdata/citus/releases/tag/v14.0.0),
 the PostgreSQL 18 builtin catalog and sql-fun
-[7f5790ac8](https://github.com/kazuk/sql-fun/tree/7f5790ac8).
+[b3c533f26](https://github.com/kazuk/sql-fun/tree/b3c533f26).
 The Debian package supplies two extensions, `citus` and `citus_columnar`.
 Each control file selects SQL version `14.0-1` and schema `pg_catalog`.
 Neither lists a required extension.

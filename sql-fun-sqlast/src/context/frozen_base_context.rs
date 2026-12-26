@@ -1,7 +1,7 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::{
-    catalog_objects::{Index, Sequence, Table, Type},
+    catalog_objects::{Index, Schema, Sequence, Table, Type},
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, RuleCatalog,
         ServerCatalog, TriggerCatalog, TypeId, WrapperCatalog,
@@ -274,7 +274,7 @@ macro_rules! forward_catalog_reads {
             fn schema_comment(&self, name: &str) -> Option<&str> {
                 crate::context::OwnershipInfoRead::schema_comment(self.$catalog(), name)
             }
-            fn schema_definition(&self, name: &str) -> Option<&crate::catalog_objects::Schema> {
+            fn schema_definition(&self, name: &str) -> Option<&Schema> {
                 crate::context::OwnershipInfoRead::schema_definition(self.$catalog(), name)
             }
 

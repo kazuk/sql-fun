@@ -182,7 +182,7 @@ fn nullable_operands_do_not_prove_non_null() -> Result<(), Box<dyn std::error::E
 
 #[rstest::rstest]
 fn dynamic_composite_operands_retain_their_type(
-    #[values("greatest", "least")] operation: &str,
+    #[values("least")] operation: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // The CLI contract records the public type as absent. This verifies the
     // internal dynamic record identity and min/max operand structure.

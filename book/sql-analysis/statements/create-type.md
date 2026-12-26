@@ -163,6 +163,10 @@ also accepts domains.
 Existing casts remain associated with the renamed declaration. A new type
 created under the retired name does not inherit those casts.
 
+PostgreSQL accepts `ALTER TYPE ... SET SCHEMA`, but sql-fun can stop analysis
+before applying the schema move
+([#1919](https://github.com/kazuk/sql-fun/issues/1919)).
+
 For enums, `ALTER TYPE ... ADD VALUE` appends a label or inserts it next to
 the label specified by `BEFORE` or `AFTER`. `RENAME VALUE` replaces a label
 in its existing position. Later statements use the updated labels. A

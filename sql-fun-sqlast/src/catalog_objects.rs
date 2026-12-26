@@ -12,6 +12,7 @@ mod schema;
 mod sequence;
 mod sql_type;
 mod table;
+mod trigger;
 mod user_mapping;
 mod view;
 
@@ -28,6 +29,7 @@ pub use self::{
     sequence::Sequence,
     sql_type::Type,
     table::Table,
+    trigger::Trigger,
     user_mapping::UserMapping,
     view::{View, ViewId},
 };

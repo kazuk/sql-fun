@@ -15,24 +15,25 @@ use ::sql_fun_server_api::payloads::{
     DescribeTriggerGranularity, DescribeTriggerTiming, DescribeTriggerTransition,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::Trigger,
     context::{
         BaseParseContext,
         dependency::{DependencyEdge, DependencyIdentity},
     },
     sem::{
-        ActivationMode, CreateTrigger, SemAst, TriggerBody, TriggerEvent, TriggerFunction,
-        TriggerGranularity, TriggerTiming,
+        ActivationMode, SemAst, TriggerBody, TriggerEvent, TriggerFunction, TriggerGranularity,
+        TriggerTiming,
     },
 };
 
 pub(super) struct TriggerTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,
-    definition: &'a CreateTrigger,
+    definition: &'a Trigger,
 }
 
 impl<'a> TriggerTarget<'a> {
-    pub(super) fn new(catalog: &'a dyn BaseParseContext, definition: &'a CreateTrigger) -> Self {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, definition: &'a Trigger) -> Self {
         Self {
             catalog,
             identity: DependencyIdentity::Trigger(definition.identity().clone().into()),

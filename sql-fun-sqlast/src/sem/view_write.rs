@@ -5,14 +5,13 @@ mod tests;
 
 use crate::{
     ast::Dialect,
-    catalog_objects::View,
+    catalog_objects::{Trigger, View},
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference, CreateRule,
-        CreateTrigger, CreateView, InsertConflict, ParseContext, ResolutionFailure,
-        SelectStatement, SemScalarExpr, TriggerEvent as SemTriggerEvent, TriggerGranularity,
-        TriggerIdentity, TriggerTiming, ViewId, ViewInsertSupport, ViewUpdateSupport,
-        problem::ViewProblem,
+        CreateView, InsertConflict, ParseContext, ResolutionFailure, SelectStatement,
+        SemScalarExpr, TriggerEvent as SemTriggerEvent, TriggerGranularity, TriggerIdentity,
+        TriggerTiming, ViewId, ViewInsertSupport, ViewUpdateSupport, problem::ViewProblem,
     },
 };
 
@@ -191,7 +190,7 @@ impl<'a> EvaluationView<'a> {
         &self,
         context: &'c impl ParseContext,
         event: WriteEvent,
-    ) -> Vec<&'c CreateTrigger> {
+    ) -> Vec<&'c Trigger> {
         self.definition
             .triggers()
             .resolve(context, &self.name)
@@ -577,10 +576,7 @@ impl WriteEvent {
     }
 }
 
-fn required_trigger_columns(
-    triggers: &[&CreateTrigger],
-    event: WriteEvent,
-) -> Option<Vec<ColumnName>> {
+fn required_trigger_columns(triggers: &[&Trigger], event: WriteEvent) -> Option<Vec<ColumnName>> {
     let mut columns = Vec::new();
     for trigger in triggers {
         for candidate in trigger.events() {

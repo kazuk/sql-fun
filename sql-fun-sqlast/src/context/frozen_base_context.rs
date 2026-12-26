@@ -864,7 +864,7 @@ macro_rules! forward_catalog_reads {
             fn trigger_entry(
                 &self,
                 identity: &$crate::sem::TriggerIdentity,
-            ) -> Option<Option<&$crate::sem::CreateTrigger>> {
+            ) -> Option<Option<&$crate::catalog_objects::Trigger>> {
                 self.$catalog().trigger_entry(identity)
             }
             fn trigger_is_cancelled(&self, identity: &crate::sem::TriggerIdentity) -> bool {
@@ -873,7 +873,7 @@ macro_rules! forward_catalog_reads {
             fn trigger(
                 &self,
                 identity: &crate::sem::TriggerIdentity,
-            ) -> Option<&crate::sem::CreateTrigger> {
+            ) -> Option<&crate::catalog_objects::Trigger> {
                 self.$catalog().trigger(identity)
             }
         }

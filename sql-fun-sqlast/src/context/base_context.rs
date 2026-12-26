@@ -16,7 +16,9 @@ use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Function, Index, Operator, Schema, Sequence, Table, Type, View},
+    catalog_objects::{
+        Cast, Function, Index, Operator, Schema, Sequence, Table, Trigger, Type, View,
+    },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor,
@@ -29,7 +31,7 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
+        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
         OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
         OperatorLinks, OverloadVariant, OwnedObjectDefinition, PhysicalTypeLayout, Role,
         SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
@@ -788,7 +790,7 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
 }
 
 impl crate::context::TriggerInfoRead for BaseContext {
-    fn trigger(&self, _identity: &TriggerIdentity) -> Option<&CreateTrigger> {
+    fn trigger(&self, _identity: &TriggerIdentity) -> Option<&Trigger> {
         None
     }
 }

@@ -55,7 +55,8 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, ForeignTable, Function, Index, Language, Operator, Schema, Sequence, Table, View,
+        Cast, ForeignTable, Function, Index, Language, Operator, Schema, Sequence, Table, Trigger,
+        View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -1953,14 +1954,14 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         }
         result
     }
-    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
+    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&Trigger>> {
         self.triggers.entry(identity)
     }
     fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
         let binding = identity.clone().bind_in_catalog(self);
         matches!(self.trigger_entry(&binding), Some(None))
     }
-    fn trigger(&self, identity: &TriggerIdentity) -> Option<&CreateTrigger> {
+    fn trigger(&self, identity: &TriggerIdentity) -> Option<&Trigger> {
         let binding = identity.clone().bind_in_catalog(self);
         if let Some(id) = binding.view_id() {
             self.get_view_by_id(id)?;
@@ -2274,16 +2275,13 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    fn store_trigger(&mut self, trigger: &CreateTrigger) {
+    fn store_trigger(&mut self, trigger: &Trigger) {
         self.inner.catalog.triggers.store(trigger);
     }
 }
 
 impl SchemaFileContext {
-    fn register_trigger_definition(
-        &mut self,
-        trigger: &CreateTrigger,
-    ) -> Result<(), AnalysisError> {
+    fn register_trigger_definition(&mut self, trigger: &Trigger) -> Result<(), AnalysisError> {
         if self.dialect() == Dialect::postgres() {
             let mut references = TypeReferences::default();
             trigger.visit_references(&mut references)?;
@@ -2443,7 +2441,8 @@ mod test_sqlite_trigger_registration {
 
 impl crate::context::TriggerInfoWrite for SchemaFileContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
-        self.register_trigger_definition(trigger)?;
+        let trigger = Trigger::from_definition(trigger, &self);
+        self.register_trigger_definition(&trigger)?;
         Ok(self)
     }
     fn associate_trigger(

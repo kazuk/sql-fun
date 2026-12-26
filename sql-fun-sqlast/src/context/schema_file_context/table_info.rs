@@ -4,7 +4,7 @@ mod drop_table_tests;
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{ForeignTable, Index, Sequence, Table},
+    catalog_objects::{ForeignTable, Index, Sequence, Table, Trigger},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
@@ -22,10 +22,10 @@ use crate::{
     sem::{
         ActivationOutcome, AlterForeignTable, AlterObjSubCommand, AlterTable, AnalysisError,
         AnalysisProblem, ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome,
-        CreateIndex, CreateTrigger, DescendantChange, DropTable, ExtensionMembershipChange,
-        ForeignTableId, InheritedDeclarations, Kind, OwnershipIdentity, PartitionChange,
-        PartitionChild, SemAst, SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity,
-        TriggerIdentity, expand_relation_search_path, problem::CreationProblem,
+        CreateIndex, DescendantChange, DropTable, ExtensionMembershipChange, ForeignTableId,
+        InheritedDeclarations, Kind, OwnershipIdentity, PartitionChange, PartitionChild, SemAst,
+        SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
+        expand_relation_search_path, problem::CreationProblem,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -989,7 +989,7 @@ impl SchemaFileContext {
 
     fn change_partition_trigger(
         &mut self,
-        source: &CreateTrigger,
+        source: &Trigger,
         child: &mut PartitionTarget<'_>,
         attach: bool,
         location: Option<&SourcePathWithSpan>,

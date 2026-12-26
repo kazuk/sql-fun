@@ -1,6 +1,7 @@
 use crate::{
     catalog_objects::{
-        EventTrigger, ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Trigger, Type,
+        EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence, Table, Trigger,
+        Type,
     },
     context::{FrozenBaseContext, ParseContext, TypeInfoRead},
     names::FullName,

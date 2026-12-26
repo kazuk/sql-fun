@@ -68,7 +68,31 @@ impl CollationCatalog {
             |base, key| base.collation_definition(key),
         )
     }
+}
 
+#[cfg(test)]
+mod lookup_tests {
+    use crate::{
+        context::{ConflictInfoRead, ParseContext},
+        names::FullName,
+        test_helpers::{Masters, schema_creation_child as child},
+    };
+
+    #[test]
+    fn builtin_lookup_keeps_encoding_precedence_across_layers() {
+        let mut masters = Masters::new();
+        masters.add_collation("public", "probe", -1, "c");
+        masters.add_collation("public", "probe", 6, "c");
+        let parent = child(masters.context().freeze()).freeze();
+        let layer = child(parent);
+        let key = FullName::with_schema("public", "probe");
+        let request = FullName::from_local_name("probe");
+        assert_eq!(layer.lookup_collation(&request).resolved_name(), Some(&key));
+        assert_eq!(layer.collation_definition(&key).unwrap().encoding(), 6);
+    }
+}
+
+impl CollationCatalog {
     pub(in crate::context) fn install(&mut self, definition: &CollationDefinition) {
         self.0.insert(
             &definition.qualified_name(),
@@ -115,7 +139,95 @@ impl CollationCatalog {
                 .remove(name, CollationBinding { id, definition }, source.cloned());
         }
     }
+}
 
+#[cfg(test)]
+mod removal_tests {
+    use crate::{
+        StringSpan,
+        context::{ConflictInfoRead, MutSourcePathWithSpan, ParseContext},
+        names::FullName,
+        sem::SourcePathWithSpan,
+        test_helpers::{apply, collation_removal_context, schema_creation_child as child},
+    };
+
+    #[test]
+    fn removal_masks_only_the_selected_provider_definition() {
+        let parent = collation_removal_context().freeze();
+        let mut layer = child(parent.clone());
+        let key = FullName::with_schema("public", "locale_probe");
+        let other = FullName::with_schema("other", "locale_probe");
+        let original = parent.collation_definition(&key).unwrap();
+        let request = FullName::from_local_name("locale_probe");
+        assert_eq!(layer.lookup_collation(&request).resolved_name(), Some(&key));
+        layer.inner.catalog.collations.remove(&key, None);
+        let frozen = child(layer.freeze()).freeze();
+        assert!(frozen.collation_definition(&key).is_none());
+        assert_eq!(
+            frozen.lookup_collation(&request).resolved_name(),
+            Some(&other)
+        );
+        assert_eq!(
+            frozen.collation_definition(&other),
+            parent.collation_definition(&other)
+        );
+        let map = &frozen.collations().unwrap().0;
+        let (removed, _) = map.deleted(&key).unwrap();
+        assert_eq!(&removed.definition, original);
+        assert!(map.by_id(removed.id).is_none());
+    }
+
+    #[rstest::rstest]
+    #[case::explicit("DROP COLLATION other.c")]
+    #[case::cascade("DROP SCHEMA other CASCADE")]
+    fn deletion_retains_binding_and_source(#[case] sql: &str) -> testresult::TestResult {
+        let parent = apply(
+            collation_removal_context(),
+            "CREATE COLLATION other.c (locale='C'); CREATE COLLATION public.c FROM other.c",
+        )?
+        .freeze();
+        let key = FullName::with_schema("other", "c");
+        let copy = FullName::with_schema("public", "c");
+        let before = &parent.collations().unwrap().0;
+        let binding = before.get(&key).unwrap();
+        let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(17, 45));
+        let mut layer = child(parent.clone());
+        layer.set_source_path_with_span(&source);
+        let removed = apply(layer, sql)?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        let frozen = child(removed.freeze()).freeze();
+        let map = &frozen.collations().unwrap().0;
+        assert!(frozen.collation_definition(&key).is_none());
+        assert_eq!(
+            frozen.collation_definition(&copy),
+            Some(&binding.definition.copy_as(&copy))
+        );
+        assert!(map.by_id(binding.id).is_none());
+        let (retired, location) = map.deleted(&key).unwrap();
+        let location = location.as_ref().unwrap();
+        assert_eq!(location.source_path(), source.source_path());
+        assert_eq!(location.span(), source.span());
+        assert_eq!(retired.id, binding.id);
+        assert_eq!(retired.definition, binding.definition);
+        let recreated = apply(
+            child(frozen.clone()),
+            "CREATE SCHEMA IF NOT EXISTS other; CREATE COLLATION other.c (locale='POSIX')",
+        )?
+        .freeze();
+        let current = &recreated.collations().unwrap().0;
+        let fresh = current.get(&key).unwrap();
+        assert_ne!(fresh.id, binding.id);
+        assert_ne!(fresh.definition, binding.definition);
+        assert_eq!(current.by_id(fresh.id).unwrap().0, &key);
+        assert!(current.by_id(binding.id).is_none());
+        assert!(current.deleted(&key).is_none());
+        assert!(map.deleted(&key).is_some());
+        assert_eq!(before.by_id(binding.id).unwrap().0, &key);
+        Ok(())
+    }
+}
+
+impl CollationCatalog {
     pub(in crate::context) fn rename_for_schema(
         &mut self,
         old: &FullName,
@@ -136,18 +248,111 @@ impl CollationCatalog {
 }
 
 #[cfg(test)]
-mod tests {
+mod rename_tests {
     use crate::{
-        StringSpan,
+        context::{ConflictInfoRead, ParseContext, schema_file_context::layered_map::RekeyError},
+        names::FullName,
+        test_helpers::{Masters, apply, collation_removal_context, schema_creation_child as child},
+    };
+
+    #[test]
+    fn provider_rename_materializes_only_in_the_child() {
+        let mut masters = Masters::new();
+        masters.add_collation("public", "probe", 6, "c");
+        let provider = masters.context().freeze();
+        let parent = child(provider.clone()).freeze();
+        let mut layer = child(parent.clone());
+        let catalog = &mut layer.inner.catalog.collations;
+        let old = FullName::with_schema("public", "probe");
+        let new = FullName::with_schema("dst", "probe");
+        let original = provider.collation_definition(&old).unwrap().clone();
+        assert_eq!(catalog.lookup(&old), Some(&original));
+        assert!(catalog.0.get(&old).is_none());
+        assert!(catalog.lookup(&new).is_none());
+
+        assert_eq!(catalog.rename_for_schema(&old, &new), Ok(true));
+        assert!(catalog.0.is_locally_masked(&old));
+        let id = catalog.0.get(&new).unwrap().id;
+        let expected = original.copy_as(&new);
+        let moved = layer.freeze();
+        let descendant = child(moved.clone()).freeze();
+        for snapshot in [&moved, &descendant] {
+            let map = &snapshot.collations().unwrap().0;
+            let (key, binding) = map.by_id(id).unwrap();
+            assert_eq!(key, &new);
+            assert_eq!(binding.definition.qualified_name(), new);
+            assert_eq!(binding.definition, expected);
+            assert_eq!(snapshot.collation_definition(&new), Some(&expected));
+            assert!(snapshot.collation_definition(&old).is_none());
+        }
+        for snapshot in [&provider, &parent] {
+            assert_eq!(snapshot.collation_definition(&old), Some(&original));
+            assert!(snapshot.collation_definition(&new).is_none());
+        }
+        assert!(parent.collations().unwrap().0.by_id(id).is_none());
+    }
+
+    #[test]
+    fn occupied_destination_preserves_both_ids() -> testresult::TestResult {
+        let mut layer = apply(
+            collation_removal_context(),
+            r#"CREATE SCHEMA "a.b"; CREATE SCHEMA a;
+               CREATE COLLATION "a.b".c (locale='C');
+               CREATE COLLATION a."b.c" (locale='POSIX');"#,
+        )?;
+        let catalog = &mut layer.inner.catalog.collations;
+        let old = FullName::with_schema("a.b", "c");
+        let occupied = FullName::with_schema("a", "b.c");
+        let first = catalog.0.get(&old).unwrap().clone();
+        let second = catalog.0.get(&occupied).unwrap().clone();
+        assert_ne!(first.id, second.id);
+        assert_eq!(
+            catalog.rename_for_schema(&old, &occupied),
+            Err(RekeyError::OccupiedDestination)
+        );
+        for (name, binding) in [(&old, first), (&occupied, second)] {
+            assert_eq!(catalog.0.by_id(binding.id).unwrap().0, name);
+            assert_eq!(catalog.lookup(name), Some(&binding.definition));
+            assert!(!catalog.0.is_locally_masked(name));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_moves_leave_provider_unmaterialized() {
+        let mut layer = collation_removal_context();
+        let catalog = &mut layer.inner.catalog.collations;
+        let old = FullName::with_schema("public", "locale_probe");
+        let occupied = FullName::with_schema("other", "locale_probe");
+        let missing = FullName::with_schema("public", "missing");
+        let original = catalog.lookup(&old).unwrap().clone();
+        let other = catalog.lookup(&occupied).unwrap().clone();
+        assert_eq!(
+            catalog.rename_for_schema(&old, &occupied),
+            Err(RekeyError::OccupiedDestination)
+        );
+        assert_eq!(catalog.rename_for_schema(&missing, &old), Ok(false));
+        assert!(catalog.0.keys.is_empty());
+        for name in [&old, &occupied, &missing] {
+            assert!(!catalog.0.is_locally_masked(name));
+            assert!(catalog.0.get(name).is_none());
+        }
+        assert_eq!(catalog.lookup(&old), Some(&original));
+        assert_eq!(catalog.lookup(&occupied), Some(&other));
+    }
+}
+
+#[cfg(test)]
+mod schema_rename_integration {
+    use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, MutSourcePathWithSpan,
-            ParseContext, dependency::DependencyIdentity,
-            schema_file_context::layered_map::RekeyError,
+            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, ParseContext,
+            dependency::DependencyIdentity,
         },
         names::FullName,
-        sem::{OwnershipIdentity, SourcePathWithSpan},
-        test_helpers::{Masters, apply, collation_removal_context, schema_creation_child as child},
+        sem::OwnershipIdentity,
+        test_helpers::{apply, collation_removal_context, schema_creation_child as child},
     };
 
     #[test]
@@ -213,125 +418,5 @@ mod tests {
             );
         }
         Ok(())
-    }
-
-    #[rstest::rstest]
-    #[case::explicit("DROP COLLATION other.c")]
-    #[case::cascade("DROP SCHEMA other CASCADE")]
-    fn deletion_retains_binding_and_source(#[case] sql: &str) -> testresult::TestResult {
-        let parent = apply(
-            collation_removal_context(),
-            "CREATE COLLATION other.c (locale='C'); CREATE COLLATION public.c FROM other.c",
-        )?
-        .freeze();
-        let key = FullName::with_schema("other", "c");
-        let copy = FullName::with_schema("public", "c");
-        let before = &parent.collations().unwrap().0;
-        let binding = before.get(&key).unwrap();
-        let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(17, 45));
-        let mut layer = child(parent.clone());
-        layer.set_source_path_with_span(&source);
-        let removed = apply(layer, sql)?;
-        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
-        let frozen = child(removed.freeze()).freeze();
-        let map = &frozen.collations().unwrap().0;
-        assert!(frozen.collation_definition(&key).is_none());
-        assert_eq!(
-            frozen.collation_definition(&copy),
-            Some(&binding.definition.copy_as(&copy))
-        );
-        assert!(map.by_id(binding.id).is_none());
-        let (retired, location) = map.deleted(&key).unwrap();
-        let location = location.as_ref().unwrap();
-        assert_eq!(location.source_path(), source.source_path());
-        assert_eq!(location.span(), source.span());
-        assert_eq!(retired.id, binding.id);
-        assert_eq!(retired.definition, binding.definition);
-        let recreated = apply(
-            child(frozen.clone()),
-            "CREATE SCHEMA IF NOT EXISTS other; CREATE COLLATION other.c (locale='POSIX')",
-        )?
-        .freeze();
-        let current = &recreated.collations().unwrap().0;
-        let fresh = current.get(&key).unwrap();
-        assert_ne!(fresh.id, binding.id);
-        assert_ne!(fresh.definition, binding.definition);
-        assert_eq!(current.by_id(fresh.id).unwrap().0, &key);
-        assert!(current.by_id(binding.id).is_none());
-        assert!(current.deleted(&key).is_none());
-        assert!(map.deleted(&key).is_some());
-        assert_eq!(before.by_id(binding.id).unwrap().0, &key);
-        Ok(())
-    }
-
-    #[test]
-    fn occupied_destination_preserves_both_ids() -> testresult::TestResult {
-        let mut layer = apply(
-            collation_removal_context(),
-            r#"CREATE SCHEMA "a.b"; CREATE SCHEMA a;
-               CREATE COLLATION "a.b".c (locale='C');
-               CREATE COLLATION a."b.c" (locale='POSIX');"#,
-        )?;
-        let catalog = &mut layer.inner.catalog.collations;
-        let old = FullName::with_schema("a.b", "c");
-        let occupied = FullName::with_schema("a", "b.c");
-        let first = catalog.0.get(&old).unwrap().clone();
-        let second = catalog.0.get(&occupied).unwrap().clone();
-        assert_ne!(first.id, second.id);
-        assert_eq!(
-            catalog.rename_for_schema(&old, &occupied),
-            Err(RekeyError::OccupiedDestination)
-        );
-        for (name, binding) in [(&old, first), (&occupied, second)] {
-            assert_eq!(catalog.0.by_id(binding.id).unwrap().0, name);
-            assert_eq!(catalog.lookup(name), Some(&binding.definition));
-            assert!(!catalog.0.is_locally_masked(name));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn builtin_lookup_keeps_encoding_precedence_across_layers() {
-        let mut masters = Masters::new();
-        masters.add_collation("public", "probe", -1, "c");
-        masters.add_collation("public", "probe", 6, "c");
-        let parent = child(masters.context().freeze()).freeze();
-        let mut layer = child(parent.clone());
-        let key = FullName::with_schema("public", "probe");
-        let request = FullName::from_local_name("probe");
-        assert_eq!(layer.lookup_collation(&request).resolved_name(), Some(&key));
-        assert_eq!(layer.collation_definition(&key).unwrap().encoding(), 6);
-        layer.inner.catalog.collations.remove(&key, None);
-        let frozen = child(layer.freeze()).freeze();
-        assert!(frozen.lookup_collation(&request).resolved_name().is_none());
-        assert!(frozen.collation_definition(&key).is_none());
-        assert_eq!(parent.collation_definition(&key).unwrap().encoding(), 6);
-        let map = &frozen.collations().unwrap().0;
-        let (removed, _) = map.deleted(&key).unwrap();
-        assert_eq!(removed.definition.encoding(), 6);
-        assert!(map.by_id(removed.id).is_none());
-    }
-
-    #[test]
-    fn rejected_moves_leave_provider_unmaterialized() {
-        let mut layer = collation_removal_context();
-        let catalog = &mut layer.inner.catalog.collations;
-        let old = FullName::with_schema("public", "locale_probe");
-        let occupied = FullName::with_schema("other", "locale_probe");
-        let missing = FullName::with_schema("public", "missing");
-        let original = catalog.lookup(&old).unwrap().clone();
-        let other = catalog.lookup(&occupied).unwrap().clone();
-        assert_eq!(
-            catalog.rename_for_schema(&old, &occupied),
-            Err(RekeyError::OccupiedDestination)
-        );
-        assert_eq!(catalog.rename_for_schema(&missing, &old), Ok(false));
-        assert!(catalog.0.keys.is_empty());
-        for name in [&old, &occupied, &missing] {
-            assert!(!catalog.0.is_locally_masked(name));
-            assert!(catalog.0.get(name).is_none());
-        }
-        assert_eq!(catalog.lookup(&old), Some(&original));
-        assert_eq!(catalog.lookup(&occupied), Some(&other));
     }
 }

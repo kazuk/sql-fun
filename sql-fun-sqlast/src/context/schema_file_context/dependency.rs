@@ -26,11 +26,11 @@ use crate::{
     sem::{
         AccessMethodKind, AlterTable, AnalysisError, CascadeTarget, ColumnCollection,
         ColumnConstraint, ColumnDrop, ColumnReferenceKind, Constraint, ConstraintTarget,
-        CreateCompositeType, CreateRule, CreateTableAs, DropDependency,
-        DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
-        ForeignKeyColumnConstraint, ForeignTableId, IndexId, OperatorFamilyKey, OperatorIdentity,
-        OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SemanticVisitor,
-        SequenceId, TableExpression, TableId, TextSearchConfigurationId, TypeReference, ViewId,
+        CreateCompositeType, CreateRule, CreateTableAs, DropDependency, DropDependencyKind,
+        DropFunction, DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint,
+        ForeignTableId, IndexId, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
+        OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SemanticVisitor, SequenceId,
+        TableExpression, TableId, TextSearchConfigurationId, TypeReference, ViewId,
     },
 };
 use std::{collections::HashMap, sync::Arc};

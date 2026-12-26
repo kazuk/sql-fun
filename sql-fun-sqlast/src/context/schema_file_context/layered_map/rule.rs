@@ -159,11 +159,11 @@ mod catalog_tests {
         context::{
             BaseParseContext, MutSourcePathWithSpan, ParseContext, RuleInfoRead, RuleInfoWrite,
             TableInfoRead, ViewInfoRead,
-            dependency::DependencyIdentity,
+            dependency::{DependencyIdentity, DependencyKind},
             schema_file_context::layered_map::rule::{RuleCatalog, RuleId, storage_key},
         },
         sem::{RuleIdentity, SourcePathWithSpan},
-        test_helpers::{apply, name, schema, schema_creation_child as child},
+        test_helpers::{apply, name, rule_catalog, schema, schema_creation_child as child},
     };
 
     use std::sync::Arc;
@@ -192,6 +192,84 @@ mod catalog_tests {
             assert_eq!(location.source_path(), expected.source_path());
             assert_eq!(location.span(), expected.span());
         }
+    }
+
+    #[test]
+    fn test_context_preserves_masks_and_bindings() -> testresult::TestResult {
+        let root = rule_catalog();
+        let context = apply(
+            child(root.clone().freeze()),
+            "CREATE RULE audit AS ON UPDATE TO items DO NOTHING",
+        )?;
+        let definition = context
+            .rule(&RuleIdentity::new(&name("items"), "audit"))
+            .unwrap();
+        let key = definition.identity();
+        let root = root.register_rule(definition)?;
+        let snapshot = root.clone().freeze();
+        let id = snapshot.rules().unwrap().checked_id(key);
+        let cancelled = root.clone().cancel_rule(key)?.freeze();
+        assert!(matches!(child(cancelled).rule_entry(key), Some(None)));
+        let inherited = child(root.freeze());
+        assert_eq!(inherited.inner.catalog.rules.checked_id(key), id);
+        let masked = child(inherited.cancel_rule(key)?.freeze()).freeze();
+        let catalog = masked.rules().unwrap();
+        assert!(matches!(masked.rule_entry(key), Some(None)));
+        assert!(catalog.0.by_id(id).is_none());
+        let recreated = child(masked).register_rule(definition)?.freeze();
+        assert_ne!(recreated.rules().unwrap().checked_id(key), id);
+        assert!(recreated.rule(key).is_some());
+        assert_eq!(snapshot.rules().unwrap().checked_id(key), id);
+        assert!(snapshot.rule(key).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn replacing_rule_changes_body_edges_only() -> testresult::TestResult {
+        let parent = schema(&[
+            "CREATE TABLE owner_table(i integer)",
+            "CREATE TABLE s(i integer)",
+            "CREATE TABLE t(i integer)",
+            "CREATE RULE audit AS ON UPDATE TO owner_table DO SELECT i FROM s",
+        ])?
+        .freeze();
+        let owner = name("owner_table");
+        let key = RuleIdentity::new(&owner, "audit").bind_in_catalog(&parent);
+        let id = parent.rules().unwrap().checked_id(&key);
+        let updated = apply(
+            child(parent.clone()),
+            "CREATE OR REPLACE RULE audit AS ON UPDATE TO owner_table DO SELECT i FROM t",
+        )?
+        .freeze();
+        assert_eq!(updated.rules().unwrap().checked_id(&key), id);
+        let rule = DependencyIdentity::Rule(Arc::new(key.clone()));
+        let [old, new] = ["s", "t"].map(|table| {
+            DependencyIdentity::TableColumn(
+                parent.get_table_impl(&name(table)).unwrap().id(),
+                "i".into(),
+            )
+        });
+        for (catalog, present, absent) in [(&parent, &old, &new), (&updated, &new, &old)] {
+            let table = catalog.get_table_impl(&owner).unwrap();
+            assert_eq!(table.rules().identities(), std::slice::from_ref(&key));
+            let edges = catalog.direct_dependencies(&rule);
+            assert!(edges.iter().any(|edge| edge.target()
+                == &DependencyIdentity::Table(table.id())
+                && edge.kind() == DependencyKind::Owned));
+            assert!(
+                edges
+                    .iter()
+                    .any(|edge| edge.target() == present && edge.kind() == DependencyKind::Normal)
+            );
+            assert!(!edges.iter().any(|edge| edge.target() == absent));
+            assert!(
+                !catalog
+                    .direct_dependents(absent)
+                    .iter()
+                    .any(|edge| edge.dependent() == &rule)
+            );
+        }
+        Ok(())
     }
 
     #[test]
@@ -281,24 +359,26 @@ mod catalog_tests {
         .freeze();
         assert_eq!(updated.rules().unwrap().checked_id(&identity), id);
         let edge = DependencyIdentity::Rule(Arc::new(identity.clone()));
-        assert!(!parent.dependency_targets(&edge).is_empty());
-        assert_eq!(
-            updated.dependency_targets(&edge),
-            parent.dependency_targets(&edge)
-        );
-        let view = updated.get_view_impl(&name("v")).unwrap();
-        assert_eq!(
-            view.rules().unwrap().identities(),
-            std::slice::from_ref(&identity)
-        );
-        assert!(
-            updated
-                .rule(&identity)
-                .unwrap()
-                .dependencies()
-                .tables()
-                .contains(&parent.get_table_impl(&name("t")).unwrap().id())
-        );
+        let owner = DependencyIdentity::View(identity.view_id().unwrap());
+        let internal = parent.direct_dependencies(&edge);
+        assert_eq!(internal.len(), 1);
+        assert_eq!(internal[0].target(), &owner);
+        assert_eq!(internal[0].kind(), DependencyKind::Internal);
+        assert_eq!(updated.direct_dependencies(&edge), internal);
+        let [s, t] = ["s", "t"].map(|table| parent.get_table_impl(&name(table)).unwrap().id());
+        for (catalog, present, absent) in [(&parent, s, t), (&updated, t, s)] {
+            let view = catalog.get_view_impl(&name("v")).unwrap();
+            assert_eq!(
+                view.rules().unwrap().identities(),
+                std::slice::from_ref(&identity)
+            );
+            let tables = catalog.rule(&identity).unwrap().dependencies().tables();
+            assert!(tables.contains(&present));
+            assert!(!tables.contains(&absent));
+            let targets = catalog.dependency_targets(&owner);
+            assert!(targets.contains(&DependencyIdentity::TableColumn(present, "i".into())));
+            assert!(!targets.contains(&DependencyIdentity::TableColumn(absent, "i".into())));
+        }
         Ok(())
     }
 
@@ -377,12 +457,14 @@ impl RuleUpdates {
 mod update_tests {
     use crate::{
         context::{
-            ParseContext, RuleInfoRead,
+            BaseParseContext, ParseContext, RuleInfoRead, TableInfoRead,
+            dependency::DependencyIdentity,
             schema_file_context::layered_map::rule::{RuleUpdates, storage_key},
         },
         sem::RuleIdentity,
         test_helpers::{name, schema, schema_creation_child as child},
     };
+    use std::sync::Arc;
 
     #[test]
     fn moves_check_effective_and_pending_keys_before_commit() -> testresult::TestResult {
@@ -411,6 +493,27 @@ mod update_tests {
         assert_eq!(catalog.checked_id(&a), id);
         assert_eq!(catalog.checked_id(&b), other);
         assert!(catalog.entry(&c).is_none());
+        let original = parent
+            .get_table_impl(&name("t"))
+            .unwrap()
+            .rules()
+            .identities();
+        assert_eq!(original.len(), 2);
+        assert_eq!(
+            layer
+                .get_table_impl(&name("t"))
+                .unwrap()
+                .rules()
+                .identities(),
+            original
+        );
+        for key in [&a, &b] {
+            assert!(original.contains(key));
+            let rule = DependencyIdentity::Rule(Arc::new(key.clone()));
+            let edges = parent.direct_dependencies(&rule);
+            assert!(!edges.is_empty());
+            assert_eq!(layer.direct_dependencies(&rule), edges);
+        }
         let mut accepted = RuleUpdates::default();
         accepted.prepare(catalog, &a, first)?;
         accepted.commit(&mut layer.inner.catalog.rules);

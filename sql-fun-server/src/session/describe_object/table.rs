@@ -481,7 +481,9 @@ impl<C: ParseContext> TableTarget<'_, C> {
         &self,
         value: &ExclusionConstraint,
     ) -> Result<DescribeExclusionConstraint, JsonRpcError> {
-        let index = value.index();
+        let index = value
+            .current_index(self.catalog)
+            .ok_or_else(|| JsonRpcError::describe_error(-32603, "missing exclusion index"))?;
         let keys = index
             .keys()
             .map(|key| entry(self.catalog, key))
@@ -493,13 +495,9 @@ impl<C: ParseContext> TableTarget<'_, C> {
                 None => None,
             })
             .collect();
-        let owned = if let Some(current) = self.catalog.get_index_by_id(index.id()) {
-            current
-                .sql_name()
-                .map(|name| format!("index:{}", resource_name(name)))
-        } else {
-            None
-        };
+        let owned = index
+            .sql_name()
+            .map(|name| format!("index:{}", resource_name(name)));
         Ok(DescribeExclusionConstraint::new(
             keys,
             operators,

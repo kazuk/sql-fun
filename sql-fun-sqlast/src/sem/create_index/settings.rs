@@ -57,10 +57,11 @@ impl IndexStorageValue {
                 }
                 Ok(Self::integer(value))
             }
-            "buffering" if method == "gist" && matches!(value, "auto" | "on" | "off") => {
-                Ok(Self::Buffering(value.to_owned()))
-            }
-            "buffering" if method == "gist" => Err(invalid),
+            "buffering" if method == "gist" => ["auto", "on", "off"]
+                .into_iter()
+                .find(|option| option.eq_ignore_ascii_case(value))
+                .map(|option| Self::Buffering(option.to_owned()))
+                .ok_or(invalid),
             "deduplicate_items" if method == "btree" => {
                 Ok(Self::boolean(boolean_setting(value).ok_or(invalid)?))
             }

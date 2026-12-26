@@ -477,7 +477,9 @@ impl Constraint {
                         .iter()
                         .any(|name| change.matches_name(context, name))
             }
-            Self::Exclusion(value) => owned && value.index().depends_on_column(context, change)?,
+            Self::Exclusion(value) => {
+                owned && value.declared_index().depends_on_column(context, change)?
+            }
             Self::Unique(key) => {
                 owned
                     && key

@@ -5014,6 +5014,30 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    fn exclusion_dependencies(&self, index: &Index) -> Vec<DependencyIdentity> {
+        let (Some(id), Some(owner)) = (index.target().table_id(), index.owning_constraint()) else {
+            return Vec::new();
+        };
+        let Some((_, table)) = self.get_table_by_id(id) else {
+            return Vec::new();
+        };
+        let Some(Constraint::Exclusion(value)) = table.catalog_constraint(owner) else {
+            return Vec::new();
+        };
+        let mut targets = Vec::new();
+        for operator in value.operators().filter_map(|op| op.identity()) {
+            targets.push(DependencyIdentity::operator(operator));
+        }
+        for key in index.keys() {
+            if let Some(collation) = key.collation()
+                && let Some(name) = collation.resolved_name()
+            {
+                targets.push(DependencyIdentity::collation(name));
+            }
+        }
+        targets
+    }
+
     pub(super) fn register_index_methods(&mut self, index: &Index) {
         let target = index.target();
         let identity = DependencyIdentity::Index(index.id());
@@ -5031,6 +5055,9 @@ impl SchemaFileContext {
                 removal.clone(),
             ),
         };
+        for dependency in self.exclusion_dependencies(index) {
+            self.register_dependency(dependency, normal.clone());
+        }
         for name in index.operator_classes() {
             self.register_dependency(
                 DependencyIdentity::OperatorClass(name.clone(), index.access_method().to_owned()),

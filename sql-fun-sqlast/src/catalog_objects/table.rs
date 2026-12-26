@@ -361,6 +361,19 @@ impl Table {
     pub fn foreign_keys(&self) -> impl Iterator<Item = &ForeignKeyConstraint> {
         self.0.foreign_keys()
     }
+    pub(crate) const fn definition(&self) -> &CreateTable {
+        &self.0
+    }
+
+    pub(crate) fn rename_exclusion_operator(
+        &mut self,
+        owner: &str,
+        old: &crate::sem::OperatorIdentity,
+        new: &crate::sem::OperatorIdentity,
+    ) {
+        self.0.rename_exclusion_operator(owner, old, new);
+    }
+
     pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {
         self.0.catalog_constraint(identity)
     }

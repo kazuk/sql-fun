@@ -1432,6 +1432,208 @@ mod generated_inventory {
     };
 
     #[test]
+    fn exclusion_suppressed() -> testresult::TestResult {
+        use crate::{
+            ast::{Dialect, StatementNode},
+            context::{AlterTableApplicationError, TableInfoWrite},
+        };
+        let mut context = test_helpers::apply(
+            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
+            "CREATE TABLE t(p integer,a integer) PARTITION BY RANGE(p);
+         CREATE TABLE bad(p integer,a integer,CONSTRAINT rejected EXCLUDE(a WITH =)) PARTITION BY RANGE(p)")?;
+        assert!(context.get_table_impl(&test_helpers::name("bad")).is_none());
+        assert!(
+            context
+                .get_index_impl(&test_helpers::name("rejected"))
+                .is_none()
+        );
+        let statement = test_helpers::public_analysis_statement(
+            "ALTER TABLE t ADD CONSTRAINT ex EXCLUDE(a WITH =)",
+            Dialect::postgres(),
+        );
+        let StatementNode::AlterRelation(syntax) = statement.node() else {
+            panic!("ALTER TABLE")
+        };
+        let ast = test_helpers::analyze_alter(&mut context, syntax)?;
+        assert_eq!(context.discard_diagnostics().len(), 2);
+        assert!(matches!(
+            context.apply_alter_table(ast.alter_table_statement().unwrap()),
+            Err(AlterTableApplicationError::Rejected)
+        ));
+        assert!(context.get_index_impl(&test_helpers::name("ex")).is_none());
+        assert!(
+            context
+                .get_table_impl(&test_helpers::name("t"))
+                .unwrap()
+                .constraint("ex")
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn exclusion_collation() -> testresult::TestResult {
+        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
+        let base = test_helpers::apply(
+            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
+            "CREATE COLLATION public.c FROM pg_catalog.\"C\";
+         CREATE TABLE t(a text, CONSTRAINT ex EXCLUDE (a COLLATE public.c WITH =));",
+        )?;
+        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let name = test_helpers::name("ex");
+        let index = DependencyIdentity::Index(base.get_index_impl(&name).unwrap().id());
+        let collation = DependencyIdentity::collation(&test_helpers::name("c"));
+        assert!(
+            base.catalog()
+                .dependency_targets(&index)
+                .contains(&collation)
+        );
+        let restricted = test_helpers::apply(base, "DROP COLLATION public.c RESTRICT")?;
+        assert!(!restricted.problems().is_empty());
+        assert!(restricted.get_index_impl(&name).is_some());
+        let removed = test_helpers::apply(restricted, "DROP COLLATION public.c CASCADE")?;
+        assert!(removed.get_index_impl(&name).is_none());
+        assert!(
+            removed
+                .get_table_impl(&test_helpers::name("t"))
+                .unwrap()
+                .constraint("ex")
+                .is_none()
+        );
+        assert!(removed.catalog().dependency_targets(&index).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn exclusion_operator() -> testresult::TestResult {
+        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
+        let mut catalog =
+            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?);
+        catalog.enter_builtin_snapshot();
+        let catalog = test_helpers::apply(
+            catalog,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler",
+        )?;
+        let base = test_helpers::apply(
+            test_helpers::schema_creation_child(catalog.freeze()),
+            "CREATE SCHEMA ops;
+             CREATE OPERATOR ops.=== (LEFTARG=integer, RIGHTARG=integer,
+                 FUNCTION=pg_catalog.int4eq, COMMUTATOR=OPERATOR(ops.===));
+             CREATE OPERATOR CLASS custom_ops FOR TYPE integer USING btree AS
+                 OPERATOR 3 ops.===, FUNCTION 1 pg_catalog.btint4cmp(integer,integer);
+             CREATE TABLE t(a integer);
+             ALTER TABLE t ADD CONSTRAINT ex EXCLUDE (a custom_ops WITH OPERATOR(ops.===));",
+        )?;
+        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let name = test_helpers::name("ex");
+        let index = DependencyIdentity::Index(base.get_index_impl(&name).unwrap().id());
+        let class =
+            DependencyIdentity::OperatorClass(test_helpers::name("custom_ops"), "btree".into());
+        assert!(base.catalog().dependency_targets(&index).contains(&class));
+        let base = base.freeze();
+        let removed = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE t DROP CONSTRAINT ex",
+        )?;
+        assert!(removed.catalog().dependency_targets(&index).is_empty());
+        assert!(
+            removed
+                .catalog()
+                .registered_dependents(&class)
+                .iter()
+                .all(|edge| edge.dependent() != &index)
+        );
+        let extension = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "CREATE EXTENSION probe; ALTER EXTENSION probe ADD OPERATOR CLASS custom_ops USING btree; DROP EXTENSION probe CASCADE",
+        )?;
+        assert!(
+            extension.get_index_impl(&name).is_none(),
+            "{:?}",
+            extension.problems()
+        );
+        let moved = test_helpers::apply(
+            test_helpers::schema_creation_child(base),
+            "ALTER SCHEMA ops RENAME TO moved",
+        )?;
+        let Some(Constraint::Exclusion(value)) = moved
+            .get_table_impl(&test_helpers::name("t"))
+            .unwrap()
+            .constraint("ex")
+        else {
+            panic!("missing exclusion")
+        };
+        let op = value.operators().next().unwrap().identity().unwrap();
+        assert!(op.name().to_name_string().contains("moved"));
+        assert!(
+            moved
+                .catalog()
+                .dependency_targets(&index)
+                .contains(&DependencyIdentity::operator(op))
+        );
+        let restricted =
+            test_helpers::apply(moved, "DROP OPERATOR moved.=== (integer,integer) RESTRICT")?;
+        assert!(!restricted.problems().is_empty());
+        assert!(restricted.get_index_impl(&name).is_some());
+        let dropped = test_helpers::apply(
+            restricted,
+            "DROP OPERATOR moved.=== (integer,integer) CASCADE",
+        )?;
+        assert!(
+            dropped.get_index_impl(&name).is_none(),
+            "{:?}",
+            dropped.problems()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn exclusion_renames() -> testresult::TestResult {
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
+            "CREATE TABLE t(a integer,CONSTRAINT occupied CHECK(a>0),CONSTRAINT ex EXCLUDE(a WITH =));
+             ALTER TABLE t RENAME COLUMN a TO b;
+             ALTER TABLE t RENAME TO u;
+             ALTER INDEX ex SET (fillfactor=75);
+             ALTER TABLE u RENAME CONSTRAINT ex TO occupied")?;
+        let name = test_helpers::name("u");
+        let table = child.get_table_impl(&name).unwrap();
+        let Some(Constraint::Exclusion(value)) = table.constraint("ex") else {
+            panic!("missing exclusion")
+        };
+        let current = value.current_index(&child).unwrap();
+        assert_eq!(current.target().current_name(&child), Some(&name));
+        assert_eq!(
+            value.declared_index().target().current_name(&child),
+            Some(&name)
+        );
+        assert_eq!(current.key_column_names().next().unwrap().as_str(), "b");
+        assert_eq!(
+            value
+                .declared_index()
+                .key_column_names()
+                .next()
+                .unwrap()
+                .as_str(),
+            "b"
+        );
+        assert!(current.storage_parameter("fillfactor").is_some());
+        assert!(
+            value
+                .declared_index()
+                .storage_parameter("fillfactor")
+                .is_none()
+        );
+        assert!(table.constraint("occupied").is_some());
+        assert!(
+            child
+                .get_index_impl(&test_helpers::name("occupied"))
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn exclusion_lifecycle() -> testresult::TestResult {
         let base = test_helpers::apply(test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
             "CREATE TABLE t(a integer, b integer, CONSTRAINT original EXCLUDE (a WITH =) DEFERRABLE INITIALLY DEFERRED);
@@ -1448,7 +1650,7 @@ mod generated_inventory {
             panic!("expected exclusion")
         };
         assert!(value.initially_deferred());
-        assert_eq!(value.index().id(), index.id());
+        assert_eq!(value.declared_index().id(), index.id());
         assert!(value.operators().all(|op| op.identity().is_some()));
         let child = test_helpers::apply(
             test_helpers::schema_creation_child(base.clone()),

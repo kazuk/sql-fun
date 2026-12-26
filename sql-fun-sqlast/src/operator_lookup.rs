@@ -757,6 +757,29 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         self.0.operator_links(&equality)?.target(false).cloned()
     }
 
+    pub(crate) fn partition_equality(
+        &self,
+        ty: &TypeReference,
+        method: &str,
+        class: Option<&FullName>,
+    ) -> Option<OperatorIdentity> {
+        let strategy = if method == "hash" {
+            OperatorFamilyStrategy::HASH_EQUALITY
+        } else {
+            OperatorFamilyStrategy::BTREE_EQUALITY
+        };
+        if let Some(name) = class {
+            let definition = self.0.operator_class_definition(name, method)?;
+            let key = OperatorFamilyKey::new(definition.family().qualified_name(), method);
+            let input = definition.input_reference();
+            let input = self.0.resolve_bound_type(&input).unwrap_or(input);
+            return self.0.operator_family(&key)?.operator_at(strategy, &input);
+        }
+        let base = CommonType::base_type(self.0, ty);
+        let classes = OperatorClasses::new(self.0.operator_classes());
+        self.family_equality(&classes, &base, method, strategy)
+    }
+
     fn family_equality(
         &self,
         classes: &OperatorClasses<'_>,

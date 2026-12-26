@@ -699,7 +699,7 @@ impl CreateTable {
                     context,
                     self.name(),
                     &scope,
-                    self.is_partitioned(),
+                    Some(self),
                 )?;
                 self.record_declared_constraint(&Constraint::Exclusion(Box::new(exclusion)))?;
             }

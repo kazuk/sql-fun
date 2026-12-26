@@ -257,6 +257,10 @@ family as a search operator. An omitted method uses B-tree. Columns listed
 in `INCLUDE` do not participate in comparisons. PostgreSQL checks the rows
 at execution time.
 
+On partitioned tables, every partition key must be a column compared for
+equality by the constraint. A column listed only in `INCLUDE` does not count.
+Hash and SP-GiST accept one comparison key. Hash also rejects `INCLUDE`.
+
 ### Remaining declaration limitations
 
 SQLite declarations currently require named types to be present in the selected

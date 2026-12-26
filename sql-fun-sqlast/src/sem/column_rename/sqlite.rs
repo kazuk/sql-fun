@@ -2,12 +2,12 @@
 
 use crate::{
     ast::Dialect,
-    catalog_objects::View,
+    catalog_objects::{Trigger, View},
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
-        AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, CreateTrigger,
-        QueryProblem, SemScalarExpr, SemanticVisitorMut, TableId, ViewId, traversal::ColumnRenamer,
+        AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, QueryProblem,
+        SemScalarExpr, SemanticVisitorMut, TableId, ViewId, traversal::ColumnRenamer,
     },
 };
 use std::collections::HashMap;
@@ -64,7 +64,7 @@ impl ColumnRename {
     pub(crate) fn rewrite_sqlite_trigger(
         &self,
         context: &impl ParseContext,
-        trigger: &mut CreateTrigger,
+        trigger: &mut Trigger,
     ) -> Result<(), AnalysisError> {
         trigger.rename_column_with(
             self,

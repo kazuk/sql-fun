@@ -2,7 +2,7 @@
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Index, Table, View},
+    catalog_objects::{Index, Table, Trigger, View},
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
         dependency::DependencyIdentity,
@@ -12,10 +12,7 @@ use crate::{
         },
     },
     names::{FullName, TableName},
-    sem::{
-        AlterTable, AnalysisError, ColumnRename, CreateRule, CreateTrigger, RuleReferences,
-        TriggerReferences,
-    },
+    sem::{AlterTable, AnalysisError, ColumnRename, CreateRule, RuleReferences, TriggerReferences},
 };
 
 impl SchemaFileContext {
@@ -253,7 +250,7 @@ impl<'a> RenameChange<'a> {
     fn trigger(
         &self,
         context: &SchemaFileContext,
-        trigger: &mut CreateTrigger,
+        trigger: &mut Trigger,
     ) -> Result<(), AnalysisError> {
         match self {
             Self::Relation(old, new) => trigger.rename_relation(old, new),

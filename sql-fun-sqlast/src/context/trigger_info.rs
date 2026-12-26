@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::{
     ast::Dialect,
+    catalog_objects::Trigger,
     context::{
         BaseParseContext, SchemaFileContext,
         dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
@@ -303,7 +304,7 @@ pub trait TriggerInfoRead {
     }
 
     /// Read an already-bound identity, including cancellation.
-    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
+    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&Trigger>> {
         if self.trigger_is_cancelled(identity) {
             Some(None)
         } else {
@@ -312,7 +313,7 @@ pub trait TriggerInfoRead {
     }
 
     /// Look up an exact trigger identity in the effective context layer.
-    fn trigger(&self, identity: &TriggerIdentity) -> Option<&CreateTrigger>;
+    fn trigger(&self, identity: &TriggerIdentity) -> Option<&Trigger>;
 }
 
 /// Explicit definition and target-link operations selected by trigger DDL.
@@ -383,7 +384,7 @@ impl TriggerReferences {
         &self,
         context: &'a (impl BaseParseContext + ?Sized),
         target: &FullName,
-    ) -> Vec<&'a CreateTrigger> {
+    ) -> Vec<&'a Trigger> {
         let sqlite = Dialect::from(context.metadata()) == Dialect::sqlite();
         let mut definitions = Vec::new();
         for name in self.names() {

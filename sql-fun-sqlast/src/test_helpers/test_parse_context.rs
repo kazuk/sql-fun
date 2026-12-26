@@ -6,7 +6,7 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         Cast, ForeignDataWrapper, ForeignServer, ForeignTable, Function, Index, Operator, Sequence,
-        Table, Type, View,
+        Table, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -912,7 +912,7 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
     fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
         matches!(self.triggers.entry(identity), Some(None))
     }
-    fn trigger(&self, identity: &TriggerIdentity) -> Option<&CreateTrigger> {
+    fn trigger(&self, identity: &TriggerIdentity) -> Option<&Trigger> {
         self.triggers.entry(identity).flatten()
     }
 }
@@ -1073,7 +1073,8 @@ impl FunctionInfoWrite for TestParseContext {
 
 impl crate::context::TriggerInfoWrite for TestParseContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
-        self.triggers.store(trigger);
+        let trigger = Trigger::from_definition(trigger, &self);
+        self.triggers.store(&trigger);
         Ok(self)
     }
     fn associate_trigger(

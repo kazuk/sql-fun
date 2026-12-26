@@ -1,12 +1,13 @@
 //! Trigger storage keeps creation identity separate from SQL ownership.
 use crate::{
+    catalog_objects::Trigger,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{
             Definition, LayeredCatalogMap, RekeyError, field, full_name,
         },
     },
-    sem::{AnalysisError, CreateTrigger, SourcePathWithSpan, TriggerIdentity, TriggerRelation},
+    sem::{AnalysisError, SourcePathWithSpan, TriggerIdentity, TriggerRelation},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -16,7 +17,7 @@ use std::{
 #[derive(Clone, Debug)]
 struct TriggerBinding {
     id: TriggerId,
-    definition: CreateTrigger,
+    definition: Trigger,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -142,12 +143,12 @@ impl TriggerCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
-    pub(crate) fn entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
+    pub(crate) fn entry(&self, identity: &TriggerIdentity) -> Option<Option<&Trigger>> {
         self.0
             .effective_entry(&storage_key(identity), |base| Some(&base.triggers()?.0))
             .map(|slot| slot.map(|binding| &binding.definition))
     }
-    pub(crate) fn store(&mut self, definition: &CreateTrigger) {
+    pub(crate) fn store(&mut self, definition: &Trigger) {
         let key = storage_key(definition.identity());
         let id = self
             .0
@@ -191,7 +192,10 @@ mod catalog_tests {
             schema_file_context::layered_map::trigger::{TriggerCatalog, TriggerId, storage_key},
         },
         sem::{SourcePathWithSpan, TriggerIdentity},
-        test_helpers::{TestParseContext, apply, name, schema, schema_creation_child as child},
+        test_helpers::{
+            TestParseContext, apply, apply_ownership_sql, name, schema,
+            schema_creation_child as child,
+        },
     };
 
     impl TriggerCatalog {
@@ -236,13 +240,18 @@ mod catalog_tests {
         let context = schema(&[
             "CREATE TABLE t(i integer)",
             "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
-            "CREATE TRIGGER audit BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
         ])?;
-        let definition = context
+        let pair = apply_ownership_sql(
+            context,
+            "CREATE TRIGGER audit BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        )?;
+        let definition = pair
+            .context()
             .trigger(&TriggerIdentity::postgres(&name("t"), &name("audit")))
             .unwrap();
         let key = definition.identity();
-        let root = TestParseContext::default().register_trigger(definition)?;
+        let statement = pair.ast().trigger().unwrap();
+        let root = TestParseContext::default().register_trigger(statement)?;
         let snapshot = root.clone().freeze();
         let id = snapshot.triggers().unwrap().checked_id(key);
         let source = SourcePathWithSpan::new("mask.sql", &StringSpan::new(12, 34));
@@ -250,7 +259,7 @@ mod catalog_tests {
         let next = child(masked).freeze();
         next.triggers().unwrap().assert_deleted(key, id, &source);
         assert!(next.trigger_is_cancelled(key));
-        let replacement = child(next).register_trigger(definition)?.freeze();
+        let replacement = child(next).register_trigger(statement)?.freeze();
         assert_ne!(replacement.triggers().unwrap().checked_id(key), id);
         assert!(!replacement.trigger_is_cancelled(key));
         assert_eq!(snapshot.triggers().unwrap().checked_id(key), id);
@@ -371,7 +380,7 @@ impl TriggerUpdates {
         &mut self,
         catalog: &TriggerCatalog,
         original: &TriggerIdentity,
-        definition: CreateTrigger,
+        definition: Trigger,
     ) -> Result<(), AnalysisError> {
         let old = storage_key(original);
         let new = storage_key(definition.identity());

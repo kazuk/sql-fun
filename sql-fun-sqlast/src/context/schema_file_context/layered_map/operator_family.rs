@@ -175,18 +175,7 @@ impl OperatorFamilyCatalog {
         let location = location.as_ref().unwrap();
         assert_eq!(location.source_path(), source.source_path());
         assert_eq!(location.span(), source.span());
-        assert_eq!(removed.family.key(), key);
-        assert_eq!(removed.family.member_count(), original.member_count());
-        for member in original.members() {
-            assert!(
-                removed
-                    .family
-                    .members()
-                    .any(|item| item.number() == member.number()
-                        && item.name() == member.name()
-                        && item.is_operator() == member.is_operator())
-            );
-        }
+        assert_eq!(&removed.family, original);
         assert!(!self.has_id(removed.id.0));
     }
 }

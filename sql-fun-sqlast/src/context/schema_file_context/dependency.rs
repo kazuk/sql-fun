@@ -4284,7 +4284,10 @@ mod test_operator_family_removal {
              CREATE OPERATOR FAMILY public.family USING gist;
              CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);
+             CREATE FUNCTION matches(boolean, boolean) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = boolean, RIGHTARG = boolean, FUNCTION = matches);
              CREATE OPERATOR FAMILY public.family USING btree;
+             ALTER OPERATOR FAMILY public.family USING btree ADD OPERATOR 3 === (boolean, boolean);
              CREATE OPERATOR CLASS public.cls FOR TYPE integer USING btree
                 FAMILY public.family AS OPERATOR 3 === (integer, integer);
              CREATE TABLE public.t (id integer);
@@ -4310,6 +4313,7 @@ mod test_operator_family_removal {
         let mut child = test_helpers::schema_creation_child(parent.clone());
         child.set_search_path(&[SchemaName::from("public")]);
         let original = parent.operator_family(&key).unwrap();
+        assert_eq!(original.member_count(), 2);
         let id = parent.operator_families().unwrap().checked_id(&key);
         let operator = original.removal_registrations()[0].operator().clone();
         let source = SourcePathWithSpan::new("explicit.sql", &StringSpan::new(11, 67));

@@ -160,17 +160,20 @@ mod tests {
 
     #[test]
     fn script_after_local_drop_starts_without_a_declaration() -> testresult::TestResult {
-        let mut layer = postgres("CREATE EXTENSION bundle; DROP EXTENSION bundle")?;
-        layer.enter_extension_script("bundle", None);
-        assert!(
-            layer
-                .catalog()
-                .extensions
-                .get("bundle")
-                .unwrap()
-                .declaration()
-                .is_none()
-        );
+        let name = "bundle".to_owned();
+        let layer = postgres("CREATE EXTENSION bundle")?;
+        let old_id = layer.catalog().extensions.0.get(&name).unwrap().id;
+        let mut layer = apply(layer, "DROP EXTENSION bundle")?;
+        layer.enter_extension_script(&name, None);
+        let map = &layer.catalog().extensions.0;
+        let new_id = map.get(&name).unwrap().id;
+        assert_ne!(new_id, old_id);
+        assert!(map.by_id(old_id).is_none());
+        let (key, binding) = map.by_id(new_id).unwrap();
+        assert_eq!(key, &name);
+        assert_eq!(binding.id, new_id);
+        assert!(binding.declaration.is_none());
+        assert!(binding.schema.is_none());
         Ok(())
     }
 
@@ -194,6 +197,11 @@ mod tests {
         assert!(map.get(&name).is_none());
         let (deleted, location) = map.deleted(&name).unwrap();
         assert_eq!(deleted.id, id);
+        let declaration = deleted.declaration.as_ref().unwrap();
+        assert_eq!(declaration.name(), name);
+        assert_eq!(declaration.schema(), Some("owned"));
+        assert!(!declaration.if_not_exists());
+        assert_eq!(deleted.schema.as_deref(), Some("owned"));
         let location = location.as_ref().unwrap();
         assert_eq!(location.source_path(), source.source_path());
         assert_eq!(location.span(), source.span());

@@ -19,6 +19,11 @@ sides. For example, if `public.%%` accepts both `(integer, integer)` and
 `(integer, text)`, `1 OPERATOR(public.%%) '2'` selects the integer pair.
 Use `1 OPERATOR(public.%%) '2'::text` to select the mixed signature.
 
+In the [Citus installation script](../../postgres-extensions/citus.md),
+sql-fun treats the bare literal in `noderole = 'primary'` as `text` and
+cannot resolve equality with the `noderole` enum
+([#1935](https://github.com/kazuk/sql-fun/issues/1935)).
+
 ### BETWEEN
 
 Analysis supports `BETWEEN`, `NOT BETWEEN`, and their explicit `ASYMMETRIC`

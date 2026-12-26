@@ -1,17 +1,18 @@
-#[cfg(not(test))]
-use crate::{context::NamedCatalogKind, names::FullName};
 use crate::{
+    catalog_objects::ForeignDataWrapper,
     context::{
         ForeignDataWrapperId, FrozenBaseContext,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap},
     },
-    sem::{CreateForeignDataWrapper, SourcePathWithSpan},
+    sem::SourcePathWithSpan,
 };
+#[cfg(not(test))]
+use crate::{context::NamedCatalogKind, names::FullName};
 
 #[derive(Clone, Debug)]
 struct Entry {
     id: ForeignDataWrapperId,
-    definition: CreateForeignDataWrapper,
+    definition: ForeignDataWrapper,
 }
 
 impl Definition<String> for Entry {
@@ -40,24 +41,19 @@ impl WrapperCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
-    pub(crate) fn insert(&mut self, definition: &CreateForeignDataWrapper) -> ForeignDataWrapperId {
+    pub(crate) fn insert(&mut self, definition: ForeignDataWrapper) -> ForeignDataWrapperId {
         let id = ForeignDataWrapperId::allocate();
-        self.0.insert(
-            &definition.name().to_owned(),
-            Entry {
-                id,
-                definition: definition.clone(),
-            },
-        );
+        self.0
+            .insert(&definition.name().to_owned(), Entry { id, definition });
         id
     }
-    pub(crate) fn get(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
+    pub(crate) fn get(&self, name: &str) -> Option<&ForeignDataWrapper> {
         Some(&self.0.get(&name.to_owned())?.definition)
     }
     pub(crate) fn id(&self, name: &str) -> Option<ForeignDataWrapperId> {
         Some(self.0.get(&name.to_owned())?.id)
     }
-    pub(crate) fn by_id(&self, id: ForeignDataWrapperId) -> Option<&CreateForeignDataWrapper> {
+    pub(crate) fn by_id(&self, id: ForeignDataWrapperId) -> Option<&ForeignDataWrapper> {
         Some(&self.0.by_id(id)?.1.definition)
     }
     #[cfg(not(test))]
@@ -101,7 +97,7 @@ mod test_wrapper_catalog {
         let parent = postgres("CREATE FOREIGN DATA WRAPPER w")?.freeze();
         let mut layer = WrapperCatalog::new(&parent);
         let original = layer.id("w").unwrap();
-        let local = layer.insert(parent.foreign_data_wrapper("w").unwrap());
+        let local = layer.insert(parent.foreign_data_wrapper("w").unwrap().clone());
         assert_ne!(original, local);
         assert!(layer.by_id(original).is_none());
         layer.remove(local, None);

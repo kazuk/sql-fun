@@ -4,7 +4,10 @@ mod conflict_info;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::{Cast, ForeignTable, Function, Index, Operator, Sequence, Table, Type, View},
+    catalog_objects::{
+        Cast, ForeignDataWrapper, ForeignTable, Function, Index, Operator, Sequence, Table, Type,
+        View,
+    },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
@@ -838,20 +841,18 @@ impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Con
     fn foreign_data_wrapper_id(&self, name: &str) -> Option<ForeignDataWrapperId> {
         self.foreign_data_wrappers.id(name)
     }
-    fn foreign_data_wrapper_by_id(
-        &self,
-        id: ForeignDataWrapperId,
-    ) -> Option<&CreateForeignDataWrapper> {
+    fn foreign_data_wrapper_by_id(&self, id: ForeignDataWrapperId) -> Option<&ForeignDataWrapper> {
         self.foreign_data_wrappers.by_id(id)
     }
-    fn foreign_data_wrapper(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
+    fn foreign_data_wrapper(&self, name: &str) -> Option<&ForeignDataWrapper> {
         self.foreign_data_wrappers.get(name)
     }
 }
 
 impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
-        let id = self.foreign_data_wrappers.insert(definition);
+        let installed = ForeignDataWrapper::from_create_foreign_data_wrapper(definition, &self);
+        let id = self.foreign_data_wrappers.insert(installed);
         self.ownership.insert(&id.ownership());
         self
     }

@@ -1,7 +1,7 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::{
-    catalog_objects::{Index, Schema, Sequence, Table, Type},
+    catalog_objects::{ForeignDataWrapper, Index, Schema, Sequence, Table, Type},
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, RuleCatalog,
         ServerCatalog, TriggerCatalog, TypeId, WrapperCatalog,
@@ -693,13 +693,13 @@ macro_rules! forward_catalog_reads {
             fn foreign_data_wrapper_by_id(
                 &self,
                 id: crate::context::ForeignDataWrapperId,
-            ) -> Option<&crate::sem::CreateForeignDataWrapper> {
+            ) -> Option<&ForeignDataWrapper> {
                 self.$catalog().foreign_data_wrapper_by_id(id)
             }
             fn foreign_data_wrapper(
                 &self,
                 name: &str,
-            ) -> Option<&crate::sem::CreateForeignDataWrapper> {
+            ) -> Option<&ForeignDataWrapper> {
                 self.$catalog().foreign_data_wrapper(name)
             }
         }

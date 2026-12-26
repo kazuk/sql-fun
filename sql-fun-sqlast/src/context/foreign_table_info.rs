@@ -1,13 +1,14 @@
 use crate::{
+    catalog_objects::ForeignTable,
     names::FullName,
     sem::{AnalysisError, ForeignActions, ForeignTableDefinition, ForeignTableId},
 };
 /// Current catalog key and original definition of a visible foreign table.
-pub struct ForeignTableBinding<'a>(&'a FullName, &'a ForeignTableDefinition);
+pub struct ForeignTableBinding<'a>(&'a FullName, &'a ForeignTable);
 
 impl<'a> ForeignTableBinding<'a> {
     /// Pair a catalog key with the definition stored there.
-    pub const fn new(name: &'a FullName, table: &'a ForeignTableDefinition) -> Self {
+    pub const fn new(name: &'a FullName, table: &'a ForeignTable) -> Self {
         Self(name, table)
     }
 
@@ -16,8 +17,8 @@ impl<'a> ForeignTableBinding<'a> {
         self.0
     }
 
-    /// Stored SQL definition.
-    pub const fn definition(&self) -> &'a ForeignTableDefinition {
+    /// Installed foreign table.
+    pub const fn definition(&self) -> &'a ForeignTable {
         self.1
     }
 }
@@ -25,7 +26,7 @@ impl<'a> ForeignTableBinding<'a> {
 /// Effective foreign relation lookup without search-path expansion.
 pub trait ForeignTableInfoRead {
     /// Visible definition at an exact catalog key.
-    fn foreign_table(&self, _name: &FullName) -> Option<&ForeignTableDefinition> {
+    fn foreign_table(&self, _name: &FullName) -> Option<&ForeignTable> {
         None
     }
     /// Resolve a stable identity across catalog layers.
@@ -33,7 +34,7 @@ pub trait ForeignTableInfoRead {
         None
     }
     /// Visible definition of an already bound relation.
-    fn foreign_table_by_id(&self, id: ForeignTableId) -> Option<&ForeignTableDefinition> {
+    fn foreign_table_by_id(&self, id: ForeignTableId) -> Option<&ForeignTable> {
         Some(self.foreign_table_binding(id)?.definition())
     }
 }

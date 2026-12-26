@@ -1330,7 +1330,7 @@ impl ForeignTableDefinition {
         )
     }
 
-    fn validate_attachment(
+    pub(crate) fn validate_attachment(
         &self,
         parent: &CatalogTable,
         context: &mut impl ParseContext,

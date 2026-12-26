@@ -7,7 +7,7 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    catalog_objects::{Cast, Function, Table, Type, View},
+    catalog_objects::{Cast, ForeignTable, Function, Table, Type, View},
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
         ForeignServerBinding,
@@ -15,11 +15,10 @@ use ::sql_fun_sqlast::{
     names::{FullName, OperatorName},
     sem::{
         AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateIndex,
-        CreateRule, CreateSchema, CreateSequence, CreateTrigger, ForeignTableDefinition,
-        Kind as RelationKind, LanguageDefinition, OperatorClassDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
-        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
-        TypeReference, UnaryOperatorDefinition,
+        CreateRule, CreateSchema, CreateSequence, CreateTrigger, Kind as RelationKind,
+        LanguageDefinition, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
+        OperatorKind, OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, UnaryOperatorDefinition,
     },
 };
 
@@ -31,7 +30,7 @@ pub(super) enum ResolvedTarget<'a> {
     Schema(&'a CreateSchema),
     Language(&'a LanguageDefinition),
     Table(&'a Table),
-    ForeignTable(&'a ForeignTableDefinition),
+    ForeignTable(&'a ForeignTable),
     View(&'a View),
     MaterializedView(&'a View),
     Sequence(&'a CreateSequence),

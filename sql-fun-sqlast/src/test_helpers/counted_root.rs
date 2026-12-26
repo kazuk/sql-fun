@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::{Table, Type},
+    catalog_objects::{Index, Table, Type},
     context::{FrozenBaseContext, ParseContext, TypeInfoRead},
     names::FullName,
     sem::{CreateSequence, SequenceId, TableId, TypeReference},

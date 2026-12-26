@@ -1,7 +1,7 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::{
-    catalog_objects::{Table, Type},
+    catalog_objects::{Index, Table, Type},
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, ServerCatalog,
         TriggerCatalog, TypeId, WrapperCatalog,
@@ -426,33 +426,33 @@ macro_rules! forward_catalog_reads {
             fn indexes_for_view(
                 &self,
                 view: $crate::sem::ViewId,
-            ) -> Vec<&$crate::catalog_objects::Index> {
+            ) -> Vec<&Index> {
                 crate::context::IndexInfoRead::indexes_for_view(self.$catalog(), view)
             }
 
             fn indexes_for_table_id(
                 &self,
                 id: crate::sem::TableId,
-            ) -> Vec<&crate::catalog_objects::Index> {
+            ) -> Vec<&Index> {
                 self.$catalog().indexes_for_table_id(id)
             }
 
             fn indexes_for_relation(
                 &self,
                 relation: &crate::names::FullName,
-            ) -> Vec<&crate::catalog_objects::Index> {
+            ) -> Vec<&Index> {
                 crate::context::IndexInfoRead::indexes_for_relation(self.$catalog(), relation)
             }
             fn index_name_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::names::FullName> {
                 self.$catalog().index_name_by_id(id)
             }
-            fn get_index_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::catalog_objects::Index> {
+            fn get_index_by_id(&self, id: crate::sem::IndexId) -> Option<&Index> {
                 crate::context::IndexInfoRead::get_index_by_id(self.$catalog(), id)
             }
             fn get_index_impl(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::catalog_objects::Index> {
+            ) -> Option<&Index> {
                 crate::context::IndexInfoRead::get_index_impl(self.$catalog(), name)
             }
         }

@@ -739,7 +739,11 @@ impl AlterConstraint {
         else {
             return AnalysisError::raise_unexpected_none("constraint index");
         };
-        AlterIndex::prepare_rename(context, definition.clone(), &LocalName::from(new.as_str()))
+        AlterIndex::prepare_rename(
+            context,
+            definition.for_alter_analysis(),
+            &LocalName::from(new.as_str()),
+        )
     }
 }
 

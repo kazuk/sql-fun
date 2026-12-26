@@ -1403,7 +1403,10 @@ impl SchemaFileContext {
                     .index_name_by_id(index.id())
                     .cloned()
                     .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?;
-                self.apply_index_rename(&original, index)?;
+                self.apply_index_rename(
+                    &original,
+                    &Index::from_create_index(index.as_ref().clone(), self),
+                )?;
             } else {
                 for id in tables {
                     self.rename_constraint_owner(alter_table, id, old, new)?;

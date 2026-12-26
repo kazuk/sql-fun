@@ -73,6 +73,7 @@ impl OperatorFamilyKey {
 
 /// Complete family state published by a schema layer.
 #[derive(Clone, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct OperatorFamily {
     key: OperatorFamilyKey,
     members: HashMap<FamilySlot, FamilyMember>,
@@ -253,6 +254,7 @@ pub(crate) struct FamilySlot {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct FamilyMember {
     object: MemberObject,
     order_family: Option<Box<OperatorFamilyKey>>,
@@ -260,6 +262,7 @@ pub(crate) struct FamilyMember {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub(crate) enum MemberObject {
     Operator(OperatorName),
     Function(FullName),

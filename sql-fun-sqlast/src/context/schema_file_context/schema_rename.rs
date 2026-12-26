@@ -654,14 +654,57 @@ mod test_operator_family_move {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, OperatorFamilyInfoRead,
-            ParseContext, dependency::DependencyIdentity,
-            schema_file_context::layered_map::RekeyError,
+            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, FrozenBaseContext,
+            OperatorFamilyInfoRead, ParseContext,
+            dependency::DependencyIdentity,
+            schema_file_context::{SchemaCatalog, layered_map::RekeyError},
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamily, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
         test_helpers::{Masters, apply, schema_creation_child},
     };
+
+    fn assert_bindings_unchanged(
+        catalog: &SchemaCatalog,
+        base: &FrozenBaseContext,
+        name: &FullName,
+    ) {
+        let family = OperatorFamilyKey::new(name.clone(), "btree");
+        assert_eq!(
+            catalog.operator_class_definition(name, "btree"),
+            base.operator_class_definition(name, "btree")
+        );
+        assert_eq!(
+            catalog.operator_family(&family),
+            base.operator_family(&family)
+        );
+        if base.operator_family(&family).is_some() {
+            assert_eq!(
+                catalog.operator_families.checked_id(&family),
+                base.operator_families().unwrap().checked_id(&family)
+            );
+        }
+        for target in [
+            DependencyIdentity::OperatorFamily(family),
+            DependencyIdentity::OperatorClass(name.clone(), "btree".into()),
+        ] {
+            assert_eq!(
+                catalog.direct_dependencies(&target),
+                base.direct_dependencies(&target)
+            );
+            assert_eq!(
+                catalog.direct_dependents(&target),
+                base.direct_dependents(&target)
+            );
+        }
+        for kind in [ObjectKind::OPERATOR_FAMILY, ObjectKind::OPERATOR_CLASS] {
+            let identity = OwnershipIdentity::with_access_method(kind, name, "btree");
+            assert_eq!(
+                catalog.extension_membership(&identity),
+                base.extension_membership(&identity)
+            );
+        }
+    }
 
     #[test]
     fn collision_preserves_class_family_and_edges_before_successful_move() -> testresult::TestResult
@@ -697,44 +740,51 @@ mod test_operator_family_move {
             .removal_registrations()[0]
             .operator()
             .clone();
-        let mut child = schema_creation_child(parent.clone());
-        let catalog = &mut child.inner.catalog;
-        assert_eq!(
-            catalog.move_access_method_keys(&old, &occupied, "btree"),
-            Err(RekeyError::OccupiedDestination)
+        // The destination class belongs to another family, leaving its own family key vacant.
+        let class_destination = FullName::with_schema("other", "occupied");
+        let with_class = apply(
+            schema_creation_child(parent.clone()),
+            "CREATE OPERATOR CLASS other.occupied FOR TYPE integer USING btree
+                 FAMILY other.family AS OPERATOR 4 public.=== (integer, integer);",
+        )?
+        .freeze();
+        assert!(
+            with_class
+                .operator_class_definition(&class_destination, "btree")
+                .is_some()
         );
-        for source in [&key, &other] {
+        assert!(
+            with_class
+                .operator_family(&OperatorFamilyKey::new(class_destination.clone(), "btree"))
+                .is_none()
+        );
+        assert!(
+            parent
+                .operator_class_definition(&occupied, "btree")
+                .is_none()
+        );
+        assert!(parent.operator_family(&other).is_some());
+        assert!(parent.operator_class_definition(&old, "btree").is_some());
+        for (base, destination) in [(&parent, &occupied), (&with_class, &class_destination)] {
+            let mut child = schema_creation_child(base.clone());
+            let catalog = &mut child.inner.catalog;
             assert_eq!(
-                catalog.operator_families.checked_id(source),
-                parent.operator_families().unwrap().checked_id(source)
+                catalog.move_access_method_keys(&old, destination, "btree"),
+                Err(RekeyError::OccupiedDestination)
             );
+            for name in [&old, &occupied, &class_destination] {
+                assert_bindings_unchanged(catalog, base, name);
+            }
             assert_eq!(
-                catalog.operator_family(source).unwrap().member_count(),
-                parent.operator_family(source).unwrap().member_count()
-            );
-            let target = DependencyIdentity::OperatorFamily(source.clone());
-            assert_eq!(
-                catalog.direct_dependencies(&target),
-                parent.direct_dependencies(&target)
-            );
-            assert_eq!(
-                catalog.direct_dependents(&target),
-                parent.direct_dependents(&target)
+                catalog.operator_registrations(&operator),
+                base.operator_registrations(&operator)
             );
         }
         let member =
             OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, &old, "btree");
-        assert_eq!(catalog.extension_membership(&member), Some("probe"));
-        assert!(catalog.operator_class_definition(&old, "btree").is_some());
-        assert!(
-            catalog
-                .operator_class_definition(&occupied, "btree")
-                .is_none()
-        );
-        assert_eq!(
-            catalog.operator_registrations(&operator),
-            parent.operator_registrations(&operator)
-        );
+        assert_eq!(parent.extension_membership(&member), Some("probe"));
+        let mut child = schema_creation_child(parent.clone());
+        let catalog = &mut child.inner.catalog;
         catalog.move_access_method_keys(&old, &new, "btree")?;
         assert!(catalog.operator_family(&key).is_none());
         assert_eq!(catalog.operator_families.checked_id(&moved), id);

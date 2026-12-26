@@ -26,9 +26,9 @@ use std::collections::BTreeMap;
     "bpchar",
     Some(true)
 )]
-// Timed-out else_first_reverse case removed in ab90d7d5875449edb947c05d524b24bb6cb8236a.
+// Timed-out else_first_reverse case removed in 7efcb1d71f780aad1e5e4c490b14616568f7719e.
 #[case::numeric("CASE WHEN $1 THEN 1 ELSE 2.5 END", "numeric", Some(true))]
-// Timed-out numeric_reverse case removed in ab90d7d5875449edb947c05d524b24bb6cb8236a.
+// Timed-out numeric_reverse case removed in 7efcb1d71f780aad1e5e4c490b14616568f7719e.
 #[case::unknown_string("CASE WHEN $1 THEN '2' ELSE 1 END", "int4", Some(true))]
 #[case::null_branch("CASE WHEN $1 THEN NULL ELSE 1 END", "int4", Some(false))]
 #[case::omitted_else("CASE WHEN $1 THEN 1 END", "int4", Some(false))]

@@ -138,12 +138,13 @@ impl OperatorFamily {
             let MemberObject::Operator(name) = &member.object else {
                 return None;
             };
-            member.order_family.is_none().then(|| {
-                (
-                    OperatorIdentity::bound(name, Some(&slot.left), &slot.right),
-                    slot.number,
-                )
-            })
+            if member.order_family.is_some() {
+                return None;
+            }
+            Some((
+                OperatorIdentity::bound(name, Some(&slot.left), &slot.right),
+                slot.number,
+            ))
         })
     }
 

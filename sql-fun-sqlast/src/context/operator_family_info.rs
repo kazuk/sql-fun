@@ -45,8 +45,8 @@ pub trait OperatorFamilyInfoRead {
     /// Search entries for one bound declaration in the effective catalog.
     fn operator_search_members(
         &self,
-        _operator: &crate::sem::OperatorIdentity,
-    ) -> Vec<(&crate::sem::OperatorFamilyKey, i32)> {
+        _operator: &OperatorIdentity,
+    ) -> Vec<(&OperatorFamilyKey, i32)> {
         Vec::new()
     }
 

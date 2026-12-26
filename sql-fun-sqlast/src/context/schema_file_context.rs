@@ -1427,8 +1427,42 @@ mod generated_inventory {
         );
     }
 
-    #[test]
-    fn index_rename_preserves_the_recheck_and_reuse_starts_fresh() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case::table("CREATE TABLE c(i integer, CONSTRAINT fk FOREIGN KEY(i) REFERENCES p)")]
+    #[case::inline("CREATE TABLE c(i integer CONSTRAINT fk REFERENCES p)")]
+    fn constraint_rename_preserves_both_trigger_owners(
+        #[case] declaration: &str,
+    ) -> testresult::TestResult {
+        let parent = test_helpers::schema(&[
+            "CREATE TABLE p(i integer PRIMARY KEY)",
+            declaration,
+            "ALTER TABLE p DISABLE TRIGGER ALL",
+            "ALTER TABLE c DISABLE TRIGGER ALL",
+        ])?
+        .freeze();
+        let renamed = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "ALTER TABLE c RENAME CONSTRAINT fk TO renamed",
+        )?;
+        for table in ["p", "c"] {
+            assert_modes(&renamed, table, 2, ActivationMode::Disabled);
+        }
+        let reused = test_helpers::apply(
+            test_helpers::schema_creation_child(renamed.freeze()),
+            "ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY(i) REFERENCES p; ALTER TABLE c ENABLE TRIGGER ALL; ALTER TABLE c DROP CONSTRAINT fk",
+        )?;
+        assert_modes(&reused, "p", 2, ActivationMode::Disabled);
+        assert_modes(&reused, "c", 2, ActivationMode::Ordinary);
+        assert_modes(&parent, "c", 2, ActivationMode::Disabled);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::index("ALTER INDEX original RENAME TO renamed")]
+    #[case::constraint("ALTER TABLE t RENAME CONSTRAINT original TO renamed")]
+    fn index_rename_preserves_the_recheck_and_reuse_starts_fresh(
+        #[case] rename: &str,
+    ) -> testresult::TestResult {
         let base = test_helpers::postgres(
             "CREATE TABLE t(a integer, b integer, CONSTRAINT original UNIQUE(a) DEFERRABLE);
              ALTER TABLE t DISABLE TRIGGER ALL",
@@ -1444,8 +1478,7 @@ mod generated_inventory {
         };
         let renamed = test_helpers::apply(
             test_helpers::schema_creation_child(base.clone()),
-            "ALTER INDEX original RENAME TO renamed;
-             ALTER TABLE t ADD CONSTRAINT original UNIQUE(b) DEFERRABLE",
+            &format!("{rename}; ALTER TABLE t ADD CONSTRAINT original UNIQUE(b) DEFERRABLE"),
         )?;
         let members = inventory(&renamed);
         assert_eq!(members.len(), 2);

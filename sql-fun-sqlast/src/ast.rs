@@ -351,6 +351,7 @@ pub(crate) enum AlterCommand {
     AddColumn(Column),
     AlterColumn(String, Column),
     RenameColumn(String, String),
+    RenameConstraint(crate::names::ConstraintName, crate::names::ConstraintName),
     DropColumn(String),
     Unsupported(String),
 }

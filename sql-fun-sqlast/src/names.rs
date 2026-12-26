@@ -5,6 +5,7 @@
 
 mod catalog;
 mod column;
+mod constraint;
 mod cte;
 mod full;
 mod local;
@@ -16,6 +17,7 @@ mod view;
 pub use self::{
     catalog::CatalogName,
     column::ColumnName,
+    constraint::ConstraintName,
     cte::CteName,
     full::FullName,
     local::LocalName,

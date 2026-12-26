@@ -438,7 +438,8 @@ impl RetainSqliteTypes for AlterCommand {
             | Self::Rename(_)
             | Self::RenameColumn(..)
             | Self::DropColumn(_) => Ok(()),
-            Self::SetSchema(_)
+            Self::RenameConstraint(..)
+            | Self::SetSchema(_)
             | Self::ExtensionDependency(..)
             | Self::MoveAllTablespace(..)
             | Self::Postgres(_)

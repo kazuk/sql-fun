@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
@@ -14,7 +15,7 @@ use crate::{
 /// Analyzed table CHECK, including failed definitions and their applicability.
 #[derive(Debug, Clone)]
 pub struct CheckConstraint {
-    name: String,
+    name: ConstraintName,
     table: Option<TableId>,
     expression: Box<TableExpression>,
     no_inherit: bool,
@@ -24,9 +25,13 @@ pub struct CheckConstraint {
     applicable: bool,
 }
 impl CheckConstraint {
+    pub(crate) fn rename_constraint(&mut self, name: &ConstraintName) {
+        self.name = name.clone();
+    }
+
     pub(crate) fn from_foreign_inline(check: &CheckColumnConstraint) -> Self {
         Self {
-            name: check.name().unwrap_or_default().to_owned(),
+            name: check.name().unwrap_or_default().into(),
             table: None,
             expression: Box::new(check.expr().clone().into()),
             no_inherit: check.no_inherit(),
@@ -48,7 +53,7 @@ impl CheckConstraint {
         expression: &SemScalarExpr,
     ) -> Result<Self, AnalysisError> {
         let mut result = Self {
-            name: name.to_owned(),
+            name: name.into(),
             table,
             expression: Box::new(expression.clone().into()),
             no_inherit: false,
@@ -106,7 +111,7 @@ impl CheckConstraint {
         if context.dialect() == Dialect::sqlite() {
             todo!("SQLite repeated constraint names (#992)");
         }
-        self.reject(context, CheckProblem::DuplicateName(self.name.clone()))
+        self.reject(context, CheckProblem::DuplicateName(self.name.to_string()))
     }
     pub(crate) const fn disallow(&mut self) {
         self.applicable = false;

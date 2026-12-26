@@ -1634,7 +1634,7 @@ mod registered_view_drop_tests {
                 .get_table_impl(&test_helpers::name("parent"))
                 .unwrap()
                 .id(),
-            "parent_pk".to_owned(),
+            "parent_pk".into(),
         );
 
         // Use the real registered removal actions with the other initiating statement.

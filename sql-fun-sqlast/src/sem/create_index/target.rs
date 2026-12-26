@@ -241,7 +241,7 @@ impl IndexTargetBehavior for Table {
     ) -> Result<Option<Box<dyn IndexRenameTargetUpdate>>, AnalysisError> {
         let mut table = self.clone();
         table.rename_owned_index(old, new, constraint)?;
-        table.rename_supporting_index(old, new);
+
         Ok(Some(Box::new(table)))
     }
 

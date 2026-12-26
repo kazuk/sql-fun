@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use std::sync::Arc;
 
 use crate::{
@@ -81,7 +82,7 @@ pub enum InternalTriggerRole {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct NamedTriggerConstraint {
     table: TableId,
-    name: String,
+    name: ConstraintName,
 }
 
 impl NamedTriggerConstraint {
@@ -128,7 +129,7 @@ impl InternalTriggerGenerator {
     pub(super) fn constraint(table: TableId, name: &str) -> Self {
         Self::Constraint(NamedTriggerConstraint {
             table,
-            name: name.to_owned(),
+            name: name.into(),
         })
     }
 

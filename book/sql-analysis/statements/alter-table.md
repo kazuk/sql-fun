@@ -193,6 +193,20 @@ adoption.
 
 ### Changing existing PostgreSQL constraints
 
+`ALTER TABLE t RENAME CONSTRAINT old_name TO new_name` changes the name of a
+foreign key, CHECK, primary key or unique constraint. PostgreSQL 18 and later
+also support named NOT NULL constraints. You can reuse the old name. Foreign
+keys keep their referenced keys and trigger activation settings on both tables.
+
+For primary keys and unique constraints, the backing index takes the new name
+as well. The name must be free on the table and in the index's schema.
+[ALTER INDEX](alter-index.md#rename) also renames the owning constraint.
+
+Rename inherited CHECK and NOT NULL constraints on the parent. The change
+applies to descendants, including partitions. `ONLY` cannot exclude a child
+that must receive the change. A conflicting name on a descendant prevents
+the entire rename. A partition's own index keeps its name.
+
 `ALTER CONSTRAINT` resolves the named constraint and analyzes changes to
 foreign-key deferrability and initial timing. `VALIDATE CONSTRAINT` accepts
 foreign keys and CHECK constraints, and named NOT NULL constraints on

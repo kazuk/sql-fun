@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 #[cfg(test)]
 use crate::{sem::EngineFeatureValidation, sem::ParseContext, sem::ScalarAnalysisContext};
 
@@ -22,13 +23,19 @@ pub struct CheckColumnConstraint {
 
 #[derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize, Clone)]
 struct InlineCheckAnalysis {
-    name: String,
+    name: ConstraintName,
     applicable: bool,
     no_inherit: bool,
     enforced: Option<bool>,
 }
 
 impl CheckColumnConstraint {
+    pub(crate) fn rename_constraint(&mut self, name: &ConstraintName) {
+        if let Some(a) = &mut self.analysis {
+            a.name = name.clone();
+        }
+    }
+
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {
         if owned {
             rename.rename_name(&mut self.column_name);
@@ -63,7 +70,7 @@ impl CheckColumnConstraint {
     ) -> Self {
         let mut result = Self::new(table, column, check.expression().clone());
         result.analysis = Some(Box::new(InlineCheckAnalysis {
-            name: check.name().to_owned(),
+            name: check.name().into(),
             applicable: check.can_apply(),
             no_inherit: check.no_inherit(),
             enforced: check.enforced(),

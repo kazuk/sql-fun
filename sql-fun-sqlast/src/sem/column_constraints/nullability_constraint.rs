@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use crate::{
     ast::{ConflictClause, Validity},
     names::{ColumnName, TableName},
@@ -15,7 +16,7 @@ pub struct ColumnNullabilityConstraint {
     conflict_clause: Option<ConflictClause>,
     validity: Option<Validity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
+    name: Option<ConstraintName>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     no_inherit: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -59,7 +60,7 @@ impl ColumnNullabilityConstraint {
         copy
     }
     pub(crate) fn retain_declaration(&mut self, name: Option<&str>, no_inherit: bool) {
-        self.name = name.map(str::to_owned);
+        self.name = name.map(ConstraintName::from);
         self.no_inherit = no_inherit;
     }
 

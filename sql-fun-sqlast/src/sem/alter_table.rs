@@ -401,6 +401,13 @@ impl AlterTable {
         result.analysis_rejected |= target.is_none();
         result
     }
+    pub(crate) const fn constraint_rename(&self) -> Option<&AlterObjSubCommand> {
+        if let [cmd @ AlterObjSubCommand::RenameConstraint(..)] = self.commands.as_slice() {
+            Some(cmd)
+        } else {
+            None
+        }
+    }
     pub(crate) fn column_rename(
         table: &TableName,
         target: Option<&TableName>,
@@ -951,6 +958,13 @@ pub enum AlterObjSubCommand {
     AddColumn(Box<ColumnAddition>),
     AlterColumn(ColumnName, ColumnDefinition),
     RenameColumn(Box<ColumnRename>),
+    /// Constraint rename with the resolved affected tables and optional backing index.
+    RenameConstraint(
+        crate::names::ConstraintName,
+        crate::names::ConstraintName,
+        Vec<TableId>,
+        Option<Box<CreateIndex>>,
+    ),
     /// Analyzed removal, without schema-catalog application.
     DropColumn(Box<ColumnDrop>),
 }

@@ -25,6 +25,22 @@ use crate::{
 pub struct Table(CreateTable);
 
 impl Table {
+    pub(crate) fn indexed_inline(
+        &self,
+        name: &crate::names::ConstraintName,
+    ) -> Option<&ColumnConstraint> {
+        self.0.indexed_inline(name)
+    }
+    pub(crate) fn rename_constraint(
+        &mut self,
+        old: &crate::names::ConstraintName,
+        new: &crate::names::ConstraintName,
+    ) -> Result<(), AnalysisError> {
+        self.0.rename_constraint(old, new)
+    }
+    pub(crate) fn index_inline_constraints(&mut self) {
+        self.0.index_inline_constraints()
+    }
     pub(crate) fn from_create_table(dto: &CreateTable, _context: &impl ParseContext) -> Self {
         Self(dto.clone())
     }
@@ -266,8 +282,13 @@ impl Table {
     ) -> Result<(), AnalysisError> {
         self.0.rename_owned_index(old, new, constraint)
     }
-    pub(crate) fn rename_supporting_index(&mut self, old: &FullName, new: &FullName) {
-        self.0.rename_supporting_index(old, new)
+    pub(crate) fn rename_supporting_index(
+        &mut self,
+        dependent: &DependencyIdentity,
+        old: &FullName,
+        new: &FullName,
+    ) {
+        self.0.rename_supporting_index(dependent, old, new)
     }
     pub(crate) fn clear_replica_identity_index(&mut self, index: &FullName) -> bool {
         self.0.clear_replica_identity_index(index)

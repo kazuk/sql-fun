@@ -344,5 +344,157 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "rename-inline",
+    "sql": "ALTER TABLE constraint_child RENAME CONSTRAINT inline_fk TO other_fk",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-table-fk",
+    "sql": "ALTER TABLE constraint_child RENAME CONSTRAINT child_fk TO other_fk",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-unique",
+    "sql": "ALTER TABLE constraint_child RENAME CONSTRAINT child_unique TO renamed_unique",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "index-conflict",
+    "sql": "ALTER TABLE constraint_child RENAME CONSTRAINT child_unique TO constraint_parent",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "constraint-conflict",
+    "sql": "ALTER TABLE constraint_child RENAME CONSTRAINT child_check TO child_fk",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-absent",
+    "sql": "ALTER TABLE IF EXISTS absent_table RENAME CONSTRAINT c TO d",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-stale",
+    "sql": "ALTER TABLE rename_parent RENAME CONSTRAINT original_pk TO another",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "renamed-index-owner",
+    "sql": "ALTER TABLE rename_parent RENAME CONSTRAINT final_pk TO next_pk",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-quoted",
+    "sql": "ALTER TABLE public.rename_child ALTER CONSTRAINT \"New FK\" DEFERRABLE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-reused",
+    "sql": "ALTER TABLE rename_child DROP CONSTRAINT original_fk",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-propagated",
+    "sql": "ALTER TABLE rename_parent VALIDATE CONSTRAINT inherited_check",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-inherited",
+    "sql": "ALTER TABLE rename_part RENAME CONSTRAINT inherited_check TO illegal",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename-only",
+    "sql": "ALTER TABLE ONLY rename_parent RENAME CONSTRAINT inherited_check TO illegal",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "inherited-check",
+    "sql": "ALTER TABLE check_leaf VALIDATE CONSTRAINT after_change",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "descendant-conflict",
+    "sql": "ALTER TABLE check_root RENAME CONSTRAINT after_change TO occupied",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "direct-inherited",
+    "sql": "ALTER TABLE check_leaf RENAME CONSTRAINT after_change TO illegal",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "same-name",
+    "sql": "ALTER TABLE constraint_child RENAME CONSTRAINT child_check TO child_check",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_invalid"
+      ],
+      "columns": []
+    }
   }
 ]

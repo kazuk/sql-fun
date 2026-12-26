@@ -6816,6 +6816,16 @@
               "description": "Why a resolved constraint cannot accept an ALTER TABLE operation.",
               "oneOf": [
                 {
+                  "description": "Inheritance requires renaming the entire hierarchy.",
+                  "type": "string",
+                  "const": "InheritedRename"
+                },
+                {
+                  "description": "The new name is already in use.",
+                  "type": "string",
+                  "const": "RenameCollision"
+                },
+                {
                   "description": "The constraint is not a foreign key.",
                   "type": "string",
                   "const": "Deferrability"
@@ -21457,6 +21467,16 @@
               "description": "Why a resolved constraint cannot accept an ALTER TABLE operation.",
               "oneOf": [
                 {
+                  "description": "Inheritance requires renaming the entire hierarchy.",
+                  "type": "string",
+                  "const": "InheritedRename"
+                },
+                {
+                  "description": "The new name is already in use.",
+                  "type": "string",
+                  "const": "RenameCollision"
+                },
+                {
                   "description": "The constraint is not a foreign key.",
                   "type": "string",
                   "const": "Deferrability"
@@ -28664,6 +28684,16 @@
             "AlterConstraintReason": {
               "description": "Why a resolved constraint cannot accept an ALTER TABLE operation.",
               "oneOf": [
+                {
+                  "description": "Inheritance requires renaming the entire hierarchy.",
+                  "type": "string",
+                  "const": "InheritedRename"
+                },
+                {
+                  "description": "The new name is already in use.",
+                  "type": "string",
+                  "const": "RenameCollision"
+                },
                 {
                   "description": "The constraint is not a foreign key.",
                   "type": "string",

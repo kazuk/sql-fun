@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Table, Type},
@@ -1010,7 +1011,7 @@ impl SchemaCatalog {
             self.clear_dependencies(&dependent);
         }
         for (name, _) in table.catalog_foreign_keys() {
-            self.clear_dependencies(&DependencyIdentity::Constraint(id, name.to_owned()));
+            self.clear_dependencies(&DependencyIdentity::Constraint(id, name.into()));
         }
         for constraint in table
             .catalog_inline_foreign_keys()
@@ -1153,7 +1154,7 @@ pub(crate) fn table_dependency_targets(
         .map(|column| DependencyIdentity::TableColumn(id, column));
     let keys = table
         .catalog_foreign_keys()
-        .map(|(name, _)| DependencyIdentity::Constraint(id, name.to_owned()));
+        .map(|(name, _)| DependencyIdentity::Constraint(id, name.into()));
     let inline = table
         .catalog_inline_foreign_keys()
         .filter_map(ForeignKeyIdentity::inline)
@@ -1194,12 +1195,7 @@ fn table_expressions(table: &Table) -> Vec<(DependencyIdentity, &TableExpression
     let id = table.id();
     let mut expressions: Vec<_> = table
         .table_check_expressions()
-        .map(|(name, expression)| {
-            (
-                DependencyIdentity::Constraint(id, name.to_owned()),
-                expression,
-            )
-        })
+        .map(|(name, expression)| (DependencyIdentity::Constraint(id, name.into()), expression))
         .collect();
     expressions.extend(
         table
@@ -1223,7 +1219,7 @@ fn table_expressions(table: &Table) -> Vec<(DependencyIdentity, &TableExpression
             .filter_map(|item| item.as_check())
         {
             let dependent = if let Some(name) = check.name() {
-                DependencyIdentity::Constraint(id, name.to_owned())
+                DependencyIdentity::Constraint(id, name.into())
             } else {
                 let identity = DependencyIdentity::InlineCheck(id, name.clone(), unnamed);
                 unnamed += 1;
@@ -2026,7 +2022,7 @@ mod type_dependency_tests {
             .unwrap()
             .id();
         let target = catalog.bind_type_dependency(&named_type("mood", true));
-        let check = DependencyIdentity::Constraint(id, "c".to_owned());
+        let check = DependencyIdentity::Constraint(id, "c".into());
         let column = DependencyIdentity::TableColumn(id, "x".into());
         let catalog = test_helpers::apply(
             catalog,
@@ -2106,7 +2102,7 @@ mod type_dependency_tests {
             .id();
         let target = named_type("mood", true);
         let default = DependencyIdentity::ColumnDefault(id, "x".into());
-        let check = DependencyIdentity::Constraint(id, "mood_check".to_owned());
+        let check = DependencyIdentity::Constraint(id, "mood_check".into());
         let generated = DependencyIdentity::GeneratedColumn(id, "g".into());
         for dependent in [&default, &check, &generated] {
             assert_edge(&parent, dependent, &target, DependencyKind::Normal);
@@ -4802,7 +4798,7 @@ impl SchemaFileContext {
 }
 
 #[derive(Debug)]
-struct DependentTableConstraint(TableId, String);
+struct DependentTableConstraint(TableId, ConstraintName);
 
 impl CatalogDependent for DependentTableConstraint {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -4865,15 +4861,15 @@ impl CatalogDependent for OwnedIndex {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum ForeignKeyIdentity {
-    Table(String),
-    Inline(String),
+    Table(ConstraintName),
+    Inline(ConstraintName),
     UnnamedInline(usize),
 }
 
 impl ForeignKeyIdentity {
     fn inline(key: &ForeignKeyColumnConstraint) -> Option<Self> {
         match key.name() {
-            Some(name) => Some(Self::Inline(name.to_owned())),
+            Some(name) => Some(Self::Inline(name.into())),
             None => key.catalog_slot().map(Self::UnnamedInline),
         }
     }
@@ -4968,34 +4964,47 @@ impl SchemaFileContext {
             Some(index) => index.owning_constraint(),
             None => None,
         };
+        let owner = constraint
+            .zip(replacement.target().table_id())
+            .map(|(name, id)| (ConstraintName::from(name), id));
         let target_update = replacement
             .target()
             .prepare_index_rename(self, old, new, constraint)?;
-        let mut tables = HashMap::new();
         let original = DependencyIdentity::Index(replacement.id());
-        let dependents = self.registered_dependents(&original).to_vec();
-        for edge in &dependents {
-            if let DependencyIdentity::Constraint(id, _)
-            | DependencyIdentity::InlineForeignKey(id, _) = edge.dependent()
-                && (Some(*id) != replacement.target().table_id() || target_update.is_none())
-                && let std::collections::hash_map::Entry::Vacant(entry) = tables.entry(*id)
-            {
-                let (name, definition) = self.get_table_by_id(*id).ok_or_else(|| {
-                    AnalysisError::unexpected_input_error("dependent foreign key table")
-                })?;
-                entry.insert((name.clone(), definition.clone()));
-            }
-        }
-        // The target update also covers references from the target to its own index.
         if let Some(update) = target_update {
             update.apply(self, &target_name)?;
         }
-
-        for (name, mut definition) in tables.into_values() {
-            definition.rename_supporting_index(old, new);
-            self.inner.catalog.store_table(&name, &definition);
+        let mut tables = HashMap::new();
+        for edge in self.registered_dependents(&original) {
+            let (DependencyIdentity::Constraint(id, _)
+            | DependencyIdentity::InlineForeignKey(id, _)) = edge.dependent()
+            else {
+                continue;
+            };
+            let (_, table) = match tables.entry(*id) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let Some((name, definition)) = self.get_table_by_id(*id) else {
+                        return AnalysisError::raise_unexpected_none("dependent foreign key table");
+                    };
+                    entry.insert((name.clone(), definition.clone()))
+                }
+            };
+            table.rename_supporting_index(edge.dependent(), old, new);
+        }
+        for (name, table) in tables.into_values() {
+            self.inner.catalog.store_table(&name, &table);
         }
         self.inner.catalog.clear_dependency_sources(&original);
+        if let Some((previous, id)) = owner {
+            let next = ConstraintName::from(new.name().as_str());
+            self.inner.catalog.move_constraint_edges(
+                id,
+                &previous,
+                &next,
+                Arc::new(DependentTableConstraint(id, next.clone())),
+            );
+        }
         self.inner.catalog.indexes.rekey(old, new)?;
         self.store_created_index(replacement)?;
         Ok(())
@@ -5009,9 +5018,9 @@ impl SchemaFileContext {
             (Some(id), Some(name)) => DependencyRegistration::new(
                 identity.clone(),
                 DependencyKind::Normal,
-                Arc::new(DependentTableConstraint(id, name.to_owned())),
+                Arc::new(DependentTableConstraint(id, name.into())),
             )
-            .with_removal_target(DependencyIdentity::Constraint(id, name.to_owned())),
+            .with_removal_target(DependencyIdentity::Constraint(id, name.into())),
             _ => DependencyRegistration::new(
                 identity.clone(),
                 DependencyKind::Normal,
@@ -5469,7 +5478,7 @@ impl SchemaFileContext {
                 key.supporting_index_id(),
                 key.target_table_id(),
                 table.id(),
-                ForeignKeyIdentity::Table(identity.to_owned()),
+                ForeignKeyIdentity::Table(identity.into()),
             );
         }
         for key in table.catalog_inline_foreign_keys() {
@@ -5595,7 +5604,7 @@ mod sqlite_fk_registration {
             }
             let (name, key) = table.catalog_foreign_keys().next().unwrap();
             let target = DependencyIdentity::Table(context.get_table_impl(&parent).unwrap().id());
-            let constraint = DependencyIdentity::Constraint(table.id(), name.to_owned());
+            let constraint = DependencyIdentity::Constraint(table.id(), name.into());
             assert!(
                 context
                     .registered_dependents(&target)
@@ -5964,7 +5973,7 @@ mod tests {
         let table = FullName::with_schema("public", "items");
         let index = FullName::with_schema("public", "items_pk");
         let id = base.get_table_impl(&table).unwrap().id();
-        let owner = DependencyIdentity::Constraint(id, "items_pk".to_owned());
+        let owner = DependencyIdentity::Constraint(id, "items_pk".into());
         let dependent = DependencyIdentity::Index(base.get_index_impl(&index).unwrap().id());
         let context = test_helpers::checks_apply(
             schema_layer(std::path::Path::new("alter.sql"), &base),
@@ -6028,7 +6037,7 @@ mod tests {
         .into_context();
         let original = FullName::with_schema("public", "items");
         let id = context.get_table_impl(&original).unwrap().id();
-        let owner = DependencyIdentity::Constraint(id, "items_key".to_owned());
+        let owner = DependencyIdentity::Constraint(id, "items_key".into());
         let index = FullName::with_schema("public", "items_key");
         let original_id = context.get_index_impl(&index).unwrap().id();
         let dependent = DependencyIdentity::Index(original_id);
@@ -6053,7 +6062,7 @@ mod tests {
             test_helpers::checks_apply(context, "CREATE TABLE items (id integer)")?.into_context();
         let replacement_table = context.get_table_impl(&original).unwrap();
         let replacement_owner =
-            DependencyIdentity::Constraint(replacement_table.id(), "items_key".to_owned());
+            DependencyIdentity::Constraint(replacement_table.id(), "items_key".into());
         assert_ne!(owner, replacement_owner);
         assert!(context.registered_dependents(&replacement_owner).is_empty());
 
@@ -6111,7 +6120,7 @@ mod tests {
                 .into_context();
         let table = TableName::from(FullName::with_schema("public", "items"));
         let id = context.get_table(&table).unwrap().id();
-        let owner = DependencyIdentity::Constraint(id, "items_key".to_owned());
+        let owner = DependencyIdentity::Constraint(id, "items_key".into());
         let index = FullName::with_schema("public", "items_key");
         let dependent = DependencyIdentity::Index(context.get_index_impl(&index).unwrap().id());
         let prior_table = context.get_table(&table).unwrap();
@@ -6187,7 +6196,7 @@ mod tests {
         let id = context.get_table_impl(&child).unwrap().id();
         for name in ["implicit_fk", "explicit_fk"] {
             assert_eq!(
-                context.dependency_targets(&DependencyIdentity::Constraint(id, name.to_owned())),
+                context.dependency_targets(&DependencyIdentity::Constraint(id, name.into())),
                 &[DependencyIdentity::Index(key.id())]
             );
         }
@@ -6246,8 +6255,7 @@ mod tests {
             .get_table_impl(&FullName::with_schema("public", "child"))
             .unwrap();
         assert_eq!(
-            context
-                .dependency_targets(&DependencyIdentity::Constraint(child.id(), "fk".to_owned())),
+            context.dependency_targets(&DependencyIdentity::Constraint(child.id(), "fk".into())),
             &[DependencyIdentity::Index(first.id())]
         );
         assert_eq!(
@@ -6290,8 +6298,7 @@ mod tests {
         let first = indexes.iter().min_by_key(|index| index.id()).unwrap();
         assert!(first.is_unnamed_key());
         assert_eq!(
-            context
-                .dependency_targets(&DependencyIdentity::Constraint(table.id(), "fk".to_owned())),
+            context.dependency_targets(&DependencyIdentity::Constraint(table.id(), "fk".into())),
             &[DependencyIdentity::Index(first.id())]
         );
         Ok(())
@@ -6354,7 +6361,7 @@ mod tests {
             assert_eq!(
                 context.dependency_targets(&DependencyIdentity::Constraint(
                     context.get_table_impl(&child).unwrap().id(),
-                    constraint.to_owned()
+                    constraint.into()
                 )),
                 &[DependencyIdentity::Index(
                     context
@@ -6446,7 +6453,7 @@ mod tests {
         assert_eq!(
             context.dependency_targets(&DependencyIdentity::Constraint(
                 context.get_table_impl(&child).unwrap().id(),
-                "fk".to_owned()
+                "fk".into()
             )),
             &[DependencyIdentity::Index(
                 context.get_index_impl(&expected).unwrap().id()
@@ -6501,7 +6508,7 @@ mod tests {
         let child = FullName::with_schema("public", "renamed_child");
         let fk = DependencyIdentity::Constraint(
             context.get_table_impl(&child).unwrap().id(),
-            "fk".to_owned(),
+            "fk".into(),
         );
         let old = DependencyIdentity::Index(context.get_index_impl(&old).unwrap().id());
         assert!(context.registered_dependents(&old).is_empty());
@@ -6550,7 +6557,7 @@ mod tests {
         assert_eq!(
             context.dependency_targets(&DependencyIdentity::Constraint(
                 context.get_table_impl(&table).unwrap().id(),
-                "fk".to_owned()
+                "fk".into()
             )),
             &[DependencyIdentity::Index(
                 context
@@ -6690,12 +6697,12 @@ mod tests {
         let name = FullName::with_schema("public", "items");
         let target = DependencyIdentity::Constraint(
             context.get_table_impl(&name).unwrap().id(),
-            "positive".to_owned(),
+            "positive".into(),
         );
         let owned = DependencyIdentity::Relation(FullName::with_schema("public", "owned"));
         let other = DependencyIdentity::Constraint(
             context.get_table_impl(&name).unwrap().id(),
-            "indirect".to_owned(),
+            "indirect".into(),
         );
         let removals = Arc::new(AtomicUsize::new(0));
         context.register_dependency(
@@ -6716,7 +6723,7 @@ mod tests {
         );
         let second = DependencyIdentity::Constraint(
             context.get_table_impl(&name).unwrap().id(),
-            "second".to_owned(),
+            "second".into(),
         );
         let blocker = DependencyIdentity::Relation(FullName::with_schema("public", "blocking"));
         context.register_dependency(
@@ -6813,5 +6820,107 @@ mod tests {
         assert_eq!(base.registered_dependents(&target).len(), 1);
         assert_eq!(base.registered_dependents(&owned).len(), 1);
         Ok(())
+    }
+}
+
+impl SchemaFileContext {
+    pub(super) fn rename_table_constraint(
+        &mut self,
+        statement: &crate::sem::AlterTable,
+        id: TableId,
+        old: &ConstraintName,
+        new: &ConstraintName,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, table)) = self.get_table_by_id(id) else {
+            return AnalysisError::raise_unexpected_none("renamed constraint owner");
+        };
+        let name = name.clone();
+        let mut table = table.clone();
+        let mut referenced = None;
+        let action: Arc<dyn CatalogDependent> =
+            if let Some(crate::sem::Constraint::Foreign(key)) = table.constraint(old) {
+                referenced = key.target_table_id();
+                Arc::new(RegisteredForeignKey {
+                    table: id,
+                    identity: ForeignKeyIdentity::Table(new.clone()),
+                })
+            } else if let Some(crate::sem::ColumnConstraint::ForeignKey(key)) =
+                table.indexed_inline(old)
+            {
+                referenced = key.primary_key_table_id();
+                Arc::new(RegisteredForeignKey {
+                    table: id,
+                    identity: ForeignKeyIdentity::Inline(new.clone()),
+                })
+            } else {
+                Arc::new(NamedCheck::new(id, new.clone()))
+            };
+        table.rename_constraint(old, new)?;
+        table.record_cascade_source(statement);
+        let catalog = &mut self.inner.catalog;
+        if let Some(target) = referenced {
+            catalog.rename_fk_modes(id, target, old, new);
+        }
+        catalog.move_constraint_edges(id, old, new, action);
+        catalog.store_table(&name, &table);
+        Ok(())
+    }
+}
+
+impl SchemaCatalog {
+    fn move_constraint_edges(
+        &mut self,
+        id: TableId,
+        old: &ConstraintName,
+        new: &ConstraintName,
+        action: Arc<dyn CatalogDependent>,
+    ) {
+        let original = DependencyIdentity::Constraint(id, old.clone());
+        let destination = DependencyIdentity::Constraint(id, new.clone());
+        for target in self.dependency_targets(&original).to_vec() {
+            let edges = self
+                .registered_dependents(&target)
+                .iter()
+                .filter(|edge| edge.dependent() == &original)
+                .map(|edge| edge.kind())
+                .collect::<Vec<_>>();
+            self.unregister_dependency(&target, &original);
+            for kind in edges {
+                self.register_dependency(
+                    target.clone(),
+                    DependencyRegistration::new(destination.clone(), kind, action.clone()),
+                );
+            }
+        }
+        self.rekey_dependency_target(&original, &destination);
+    }
+
+    fn rename_fk_modes(
+        &mut self,
+        owner: TableId,
+        target: TableId,
+        old: &ConstraintName,
+        new: &ConstraintName,
+    ) {
+        use crate::context::{
+            InternalTriggerGenerator, InternalTriggerIdentity,
+            InternalTriggerRole::{ActionDelete, ActionUpdate, CheckInsert, CheckUpdate},
+            TriggerInfoRead,
+        };
+        let from = InternalTriggerGenerator::constraint(owner, old);
+        let to = InternalTriggerGenerator::constraint(owner, new);
+        for (table, role) in [
+            (owner, CheckInsert),
+            (owner, CheckUpdate),
+            (target, ActionDelete),
+            (target, ActionUpdate),
+        ] {
+            let original = InternalTriggerIdentity::new(table, &from, role);
+            let mode = self.internal_trigger_mode(&original);
+            self.internal_modes.remove(&original);
+            self.internal_modes
+                .insert(InternalTriggerIdentity::new(table, &to, role), mode);
+        }
+        self.removed_generators.insert(from);
     }
 }

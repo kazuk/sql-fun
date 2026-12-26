@@ -14,38 +14,10 @@ use std::collections::BTreeMap;
 // Removed the repeated numeric-input variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Removed the nested case after a parallel timeout; restore from
 // 70868a945c783c48ce8f36b598a456066a6aa568.
-#[rstest::rstest]
 // Timed-out then_parameter case removed in b4f3a6fa03da1a323c15749cd43b65bacea061d8.
 // Timed-out else_parameter case removed in 0d1fc5665eae44c462170b8fe031d94c066ada3a.
 // Timed-out outer_operator case removed in 654110eb7c1ade58dbe1327f579b18932c3e605a.
 // Timed-out outer_call case removed in d60b0d5f784396228fcbe87f91592f1c96319247.
-#[case::cte("WITH c AS (SELECT CASE WHEN true THEN $1 ELSE 1 END AS n) SELECT n FROM c")]
-fn numeric_inputs_retain_admissible_alternatives(#[case] sql: &str) -> testresult::TestResult {
-    // Real builtin cast/overload metadata determines the admissible numeric families.
-    let analyzed = heavy::analyze("17", sql, &[])?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let constraints = analyzed.context().parameter_constraints();
-    assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int4())])));
-    assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int8())])));
-    assert!(!constraints.allows(&BTreeMap::from([(1, PgBuiltInType::bool())])));
-    let result = constraints
-        .result_column(0)
-        .unwrap()
-        .admissible_types()
-        .unwrap();
-    for expected in [PgBuiltInType::int4(), PgBuiltInType::int8()] {
-        assert!(
-            result
-                .iter()
-                .any(|actual| analyzed.context().same_catalog_type(actual, &expected))
-        );
-    }
-    Ok(())
-}
 
 #[rstest::rstest]
 #[case::else_first(

@@ -1,7 +1,6 @@
-use crate::names::ConstraintName;
 use crate::{
     ast::{ConflictClause, Validity},
-    names::{ColumnName, TableName},
+    names::{ColumnName, ConstraintName, TableName},
     sem::{
         ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename, ParseContext,
     },

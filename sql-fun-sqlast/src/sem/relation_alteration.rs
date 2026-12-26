@@ -909,7 +909,7 @@ impl RelationAlteration {
             return AlterColumnDefinition::analyze_relation(ast, context, source);
         }
         if let [AstAlterCommand::RenameConstraint(old, new)] = ast.commands().as_slice() {
-            return crate::sem::AlterConstraint::analyze_rename(ast, old, new, context, source);
+            return AlterConstraint::analyze_rename(ast, old, new, context, source);
         }
         if Self::has_ast_column_rename(ast) {
             return Self::from_ast_column_rename(ast, context, source);

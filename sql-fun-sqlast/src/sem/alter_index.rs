@@ -3,7 +3,7 @@ mod ddl;
 mod tests;
 
 use crate::{
-    names::{FullName, LocalName},
+    names::{ConstraintName, FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, CreateIndex, Kind, ParseContext,
         problem::{CreationProblem, IndexProblem, IndexProblemKind},
@@ -388,7 +388,7 @@ impl AlterIndex {
             && context.get_table_impl(table).is_some_and(|table| {
                 table.constraint(local.as_str()).is_some()
                     || table
-                        .indexed_inline(&crate::names::ConstraintName::from(local.as_str()))
+                        .indexed_inline(&ConstraintName::from(local.as_str()))
                         .is_some()
             })
         {

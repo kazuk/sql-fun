@@ -1,3 +1,4 @@
+use crate::names::ConstraintName;
 use std::borrow::Cow;
 
 use crate::{
@@ -25,16 +26,13 @@ use crate::{
 pub struct Table(CreateTable);
 
 impl Table {
-    pub(crate) fn indexed_inline(
-        &self,
-        name: &crate::names::ConstraintName,
-    ) -> Option<&ColumnConstraint> {
+    pub(crate) fn indexed_inline(&self, name: &ConstraintName) -> Option<&ColumnConstraint> {
         self.0.indexed_inline(name)
     }
     pub(crate) fn rename_constraint(
         &mut self,
-        old: &crate::names::ConstraintName,
-        new: &crate::names::ConstraintName,
+        old: &ConstraintName,
+        new: &ConstraintName,
     ) -> Result<(), AnalysisError> {
         self.0.rename_constraint(old, new)
     }

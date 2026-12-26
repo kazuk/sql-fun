@@ -1,13 +1,12 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::names::ConstraintName;
 use crate::{
     catalog_objects::Table,
     context::{
         BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext, SchemaFileContext,
     },
     identifier::CanonicalIdentifier,
-    names::{ColumnName, FullName},
+    names::{ColumnName, ConstraintName, FullName},
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDrop, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence, DropTable,

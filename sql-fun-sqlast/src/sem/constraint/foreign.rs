@@ -1,9 +1,8 @@
-use crate::names::ConstraintName;
 use crate::{
     ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
     catalog_objects::Table,
     context::ParseContext,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyIndexScope,
         ForeignKeyTarget, ImplicitChange, IndexId, SemanticVisitor, SupportingIndex, TableId,

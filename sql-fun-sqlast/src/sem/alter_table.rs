@@ -2,6 +2,7 @@ mod ddl;
 
 use crate::{
     ast::AlterRelationKind,
+    names::ConstraintName,
     sem::{
         AlterForeignTable, InheritanceChange, PartitionChange, SemAst, TableId, TypedTableChange,
     },
@@ -960,8 +961,8 @@ pub enum AlterObjSubCommand {
     RenameColumn(Box<ColumnRename>),
     /// Constraint rename with the resolved affected tables and optional backing index.
     RenameConstraint(
-        crate::names::ConstraintName,
-        crate::names::ConstraintName,
+        ConstraintName,
+        ConstraintName,
         Vec<TableId>,
         Option<Box<CreateIndex>>,
     ),

@@ -1294,6 +1294,9 @@ impl StatementNode {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match rename.get_rename_type().as_inner() {
+            Some(syn::ObjectType::ObjectFunction) => {
+                AlterFunction::try_from_with_tokens(rename, tokens).map(Self::alter_function)
+            }
             Some(syn::ObjectType::ObjectSchema) => {
                 Ok(Self::rename_schema(RenameSchema::from(rename)))
             }
@@ -1621,6 +1624,25 @@ impl TryFromWithTokens<&syn::AlterObjectDependsStmt> for AlterProcedure {
     }
 }
 
+impl TryFromWithTokens<&syn::RenameStmt> for AlterFunction {
+    type Error = AnalysisError;
+
+    fn try_from_with_tokens(
+        rename: &syn::RenameStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        let signature = required(
+            rename.get_object().as_object_with_args().as_inner(),
+            "function target",
+        )?;
+        Ok(Self {
+            target: ObjectTarget::try_from_object_with_args(&signature, tokens)?,
+            rename: Some(rename.get_newname()),
+            options: Vec::new(),
+        })
+    }
+}
+
 impl TryFromWithTokens<&syn::AlterFunctionStmt> for AlterFunction {
     type Error = AnalysisError;
 
@@ -1651,6 +1673,7 @@ impl TryFromWithTokens<&syn::AlterFunctionStmt> for AlterFunction {
         let target = required(value.get_func().as_inner(), "alter function target")?;
         Ok(Self {
             target: ObjectTarget::try_from_object_with_args(&target, tokens)?,
+            rename: None,
             options,
         })
     }

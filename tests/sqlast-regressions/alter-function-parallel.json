@@ -172,5 +172,89 @@
       "diagnostics": ["alter_function_duplicate_attribute"],
       "columns": []
     }
+  },
+  {
+    "name": "citus_renamed_call",
+    "sql": "SELECT public.master_conninfo_cache_invalidate() AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "rename_source_sibling",
+    "sql": "SELECT public.master_dist_authinfo_cache_invalidate('x'::text) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "rename_destination_sibling",
+    "sql": "SELECT public.master_conninfo_cache_invalidate(1) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "rename_old_signature",
+    "sql": "ALTER FUNCTION public.master_dist_authinfo_cache_invalidate() RENAME TO gone",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename_ambiguous",
+    "sql": "ALTER FUNCTION public.master_conninfo_cache_invalidate RENAME TO ambiguous",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "rename_collision",
+    "sql": "ALTER FUNCTION public.master_conninfo_cache_invalidate() RENAME TO parallel_probe",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
   }
 ]

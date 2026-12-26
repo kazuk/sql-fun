@@ -288,11 +288,17 @@ impl FunctionInfoWrite for SchemaFileContext {
                 "ALTER FUNCTION definition missing from catalog",
             );
         };
-        definition.apply_attributes(statement);
-        self.inner
-            .catalog
-            .functions
-            .insert(identity.routine_name(), &definition);
+        let functions = &mut self.inner.catalog.functions;
+        if let Some(destination) = statement.destination() {
+            functions.move_binding(identity, &identity.with_name(destination))?;
+            definition.move_routine(destination);
+        } else {
+            definition.apply_attributes(statement);
+        }
+        functions.insert(
+            statement.destination().unwrap_or(identity.routine_name()),
+            &definition,
+        );
         Ok(self)
     }
 
@@ -714,6 +720,39 @@ mod test_parallel_safety_catalog_transition {
         test_helpers::{apply_ownership_sql, ownership_context, ownership_statement, schema_layer},
     };
 
+    #[test]
+    fn rename_moves_only_the_selected_child_binding() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE FUNCTION public.f() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+            "CREATE FUNCTION public.f(text) RETURNS text LANGUAGE sql AS 'SELECT $1'",
+            "ALTER FUNCTION public.f() PARALLEL SAFE",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let parent = context.freeze();
+        let child = schema_layer(Path::new("rename.sql"), &parent);
+        let child = apply_ownership_sql(child, "ALTER FUNCTION public.f() RENAME TO g")?
+            .into_context()
+            .freeze();
+        let name = FullName::with_schema("public", "f");
+        let old = OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &name, &[]);
+        let new = old.with_name(&FullName::with_schema("public", "g"));
+        let sibling = OwnershipIdentity::with_arguments(
+            ObjectKind::FUNCTION,
+            &name,
+            &[Some(PgBuiltInType::text())],
+        );
+        assert!(parent.exact_routine_definition(&old).is_some());
+        assert!(parent.exact_routine_definition(&new).is_none());
+        assert!(child.exact_routine_definition(&old).is_none());
+        assert!(child.exact_routine_definition(&sibling).is_some());
+        let renamed = child.exact_routine_definition(&new).unwrap();
+        assert_eq!(renamed.name(), new.routine_name());
+        assert_eq!(renamed.parallel_safety(), Some(ParallelSafety::Safe));
+        Ok(())
+    }
+
     // The schema application path must retain the analyzed statement and publish
     // an exact-overload copy that subsequent analyses can read.
     #[test]
@@ -820,6 +859,7 @@ mod test_parallel_safety_catalog_transition {
         "ALTER FUNCTION public.f() VOLATILE PARALLEL UNSAFE PARALLEL UNSAFE",
         "alter_function_duplicate_attribute"
     )]
+    #[case("ALTER FUNCTION public.f() RENAME TO f", "conflicting_creation")]
     fn discarded_diagnostics_do_not_apply_rejected_change(
         #[case] sql: &str,
         #[case] diagnostic: &str,

@@ -136,7 +136,7 @@ drop-extension-language	project	drop-extension-language.sql	10	17,18,19
 drop-extension-owned-server	project	drop-extension-owned-server.sql	3	17,18,19
 drop-view	project	drop-view.sql	13	17,18,19
 extension-membership	project	extension-membership.sql	26	17,18,19
-alter-function-parallel	project	alter-function-parallel.sql	14	17,18,19
+alter-function-parallel	project	alter-function-parallel.sql	20	17,18,19
 alter-inheritance	project	alter-inheritance.sql	23	17,18,19
 alter-inheritance-17	project	alter-inheritance.sql	9	17
 alter-inheritance-18	project	alter-inheritance.sql	9	18,19

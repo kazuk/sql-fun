@@ -11,6 +11,7 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, OwnerSpecification, OwnershipIdentity, OwnershipLookup,
         TypeReference,
+        problem::CreationProblem,
         search_path::{expand_operator_search_path, search_schemas},
     },
 };
@@ -411,7 +412,27 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
 }
 
 impl OwnershipIdentity {
-    pub(crate) fn conflicts_with_routine(&self, context: &impl ParseContext) -> bool {
+    pub(crate) fn routine_destination_problem(
+        &self,
+        destination: &FullName,
+        context: &impl ParseContext,
+    ) -> Option<AnalysisProblem> {
+        let moved = self.with_name(destination);
+        if !moved.conflicts_with_routine(context) {
+            return None;
+        }
+        let span = context
+            .get_source_path_with_span()
+            .map(|s| *s.span())
+            .unwrap_or_default();
+        Some(AnalysisProblem::creation(CreationProblem::routine(
+            destination,
+            moved.diagnostic(context),
+            &span,
+        )))
+    }
+
+    fn conflicts_with_routine(&self, context: &impl ParseContext) -> bool {
         context
             .routine_definitions(self.routine_name())
             .into_iter()

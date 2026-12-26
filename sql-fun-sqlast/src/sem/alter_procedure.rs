@@ -7,7 +7,7 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, OwnershipIdentity, OwnershipLookup,
         SemAst, SemanticVisitor, SourcePathWithSpan, create_function::ProcedureMetadata,
-        ownership::RequestedIdentity, problem::CreationProblem,
+        ownership::RequestedIdentity,
     },
 };
 
@@ -337,22 +337,14 @@ impl AlterProcedure {
             self.destination = Some(destination);
             return;
         }
-        let moved = identity.with_name(&destination);
-        if moved.conflicts_with_routine(context) {
-            let span = self.source.as_ref().map(|s| *s.span()).unwrap_or_default();
-            self.problem = Some(AnalysisProblem::creation(CreationProblem::routine(
-                &destination,
-                moved.diagnostic(context),
-                &span,
-            )));
-        }
+        self.problem = identity.routine_destination_problem(&destination, context);
         self.destination = Some(destination);
     }
 
     pub(crate) fn apply_to(&self, definition: &mut Function) {
         self.action.apply_to(definition);
         if let Some(destination) = self.destination() {
-            definition.move_procedure(destination);
+            definition.move_routine(destination);
         }
     }
 

@@ -66,8 +66,13 @@ that stops conversion is line 9 of `citus--8.3-1--9.0-1.sql`
 ALTER FUNCTION citus.find_groupid_for_node SET SCHEMA citus_internal;
 ```
 
-To see the earlier errors, select `extensions = [{ name = "citus", version = "8.0-1" }]`
-in the datasource. In `citus--8.0-1.sql`, the view on line 958 and the
+To see the earlier errors, set the following value in the datasource.
+
+```toml
+extensions = [{ name = "citus", version = "8.0-1" }]
+```
+
+In `citus--8.0-1.sql`, the view on line 958 and the
 `CHECK` constraint on line 1136 both compare `noderole = 'primary'`.
 sql-fun treats the literal as `pg_catalog.text` and cannot resolve equality
 with `pg_catalog.noderole`. Each comparison reports

@@ -165,6 +165,7 @@ fn finalization_preserves_case_structure_and_branch_coercions(
 #[case::null("CASE WHEN true THEN $1 ELSE NULL END")]
 #[case::omitted_else("CASE WHEN true THEN $1 END")]
 #[case::string("CASE WHEN true THEN $1 ELSE '1' END")]
+// The two-parameter CASE timed out and was removed in 4030acc0b5e89a653783a798b08f8607532e109c.
 // The nested CASE case timed out and was removed in 03a79201b1e93ca2cdd3151e51e47c0f5263e5b9.
 fn unanchored_result_parameters_preserve_assignments(
     #[case] expression: &str,

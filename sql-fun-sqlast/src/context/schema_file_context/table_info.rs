@@ -4,7 +4,7 @@ mod drop_table_tests;
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::Table,
+    catalog_objects::{ForeignTable, Table},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
@@ -22,23 +22,22 @@ use crate::{
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
-        CreateTrigger, DropTable, ExtensionMembershipChange, ForeignTableDefinition, Kind,
-        OwnershipIdentity, PartitionChange, PartitionChild, SemAst, SourcePathWithSpan,
-        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
-        expand_relation_search_path, problem::CreationProblem,
+        CreateTrigger, DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity,
+        PartitionChange, PartitionChild, SemAst, SourcePathWithSpan, TableAlterRequest, TableId,
+        TriggerGranularity, TriggerIdentity, expand_relation_search_path, problem::CreationProblem,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 enum PartitionTarget<'a> {
     Table(&'a mut Table),
-    Foreign(&'a mut ForeignTableDefinition),
+    Foreign(&'a mut ForeignTable),
 }
 impl<'a> PartitionTarget<'a> {
     const fn table(child: &'a mut Table) -> Self {
         Self::Table(child)
     }
-    const fn foreign(child: &'a mut ForeignTableDefinition) -> Self {
+    const fn foreign(child: &'a mut ForeignTable) -> Self {
         Self::Foreign(child)
     }
 
@@ -676,7 +675,7 @@ impl SchemaFileContext {
         &mut self,
         parent: &Table,
         key: FullName,
-        mut child: ForeignTableDefinition,
+        mut child: ForeignTable,
         change: &PartitionChange,
     ) -> Result<(), AnalysisError> {
         self.partition_triggers(
@@ -716,7 +715,7 @@ impl SchemaFileContext {
     }
     fn sync_foreign_partition_dependencies(
         &mut self,
-        child: &ForeignTableDefinition,
+        child: &ForeignTable,
         previous: &[DependencyIdentity],
     ) -> Result<(), AnalysisError> {
         let current = self

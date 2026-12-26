@@ -54,7 +54,7 @@ use crate::sem::{CastDefinition, OperatorKind};
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Function, Operator, Table, View},
+    catalog_objects::{Cast, ForeignTable, Function, Operator, Table, View},
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -80,8 +80,8 @@ use crate::{
         CreateExtension, CreateIndex, CreateOperator, CreateRule, CreateSchema, CreateSequence,
         CreateTrigger, CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension,
         DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema,
-        ExtensionMembershipChange, ForeignTableDefinition, ImplicitChange, IndexId, InsertConflict,
-        Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorFamily,
+        ExtensionMembershipChange, ImplicitChange, IndexId, InsertConflict, Kind,
+        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorFamily,
         OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
         OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, RenameSchema, Role,
         RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
@@ -201,7 +201,7 @@ pub(super) struct SchemaCatalog {
     languages: LanguageCatalog,
     event_triggers: EventTriggerCatalog,
     foreign_data_wrappers: WrapperCatalog,
-    foreign_tables: LayeredCatalogMap<FullName, ForeignTableDefinition>,
+    foreign_tables: LayeredCatalogMap<FullName, ForeignTable>,
     foreign_servers: ServerCatalog,
     user_mappings: MappingCatalog,
     configured_roles: ConfiguredRoles,

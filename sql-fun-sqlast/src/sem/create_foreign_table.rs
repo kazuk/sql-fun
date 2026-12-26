@@ -55,7 +55,7 @@ impl MissingForeignServer {
     }
 }
 
-/// An independently stored foreign relation.
+/// An analyzed foreign table definition for catalog publication.
 #[derive(Debug, Clone)]
 pub struct ForeignTableDefinition {
     id: ForeignTableId,
@@ -157,6 +157,10 @@ impl ForeignTableDefinition {
     /// Foreign server options declared for this relation.
     pub fn options(&self) -> &[FdwOption] {
         &self.options
+    }
+    #[cfg(test)]
+    pub(crate) fn column_option_names(&self) -> impl Iterator<Item = &ColumnName> {
+        self.column_options.0.keys()
     }
     /// Options for one column, empty when no options are declared.
     pub fn column_options(&self, name: &ColumnName) -> &[FdwOption] {
@@ -948,9 +952,7 @@ mod test_column_options_keep_order_across_rename_and_removal {
         let table = context.foreign_table(&key).unwrap();
         assert_eq!(
             table
-                .column_options
-                .0
-                .keys()
+                .column_option_names()
                 .map(ColumnName::as_str)
                 .collect::<Vec<_>>(),
             ["n", "retained"]

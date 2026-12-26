@@ -19,13 +19,13 @@ use ::sql_fun_server_api::payloads::{
 };
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
-    catalog_objects::Table,
+    catalog_objects::{ForeignTable, Table},
     context::{BaseParseContext, NamedCatalogKind, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
-        Constraint, ForeignTableDefinition, PrimaryKeyColumnConstraint, ReplicaIdentity,
-        SemScalarExpr, TableId, TriggerIdentity,
+        Constraint, PrimaryKeyColumnConstraint, ReplicaIdentity, SemScalarExpr, TableId,
+        TriggerIdentity,
     },
 };
 
@@ -134,14 +134,14 @@ impl<C: ParseContext> DescribeTarget for TableTarget<'_, C> {
 pub(super) struct ForeignTableTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     name: &'a FullName,
-    table: &'a ForeignTableDefinition,
+    table: &'a ForeignTable,
 }
 
 impl<'a> ForeignTableTarget<'a> {
     pub(super) const fn new(
         catalog: &'a dyn BaseParseContext,
         name: &'a FullName,
-        table: &'a ForeignTableDefinition,
+        table: &'a ForeignTable,
     ) -> Self {
         Self {
             catalog,

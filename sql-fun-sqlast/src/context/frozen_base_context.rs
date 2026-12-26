@@ -646,7 +646,7 @@ macro_rules! forward_catalog_reads {
             fn foreign_table(
                 &self,
                 key: &crate::names::FullName,
-            ) -> Option<&crate::sem::ForeignTableDefinition> {
+            ) -> Option<&crate::catalog_objects::ForeignTable> {
                 crate::context::ForeignTableInfoRead::foreign_table(self.$catalog(), key)
             }
             fn foreign_table_binding(

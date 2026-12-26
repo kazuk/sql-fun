@@ -1,6 +1,6 @@
 use crate::{
     ast::ObjectKind,
-    catalog_objects::Type,
+    catalog_objects::{ForeignTable, Type},
     context::{
         ExtensionInfoRead, ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite,
         FrozenBaseContext, GetSourcePathWithSpanOpt, TypeInfoRead, TypeInfoWrite,
@@ -47,7 +47,7 @@ impl std::fmt::Debug for ForeignTableDeletion {
     }
 }
 
-impl Definition<FullName> for ForeignTableDefinition {
+impl Definition<FullName> for ForeignTable {
     type Id = ForeignTableId;
     type Deletion = ForeignTableDeletion;
 
@@ -65,7 +65,7 @@ impl Definition<FullName> for ForeignTableDefinition {
 }
 
 impl ForeignTableInfoRead for SchemaCatalog {
-    fn foreign_table(&self, name: &FullName) -> Option<&ForeignTableDefinition> {
+    fn foreign_table(&self, name: &FullName) -> Option<&ForeignTable> {
         self.foreign_tables.get(name)
     }
 
@@ -188,6 +188,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         let Ok(server) = table.server() else {
             return AnalysisError::raise_unexpected_none("foreign table server binding");
         };
+        let installed = ForeignTable::from_foreign_table_definition(table, self);
         let catalog = &mut self.inner.catalog;
         let targets =
             catalog.semantic_dependency_targets(|visitor| table.visit_references(visitor))?;
@@ -243,7 +244,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
                 ),
             );
         }
-        catalog.foreign_tables.insert(table.name(), table.clone());
+        catalog.foreign_tables.insert(table.name(), installed);
         catalog.sync_inheritance(
             &DependencyIdentity::foreign_table(table.id()),
             previous.as_deref().unwrap_or_default(),

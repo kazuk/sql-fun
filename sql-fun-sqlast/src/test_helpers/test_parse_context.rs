@@ -4,7 +4,7 @@ mod conflict_info;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::{Cast, Function, Operator, Table, Type, View},
+    catalog_objects::{Cast, ForeignTable, Function, Operator, Table, Type, View},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
@@ -61,7 +61,7 @@ pub struct TestContext<Constraints> {
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
     event_triggers: EventTriggerCatalog,
     foreign_data_wrappers: WrapperCatalog,
-    foreign_tables: HashMap<FullName, ForeignTableDefinition>,
+    foreign_tables: HashMap<FullName, ForeignTable>,
     foreign_servers: ServerCatalog,
     user_mappings: MappingCatalog,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
@@ -764,7 +764,7 @@ impl<Constraints> crate::context::ForeignServerInfoRead for TestContext<Constrai
 }
 
 impl<Constraints> crate::context::ForeignTableInfoRead for TestContext<Constraints> {
-    fn foreign_table(&self, key: &FullName) -> Option<&ForeignTableDefinition> {
+    fn foreign_table(&self, key: &FullName) -> Option<&ForeignTable> {
         self.foreign_tables.get(key)
     }
     fn foreign_table_binding(&self, id: ForeignTableId) -> Option<ForeignTableBinding<'_>> {
@@ -787,8 +787,8 @@ impl crate::context::ForeignTableInfoWrite for TestParseContext {
         &mut self,
         table: &ForeignTableDefinition,
     ) -> Result<(), AnalysisError> {
-        self.foreign_tables
-            .insert(table.name().clone(), table.clone());
+        let installed = ForeignTable::from_foreign_table_definition(table, self);
+        self.foreign_tables.insert(table.name().clone(), installed);
         Ok(())
     }
 }

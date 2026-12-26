@@ -367,13 +367,10 @@ impl AlterForeignTable {
         context: &mut impl ParseContext,
         name: FullName,
     ) -> Result<Self, AnalysisError> {
-        let Some(mut table) = context.foreign_table(&name).cloned() else {
+        let Some(installed) = context.foreign_table(&name) else {
             return AnalysisError::raise_unexpected_none("foreign table definition");
         };
-        // A schema rename changes the catalog key but retains the original definition.
-        if table.name != name {
-            table.rebind_name(name.clone());
-        }
+        let mut table = installed.for_alter_analysis(&name);
         let actions = match ForeignActions::stage(ast, &mut table, context)? {
             Ok(actions) => actions,
             Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
@@ -552,6 +549,15 @@ impl ForeignTableDefinition {
         }
         let old = self.rebind_name(destination.clone());
         Ok(Ok(ForeignAction::relocate(old, destination)))
+    }
+
+    pub(crate) fn for_alter_analysis(&self, name: &FullName) -> Self {
+        let mut table = self.clone();
+        // A schema rename changes the catalog key but retains the original definition.
+        if table.name != *name {
+            table.rebind_name(name.clone());
+        }
+        table
     }
 
     fn rebind_name(&mut self, destination: FullName) -> FullName {

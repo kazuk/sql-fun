@@ -469,6 +469,11 @@ impl ColumnCollection {
 pub struct TableId(u64);
 
 impl TableId {
+    #[cfg(test)]
+    pub(crate) const fn for_test(value: u64) -> Self {
+        Self(value)
+    }
+
     pub(crate) const fn storage_id(self) -> u64 {
         self.0
     }

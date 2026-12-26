@@ -2,13 +2,13 @@
 use crate::{
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
     },
     names::FullName,
     sem::{AnalysisError, CreateTrigger, SourcePathWithSpan, TriggerIdentity, TriggerRelation},
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fmt::Write,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -90,15 +90,21 @@ fn storage_key(identity: &TriggerIdentity) -> String {
 #[cfg(test)]
 mod key_tests {
     use crate::{
-        context::schema_file_context::layered_map::trigger::storage_key, names::FullName,
-        sem::TriggerIdentity,
+        context::schema_file_context::layered_map::trigger::storage_key,
+        names::{FullName, LocalName},
+        sem::{ForeignTableId, TableId, TriggerIdentity, TriggerRelation, ViewId},
     };
     #[test]
     fn keys_follow_identity_equality() {
         let owner = FullName::with_catalog("db", "a.b", "表:1");
         let a = FullName::with_schema("a", "x:2");
         let b = FullName::with_schema("b", "x:2");
-        let keys = [
+        let plain = FullName::from_local_name("audit");
+        let quoted = FullName::new(&None, &None, &LocalName::quoted_for_test("audit"));
+        assert_eq!(plain, quoted);
+        assert_ne!(plain.to_string(), quoted.to_string());
+        let qualified = FullName::with_schema("public", "audit");
+        let mut keys = vec![
             TriggerIdentity::postgres(&owner, &a),
             TriggerIdentity::postgres(&owner, &b),
             TriggerIdentity::postgres(&FullName::with_catalog("db.a", "b", "表:1"), &a),
@@ -107,6 +113,20 @@ mod key_tests {
             TriggerIdentity::sqlite(&b),
             TriggerIdentity::sqlite(&owner),
         ];
+        for id in [1, 2] {
+            for relation in [
+                TriggerRelation::Table(TableId::for_test(id)),
+                TriggerRelation::ForeignTable(ForeignTableId::for_test(id)),
+                TriggerRelation::View(ViewId::for_test(id)),
+            ] {
+                for trigger in [&plain, &quoted, &qualified, &a] {
+                    keys.push(
+                        TriggerIdentity::postgres(&owner, trigger)
+                            .with_bound_relation(relation.clone()),
+                    );
+                }
+            }
+        }
         for left in &keys {
             for right in &keys {
                 assert_eq!(storage_key(left) == storage_key(right), left == right);
@@ -182,70 +202,20 @@ impl TriggerCatalog {
     }
 }
 
-// Most relation and column renames keep the bound owner ID. Stage only the
-// affected definitions in that case. A real key change needs a private map
-// so that a late conflict cannot escape preparation.
-#[derive(Default)]
-pub(in crate::context) struct TriggerUpdates {
-    moved: Option<TriggerCatalog>,
-    replacements: Vec<TriggerBinding>,
-    sources: HashSet<TriggerId>,
-}
-
-impl TriggerUpdates {
-    pub(in crate::context) fn prepare(
-        &mut self,
-        catalog: &TriggerCatalog,
-        original: &TriggerIdentity,
-        definition: CreateTrigger,
-    ) -> Result<(), AnalysisError> {
-        let old = storage_key(original);
-        let new = storage_key(definition.identity());
-        let id = catalog
-            .0
-            .get(&old)
-            .ok_or_else(|| AnalysisError::unexpected_input_error("missing trigger during rename"))?
-            .id;
-        if !self.sources.insert(id) {
-            return Err(AnalysisError::unexpected_input_error(
-                "duplicate trigger in rename batch",
-            ));
-        }
-        if old != new {
-            let staged = self.moved.get_or_insert_with(|| catalog.clone());
-            staged.0.rekey(&old, &new)?;
-        }
-        self.replacements.push(TriggerBinding { id, definition });
-        Ok(())
-    }
-
-    pub(in crate::context) fn commit(self, catalog: &mut TriggerCatalog) {
-        if let Some(moved) = self.moved {
-            *catalog = moved;
-        }
-        for binding in self.replacements {
-            let key = storage_key(binding.definition.identity());
-            catalog.0.insert(&key, binding);
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
+mod catalog_tests {
     use crate::{
         StringSpan,
         context::{
             MutSourcePathWithSpan, ParseContext, TriggerInfoRead, TriggerInfoWrite,
-            schema_file_context::layered_map::trigger::{
-                TriggerCatalog, TriggerId, TriggerUpdates, storage_key,
-            },
+            schema_file_context::layered_map::trigger::{TriggerCatalog, TriggerId, storage_key},
         },
         sem::{SourcePathWithSpan, TriggerIdentity},
         test_helpers::{TestParseContext, apply, name, schema, schema_creation_child as child},
     };
 
     impl TriggerCatalog {
-        fn checked_id(&self, identity: &TriggerIdentity) -> TriggerId {
+        pub(super) fn checked_id(&self, identity: &TriggerIdentity) -> TriggerId {
             let key = storage_key(identity);
             let id = self.0.get(&key).unwrap().id;
             let (reverse, binding) = self.0.by_id(id).unwrap();
@@ -272,94 +242,12 @@ mod tests {
     }
 
     #[test]
-    fn rejected_batch_preserves_owner_inventory_and_edges() -> testresult::TestResult {
-        use crate::{
-            context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
-            sem::PartitionChild,
-        };
-        use std::sync::Arc;
-        let parent = schema(&[
-            "CREATE TABLE a(i integer)",
-            "CREATE TABLE b(i integer)",
-            "CREATE TABLE c(i integer)",
-            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
-            "CREATE TRIGGER audit BEFORE INSERT ON a FOR EACH ROW EXECUTE FUNCTION f()",
-            "CREATE TRIGGER audit BEFORE INSERT ON b FOR EACH ROW EXECUTE FUNCTION f()",
-        ])?
-        .freeze();
-        let [a, b, c] = ["a", "b", "c"].map(|owner| {
-            TriggerIdentity::postgres(&name(owner), &name("audit")).bind_in_catalog(&parent)
-        });
-        let mut layer = child(parent.clone());
-        let catalog = &layer.inner.catalog.triggers;
-        let id = catalog.checked_id(&a);
-        let other = catalog.checked_id(&b);
-        let target = PartitionChild::Table(c.table_id().unwrap());
-        let first = parent.trigger(&a).unwrap().clone_for_partition(target);
-        let second = parent.trigger(&b).unwrap().clone_for_partition(target);
-        let mut batch = TriggerUpdates::default();
-        batch.prepare(catalog, &a, first.clone())?;
-        assert!(batch.prepare(catalog, &b, second).is_err());
-        drop(batch);
-        for (key, expected) in [(&a, id), (&b, other)] {
-            assert_eq!(catalog.checked_id(key), expected);
-            let edge = DependencyIdentity::Trigger(Arc::new(key.clone()));
-            assert!(!parent.dependency_targets(&edge).is_empty());
-            assert_eq!(
-                layer.dependency_targets(&edge),
-                parent.dependency_targets(&edge)
-            );
-            let owner = key.table_id().unwrap();
-            assert_eq!(
-                layer.get_table_by_id(owner).unwrap().1.triggers().names(),
-                parent.get_table_by_id(owner).unwrap().1.triggers().names()
-            );
-        }
-        assert!(catalog.entry(&c).is_none());
-        let mut accepted = TriggerUpdates::default();
-        accepted.prepare(catalog, &a, first)?;
-        accepted.commit(&mut layer.inner.catalog.triggers);
-        let next = child(layer.freeze()).freeze();
-        assert!(next.trigger_is_cancelled(&a));
-        let moved = next.triggers().unwrap();
-        assert!(moved.0.deleted(&storage_key(&a)).is_none());
-        assert_eq!(moved.checked_id(&c), id);
-        assert_eq!(parent.triggers().unwrap().checked_id(&a), id);
-        Ok(())
-    }
-
-    #[test]
     fn cancellation_of_an_unbound_key_stops_lookup() -> testresult::TestResult {
         let key = TriggerIdentity::postgres(&name("t"), &name("missing"));
         let root = TestParseContext::default();
         assert!(root.trigger_entry(&key).is_none());
         let masked = root.cancel_trigger(&key, None)?.freeze();
         assert!(child(masked).trigger_is_cancelled(&key));
-        Ok(())
-    }
-
-    #[test]
-    fn table_rename_preserves_id_and_lists_current_owner() -> testresult::TestResult {
-        use crate::context::NamedCatalogKind;
-        let parent = schema(&[
-            "CREATE TABLE t(i integer)",
-            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
-            "CREATE TRIGGER audit BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
-        ])?
-        .freeze();
-        let key = TriggerIdentity::postgres(&name("t"), &name("audit")).bind_in_catalog(&parent);
-        let id = parent.triggers().unwrap().checked_id(&key);
-        let layer = apply(child(parent.clone()), "ALTER TABLE t RENAME TO renamed")?;
-        assert_eq!(layer.inner.catalog.triggers.checked_id(&key), id);
-        let mut owners = Vec::new();
-        layer.inner.catalog.visit_local_names(&mut |kind, trigger| {
-            if let NamedCatalogKind::Trigger(owner) = kind {
-                assert_eq!(trigger.name(), name("audit").name());
-                owners.push(owner.cloned());
-            }
-        });
-        assert_eq!(owners, [Some(name("renamed"))]);
-        assert_eq!(key.current_relation(&parent), Some(&name("t")));
         Ok(())
     }
 
@@ -485,6 +373,157 @@ mod tests {
             again.trigger(&keys[1]).unwrap().partition_parent(),
             Some(&keys[0])
         );
+        Ok(())
+    }
+}
+
+// Validate against the effective catalog and earlier edits in this batch.
+// Nothing is published until all dependent edits have been prepared.
+#[derive(Default)]
+pub(in crate::context) struct TriggerUpdates {
+    vacated: HashSet<String>,
+    replacements: HashMap<String, TriggerBinding>,
+    sources: HashSet<TriggerId>,
+}
+
+impl TriggerUpdates {
+    pub(in crate::context) fn prepare(
+        &mut self,
+        catalog: &TriggerCatalog,
+        original: &TriggerIdentity,
+        definition: CreateTrigger,
+    ) -> Result<(), AnalysisError> {
+        let old = storage_key(original);
+        let new = storage_key(definition.identity());
+        let id = catalog
+            .0
+            .get(&old)
+            .ok_or_else(|| AnalysisError::unexpected_input_error("missing trigger during rename"))?
+            .id;
+        if self.sources.contains(&id) {
+            return Err(AnalysisError::unexpected_input_error(
+                "duplicate trigger in rename batch",
+            ));
+        }
+        if self.replacements.contains_key(&new)
+            || (old != new && !self.vacated.contains(&new) && catalog.0.get(&new).is_some())
+        {
+            return Err(RekeyError::OccupiedDestination.into());
+        }
+        self.sources.insert(id);
+        if old != new {
+            self.vacated.insert(old);
+        }
+        self.replacements
+            .insert(new, TriggerBinding { id, definition });
+        Ok(())
+    }
+
+    pub(in crate::context) fn commit(self, catalog: &mut TriggerCatalog) {
+        for key in self.vacated {
+            catalog.0.mask(&key);
+        }
+        for (key, binding) in self.replacements {
+            catalog.0.insert(&key, binding);
+        }
+    }
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use crate::{
+        context::{
+            ParseContext, TriggerInfoRead,
+            schema_file_context::layered_map::trigger::{TriggerUpdates, storage_key},
+        },
+        sem::TriggerIdentity,
+        test_helpers::{apply, name, schema, schema_creation_child as child},
+    };
+    #[test]
+    fn rejected_batch_preserves_owner_inventory_and_edges() -> testresult::TestResult {
+        use crate::{
+            context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
+            sem::PartitionChild,
+        };
+        use std::sync::Arc;
+        let parent = schema(&[
+            "CREATE TABLE a(i integer)",
+            "CREATE TABLE b(i integer)",
+            "CREATE TABLE c(i integer)",
+            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON a FOR EACH ROW EXECUTE FUNCTION f()",
+            "CREATE TRIGGER audit BEFORE INSERT ON b FOR EACH ROW EXECUTE FUNCTION f()",
+        ])?
+        .freeze();
+        let [a, b, c] = ["a", "b", "c"].map(|owner| {
+            TriggerIdentity::postgres(&name(owner), &name("audit")).bind_in_catalog(&parent)
+        });
+        let mut layer = child(parent.clone());
+        let catalog = &layer.inner.catalog.triggers;
+        let id = catalog.checked_id(&a);
+        let other = catalog.checked_id(&b);
+        let target = PartitionChild::Table(c.table_id().unwrap());
+        let first = parent.trigger(&a).unwrap().clone_for_partition(target);
+        let second = parent.trigger(&b).unwrap().clone_for_partition(target);
+        let mut occupied = TriggerUpdates::default();
+        assert!(
+            occupied
+                .prepare(catalog, &a, parent.trigger(&b).unwrap().clone())
+                .is_err()
+        );
+        let mut batch = TriggerUpdates::default();
+        batch.prepare(catalog, &a, first.clone())?;
+        assert!(batch.prepare(catalog, &b, second).is_err());
+        drop(batch);
+        for (key, expected) in [(&a, id), (&b, other)] {
+            assert_eq!(catalog.checked_id(key), expected);
+            let edge = DependencyIdentity::Trigger(Arc::new(key.clone()));
+            assert!(!parent.dependency_targets(&edge).is_empty());
+            assert_eq!(
+                layer.dependency_targets(&edge),
+                parent.dependency_targets(&edge)
+            );
+            let owner = key.table_id().unwrap();
+            assert_eq!(
+                layer.get_table_by_id(owner).unwrap().1.triggers().names(),
+                parent.get_table_by_id(owner).unwrap().1.triggers().names()
+            );
+        }
+        assert!(catalog.entry(&c).is_none());
+        let mut accepted = TriggerUpdates::default();
+        accepted.prepare(catalog, &a, first)?;
+        accepted.commit(&mut layer.inner.catalog.triggers);
+        let next = child(layer.freeze()).freeze();
+        assert!(next.trigger_is_cancelled(&a));
+        let moved = next.triggers().unwrap();
+        assert!(moved.0.deleted(&storage_key(&a)).is_none());
+        assert_eq!(moved.checked_id(&c), id);
+        assert_eq!(parent.triggers().unwrap().checked_id(&a), id);
+        Ok(())
+    }
+
+    #[test]
+    fn table_rename_preserves_id_and_lists_current_owner() -> testresult::TestResult {
+        use crate::context::NamedCatalogKind;
+        let parent = schema(&[
+            "CREATE TABLE t(i integer)",
+            "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "CREATE TRIGGER audit BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        ])?
+        .freeze();
+        let key = TriggerIdentity::postgres(&name("t"), &name("audit")).bind_in_catalog(&parent);
+        let id = parent.triggers().unwrap().checked_id(&key);
+        let layer = apply(child(parent.clone()), "ALTER TABLE t RENAME TO renamed")?;
+        assert_eq!(layer.inner.catalog.triggers.checked_id(&key), id);
+        let mut owners = Vec::new();
+        layer.inner.catalog.visit_local_names(&mut |kind, trigger| {
+            if let NamedCatalogKind::Trigger(owner) = kind {
+                assert_eq!(trigger.name(), name("audit").name());
+                owners.push(owner.cloned());
+            }
+        });
+        assert_eq!(owners, [Some(name("renamed"))]);
+        assert_eq!(key.current_relation(&parent), Some(&name("t")));
         Ok(())
     }
 }

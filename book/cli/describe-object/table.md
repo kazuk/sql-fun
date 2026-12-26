@@ -43,6 +43,10 @@ interpret `kind.definition`.
   `deferrable` and `initially_deferred`, temporal `period_column` and
   `owned_index` ID when available. Table-level keys leave
   `initially_deferred` null even when deferrability is known.
+- `exclusion` pairs each entry in `keys` with the operator reference at the
+  same position in `operators`. It reports `access_method`, `deferrable`,
+  `initially_deferred`, the explicit `tablespace` if supplied and the
+  `owned_index` ID. Follow that ID for the predicate and included columns.
 - `foreign_key` lists `source_columns`, the target ID `target_table`,
   `target_columns`, `supporting_index` ID and a `temporal_key` constraint
   reference where known. A null target list supplies no column names.

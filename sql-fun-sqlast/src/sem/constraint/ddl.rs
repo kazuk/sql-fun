@@ -118,6 +118,10 @@ impl Constraint {
         if let Some(name) = ast.name() {
             LocalName::from(name.as_str()).lint_identifier_length(context)?;
         }
+        if let Some(value) = Self::from_exclusion(ast, context, target, pending)? {
+            let valid = value.declaration_validation_passed();
+            return Ok((value, valid));
+        }
         if ast.is_check() {
             let check =
                 CheckConstraint::from_ast_table_constraint(ast, context, target, pending, true)?;
@@ -220,6 +224,12 @@ impl Constraint {
     ) -> Result<Self, AnalysisError> {
         if let Some(name) = ast.name() {
             LocalName::from(name.as_str()).lint_identifier_length(context)?;
+        }
+        if matches!(ast.constraint(), AstColumnConstraint::Exclusion) {
+            let definition = context.get_table(table).cloned();
+            if let Some(value) = Self::from_exclusion(ast, context, table, definition.as_ref())? {
+                return Ok(value);
+            }
         }
         if ast.is_check() {
             let definition = context.get_table(table).cloned();

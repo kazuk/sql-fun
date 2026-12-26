@@ -16,9 +16,9 @@ use crate::{
     sem::{
         AccessMethodDefinition, AnalysisError, AnalysisProblem, CheckColumnConstraint,
         CheckConstraint, ColumnConstraint, ColumnDefinition, Constraint, ConstraintNames,
-        CreateTable, DropTable, EngineFeatureValidation, ForeignKeyColumnConstraint,
-        ForeignKeyIndexScope, ForeignKeyTarget, Kind, QueryProblem, ScalarAnalysisContext, SemAst,
-        SourcePathWithSpan, TypeReference,
+        CreateTable, DropTable, EngineFeatureValidation, ExclusionConstraint,
+        ForeignKeyColumnConstraint, ForeignKeyIndexScope, ForeignKeyTarget, Kind, QueryProblem,
+        ScalarAnalysisContext, SemAst, SourcePathWithSpan, TypeReference,
         create_table::generated_sequences::GeneratedSequences,
         problem::CreationProblem,
         search_path::{DatabaseNameError, postgres_local_name},
@@ -685,6 +685,23 @@ impl CreateTable {
                 }
             } else {
                 effective.push((declaration, key));
+            }
+        }
+        for definition in ast.constraints() {
+            if matches!(definition.constraint(), AstColumnConstraint::Exclusion) {
+                let scope = ScalarAnalysisContext::declared_table(
+                    self.declared_columns(),
+                    self.id(),
+                    self.name(),
+                );
+                let exclusion = ExclusionConstraint::analyze(
+                    definition,
+                    context,
+                    self.name(),
+                    &scope,
+                    self.is_partitioned(),
+                )?;
+                self.record_declared_constraint(&Constraint::Exclusion(Box::new(exclusion)))?;
             }
         }
         for (_, key) in effective {

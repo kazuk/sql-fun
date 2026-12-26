@@ -477,9 +477,13 @@ Schema analysis cannot recover these names from DDL. If you specify a name
 that does not match a declared trigger, analysis reports that the trigger
 was not found, even if that name exists on your server.
 
-Analysis of internal triggers depends on support for the generating
-constraint. Analysis can stop at an
-[`EXCLUDE` constraint](https://github.com/kazuk/sql-fun/issues/526) or a
+Adding an [exclusion constraint](create-table.md#postgresql-exclusion-constraints)
+creates its backing index. Renaming either object renames both and preserves
+the internal trigger mode for a deferrable constraint. Drop the constraint
+to remove the index and its trigger. Reusing the name creates a new constraint
+with its own trigger state.
+
+Analysis can stop at a
 [foreign key declared `NOT ENFORCED`](https://github.com/kazuk/sql-fun/issues/887).
 Schema analysis of partition trigger clones is tracked in
 [#546](https://github.com/kazuk/sql-fun/issues/546).

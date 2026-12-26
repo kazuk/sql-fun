@@ -1186,8 +1186,10 @@ impl AlterObjSubCommand {
             Self::DropColumn(change) => change.is_locally_applicable(),
             Self::ColumnDefinition(change) => change.is_valid(),
             Self::AddConstraint(constraint)
-                if matches!(constraint, Constraint::NotNull(..))
-                    || constraint.period_column().is_some()
+                if matches!(
+                    constraint,
+                    Constraint::NotNull(..) | Constraint::Exclusion(_)
+                ) || constraint.period_column().is_some()
                     || constraint
                         .as_foreign_key()
                         .is_some_and(|key| key.temporal_key().is_some()) =>

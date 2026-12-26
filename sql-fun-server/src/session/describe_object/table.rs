@@ -2,20 +2,21 @@ use crate::{
     json_rpc::JsonRpcError,
     session::{
         describe_object::{
-            DescribeTarget, constraint_reference, location, privilege::declaration, reference,
-            retained_locations, retained_subset, type_reference,
+            DescribeTarget, constraint_reference, index::entry, location, operator_reference,
+            privilege::declaration, reference, retained_locations, retained_subset, type_reference,
         },
         resource_id::{named_resource_id, resource_name},
     },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
-    DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
-    DescribeForeignKeyMatch, DescribeForeignKeyOptions, DescribeGeneratedColumn,
-    DescribeKeyConstraint, DescribeLocation, DescribeMetadata, DescribeNullabilityConstraint,
-    DescribeReference, DescribeReplicaIdentity, DescribeTableAttributes, DescribeTableChildren,
-    DescribeTableColumn, DescribeTableConstraint, DescribeTableConstraintKind, DescribeTableLinks,
-    DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
+    DescribeExclusionConstraint, DescribeForeignKeyAction, DescribeForeignKeyActions,
+    DescribeForeignKeyConstraint, DescribeForeignKeyMatch, DescribeForeignKeyOptions,
+    DescribeGeneratedColumn, DescribeKeyConstraint, DescribeLocation, DescribeMetadata,
+    DescribeNullabilityConstraint, DescribeReference, DescribeReplicaIdentity,
+    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
+    DescribeTableConstraintKind, DescribeTableLinks, DescribeTablePartitioning,
+    DescribeTableRowSecurity, DescribeTableStorage,
 };
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
@@ -24,8 +25,8 @@ use ::sql_fun_sqlast::{
     names::{ColumnName, FullName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
-        Constraint, PrimaryKeyColumnConstraint, ReplicaIdentity, SemScalarExpr, TableId,
-        TriggerIdentity,
+        Constraint, ExclusionConstraint, PrimaryKeyColumnConstraint, ReplicaIdentity,
+        SemScalarExpr, TableId, TriggerIdentity,
     },
 };
 
@@ -432,6 +433,7 @@ impl<C: ParseContext> TableTarget<'_, C> {
                 key.period_column().map(ToString::to_string),
                 self.owned_index(name),
             )),
+            Constraint::Exclusion(value) => Wire::Exclusion(self.exclusion(value)?),
             Constraint::Unique(key) => Wire::Unique(DescribeKeyConstraint::new(
                 key.key_columns().iter().map(ToString::to_string).collect(),
                 Some(key.is_deferrable()),
@@ -473,6 +475,40 @@ impl<C: ParseContext> TableTarget<'_, C> {
             Some(constraint.name().to_owned())
         };
         Ok(DescribeTableConstraint::new(name, kind))
+    }
+
+    fn exclusion(
+        &self,
+        value: &ExclusionConstraint,
+    ) -> Result<DescribeExclusionConstraint, JsonRpcError> {
+        let index = value.index();
+        let keys = index
+            .keys()
+            .map(|key| entry(self.catalog, key))
+            .collect::<Result<_, _>>()?;
+        let operators = value
+            .operators()
+            .map(|operator| match operator.identity() {
+                Some(id) => operator_reference(self.catalog, id),
+                None => None,
+            })
+            .collect();
+        let owned = if let Some(current) = self.catalog.get_index_by_id(index.id()) {
+            current
+                .sql_name()
+                .map(|name| format!("index:{}", resource_name(name)))
+        } else {
+            None
+        };
+        Ok(DescribeExclusionConstraint::new(
+            keys,
+            operators,
+            index.access_method(),
+            index.is_deferrable(),
+            value.initially_deferred(),
+            owned,
+            value.tablespace(),
+        ))
     }
 
     fn owned_index(&self, constraint: &str) -> Option<String> {

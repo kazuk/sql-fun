@@ -8,6 +8,18 @@ use crate::analysis_problem::{DiagnosticMetadata, DiagnosticSeverity, FullName};
 pub enum IndexProblemKind {
     /// No relation occupies the requested name.
     MissingTarget,
+    /// Exclusion operator is not a search member of the operator family.
+    ExclusionFamily,
+    /// Exclusion operator must be commutative.
+    ExclusionCommutator,
+    /// No compatible boolean exclusion operator for element type.
+    ExclusionOperator,
+    /// No compatible operator class for exclusion element.
+    ExclusionClass,
+    /// Cannot determine exclusion support for access method.
+    UnknownExclusionMethod,
+    /// Access method does not support exclusion constraints.
+    ExclusionMethod,
     /// The visible relation is not an index.
     WrongKind,
     /// The visible relation cannot be indexed.
@@ -130,6 +142,12 @@ impl IndexProblemKind {
             Self::ResetValue => "index_invalid_alteration",
             Self::InvalidColumn => "index_invalid_alteration",
             Self::InvalidExpression => "index_invalid_expression",
+            Self::ExclusionFamily => "exclusion_family",
+            Self::ExclusionCommutator => "exclusion_commutator",
+            Self::ExclusionOperator => "exclusion_operator",
+            Self::ExclusionClass => "exclusion_class",
+            Self::UnknownExclusionMethod => "exclusion_unknown_method",
+            Self::ExclusionMethod => "exclusion_method",
             Self::NonExpressionColumn => "index_invalid_alteration",
             Self::IncludedColumn => "index_invalid_alteration",
             Self::StatisticsTooLow => "index_invalid_alteration",
@@ -151,6 +169,14 @@ impl IndexProblemKind {
             Self::IneligibleConstraintIndex => "cannot add a constraint using this index",
             Self::ResetValue => "RESET must not include values for parameters",
             Self::InvalidExpression => "index definition uses a prohibited column or expression",
+            Self::ExclusionFamily => {
+                "exclusion operator is not a search member of the operator family"
+            }
+            Self::ExclusionCommutator => "exclusion operator must be commutative",
+            Self::ExclusionOperator => "no compatible boolean exclusion operator for element type",
+            Self::ExclusionClass => "no compatible operator class for exclusion element",
+            Self::UnknownExclusionMethod => "cannot determine exclusion support for access method",
+            Self::ExclusionMethod => "access method does not support exclusion constraints",
             Self::InvalidColumn => "index column number is out of range",
             Self::NonExpressionColumn => "cannot alter statistics on a non-expression index column",
             Self::IncludedColumn => "cannot alter statistics on an included index column",

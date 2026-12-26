@@ -123,6 +123,10 @@ impl IndexStorageChange {
         if index.access_method() != "btree" {
             todo!("ALTER INDEX storage settings for non-B-tree access methods");
         }
+        self.evaluate_parameters(index)
+    }
+
+    pub(crate) fn evaluate_parameters(&self, index: &mut CreateIndex) -> Vec<IndexProblem> {
         let mut problems = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for parameter in &self.parameters {

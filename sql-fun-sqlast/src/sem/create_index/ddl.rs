@@ -88,12 +88,16 @@ impl IndexElementWithOrder {
         method: &str,
         context: &impl ParseContext,
     ) -> Option<FullName> {
-        let ty = match &self.element {
+        let ty = self.input_type()?;
+        Self::default_for_type(&ty, classes, method, context)
+    }
+
+    pub(crate) fn input_type(&self) -> Option<TypeReference> {
+        match &self.element {
             IndexElement::BoundColumn(binding) => binding.get_type(),
             IndexElement::Expr(expr) => expr.get_type(),
             IndexElement::ColumnName(_) => None,
-        }?;
-        Self::default_for_type(&ty, classes, method, context)
+        }
     }
 
     fn default_for_type(
@@ -293,17 +297,31 @@ impl CreateIndex {
         let mut from = FromClause::default();
         from.push(source);
         let scope = ScalarAnalysisContext::nested(&with, &from, None);
-        let keys = Self::elements_from_ast_in(ast.keys(), context, &scope)?;
-        let includes = Self::elements_from_ast_in(ast.includes(), context, &scope)?;
+        let mut index = Self::analyze_definition(ast, context, &name, &target, &scope)?;
+        if index.access_method() == "btree" {
+            index.retain_ast_storage(ast, context)?;
+        }
+        Ok(index)
+    }
+
+    pub(crate) fn analyze_definition(
+        ast: &AstIndex,
+        context: &mut impl ParseContext,
+        name: &FullName,
+        target: &IndexTargetBinding,
+        scope: &ScalarAnalysisContext<'_>,
+    ) -> Result<Self, AnalysisError> {
+        let keys = Self::elements_from_ast_in(ast.keys(), context, scope)?;
+        let includes = Self::elements_from_ast_in(ast.includes(), context, scope)?;
         let predicate =
-            SemScalarExpr::from_ast_predicate(ast.predicate(), context, &scope, "WHERE")?;
-        let mut index = Self::from_resolved(&name, &target, &keys, &includes, ast.unique());
+            SemScalarExpr::from_ast_predicate(ast.predicate(), context, scope, "WHERE")?;
+        let mut index = Self::from_resolved(name, target, &keys, &includes, ast.unique());
         index = index.with_if_not_exists(ast.if_not_exists());
         index.set_predicate(predicate);
         index.nulls_not_distinct = ast.nulls_not_distinct();
         index.set_access_method(ast.access_method());
         if context.dialect() == Dialect::postgres() {
-            index.bind_key_modifiers(ast, context);
+            index.bind_key_modifiers(ast, context)?;
         }
         index.applicable = index.validate_elements(context)?
             && index.predicate.as_ref().is_none_or(|value| {
@@ -311,17 +329,27 @@ impl CreateIndex {
                     .get_type()
                     .is_some_and(|ty| ty.same_catalog_type(&PgBuiltInType::bool(), context))
             });
-        index.applicable &= Self::retain_ast_storage(ast, context, &mut index)?;
         Ok(index)
     }
 
-    fn bind_key_modifiers(&mut self, ast: &AstIndex, context: &impl ParseContext) {
+    fn bind_key_modifiers(
+        &mut self,
+        ast: &AstIndex,
+        context: &impl ParseContext,
+    ) -> Result<(), AnalysisError> {
         let unique_table = match self.target().table_id() {
             Some(id) if ast.unique() => context.get_table_by_id(id),
             _ => None,
         };
         let classes = OperatorClasses::new(context.operator_classes());
         for (syntax, key) in ast.keys().iter().zip(&mut self.key_columns.0) {
+            key.nulls_first = syntax.nulls_first();
+            key.options = IndexStorageParameter::from_ast_list(syntax.options())?.into();
+            if !syntax.collation().is_empty()
+                && let Ok(name) = FullName::from_ast_name(syntax.collation())
+            {
+                key.collation = Some(Box::new(context.lookup_collation(&name)));
+            }
             key.bind_operator_class(syntax, &classes, &self.access_method, context);
             if let Some((_, table)) = unique_table {
                 let column = match key.element.column_name() {
@@ -334,6 +362,7 @@ impl CreateIndex {
                             && !key.has_default_class(&classes, &self.access_method, context));
             }
         }
+        Ok(())
     }
 
     fn nondefault_key_modifiers(
@@ -657,23 +686,16 @@ impl CreateIndex {
     }
 
     pub(crate) fn retain_ast_storage(
+        &mut self,
         ast: &AstIndex,
         context: &mut impl ParseContext,
-        index: &mut Self,
-    ) -> Result<bool, AnalysisError> {
-        if index.access_method() != "btree" {
-            return Ok(true);
-        }
+    ) -> Result<(), AnalysisError> {
         let parameters = IndexStorageParameter::from_ast_list(ast.options())?;
-        let problems = IndexStorageChange::new(false, &parameters).evaluate(index);
-        let mut valid = true;
-        for problem in problems {
-            if !problem.is_warning() {
-                valid = false;
-            }
+        for problem in IndexStorageChange::new(false, &parameters).evaluate_parameters(self) {
+            self.applicable &= problem.is_warning();
             context.report_analysis_problem(AnalysisProblem::index(&problem))?;
         }
-        Ok(valid)
+        Ok(())
     }
 }
 

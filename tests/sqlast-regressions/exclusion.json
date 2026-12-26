@@ -1,0 +1,92 @@
+[
+  {
+    "name": "range",
+    "sql": "CREATE TABLE t (EXCLUDE USING gist (r WITH &&) WHERE (active) DEFERRABLE INITIALLY DEFERRED, r int4range, active boolean)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "modifiers",
+    "sql": "CREATE TABLE t (a text,b integer,CONSTRAINT ex EXCLUDE USING btree ((lower(a)) COLLATE \"C\" text_ops DESC NULLS FIRST WITH =) INCLUDE (b) WITH (fillfactor=75) USING INDEX TABLESPACE pg_default WHERE (b>0))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "ordered",
+    "sql": "CREATE TABLE t (a integer,b integer,EXCLUDE (a WITH =, b WITH OPERATOR(pg_catalog.=)))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "alter",
+    "sql": "ALTER TABLE booking ADD CONSTRAINT second EXCLUDE USING gist (period WITH &&) DEFERRABLE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned",
+    "sql": "DROP INDEX no_overlap",
+    "expected": {
+      "diagnostics": [
+        "drop_index_constraint_owned"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop",
+    "sql": "ALTER TABLE booking DROP CONSTRAINT no_overlap",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "family",
+    "sql": "CREATE TABLE t(a integer, EXCLUDE (a WITH <>))",
+    "expected": {
+      "diagnostics": [
+        "exclusion_family"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "commutation",
+    "sql": "CREATE TABLE t(a integer, EXCLUDE (a WITH <))",
+    "expected": {
+      "diagnostics": [
+        "exclusion_commutator"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "incompatible",
+    "sql": "CREATE TABLE t(a integer, EXCLUDE (a WITH &&))",
+    "expected": {
+      "diagnostics": [
+        "exclusion_operator"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "method",
+    "sql": "CREATE TABLE t(a integer[], EXCLUDE USING gin (a WITH &&))",
+    "expected": {
+      "diagnostics": [
+        "exclusion_method"
+      ],
+      "columns": []
+    }
+  }
+]

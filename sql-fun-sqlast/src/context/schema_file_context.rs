@@ -1423,13 +1423,105 @@ impl SchemaCatalog {
 mod generated_inventory {
     use crate::{
         context::{
-            IndexInfoRead, ParseContext, TriggerInfoRead, TriggerInventoryMember,
+            IndexInfoRead, ParseContext, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
             TriggerInventoryScope,
         },
         names::FullName,
-        sem::ActivationMode,
+        sem::{ActivationMode, Constraint, IndexStorageValue},
         test_helpers,
     };
+
+    #[test]
+    fn exclusion_lifecycle() -> testresult::TestResult {
+        let base = test_helpers::apply(test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
+            "CREATE TABLE t(a integer, b integer, CONSTRAINT original EXCLUDE (a WITH =) DEFERRABLE INITIALLY DEFERRED);
+             ALTER TABLE t DISABLE TRIGGER ALL",
+        )?.freeze();
+        let name = test_helpers::name("original");
+        let index = base.get_index_impl(&name).expect("exclusion index");
+        assert!(!index.is_unique());
+        assert!(index.is_deferrable());
+        let table = test_helpers::name("t");
+        let Some(Constraint::Exclusion(value)) =
+            base.get_table_impl(&table).unwrap().constraint("original")
+        else {
+            panic!("expected exclusion")
+        };
+        assert!(value.initially_deferred());
+        assert_eq!(value.index().id(), index.id());
+        assert!(value.operators().all(|op| op.identity().is_some()));
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(base.clone()),
+            "ALTER TABLE t RENAME CONSTRAINT original TO intermediate;
+             ALTER INDEX intermediate RENAME TO renamed",
+        )?;
+        assert!(child.get_index_impl(&name).is_none());
+        let renamed = test_helpers::name("renamed");
+        assert_eq!(child.get_index_impl(&renamed).unwrap().id(), index.id());
+        assert_modes(&child, "t", 1, ActivationMode::Disabled);
+        let child = test_helpers::apply(
+            child,
+            "CREATE INDEX occupied ON t(b);
+             ALTER TABLE t RENAME CONSTRAINT renamed TO occupied;
+             DROP INDEX renamed;
+             ALTER TABLE t ADD CONSTRAINT rejected EXCLUDE (b WITH <>);
+             CREATE TABLE invalid (a integer, CONSTRAINT invalid_key EXCLUDE (a WITH <))",
+        )?;
+        assert_eq!(child.get_index_impl(&renamed).unwrap().id(), index.id());
+        assert!(
+            child
+                .get_table_impl(&table)
+                .unwrap()
+                .constraint("renamed")
+                .is_some()
+        );
+        assert!(
+            child
+                .get_index_impl(&test_helpers::name("rejected"))
+                .is_none()
+        );
+        assert!(
+            child
+                .get_table_impl(&test_helpers::name("invalid"))
+                .is_none()
+        );
+        assert!(
+            child
+                .get_index_impl(&test_helpers::name("invalid_key"))
+                .is_none()
+        );
+        let removed = test_helpers::apply(child, "ALTER TABLE t DROP CONSTRAINT renamed")?;
+        assert!(removed.get_index_impl(&renamed).is_none());
+        assert_modes(&removed, "t", 0, ActivationMode::Ordinary);
+        let recreated = test_helpers::apply(
+            removed,
+            "ALTER TABLE t ADD CONSTRAINT original EXCLUDE (b WITH =) DEFERRABLE",
+        )?;
+        assert_ne!(recreated.get_index_impl(&name).unwrap().id(), index.id());
+        assert_modes(&recreated, "t", 1, ActivationMode::Ordinary);
+        let dropped = test_helpers::apply(recreated, "DROP TABLE t")?;
+        assert!(dropped.get_index_impl(&name).is_none());
+        assert_modes(&base, "t", 1, ActivationMode::Disabled);
+        assert_eq!(base.get_index_impl(&name).unwrap().id(), index.id());
+        Ok(())
+    }
+
+    #[test]
+    fn exclusion_range() -> testresult::TestResult {
+        let schema = test_helpers::apply(
+            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
+            "CREATE TABLE t(r int4range, active boolean, CONSTRAINT ex EXCLUDE USING gist (r WITH &&) WITH (buffering=on) WHERE (active))",
+        )?;
+        let index = schema
+            .get_index_impl(&test_helpers::name("ex"))
+            .expect("range exclusion index");
+        assert!(
+            matches!(index.storage_parameter("buffering"),Some(IndexStorageValue::Buffering(policy)) if policy=="on")
+        );
+        assert!(index.predicate().is_some());
+        assert_modes(&schema, "t", 0, ActivationMode::Ordinary);
+        Ok(())
+    }
 
     fn assert_modes(
         context: &impl TriggerInfoRead,

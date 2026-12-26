@@ -838,6 +838,9 @@ impl CreateTable {
         let mut visitor = RelationRenamer::new(old, new);
         self.columns.rename_expressions(&mut visitor)?;
         for constraint in self.constraints.values_mut() {
+            if let Constraint::Exclusion(value) = constraint {
+                value.rename_relation(old, new)?;
+            }
             constraint.walk_check(&mut visitor)?;
         }
         Ok(())
@@ -991,10 +994,7 @@ impl CreateTable {
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
         let mut indexes = Vec::new();
         for constraint in self.constraints.values() {
-            if matches!(
-                constraint,
-                Constraint::PrimaryKey(_) | Constraint::Unique(_)
-            ) {
+            if constraint.is_index_backed() {
                 for change in constraint.implicit_changes(&TableName::from(name.clone()))? {
                     indexes.push(
                         change

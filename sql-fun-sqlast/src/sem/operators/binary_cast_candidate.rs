@@ -144,6 +144,30 @@ impl BinaryCastCandidate {
         Self::filter_best_candidate(candidates)
     }
 
+    /// An exclusion key must be usable on both sides without a conversion function.
+    /// Test binary compatibility on the declaration, including polymorphic range types.
+    pub(crate) fn compatible_pair(
+        context: &impl ParseContext,
+        overloads: &[BinaryOperatorDefinition],
+        key: &TypeReference,
+    ) -> Option<OperatorIdentity> {
+        if let Some(exact) = Self::exact_pair(context, overloads, key) {
+            return exact.declaration().cloned();
+        }
+        let compatible: Vec<_> = overloads
+            .iter()
+            .filter(|entry| {
+                key.is_binary_coercible_to(entry.left_arg_type(), context)
+                    && key.is_binary_coercible_to(entry.right_arg_type(), context)
+            })
+            .cloned()
+            .collect();
+        match compatible.as_slice() {
+            [only] => only.declaration().cloned(),
+            many => Self::selected_declaration(context, many, key, key),
+        }
+    }
+
     pub(crate) fn selected_declaration(
         context: &impl ParseContext,
         overloads: &[BinaryOperatorDefinition],

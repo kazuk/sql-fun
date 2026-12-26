@@ -237,10 +237,7 @@ impl ConstraintTarget {
         context: &impl ParseContext,
     ) -> Result<Option<FullName>, AnalysisError> {
         if let Self::Table(constraint) = self
-            && matches!(
-                constraint.as_ref(),
-                Constraint::PrimaryKey(_) | Constraint::Unique(_)
-            )
+            && constraint.is_index_backed()
             && let Some(change) = constraint.implicit_changes(table)?.into_iter().next()
         {
             let index = change.into_index().with_table_identity(table.full_name());
@@ -775,7 +772,7 @@ impl<'a> RenameOwner<'a> {
     }
 
     fn index_backed(&self, name: &ConstraintName) -> bool {
-        matches!(self,Self::Table(t) if matches!(t.constraint(name),Some(Constraint::PrimaryKey(_) | Constraint::Unique(_))))
+        matches!(self, Self::Table(table) if table.constraint(name).is_some_and(Constraint::is_index_backed))
     }
 
     fn parents(&self) -> &[DependencyIdentity] {

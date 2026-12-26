@@ -1,7 +1,9 @@
-use crate::catalog_objects::ForeignServer;
-use crate::sem::{
-    ForeignServerDefinition, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
-    UserMappingIdentity,
+use crate::{
+    catalog_objects::ForeignServer,
+    sem::{
+        ForeignServerDefinition, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
+        UserMappingIdentity,
+    },
 };
 
 /// Stable identity of a single foreign server creation.

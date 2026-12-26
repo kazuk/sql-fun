@@ -1,7 +1,6 @@
 //! Move catalog bindings without changing the SQL that defined the objects.
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::Operator,
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
         IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
@@ -815,7 +814,7 @@ impl SchemaCatalog {
             self.conversions.move_binding(old, new, definition);
             self.rename_extension_member(ObjectKind::CONVERSION, old, new);
         }
-        self.move_operator_bindings(old, new);
+        self.move_operator_bindings(old, new)?;
         if self.collations.rename_for_schema(old, new)? {
             self.rename_extension_member(ObjectKind::COLLATION, old, new);
         }
@@ -919,25 +918,13 @@ impl SchemaCatalog {
         self.store_table(&name, &updated);
     }
 
-    fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {
+    fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
         let operator = OperatorName::from_full_name(old);
-        self.move_exclusion_operators(&operator, &OperatorName::from_full_name(new));
-        self.move_operator_members(&operator, &OperatorName::from_full_name(new));
-        let key = operator.to_name_string();
-        let destination = OperatorName::from_full_name(new).to_name_string();
-        for (left, right) in [(true, true), (true, false), (false, true)] {
-            if let Some(definition) = self.get_operator_op(&operator, left, right).cloned() {
-                let (map, empty) = if !left {
-                    (&mut self.right_unary_operators, Operator::right_unary(&[]))
-                } else if !right {
-                    (&mut self.left_unary_operators, Operator::left_unary(&[]))
-                } else {
-                    (&mut self.binary_operators, Operator::binary(&[]))
-                };
-                map.insert(&key, empty);
-                map.insert(&destination, definition);
-            }
-        }
+        let destination = OperatorName::from_full_name(new);
+        self.move_exclusion_operators(&operator, &destination);
+        self.move_operator_members(&operator, &destination);
+        self.operators.move_groups(&operator, &destination)?;
+        Ok(())
     }
 
     fn move_schema_entry(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {

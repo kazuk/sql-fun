@@ -53,7 +53,7 @@ use self::{
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
 #[cfg(test)]
-use crate::sem::{CastDefinition, OperatorKind};
+use crate::sem::CastDefinition;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
@@ -104,7 +104,7 @@ use crate::{
 use self::{
     layered_map::{
         CollationCatalog, EventTriggerCatalog, ExtensionCatalog, LanguageCatalog,
-        LargeObjectCatalog, LayeredCatalogMap, OperatorFamilyCatalog, RuleCatalog,
+        LargeObjectCatalog, LayeredCatalogMap, OperatorCatalog, OperatorFamilyCatalog, RuleCatalog,
         TransformCatalog, TriggerCatalog, routine_catalog::RoutineCatalog,
     },
     table_info::TableDefinitionCollection,
@@ -227,10 +227,7 @@ pub(super) struct SchemaCatalog {
         TypeReference,
         std::collections::HashMap<TypeReference, Option<Cast>>,
     >,
-    binary_operators: TrieMap<Operator>,
-    operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
-    left_unary_operators: TrieMap<Operator>,
-    right_unary_operators: TrieMap<Operator>,
+    operators: OperatorCatalog,
     indexes: LayeredCatalogMap<FullName, Index>,
     objects: TrieMap<Kind>,
     sql_source_file: SourceFileHandle,
@@ -353,10 +350,7 @@ impl SchemaCatalog {
             materialized_spaces: Default::default(),
             transforms: TransformCatalog::new(base),
             casts: Default::default(),
-            binary_operators: TrieMap::default(),
-            operator_links: Default::default(),
-            left_unary_operators: TrieMap::default(),
-            right_unary_operators: TrieMap::default(),
+            operators: OperatorCatalog::new(base),
             indexes: LayeredCatalogMap::new(base),
             objects: TrieMap::default(),
             source: None,
@@ -752,37 +746,9 @@ impl SchemaFileContext {
     pub(crate) fn remove_operator(
         &mut self,
         identity: &OperatorIdentity,
+        source: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
-        let Some(mut definition) = self
-            .get_operator_op(identity.name(), identity.binary(), true)
-            .cloned()
-        else {
-            return AnalysisError::raise_unexpected_input("resolved operator missing from catalog");
-        };
-        identity.remove_from(&mut definition);
-        let definitions = if identity.binary() {
-            &mut self.inner.catalog.binary_operators
-        } else {
-            &mut self.inner.catalog.right_unary_operators
-        };
-        definitions.insert(&identity.name().to_name_string(), definition);
-        if let Some(links) = self.inner.catalog.operator_links(identity).cloned() {
-            for related in [links.target(true), links.target(false)]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(reciprocal) = self.inner.catalog.operator_links(related).cloned() {
-                    self.inner
-                        .catalog
-                        .operator_links
-                        .insert(related.clone(), Some(reciprocal.without_target(identity)));
-                }
-            }
-        }
-        self.inner
-            .catalog
-            .operator_links
-            .insert(identity.clone(), None);
+        self.inner.catalog.operators.remove(identity, source)?;
         if let Some(member) = identity.extension_member()
             && let Some(extension) = self.extension_membership(&member)
         {
@@ -811,28 +777,7 @@ impl SchemaCatalog {
         if self.operator_is_system_required(identity) {
             return;
         }
-        let definitions = if identity.binary() {
-            &mut self.binary_operators
-        } else {
-            &mut self.right_unary_operators
-        };
-        let key = identity.name().to_name_string();
-        // Write the effective overloads into this layer before changing one.
-        if definitions.get(&key).is_none() {
-            let Some(inherited) =
-                self.base
-                    .get_operator_op(identity.name(), identity.binary(), true)
-            else {
-                return;
-            };
-            if identity.dependents(inherited).is_none() {
-                return;
-            }
-            definitions.insert(&key, inherited.clone());
-        }
-        if let Some(definition) = definitions.get_mut(&key) {
-            identity.update_dependent(definition, target, removal);
-        }
+        self.operators.update_dependent(identity, target, removal);
     }
 }
 
@@ -842,15 +787,11 @@ impl OperatorInfoRead for SchemaCatalog {
     }
 
     fn operator_links(&self, identity: &OperatorIdentity) -> Option<&OperatorLinks> {
-        if let Some(links) = self.operator_links.get(identity) {
-            links.as_ref()
-        } else {
-            self.base.operator_links(identity)
-        }
+        self.operators.links(identity)
     }
 
     fn operator_result_is_not_null(&self, name: &OperatorName) -> Option<bool> {
-        if !name.is_valid() || self.binary_operators.get(&name.to_name_string()).is_some() {
+        if !name.is_valid() || self.operators.shadows_binary(name) {
             None
         } else {
             self.base.operator_result_is_not_null(name)
@@ -867,16 +808,7 @@ impl OperatorInfoRead for SchemaCatalog {
             return None;
         }
 
-        let name_str = &name.to_name_string();
-        let Some(ope) = (match (has_left, has_right) {
-            (true, true) => self.binary_operators.get(name_str),
-            (true, false) => self.left_unary_operators.get(name_str),
-            (false, true) => self.right_unary_operators.get(name_str),
-            _ => panic!("accessing no-param operator"),
-        }) else {
-            return self.base.get_operator_op(name, has_left, has_right);
-        };
-        if ope.is_empty() { None } else { Some(ope) }
+        self.operators.group(name, has_left, has_right)
     }
 }
 
@@ -2060,21 +1992,7 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
-        // A layer can retain inherited siblings beside its own declarations.
-        // Comparing signatures with the parent would also drop a local recreation.
-        for map in [
-            &self.binary_operators,
-            &self.left_unary_operators,
-            &self.right_unary_operators,
-        ] {
-            for (key, definition) in map.iter() {
-                let Some(operator) = OperatorName::from_catalog_key(&key) else {
-                    continue;
-                };
-                let name = operator.full_name().expect("valid operator name");
-                definition.visit_operands(|left, right| visit(&name, left, right));
-            }
-        }
+        self.operators.visit_local(visit);
     }
 
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &Function)) {
@@ -2811,36 +2729,13 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_create_operator(mut self, statement: &CreateOperator) -> Result<Self, AnalysisError> {
-        let Some((identity, mut definition)) = Operator::from_create_operator(statement, &self)
-        else {
+        let Some((identity, definition)) = Operator::from_create_operator(statement, &self) else {
             return Ok(self);
         };
-        let name = identity.name().to_name_string();
-        let previous = self
-            .inner
+        self.inner
             .catalog
-            .get_operator_op(identity.name(), identity.binary(), true);
-        if let Some(previous) = previous {
-            if let (Some(new), Some(old)) = (definition.as_binary_mut(), previous.as_binary()) {
-                new.extend_from_slice(old)
-            }
-            if let (Some(new), Some(old)) =
-                (definition.as_right_unary_mut(), previous.as_right_unary())
-            {
-                new.extend_from_slice(old)
-            }
-        }
-        if identity.binary() {
-            self.inner
-                .catalog
-                .binary_operators
-                .insert(&name, definition);
-        } else {
-            self.inner
-                .catalog
-                .right_unary_operators
-                .insert(&name, definition);
-        }
+            .operators
+            .create(identity, definition, statement.links())?;
         let identity_arc = Arc::new(identity.clone());
         let action = Arc::new(DependentOperator::new(identity_arc.clone()));
         let edge = DependencyRegistration::new(
@@ -2856,27 +2751,6 @@ impl ParseContext for SchemaFileContext {
         if let Some(qualified) = identity.name().full_name() {
             self.inner.catalog.register_namespace(&qualified, edge);
         }
-        let links = statement.links();
-        self.inner
-            .catalog
-            .operator_links
-            .insert(identity.clone(), Some(links.clone()));
-        for commutator in [true, false] {
-            if let Some(related) = links.target(commutator)
-                && related != identity
-            {
-                let links = self
-                    .inner
-                    .catalog
-                    .operator_links(related)
-                    .cloned()
-                    .unwrap_or_default();
-                self.inner.catalog.operator_links.insert(
-                    related.clone(),
-                    Some(links.with_reciprocal(commutator, identity)),
-                );
-            }
-        }
         if let Some(member) = identity.extension_member() {
             self.record_extension_member(&member);
         }
@@ -2889,12 +2763,12 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_alter_operator(mut self, statement: &AlterOperator) -> Result<Self, AnalysisError> {
-        self.inner.catalog.operator_links.extend(
-            statement
-                .updates()
-                .iter()
-                .map(|(identity, links)| (identity.clone(), Some(links.clone()))),
-        );
+        for (identity, links) in statement.updates() {
+            self.inner
+                .catalog
+                .operators
+                .set_links(identity, links.clone());
+        }
         Ok(self)
     }
 
@@ -3641,13 +3515,9 @@ impl SchemaFileContext {
     }
 
     pub(crate) fn set_test_operator(&mut self, name: &str, operator: Operator) {
-        let name = OperatorName::from_parts(Some("pg_catalog"), name).to_name_string();
-        let catalog = &mut self.inner.catalog;
-        let operators = match operator.kind() {
-            OperatorKind::Binary => &mut catalog.binary_operators,
-            OperatorKind::LeftUnary => &mut catalog.left_unary_operators,
-            OperatorKind::RightUnary => &mut catalog.right_unary_operators,
-        };
-        operators.insert(&name, operator);
+        self.inner.catalog.operators.install_test_group(
+            &OperatorName::from_parts(Some("pg_catalog"), name),
+            operator,
+        );
     }
 }

@@ -120,6 +120,18 @@ impl OperatorIdentity {
         }
     }
 
+    pub(crate) fn exact_declaration(&self, group: &Operator) -> Option<Operator> {
+        match group.kind() {
+            OperatorKind::Binary => Some(Operator::binary(std::slice::from_ref(
+                self.binary_entry(group)?,
+            ))),
+            OperatorKind::RightUnary => Some(Operator::right_unary(std::slice::from_ref(
+                self.right_unary_entry(group)?,
+            ))),
+            OperatorKind::LeftUnary => None,
+        }
+    }
+
     fn matches_binary_entry(&self, entry: &BinaryOperatorDefinition) -> bool {
         self.left.as_ref() == Some(entry.left_arg_type()) && &self.right == entry.right_arg_type()
     }

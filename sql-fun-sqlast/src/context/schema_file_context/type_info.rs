@@ -12,8 +12,8 @@ use crate::{
             SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
             layered_map::{
-                CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorFamilyCatalog,
-                routine_catalog::RoutineCatalog,
+                CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
+                OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
         },
@@ -263,6 +263,9 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn operators(&self) -> Option<&OperatorCatalog> {
+        Some(&self.operators)
+    }
     fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
         Some(&self.operator_families)
     }

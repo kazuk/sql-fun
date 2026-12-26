@@ -29,8 +29,8 @@ its schema and table. Subsequent statements see the new name. A destination
 already used by a relation in that schema, including the index's current
 name, causes an error. `IF EXISTS` skips an absent target.
 
-When the index backs a named primary key or unique constraint, the owning
-constraint takes the new name as well. A constraint with that name on the
+When an index backs a named primary key, unique constraint or exclusion
+constraint, both names change together. A constraint with that name on the
 owning table also causes an error. Foreign keys and a table's selected
 `REPLICA IDENTITY` index remain associated with the renamed index. Rejected
 renames leave the catalog unchanged.

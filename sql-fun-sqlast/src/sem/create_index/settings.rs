@@ -1,10 +1,12 @@
 use crate::sem::{CreateIndex, IndexStorageParameter, problem::IndexProblemKind};
 
-/// A validated B-tree storage parameter value.
+/// A validated index storage parameter value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum IndexStorageValue {
     /// Integral setting (fillfactor).
     Integer(i32),
+    /// GiST build buffering policy.
+    Buffering(String),
     /// Boolean setting (deduplicate_items).
     Boolean(bool),
     /// Floating point setting (vacuum_cleanup_index_scale_factor).
@@ -45,7 +47,7 @@ impl IndexStorageValue {
         }
     }
 
-    fn parse(name: &str, value: &str) -> Result<Self, IndexProblemKind> {
+    fn parse(method: &str, name: &str, value: &str) -> Result<Self, IndexProblemKind> {
         let invalid = IndexProblemKind::invalid_value();
         match name {
             "fillfactor" => {
@@ -55,8 +57,14 @@ impl IndexStorageValue {
                 }
                 Ok(Self::integer(value))
             }
-            "deduplicate_items" => Ok(Self::boolean(boolean_setting(value).ok_or(invalid)?)),
-            "vacuum_cleanup_index_scale_factor" => {
+            "buffering" if method == "gist" && matches!(value, "auto" | "on" | "off") => {
+                Ok(Self::Buffering(value.to_owned()))
+            }
+            "buffering" if method == "gist" => Err(invalid),
+            "deduplicate_items" if method == "btree" => {
+                Ok(Self::boolean(boolean_setting(value).ok_or(invalid)?))
+            }
+            "vacuum_cleanup_index_scale_factor" if method == "btree" => {
                 let value = real_setting(value).ok_or(invalid)?;
                 if !(0.0..=1e10).contains(&value) {
                     return Err(invalid);
@@ -221,8 +229,11 @@ impl CreateIndex {
             // RESET of an unknown name is a successful no-op in PostgreSQL.
             self.storage_parameters.remove(parameter.name());
         } else {
-            let value =
-                IndexStorageValue::parse(parameter.name(), parameter.value().unwrap_or("true"))?;
+            let value = IndexStorageValue::parse(
+                self.access_method(),
+                parameter.name(),
+                parameter.value().unwrap_or("true"),
+            )?;
             self.storage_parameters
                 .insert(parameter.name().to_owned(), value);
         }

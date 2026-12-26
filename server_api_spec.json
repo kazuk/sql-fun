@@ -3093,6 +3093,36 @@
                   "const": "MissingTarget"
                 },
                 {
+                  "description": "Exclusion operator is not a search member of the operator family.",
+                  "type": "string",
+                  "const": "ExclusionFamily"
+                },
+                {
+                  "description": "Exclusion operator must be commutative.",
+                  "type": "string",
+                  "const": "ExclusionCommutator"
+                },
+                {
+                  "description": "No compatible boolean exclusion operator for element type.",
+                  "type": "string",
+                  "const": "ExclusionOperator"
+                },
+                {
+                  "description": "No compatible operator class for exclusion element.",
+                  "type": "string",
+                  "const": "ExclusionClass"
+                },
+                {
+                  "description": "Cannot determine exclusion support for access method.",
+                  "type": "string",
+                  "const": "UnknownExclusionMethod"
+                },
+                {
+                  "description": "Access method does not support exclusion constraints.",
+                  "type": "string",
+                  "const": "ExclusionMethod"
+                },
+                {
                   "description": "The visible relation is not an index.",
                   "type": "string",
                   "const": "WrongKind"
@@ -8413,6 +8443,23 @@
                   ]
                 },
                 {
+                  "description": "PostgreSQL exclusion constraint.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "exclusion"
+                    },
+                    "definition": {
+                      "$ref": "#/$defs/DescribeExclusionConstraint"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "definition"
+                  ]
+                },
+                {
                   "description": "UNIQUE.",
                   "type": "object",
                   "properties": {
@@ -8531,6 +8578,266 @@
               },
               "required": [
                 "columns"
+              ]
+            },
+            "DescribeExclusionConstraint": {
+              "description": "Exclusion comparisons in index order and the timing of conflict checks.",
+              "type": "object",
+              "properties": {
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeIndexEntry"
+                  }
+                },
+                "operators": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/DescribeReference"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "access_method": {
+                  "type": "string"
+                },
+                "deferrable": {
+                  "type": "boolean"
+                },
+                "initially_deferred": {
+                  "type": "boolean"
+                },
+                "owned_index": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tablespace": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "keys",
+                "operators",
+                "access_method",
+                "deferrable",
+                "initially_deferred"
+              ]
+            },
+            "DescribeIndexEntry": {
+              "description": "One entry in the retained index definition.",
+              "type": "object",
+              "properties": {
+                "element": {
+                  "$ref": "#/$defs/DescribeIndexElement"
+                },
+                "declared_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "order": {
+                  "$ref": "#/$defs/DescribeIndexOrder"
+                }
+              },
+              "required": [
+                "element",
+                "order"
+              ]
+            },
+            "DescribeIndexElement": {
+              "description": "Column or expression in an index entry.",
+              "oneOf": [
+                {
+                  "description": "A column name supplied by a semantic constructor, such as a table constraint.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ColumnName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A column reference resolved against the indexed relation.",
+                  "type": "object",
+                  "properties": {
+                    "BoundColumn": true
+                  },
+                  "required": [
+                    "BoundColumn"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A retained scalar expression.",
+                  "type": "object",
+                  "properties": {
+                    "Expression": true
+                  },
+                  "required": [
+                    "Expression"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DescribeIndexOrder": {
+              "description": "Effective order retained for an index entry.",
+              "oneOf": [
+                {
+                  "description": "Ascending order.",
+                  "type": "string",
+                  "const": "Asc"
+                },
+                {
+                  "description": "Descending order.",
+                  "type": "string",
+                  "const": "Desc"
+                }
+              ]
+            },
+            "DescribeReference": {
+              "description": "A retained endpoint of a catalog dependency.",
+              "oneOf": [
+                {
+                  "description": "An independently identifiable catalog object.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "object"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeObjectReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A column within its owning relation.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "column"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeColumnReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A constraint with a retained name.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "constraint"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeConstraintReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An unnamed inline foreign key with a retained declaration position.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "inline_foreign_key"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeInlineForeignKeyReference",
+                  "required": [
+                    "kind"
+                  ]
+                }
+              ]
+            },
+            "DescribeObjectReference": {
+              "description": "Canonical reference to a standalone catalog object.",
+              "type": "object",
+              "properties": {
+                "resource_id": {
+                  "description": "Canonical resource ID in the selected context.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource_id"
+              ]
+            },
+            "DescribeColumnReference": {
+              "description": "A named column within its owning relation.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning relation.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Stored column name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "name"
+              ]
+            },
+            "DescribeConstraintReference": {
+              "description": "A named constraint within its owning table.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning table.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Stored constraint name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "name"
+              ]
+            },
+            "DescribeInlineForeignKeyReference": {
+              "description": "An unnamed inline foreign key within its owning table.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning table.",
+                  "type": "string"
+                },
+                "slot": {
+                  "description": "Declaration slot in the owning table.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "slot"
               ]
             },
             "DescribeForeignKeyConstraint": {
@@ -8704,24 +9011,6 @@
                   "type": "string",
                   "const": "partial"
                 }
-              ]
-            },
-            "DescribeConstraintReference": {
-              "description": "A named constraint within its owning table.",
-              "type": "object",
-              "properties": {
-                "owner_resource_id": {
-                  "description": "Canonical identity of the owning table.",
-                  "type": "string"
-                },
-                "name": {
-                  "description": "Stored constraint name.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "owner_resource_id",
-                "name"
               ]
             },
             "DescribePrivilegeDeclaration": {
@@ -9091,19 +9380,6 @@
                 "actions"
               ]
             },
-            "DescribeObjectReference": {
-              "description": "Canonical reference to a standalone catalog object.",
-              "type": "object",
-              "properties": {
-                "resource_id": {
-                  "description": "Canonical resource ID in the selected context.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "resource_id"
-              ]
-            },
             "DescribeRuleEvent": {
               "description": "PostgreSQL rewrite rule event.",
               "oneOf": [
@@ -9420,105 +9696,6 @@
                 "granularity",
                 "has_predicate",
                 "flags"
-              ]
-            },
-            "DescribeReference": {
-              "description": "A retained endpoint of a catalog dependency.",
-              "oneOf": [
-                {
-                  "description": "An independently identifiable catalog object.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "object"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeObjectReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "A column within its owning relation.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "column"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeColumnReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "A constraint with a retained name.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "constraint"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeConstraintReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "An unnamed inline foreign key with a retained declaration position.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "inline_foreign_key"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeInlineForeignKeyReference",
-                  "required": [
-                    "kind"
-                  ]
-                }
-              ]
-            },
-            "DescribeColumnReference": {
-              "description": "A named column within its owning relation.",
-              "type": "object",
-              "properties": {
-                "owner_resource_id": {
-                  "description": "Canonical identity of the owning relation.",
-                  "type": "string"
-                },
-                "name": {
-                  "description": "Stored column name.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "owner_resource_id",
-                "name"
-              ]
-            },
-            "DescribeInlineForeignKeyReference": {
-              "description": "An unnamed inline foreign key within its owning table.",
-              "type": "object",
-              "properties": {
-                "owner_resource_id": {
-                  "description": "Canonical identity of the owning table.",
-                  "type": "string"
-                },
-                "slot": {
-                  "description": "Declaration slot in the owning table.",
-                  "type": "integer",
-                  "format": "uint",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "owner_resource_id",
-                "slot"
               ]
             },
             "DescribeTriggerConstraint": {
@@ -13418,6 +13595,19 @@
               "description": "Typed index storage parameter.",
               "oneOf": [
                 {
+                  "description": "GiST build buffering policy.",
+                  "type": "object",
+                  "properties": {
+                    "Buffering": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Buffering"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Integral setting.",
                   "type": "object",
                   "properties": {
@@ -13565,83 +13755,6 @@
               "required": [
                 "keys",
                 "includes"
-              ]
-            },
-            "DescribeIndexEntry": {
-              "description": "One entry in the retained index definition.",
-              "type": "object",
-              "properties": {
-                "element": {
-                  "$ref": "#/$defs/DescribeIndexElement"
-                },
-                "declared_name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "order": {
-                  "$ref": "#/$defs/DescribeIndexOrder"
-                }
-              },
-              "required": [
-                "element",
-                "order"
-              ]
-            },
-            "DescribeIndexElement": {
-              "description": "Column or expression in an index entry.",
-              "oneOf": [
-                {
-                  "description": "A column name supplied by a semantic constructor, such as a table constraint.",
-                  "type": "object",
-                  "properties": {
-                    "ColumnName": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "ColumnName"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "A column reference resolved against the indexed relation.",
-                  "type": "object",
-                  "properties": {
-                    "BoundColumn": true
-                  },
-                  "required": [
-                    "BoundColumn"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "A retained scalar expression.",
-                  "type": "object",
-                  "properties": {
-                    "Expression": true
-                  },
-                  "required": [
-                    "Expression"
-                  ],
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "DescribeIndexOrder": {
-              "description": "Effective order retained for an index entry.",
-              "oneOf": [
-                {
-                  "description": "Ascending order.",
-                  "type": "string",
-                  "const": "Asc"
-                },
-                {
-                  "description": "Descending order.",
-                  "type": "string",
-                  "const": "Desc"
-                }
               ]
             },
             "DescribeIndexDefinition": {
@@ -17742,6 +17855,36 @@
                   "description": "No relation occupies the requested name.",
                   "type": "string",
                   "const": "MissingTarget"
+                },
+                {
+                  "description": "Exclusion operator is not a search member of the operator family.",
+                  "type": "string",
+                  "const": "ExclusionFamily"
+                },
+                {
+                  "description": "Exclusion operator must be commutative.",
+                  "type": "string",
+                  "const": "ExclusionCommutator"
+                },
+                {
+                  "description": "No compatible boolean exclusion operator for element type.",
+                  "type": "string",
+                  "const": "ExclusionOperator"
+                },
+                {
+                  "description": "No compatible operator class for exclusion element.",
+                  "type": "string",
+                  "const": "ExclusionClass"
+                },
+                {
+                  "description": "Cannot determine exclusion support for access method.",
+                  "type": "string",
+                  "const": "UnknownExclusionMethod"
+                },
+                {
+                  "description": "Access method does not support exclusion constraints.",
+                  "type": "string",
+                  "const": "ExclusionMethod"
                 },
                 {
                   "description": "The visible relation is not an index.",
@@ -24960,6 +25103,36 @@
                   "description": "No relation occupies the requested name.",
                   "type": "string",
                   "const": "MissingTarget"
+                },
+                {
+                  "description": "Exclusion operator is not a search member of the operator family.",
+                  "type": "string",
+                  "const": "ExclusionFamily"
+                },
+                {
+                  "description": "Exclusion operator must be commutative.",
+                  "type": "string",
+                  "const": "ExclusionCommutator"
+                },
+                {
+                  "description": "No compatible boolean exclusion operator for element type.",
+                  "type": "string",
+                  "const": "ExclusionOperator"
+                },
+                {
+                  "description": "No compatible operator class for exclusion element.",
+                  "type": "string",
+                  "const": "ExclusionClass"
+                },
+                {
+                  "description": "Cannot determine exclusion support for access method.",
+                  "type": "string",
+                  "const": "UnknownExclusionMethod"
+                },
+                {
+                  "description": "Access method does not support exclusion constraints.",
+                  "type": "string",
+                  "const": "ExclusionMethod"
                 },
                 {
                   "description": "The visible relation is not an index.",

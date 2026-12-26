@@ -236,6 +236,27 @@ values such as `fillfactor` are left to the access method.
 Physical placement, transaction-end
 actions and server-specific storage behavior are outside offline analysis.
 
+### PostgreSQL exclusion constraints
+
+An `EXCLUDE` constraint compares columns or expressions with the operators
+specified by `WITH`. For example, this declaration prevents overlapping
+active bookings.
+
+```sql
+CREATE TABLE booking (
+    period int4range,
+    active boolean,
+    CONSTRAINT no_overlap EXCLUDE USING gist (period WITH &&)
+        WHERE (active) DEFERRABLE INITIALLY DEFERRED
+);
+```
+
+Analysis checks the index method, operator classes and comparison operators.
+Each operator must commute with itself and belong to the selected operator
+family as a search operator. An omitted method uses B-tree. Columns listed
+in `INCLUDE` do not participate in comparisons. PostgreSQL checks the rows
+at execution time.
+
 ### Remaining declaration limitations
 
 SQLite declarations currently require named types to be present in the selected
@@ -250,9 +271,6 @@ alongside NOT NULL, which must remain NOT NULL, but CREATE analysis can retain
 the last declaration instead. These CREATE limitations remain
 [#1066](https://github.com/kazuk/sql-fun/issues/1066); ADD COLUMN handles each
 dialect's nullability rules independently.
-
-PostgreSQL EXCLUDE constraint analysis remains unimplemented
-([#526](https://github.com/kazuk/sql-fun/issues/526)) and can terminate analysis.
 
 When `CREATE TABLE` or `CREATE TABLE AS` explicitly names a registered table
 access method with `USING`, schema analysis tracks the dependency for

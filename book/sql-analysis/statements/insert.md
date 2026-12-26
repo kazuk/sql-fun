@@ -29,6 +29,11 @@ unique indexes, including matching expression keys and identical partial-index
 predicates. Named constraint targets require constraint names retained in the
 schema; automatically generated database names are not inferred.
 
+PostgreSQL allows a named immediate exclusion constraint with DO NOTHING.
+Analysis currently rejects this target. See
+[#581](https://github.com/kazuk/sql-fun/issues/581) for conflict targets and
+[#1024](https://github.com/kazuk/sql-fun/issues/1024) for DO UPDATE.
+
 Explicit conflict collations and operator classes are looked up by name, using
 qualification, the search path, database encoding and index access method where
 applicable. SQLite conflict collation names are compared without case

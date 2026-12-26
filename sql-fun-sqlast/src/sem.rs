@@ -170,7 +170,9 @@ pub use self::{
         CatalogTypeIdentity, CollationDefinition, CollationIdentity, DatabaseCollation,
         OperatorClassDefinition, OperatorFamilyIdentity,
     },
-    constraint::{CheckConstraint, Constraint, PrimaryKeyConstraint},
+    constraint::{
+        CheckConstraint, Constraint, ExclusionConstraint, ExclusionOperator, PrimaryKeyConstraint,
+    },
     conversion_encoding::{DefaultConversionKey, Encoding, EncodingPair},
     create_access_method::{AccessMethodDefinition, CreateAccessMethod},
     create_base_type::{

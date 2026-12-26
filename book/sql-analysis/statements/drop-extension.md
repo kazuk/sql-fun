@@ -79,8 +79,8 @@ drop if an external table, materialized view, or index uses one of those
 methods. CASCADE removes those dependent objects. Removing a dependent index
 preserves its table unless the table is also scheduled for removal. The
 drop is rejected if it would remove a system-required builtin access method.
-Indexes backing exclusion constraints are outside this coverage while
-`EXCLUDE` analysis is pending ([#526](https://github.com/kazuk/sql-fun/issues/526)).
+If a dependent index backs an exclusion constraint, CASCADE also removes
+that constraint.
 
 An extension drop removes its [procedural language members](create-language.md).
 RESTRICT rejects the drop if a function or procedure outside the removal

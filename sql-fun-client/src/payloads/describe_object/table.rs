@@ -1,6 +1,6 @@
 use crate::payloads::{
-    DescribeConstraintReference, DescribeDefinition, DescribeMetadata,
-    DescribePrivilegeDeclaration, DescribeTypeReference,
+    DescribeConstraintReference, DescribeDefinition, DescribeIndexEntry, DescribeMetadata,
+    DescribePrivilegeDeclaration, DescribeReference, DescribeTypeReference,
 };
 
 /// Typed definition of a table.
@@ -328,10 +328,49 @@ pub enum DescribeTableConstraintKind {
     Null(DescribeNullabilityConstraint),
     /// PRIMARY KEY.
     PrimaryKey(DescribeKeyConstraint),
+    /// PostgreSQL exclusion constraint.
+    Exclusion(DescribeExclusionConstraint),
     /// UNIQUE.
     Unique(DescribeKeyConstraint),
     /// FOREIGN KEY.
     ForeignKey(DescribeForeignKeyConstraint),
+}
+
+/// Exclusion comparisons in index order and the timing of conflict checks.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
+pub struct DescribeExclusionConstraint {
+    keys: Vec<DescribeIndexEntry>,
+    operators: Vec<Option<DescribeReference>>,
+    access_method: String,
+    deferrable: bool,
+    initially_deferred: bool,
+    owned_index: Option<String>,
+    tablespace: Option<String>,
+}
+
+impl DescribeExclusionConstraint {
+    /// Construct a description from the retained exclusion declaration.
+    #[must_use]
+    pub fn new(
+        keys: Vec<DescribeIndexEntry>,
+        operators: Vec<Option<DescribeReference>>,
+        access_method: &str,
+        deferrable: bool,
+        initially_deferred: bool,
+        owned_index: Option<String>,
+        tablespace: Option<&str>,
+    ) -> Self {
+        Self {
+            keys,
+            operators,
+            access_method: access_method.to_owned(),
+            deferrable,
+            initially_deferred,
+            owned_index,
+            tablespace: tablespace.map(str::to_owned),
+        }
+    }
 }
 
 /// Retained definition shared by primary and unique keys.

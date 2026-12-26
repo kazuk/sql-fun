@@ -7,7 +7,7 @@ pub(super) use self::ddl::ConstraintIndex;
 pub(crate) use self::target::IndexTargetBehavior;
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
 
-use crate::sem::{CatalogNameLookup, TableId};
+use crate::sem::{CatalogNameLookup, IndexStorageParameter, TableId};
 
 use crate::{
     catalog_objects::Table,
@@ -141,12 +141,28 @@ impl IndexOperatorClass {
 pub struct IndexElementWithOrder {
     element: IndexElement,
     operator_class: Option<Box<IndexOperatorClass>>,
+    collation: Option<Box<CatalogNameLookup>>,
+    nulls_first: Option<bool>,
+    options: IVec<IndexStorageParameter>,
     col_name: Option<String>,
     order: SortOrder,
 }
 
 impl IndexElementWithOrder {
-    fn resolved_class(&self) -> Option<&FullName> {
+    /// Explicit collation and its lookup outcome.
+    pub fn collation(&self) -> Option<&CatalogNameLookup> {
+        self.collation.as_deref()
+    }
+    /// Explicit null placement, if given.
+    pub const fn nulls_first(&self) -> Option<bool> {
+        self.nulls_first
+    }
+    /// Operator class parameters in declaration order.
+    pub fn class_options(&self) -> impl Iterator<Item = &IndexStorageParameter> {
+        self.options.iter()
+    }
+    /// The effective class selected for this key.
+    pub fn resolved_class(&self) -> Option<&FullName> {
         self.operator_class.as_deref()?.resolved_name()
     }
 
@@ -171,6 +187,9 @@ impl IndexElementWithOrder {
         Self {
             element: element.clone(),
             operator_class: None,
+            collation: None,
+            nulls_first: None,
+            options: IVec::default(),
             col_name: col_name.clone(),
             order,
         }
@@ -642,6 +661,13 @@ impl CreateIndex {
 
     pub(crate) const fn mark_constraint_owned(&mut self) {
         self.constraint_owned = true;
+    }
+
+    pub(crate) fn overlapping_include(&self) -> bool {
+        let mut names: std::collections::HashSet<_> = self.key_column_names().collect();
+        self.includes()
+            .filter_map(|item| item.element.column_name())
+            .any(|name| !names.insert(name))
     }
 
     pub(crate) fn key_column_names(&self) -> impl Iterator<Item = &ColumnName> {

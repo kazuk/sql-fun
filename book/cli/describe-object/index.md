@@ -49,7 +49,9 @@ Check `relation.status` before following its object reference. The
 The optional `owning_constraint` identifies the constraint and `predicate`
 holds the filter expression when retained. In `settings`, `access_method`
 names the method, `storage_parameters` maps names to tagged Integer,
-Boolean or Real values, and `statistics_targets` pairs each `column`
+Boolean, Real or Buffering values. For GiST, `Buffering` records the
+requested build policy (`auto`, `on` or `off`). The `statistics_targets`
+list pairs each `column`
 number with its statistics `target`.
 
 Each entry gives its `element` (ColumnName, BoundColumn or Expression),

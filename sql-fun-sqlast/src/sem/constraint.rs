@@ -1,11 +1,15 @@
 mod check;
 mod ddl;
+mod exclusion;
 mod foreign;
 mod primary;
 mod unique;
 
 pub use self::{
-    check::CheckConstraint, foreign::ForeignKeyConstraint, primary::PrimaryKeyConstraint,
+    check::CheckConstraint,
+    exclusion::{ExclusionConstraint, ExclusionOperator},
+    foreign::ForeignKeyConstraint,
+    primary::PrimaryKeyConstraint,
     unique::UniqueConstraint,
 };
 use crate::{
@@ -29,6 +33,8 @@ pub enum Constraint {
     NotNull(ColumnNullabilityConstraint, bool),
     /// primary key constraint
     PrimaryKey(PrimaryKeyConstraint),
+    /// Exclusion constraint and its supporting index.
+    Exclusion(Box<ExclusionConstraint>),
     /// unique constraint
     Unique(UniqueConstraint),
     /// foreign key constraint
@@ -41,6 +47,7 @@ impl Constraint {
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
         match self {
+            Self::Exclusion(value) => value.visit(visitor),
             Self::Check(value) => value.expression().visit(visitor),
             Self::Foreign(value) => value.visit_references(visitor),
             _ => Ok(()),
@@ -124,6 +131,7 @@ impl Constraint {
             match self {
                 Self::NotNull(_, applicable) => *applicable,
                 Self::PrimaryKey(key) => key.can_apply(),
+                Self::Exclusion(value) => value.valid(),
                 Self::Unique(key) => key.can_apply(),
                 _ => true,
             }
@@ -151,6 +159,7 @@ impl Constraint {
             Self::Check(value) => value.rename_column(rename)?,
             Self::NotNull(value, _) => value.rename_column(rename, owned),
             Self::PrimaryKey(value) => value.rename_column(rename, owned),
+            Self::Exclusion(value) => value.rename_column(rename)?,
             Self::Unique(value) => value.rename_column(rename, owned),
             Self::Foreign(value) => value.rename_column(rename, owned),
         }
@@ -160,7 +169,11 @@ impl Constraint {
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         match self {
             Self::NotNull(value, _) => value.rename_relation(old, new),
-            Self::PrimaryKey(_) | Self::Unique(_) | Self::Foreign(_) | Self::Check(_) => (),
+            Self::Exclusion(_)
+            | Self::PrimaryKey(_)
+            | Self::Unique(_)
+            | Self::Foreign(_)
+            | Self::Check(_) => (),
         }
     }
 
@@ -168,7 +181,9 @@ impl Constraint {
         match self {
             Self::PrimaryKey(key) => key.keys().to_vec(),
             Self::Unique(key) => key.key_columns(),
-            Self::Foreign(_) | Self::Check(_) | Self::NotNull(..) => Vec::new(),
+            Self::Exclusion(_) | Self::Foreign(_) | Self::Check(_) | Self::NotNull(..) => {
+                Vec::new()
+            }
         }
     }
 
@@ -188,9 +203,17 @@ impl Constraint {
         }
     }
 
+    pub(crate) const fn is_index_backed(&self) -> bool {
+        matches!(
+            self,
+            Self::PrimaryKey(_) | Self::Unique(_) | Self::Exclusion(_)
+        )
+    }
+
     pub(crate) fn key_identity(&self) -> Option<String> {
         match self {
             Self::PrimaryKey(key) => Some(key.catalog_identity()),
+            Self::Exclusion(value) => Some(value.identity()),
             Self::Unique(key) => Some(key.catalog_identity()),
             _ => None,
         }
@@ -231,7 +254,7 @@ impl Constraint {
                     && key.keys().iter().all(|name| columns.contains(name))
             }
             Self::Unique(key) => key.matches_columns(columns),
-            Self::Foreign(_) | Self::Check(_) | Self::NotNull(..) => false,
+            Self::Exclusion(_) | Self::Foreign(_) | Self::Check(_) | Self::NotNull(..) => false,
         }
     }
 
@@ -268,6 +291,7 @@ impl Constraint {
     pub(crate) fn rename_index_backed_constraint(&mut self, name: &str) -> bool {
         match self {
             Self::PrimaryKey(key) => key.rename(name),
+            Self::Exclusion(value) => value.rename(name),
             Self::Unique(key) => key.rename(name),
             _ => return false,
         }
@@ -320,6 +344,7 @@ impl Constraint {
             Self::Check(check) => check.name(),
             Self::NotNull(value, _) => value.name().unwrap_or_default(),
             Self::PrimaryKey(pk) => pk.name(),
+            Self::Exclusion(value) => value.name(),
             Self::Unique(u) => u.name(),
             Self::Foreign(f) => f.name(),
         }
@@ -333,6 +358,7 @@ impl Constraint {
         match self {
             Self::Check(_) | Self::NotNull(..) => Ok(Vec::new()),
             Self::PrimaryKey(pk) => pk.implicit_changes(table),
+            Self::Exclusion(value) => Ok(vec![ImplicitChange::from(value.backing_index(table))]),
             Self::Unique(u) => u.implicit_changes(table),
             Self::Foreign(f) => f.implicit_changes(),
         }
@@ -451,6 +477,7 @@ impl Constraint {
                         .iter()
                         .any(|name| change.matches_name(context, name))
             }
+            Self::Exclusion(value) => owned && value.index().depends_on_column(context, change)?,
             Self::Unique(key) => {
                 owned
                     && key

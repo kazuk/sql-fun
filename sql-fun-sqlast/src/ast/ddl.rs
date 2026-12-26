@@ -822,3 +822,57 @@ impl AstColumn {
         column
     }
 }
+
+impl TableConstraint {
+    pub(crate) fn exclusion_index(&self, table: &str) -> Index {
+        let extras = &self.extras;
+        let includes = extras
+            .include
+            .iter()
+            .map(|column| IndexExpression {
+                name: Some(column.clone()),
+                alias: None,
+                expression: None,
+                collation: Name::from_parts(&[]),
+                operator_class: Name::from_parts(&[]),
+                options: Vec::new(),
+                descending: None,
+                using_order: false,
+                nulls_first: None,
+            })
+            .collect();
+        let mut index = Index::new(
+            self.name.as_deref().unwrap_or_default(),
+            AstRelation::local(table),
+            extras
+                .exclusions
+                .iter()
+                .map(|element| element.expression.clone())
+                .collect(),
+            includes,
+            false,
+            extras.predicate.clone(),
+            extras.options.clone(),
+            extras.access_method.as_deref().unwrap_or("btree"),
+        );
+        index.tablespace = extras.tablespace.clone().unwrap_or_default();
+        index
+    }
+
+    pub(crate) fn exclusion_operators(&self) -> impl Iterator<Item = &Name> {
+        self.extras
+            .exclusions
+            .iter()
+            .map(|element| &element.operator)
+    }
+}
+
+impl Index {
+    pub(crate) fn tablespace(&self) -> Option<&str> {
+        if self.tablespace.is_empty() {
+            None
+        } else {
+            Some(&self.tablespace)
+        }
+    }
+}

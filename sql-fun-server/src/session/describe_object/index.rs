@@ -150,7 +150,7 @@ impl DescribeTarget for IndexTarget<'_> {
     }
 }
 
-fn entry(
+pub(super) fn entry(
     catalog: &dyn BaseParseContext,
     value: &IndexElementWithOrder,
 ) -> Result<DescribeIndexEntry, JsonRpcError> {
@@ -174,8 +174,9 @@ fn entry(
     ))
 }
 
-const fn storage_value(value: &IndexStorageValue) -> DescribeIndexStorageValue {
+fn storage_value(value: &IndexStorageValue) -> DescribeIndexStorageValue {
     match value {
+        IndexStorageValue::Buffering(value) => DescribeIndexStorageValue::Buffering(value.clone()),
         IndexStorageValue::Integer(value) => DescribeIndexStorageValue::integer(*value),
         IndexStorageValue::Boolean(value) => DescribeIndexStorageValue::boolean(*value),
         IndexStorageValue::Real(value) => DescribeIndexStorageValue::real(*value),

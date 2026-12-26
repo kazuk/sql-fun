@@ -422,6 +422,7 @@ fn declared_function_properties(
 }
 
 #[rstest::rstest]
+// PostgreSQL 17 case removed after timeout in e8b7c95e1de745785523ad5bde4c28e3f521cff3.
 #[case::postgres18("18")]
 fn extracted_builtin_rules_reach_production_analysis(
     #[case] version: &str,

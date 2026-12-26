@@ -30,6 +30,12 @@ These statements leave the search path used for subsequent schema statements
 and application queries unchanged. Configure the analysis search path through
 the datasource independently of the session that produced the dump.
 
+In the [Citus Columnar script](../../postgres-extensions/citus.md),
+`SET search_path TO columnar` precedes unqualified table declarations.
+Later statements cannot resolve `columnar.chunk` or the tables under
+`columnar_internal` after the schema rename
+([#1936](https://github.com/kazuk/sql-fun/issues/1936)).
+
 Other settings still require one expression. General RESET, DEFAULT,
 FROM CURRENT, transaction options and multiargument forms may be parsed
 without completing analysis.

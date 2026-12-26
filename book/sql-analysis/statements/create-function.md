@@ -151,6 +151,10 @@ Specifying the same attribute more than once reports
 [`alter_function_duplicate_attribute`](../../diagnostics/alter_function_duplicate_attribute.md).
 Analysis continues after a rejected change using the existing definition.
 
+PostgreSQL accepts `ALTER FUNCTION f SET SCHEMA target_schema;` when the
+function name is unambiguous. sql-fun stops during conversion of this
+statement ([#1937](https://github.com/kazuk/sql-fun/issues/1937)).
+
 ## ALTER PROCEDURE
 
 Use the procedure's schema and input argument types to select one overload.

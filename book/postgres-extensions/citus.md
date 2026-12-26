@@ -3,8 +3,8 @@
 ## Tested versions
 
 This check used [Citus v14.0.0](https://github.com/citusdata/citus/releases/tag/v14.0.0),
-the PostgreSQL 18.7 builtin catalog and the sql-fun CLI and server from
-[57cf03c3](https://github.com/kazuk/sql-fun/tree/57cf03c3).
+the PostgreSQL 18 builtin catalog and sql-fun
+[7f5790ac8](https://github.com/kazuk/sql-fun/tree/7f5790ac8).
 The Debian package supplies two extensions, `citus` and `citus_columnar`.
 Each control file selects SQL version `14.0-1` and schema `pg_catalog`.
 Neither lists a required extension.
@@ -51,44 +51,42 @@ do
 done
 ```
 
-The builtin check returned `n` of type `pg_catalog.int4`. **Initialization
-failed** before sql-fun could analyze the query at the extensions level.
-To check Columnar separately, change the extension name to
-`citus_columnar` and repeat both commands.
+The builtin check returns `n` of type `pg_catalog.int4`. Both extensions fail
+during initialization, before sql-fun can analyze the query. To check Columnar,
+change the extension name to `citus_columnar` and repeat both commands.
 
-- Citus reported `unexpected input :top-level PostgreSQL statement`.
-  Line 39 of `citus--8.0-1.sql` uses
-  [ALTER TABLE … SET SCHEMA](../sql-analysis/statements/alter-table.md)
-  to move `citus.pg_dist_partition` into `pg_catalog`
-  ([#1747](https://github.com/kazuk/sql-fun/issues/1747)). Current versions
-  analyze the move and resolve the table in the next index declaration.
-  In earlier isolated checks,
-  the script through line 1576 produced semantic errors. Adding the
-  [function rename](../sql-analysis/statements/create-function.md#alter-function)
-  on lines 1577–1578 stopped SQL conversion
-  ([#1799](https://github.com/kazuk/sql-fun/issues/1799)). Current versions
-  support this rename. Full package compatibility remains unverified.
-- Columnar reported `unexpected input :VariableSetStmt.args len!=1`.
-  Line 116 of `citus_columnar--11.1-1.sql` uses
-  [RESET search_path](../sql-analysis/statements/set.md)
-  ([#1748](https://github.com/kazuk/sql-fun/issues/1748)). Current versions
-  analyze this reset and the [schema rename](../sql-analysis/statements/alter-schema.md)
-  on line 256.
+### Citus
 
-To reproduce each failure at the installation version, add
-`version = "8.0-1"` for `citus` or `version = "11.1-1"` for
-`citus_columnar` alongside `name` in the extension entry.
+With the default version `14.0-1`, sql-fun reports
+`unexpected input :top-level PostgreSQL statement`. The first statement
+that stops conversion is line 9 of `citus--8.3-1--9.0-1.sql`
+([#1937](https://github.com/kazuk/sql-fun/issues/1937)).
 
-## Limitations and validation evidence
+```sql
+ALTER FUNCTION citus.find_groupid_for_node SET SCHEMA citus_internal;
+```
 
-Neither extension provided a context for object inspection. The
-[Citus examples](https://docs.citusdata.com/) remain unverified, including
-table creation, inserts, joins and calls to `create_distributed_table`
-and `create_reference_table`. Routine resolution, changes to table metadata
-and restrictions on distributed tables are separate questions. The
-Columnar check could not establish whether `USING columnar` resolves.
+To see the earlier errors, select `extensions = [{ name = "citus", version = "8.0-1" }]`
+in the datasource. In `citus--8.0-1.sql`, the view on line 958 and the
+`CHECK` constraint on line 1136 both compare `noderole = 'primary'`.
+sql-fun treats the literal as `pg_catalog.text` and cannot resolve equality
+with `pg_catalog.noderole`. Each comparison reports
+`binary_operator_overload_resolution_failed` and `undefined_operator`
+([#1935](https://github.com/kazuk/sql-fun/issues/1935)).
 
-See the [validation record][record]
-for the isolated checks and diagnostics.
+### Citus Columnar
 
-[record]: https://github.com/kazuk/sql-fun/issues/1738#issuecomment-7884047182
+In `citus_columnar--11.1-1.sql`, line 146 reports
+`invalid_privilege_declaration` because `REVOKE SELECT ON columnar.chunk FROM PUBLIC`
+cannot find the table. The views on lines 341, 350, 357 and 367 cannot find
+`options`, `stripe`, `chunk_group` and `chunk` in `columnar_internal`.
+They report `relation_not_found` and `column_not_found_in_source`
+([#1936](https://github.com/kazuk/sql-fun/issues/1936)).
+
+## Unverified behavior
+
+The Citus upgrade statements after the conversion failure remain unchecked.
+Neither extension initialized, so object inspection, `USING columnar` and the
+[Citus examples](https://docs.citusdata.com/) remain unverified. These include
+table creation, inserts, joins and the effects of `create_distributed_table`
+and `create_reference_table` on table metadata and query restrictions.

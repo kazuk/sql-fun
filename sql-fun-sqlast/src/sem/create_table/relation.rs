@@ -6,15 +6,15 @@ use crate::{
     },
     catalog_objects::Table as CatalogTable,
     context::{ParseContext, dependency::DependencyIdentity},
-    names::{AliasName, ColumnName, FullName, OperatorName, TableName},
+    names::{AliasName, ColumnName, ConstraintName, FullName, OperatorName, TableName},
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
         ColumnCollection, ColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
         ColumnNullabilityConstraint, ColumnReferenceExpr, ColumnRename, CommonType, Constraint,
         CreateTable, DeclarationCollation, DistinctExpr, ForeignTableDefinition, ForeignTableId,
         IndexStorageChange, IndexStorageParameter, ScalarAnalysisContext, SemScalarExpr,
-        SemanticVisitor, SemanticVisitorMut, TableExpression, TableId, TriggerGranularity,
-        TriggerIdentity, TypeReference, WithTypmod,
+        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TableExpression, TableId,
+        TriggerGranularity, TriggerIdentity, TypeReference, WithTypmod,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -277,19 +277,90 @@ impl<C: ParseContext> SemanticVisitor for PartitionExpression<'_, C> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InheritedDeclarations {
     columns: HashSet<ColumnName>,
-    checks: HashSet<String>,
+    checks: HashSet<ConstraintName>,
     required: HashSet<ColumnName>,
 }
 
-impl ColumnDefinition {
-    pub(crate) fn can_merge_inherited(&self, parent: &Self, context: &impl ParseContext) -> bool {
+impl InheritanceSource<'_> {
+    pub(crate) fn can_merge_inherited(
+        child: &ColumnDefinition,
+        parent: &ColumnDefinition,
+        context: &impl ParseContext,
+    ) -> bool {
         same_attribute(
-            self,
+            child,
             parent.get_type(),
             parent.requested_type(),
             parent.declaration_collation(),
             context,
         )
+    }
+}
+
+pub(crate) struct InheritanceSource<'a> {
+    name: &'a FullName,
+    parents: &'a [DependencyIdentity],
+    columns: &'a ColumnCollection,
+    checks: Vec<&'a CheckConstraint>,
+    origins: Option<&'a InheritedDeclarations>,
+}
+
+impl<'a> InheritanceSource<'a> {
+    pub(crate) const fn name(&self) -> &FullName {
+        self.name
+    }
+    pub(crate) const fn columns(&self) -> &ColumnCollection {
+        self.columns
+    }
+    pub(crate) const fn parents(&self) -> &[DependencyIdentity] {
+        self.parents
+    }
+    pub(crate) const fn origins(&self) -> Option<&InheritedDeclarations> {
+        self.origins
+    }
+
+    pub(crate) fn get(context: &'a impl ParseContext, id: &DependencyIdentity) -> Option<Self> {
+        match id {
+            DependencyIdentity::Table(id) => {
+                let (name, table) = context.get_table_by_id(*id)?;
+                Some(Self {
+                    name,
+                    parents: if table.partition_parent().is_some() {
+                        &[]
+                    } else {
+                        table.parents()
+                    },
+                    columns: table.declared_columns(),
+                    checks: table.checks().collect(),
+                    origins: table.definition().origins(),
+                })
+            }
+            DependencyIdentity::ForeignTable(id) => {
+                let binding = context.foreign_table_binding(*id)?;
+                let table = binding.definition();
+                Some(Self {
+                    name: binding.name(),
+                    parents: table.parents(),
+                    columns: table.columns(),
+                    checks: table.checks().iter().collect(),
+                    origins: Some(table.origins()),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn check(&self, name: &ConstraintName) -> Option<&CheckConstraint> {
+        self.checks
+            .iter()
+            .copied()
+            .find(|c| c.name() == name.as_str() && !c.no_inherit())
+    }
+
+    pub(crate) fn required(&self, name: &ColumnName) -> bool {
+        self.columns
+            .get_column_def(name)
+            .is_some_and(|c| c.has_inheritable_not_null())
     }
 }
 
@@ -312,10 +383,10 @@ impl InheritedDeclarations {
     pub(crate) fn inherited_required(&self, name: &ColumnName) -> bool {
         self.required.contains(name)
     }
-    pub(crate) fn inherit_check(&mut self, name: &str) {
+    pub(crate) fn inherit_check(&mut self, name: &ConstraintName) {
         self.checks.insert(name.to_owned());
     }
-    pub(crate) fn release_check(&mut self, name: &str) -> bool {
+    pub(crate) fn release_check(&mut self, name: &ConstraintName) -> bool {
         self.checks.remove(name)
     }
 
@@ -324,53 +395,19 @@ impl InheritedDeclarations {
         parents: &[DependencyIdentity],
         context: &impl ParseContext,
     ) {
-        self.columns.retain(|name| {
-            parents.iter().any(|id| match id {
-                DependencyIdentity::Table(id) => context
-                    .get_table_by_id(*id)
-                    .is_some_and(|(_, t)| t.declared_columns().has_column(name)),
-                DependencyIdentity::ForeignTable(id) => context
-                    .foreign_table_by_id(*id)
-                    .is_some_and(|t| t.columns().has_column(name)),
-                _ => false,
-            })
-        });
-        self.required.retain(|name| {
-            parents.iter().any(|id| {
-                match id {
-                    DependencyIdentity::Table(id) => context
-                        .get_table_by_id(*id)
-                        .map(|(_, t)| t.declared_columns()),
-                    DependencyIdentity::ForeignTable(id) => {
-                        context.foreign_table_by_id(*id).map(|t| t.columns())
-                    }
-                    _ => None,
-                }
-                .is_some_and(|columns| {
-                    columns
-                        .get_column_def(name)
-                        .is_some_and(ColumnDefinition::has_inheritable_not_null)
-                })
-            })
-        });
-        self.checks.retain(|name| {
-            parents.iter().any(|id| match id {
-                DependencyIdentity::Table(id) => context
-                    .get_table_by_id(*id)
-                    .is_some_and(|(_, t)| t.checks().any(|c| c.name() == name && !c.no_inherit())),
-                DependencyIdentity::ForeignTable(id) => {
-                    context.foreign_table_by_id(*id).is_some_and(|t| {
-                        t.checks()
-                            .iter()
-                            .any(|c| c.name() == name && !c.no_inherit())
-                    })
-                }
-                _ => false,
-            })
-        });
+        let sources = parents
+            .iter()
+            .filter_map(|id| InheritanceSource::get(context, id))
+            .collect::<Vec<_>>();
+        self.columns
+            .retain(|name| sources.iter().any(|p| p.columns.has_column(name)));
+        self.required
+            .retain(|name| sources.iter().any(|p| p.required(name)));
+        self.checks
+            .retain(|name| sources.iter().any(|p| p.check(name).is_some()));
     }
 
-    pub(crate) fn rename_check(&mut self, old: &str, new: &str) {
+    pub(crate) fn rename_check(&mut self, old: &ConstraintName, new: &ConstraintName) {
         if self.checks.remove(old) {
             self.checks.insert(new.to_owned());
         }
@@ -417,6 +454,7 @@ impl InheritedDeclarations {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Relation {
     inherited: InheritedDeclarations,
+    foreign_alter_sources: Vec<SourcePathWithSpan>,
     parents: Vec<DependencyIdentity>,
     of_type: Option<TypeReference>,
     unlogged: bool,
@@ -1186,7 +1224,9 @@ impl CreateTable {
                     .push(format!("conflicting inherited check {}", check.name()));
                 continue;
             }
-            relation.inherited.checks.insert(check.name().to_owned());
+            relation
+                .inherited
+                .inherit_check(&ConstraintName::from(check.name()));
             self.record_declared_constraint(&Constraint::check(&check))?;
         }
         Ok(())
@@ -1220,30 +1260,23 @@ fn inline_checks(columns: &ColumnCollection) -> impl Iterator<Item = CheckConstr
         .map(CheckConstraint::from_foreign_inline)
 }
 
-// Rebind an already validated expression without a diagnostic-producing
-// ParseContext. This is also used by read-only frozen catalog lookups.
-struct PartitionRow {
-    id: TableId,
-    alias: AliasName,
-    columns: ColumnCollection,
-}
-impl CheckConstraint {
+impl InheritanceSource<'_> {
     pub(crate) fn bind_inherited(
-        &self,
+        parent: &CheckConstraint,
         owner: &DependencyIdentity,
         context: &impl ParseContext,
-    ) -> Result<Self, AnalysisError> {
+    ) -> Result<CheckConstraint, AnalysisError> {
         match owner {
             DependencyIdentity::Table(id) => {
                 let (_, table) = context.get_table_by_id(*id).expect("visible child");
-                PartitionRow::new(table.definition()).bind(self.clone())
+                PartitionRow::new(table.definition()).bind(parent.clone())
             }
             DependencyIdentity::ForeignTable(id) => {
                 let binding = context
                     .foreign_table_binding(*id)
                     .expect("visible foreign child");
                 let table = binding.definition().for_alter_analysis(binding.name());
-                let mut check = self.clone();
+                let mut check = parent.clone();
                 check.bind_foreign_row();
                 check.walk(&mut table.destination_row(None))?;
                 Ok(check)
@@ -1253,6 +1286,13 @@ impl CheckConstraint {
     }
 }
 
+// Rebind an already validated expression without a diagnostic-producing
+// ParseContext. This is also used by read-only frozen catalog lookups.
+struct PartitionRow {
+    id: TableId,
+    alias: AliasName,
+    columns: ColumnCollection,
+}
 impl PartitionRow {
     fn new(table: &CreateTable) -> Self {
         Self {
@@ -2097,6 +2137,16 @@ pub struct TypedTableChange {
 }
 
 impl CreateTable {
+    pub(crate) fn record_foreign_alter(&mut self, source: &SourcePathWithSpan) {
+        source.append_distinct(&mut self.relation.get_or_insert_default().foreign_alter_sources);
+    }
+
+    pub(crate) fn foreign_alter_sources(&self) -> &[SourcePathWithSpan] {
+        self.relation
+            .as_ref()
+            .map_or(&[], |relation| relation.foreign_alter_sources.as_slice())
+    }
+
     pub(crate) fn origins(&self) -> Option<&InheritedDeclarations> {
         Some(&self.relation.as_ref()?.inherited)
     }

@@ -6,7 +6,7 @@ use crate::{
     sem::{
         AnalysisError, CheckConstraint, ColumnCollection, ForeignTableDefinition, ForeignTableId,
         InheritedDeclarations, MissingForeignServer, OwnerSpecification, PartitionChange,
-        SemanticVisitor, TablePartitionBound, TriggerReferences, TypeStorage,
+        SemanticVisitor, SourcePathWithSpan, TablePartitionBound, TriggerReferences, TypeStorage,
     },
 };
 
@@ -18,6 +18,14 @@ pub struct ForeignTable(
 );
 
 impl ForeignTable {
+    /// Source locations of parent alterations that changed this foreign table.
+    pub fn inherited_alter_sources(&self) -> &[SourcePathWithSpan] {
+        self.0.inherited_alter_sources()
+    }
+    pub(crate) fn record_inherited_alter(&mut self, source: &SourcePathWithSpan) {
+        self.0.record_inherited_alter(source);
+    }
+
     pub(crate) const fn origins(&self) -> &InheritedDeclarations {
         self.0.origins()
     }

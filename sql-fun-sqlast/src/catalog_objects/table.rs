@@ -26,6 +26,14 @@ use crate::{
 pub struct Table(CreateTable);
 
 impl Table {
+    /// Changes inherited from foreign parents, which have no ordinary ALTER statement.
+    pub fn foreign_alter_sources(&self) -> &[SourcePathWithSpan] {
+        self.0.foreign_alter_sources()
+    }
+    pub(crate) fn record_foreign_alter(&mut self, source: &SourcePathWithSpan) {
+        self.0.record_foreign_alter(source);
+    }
+
     pub(crate) fn set_origins(&mut self, origins: &InheritedDeclarations) {
         self.0.set_origins(origins);
     }

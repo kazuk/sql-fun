@@ -23,9 +23,9 @@ use crate::{
         ActivationOutcome, AlterForeignTable, AlterObjSubCommand, AlterTable, AnalysisError,
         AnalysisProblem, ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome,
         CreateIndex, CreateTrigger, DescendantChange, DropTable, ExtensionMembershipChange,
-        ForeignTableId, Kind, OwnershipIdentity, PartitionChange, PartitionChild, SemAst,
-        SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
-        expand_relation_search_path, problem::CreationProblem,
+        ForeignTableId, InheritedDeclarations, Kind, OwnershipIdentity, PartitionChange,
+        PartitionChild, SemAst, SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity,
+        TriggerIdentity, expand_relation_search_path, problem::CreationProblem,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -1416,7 +1416,7 @@ impl SchemaFileContext {
         }
         if let Some(rename) = alter_table.column_rename_change() {
             return self
-                .apply_column_rename(alter_table, rename)
+                .apply_column_rename(alter_table, rename, history)
                 .map_err(Into::into);
         }
         let table_name = alter_table.table();
@@ -1761,7 +1761,7 @@ impl SchemaFileContext {
                 if let DescendantChange::Ordinary(child) = change {
                     self.validate_alter_pass(child)?;
                 } else {
-                    self.publish_descendants(std::slice::from_ref(change))?;
+                    self.publish_descendants(std::slice::from_ref(change), Some(statement))?;
                 }
             }
             if let Some(id) = statement.table_id()
@@ -1781,38 +1781,77 @@ impl SchemaFileContext {
     pub(crate) fn publish_descendants(
         &mut self,
         changes: &[DescendantChange],
+        parent: Option<&AlterTable>,
     ) -> Result<(), AnalysisError> {
         for change in changes {
             match change {
-                DescendantChange::Ordinary(table) => {
-                    self.prepare_alter_table(table, None)
-                        .expect("validated descendant alteration");
-                }
-                DescendantChange::Foreign(change) => {
-                    if let AlterForeignTable::Apply(table, actions) = change.as_ref() {
-                        actions.publish(table, self)?;
-                    }
-                }
-                DescendantChange::Origins(DependencyIdentity::Table(id), origins) => {
-                    let (name, table) = self.get_table_by_id(*id).expect("validated descendant");
-                    let name = name.clone();
-                    let mut table = table.clone();
-                    table.set_origins(origins);
-                    self.inner.catalog.store_table(&name, &table);
-                }
-                DescendantChange::Origins(DependencyIdentity::ForeignTable(id), origins) => {
-                    let binding = self
-                        .foreign_table_binding(*id)
-                        .expect("validated foreign descendant");
-                    let name = binding.name().clone();
-                    let mut table = binding.definition().clone();
-                    table.set_origins(origins);
-                    self.inner.catalog.foreign_tables.insert(&name, table);
-                }
-                _ => unreachable!("inheritance relation"),
+                DescendantChange::Ordinary(table) => self.publish_ordinary_child(table),
+                DescendantChange::Foreign(change) => self.publish_foreign_child(change)?,
+                DescendantChange::Origins(id, origins) => self.publish_origins(id, origins),
+                DescendantChange::Cause(id, source) => self.record_parent_alter(id, parent, source),
             }
         }
         Ok(())
+    }
+
+    fn publish_ordinary_child(&mut self, table: &AlterTable) {
+        self.prepare_alter_table(table, None)
+            .expect("validated descendant alteration");
+    }
+
+    fn publish_foreign_child(&mut self, change: &AlterForeignTable) -> Result<(), AnalysisError> {
+        let AlterForeignTable::Apply(table, actions) = change else {
+            unreachable!("validated foreign change")
+        };
+        actions.publish(table, self)
+    }
+
+    fn update_ordinary_child(&mut self, id: TableId, update: impl FnOnce(&mut Table)) {
+        let (name, table) = self.get_table_by_id(id).expect("validated descendant");
+        let name = name.clone();
+        let mut table = table.clone();
+        update(&mut table);
+        self.inner.catalog.store_table(&name, &table);
+    }
+
+    fn update_foreign_child(&mut self, id: ForeignTableId, update: impl FnOnce(&mut ForeignTable)) {
+        let binding = self
+            .foreign_table_binding(id)
+            .expect("validated foreign descendant");
+        let name = binding.name().clone();
+        let mut table = binding.definition().clone();
+        update(&mut table);
+        self.inner.catalog.foreign_tables.insert(&name, table);
+    }
+
+    fn publish_origins(&mut self, id: &DependencyIdentity, origins: &InheritedDeclarations) {
+        match id {
+            DependencyIdentity::Table(id) => {
+                self.update_ordinary_child(*id, |t| t.set_origins(origins))
+            }
+            DependencyIdentity::ForeignTable(id) => {
+                self.update_foreign_child(*id, |t| t.set_origins(origins))
+            }
+            _ => unreachable!("inheritance relation"),
+        }
+    }
+
+    fn record_parent_alter(
+        &mut self,
+        id: &DependencyIdentity,
+        parent: Option<&AlterTable>,
+        source: &SourcePathWithSpan,
+    ) {
+        match id {
+            DependencyIdentity::Table(id) => self.update_ordinary_child(*id, |t| match parent {
+                Some(statement) => t.record_cascade_source(statement),
+                None => t.record_foreign_alter(source),
+            }),
+            DependencyIdentity::ForeignTable(id) => {
+                self.update_foreign_child(*id, |t| t.record_inherited_alter(source))
+            }
+            _ => unreachable!("inheritance relation"),
+        }
     }
 
     fn publish_alter(&mut self, statement: &AlterTable) {
@@ -1820,7 +1859,7 @@ impl SchemaFileContext {
         for pass in statement.passes().iter().filter(|pass| !pass.is_no_op()) {
             self.prepare_alter_table(pass, history.take())
                 .expect("validated ALTER TABLE failed during final application");
-            self.publish_descendants(pass.descendants())
+            self.publish_descendants(pass.descendants(), Some(statement))
                 .expect("validated descendants");
         }
     }

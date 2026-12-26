@@ -12,6 +12,7 @@ impl SchemaFileContext {
         &mut self,
         alteration: &AlterTable,
         rename: &ColumnRename,
+        history: Option<&AlterTable>,
     ) -> Result<(), AnalysisError> {
         let Some(target) = alteration.resolved_target(self) else {
             return AnalysisError::raise_unexpected_none("applicable column rename target");
@@ -22,7 +23,7 @@ impl SchemaFileContext {
         // Capture owners before the dependency target and the stored column name diverge.
         let sequences = self.sequences_owned_by(&target);
         let previous = table.clone();
-        table.stage_alter(alteration)?;
+        table.stage_alter_pass(alteration, history)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
         self.inner

@@ -174,7 +174,7 @@ impl<'a> TableAlterRequest<'a> {
                 return Ok(result);
             };
             if let Some(id) = table.table_id()
-                && ast.local_not_null(context, &DependencyIdentity::table(id))
+                && RelationAlteration::local_not_null(ast, context, &DependencyIdentity::table(id))
             {
                 table.set_local_not_null();
             }
@@ -190,7 +190,9 @@ impl<'a> TableAlterRequest<'a> {
             if !types && (self.publish || schedule.len() > 1 || plan.is_some()) {
                 let validation = context.validate_alter_pass(&table).and_then(|()| {
                     if let Some(plan) = plan {
-                        plan.stage(self, context, table.descendants_mut())?;
+                        let mut changes = Vec::new();
+                        plan.stage(self, context, &mut changes)?;
+                        table.set_descendants(changes);
                     }
                     Ok(())
                 });

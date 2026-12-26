@@ -14,7 +14,7 @@ pub use self::{
 };
 pub(crate) use self::{
     generated_sequences::GeneratedSequences,
-    relation::{InheritedDeclarations, Relation, Strategy},
+    relation::{InheritanceSource, InheritedDeclarations, Relation, Strategy},
 };
 use crate::names::ConstraintName;
 
@@ -1985,9 +1985,7 @@ impl CreateTable {
         new: &ConstraintName,
     ) -> Result<(), AnalysisError> {
         if let Some(relation) = &mut self.relation {
-            relation
-                .origins_mut()
-                .rename_check(old.as_str(), new.as_str());
+            relation.origins_mut().rename_check(old, new);
         }
         if let Some(mut constraint) = self.constraints.remove(old) {
             constraint.rename_unindexed(new)?;

@@ -53,9 +53,20 @@ parents. `ALTER TABLE ONLY parent DROP COLUMN label` keeps the column in each
 direct child as a local column. You cannot use `ONLY` to add or rename a
 column on a parent with children.
 
+A new column's `UNIQUE`, `PRIMARY KEY` and `REFERENCES` constraints apply
+only to the parent. Children inherit the primary key column's `NOT NULL`
+requirement.
+
 Setting or dropping a default also replaces or clears a child's own default.
 Use `ONLY` to leave child defaults unchanged. Inheritable `CHECK` constraints
 propagate to children. A `NO INHERIT` check applies to the named table alone.
+
+When two parents supply the same named `CHECK`, dropping it from one parent
+with `ONLY` leaves the other parent's constraint in effect. If you then drop
+it recursively from the second parent, PostgreSQL 15–17 keep a local copy
+on the child. PostgreSQL 18 and later remove it unless the child also
+declared it locally.
+
 PostgreSQL 18 and later distinguish a child's own `NOT NULL` constraint from
 an inherited one. Dropping the parent's constraint preserves the child's own
 constraint. On earlier versions, a recursive drop also allows nulls in the

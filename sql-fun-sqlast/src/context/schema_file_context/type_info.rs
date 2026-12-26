@@ -12,7 +12,7 @@ use crate::{
             SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
             layered_map::{
-                CollationCatalog, ExtensionCatalog, LanguageCatalog,
+                CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorFamilyCatalog,
                 routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
@@ -263,6 +263,9 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
+        Some(&self.operator_families)
+    }
     fn exact_ownership(&self, identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
         if self.ownership.is_removed(identity) {
             return None;

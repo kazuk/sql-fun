@@ -11,7 +11,10 @@ pub use self::{
 
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
-use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
+use crate::{
+    context::{FrozenCatalog, schema_file_context::layered_map::OperatorFamilyCatalog},
+    sem::OwnershipIdentity,
+};
 
 use crate::{
     TrieMap,
@@ -63,7 +66,7 @@ pub struct BaseContext {
     functions: PgBuiltInFunctions,
     masters: ConflictMasters,
     registration_index: RegistrationIndex,
-    operator_families: std::collections::HashMap<OperatorFamilyKey, OperatorFamily>,
+    operator_families: OperatorFamilyCatalog,
     catalog_metadata: CatalogMetadata,
 }
 
@@ -306,13 +309,20 @@ impl BaseContext {
             ConflictMasters::load(&paths.collations()?, &paths.operator_classes()?)?
         };
 
-        let operator_families = if Dialect::from(metadata) == Dialect::sqlite() {
+        let family_seeds = if Dialect::from(metadata) == Dialect::sqlite() {
             Default::default()
         } else {
             load_operator_families(&paths.operator_families()?, |reference| {
                 types.bind_signature_reference(reference)
             })?
         };
+
+        let mut operator_families = OperatorFamilyCatalog::default();
+        let mut registration_index = RegistrationIndex::default();
+        for family in family_seeds.into_values() {
+            registration_index.insert(&family);
+            operator_families.store(family);
+        }
 
         let (casts, binary_ordered_types) = PgBuiltinCasts::load(paths.casts()?, &masters)?;
         let catalog_metadata: CatalogMetadata = paths
@@ -349,13 +359,7 @@ impl BaseContext {
             metadata: metadata.clone(),
             functions,
             masters,
-            registration_index: {
-                let mut index = RegistrationIndex::default();
-                for family in operator_families.values() {
-                    index.insert(family);
-                }
-                index
-            },
+            registration_index,
             operator_families,
             catalog_metadata,
             types,
@@ -500,6 +504,9 @@ impl BaseContext {
 }
 
 impl FrozenCatalog for BaseContext {
+    fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
+        Some(&self.operator_families)
+    }
     fn type_entry(&self, name: &FullName) -> Option<&Type> {
         self.types.get(name)
     }
@@ -842,9 +849,8 @@ impl BaseParseContext for BaseContext {
                 &class.qualified_name(),
             );
         }
-        for key in self.operator_families.keys() {
-            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
-        }
+        self.operator_families
+            .visit_local(|key| visit(NamedCatalogKind::OperatorFamily(key.method()), key.name()));
         self.types.visit_listed_types(visit);
     }
 

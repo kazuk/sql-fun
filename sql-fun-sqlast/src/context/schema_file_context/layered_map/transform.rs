@@ -227,45 +227,51 @@ mod key_tests {
     use crate::{
         ast::ObjectKind,
         context::{
-            TransformationInfoRead, TypeId, TypeInfoRead,
+            ParseContext, TransformationInfoRead, TransformationInfoWrite, TypeId, TypeInfoRead,
             schema_file_context::layered_map::transform::storage_key,
         },
         names::{FullName, LocalName},
         sem::{OwnershipIdentityLegacy, SemAst, TransformIdentity, TypeReference},
         test_helpers::{
-            apply, apply_ownership_sql, installed_transform, record, schema_creation_child as child,
+            TestParseContext, apply, apply_ownership_sql, installed_transform, record,
+            schema_creation_child as child,
         },
     };
 
     #[test]
     fn keys_follow_identity_equality() {
+        let names = [
+            FullName::from_local_name("sql"),
+            FullName::new(&None, &None, &LocalName::quoted_for_test("sql")),
+            FullName::from_local_name("SQL"),
+            FullName::from_local_name("a.b:1"),
+            FullName::with_schema("a", "b:1"),
+            FullName::with_catalog("db", "a", "b:1"),
+            FullName::with_schema("db.a", "b:1"),
+        ];
+        let ids = [TypeId::allocate(), TypeId::allocate()];
         let mut identities = Vec::new();
-        for id in [TypeId::allocate(), TypeId::allocate()] {
-            for array in [false, true] {
-                for language in [
-                    FullName::from_local_name("sql"),
-                    FullName::new(&None, &None, &LocalName::quoted_for_test("sql")),
-                    FullName::from_local_name("SQL"),
-                    FullName::from_local_name("a.b:1"),
-                    FullName::with_schema("a", "b:1"),
-                    FullName::with_catalog("db", "a", "b:1"),
-                    FullName::with_schema("db.a", "b:1"),
-                ] {
+        for array in [false, true] {
+            let bound = ids.map(|id| TypeReference::bound(id, array));
+            let unresolved = names
+                .iter()
+                .map(|name| TypeReference::concrete_type_ref(name, array));
+            for ty in bound.into_iter().chain(unresolved) {
+                for language in &names {
                     let member = OwnershipIdentityLegacy::with_arguments(
                         ObjectKind::TRANSFORM,
-                        &language,
-                        &[Some(TypeReference::bound(id, array))],
+                        language,
+                        &[Some(ty.clone())],
                     );
-                    identities.push(TransformIdentity::from_member(&member).unwrap());
+                    let identity = TransformIdentity::from_member(&member).unwrap();
+                    let key = storage_key(&identity).unwrap();
+                    identities.push((identity, key));
                 }
             }
         }
-        for left in &identities {
-            for right in &identities {
-                assert_eq!(
-                    storage_key(left).unwrap() == storage_key(right).unwrap(),
-                    left == right
-                );
+        for (left, left_key) in &identities {
+            for (right, right_key) in &identities {
+                assert_eq!(left_key == right_key, left == right);
             }
         }
     }
@@ -305,28 +311,38 @@ mod key_tests {
     }
 
     #[test]
-    fn non_bound_members_preserve_structural_lookup() -> testresult::TestResult {
-        let (parent, definition) = installed_transform()?;
+    fn unresolved_transform_lookup_survives_freeze() -> testresult::TestResult {
+        let (_, definition) = installed_transform()?;
         let identity = definition.identity();
-        let named =
-            TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", "int4"), false);
-        for ty in [
-            named.clone(),
-            named.failed_lookup(),
-            record(identity.data_type()),
-        ] {
-            let member = OwnershipIdentityLegacy::with_arguments(
-                ObjectKind::TRANSFORM,
-                identity.language(),
-                &[Some(ty)],
-            );
-            let lookup = TransformIdentity::from_member(&member).unwrap();
-            assert_eq!(
-                parent.transformation(&lookup).is_some(),
-                lookup == *identity
-            );
+        let name = FullName::with_schema("pg_catalog", "int4");
+        let named = TypeReference::concrete_type_ref(&name, false);
+        assert_eq!(identity.data_type(), &named);
+        let context = TestParseContext::default().register_transformation(&definition);
+        let frozen = context.clone().freeze();
+        for catalog in [&context as &dyn TransformationInfoRead, &frozen] {
+            let found = catalog.transformation(identity).unwrap();
+            assert_eq!(found.identity(), identity);
+            assert_eq!(found.from_sql().unwrap().name(), ["public", "convert"]);
+            for ty in [
+                TypeReference::concrete_type_ref(&name, true),
+                TypeReference::concrete_type_ref(&FullName::from_local_name("int4"), false),
+                TypeReference::concrete_type_ref(
+                    &FullName::with_schema("pg_catalog", "int8"),
+                    false,
+                ),
+                TypeReference::bound(TypeId::allocate(), false),
+                named.clone().failed_lookup(),
+                record(identity.data_type()),
+            ] {
+                let member = OwnershipIdentityLegacy::with_arguments(
+                    ObjectKind::TRANSFORM,
+                    identity.language(),
+                    &[Some(ty)],
+                );
+                let lookup = TransformIdentity::from_member(&member).unwrap();
+                assert!(catalog.transformation(&lookup).is_none());
+            }
         }
-        assert!(parent.transformation(identity).is_some());
         Ok(())
     }
 }

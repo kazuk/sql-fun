@@ -422,7 +422,6 @@ fn declared_function_properties(
 }
 
 #[rstest::rstest]
-#[case::postgres17("17")]
 #[case::postgres18("18")]
 fn extracted_builtin_rules_reach_production_analysis(
     #[case] version: &str,

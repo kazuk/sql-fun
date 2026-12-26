@@ -578,9 +578,11 @@ impl SchemaCatalog {
         }
         let key = OperatorFamilyKey::new(old.clone(), method);
         if let Some(family) = self.operator_family(&key).cloned() {
+            self.search_index.remove(&key, &family);
             self.operator_families.insert(key, None);
-            self.operator_families
-                .insert(OperatorFamilyKey::new(new.clone(), method), Some(family));
+            let renamed = OperatorFamilyKey::new(new.clone(), method);
+            self.search_index.insert(&renamed, &family);
+            self.operator_families.insert(renamed, Some(family));
             let member =
                 OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
             self.move_extension_member(member.clone(), member.with_name(new));

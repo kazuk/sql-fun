@@ -75,21 +75,6 @@ impl OperatorIdentity {
         OperatorOperands(self.left.as_ref(), &self.right)
     }
 
-    pub(crate) fn matches_binary(
-        &self,
-        name: &OperatorName,
-        left: &TypeReference,
-        right: &TypeReference,
-        same_type: &impl Fn(&TypeReference, &TypeReference) -> bool,
-    ) -> bool {
-        &self.name == name
-            && self
-                .left
-                .as_ref()
-                .is_some_and(|actual| same_type(actual, left))
-            && same_type(&self.right, right)
-    }
-
     pub(crate) const fn binary(&self) -> bool {
         self.left.is_some()
     }

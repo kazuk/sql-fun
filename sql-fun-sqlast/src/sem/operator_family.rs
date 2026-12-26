@@ -131,49 +131,20 @@ impl OperatorFamily {
             .any(|member| matches!(member.owner, MemberOwner::Builtin))
     }
 
-    pub(crate) fn search_strategies(
-        &self,
-        declaration: &OperatorIdentity,
-        same_type: impl Fn(&TypeReference, &TypeReference) -> bool,
-    ) -> Vec<i32> {
-        let mut strategies = self
-            .members
-            .iter()
-            .filter_map(|(slot, member)| {
-                let MemberObject::Operator(name) = &member.object else {
-                    return None;
-                };
-                if member.order_family.is_none()
-                    && declaration.matches_binary(name, &slot.left, &slot.right, &same_type)
-                {
-                    Some(slot.number)
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
-        strategies.sort_unstable();
-        strategies
-    }
-
-    pub(crate) fn supports_ordering(
-        &self,
-        declaration: &OperatorIdentity,
-        context: &impl ParseContext,
-    ) -> bool {
-        self.key.method() == "btree"
-            && self
-                .search_strategies(declaration, |left, right| {
-                    context.same_catalog_type(left, right)
-                })
-                .iter()
-                .any(|strategy| OperatorFamilyStrategy(*strategy).is_ordering())
-            && self
-                .operator_at(
-                    OperatorFamilyStrategy::BTREE_EQUALITY,
-                    declaration.operands().right(),
+    /// PostgreSQL search slots use the operator's declared operand types.
+    /// Concrete expression types never replace polymorphic keys here.
+    pub(crate) fn search_members(&self) -> impl Iterator<Item = (OperatorIdentity, i32)> + '_ {
+        self.members.iter().filter_map(|(slot, member)| {
+            let MemberObject::Operator(name) = &member.object else {
+                return None;
+            };
+            member.order_family.is_none().then(|| {
+                (
+                    OperatorIdentity::bound(name, Some(&slot.left), &slot.right),
+                    slot.number,
                 )
-                .is_some()
+            })
+        })
     }
 
     pub(crate) fn publish_validated_member(&mut self, slot: FamilySlot, member: FamilyMember) {
@@ -243,8 +214,8 @@ impl OperatorFamilyStrategy {
     const BTREE_GREATER: Self = Self(5);
     pub(crate) const HASH_EQUALITY: Self = Self(1);
 
-    const fn is_ordering(self) -> bool {
-        matches!(self, Self::BTREE_LESS | Self::BTREE_GREATER)
+    pub(crate) const fn is_ordering(strategy: i32) -> bool {
+        matches!(Self(strategy), Self::BTREE_LESS | Self::BTREE_GREATER)
     }
 }
 

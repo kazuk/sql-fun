@@ -12,7 +12,14 @@ use crate::{
 
 type VisibleSignatures = HashMap<(TypeReference, Option<TypeReference>), usize>;
 
-/// Collects visible operator declarations for the existing overload resolver.
+/// Resolves visible overloads and reads metadata for the selected declaration.
+///
+/// Pass the original binding after overload selection, including deferred
+/// selection. Its declared operands are the search slot types even when an
+/// expression instantiates a polymorphic parameter. Row comparisons interpret
+/// strategies across positions. Exclusion checks use the selected class and
+/// independently inspect commutation and method capability. An empty result
+/// means no matching search entry in the effective catalog.
 pub struct OperatorLookupService<'a, C: ?Sized>(&'a C);
 
 impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
@@ -30,30 +37,47 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         declaration: &OperatorIdentity,
         family: &OperatorFamilyKey,
     ) -> Option<Vec<i32>> {
-        let family = self.0.operator_family(family)?;
-        Some(family.search_strategies(declaration, |left, right| {
-            self.0.same_catalog_type(left, right)
-        }))
+        self.0.operator_family(family)?;
+        let mut strategies = self
+            .0
+            .operator_search_members(declaration)
+            .into_iter()
+            .filter_map(|(key, strategy)| (key == family).then_some(strategy))
+            .collect::<Vec<_>>();
+        strategies.sort_unstable();
+        Some(strategies)
     }
 
-    /// Known search registrations in the selected method, ordered by family and
-    /// strategy. A catalog extracted with a limited scope may have more members
-    /// on the source server.
+    /// Search strategies for an already selected qualified operator class.
+    #[must_use]
+    pub fn class_search_strategies(
+        &self,
+        declaration: &OperatorIdentity,
+        class: &crate::names::FullName,
+        method: &str,
+    ) -> Option<Vec<i32>> {
+        let class = self.0.operator_class_definition(class, method)?;
+        self.search_strategies(
+            declaration,
+            &OperatorFamilyKey::new(class.family().qualified_name(), method),
+        )
+    }
+
+    /// Outer absence means the link is unavailable. Inner absence means no negator.
+    #[must_use]
+    pub fn negator(&self, declaration: &OperatorIdentity) -> Option<Option<&'a OperatorIdentity>> {
+        Some(self.0.operator_links(declaration)?.negator()?.as_ref())
+    }
+
+    /// All search registrations in the effective catalog for this method.
     #[must_use]
     pub fn search_registrations(
         &self,
         declaration: &OperatorIdentity,
         method: &str,
     ) -> Vec<(&'a OperatorFamilyKey, i32)> {
-        let mut registrations = Vec::new();
-        for family in self.0.operator_families() {
-            let key = family.key();
-            if key.method() == method
-                && let Some(strategies) = self.search_strategies(declaration, key)
-            {
-                registrations.extend(strategies.into_iter().map(|strategy| (key, strategy)));
-            }
-        }
+        let mut registrations = self.0.operator_search_members(declaration);
+        registrations.retain(|(key, _)| key.method() == method);
         registrations.sort_by(|(a, left), (b, right)| {
             a.name()
                 .schema()
@@ -299,9 +323,19 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
             && key.is_binary_coercible_to(input, self.0)
             && self
                 .0
-                .operator_families()
+                .operator_search_members(declaration)
                 .into_iter()
-                .any(|family| family.supports_ordering(declaration, self.0))
+                .any(|(family, strategy)| {
+                    family.method() == "btree"
+                        && OperatorFamilyStrategy::is_ordering(strategy)
+                        && self
+                            .0
+                            .operator_family(family)
+                            .and_then(|family| {
+                                family.operator_at(OperatorFamilyStrategy::BTREE_EQUALITY, input)
+                            })
+                            .is_some()
+                })
     }
 }
 
@@ -403,6 +437,17 @@ mod tests {
                     .unwrap()
                     .is_empty()
             );
+            if method == "gist" {
+                let class = FullName::with_schema("pg_catalog", "range_ops");
+                assert_eq!(
+                    service.class_search_strategies(&operator, &class, method),
+                    Some(vec![3])
+                );
+                assert_eq!(
+                    service.class_search_strategies(&operator, &class, "btree"),
+                    Some(vec![])
+                );
+            }
             assert_eq!(service.self_commutation(&operator), Some(Some(true)));
         }
 
@@ -418,6 +463,24 @@ mod tests {
         );
         let (same_type, _) = service.exact(&equals, Some(&integer), &integer).unwrap();
         assert!(service.search_registrations(&same_type, "brin").len() > 1);
+        let (unequal, _) = service
+            .exact(
+                &OperatorName::from_parts(Some("pg_catalog"), "<>"),
+                Some(&integer),
+                &integer,
+            )
+            .unwrap();
+        let negator = service
+            .negator(&unequal)
+            .flatten()
+            .expect("integer equality");
+        assert_eq!(negator, &same_type);
+        assert!(
+            service
+                .search_registrations(negator, "btree")
+                .iter()
+                .any(|(_, strategy)| *strategy == 3)
+        );
         let (less, _) = service
             .exact(
                 &OperatorName::from_parts(Some("pg_catalog"), "<"),
@@ -436,13 +499,49 @@ mod tests {
         assert_eq!(service.exclusion_capability("gin"), Some(false));
         assert_eq!(service.exclusion_capability("unknown_method"), None);
 
+        Ok(())
+    }
+
+    #[test]
+    fn selected_class_filters_search_members_by_method_and_purpose() -> testresult::TestResult {
+        use crate::{context::OperatorFamilyInfoRead, sem::OperatorClasses};
+        let context = test_helpers::schema_creation_child(heavy::selected_root()?);
+        let service = OperatorLookupService::new(&context);
+        let classes = OperatorClasses::new(context.operator_classes());
+        let integer = PgBuiltInType::int4().bind_if_known(&context);
+        let (class, _) = classes.default_for(&context, &integer, "btree").unwrap();
+        let equals = OperatorName::from_parts(Some("pg_catalog"), "=");
+        let (operator, _) = service.exact(&equals, Some(&integer), &integer).unwrap();
+        assert_eq!(
+            service.class_search_strategies(&operator, &class.qualified_name(), "btree"),
+            Some(vec![3])
+        );
+
+        let point = TypeReference::from_master_type_name("point");
+        let distance = OperatorName::from_parts(Some("pg_catalog"), "<->");
+        let (operator, _) = service.exact(&distance, Some(&point), &point).unwrap();
+        let class = FullName::with_schema("pg_catalog", "point_ops");
+        assert_eq!(
+            service.class_search_strategies(&operator, &class, "gist"),
+            Some(vec![])
+        );
+        assert_eq!(
+            service.class_search_strategies(&operator, &class, "unknown_method"),
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn selected_declarations_follow_family_changes_across_layers() -> testresult::TestResult {
         use crate::{
             context::ParseContext,
             names::SchemaName,
             sem::{ArithExpr, ScalarConstExpr, SemScalarExpr},
         };
+        let integer = PgBuiltInType::int4();
         let mut context = test_helpers::apply(
-            test_helpers::schema_creation_child(catalog),
+            test_helpers::schema_creation_child(heavy::selected_root()?),
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
             CREATE OPERATOR public.= (
                 LEFTARG = integer, RIGHTARG = integer,
@@ -469,11 +568,42 @@ mod tests {
             assert_eq!(operator.name(), &OperatorName::from_parts(Some(first), "="));
             let service = OperatorLookupService::new(&context);
             assert_eq!(
+                service
+                    .search_registrations(operator, "btree")
+                    .contains(&(&family, 3)),
+                first == "public"
+            );
+            assert_eq!(
                 service.search_strategies(operator, &family),
                 Some(strategies)
             );
         }
 
+        let name = OperatorName::from_parts(Some("public"), "=");
+        let (local, _) = OperatorLookupService::new(&context)
+            .exact(&name, Some(&integer), &integer)
+            .unwrap();
+        let parent = context.freeze();
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "ALTER OPERATOR FAMILY public.local_integer USING btree DROP OPERATOR 3 (integer, integer);",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_eq!(
+            OperatorLookupService::new(&child).search_strategies(&local, &family),
+            Some(vec![])
+        );
+        let dropped = test_helpers::apply(
+            child,
+            "DROP OPERATOR FAMILY public.local_integer USING btree;",
+        )?;
+        let service = OperatorLookupService::new(&dropped);
+        assert_eq!(service.search_strategies(&local, &family), None);
+        assert!(service.search_registrations(&local, "btree").is_empty());
+        assert_eq!(
+            OperatorLookupService::new(&parent).search_strategies(&local, &family),
+            Some(vec![3])
+        );
         Ok(())
     }
 }

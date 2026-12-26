@@ -705,6 +705,13 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::OperatorFamilyInfoRead for $context {
+            fn operator_search_members(
+                &self,
+                operator: &crate::sem::OperatorIdentity,
+            ) -> Vec<(&crate::sem::OperatorFamilyKey, i32)> {
+                self.$catalog().operator_search_members(operator)
+            }
+
             fn operator_families(&self) -> Vec<&crate::sem::OperatorFamily> {
                 self.$catalog().operator_families()
             }

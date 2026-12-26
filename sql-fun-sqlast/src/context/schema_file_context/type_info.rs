@@ -3,8 +3,8 @@ use crate::{
     catalog_objects::Type,
     context::{
         BaseParseContext, EventTriggerCatalog, ExtensionInfoRead, FrozenCatalog,
-        GetSourcePathWithSpanOpt, MappingCatalog, RuleCatalog, ServerCatalog, TriggerCatalog,
-        TypeId, TypeInfoRead, TypeInfoWrite, WrapperCatalog,
+        GetSourcePathWithSpanOpt, MappingCatalog, RuleCatalog, ServerCatalog, TransformCatalog,
+        TriggerCatalog, TypeId, TypeInfoRead, TypeInfoWrite, WrapperCatalog,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
         },
@@ -281,6 +281,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn rules(&self) -> Option<&RuleCatalog> {
         Some(&self.rules)
+    }
+    fn transforms(&self) -> Option<&TransformCatalog> {
+        Some(&self.transforms)
     }
     fn triggers(&self) -> Option<&TriggerCatalog> {
         Some(&self.triggers)

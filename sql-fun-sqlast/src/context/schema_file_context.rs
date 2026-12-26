@@ -88,10 +88,10 @@ use crate::{
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
         RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
         TextSearchConfigurationDefinition, TextSearchDictionaryDefinition,
-        TextSearchParserDefinition, TextSearchTemplateDefinition, TransformDefinition,
-        TransformIdentity, TriggerIdentity, TypeReference, TypeReferences, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
-        infer_from_catalog, lookup_collation as conflict_masters_lookup_collation,
+        TextSearchParserDefinition, TextSearchTemplateDefinition, TriggerIdentity, TypeReference,
+        TypeReferences, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewMergeSupport, ViewUpdateSupport, infer_from_catalog,
+        lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class,
         problem::{CreationProblem, TriggerProblem},
     },
@@ -99,8 +99,8 @@ use crate::{
 
 use self::{
     layered_map::{
-        EventTriggerCatalog, LanguageCatalog, LayeredCatalogMap, RuleCatalog, TriggerCatalog,
-        routine_catalog::RoutineCatalog,
+        EventTriggerCatalog, LanguageCatalog, LayeredCatalogMap, RuleCatalog, TransformCatalog,
+        TriggerCatalog, routine_catalog::RoutineCatalog,
     },
     ownership::LargeObjectDeclarations,
     table_info::TableDefinitionCollection,
@@ -246,8 +246,7 @@ pub(super) struct SchemaCatalog {
     comments: TrieMap<(ObjectKind, String)>,
     views: LayeredCatalogMap<FullName, View>,
     materialized_spaces: indexmap::IndexMap<FullName, Option<String>>,
-    // None masks an inherited transform. A missing key falls back to the parent catalog.
-    transforms: std::collections::HashMap<TransformIdentity, Option<TransformDefinition>>,
+    transforms: TransformCatalog,
     casts: std::collections::HashMap<
         TypeReference,
         std::collections::HashMap<TypeReference, Option<Cast>>,
@@ -378,7 +377,7 @@ impl SchemaCatalog {
             comments: TrieMap::default(),
             views: LayeredCatalogMap::new(base),
             materialized_spaces: Default::default(),
-            transforms: Default::default(),
+            transforms: TransformCatalog::new(base),
             casts: Default::default(),
             binary_operators: TrieMap::default(),
             operator_links: Default::default(),

@@ -16,9 +16,9 @@ use crate::{
         MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OperatorRegistration,
         OwnershipCatalog, ParameterTypeHints, ParseContext, RuleCatalog, SearchPathRead,
         SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead,
-        TableInfoWrite, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
-        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
-        WrapperCatalog,
+        TableInfoWrite, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
+        ViewInfoWrite, WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -56,7 +56,7 @@ pub struct TestContext<Constraints> {
     lint_configuration: ::sql_fun_core::LintConfigurations,
     rules: RuleCatalog,
     ownership: OwnershipCatalog,
-    transforms: HashMap<TransformIdentity, TransformDefinition>,
+    transforms: TransformCatalog,
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     access_methods: HashMap<String, AccessMethodDefinition>,
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
@@ -940,6 +940,9 @@ impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext
     fn rules(&self) -> Option<&RuleCatalog> {
         Some(&self.rules)
     }
+    fn transforms(&self) -> Option<&TransformCatalog> {
+        Some(&self.transforms)
+    }
     fn triggers(&self) -> Option<&TriggerCatalog> {
         Some(&self.triggers)
     }
@@ -1131,8 +1134,7 @@ impl crate::context::ParameterTypeHintWrite for TestParseContext {
 
 impl TransformationInfoWrite for TestParseContext {
     fn register_transformation(mut self, definition: &TransformDefinition) -> Self {
-        self.transforms
-            .insert(definition.identity().clone(), definition.clone());
+        self.transforms.store(definition);
         self
     }
 }

@@ -16,11 +16,7 @@ use std::sync::Arc;
 
 impl TransformationInfoRead for SchemaCatalog {
     fn transformation(&self, identity: &TransformIdentity) -> Option<&TransformDefinition> {
-        if let Some(definition) = self.transforms.get(identity) {
-            definition.as_ref()
-        } else {
-            self.base.transformation(identity)
-        }
+        self.transforms.get(identity)
     }
 }
 
@@ -40,9 +36,7 @@ impl TransformationInfoWrite for SchemaFileContext {
             DependencyIdentity::Language(identity.language().clone()),
             registration.clone(),
         );
-        catalog
-            .transforms
-            .insert(identity.clone(), Some(definition.clone()));
+        catalog.transforms.store(definition);
         self.record_extension_member(&identity.member());
         self
     }
@@ -212,7 +206,7 @@ impl CatalogDependent for DependentTransform {
             .inner
             .catalog
             .transforms
-            .insert((*self.0).clone(), None);
+            .remove(&self.0, source.source_span());
         Ok(())
     }
 }

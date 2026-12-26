@@ -4,7 +4,7 @@ use crate::{
     catalog_objects::{ForeignDataWrapper, Index, Schema, Sequence, Table, Type},
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, RuleCatalog,
-        ServerCatalog, TriggerCatalog, TypeId, WrapperCatalog,
+        ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
         schema_file_context::layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
     },
     names::FullName,
@@ -27,6 +27,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn rules(&self) -> Option<&RuleCatalog> {
+        None
+    }
+    fn transforms(&self) -> Option<&TransformCatalog> {
         None
     }
     fn triggers(&self) -> Option<&TriggerCatalog> {
@@ -121,6 +124,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn rules(&self) -> Option<&RuleCatalog> {
         self.0.rules()
+    }
+    pub(super) fn transforms(&self) -> Option<&TransformCatalog> {
+        self.0.transforms()
     }
     pub(super) fn triggers(&self) -> Option<&TriggerCatalog> {
         self.0.triggers()

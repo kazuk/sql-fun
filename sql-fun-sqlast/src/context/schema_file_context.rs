@@ -62,15 +62,15 @@ use crate::{
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
         InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole, MappingCatalog,
         MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead,
-        OperatorSignatureVisitor, OwnershipInfoRead, ParameterTypeHints, ParseContext,
-        RuleInfoRead, RuleInfoWrite, SearchPathRead, SearchRegistration, ServerCatalog,
+        OperatorRegistration, OperatorSignatureVisitor, OwnershipInfoRead, ParameterTypeHints,
+        ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead, ServerCatalog,
         SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
         TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
             DependencyRemovalSource, OperatorFamilySortIdentity,
         },
-        operator_family_info::SearchIndex,
+        operator_family_info::RegistrationIndex,
         ownership::{ConfiguredRoles, OwnershipCatalog},
         trigger_info::DependentTrigger,
     },
@@ -219,7 +219,7 @@ pub(super) struct SchemaCatalog {
         std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
     operator_classes: Vec<(FullName, OperatorClassDefinition)>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
-    search_index: SearchIndex,
+    registration_index: RegistrationIndex,
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
     internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
     removed_generators: std::collections::HashSet<InternalTriggerGenerator>,
@@ -352,7 +352,7 @@ impl SchemaCatalog {
             text_search_dictionaries: Default::default(),
             operator_classes: Default::default(),
             removed_operator_classes: Default::default(),
-            search_index: Default::default(),
+            registration_index: Default::default(),
             operator_families: Default::default(),
             internal_modes: Default::default(),
             removed_generators: Default::default(),
@@ -1061,29 +1061,34 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
     }
 }
 
-impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
-    fn operator_search_members(&self, operator: &OperatorIdentity) -> Vec<SearchRegistration<'_>> {
-        let mut entries = self.search_index.get(&self.types, operator);
-        // Selected family artifacts can name a type declared only in project SQL.
-        // Translate local IDs at the boundary where the parent has no such ID.
-        let inherited = |ty: &TypeReference| {
-            if let TypeReference::Bound(bound) = ty
-                && self.base.type_name_impl(bound.id()).is_none()
-                && let Some((name, _)) = self.types.declaration(bound.id())
-            {
-                return TypeReference::concrete_type_ref(name, bound.is_array());
-            }
-            ty.clone()
-        };
+impl SchemaCatalog {
+    // Only the child may know an ID for a type named in the parent's artifact.
+    fn parent_operand(&self, ty: &TypeReference) -> TypeReference {
+        if let TypeReference::Bound(bound) = ty
+            && self.base.type_name_impl(bound.id()).is_none()
+            && let Some((name, _)) = self.types.declaration(bound.id())
+        {
+            return TypeReference::concrete_type_ref(name, bound.is_array());
+        }
+        ty.clone()
+    }
+
+    fn parent_operator(&self, operator: &OperatorIdentity) -> OperatorIdentity {
         let operands = operator.operands();
-        let parent_key = OperatorIdentity::from_signature(
+        OperatorIdentity::from_signature(
             operator.name().clone(),
-            operands.left().map(inherited),
-            inherited(operands.right()),
-        );
+            operands.left().map(|ty| self.parent_operand(ty)),
+            self.parent_operand(operands.right()),
+        )
+    }
+}
+
+impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
+    fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {
+        let mut entries = self.registration_index.get(&self.types, operator);
         entries.extend(
             self.base
-                .operator_search_members(&parent_key)
+                .operator_registrations(&self.parent_operator(operator))
                 .into_iter()
                 .filter(|entry| !self.operator_families.contains_key(entry.family())),
         );
@@ -1146,7 +1151,7 @@ impl SchemaCatalog {
 
     fn clear_operator_family_registrations(&mut self, key: &OperatorFamilyKey) {
         if let Some(Some(local)) = self.operator_families.get(key) {
-            self.search_index.remove(&self.types, local);
+            self.registration_index.remove(local);
         }
         let Some(previous) = self.operator_family(key) else {
             return;
@@ -1169,7 +1174,7 @@ impl SchemaCatalog {
 
     fn store_operator_family(&mut self, family: &OperatorFamily) {
         self.clear_operator_family_registrations(family.key());
-        self.search_index.insert(&self.types, family);
+        self.registration_index.insert(family);
         let sort_families: std::collections::HashSet<_> = family.sort_families().collect();
         for sort_family in sort_families {
             if sort_family == family.key() {

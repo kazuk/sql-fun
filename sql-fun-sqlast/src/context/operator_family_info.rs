@@ -26,39 +26,45 @@ impl<'a> SearchRegistration<'a> {
     }
 }
 
-/// Derived from the same family snapshots as the forward catalog.
-/// A schema layer masks inherited entries whenever it owns the family key.
+/// A dependency on a declaration can exist for either operator purpose.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OperatorRegistration<'a> {
+    /// A strategy available for searching.
+    Search(SearchRegistration<'a>),
+    /// An ordering member participates in catalog changes only.
+    Ordering(&'a OperatorFamilyKey),
+}
+
+impl<'a> OperatorRegistration<'a> {
+    /// The owning family, independent of search eligibility.
+    pub const fn family(&self) -> &'a OperatorFamilyKey {
+        match self {
+            Self::Search(entry) => entry.family(),
+            Self::Ordering(key) => key,
+        }
+    }
+}
+
+/// Retain each slot's original key for both insertion and removal. A copied
+/// extraction may still refer to a type by name when project SQL binds it.
 #[derive(Clone, Debug, Default)]
-pub(super) struct SearchIndex(
-    std::collections::HashMap<OperatorIdentity, Vec<(OperatorFamilyKey, i32)>>,
+pub(super) struct RegistrationIndex(
+    std::collections::HashMap<OperatorIdentity, Vec<(OperatorFamilyKey, Option<i32>)>>,
 );
 
-impl SearchIndex {
-    // Use the same catalog identities on both sides of a lookup, including
-    // symbolic declaration types for which the catalog has a nominal ID.
-    fn key(types: &TypeMap, operator: &OperatorIdentity) -> OperatorIdentity {
-        let operands = operator.operands();
-        OperatorIdentity::from_signature(
-            operator.name().clone(),
-            operands.left().map(|ty| types.bind(ty.clone())),
-            types.bind(operands.right().clone()),
-        )
-    }
-
-    pub(super) fn insert(&mut self, types: &TypeMap, family: &OperatorFamily) {
-        for (operator, strategy) in family.search_members() {
+impl RegistrationIndex {
+    pub(super) fn insert(&mut self, family: &OperatorFamily) {
+        for (operator, strategy) in family.operator_members() {
             self.0
-                .entry(Self::key(types, &operator))
+                .entry(operator)
                 .or_default()
                 .push((family.key().clone(), strategy));
         }
     }
 
-    pub(super) fn remove(&mut self, types: &TypeMap, family: &OperatorFamily) {
-        for (operator, _) in family.search_members() {
-            if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                self.0.entry(Self::key(types, &operator))
-            {
+    pub(super) fn remove(&mut self, family: &OperatorFamily) {
+        for (operator, _) in family.operator_members() {
+            if let std::collections::hash_map::Entry::Occupied(mut entry) = self.0.entry(operator) {
                 entry
                     .get_mut()
                     .retain(|(registered, _)| registered != family.key());
@@ -69,24 +75,51 @@ impl SearchIndex {
         }
     }
 
+    // The loader and DDL can independently bind either side of a cross-type
+    // slot. Probe the exact name and ID representations, at most four keys.
+    fn operand_keys(types: &TypeMap, ty: &TypeReference) -> impl Iterator<Item = TypeReference> {
+        let bound = types.bind(ty.clone());
+        let named = if let TypeReference::Bound(reference) = &bound
+            && let Some((name, _)) = types.declaration(reference.id())
+        {
+            Some(TypeReference::concrete_type_ref(name, reference.is_array()))
+        } else {
+            None
+        };
+        std::iter::once(bound).chain(named)
+    }
+
     pub(super) fn get(
         &self,
         types: &TypeMap,
         operator: &OperatorIdentity,
-    ) -> Vec<SearchRegistration<'_>> {
-        self.0
-            .get(&Self::key(types, operator))
-            .into_iter()
-            .flatten()
-            .map(|(key, strategy)| SearchRegistration::new(key, *strategy))
-            .collect()
+    ) -> Vec<OperatorRegistration<'_>> {
+        let operands = operator.operands();
+        let Some(left) = operands.left() else {
+            return Vec::new();
+        };
+        let mut matches = Vec::new();
+        for lhs in Self::operand_keys(types, left) {
+            for rhs in Self::operand_keys(types, operands.right()) {
+                let key = OperatorIdentity::bound(operator.name(), Some(&lhs), &rhs);
+                if let Some(entries) = self.0.get(&key) {
+                    matches.extend(entries.iter().map(|(family, strategy)| match strategy {
+                        Some(number) => {
+                            OperatorRegistration::Search(SearchRegistration::new(family, *number))
+                        }
+                        None => OperatorRegistration::Ordering(family),
+                    }));
+                }
+            }
+        }
+        matches
     }
 }
 
 /// Read access to the effective operator family catalog.
 pub trait OperatorFamilyInfoRead {
-    /// Search entries for one bound declaration in the effective catalog.
-    fn operator_search_members(&self, operator: &OperatorIdentity) -> Vec<SearchRegistration<'_>>;
+    /// All registrations for one declaration, including ordering-only members.
+    fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>>;
 
     /// Definitions of operator classes in the effective catalog.
     fn operator_classes(&self) -> Vec<&OperatorClassDefinition> {

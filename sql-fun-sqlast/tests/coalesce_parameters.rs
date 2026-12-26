@@ -111,3 +111,5 @@ fn catalog_types_survive_inference(
     );
     Ok(())
 }
+
+// Timed-out later_operands_retain_resolved_column_bindings removed in 93d03d90d9a43deb39bdc954cd47c0b5adf16a9f.

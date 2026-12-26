@@ -70,7 +70,7 @@ impl DescribeTarget for IndexTarget<'_> {
         {
             reference(
                 self.catalog,
-                &DependencyIdentity::Constraint(owner, name.to_owned()),
+                &DependencyIdentity::Constraint(owner, name.into()),
             )
         } else {
             None

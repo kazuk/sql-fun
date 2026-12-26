@@ -7,7 +7,7 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    catalog_objects::{Cast, ForeignTable, Function, Index, Sequence, Table, Type, View},
+    catalog_objects::{Cast, ForeignTable, Function, Index, Schema, Sequence, Table, Type, View},
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
         ForeignServerBinding,
@@ -15,10 +15,10 @@ use ::sql_fun_sqlast::{
     names::{FullName, OperatorName},
     sem::{
         AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateRule,
-        CreateSchema, CreateTrigger, Kind as RelationKind, LanguageDefinition,
-        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorKind, OverloadVariant,
-        RuleIdentity, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeReference, UnaryOperatorDefinition,
+        CreateTrigger, Kind as RelationKind, LanguageDefinition, OperatorClassDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
+        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
+        TypeReference, UnaryOperatorDefinition,
     },
 };
 
@@ -27,7 +27,7 @@ use ::sql_fun_sqlast::{
     reason = "concrete description adapters land in follow-up issues"
 )]
 pub(super) enum ResolvedTarget<'a> {
-    Schema(&'a CreateSchema),
+    Schema(&'a Schema),
     Language(&'a LanguageDefinition),
     Table(&'a Table),
     ForeignTable(&'a ForeignTable),

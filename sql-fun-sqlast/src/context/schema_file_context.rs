@@ -54,7 +54,9 @@ use crate::sem::{CastDefinition, OperatorKind};
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, ForeignTable, Function, Index, Operator, Sequence, Table, View},
+    catalog_objects::{
+        Cast, ForeignTable, Function, Index, Operator, Schema, Sequence, Table, View,
+    },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -235,7 +237,7 @@ pub(super) struct SchemaCatalog {
     extension_memberships:
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     variables: TrieMap<SemScalarExpr>,
-    schemas: TrieMap<Option<CreateSchema>>,
+    schemas: TrieMap<Option<Schema>>,
     sequences: LayeredCatalogMap<FullName, Sequence>,
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     schema_comments: TrieMap<Option<String>>,
@@ -2806,10 +2808,8 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        self.inner
-            .catalog
-            .schemas
-            .insert(name, Some(create_schema.clone()));
+        let schema = Schema::from_create_schema(create_schema.clone(), &self);
+        self.inner.catalog.schemas.insert(name, Some(schema));
         let identity =
             OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
         // A reused name begins a new membership history, even in a staged child layer.

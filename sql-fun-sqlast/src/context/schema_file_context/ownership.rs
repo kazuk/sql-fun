@@ -1,6 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::Function,
+    catalog_objects::{Function, Schema},
     context::{
         FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead,
         TableInfoRead, TypeInfoRead, ViewInfoRead,
@@ -8,7 +8,7 @@ use crate::{
     },
     names::{FullName, TableName},
     sem::{
-        AlterOwner, AlterSequence, AnalysisError, CreateSchema, ObjectPrivilegeChange,
+        AlterOwner, AlterSequence, AnalysisError, ObjectPrivilegeChange,
         ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
         OwnershipIdentityLegacy, Role, RoleMembershipDeclaration, model_definitions,
     },
@@ -90,7 +90,7 @@ impl OwnershipInfoRead for SchemaCatalog {
         }
     }
 
-    fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
+    fn schema_definition(&self, name: &str) -> Option<&Schema> {
         if let Some(definition) = self.schemas.get(name) {
             definition.as_ref()
         } else {

@@ -13595,7 +13595,7 @@
               "description": "Typed index storage parameter.",
               "oneOf": [
                 {
-                  "description": "GiST build buffering policy.",
+                  "description": "`GiST` build buffering policy.",
                   "type": "object",
                   "properties": {
                     "Buffering": {

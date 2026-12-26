@@ -127,7 +127,7 @@ impl DescribeIndexStatisticsTarget {
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub enum DescribeIndexStorageValue {
-    /// GiST build buffering policy.
+    /// `GiST` build buffering policy.
     Buffering(String),
     /// Integral setting.
     Integer(i32),

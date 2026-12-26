@@ -93,7 +93,7 @@ impl IndexElement {
         matches!(self, Self::Expr(_))
     }
 
-    fn column_name(&self) -> Option<&ColumnName> {
+    pub(in crate::sem) fn column_name(&self) -> Option<&ColumnName> {
         match self {
             Self::ColumnName(name) => Some(name),
             Self::BoundColumn(binding) => binding.index_column_name(),

@@ -155,7 +155,7 @@ impl Strategy {
             Self::Hash => "HASH",
         }
     }
-    const fn method(self) -> &'static str {
+    pub(crate) const fn method(self) -> &'static str {
         match self {
             Self::Hash => "hash",
             _ => "btree",

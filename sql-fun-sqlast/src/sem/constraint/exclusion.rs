@@ -60,7 +60,7 @@ impl Constraint {
             context,
             table,
             &scope,
-            definition.is_some_and(Table::is_partitioned),
+            definition.map(Table::definition),
         )?;
         Ok(Some(Self::Exclusion(Box::new(value))))
     }
@@ -72,7 +72,7 @@ impl ExclusionConstraint {
         context: &mut impl ParseContext,
         table: &TableName,
         scope: &ScalarAnalysisContext<'_>,
-        partitioned: bool,
+        definition: Option<&crate::sem::CreateTable>,
     ) -> Result<Self, AnalysisError> {
         let relation = table.full_name();
         let syntax = ast.exclusion_index(relation.name().as_str());
@@ -81,14 +81,42 @@ impl ExclusionConstraint {
             &relation.schema().cloned(),
             &LocalName::from(syntax.name().as_str()),
         );
+        let partitioned = definition.is_some_and(crate::sem::CreateTable::is_partitioned);
+        let index = Self::construct_index(ast, &syntax, context, table, scope, partitioned, &name)?;
+        let (operators, valid) = Self::bind_elements(ast, &syntax, context, &name, &index)?;
+        let covered = definition
+            .is_none_or(|table| Self::covers_partitions(context, table, &index, &operators));
+        if !covered {
+            Self::report(context, &name, IndexProblemKind::InvalidExpression)?;
+        }
+        Ok(Self {
+            name: syntax.name().as_str().into(),
+            index,
+            operators,
+            tablespace: syntax.tablespace().map(str::to_owned),
+            initially_deferred: ast.extras().initially_deferred(),
+            valid: covered && valid && scope.declared_table_id().is_some(),
+        })
+    }
+
+    fn construct_index(
+        ast: &TableConstraint,
+        syntax: &AstIndex,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        scope: &ScalarAnalysisContext<'_>,
+        partitioned: bool,
+        name: &FullName,
+    ) -> Result<CreateIndex, AnalysisError> {
+        let relation = table.full_name();
         let mut target = IndexTargetBinding::table(table, partitioned);
         if let Some(id) = scope.declared_table_id() {
             target.bind_table(id);
         } else {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(table))?;
         }
-        let mut index = CreateIndex::analyze_definition(&syntax, context, &name, &target, scope)?;
-        index.retain_ast_storage(&syntax, context)?;
+        let mut index = CreateIndex::analyze_definition(syntax, context, name, &target, scope)?;
+        index.retain_ast_storage(syntax, context)?;
         index.mark_constraint_owned();
         index.retain_deferrability(ast.extras().deferrable());
         if syntax.name().is_empty() {
@@ -99,28 +127,68 @@ impl ExclusionConstraint {
                 &slot,
             ));
         }
-        let (operators, valid) = Self::bind_elements(ast, &syntax, context, &name, &index)?;
-        Ok(Self {
-            name: syntax.name().as_str().into(),
-            index,
-            operators,
-            tablespace: syntax.tablespace().map(str::to_owned),
-            initially_deferred: ast.extras().initially_deferred(),
-            valid: valid && scope.declared_table_id().is_some(),
-        })
+        Ok(index)
     }
 
-    fn bind_elements(
-        ast: &TableConstraint,
-        syntax: &AstIndex,
+    fn covers_partitions(
+        context: &impl ParseContext,
+        table: &crate::sem::CreateTable,
+        index: &CreateIndex,
+        operators: &[ExclusionOperator],
+    ) -> bool {
+        let Some(strategy) = table.partition_strategy_kind() else {
+            return true;
+        };
+        for (partition, (collation, class)) in
+            table.partition_keys().zip(table.partition_key_modifiers())
+        {
+            let Some(column) = partition.index_column_name() else {
+                return false;
+            };
+            let Some(definition) = table.find_column(column, false) else {
+                return false;
+            };
+            let inherited = if let Some(lookup) = definition.declaration_collation().lookup() {
+                lookup.resolved_name()
+            } else {
+                None
+            };
+            let Some(ty) = partition.get_type() else {
+                return false;
+            };
+            let Some(equality) = OperatorLookupService::new(context).partition_equality(
+                &ty,
+                strategy.method(),
+                class,
+            ) else {
+                return false;
+            };
+            let matched = index.keys().zip(operators).any(|(key, operator)| {
+                let explicit = if let Some(lookup) = key.collation() {
+                    lookup.resolved_name()
+                } else {
+                    None
+                };
+                key.element().column_name() == Some(column)
+                    && explicit.or(inherited) == collation.or(inherited)
+                    && operator.identity() == Some(&equality)
+            });
+            if !matched {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn validate_method(
         context: &mut impl ParseContext,
         name: &FullName,
         index: &CreateIndex,
-    ) -> Result<(IVec<ExclusionOperator>, bool), AnalysisError> {
+        capability: Option<bool>,
+    ) -> Result<bool, AnalysisError> {
         let mut valid = index.is_applicable();
         let method = index.access_method();
-        let mut operators = Vec::new();
-        let capability = OperatorLookupService::new(context).exclusion_capability(method);
+
         if capability != Some(true) {
             valid = false;
             Self::report(
@@ -132,37 +200,75 @@ impl ExclusionConstraint {
                 },
             )?;
         }
-        if index.overlapping_include() || (method == "hash" && index.includes().next().is_some()) {
+        if (matches!(method, "hash" | "spgist") && index.keys().count() > 1)
+            || index.overlapping_include()
+            || (method == "hash" && index.includes().next().is_some())
+        {
             valid = false;
             Self::report(context, name, IndexProblemKind::InvalidExpression)?;
         }
+        Ok(valid)
+    }
+
+    fn valid_modifiers(
+        context: &impl ParseContext,
+        key: &IndexElementWithOrder,
+        ordered: bool,
+        collated: bool,
+        method: &str,
+    ) -> bool {
+        if ordered && method != "btree" {
+            return false;
+        }
+        !collated
+            || (key
+                .collation()
+                .is_some_and(|lookup| lookup.resolved_name().is_some())
+                && key
+                    .input_type()
+                    .is_some_and(|ty| ty.collation_capability(context) == Some(true)))
+    }
+
+    fn requested_operator(
+        context: &mut impl ParseContext,
+        operator: &crate::ast::Name,
+    ) -> Result<OperatorName, AnalysisError> {
+        match OperatorName::from_ast_name(operator) {
+            Ok(value) => Ok(value),
+            Err(problem) => problem
+                .report_problem_to(context)
+                .map(|_| OperatorName::invalid()),
+        }
+    }
+
+    fn bind_elements(
+        ast: &TableConstraint,
+        syntax: &AstIndex,
+        context: &mut impl ParseContext,
+        name: &FullName,
+        index: &CreateIndex,
+    ) -> Result<(IVec<ExclusionOperator>, bool), AnalysisError> {
+        let method = index.access_method();
+        let capability = OperatorLookupService::new(context).exclusion_capability(method);
+        let mut valid = Self::validate_method(context, name, index, capability)?;
+        let mut operators = Vec::new();
         for ((key, operator), element) in index
             .keys()
             .zip(ast.exclusion_operators())
             .zip(syntax.keys())
         {
-            if (method != "btree"
-                && (element.descending().is_some() || element.nulls_first().is_some()))
-                || (!element.collation().is_empty()
-                    && (!key
-                        .collation()
-                        .is_some_and(|value| value.resolved_name().is_some())
-                        || !key
-                            .input_type()
-                            .is_some_and(|ty| ty.collation_capability(context) == Some(true))))
-            {
+            let ordered = element.descending().is_some() || element.nulls_first().is_some();
+            if !Self::valid_modifiers(
+                context,
+                key,
+                ordered,
+                !element.collation().is_empty(),
+                method,
+            ) {
                 valid = false;
                 Self::report(context, name, IndexProblemKind::InvalidExpression)?;
             }
-            let requested = match OperatorName::from_ast_name(operator) {
-                Ok(name) => name,
-                Err(problem) => {
-                    problem.report_problem_to(context)?;
-                    valid = false;
-                    operators.push(ExclusionOperator(OperatorName::invalid(), None));
-                    continue;
-                }
-            };
+            let requested = Self::requested_operator(context, operator)?;
             let (identity, problem) = Self::resolve(context, key, &requested, method);
             if let Some(problem) = problem {
                 valid = false;
@@ -195,46 +301,79 @@ impl ExclusionConstraint {
         let Some(class) = key.resolved_class() else {
             return (None, Some(IndexProblemKind::ExclusionClass));
         };
-        let Some(definition) = context.operator_class_definition(class, method) else {
+        if !Self::compatible_class(context, class, method, &ty) {
             return (None, Some(IndexProblemKind::ExclusionClass));
+        }
+        let Some(identity) = Self::overload(context, name, &ty) else {
+            return (None, Some(IndexProblemKind::ExclusionOperator));
+        };
+        let problem = Self::registration_problem(context, &identity, class, method);
+        (Some(identity), problem)
+    }
+
+    fn compatible_class(
+        context: &impl ParseContext,
+        class: &FullName,
+        method: &str,
+        ty: &crate::sem::TypeReference,
+    ) -> bool {
+        let Some(definition) = context.operator_class_definition(class, method) else {
+            return false;
         };
         let input = definition.input_reference();
         let input = context.resolve_bound_type(&input).unwrap_or(input);
-        if !context.same_catalog_type(&ty, &input) && !ty.is_binary_coercible_to(&input, context) {
-            return (None, Some(IndexProblemKind::ExclusionClass));
-        }
+        context.same_catalog_type(ty, &input) || ty.is_binary_coercible_to(&input, context)
+    }
+
+    fn overload(
+        context: &impl ParseContext,
+        name: &OperatorName,
+        ty: &crate::sem::TypeReference,
+    ) -> Option<OperatorIdentity> {
         let lookup = OperatorLookupService::new(context);
-        let Some(visible) = lookup.visible(name, true, true) else {
-            return (None, Some(IndexProblemKind::ExclusionOperator));
-        };
-        let Some(identity) = BinaryCastCandidate::compatible_pair(
+        let visible = lookup.visible(name, true, true)?;
+        BinaryCastCandidate::compatible_pair(
             context,
             visible.binary_overloads().unwrap_or_default(),
-            &ty,
-        ) else {
-            return (None, Some(IndexProblemKind::ExclusionOperator));
-        };
-        let problem = if !identity
+            ty,
+        )
+    }
+
+    fn registration_problem(
+        context: &impl ParseContext,
+        identity: &OperatorIdentity,
+        class: &FullName,
+        method: &str,
+    ) -> Option<IndexProblemKind> {
+        let lookup = OperatorLookupService::new(context);
+        if !identity
             .result_type(context)
             .is_some_and(|result| context.same_catalog_type(result, &PgBuiltInType::bool()))
         {
             Some(IndexProblemKind::ExclusionOperator)
-        } else if lookup.self_commutation(&identity) != Some(Some(true)) {
+        } else if lookup.self_commutation(identity) != Some(Some(true)) {
             Some(IndexProblemKind::ExclusionCommutator)
         } else if lookup
-            .class_search_strategies(&identity, class, method)
+            .class_search_strategies(identity, class, method)
             .is_none_or(|entries| entries.is_empty())
         {
             Some(IndexProblemKind::ExclusionFamily)
         } else {
             None
-        };
-        (Some(identity), problem)
+        }
     }
 
-    /// The backing index, including key bindings, included columns and predicate.
-    pub const fn index(&self) -> &CreateIndex {
+    /// Declaration with bound names. ALTER INDEX settings live in the catalog.
+    pub const fn declared_index(&self) -> &CreateIndex {
         &self.index
+    }
+
+    /// Installed index, including changes made since declaration.
+    pub fn current_index<'a>(
+        &self,
+        catalog: &'a impl crate::context::IndexInfoRead,
+    ) -> Option<&'a crate::catalog_objects::Index> {
+        catalog.get_index_by_id(self.index.id())
     }
     /// Written operator and selected declaration for each key, in order.
     pub fn operators(&self) -> impl Iterator<Item = &ExclusionOperator> {
@@ -261,6 +400,14 @@ impl ExclusionConstraint {
     pub(super) fn backing_index(&self, table: &TableName) -> CreateIndex {
         self.index.clone().with_table_identity(table.full_name())
     }
+    pub(crate) fn rename_operator(&mut self, old: &OperatorIdentity, new: &OperatorIdentity) {
+        for operator in &mut self.operators {
+            if operator.identity() == Some(old) {
+                operator.1 = Some(new.clone());
+            }
+        }
+    }
+
     pub(super) fn rename(&mut self, name: &str) {
         self.name = name.into();
         let old = self.index.name();

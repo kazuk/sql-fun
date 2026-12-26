@@ -88,5 +88,171 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "partition",
+    "sql": "CREATE TABLE t(p integer,a integer,EXCLUDE (p WITH =,a WITH =)) PARTITION BY RANGE(p)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-partition",
+    "sql": "CREATE TABLE t(p integer,a integer,EXCLUDE(a WITH =)) PARTITION BY RANGE(p)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "partition-expression",
+    "sql": "CREATE TABLE t(p integer,EXCLUDE(p WITH =)) PARTITION BY RANGE((abs(p)))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "gist-settings",
+    "sql": "CREATE TABLE t(r int4range,b integer,EXCLUDE USING gist(r WITH &&) INCLUDE(b) WITH(buffering='ON',fillfactor=70) INITIALLY DEFERRED)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "gist-buffering",
+    "sql": "CREATE TABLE t(r int4range,EXCLUDE USING gist(r WITH &&) WITH(buffering=auto))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "gist-invalid",
+    "sql": "CREATE TABLE t(r int4range,EXCLUDE USING gist(r WITH &&) WITH(buffering='invalid'))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "gist-order",
+    "sql": "CREATE TABLE t(r int4range,EXCLUDE USING gist(r DESC WITH &&))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "gist-nulls",
+    "sql": "CREATE TABLE t(r int4range,EXCLUDE USING gist(r NULLS LAST WITH &&))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "hash-include",
+    "sql": "CREATE TABLE t(a integer,b integer,EXCLUDE USING hash(a WITH =) INCLUDE(b))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "hash-settings",
+    "sql": "CREATE TABLE t(a integer,EXCLUDE USING hash(a WITH =) WITH(fillfactor=90) NOT DEFERRABLE INITIALLY IMMEDIATE)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "hash-keys",
+    "sql": "CREATE TABLE t(a integer,b integer,EXCLUDE USING hash(a WITH =,b WITH =))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "spgist-include",
+    "sql": "CREATE TABLE t(r int4range,b integer,EXCLUDE USING spgist(r WITH &&) INCLUDE(b) WITH(fillfactor=90))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "spgist-keys",
+    "sql": "CREATE TABLE t(r int4range,s int4range,EXCLUDE USING spgist(r WITH &&,s WITH &&))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "timing",
+    "sql": "CREATE TABLE t(a integer,EXCLUDE(a WITH =) NOT DEFERRABLE INITIALLY DEFERRED)",
+    "expected": {
+      "diagnostics": [
+        "query_parse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "partition-hash",
+    "sql": "CREATE TABLE t(p integer,EXCLUDE(p WITH =)) PARTITION BY HASH(p)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "partition-list",
+    "sql": "CREATE TABLE t(p text,EXCLUDE(p COLLATE \"C\" WITH =)) PARTITION BY LIST(p COLLATE \"C\")",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "partition-collation",
+    "sql": "CREATE TABLE t(p text,EXCLUDE(p WITH =)) PARTITION BY LIST(p COLLATE \"C\")",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "partition-overlap",
+    "sql": "CREATE TABLE t(p int4range,EXCLUDE USING gist(p WITH &&)) PARTITION BY RANGE(p)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -1843,6 +1843,17 @@ impl CreateTable {
             .filter_map(Constraint::as_foreign_key)
     }
 
+    pub(crate) fn rename_exclusion_operator(
+        &mut self,
+        owner: &str,
+        old: &crate::sem::OperatorIdentity,
+        new: &crate::sem::OperatorIdentity,
+    ) {
+        if let Some(Constraint::Exclusion(value)) = self.constraints.get_mut(owner) {
+            value.rename_operator(old, new);
+        }
+    }
+
     pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {
         self.constraints.get(identity)
     }

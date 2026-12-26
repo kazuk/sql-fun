@@ -6,6 +6,7 @@ mod foreign_server;
 mod foreign_table;
 mod function;
 mod index;
+mod language;
 mod operator;
 mod schema;
 mod sequence;
@@ -21,6 +22,7 @@ pub use self::{
     foreign_table::ForeignTable,
     function::Function,
     index::Index,
+    language::Language,
     operator::Operator,
     schema::Schema,
     sequence::Sequence,

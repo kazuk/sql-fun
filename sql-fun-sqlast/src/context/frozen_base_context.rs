@@ -910,7 +910,7 @@ macro_rules! forward_catalog_reads {
             fn language_definition(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::LanguageDefinition> {
+            ) -> Option<&crate::catalog_objects::Language> {
                 self.$catalog().language_definition(name)
             }
 

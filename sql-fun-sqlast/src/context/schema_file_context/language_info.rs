@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::Language,
     context::{
         ExtensionInfoRead, SchemaFileContext,
         dependency::{
@@ -10,7 +11,7 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{AnalysisError, ExtensionMembershipChange, LanguageDefinition, OwnershipIdentity},
+    sem::{AnalysisError, ExtensionMembershipChange, OwnershipIdentity},
 };
 
 #[derive(Debug)]
@@ -53,11 +54,7 @@ impl CatalogDependent for DependentLanguage {
 }
 
 impl SchemaFileContext {
-    pub(super) fn store_language_definition(
-        &mut self,
-        language: &LanguageDefinition,
-        is_new: bool,
-    ) {
+    pub(super) fn store_language_definition(&mut self, language: &Language, is_new: bool) {
         let name = language.name();
         self.inner.catalog.languages.insert(language);
         if is_new {

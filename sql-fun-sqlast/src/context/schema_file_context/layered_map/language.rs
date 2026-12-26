@@ -1,18 +1,19 @@
 //! Keep language storage identity independent of name-based SQL ownership.
 use crate::{
+    catalog_objects::Language,
     context::{
         FrozenBaseContext, NamedCatalogKind,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap},
     },
     names::FullName,
-    sem::{LanguageDefinition, SourcePathWithSpan},
+    sem::SourcePathWithSpan,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 struct LanguageBinding {
     id: u64,
-    definition: LanguageDefinition,
+    definition: Language,
 }
 
 impl LanguageBinding {
@@ -58,13 +59,13 @@ impl LanguageCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
-    pub(in crate::context) fn get(&self, name: &FullName) -> Option<&LanguageDefinition> {
+    pub(in crate::context) fn get(&self, name: &FullName) -> Option<&Language> {
         Some(&self.0.get(name)?.definition)
     }
     pub(in crate::context) fn id(&self, name: &FullName) -> Option<u64> {
         Some(self.0.get(name)?.id)
     }
-    pub(in crate::context) fn insert(&mut self, definition: &LanguageDefinition) {
+    pub(in crate::context) fn insert(&mut self, definition: &Language) {
         let name = definition.name();
         // A pinned language can exist before its first stored replacement.
         let id = self.id(name).unwrap_or_else(LanguageBinding::allocate_id);

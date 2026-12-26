@@ -8,8 +8,8 @@ use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{
-        Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language, Schema, Sequence, Table,
-        Trigger, Type, View,
+        Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language, Rule, Schema, Sequence,
+        Table, Trigger, Type, View,
     },
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
@@ -17,7 +17,7 @@ use ::sql_fun_sqlast::{
     },
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodDefinition, BinaryOperatorDefinition, CreateRule, Kind as RelationKind,
+        AccessMethodDefinition, BinaryOperatorDefinition, Kind as RelationKind,
         OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorKind, OverloadVariant,
         RuleIdentity, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
         TriggerIdentity, TypeReference, UnaryOperatorDefinition,
@@ -49,7 +49,7 @@ pub(super) enum ResolvedTarget<'a> {
     LeftUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
     RightUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
     Cast(TypeReference, TypeReference, &'a Cast),
-    Rule(&'a CreateRule),
+    Rule(&'a Rule),
     Trigger(&'a Trigger),
     OperatorClass(&'a OperatorClassDefinition),
     OperatorFamily(&'a OperatorFamily),

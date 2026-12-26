@@ -5,13 +5,13 @@ mod tests;
 
 use crate::{
     ast::Dialect,
-    catalog_objects::{Trigger, View},
+    catalog_objects::{Rule, Trigger, View},
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
-        AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference, CreateRule,
-        CreateView, InsertConflict, ParseContext, ResolutionFailure, SelectStatement,
-        SemScalarExpr, TriggerEvent as SemTriggerEvent, TriggerGranularity, TriggerIdentity,
-        TriggerTiming, ViewId, ViewInsertSupport, ViewUpdateSupport, problem::ViewProblem,
+        AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference, CreateView,
+        InsertConflict, ParseContext, ResolutionFailure, SelectStatement, SemScalarExpr,
+        TriggerEvent as SemTriggerEvent, TriggerGranularity, TriggerIdentity, TriggerTiming,
+        ViewId, ViewInsertSupport, ViewUpdateSupport, problem::ViewProblem,
     },
 };
 
@@ -171,7 +171,7 @@ impl<'a> EvaluationView<'a> {
         &self,
         context: &'c impl ParseContext,
         event: WriteEvent,
-    ) -> Vec<&'c CreateRule> {
+    ) -> Vec<&'c Rule> {
         self.definition
             .rules()
             .resolve(context)
@@ -184,7 +184,7 @@ impl<'a> EvaluationView<'a> {
             .rules()
             .resolve(context)
             .into_iter()
-            .any(CreateRule::blocks_insert_on_conflict)
+            .any(Rule::blocks_insert_on_conflict)
     }
     fn matching_triggers<'c>(
         &self,

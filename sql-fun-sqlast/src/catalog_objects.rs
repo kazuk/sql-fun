@@ -9,6 +9,7 @@ mod function;
 mod index;
 mod language;
 mod operator;
+mod rule;
 mod schema;
 mod sequence;
 mod sql_type;
@@ -27,6 +28,7 @@ pub use self::{
     index::Index,
     language::Language,
     operator::Operator,
+    rule::Rule,
     schema::Schema,
     sequence::Sequence,
     sql_type::Type,

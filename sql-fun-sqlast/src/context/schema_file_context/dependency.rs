@@ -1,6 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Index, Table, Type},
+    catalog_objects::{Index, Rule, Table, Type},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
         OperatorFamilyInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
@@ -26,12 +26,11 @@ use crate::{
     sem::{
         AccessMethodKind, AlterTable, AnalysisError, CascadeTarget, ColumnCollection,
         ColumnConstraint, ColumnDrop, ColumnReferenceKind, Constraint, ConstraintTarget,
-        CreateCompositeType, CreateRule, CreateTableAs, DropDependency, DropDependencyKind,
-        DropFunction, DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint,
-        ForeignTableId, IndexId, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SemanticVisitor, SequenceId,
-        SourcePathWithSpan, TableExpression, TableId, TextSearchConfigurationId, TypeReference,
-        ViewId,
+        CreateCompositeType, CreateTableAs, DropDependency, DropDependencyKind, DropFunction,
+        DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint, ForeignTableId,
+        IndexId, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, OwnershipIdentityLegacy,
+        RuleEvent, RuleIdentity, SemanticVisitor, SequenceId, SourcePathWithSpan, TableExpression,
+        TableId, TextSearchConfigurationId, TypeReference, ViewId,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -648,7 +647,7 @@ impl SchemaCatalog {
     pub(super) fn register_rule_dependencies(
         &mut self,
         identity: &RuleIdentity,
-        rule: &CreateRule,
+        rule: &Rule,
     ) -> Result<(), AnalysisError> {
         let identity = Arc::new(identity.clone());
         let action = Arc::new(DependentRule::new(identity.clone()));

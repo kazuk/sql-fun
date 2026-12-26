@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::sem::OwnershipIdentity;
 use crate::{
     ast::FdwOption,
     context::ParseContext,
@@ -33,7 +35,7 @@ impl ForeignDataWrapper {
     }
 
     #[cfg(test)]
-    pub(crate) fn validator_identity(&self) -> Option<&crate::sem::OwnershipIdentity> {
+    pub(crate) fn validator_identity(&self) -> Option<&OwnershipIdentity> {
         self.0.validator_identity()
     }
 

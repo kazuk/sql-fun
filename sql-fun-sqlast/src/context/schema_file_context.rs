@@ -87,7 +87,7 @@ use crate::{
         CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension, DropIndex,
         DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema, ExtensionMembershipChange,
         ImplicitChange, IndexId, InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange,
-        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
+        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorKind,
         OperatorLinks, OverloadVariant as SemOverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
         RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
@@ -798,23 +798,23 @@ impl OperatorInfoRead for SchemaCatalog {
         }
     }
 
-    fn get_operator_op(
-        &self,
-        name: &OperatorName,
-        has_left: bool,
-        has_right: bool,
-    ) -> Option<&Operator> {
+    fn get_operator_op(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator> {
         if !name.is_valid() {
             return None;
         }
 
-        self.operators.group(name, has_left, has_right)
+        self.operators.group(name, kind)
     }
 }
 
 #[cfg(test)]
 mod test_operator_layers {
-    use crate::{context::BaseParseContext, names::OperatorName, sem::PgBuiltInType, test_helpers};
+    use crate::{
+        context::BaseParseContext,
+        names::OperatorName,
+        sem::{OperatorKind, PgBuiltInType},
+        test_helpers,
+    };
 
     #[rstest::rstest]
     #[case::binary(true, true)]
@@ -825,12 +825,13 @@ mod test_operator_layers {
         #[case] has_right: bool,
     ) {
         let child = test_helpers::operator_layer(has_left, has_right);
+        let kind = OperatorKind::from_operands(has_left, has_right).unwrap();
         let local = child
-            .get_operator(&OperatorName::new("+"), has_left, has_right)
+            .get_operator(&OperatorName::new("+"), kind)
             .expect("local operator");
         test_helpers::assert_returns(local, &PgBuiltInType::int8());
         let inherited = child
-            .get_operator(&OperatorName::new("-"), has_left, has_right)
+            .get_operator(&OperatorName::new("-"), kind)
             .expect("inherited operator");
         test_helpers::assert_returns(inherited, &PgBuiltInType::int4());
     }
@@ -1414,24 +1415,7 @@ mod generated_inventory {
     #[test]
     fn exclusion_operator() -> testresult::TestResult {
         use crate::context::{BaseParseContext, dependency::DependencyIdentity};
-        let mut catalog =
-            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?);
-        catalog.enter_builtin_snapshot();
-        let catalog = test_helpers::apply(
-            catalog,
-            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler",
-        )?;
-        let base = test_helpers::apply(
-            test_helpers::schema_creation_child(catalog.freeze()),
-            "CREATE SCHEMA ops;
-             CREATE OPERATOR ops.=== (LEFTARG=integer, RIGHTARG=integer,
-                 FUNCTION=pg_catalog.int4eq, COMMUTATOR=OPERATOR(ops.===));
-             CREATE OPERATOR CLASS custom_ops FOR TYPE integer USING btree AS
-                 OPERATOR 3 ops.===, FUNCTION 1 pg_catalog.btint4cmp(integer,integer);
-             CREATE TABLE t(a integer);
-             ALTER TABLE t ADD CONSTRAINT ex EXCLUDE (a custom_ops WITH OPERATOR(ops.===));",
-        )?;
-        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let base = test_helpers::heavy::exclusion_operator_catalog()?;
         let name = test_helpers::name("ex");
         let index = DependencyIdentity::Index(base.get_index_impl(&name).unwrap().id());
         let class =
@@ -1985,6 +1969,7 @@ impl BaseParseContext for SchemaCatalog {
             _ => visit(name, None),
         });
         self.local_operators(&mut |name, _, _| visit(name, None));
+        self.operators.visit_shell_names(visit);
         self.collations.visit_schema_keys(visit);
         for name in self.conversions.names() {
             visit(name, None);

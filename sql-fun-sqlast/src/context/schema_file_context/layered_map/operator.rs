@@ -6,10 +6,10 @@ use crate::{
             Definition, LayeredCatalogMap, RekeyError, field, full_name,
         },
     },
-    names::OperatorName,
+    names::{FullName, OperatorName},
     sem::{
-        AnalysisError, CascadeRemoval, CascadeTarget, OperatorIdentity, OperatorLinks,
-        SourcePathWithSpan, TypeReference,
+        AnalysisError, CascadeRemoval, CascadeTarget, OperatorIdentity, OperatorKind,
+        OperatorLinks, SourcePathWithSpan, TypeReference,
     },
 };
 use std::{
@@ -123,6 +123,37 @@ struct OperatorRecord {
     declaration: Option<Operator>,
     links: OperatorLinks,
 }
+impl OperatorRecord {
+    fn provider(declaration: Operator, links: Option<&OperatorLinks>) -> Self {
+        Self {
+            id: OperatorId::allocate(),
+            declaration: Some(declaration),
+            links: links.cloned().unwrap_or_default(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl OperatorRecord {
+    fn assert_same_binary_record(&self, original: &Self) {
+        assert_eq!(self.id, original.id);
+        assert_eq!(self.links, original.links);
+        let actual = self.declaration.as_ref().unwrap().as_binary().unwrap();
+        let expected = original.declaration.as_ref().unwrap().as_binary().unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(actual.len(), 1);
+        use crate::sem::BinaryOperatorDefinition;
+        let targets = |entry: &BinaryOperatorDefinition| {
+            entry
+                .dependents()
+                .entries()
+                .iter()
+                .map(|action| action.target())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(targets(&actual[0]), targets(&expected[0]));
+    }
+}
 impl Definition<String> for OperatorRecord {
     type Id = OperatorId;
     type Deletion = Option<SourcePathWithSpan>;
@@ -147,7 +178,9 @@ impl Definition<String> for OperatorRecord {
 pub(crate) struct OperatorCatalog {
     records: LayeredCatalogMap<String, OperatorRecord>,
     // A touched group covers all effective siblings. None stops parent fallback.
-    groups: HashMap<(OperatorName, bool, bool), Option<Operator>>,
+    groups: HashMap<(OperatorName, OperatorKind), Option<Operator>>,
+    // Only incomplete declarations. A local empty list shadows inherited shells.
+    shells: HashMap<OperatorName, Vec<OperatorIdentity>>,
 }
 
 impl OperatorCatalog {
@@ -155,27 +188,25 @@ impl OperatorCatalog {
         Self {
             records: LayeredCatalogMap::new(base),
             groups: HashMap::new(),
+            shells: HashMap::new(),
         }
     }
     pub(in crate::context) fn group(
         &self,
         name: &OperatorName,
-        left: bool,
-        right: bool,
+        kind: OperatorKind,
     ) -> Option<&Operator> {
-        if let Some(group) = self.groups.get(&(name.clone(), left, right)) {
+        if let Some(group) = self.groups.get(&(name.clone(), kind)) {
             return group.as_ref();
         }
-        self.records
-            .base
-            .as_ref()?
-            .get_operator_op(name, left, right)
+        self.records.base.as_ref()?.get_operator_op(name, kind)
     }
     pub(in crate::context) fn shadows_binary(&self, name: &OperatorName) -> bool {
-        self.groups.contains_key(&(name.clone(), true, true))
+        self.groups
+            .contains_key(&(name.clone(), OperatorKind::Binary))
     }
     pub(in crate::context) fn visit_local(&self, visit: &mut OperatorSignatureVisitor<'_>) {
-        for ((name, _, _), group) in &self.groups {
+        for ((name, _), group) in &self.groups {
             if let Some(group) = group {
                 let full = name.full_name().expect("valid operator name");
                 group.visit_operands(|left, right| visit(&full, left, right));
@@ -197,35 +228,124 @@ impl OperatorCatalog {
         )
     }
     fn candidates(&self, identity: &OperatorIdentity) -> Option<&Operator> {
-        self.group(identity.name(), identity.binary(), true)
+        self.group(identity.name(), identity.kind())
     }
     fn publish(&mut self, identity: &OperatorIdentity, group: Operator) {
         self.groups.insert(
-            (identity.name().clone(), identity.binary(), true),
+            (identity.name().clone(), identity.kind()),
             if group.is_empty() { None } else { Some(group) },
         );
     }
+    fn shells(&self, name: &OperatorName) -> &[OperatorIdentity] {
+        if let Some(shells) = self.shells.get(name) {
+            return shells;
+        }
+        if let Some(base) = &self.records.base
+            && let Some(parent) = base.operators()
+        {
+            return parent.shells(name);
+        }
+        &[]
+    }
+
+    pub(in crate::context) fn visit_shell_names(
+        &self,
+        visit: &mut dyn FnMut(&FullName, Option<&str>),
+    ) {
+        for (name, shells) in &self.shells {
+            if !shells.is_empty()
+                && let Some(name) = name.full_name()
+            {
+                visit(&name, None);
+            }
+        }
+    }
+
+    // Providers expose borrowed groups. Materialize only the exact overload
+    // touched by a mutation, retaining its bound types and provider settings.
+    fn effective_record(&self, identity: &OperatorIdentity) -> Option<OperatorRecord> {
+        if let Some(record) = self.records.get(&exact_key(identity)) {
+            return Some(record.clone());
+        }
+        let group = self.candidates(identity)?;
+        let declaration = identity.exact_declaration(group)?;
+        let links = match self.links(identity) {
+            Some(links) => Some(links),
+            None => identity.builtin_settings(|_| Some(group)),
+        };
+        Some(OperatorRecord::provider(declaration, links))
+    }
+
     pub(in crate::context) fn set_links(
         &mut self,
         identity: &OperatorIdentity,
         links: OperatorLinks,
     ) {
-        let key = exact_key(identity);
-        let mut record = self
-            .records
-            .get(&key)
-            .cloned()
-            .unwrap_or_else(|| OperatorRecord {
+        let mut record = self.effective_record(identity).unwrap_or_else(|| {
+            let mut shells = self.shells(identity.name()).to_vec();
+            shells.push(identity.clone());
+            self.shells.insert(identity.name().clone(), shells);
+            OperatorRecord {
                 id: OperatorId::allocate(),
-                declaration: match self.candidates(identity) {
-                    Some(group) => identity.exact_declaration(group),
-                    None => None,
-                },
+                declaration: None,
                 links: OperatorLinks::default(),
-            });
+            }
+        });
         record.links = links;
-        self.records.insert(&key, record);
+        self.records.insert(&exact_key(identity), record);
     }
+}
+
+#[cfg(test)]
+mod test_provider_settings {
+    use crate::{
+        context::{OperatorInfoRead, ParseContext},
+        names::OperatorName,
+        sem::OperatorKind,
+        test_helpers::schema_creation_child as child,
+    };
+    #[test]
+    fn builtin_settings_keep_the_bound_declaration_and_protection() -> testresult::TestResult {
+        use crate::{
+            sem::{OperatorIdentity, PgBuiltInType},
+            test_helpers::heavy,
+        };
+        let root = heavy::postgres_root("18")?;
+        let name = OperatorName::from_parts(Some("pg_catalog"), "=");
+        let integer = PgBuiltInType::int4();
+        let symbolic = OperatorIdentity::bound(&name, Some(&integer), &integer);
+        let mut layer = child(root.clone());
+        let (identity, _) =
+            OperatorIdentity::resolve(&name, Some(&integer), &integer, &layer).unwrap();
+        let settings = root.operator_links(&symbolic).unwrap();
+        assert_eq!(root.operator_links(&identity), Some(settings));
+        layer
+            .inner
+            .catalog
+            .operators
+            .set_links(&identity, settings.clone());
+        let frozen = layer.freeze();
+        assert!(frozen.operator_is_system_required(&identity));
+        assert!(frozen.operator_is_system_required(&symbolic));
+        let record = frozen
+            .operators()
+            .unwrap()
+            .effective_record(&identity)
+            .unwrap();
+        assert_eq!(&record.links, settings);
+        assert_eq!(
+            record.declaration.unwrap().as_binary(),
+            identity
+                .exact_declaration(root.get_operator_op(&name, OperatorKind::Binary).unwrap())
+                .unwrap()
+                .as_binary()
+        );
+        assert!(frozen.operators().unwrap().shells(&name).is_empty());
+        Ok(())
+    }
+}
+
+impl OperatorCatalog {
     pub(in crate::context) fn create(
         &mut self,
         identity: &OperatorIdentity,
@@ -233,11 +353,21 @@ impl OperatorCatalog {
         links: &OperatorLinks,
     ) -> Result<(), AnalysisError> {
         let key = exact_key(identity);
-        let previous = self.records.get(&key);
-        if previous.is_some_and(|record| record.declaration.is_some()) {
+        let previous = self.effective_record(identity);
+        if previous
+            .as_ref()
+            .is_some_and(|record| record.declaration.is_some())
+        {
             return AnalysisError::raise_unexpected_input("duplicate operator declaration");
         }
-        let id = previous.map_or_else(OperatorId::allocate, Definition::identity);
+        let id = if let Some(shell) = previous {
+            let mut shells = self.shells(identity.name()).to_vec();
+            shells.retain(|item| item != identity);
+            self.shells.insert(identity.name().clone(), shells);
+            shell.id
+        } else {
+            OperatorId::allocate()
+        };
         let mut group = definition.clone();
         if let Some(old) = self.candidates(identity) {
             if let (Some(new), Some(entries)) = (group.as_binary_mut(), old.as_binary()) {
@@ -277,7 +407,7 @@ impl OperatorCatalog {
         removal: Option<&dyn CascadeRemoval>,
     ) {
         let key = exact_key(identity);
-        let Some(mut record) = self.records.get(&key).cloned() else {
+        let Some(mut record) = self.effective_record(identity) else {
             return;
         };
         let Some(definition) = &mut record.declaration else {
@@ -297,7 +427,7 @@ impl OperatorCatalog {
         source: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         let key = exact_key(identity);
-        let Some(record) = self.records.get(&key).cloned() else {
+        let Some(record) = self.effective_record(identity) else {
             return AnalysisError::raise_unexpected_input("resolved operator missing from catalog");
         };
         let Some(mut group) = self.candidates(identity).cloned() else {
@@ -314,57 +444,14 @@ impl OperatorCatalog {
                 self.set_links(related, links.without_target(identity));
             }
         }
+        if self.records.get(&key).is_none() {
+            self.records.insert(&key, record.clone());
+        }
         self.records.remove(&key, record, source.cloned());
         self.publish(identity, group);
         Ok(())
     }
-    pub(in crate::context) fn move_groups(
-        &mut self,
-        old: &OperatorName,
-        new: &OperatorName,
-    ) -> Result<(), RekeyError> {
-        let mut moves = Vec::new();
-        let mut groups = Vec::new();
-        for (left, right) in [(true, true), (true, false), (false, true)] {
-            if let Some(group) = self.group(old, left, right) {
-                if self.group(new, left, right).is_some() {
-                    return Err(RekeyError::OccupiedDestination);
-                }
-                group.visit_operands(|l, r| {
-                    moves.push((storage_key(old, l, r), storage_key(new, l, r)))
-                });
-                groups.push((left, right, group.clone()));
-            }
-        }
-        for (source, destination) in &moves {
-            if self.records.get(source).is_none() {
-                return Err(RekeyError::MissingSource);
-            }
-            if self.records.get(destination).is_some() {
-                return Err(RekeyError::OccupiedDestination);
-            }
-        }
-        for (source, destination) in moves {
-            self.records.rekey(&source, &destination)?;
-        }
-        for (left, right, group) in groups {
-            self.groups.insert((old.clone(), left, right), None);
-            self.groups.insert((new.clone(), left, right), Some(group));
-        }
-        Ok(())
-    }
-    #[cfg(test)]
-    pub(in crate::context) fn install_test_group(&mut self, name: &OperatorName, group: Operator) {
-        use crate::sem::OperatorKind;
-        let (left, right) = match group.kind() {
-            OperatorKind::Binary => (true, true),
-            OperatorKind::LeftUnary => (true, false),
-            OperatorKind::RightUnary => (false, true),
-        };
-        self.groups.insert((name.clone(), left, right), Some(group));
-    }
 }
-
 #[cfg(test)]
 mod tests {
     use crate::{
@@ -372,6 +459,7 @@ mod tests {
             OperatorInfoRead, ParseContext, schema_file_context::layered_map::operator::storage_key,
         },
         names::OperatorName,
+        sem::OperatorKind,
         test_helpers::{
             apply, apply_located_ownership_sql, ownership_context, schema_creation_child as child,
         },
@@ -392,7 +480,7 @@ mod tests {
         let parent = parent.freeze();
         let name = OperatorName::from_parts(Some("public"), "%%");
         let entries = parent
-            .get_operator_op(&name, true, true)
+            .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
             .as_binary()
             .unwrap();
@@ -412,7 +500,7 @@ mod tests {
         let sql = format!("  {first}; {last};");
         let partial = apply_located_ownership_sql(child(parent.clone()), &sql, first)?.freeze();
         let survivor = partial
-            .get_operator_op(&name, true, true)
+            .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
             .as_binary()
             .unwrap();
@@ -423,11 +511,15 @@ mod tests {
             Some(survivor[0].right_arg_type()),
         );
         let dropped = apply_located_ownership_sql(child(partial.clone()), &sql, last)?.freeze();
-        assert!(dropped.get_operator_op(&name, true, true).is_none());
+        assert!(
+            dropped
+                .get_operator_op(&name, OperatorKind::Binary)
+                .is_none()
+        );
         let recreated = apply(child(partial.clone()), create)?.freeze();
         assert_eq!(
             recreated
-                .get_operator_op(&name, true, true)
+                .get_operator_op(&name, OperatorKind::Binary)
                 .unwrap()
                 .as_binary()
                 .unwrap()
@@ -438,17 +530,8 @@ mod tests {
             let statement = if key == surviving { last } else { first };
             let records = &dropped.operators().unwrap().records;
             let (removed, source) = records.deleted(&key).unwrap();
-            assert_eq!(removed.id, id);
-            assert_eq!(
-                removed
-                    .declaration
-                    .as_ref()
-                    .unwrap()
-                    .as_binary()
-                    .unwrap()
-                    .len(),
-                1
-            );
+            removed
+                .assert_same_binary_record(parent.operators().unwrap().records.get(&key).unwrap());
             assert!(records.by_id(id).is_none());
             let source = source.as_ref().unwrap();
             assert_eq!(source.source_path(), std::path::Path::new("creation.sql"));
@@ -466,6 +549,40 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn type_cascade_retains_exact_record_and_source() -> testresult::TestResult {
+        use crate::test_helpers::postgres;
+        let parent=postgres("CREATE TYPE mood AS ENUM ('ok');
+             CREATE FUNCTION matches(mood, mood) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
+             CREATE OPERATOR === (LEFTARG=mood, RIGHTARG=mood, FUNCTION=matches, COMMUTATOR='===');")?.freeze();
+        let name = OperatorName::from_parts(Some("public"), "===");
+        let entry = &parent
+            .get_operator_op(&name, OperatorKind::Binary)
+            .unwrap()
+            .as_binary()
+            .unwrap()[0];
+        let key = storage_key(
+            &name,
+            Some(entry.left_arg_type()),
+            Some(entry.right_arg_type()),
+        );
+        let original = parent.operators().unwrap().records.get(&key).unwrap();
+        let statement = "DROP TYPE mood CASCADE";
+        let source = format!("  {statement};");
+        let dropped =
+            apply_located_ownership_sql(child(parent.clone()), &source, statement)?.freeze();
+        let (removed, location) = dropped.operators().unwrap().records.deleted(&key).unwrap();
+        removed.assert_same_binary_record(original);
+        let location = location.as_ref().unwrap();
+        assert_eq!(location.source_path(), std::path::Path::new("creation.sql"));
+        assert_eq!(location.span(), &crate::StringSpan::new(2, statement.len()));
+        assert!(
+            dropped
+                .get_operator_op(&name, OperatorKind::Binary)
+                .is_none()
+        );
+        Ok(())
+    }
+    #[test]
     fn shell_completion_and_updates_preserve_identity() -> testresult::TestResult {
         use crate::sem::OperatorIdentity;
         let parent = apply(ownership_context(),
@@ -473,7 +590,7 @@ mod tests {
              CREATE OPERATOR %% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=iop, COMMUTATOR='@#@#');")?.freeze();
         let name = OperatorName::from_parts(Some("public"), "%%");
         let entry = &parent
-            .get_operator_op(&name, true, true)
+            .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
             .as_binary()
             .unwrap()[0];
@@ -522,10 +639,143 @@ mod tests {
         assert_eq!(remaining.id, original.id);
         assert!(remaining.links.target(true).is_none());
         assert_eq!(live.links.target(true), Some(&identity));
-        assert!(parent.get_operator_op(shell.name(), true, true).is_none());
+        assert!(
+            parent
+                .get_operator_op(shell.name(), OperatorKind::Binary)
+                .is_none()
+        );
         Ok(())
     }
+}
 
+struct BindingMove {
+    source: String,
+    destination: String,
+    provider: Option<OperatorRecord>,
+}
+
+pub(in crate::context) struct OperatorMove {
+    old: OperatorName,
+    new: OperatorName,
+    keys: Vec<BindingMove>,
+    kinds: Vec<OperatorKind>,
+    shells: Vec<OperatorIdentity>,
+}
+
+impl OperatorCatalog {
+    pub(in crate::context) fn prepare_move(
+        &self,
+        old: &OperatorName,
+        new: &OperatorName,
+    ) -> Result<OperatorMove, RekeyError> {
+        let mut keys = Vec::new();
+        let mut kinds = Vec::new();
+        for kind in [
+            OperatorKind::Binary,
+            OperatorKind::LeftUnary,
+            OperatorKind::RightUnary,
+        ] {
+            let Some(group) = self.group(old, kind) else {
+                continue;
+            };
+            if self.group(new, kind).is_some() {
+                return Err(RekeyError::OccupiedDestination);
+            }
+            kinds.push(kind);
+            group.visit_declarations(|left, right, definition, settings| {
+                let source = storage_key(old, left, right);
+                let provider = if self.records.get(&source).is_none() {
+                    Some(OperatorRecord::provider(definition, settings))
+                } else {
+                    None
+                };
+                keys.push(BindingMove {
+                    source,
+                    destination: storage_key(new, left, right),
+                    provider,
+                });
+            });
+        }
+        let mut shells = Vec::new();
+        for shell in self.shells(old) {
+            let operands = shell.operands();
+            let moved = OperatorIdentity::bound(new, operands.left(), operands.right());
+            let source = exact_key(shell);
+            if self.records.get(&source).is_none() {
+                return Err(RekeyError::MissingSource);
+            }
+            if self.effective_record(&moved).is_some() {
+                return Err(RekeyError::OccupiedDestination);
+            }
+            keys.push(BindingMove {
+                source,
+                destination: exact_key(&moved),
+                provider: None,
+            });
+            shells.push(moved);
+        }
+        for binding in &keys {
+            if self.records.get(&binding.destination).is_some() {
+                return Err(RekeyError::OccupiedDestination);
+            }
+        }
+        Ok(OperatorMove {
+            old: old.clone(),
+            new: new.clone(),
+            keys,
+            kinds,
+            shells,
+        })
+    }
+
+    pub(in crate::context) fn commit_move(&mut self, plan: OperatorMove) {
+        let OperatorMove {
+            old,
+            new,
+            keys,
+            kinds,
+            mut shells,
+        } = plan;
+        for BindingMove {
+            source,
+            destination,
+            provider,
+        } in keys
+        {
+            if let Some(record) = provider
+                && self.records.get(&source).is_none()
+            {
+                self.records.insert(&source, record);
+            }
+            self.records
+                .rekey(&source, &destination)
+                .expect("preflight checked operator keys");
+        }
+        // Consumer updates can change dependent metadata. Read the groups
+        // after those updates, while the old index entries are still visible.
+        for kind in kinds {
+            let group = self.group(&old, kind).cloned();
+            self.groups.insert((old.clone(), kind), None);
+            self.groups.insert((new.clone(), kind), group);
+        }
+        if !shells.is_empty() {
+            shells.extend_from_slice(self.shells(&new));
+            self.shells.insert(old, Vec::new());
+            self.shells.insert(new, shells);
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_move {
+    use crate::{
+        context::{
+            OperatorInfoRead, ParseContext, schema_file_context::layered_map::operator::storage_key,
+        },
+        names::OperatorName,
+        sem::OperatorKind,
+        test_helpers::{apply, ownership_context},
+    };
     #[test]
     fn move_checks_destination_before_rekeying() -> testresult::TestResult {
         use crate::context::schema_file_context::layered_map::{OperatorCatalog, RekeyError};
@@ -541,7 +791,7 @@ mod tests {
         let occupied = OperatorName::from_parts(Some("public"), "##");
         let new = OperatorName::from_parts(Some("moved"), "%%");
         let entry = &parent
-            .get_operator_op(&old, true, true)
+            .get_operator_op(&old, OperatorKind::Binary)
             .unwrap()
             .as_binary()
             .unwrap()[0];
@@ -550,21 +800,22 @@ mod tests {
         let source = storage_key(&old, left, right);
         let id = catalog.records.get(&source).unwrap().id;
         assert_eq!(
-            catalog.move_groups(&old, &occupied),
+            catalog.prepare_move(&old, &occupied).map(|_| ()),
             Err(RekeyError::OccupiedDestination)
         );
         assert!(catalog.groups.is_empty());
         assert_eq!(catalog.records.by_id(id).unwrap().0, &source);
-        catalog.move_groups(&old, &new)?;
+        let plan = catalog.prepare_move(&old, &new)?;
+        catalog.commit_move(plan);
         assert_eq!(
             catalog.records.by_id(id).unwrap().0,
             &storage_key(&new, left, right)
         );
         assert!(catalog.records.get(&source).is_none());
-        assert!(catalog.group(&old, true, true).is_none());
+        assert!(catalog.group(&old, OperatorKind::Binary).is_none());
         assert!(
             catalog
-                .group(&new, true, true)
+                .group(&new, OperatorKind::Binary)
                 .unwrap()
                 .has_operands(left, right)
         );
@@ -573,5 +824,186 @@ mod tests {
             &source
         );
         Ok(())
+    }
+    #[test]
+    fn provider_declarations_support_moves_updates_and_removal() -> testresult::TestResult {
+        use crate::{
+            context::schema_file_context::layered_map::OperatorCatalog,
+            names::FullName,
+            sem::{
+                CascadeTarget, OperatorFamilyKey, OperatorIdentity, OperatorLinks, PgBuiltInType,
+            },
+            test_helpers::TestParseContext,
+        };
+        let mut provider = TestParseContext::default();
+        provider.setup_binary("+", "int4", "int4", "int4", true);
+        let root = provider.freeze();
+        let name = OperatorName::from_parts(Some("pg_catalog"), "+");
+        let new = OperatorName::from_parts(Some("dst"), "+");
+        let ty = PgBuiltInType::int4();
+        let identity = OperatorIdentity::bound(&name, Some(&ty), &ty);
+        let source = storage_key(&name, Some(&ty), Some(&ty));
+        let mut catalog = OperatorCatalog::new(&root);
+        let plan = catalog.prepare_move(&name, &new)?;
+        catalog.commit_move(plan);
+        let destination = storage_key(&new, Some(&ty), Some(&ty));
+        let moved = catalog.records.get(&destination).unwrap();
+        assert_eq!(catalog.records.by_id(moved.id).unwrap().0, &destination);
+        assert!(catalog.group(&name, OperatorKind::Binary).is_none());
+        assert_eq!(
+            moved.declaration.as_ref().unwrap().as_binary(),
+            root.get_operator_op(&name, OperatorKind::Binary)
+                .unwrap()
+                .as_binary()
+        );
+        let mut updated = OperatorCatalog::new(&root);
+        let target = CascadeTarget::OperatorFamily(
+            OperatorFamilyKey::new(FullName::with_schema("public", "ops"), "btree"),
+            Box::new(identity.clone()),
+        );
+        updated.update_dependent(&identity, &target, None);
+        let id = updated.checked_id(&identity);
+        updated.set_links(
+            &identity,
+            OperatorLinks::default().with_reciprocal(true, &identity),
+        );
+        assert_eq!(updated.checked_id(&identity), id);
+        assert_eq!(
+            updated.links(&identity).unwrap().target(true),
+            Some(&identity)
+        );
+        assert!(updated.shells(&name).is_empty());
+        let mut dropped = OperatorCatalog::new(&root);
+        dropped.remove(&identity, None)?;
+        assert!(dropped.records.deleted(&source).is_some());
+        assert!(dropped.group(&name, OperatorKind::Binary).is_none());
+        assert!(root.get_operator_op(&name, OperatorKind::Binary).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn shell_only_name_moves_without_becoming_callable() -> testresult::TestResult {
+        use crate::{sem::OperatorIdentity, test_helpers::schema_creation_child};
+        let parent = apply(
+            ownership_context(),
+            "CREATE SCHEMA pending;
+             CREATE FUNCTION iop(integer,integer) RETURNS integer LANGUAGE sql AS 'SELECT $1';
+             CREATE OPERATOR public.%% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=iop, COMMUTATOR=OPERATOR(pending.##));",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let old = OperatorName::from_parts(Some("pending"), "##");
+        let new = OperatorName::from_parts(Some("moved"), "##");
+        let original = &parent.operators().unwrap().shells(&old)[0];
+        let operands = original.operands();
+        let replacement = OperatorIdentity::bound(&new, operands.left(), operands.right());
+        let record = parent
+            .operators()
+            .unwrap()
+            .effective_record(original)
+            .unwrap();
+        let moved = apply(
+            schema_creation_child(parent.clone()),
+            "ALTER SCHEMA pending RENAME TO moved;",
+        )?
+        .freeze();
+        assert!(moved.operator_links(original).is_none());
+        let current = moved
+            .operators()
+            .unwrap()
+            .effective_record(&replacement)
+            .unwrap();
+        assert_eq!(record.id, current.id);
+        assert_eq!(record.links, current.links);
+        assert!(moved.get_operator_op(&new, OperatorKind::Binary).is_none());
+        assert_eq!(parent.operator_links(original), Some(&record.links));
+        // Embedded reciprocal targets retain the original spelling (#1940).
+        // Rename back before completing the shell to isolate record movement.
+        let completed = apply(
+            schema_creation_child(moved.clone()),
+            "ALTER SCHEMA moved RENAME TO pending;
+             CREATE OPERATOR pending.## (LEFTARG=integer, RIGHTARG=integer, FUNCTION=public.iop);",
+        )?;
+        assert!(
+            completed.problems().is_empty(),
+            "{:?}",
+            completed.problems()
+        );
+        let completed = completed.freeze();
+        let catalog = completed.operators().unwrap();
+        assert!(catalog.shells(&old).is_empty());
+        assert_eq!(catalog.checked_id(original), record.id.0);
+        assert!(
+            completed
+                .get_operator_op(&old, OperatorKind::Binary)
+                .is_some()
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl OperatorCatalog {
+    pub(in crate::context) fn checked_id(&self, identity: &OperatorIdentity) -> u64 {
+        let key = exact_key(identity);
+        let record = self.records.get(&key).unwrap();
+        assert_eq!(self.records.by_id(record.id).unwrap().0, &key);
+        record.id.0
+    }
+    pub(in crate::context) fn install_test_group(&mut self, name: &OperatorName, group: Operator) {
+        let kind = group.kind();
+        let mut shells = self.shells(name).to_vec();
+        shells.retain(|shell| !shell.exists_in(|_| Some(&group)));
+        self.shells.insert(name.clone(), shells);
+        if let Some(previous) = self.group(name, kind).cloned() {
+            previous.visit_operands(|l, r| self.records.mask(&storage_key(name, l, r)));
+        }
+        group.visit_declarations(|l, r, definition, settings| {
+            self.records.insert(
+                &storage_key(name, l, r),
+                OperatorRecord::provider(definition, settings),
+            );
+        });
+        self.groups.insert((name.clone(), kind), Some(group));
+    }
+}
+#[cfg(test)]
+mod test_install {
+    use crate::{
+        context::{OperatorInfoRead, schema_file_context::layered_map::operator::storage_key},
+        names::OperatorName,
+        sem::{OperatorKind, PgBuiltInType},
+        test_helpers::{assert_returns, operator_layer},
+    };
+
+    #[rstest::rstest]
+    #[case(true, true)]
+    #[case(true, false)]
+    #[case(false, true)]
+    fn replacement_and_inherited_siblings_have_exact_records(
+        #[case] left: bool,
+        #[case] right: bool,
+    ) {
+        let child = operator_layer(left, right);
+        let kind = OperatorKind::from_operands(left, right).unwrap();
+        let catalog = child.operators().unwrap();
+        let parent = catalog.records.base.as_ref().unwrap();
+        for (token, result) in [("+", PgBuiltInType::int8()), ("-", PgBuiltInType::int4())] {
+            let name = OperatorName::from_parts(Some("pg_catalog"), token);
+            let group = child.get_operator_op(&name, kind).unwrap();
+            assert_returns(group, &result);
+            group.visit_operands(|l, r| {
+                let key = storage_key(&name, l, r);
+                let current = catalog.records.get(&key).unwrap();
+                let original = parent.operators().unwrap().records.get(&key).unwrap();
+                assert_returns(current.declaration.as_ref().unwrap(), &result);
+                assert_returns(
+                    original.declaration.as_ref().unwrap(),
+                    &PgBuiltInType::int4(),
+                );
+                assert_eq!(current.id == original.id, token == "-");
+                assert_eq!(catalog.records.by_id(original.id).is_some(), token == "-");
+            });
+        }
     }
 }

@@ -126,7 +126,9 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         operator_search_keys(self.0, name)
             .into_iter()
             .find_map(|key| {
-                let operator = self.0.get_operator_op(&key, left.is_some(), true)?;
+                let operator = self
+                    .0
+                    .get_operator_op(&key, OperatorKind::from_operands(left.is_some(), true)?)?;
                 match operator.kind() {
                     OperatorKind::Binary => {
                         self.exact_binary(&key, operator.as_binary()?, left?, right)
@@ -618,14 +620,14 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         right: bool,
     ) -> Option<OperatorDefinition> {
         let mut first_schema = HashMap::new();
-        let mut visible = match (left, right) {
-            (true, true) => OperatorDefinition::Binary(Vec::new()),
-            (true, false) => OperatorDefinition::LeftUnary(Vec::new()),
-            (false, true) => OperatorDefinition::RightUnary(Vec::new()),
-            (false, false) => return None,
+        let kind = OperatorKind::from_operands(left, right)?;
+        let mut visible = match kind {
+            OperatorKind::Binary => OperatorDefinition::Binary(Vec::new()),
+            OperatorKind::LeftUnary => OperatorDefinition::LeftUnary(Vec::new()),
+            OperatorKind::RightUnary => OperatorDefinition::RightUnary(Vec::new()),
         };
         for (position, key) in operator_search_keys(self.0, name).into_iter().enumerate() {
-            let Some(operator) = self.0.get_operator_op(&key, left, right) else {
+            let Some(operator) = self.0.get_operator_op(&key, kind) else {
                 continue;
             };
             match &mut visible {

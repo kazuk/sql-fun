@@ -75,6 +75,14 @@ impl OperatorIdentity {
         OperatorOperands(self.left.as_ref(), &self.right)
     }
 
+    pub(crate) const fn kind(&self) -> OperatorKind {
+        if self.binary() {
+            OperatorKind::Binary
+        } else {
+            OperatorKind::RightUnary
+        }
+    }
+
     pub(crate) const fn binary(&self) -> bool {
         self.left.is_some()
     }
@@ -254,7 +262,7 @@ impl OperatorIdentity {
         &self,
         context: &'a impl ParseContext,
     ) -> Option<&'a TypeReference> {
-        let definition = context.get_operator_op(&self.name, self.binary(), true)?;
+        let definition = context.get_operator_op(&self.name, self.kind())?;
         match definition.kind() {
             OperatorKind::Binary => self.binary_result_type(context, definition.as_binary()?),
             OperatorKind::RightUnary => {
@@ -980,7 +988,7 @@ mod test_operator_declarations {
     use crate::{
         context::{OperatorInfoRead, ParseContext},
         names::OperatorName,
-        sem::{OperatorIdentity, PgBuiltInType, SemAst},
+        sem::{OperatorIdentity, OperatorKind, PgBuiltInType, SemAst},
         test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
@@ -1000,7 +1008,11 @@ mod test_operator_declarations {
             right: PgBuiltInType::int4(),
         };
         assert!(context.operator_links(&shell).is_some());
-        assert!(context.get_operator_op(shell.name(), true, true).is_none());
+        assert!(
+            context
+                .get_operator_op(shell.name(), OperatorKind::Binary)
+                .is_none()
+        );
         let base = context.freeze();
         let mut context = schema_layer(std::path::Path::new("operators.sql"), &base);
         for sql in [
@@ -1009,7 +1021,11 @@ mod test_operator_declarations {
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
-        assert!(context.get_operator_op(shell.name(), true, true).is_some());
+        assert!(
+            context
+                .get_operator_op(shell.name(), OperatorKind::Binary)
+                .is_some()
+        );
         assert_eq!(
             context
                 .operator_links(&shell)
@@ -1019,10 +1035,13 @@ mod test_operator_declarations {
                 .name(),
             &OperatorName::from_parts(Some("public"), "%%")
         );
-        assert!(base.get_operator_op(shell.name(), true, true).is_none());
+        assert!(
+            base.get_operator_op(shell.name(), OperatorKind::Binary)
+                .is_none()
+        );
         let name = OperatorName::from_parts(Some("public"), "%%");
         let Some(overloads) = context
-            .get_operator_op(&name, true, true)
+            .get_operator_op(&name, OperatorKind::Binary)
             .expect("expected installed operator")
             .as_binary()
         else {
@@ -1068,7 +1087,7 @@ mod test_operator_declarations {
         assert!(
             result
                 .context()
-                .get_operator_op(shell.name(), true, true)
+                .get_operator_op(shell.name(), OperatorKind::Binary)
                 .is_none()
         );
         assert_eq!(
@@ -1104,7 +1123,10 @@ mod test_operator_declarations {
         assert!(context.operator_links(&shell).is_none());
         assert!(
             context
-                .get_operator_op(&OperatorName::from_parts(Some("public"), "%%"), true, true)
+                .get_operator_op(
+                    &OperatorName::from_parts(Some("public"), "%%"),
+                    OperatorKind::Binary
+                )
                 .is_none()
         );
         Ok(())

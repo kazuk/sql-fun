@@ -276,8 +276,10 @@ fn operator<'a>(
         return Ok(None);
     }
     let operator = OperatorName::from_full_name(name);
-    let Some(group) = catalog.get_operator_op(&operator, !left.is_absent(), !right.is_absent())
-    else {
+    let Some(kind) = OperatorKind::from_operands(!left.is_absent(), !right.is_absent()) else {
+        return Ok(None);
+    };
+    let Some(group) = catalog.get_operator_op(&operator, kind) else {
         return Ok(None);
     };
     let binary_operator = || {

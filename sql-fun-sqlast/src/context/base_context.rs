@@ -13,7 +13,7 @@ pub use self::{
 use crate::context::NamedCatalogKind;
 use crate::{
     context::{FrozenCatalog, schema_file_context::layered_map::OperatorFamilyCatalog},
-    sem::OwnershipIdentity,
+    sem::{OperatorKind, OwnershipIdentity},
 };
 
 use crate::{
@@ -629,7 +629,7 @@ impl FunctionInfoRead for BaseContext {
 
 impl BaseContext {
     fn exact_operator(&self, identity: &OperatorIdentity) -> Option<&Operator> {
-        self.get_operator_op(identity.name(), identity.binary(), true)
+        self.get_operator_op(identity.name(), identity.kind())
     }
 
     fn bind_operator_identity(&self, identity: &OperatorIdentity) -> OperatorIdentity {
@@ -662,7 +662,7 @@ impl OperatorInfoRead for BaseContext {
             OperatorName::from_parts(Some("pg_catalog"), "<>"),
         ]
         .contains(name)
-            && self.get_operator_op(name, true, true).is_some()
+            && self.get_operator_op(name, OperatorKind::Binary).is_some()
         {
             Some(true)
         } else {
@@ -671,21 +671,15 @@ impl OperatorInfoRead for BaseContext {
     }
 
     #[tracing::instrument(skip(self))]
-    fn get_operator_op(
-        &self,
-        name: &OperatorName,
-        has_left: bool,
-        has_right: bool,
-    ) -> Option<&Operator> {
+    fn get_operator_op(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator> {
         if !name.is_valid() {
             return None;
         }
 
-        match (has_left, has_right) {
-            (true, true) => self.binary_operators.get(&name.to_name_string()),
-            (true, false) => self.left_unary_operators.get(&name.to_name_string()),
-            (false, true) => self.right_unary_operators.get(&name.to_name_string()),
-            _ => panic!("no-param operator lookup"),
+        match kind {
+            OperatorKind::Binary => self.binary_operators.get(&name.to_name_string()),
+            OperatorKind::LeftUnary => self.left_unary_operators.get(&name.to_name_string()),
+            OperatorKind::RightUnary => self.right_unary_operators.get(&name.to_name_string()),
         }
     }
 }

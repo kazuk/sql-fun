@@ -2,8 +2,8 @@ use crate::{
     ast::{AggregateOption, AggregateOptionValue, CreateAggregate, Literal, Name, ParameterMode},
     names::{FullName, OperatorName},
     sem::{
-        AnalysisError, FunctionOverloadCollection, OverloadVariant, ParallelSafety, ParseContext,
-        SemanticVisitor, TypeReference,
+        AnalysisError, FunctionOverloadCollection, OperatorKind, OverloadVariant, ParallelSafety,
+        ParseContext, SemanticVisitor, TypeReference,
         create_function::{CreateFunction, FunctionDeclarationOutcome},
         search_path::{
             expand_operator_search_path, expand_search_path_inst, postgres_creation_schema,
@@ -357,7 +357,7 @@ fn resolve_sort_operator(
     let operator = OperatorName::from_ast_name(&option_name(option)?).ok()?;
     expand_operator_search_path(context, &operator, |candidate| {
         context
-            .get_operator_op(candidate, true, true)
+            .get_operator_op(candidate, OperatorKind::Binary)
             .filter(|definition| definition.has_operands(Some(input), Some(input)))
             .map(|_| candidate.clone())
     })

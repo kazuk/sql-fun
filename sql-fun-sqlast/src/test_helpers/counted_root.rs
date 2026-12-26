@@ -1,5 +1,7 @@
 use crate::{
-    catalog_objects::{ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Type},
+    catalog_objects::{
+        ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Trigger, Type,
+    },
     context::{FrozenBaseContext, ParseContext, TypeInfoRead},
     names::FullName,
     sem::{SequenceId, TableId, TypeReference},

@@ -1,7 +1,9 @@
 #[cfg(test)]
 use crate::context::CastDeclarationLayer;
 use crate::{
-    catalog_objects::{ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Type},
+    catalog_objects::{
+        ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Trigger, Type,
+    },
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
         RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
@@ -864,7 +866,7 @@ macro_rules! forward_catalog_reads {
             fn trigger_entry(
                 &self,
                 identity: &$crate::sem::TriggerIdentity,
-            ) -> Option<Option<&$crate::catalog_objects::Trigger>> {
+            ) -> Option<Option<&Trigger>> {
                 self.$catalog().trigger_entry(identity)
             }
             fn trigger_is_cancelled(&self, identity: &crate::sem::TriggerIdentity) -> bool {
@@ -873,7 +875,7 @@ macro_rules! forward_catalog_reads {
             fn trigger(
                 &self,
                 identity: &crate::sem::TriggerIdentity,
-            ) -> Option<&crate::catalog_objects::Trigger> {
+            ) -> Option<&Trigger> {
                 self.$catalog().trigger(identity)
             }
         }

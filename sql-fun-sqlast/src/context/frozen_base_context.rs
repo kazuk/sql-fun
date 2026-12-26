@@ -3,8 +3,8 @@ use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{ForeignDataWrapper, Index, Schema, Sequence, Table, Type},
     context::{
-        BaseContext, BaseParseContext, EventTriggerCatalog, MappingCatalog, RuleCatalog,
-        ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
+        BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
+        RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
         schema_file_context::layered_map::{LanguageCatalog, routine_catalog::RoutineCatalog},
     },
     names::FullName,
@@ -24,6 +24,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
+        None
+    }
+    fn large_objects(&self) -> Option<&LargeObjectCatalog> {
         None
     }
     fn rules(&self) -> Option<&RuleCatalog> {
@@ -121,6 +124,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
         self.0.event_triggers()
+    }
+    pub(super) fn large_objects(&self) -> Option<&LargeObjectCatalog> {
+        self.0.large_objects()
     }
     pub(super) fn rules(&self) -> Option<&RuleCatalog> {
         self.0.rules()

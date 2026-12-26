@@ -1,6 +1,7 @@
 mod event_trigger;
 pub(in crate::context) mod fdw;
 mod language;
+mod large_object;
 pub(in crate::context) mod routine_catalog;
 mod rule;
 pub(in crate::context) mod server;
@@ -10,8 +11,8 @@ pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
 pub(crate) use self::{
-    event_trigger::EventTriggerCatalog, rule::RuleCatalog, transform::TransformCatalog,
-    trigger::TriggerCatalog,
+    event_trigger::EventTriggerCatalog, large_object::LargeObjectCatalog, rule::RuleCatalog,
+    transform::TransformCatalog, trigger::TriggerCatalog,
 };
 pub(in crate::context) use self::{
     language::LanguageCatalog, rule::RuleUpdates, trigger::TriggerUpdates,

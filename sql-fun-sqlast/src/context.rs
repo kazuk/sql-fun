@@ -101,7 +101,7 @@ pub(crate) use self::{
         DependentOperator, DependentOperatorClass, DependentOperatorFamily,
         IndexRenameTargetUpdate, OwnedIndex,
         layered_map::{
-            EventTriggerCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
+            EventTriggerCatalog, LargeObjectCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
             fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog,
         },
     },

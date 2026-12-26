@@ -2,7 +2,8 @@
 use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
-        EventTrigger, ForeignDataWrapper, Index, Language, Schema, Sequence, Table, Trigger, Type,
+        EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence, Table, Trigger,
+        Type,
     },
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
@@ -672,13 +673,13 @@ macro_rules! forward_catalog_reads {
             fn rule_entry(
                 &self,
                 identity: &crate::sem::RuleIdentity,
-            ) -> Option<Option<&crate::catalog_objects::Rule>> {
+            ) -> Option<Option<&Rule>> {
                 crate::context::RuleInfoRead::rule_entry(self.$catalog(), identity)
             }
             fn rule(
                 &self,
                 identity: &$crate::sem::RuleIdentity,
-            ) -> Option<&$crate::catalog_objects::Rule> {
+            ) -> Option<&Rule> {
                 crate::context::RuleInfoRead::rule(self.$catalog(), identity)
             }
         }

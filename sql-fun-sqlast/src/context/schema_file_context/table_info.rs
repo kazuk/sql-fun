@@ -4,7 +4,7 @@ mod drop_table_tests;
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{ForeignTable, Table},
+    catalog_objects::{ForeignTable, Index, Table},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
@@ -521,12 +521,12 @@ impl SchemaFileContext {
                 self.inner
                     .catalog
                     .clear_dependency_sources(&DependencyIdentity::Index(index.id()));
-                self.store_created_index(index)?;
+                self.store_created_index(&Index::from_create_index(index.clone(), self))?;
             } else {
                 if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
                     return Err(AlterTableApplicationError::Rejected);
                 }
-                self.apply_index_rename(original, index)?;
+                self.apply_index_rename(original, &Index::from_create_index(index.clone(), self))?;
             }
             applied = true;
         }
@@ -1140,7 +1140,7 @@ mod foreign_partition_trigger_tests {
 impl SchemaFileContext {
     fn attach_partition_index(
         &mut self,
-        index: &CreateIndex,
+        index: &Index,
         child: &mut Table,
         constraint: Option<&Constraint>,
     ) -> Result<(), AnalysisError> {
@@ -1172,10 +1172,10 @@ impl SchemaFileContext {
 
     fn ensure_partition_index(
         &mut self,
-        index: &CreateIndex,
+        index: &Index,
         child: &mut Table,
         constraint: Option<&Constraint>,
-    ) -> Result<CreateIndex, AnalysisError> {
+    ) -> Result<Index, AnalysisError> {
         let (table, _) = self
             .get_table_by_id(child.id())
             .expect("registered partition");
@@ -1446,7 +1446,7 @@ impl SchemaFileContext {
         }
         for mut index in indexes {
             index.record_creation(Some(alter_table.get_source_path_with_span()));
-            self.store_created_index(&index)?;
+            self.store_created_index(&Index::from_create_index(index, self))?;
         }
         for sequence in alter_table.addition_sequences() {
             self.inner.catalog.store_sequence(sequence.name(), sequence);

@@ -4,7 +4,7 @@ mod conflict_info;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
-    catalog_objects::{Cast, ForeignTable, Function, Operator, Table, Type, View},
+    catalog_objects::{Cast, ForeignTable, Function, Index, Operator, Table, Type, View},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
         CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
@@ -95,7 +95,7 @@ pub struct TestContext<Constraints> {
     function_row_properties: HashMap<(FullName, OverloadVariant), bool>,
     alter_tables: Vec<AlterTable>,
     drop_tables: Vec<DropTable>,
-    create_indexes: Vec<CreateIndex>,
+    create_indexes: Vec<Index>,
     sqlite_attachments: Vec<SchemaName>,
     turso_custom_method_indexes: HashSet<FullName>,
     turso_backing_indexes: HashSet<FullName>,
@@ -405,7 +405,7 @@ impl TestParseContext {
     }
 
     /// get last applied create index
-    pub fn last_create_index(&self) -> Option<&CreateIndex> {
+    pub fn last_create_index(&self) -> Option<&Index> {
         self.create_indexes.last()
     }
 }
@@ -595,13 +595,13 @@ impl<Constraints: std::fmt::Debug> FunctionInfoRead for TestContext<Constraints>
 }
 
 impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
-    fn indexes_for_table_id(&self, id: TableId) -> Vec<&CreateIndex> {
+    fn indexes_for_table_id(&self, id: TableId) -> Vec<&Index> {
         self.create_indexes
             .iter()
             .filter(|index| index.target().table_id() == Some(id))
             .collect()
     }
-    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex> {
+    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&Index> {
         self.create_indexes
             .iter()
             .filter(|index| {
@@ -613,15 +613,15 @@ impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
             .collect()
     }
     fn index_name_by_id(&self, id: IndexId) -> Option<&FullName> {
-        self.get_index_by_id(id).map(CreateIndex::name)
+        self.get_index_by_id(id).map(Index::name)
     }
 
-    fn get_index_by_id(&self, id: IndexId) -> Option<&CreateIndex> {
+    fn get_index_by_id(&self, id: IndexId) -> Option<&Index> {
         let index = self.create_indexes.iter().find(|index| index.id() == id)?;
         self.get_index_impl(index.name())
             .filter(|current| current.id() == id)
     }
-    fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
+    fn get_index_impl(&self, index_name: &FullName) -> Option<&Index> {
         self.create_indexes
             .iter()
             .rev()
@@ -1381,7 +1381,8 @@ impl ParseContext for TestParseContext {
         if let Some(replacement) = index.replacement() {
             self.create_indexes
                 .retain(|existing| existing.name() != replacement.name());
-            self.create_indexes.push(replacement.clone());
+            self.create_indexes
+                .push(Index::from_create_index(replacement.clone(), &self));
         }
         Ok(self)
     }
@@ -1389,7 +1390,9 @@ impl ParseContext for TestParseContext {
         let mut context = self;
         let mut index = _create_index.clone();
         index.bind_pending_table(&context);
-        context.create_indexes.push(index);
+        context
+            .create_indexes
+            .push(Index::from_create_index(index, &context));
         Ok(context)
     }
 }

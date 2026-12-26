@@ -2,6 +2,7 @@
 
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Index,
     context::{
         BaseParseContext, FrozenBaseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead,
         ParseContext, SchemaFileContext, TableInfoRead,
@@ -12,9 +13,9 @@ use crate::{
     },
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, CastResolution, CreateIndex, IndexElement, IndexId, MembershipExpr,
-        OperatorIdentity, OwnershipIdentity, RemovalCause, SemScalarExpr, SemanticVisitor,
-        SequenceId, SourcePathWithSpan, TableId, TypeCastExpr, TypeReference, ViewId,
+        AnalysisError, CastResolution, IndexElement, IndexId, MembershipExpr, OperatorIdentity,
+        OwnershipIdentity, RemovalCause, SemScalarExpr, SemanticVisitor, SequenceId,
+        SourcePathWithSpan, TableId, TypeCastExpr, TypeReference, ViewId,
     },
 };
 use std::{collections::HashSet, sync::Arc};
@@ -44,7 +45,7 @@ impl std::fmt::Debug for IndexDeletion {
     }
 }
 
-impl Definition<FullName> for CreateIndex {
+impl Definition<FullName> for Index {
     type Id = IndexId;
     type Deletion = IndexDeletion;
 
@@ -143,7 +144,7 @@ mod test_index_removal {
 }
 
 impl SchemaFileContext {
-    pub(super) fn store_created_index(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {
+    pub(super) fn store_created_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
         if self.dialect() == Dialect::postgres() {
             self.register_index_dependencies(index)?;
         }
@@ -151,7 +152,7 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    pub(super) fn register_partition_index(&mut self, index: &CreateIndex) {
+    pub(super) fn register_partition_index(&mut self, index: &Index) {
         if let Some(parent) = index.partition_parent() {
             self.register_dependency(
                 DependencyIdentity::Index(*parent),
@@ -163,7 +164,7 @@ impl SchemaFileContext {
             );
         }
     }
-    fn register_index_dependencies(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {
+    fn register_index_dependencies(&mut self, index: &Index) -> Result<(), AnalysisError> {
         let mut references = IndexReferences {
             context: self,
             columns: Vec::new(),

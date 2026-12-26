@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::{Function, Operator, Table, Type},
+    catalog_objects::{Function, Index, Operator, Table, Type},
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
         ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -26,8 +26,8 @@ use crate::{
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
-        CreateIndex, CreateSequence, ExactFunction, FunctionOverloadCollection, Kind,
-        LanguageDefinition, SourcePathWithSpan, TypeReference, expand_operator_search_path,
+        CreateSequence, ExactFunction, FunctionOverloadCollection, Kind, LanguageDefinition,
+        SourcePathWithSpan, TypeReference, expand_operator_search_path,
         expand_relation_search_path, expand_search_path_inst, expand_type_search_path,
     },
 };
@@ -264,7 +264,7 @@ pub trait BaseParseContext:
 
     /// Look up an index, expanding unqualified names through the active search path.
     /// Explicitly qualified names are read directly.
-    fn get_index(&self, name: &FullName) -> Option<&CreateIndex> {
+    fn get_index(&self, name: &FullName) -> Option<&Index> {
         expand_relation_search_path(self, name, |key| self.get_index_impl(key))
     }
 

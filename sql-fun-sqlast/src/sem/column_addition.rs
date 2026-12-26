@@ -716,10 +716,8 @@ impl AdditionAnalysis {
             &original.schema().cloned(),
             &LocalName::from(name),
         );
-        let mut replacement = index.with_name(&destination);
-        replacement.mark_constraint_owned();
-        replacement.retain_deferrability(deferrable);
-        self.indexes.push(replacement);
+        self.indexes
+            .push(index.for_adoption(&destination, deferrable));
         self.adopted_indexes.push(&original, &destination);
         Ok(Some(constraint))
     }

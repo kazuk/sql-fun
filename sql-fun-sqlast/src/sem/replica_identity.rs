@@ -2,12 +2,12 @@
 
 use crate::{
     ast::{AlterCommand, AlterRelation, AlterRelationKind, ReplicaIdentity as AstReplicaIdentity},
-    catalog_objects::{Table, View},
+    catalog_objects::{Index, Table, View},
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateIndex,
-        CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId,
+        AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateTableAs,
+        IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId,
         problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
     },
 };
@@ -280,7 +280,7 @@ impl ReplicaIdentityChange {
     }
 
     fn index_problem(
-        index: &CreateIndex,
+        index: &Index,
         name: &FullName,
         kind: Option<Kind>,
         target: &dyn ReplicaIdentityTarget,

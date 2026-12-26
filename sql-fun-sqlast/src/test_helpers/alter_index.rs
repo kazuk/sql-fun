@@ -1,12 +1,13 @@
 use crate::{
     AstAndContextPair,
     ast::{StatementNode, TryFromWithTokens},
+    catalog_objects::Index,
     context::{
         BaseParseContext as _, FrozenBaseContext, IndexInfoRead, MutSourcePathWithSpan as _,
         ParseContext as _, SchemaFileContext,
     },
     names::FullName,
-    sem::{AnalysisError, CreateIndex, RelationAlteration, SemAst},
+    sem::{AnalysisError, RelationAlteration, SemAst},
     syn::Node,
     test_helpers::{
         create_cache_context,
@@ -15,13 +16,13 @@ use crate::{
     },
 };
 
-pub(crate) fn deduplicate(index: &CreateIndex) -> Option<bool> {
+pub(crate) fn deduplicate(index: &Index) -> Option<bool> {
     match index.storage_parameter("deduplicate_items") {
         Some(value) => value.as_boolean(),
         None => None,
     }
 }
-pub(crate) fn scale(index: &CreateIndex) -> Option<f64> {
+pub(crate) fn scale(index: &Index) -> Option<f64> {
     match index.storage_parameter("vacuum_cleanup_index_scale_factor") {
         Some(value) => value.as_real(),
         None => None,
@@ -30,7 +31,7 @@ pub(crate) fn scale(index: &CreateIndex) -> Option<f64> {
 pub(crate) fn index_name() -> FullName {
     FullName::with_schema("public", "idx")
 }
-pub(crate) fn index(context: &impl IndexInfoRead) -> &CreateIndex {
+pub(crate) fn index(context: &impl IndexInfoRead) -> &Index {
     context.get_index_impl(&index_name()).expect("index")
 }
 pub(crate) fn named_fillfactor(context: &impl IndexInfoRead, name: &FullName) -> Option<i32> {

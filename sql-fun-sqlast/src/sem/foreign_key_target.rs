@@ -301,13 +301,14 @@ impl ForeignKeyTarget {
         let candidates = existing
             .into_iter()
             .filter(|index| !local || !scope.replaces_index(index.name()))
-            .chain(scope.indexes.iter().filter(|_| local))
-            .filter(|index| {
-                index.can_support_foreign_key(columns)
-                    && primary.is_none_or(|name| {
-                        index.owning_constraint().is_some_and(|owner| owner == name)
-                    })
-            });
+            .filter_map(|index| index.foreign_key_candidate(columns, primary))
+            .chain(
+                scope
+                    .indexes
+                    .iter()
+                    .filter(|_| local)
+                    .filter_map(|index| index.foreign_key_candidate(columns, primary)),
+            );
         let mut non_immediate = false;
         let mut eligible = candidates.filter(|index| {
             non_immediate |= !index.is_immediate();

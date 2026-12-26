@@ -12,17 +12,18 @@ use ::sql_fun_server_api::payloads::{
     DescribeIndexStorageValue, DescribeLocation, DescribeMetadata, DescribeReference,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::Index,
     context::{BaseParseContext, dependency::DependencyIdentity},
-    sem::{CreateIndex, IndexElement, IndexElementWithOrder, IndexStorageValue, SortOrder},
+    sem::{IndexElement, IndexElementWithOrder, IndexStorageValue, SortOrder},
 };
 
 pub(super) struct IndexTarget<'a> {
     catalog: &'a dyn BaseParseContext,
-    index: &'a CreateIndex,
+    index: &'a Index,
 }
 
 impl<'a> IndexTarget<'a> {
-    pub(super) const fn new(catalog: &'a dyn BaseParseContext, index: &'a CreateIndex) -> Self {
+    pub(super) const fn new(catalog: &'a dyn BaseParseContext, index: &'a Index) -> Self {
         Self { catalog, index }
     }
 

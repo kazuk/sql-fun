@@ -1,12 +1,13 @@
 use crate::{
+    catalog_objects::Index,
     names::{FullName, TableName},
-    sem::{CreateIndex, IndexId, TableId, ViewId},
+    sem::{IndexId, TableId, ViewId},
 };
 
 /// get index definition
 pub trait IndexInfoRead {
     /// Enumerate indexes belonging to the qualified destination table.
-    fn indexes_for_table(&self, table: &TableName) -> Vec<&CreateIndex> {
+    fn indexes_for_table(&self, table: &TableName) -> Vec<&Index> {
         self.indexes_for_relation(table.full_name())
             .into_iter()
             .filter(|index| index.target().view_id().is_none())
@@ -14,20 +15,20 @@ pub trait IndexInfoRead {
     }
 
     /// Enumerate indexes bound to a qualified relation.
-    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex>;
+    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&Index>;
 
     /// Indexes bound to the exact table in this catalog lineage.
-    fn indexes_for_table_id(&self, _table: TableId) -> Vec<&CreateIndex> {
+    fn indexes_for_table_id(&self, _table: TableId) -> Vec<&Index> {
         Vec::new()
     }
 
     /// Indexes bound to the exact view in this catalog lineage.
-    fn indexes_for_view(&self, _view: ViewId) -> Vec<&CreateIndex> {
+    fn indexes_for_view(&self, _view: ViewId) -> Vec<&Index> {
         Vec::new()
     }
 
     /// Find the effective index owned by this exact table constraint.
-    fn index_for_constraint(&self, table: &FullName, constraint: &str) -> Option<&CreateIndex> {
+    fn index_for_constraint(&self, table: &FullName, constraint: &str) -> Option<&Index> {
         self.indexes_for_relation(table)
             .into_iter()
             .find(|index| index.owning_constraint() == Some(constraint))
@@ -39,12 +40,12 @@ pub trait IndexInfoRead {
     }
 
     /// Find the effective definition of this exact declaration.
-    fn get_index_by_id(&self, _id: IndexId) -> Option<&CreateIndex> {
+    fn get_index_by_id(&self, _id: IndexId) -> Option<&Index> {
         None
     }
 
     /// Read an index by its exact qualified identity, without search-path expansion.
-    fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex>;
+    fn get_index_impl(&self, index_name: &FullName) -> Option<&Index>;
 }
 
 #[cfg(test)]

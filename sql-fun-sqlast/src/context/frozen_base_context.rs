@@ -426,33 +426,33 @@ macro_rules! forward_catalog_reads {
             fn indexes_for_view(
                 &self,
                 view: $crate::sem::ViewId,
-            ) -> Vec<&$crate::sem::CreateIndex> {
+            ) -> Vec<&$crate::catalog_objects::Index> {
                 crate::context::IndexInfoRead::indexes_for_view(self.$catalog(), view)
             }
 
             fn indexes_for_table_id(
                 &self,
                 id: crate::sem::TableId,
-            ) -> Vec<&crate::sem::CreateIndex> {
+            ) -> Vec<&crate::catalog_objects::Index> {
                 self.$catalog().indexes_for_table_id(id)
             }
 
             fn indexes_for_relation(
                 &self,
                 relation: &crate::names::FullName,
-            ) -> Vec<&crate::sem::CreateIndex> {
+            ) -> Vec<&crate::catalog_objects::Index> {
                 crate::context::IndexInfoRead::indexes_for_relation(self.$catalog(), relation)
             }
             fn index_name_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::names::FullName> {
                 self.$catalog().index_name_by_id(id)
             }
-            fn get_index_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::sem::CreateIndex> {
+            fn get_index_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::catalog_objects::Index> {
                 crate::context::IndexInfoRead::get_index_by_id(self.$catalog(), id)
             }
             fn get_index_impl(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::CreateIndex> {
+            ) -> Option<&crate::catalog_objects::Index> {
                 crate::context::IndexInfoRead::get_index_impl(self.$catalog(), name)
             }
         }

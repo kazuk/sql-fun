@@ -446,7 +446,7 @@ mod test_analyze_index_stmt {
 
         assert_eq!(context.create_indexes_len(), 1);
         let applied = context.last_create_index().expect("applied create index");
-        assert_eq!(applied.name, create_index.name);
+        assert_eq!(applied.name(), create_index.name());
     }
     #[test]
     fn materialized_index_binding_survives_catalog_layers_and_rename() -> testresult::TestResult {

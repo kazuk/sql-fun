@@ -7,18 +7,18 @@ use crate::{
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    catalog_objects::{Cast, ForeignTable, Function, Table, Type, View},
+    catalog_objects::{Cast, ForeignTable, Function, Index, Table, Type, View},
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
         ForeignServerBinding,
     },
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateIndex,
-        CreateRule, CreateSchema, CreateSequence, CreateTrigger, Kind as RelationKind,
-        LanguageDefinition, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorKind, OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, UnaryOperatorDefinition,
+        AccessMethodDefinition, BinaryOperatorDefinition, CreateForeignDataWrapper, CreateRule,
+        CreateSchema, CreateSequence, CreateTrigger, Kind as RelationKind, LanguageDefinition,
+        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorKind, OverloadVariant,
+        RuleIdentity, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
+        TriggerIdentity, TypeReference, UnaryOperatorDefinition,
     },
 };
 
@@ -35,7 +35,7 @@ pub(super) enum ResolvedTarget<'a> {
     MaterializedView(&'a View),
     Sequence(&'a CreateSequence),
     Type(&'a Type),
-    Index(&'a CreateIndex),
+    Index(&'a Index),
     Extension(&'a str, ExtensionDefinition<'a>),
     ForeignDataWrapper(ForeignDataWrapperId, &'a CreateForeignDataWrapper),
     ForeignServer(&'a ForeignServerBinding),

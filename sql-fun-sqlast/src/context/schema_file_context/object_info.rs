@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Table, Type, View},
+    catalog_objects::{Index, Table, Type, View},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
@@ -35,8 +35,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, ExtensionMembershipChange,
-        Kind, OwnershipIdentity, OwnershipIdentityLegacy,
+        AnalysisError, CreateCompositeType, CreateSequence, ExtensionMembershipChange, Kind,
+        OwnershipIdentity, OwnershipIdentityLegacy,
     },
 };
 
@@ -387,7 +387,7 @@ impl SchemaCatalog {
         self.register_sequence_owner(definition);
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
-    pub(super) fn store_index(&mut self, definition: &CreateIndex) {
+    pub(super) fn store_index(&mut self, definition: &Index) {
         // Schema moves change the catalog key while retaining the original DDL name.
         let name = self
             .indexes

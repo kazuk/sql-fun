@@ -54,7 +54,7 @@ use crate::sem::{CastDefinition, OperatorKind};
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, ForeignTable, Function, Operator, Table, View},
+    catalog_objects::{Cast, ForeignTable, Function, Index, Operator, Table, View},
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
@@ -254,7 +254,7 @@ pub(super) struct SchemaCatalog {
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
     left_unary_operators: TrieMap<Operator>,
     right_unary_operators: TrieMap<Operator>,
-    indexes: LayeredCatalogMap<FullName, CreateIndex>,
+    indexes: LayeredCatalogMap<FullName, Index>,
     objects: TrieMap<Kind>,
     sql_source_file: SourceFileHandle,
     source: Option<SourcePathWithSpan>,
@@ -480,8 +480,8 @@ impl SchemaCatalog {
     fn owned_indexes(
         &self,
         targets: impl Iterator<Item = DependencyIdentity>,
-        matches: impl Fn(&CreateIndex) -> bool,
-    ) -> Vec<&CreateIndex> {
+        matches: impl Fn(&Index) -> bool,
+    ) -> Vec<&Index> {
         let mut seen = std::collections::HashSet::new();
         let mut indexes = Vec::new();
         for target in targets {
@@ -501,7 +501,7 @@ impl SchemaCatalog {
 }
 
 impl IndexInfoRead for SchemaCatalog {
-    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex> {
+    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&Index> {
         if let Some(view) = self.get_view_impl(relation) {
             return self.indexes_for_view(view.id());
         }
@@ -511,7 +511,7 @@ impl IndexInfoRead for SchemaCatalog {
         Vec::new()
     }
 
-    fn indexes_for_table_id(&self, id: TableId) -> Vec<&CreateIndex> {
+    fn indexes_for_table_id(&self, id: TableId) -> Vec<&Index> {
         let Some((_, table)) = self.get_table_by_id(id) else {
             return Vec::new();
         };
@@ -524,7 +524,7 @@ impl IndexInfoRead for SchemaCatalog {
         )
     }
 
-    fn indexes_for_view(&self, id: ViewId) -> Vec<&CreateIndex> {
+    fn indexes_for_view(&self, id: ViewId) -> Vec<&Index> {
         let Some((_, view)) = self.get_view_by_id(id) else {
             return Vec::new();
         };
@@ -538,11 +538,11 @@ impl IndexInfoRead for SchemaCatalog {
         Some(self.indexes.by_id(id)?.0)
     }
 
-    fn get_index_by_id(&self, id: IndexId) -> Option<&CreateIndex> {
+    fn get_index_by_id(&self, id: IndexId) -> Option<&Index> {
         Some(self.indexes.by_id(id)?.1)
     }
 
-    fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
+    fn get_index_impl(&self, index_name: &FullName) -> Option<&Index> {
         self.indexes.get(index_name)
     }
 }
@@ -1359,7 +1359,7 @@ impl SchemaCatalog {
     fn incoming_foreign_keys(
         &self,
         owner: TableId,
-        indexes: &[&CreateIndex],
+        indexes: &[&Index],
     ) -> Vec<InternalTriggerGenerator> {
         // Foreign keys depend on their supporting index, or directly on
         // the referenced table when there is no supporting index.
@@ -2771,7 +2771,8 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
-        if let Some(mut replacement) = index.replacement().cloned() {
+        if let Some(replacement) = index.replacement() {
+            let mut replacement = Index::from_create_index(replacement.clone(), &self);
             let original = index
                 .target()
                 .index_name()
@@ -2803,7 +2804,7 @@ impl ParseContext for SchemaFileContext {
             return AnalysisError::raise_unexpected_none("index target table");
         }
         index.record_creation(self.get_source_path_with_span());
-        self.store_created_index(&index)?;
+        self.store_created_index(&Index::from_create_index(index, &self))?;
         Ok(self)
     }
 }

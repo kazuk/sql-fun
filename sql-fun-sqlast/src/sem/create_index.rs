@@ -354,6 +354,44 @@ pub struct CreateIndex {
     alter_history_complete: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ForeignKeyCandidate<'a> {
+    name: &'a FullName,
+    id: IndexId,
+    immediate: bool,
+}
+
+impl ForeignKeyCandidate<'_> {
+    pub(super) const fn name(&self) -> &FullName {
+        self.name
+    }
+    pub(super) const fn id(&self) -> IndexId {
+        self.id
+    }
+    pub(super) const fn is_immediate(&self) -> bool {
+        self.immediate
+    }
+}
+
+impl CreateIndex {
+    pub(crate) fn foreign_key_candidate(
+        &self,
+        columns: &[ColumnName],
+        primary: Option<&str>,
+    ) -> Option<ForeignKeyCandidate<'_>> {
+        if !self.can_support_foreign_key(columns)
+            || primary.is_some_and(|name| self.owning_constraint() != Some(name))
+        {
+            return None;
+        }
+        Some(ForeignKeyCandidate {
+            name: self.name(),
+            id: self.id(),
+            immediate: self.is_immediate(),
+        })
+    }
+}
+
 impl CreateIndex {
     pub(crate) const fn attach_to_index(&mut self, parent: IndexId) {
         self.partition_parent = Some(parent);

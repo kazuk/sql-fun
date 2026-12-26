@@ -291,7 +291,7 @@ impl AlterIndex {
             let Some(index) = context.get_index_impl(name) else {
                 return AnalysisError::raise_unexpected_none("resolved index definition");
             };
-            Some(index.clone())
+            Some(index.for_alter_analysis())
         } else {
             None
         };
@@ -359,7 +359,10 @@ impl AlterIndex {
             statement.problems.push(problem);
             return Ok(statement);
         };
-        let Some(definition) = context.get_index_impl(index).cloned() else {
+        let Some(definition) = context
+            .get_index_impl(index)
+            .map(|index| index.for_alter_analysis())
+        else {
             return AnalysisError::raise_unexpected_none("resolved index definition");
         };
         let destination = FullName::new(

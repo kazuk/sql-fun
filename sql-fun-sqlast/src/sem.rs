@@ -352,7 +352,9 @@ pub(crate) use self::{
     conflict_info::infer_from_catalog,
     conflict_masters::{OperatorClasses, lookup_collation, lookup_operator_class},
     constraint::{ConstraintNames, ForeignKeyConstraint, UniqueConstraint},
-    create_index::{IndexElementCollection, IndexTargetBehavior},
+    create_index::{
+        ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection, IndexTargetBehavior,
+    },
     create_table::Strategy as PartitionStrategy,
     create_trigger::TriggerRelation,
     data_source::{

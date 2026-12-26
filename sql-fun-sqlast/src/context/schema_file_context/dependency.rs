@@ -1,6 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Table, Type},
+    catalog_objects::{Index, Table, Type},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
         OperatorFamilyInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
@@ -25,12 +25,11 @@ use crate::{
     names::{ColumnName, FullName, OperatorName},
     sem::{
         AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop,
-        ColumnReferenceKind, ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule,
-        CreateTableAs, DropDependency, DropDependencyKind, DropFunction, DropOperator,
-        ExtensionMembershipChange, ForeignKeyColumnConstraint, ForeignTableId, IndexId,
-        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent,
-        RuleIdentity, SemanticVisitor, SequenceId, TableExpression, TableId,
-        TextSearchConfigurationId, TypeReference, ViewId,
+        ColumnReferenceKind, ConstraintTarget, CreateCompositeType, CreateRule, CreateTableAs,
+        DropDependency, DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
+        ForeignKeyColumnConstraint, ForeignTableId, IndexId, OperatorFamilyKey, OperatorIdentity,
+        OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SemanticVisitor,
+        SequenceId, TableExpression, TableId, TextSearchConfigurationId, TypeReference, ViewId,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -4959,7 +4958,7 @@ impl SchemaFileContext {
     pub(super) fn apply_index_rename(
         &mut self,
         old: &FullName,
-        replacement: &CreateIndex,
+        replacement: &Index,
     ) -> Result<(), AnalysisError> {
         let new = replacement.name();
         let Some(target_name) = replacement.target().current_name(self).cloned() else {
@@ -5002,7 +5001,7 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    pub(super) fn register_index_methods(&mut self, index: &CreateIndex) {
+    pub(super) fn register_index_methods(&mut self, index: &Index) {
         let target = index.target();
         let identity = DependencyIdentity::Index(index.id());
         let removal = Arc::new(OwnedIndex(index.id()));

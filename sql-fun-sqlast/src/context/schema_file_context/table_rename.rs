@@ -2,7 +2,7 @@
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Table, View},
+    catalog_objects::{Index, Table, View},
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
         dependency::DependencyIdentity,
@@ -10,8 +10,8 @@ use crate::{
     },
     names::{FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTrigger,
-        RuleIdentity, RuleReferences, TriggerReferences,
+        AlterTable, AnalysisError, ColumnRename, CreateRule, CreateTrigger, RuleIdentity,
+        RuleReferences, TriggerReferences,
     },
 };
 
@@ -77,7 +77,7 @@ pub(super) struct RenameUpdates {
     views: Vec<(FullName, View)>,
     triggers: TriggerUpdates,
     rules: Vec<(RuleIdentity, CreateRule)>,
-    indexes: Vec<CreateIndex>,
+    indexes: Vec<Index>,
 }
 
 impl RenameUpdates {

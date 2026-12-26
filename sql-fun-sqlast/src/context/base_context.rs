@@ -16,7 +16,7 @@ use crate::{context::FrozenCatalog, sem::OwnershipIdentity};
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Cast, Function, Operator, Table, Type, View},
+    catalog_objects::{Cast, Function, Index, Operator, Table, Type, View},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
@@ -28,9 +28,9 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        CreateIndex, CreateSchema, CreateSequence, CreateTrigger, DatabaseCollation,
-        FunctionOverloadCollection, InsertConflict, Kind, OperatorClassDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
+        CreateSchema, CreateSequence, CreateTrigger, DatabaseCollation, FunctionOverloadCollection,
+        InsertConflict, Kind, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
         PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
         TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
         ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
@@ -577,10 +577,10 @@ impl ViewInfoRead for BaseContext {
 }
 
 impl IndexInfoRead for BaseContext {
-    fn indexes_for_relation(&self, _relation: &FullName) -> Vec<&CreateIndex> {
+    fn indexes_for_relation(&self, _relation: &FullName) -> Vec<&Index> {
         Vec::new()
     }
-    fn get_index_impl(&self, _index_name: &FullName) -> Option<&CreateIndex> {
+    fn get_index_impl(&self, _index_name: &FullName) -> Option<&Index> {
         // Builtin metadata contains no index definitions.
         None
     }

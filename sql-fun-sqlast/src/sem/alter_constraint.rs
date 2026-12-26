@@ -1,6 +1,5 @@
 //! PostgreSQL constraint-change analysis.
 
-use crate::sem::CreateIndex;
 use ::sql_fun_core::{PostgresVersion, analysis_problem::AlterConstraintReason};
 use std::collections::HashSet;
 
@@ -17,8 +16,9 @@ use crate::{
     names::{ColumnName, ConstraintName, FullName, LocalName, TableName},
     sem::{
         AlterIndex, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, Constraint, SemAst,
-        SemanticVisitor, SourcePathWithSpan, TableId, problem::AlterColumnProblem,
+        ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, Constraint, CreateIndex,
+        ForeignTableId, SemAst, SemanticVisitor, SourcePathWithSpan, TableId,
+        problem::AlterColumnProblem,
     },
 };
 
@@ -754,15 +754,20 @@ impl<'a> RenameOwner<'a> {
         id: &DependencyIdentity,
     ) -> Result<Self, AnalysisError> {
         let owner = match id {
-            DependencyIdentity::Table(id) => {
-                context.get_table_by_id(*id).map(|(_, t)| Self::Table(t))
-            }
-            DependencyIdentity::ForeignTable(id) => {
-                context.foreign_table_by_id(*id).map(Self::Foreign)
-            }
+            DependencyIdentity::Table(id) => Self::lookup_table(context, *id),
+            DependencyIdentity::ForeignTable(id) => Self::lookup_foreign_table(context, *id),
             _ => None,
         };
         owner.ok_or_else(|| AnalysisError::unexpected_input_error("constraint owner"))
+    }
+
+    fn lookup_table(context: &'a impl ParseContext, id: TableId) -> Option<Self> {
+        let (_, table) = context.get_table_by_id(id)?;
+        Some(Self::Table(table))
+    }
+
+    fn lookup_foreign_table(context: &'a impl ParseContext, id: ForeignTableId) -> Option<Self> {
+        context.foreign_table_by_id(id).map(Self::Foreign)
     }
 
     fn index_backed(&self, name: &ConstraintName) -> bool {

@@ -1248,18 +1248,41 @@ impl CreateTable {
         old: &FullName,
         new: &FullName,
     ) {
-        let location = match dependent {
+        match dependent {
             DependencyIdentity::Constraint(_, name) => {
-                if let Some(Constraint::Foreign(key)) = self.constraints.get_mut(name) {
-                    key.rename_supporting_index(old, new);
-                    return;
-                }
-                self.inline_locations.get(name)
+                self.rename_named_supporting_index(name, old, new)
             }
-            DependencyIdentity::InlineForeignKey(_, slot) => self.inline_slots.get(slot),
-            _ => None,
-        };
-        if let Some(&(i, j)) = location
+            DependencyIdentity::InlineForeignKey(_, slot) => {
+                self.rename_slotted_supporting_index(*slot, old, new)
+            }
+            _ => {}
+        }
+    }
+
+    fn rename_named_supporting_index(
+        &mut self,
+        name: &ConstraintName,
+        old: &FullName,
+        new: &FullName,
+    ) {
+        if let Some(Constraint::Foreign(key)) = self.constraints.get_mut(name) {
+            key.rename_supporting_index(old, new);
+            return;
+        }
+        self.rename_inline_supporting_index(self.inline_locations.get(name).copied(), old, new);
+    }
+
+    fn rename_slotted_supporting_index(&mut self, slot: usize, old: &FullName, new: &FullName) {
+        self.rename_inline_supporting_index(self.inline_slots.get(&slot).copied(), old, new);
+    }
+
+    fn rename_inline_supporting_index(
+        &mut self,
+        location: Option<(usize, usize)>,
+        old: &FullName,
+        new: &FullName,
+    ) {
+        if let Some((i, j)) = location
             && let ColumnConstraint::ForeignKey(key) = self.columns.0[i].constraint_mut(j)
         {
             key.rename_supporting_index(old, new);

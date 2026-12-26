@@ -218,6 +218,7 @@ pub(super) struct SchemaCatalog {
         std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
     operator_classes: Vec<(FullName, OperatorClassDefinition)>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
+    search_index: super::operator_family_info::SearchIndex,
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
     internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
     removed_generators: std::collections::HashSet<InternalTriggerGenerator>,
@@ -350,6 +351,7 @@ impl SchemaCatalog {
             text_search_dictionaries: Default::default(),
             operator_classes: Default::default(),
             removed_operator_classes: Default::default(),
+            search_index: Default::default(),
             operator_families: Default::default(),
             internal_modes: Default::default(),
             removed_generators: Default::default(),
@@ -1059,6 +1061,20 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
 }
 
 impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
+    fn operator_search_members(
+        &self,
+        operator: &crate::sem::OperatorIdentity,
+    ) -> Vec<(&crate::sem::OperatorFamilyKey, i32)> {
+        let mut entries = self.search_index.get(operator);
+        entries.extend(
+            self.base
+                .operator_search_members(operator)
+                .into_iter()
+                .filter(|(key, _)| !self.operator_families.contains_key(*key)),
+        );
+        entries
+    }
+
     fn operator_families(&self) -> Vec<&OperatorFamily> {
         self.operator_families
             .values()
@@ -1127,6 +1143,9 @@ impl SchemaCatalog {
     }
 
     fn clear_operator_family_registrations(&mut self, key: &OperatorFamilyKey) {
+        if let Some(Some(local)) = self.operator_families.get(key) {
+            self.search_index.remove(key, local);
+        }
         let Some(previous) = self.operator_family(key) else {
             return;
         };
@@ -1148,6 +1167,7 @@ impl SchemaCatalog {
 
     fn store_operator_family(&mut self, family: &OperatorFamily) {
         self.clear_operator_family_registrations(family.key());
+        self.search_index.insert(family.key(), family);
         let sort_families: std::collections::HashSet<_> = family.sort_families().collect();
         for sort_family in sort_families {
             if sort_family == family.key() {

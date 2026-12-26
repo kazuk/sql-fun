@@ -74,6 +74,24 @@ impl CatalogDependent for DependentRoutine {
     }
 }
 impl SchemaFileContext {
+    fn move_function_view_rows(
+        &mut self,
+        source: &FullName,
+        destination: &FullName,
+        definition: &Function,
+    ) {
+        let catalog = &mut self.inner.catalog;
+        for overload in definition.overloads().iter() {
+            let preserves = catalog
+                .function_view_rows
+                .remove(&(source.clone(), overload.clone()))
+                .unwrap_or_else(|| catalog.base.function_preserves_view_rows(source, overload));
+            catalog
+                .function_view_rows
+                .insert((destination.clone(), overload.clone()), preserves);
+        }
+    }
+
     fn move_procedure_identity(&mut self, from: &OwnershipIdentity, to: &OwnershipIdentity) {
         let catalog = &mut self.inner.catalog;
         catalog.clear_dependencies(&DependencyIdentity::routine(&from.clone().into()));
@@ -288,14 +306,17 @@ impl FunctionInfoWrite for SchemaFileContext {
                 "ALTER FUNCTION definition missing from catalog",
             );
         };
-        let functions = &mut self.inner.catalog.functions;
         if let Some(destination) = statement.destination() {
-            functions.move_binding(identity, &identity.with_name(destination))?;
+            self.inner
+                .catalog
+                .functions
+                .move_binding(identity, &identity.with_name(destination))?;
+            self.move_function_view_rows(identity.routine_name(), destination, &definition);
             definition.move_routine(destination);
         } else {
             definition.apply_attributes(statement);
         }
-        functions.insert(
+        self.inner.catalog.functions.insert(
             statement.destination().unwrap_or(identity.routine_name()),
             &definition,
         );
@@ -732,9 +753,11 @@ mod test_parallel_safety_catalog_transition {
         }
         let parent = context.freeze();
         let child = schema_layer(Path::new("rename.sql"), &parent);
-        let child = apply_ownership_sql(child, "ALTER FUNCTION public.f() RENAME TO g")?
-            .into_context()
-            .freeze();
+        let child =
+            apply_ownership_sql(child, "ALTER FUNCTION public.f() RENAME TO g")?.into_context();
+        let query = apply_ownership_sql(child, "SELECT * FROM public.g()")?;
+        assert!(query.context().problems().is_empty());
+        let child = query.into_context().freeze();
         let name = FullName::with_schema("public", "f");
         let old = OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &name, &[]);
         let new = old.with_name(&FullName::with_schema("public", "g"));

@@ -175,7 +175,7 @@
   },
   {
     "name": "citus_renamed_call",
-    "sql": "SELECT public.master_conninfo_cache_invalidate() AS value",
+    "sql": "SELECT * FROM public.master_conninfo_cache_invalidate() AS value",
     "expected": {
       "diagnostics": [],
       "columns": [

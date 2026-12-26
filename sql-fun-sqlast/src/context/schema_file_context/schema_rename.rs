@@ -68,7 +68,7 @@ impl SchemaFileContext {
         for (name, method) in keys {
             let replacement = name.replace_schema(&namespace);
             if let Some(method) = method {
-                catalog.move_access_method_keys(&name, &replacement, &method);
+                catalog.move_access_method_keys(&name, &replacement, &method)?;
             } else {
                 catalog.move_schema_entry(&name, &replacement)?;
                 catalog.move_named_bindings(&name, &replacement)?;
@@ -606,8 +606,34 @@ impl SchemaCatalog {
         self.rekey_dependency_target(source, target);
     }
 
-    fn move_access_method_keys(&mut self, old: &FullName, new: &FullName, method: &str) {
-        if let Some(class) = self.operator_class_definition(old, method).cloned() {
+    fn move_access_method_keys(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        method: &str,
+    ) -> Result<(), RekeyError> {
+        let key = OperatorFamilyKey::new(old.clone(), method);
+        let destination = OperatorFamilyKey::new(new.clone(), method);
+        let class = self.operator_class_definition(old, method).cloned();
+        let has_family = self.operator_family(&key).is_some();
+        if (has_family && self.operator_family(&destination).is_some())
+            || (class.is_some() && self.operator_class_definition(new, method).is_some())
+        {
+            return Err(RekeyError::OccupiedDestination);
+        }
+        if has_family {
+            self.clear_operator_family_registrations(&key);
+            self.operator_families.rekey(&key, destination.clone())?;
+            let family = self
+                .operator_family(&destination)
+                .expect("moved family")
+                .clone();
+            self.register_operator_family(&family);
+            let member =
+                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
+            self.move_extension_member(member.clone(), member.with_name(new));
+        }
+        if let Some(class) = class {
             self.operator_classes
                 .retain(|(name, item)| name != old || item.access_method() != method);
             self.removed_operator_classes
@@ -619,18 +645,121 @@ impl SchemaCatalog {
                 OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, old, method);
             self.move_extension_member(member.clone(), member.with_name(new));
         }
-        let key = OperatorFamilyKey::new(old.clone(), method);
-        if let Some(mut family) = self.operator_family(&key).cloned() {
-            self.clear_operator_family_registrations(&key);
-            self.operator_families.insert(key, None);
-            family.rekey(OperatorFamilyKey::new(new.clone(), method));
-            self.store_operator_family(&family);
-            let member =
-                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
-            self.move_extension_member(member.clone(), member.with_name(new));
-        }
+        Ok(())
     }
+}
 
+#[cfg(test)]
+mod test_operator_family_move {
+    use crate::{
+        ast::ObjectKind,
+        context::{
+            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, OperatorFamilyInfoRead,
+            ParseContext, dependency::DependencyIdentity,
+            schema_file_context::layered_map::RekeyError,
+        },
+        names::{FullName, SchemaName},
+        sem::{OperatorFamily, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
+        test_helpers::{Masters, apply, schema_creation_child},
+    };
+
+    #[test]
+    fn collision_preserves_class_family_and_edges_before_successful_move() -> testresult::TestResult
+    {
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut context = schema_creation_child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public")]);
+        let mut context = apply(context,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             CREATE SCHEMA other;
+             CREATE OPERATOR FAMILY other.family USING btree;
+             CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);")?;
+        context.enter_extension_script("probe", Some("public"));
+        let parent = apply(
+            context,
+            "CREATE OPERATOR CLASS public.family FOR TYPE integer USING btree
+                 AS OPERATOR 3 === (integer, integer);",
+        )?
+        .freeze();
+        let old = FullName::with_schema("public", "family");
+        let occupied = FullName::with_schema("other", "family");
+        let new = FullName::with_schema("other", "moved");
+        let key = OperatorFamilyKey::new(old.clone(), "btree");
+        let other = OperatorFamilyKey::new(occupied.clone(), "btree");
+        let moved = OperatorFamilyKey::new(new.clone(), "btree");
+        let id = parent.operator_families().unwrap().checked_id(&key);
+        let operator = parent
+            .operator_family(&key)
+            .unwrap()
+            .removal_registrations()[0]
+            .operator()
+            .clone();
+        let mut child = schema_creation_child(parent.clone());
+        let catalog = &mut child.inner.catalog;
+        assert_eq!(
+            catalog.move_access_method_keys(&old, &occupied, "btree"),
+            Err(RekeyError::OccupiedDestination)
+        );
+        for source in [&key, &other] {
+            assert_eq!(
+                catalog.operator_families.checked_id(source),
+                parent.operator_families().unwrap().checked_id(source)
+            );
+            assert_eq!(
+                catalog.operator_family(source).unwrap().member_count(),
+                parent.operator_family(source).unwrap().member_count()
+            );
+            let target = DependencyIdentity::OperatorFamily(source.clone());
+            assert_eq!(
+                catalog.direct_dependencies(&target),
+                parent.direct_dependencies(&target)
+            );
+            assert_eq!(
+                catalog.direct_dependents(&target),
+                parent.direct_dependents(&target)
+            );
+        }
+        let member =
+            OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, &old, "btree");
+        assert_eq!(catalog.extension_membership(&member), Some("probe"));
+        assert!(catalog.operator_class_definition(&old, "btree").is_some());
+        assert!(
+            catalog
+                .operator_class_definition(&occupied, "btree")
+                .is_none()
+        );
+        assert_eq!(
+            catalog.operator_registrations(&operator),
+            parent.operator_registrations(&operator)
+        );
+        catalog.move_access_method_keys(&old, &new, "btree")?;
+        assert!(catalog.operator_family(&key).is_none());
+        assert_eq!(catalog.operator_families.checked_id(&moved), id);
+        assert_eq!(
+            catalog.operator_registrations(&operator)[0].family(),
+            &moved
+        );
+        assert_eq!(
+            catalog.extension_membership(&member.with_name(&new)),
+            Some("probe")
+        );
+        let mut replacement = schema_creation_child(parent.clone());
+        replacement
+            .inner
+            .catalog
+            .store_operator_family(&OperatorFamily::new(key.clone()));
+        assert_eq!(replacement.catalog().operator_families.checked_id(&key), id);
+        assert!(replacement.operator_registrations(&operator).is_empty());
+        assert_eq!(parent.operator_families().unwrap().checked_id(&key), id);
+        assert_eq!(parent.operator_registrations(&operator).len(), 1);
+        Ok(())
+    }
+}
+
+impl SchemaCatalog {
     fn move_named_bindings(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
         if let Some(definition) = self.conversion(old).cloned() {
             self.conversions.move_binding(old, new, definition);

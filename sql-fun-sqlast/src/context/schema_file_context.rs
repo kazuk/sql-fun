@@ -104,8 +104,8 @@ use crate::{
 use self::{
     layered_map::{
         CollationCatalog, EventTriggerCatalog, ExtensionCatalog, LanguageCatalog,
-        LargeObjectCatalog, LayeredCatalogMap, RuleCatalog, TransformCatalog, TriggerCatalog,
-        routine_catalog::RoutineCatalog,
+        LargeObjectCatalog, LayeredCatalogMap, OperatorFamilyCatalog, RuleCatalog,
+        TransformCatalog, TriggerCatalog, routine_catalog::RoutineCatalog,
     },
     table_info::TableDefinitionCollection,
 };
@@ -198,7 +198,7 @@ pub(super) struct SchemaCatalog {
     operator_classes: Vec<(FullName, OperatorClassDefinition)>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
     registration_index: RegistrationIndex,
-    operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
+    operator_families: OperatorFamilyCatalog,
     internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
     removed_generators: std::collections::HashSet<InternalTriggerGenerator>,
     triggers: TriggerCatalog,
@@ -328,7 +328,7 @@ impl SchemaCatalog {
             operator_classes: Default::default(),
             removed_operator_classes: Default::default(),
             registration_index: Default::default(),
-            operator_families: Default::default(),
+            operator_families: OperatorFamilyCatalog::new(base),
             internal_modes: Default::default(),
             removed_generators: Default::default(),
             triggers: TriggerCatalog::new(base),
@@ -1063,7 +1063,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
             self.base
                 .operator_registrations(&self.parent_operator(operator))
                 .into_iter()
-                .filter(|entry| !self.operator_families.contains_key(entry.family())),
+                .filter(|entry| !self.operator_families.shadows(entry.family())),
         );
         entries
     }
@@ -1102,11 +1102,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     }
 
     fn operator_family(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
-        if let Some(family) = self.operator_families.get(key) {
-            family.as_ref()
-        } else {
-            self.base.operator_family(key)
-        }
+        self.operator_families.get(key)
     }
 }
 
@@ -1123,7 +1119,7 @@ impl SchemaCatalog {
     }
 
     fn clear_operator_family_registrations(&mut self, key: &OperatorFamilyKey) {
-        if let Some(Some(local)) = self.operator_families.get(key) {
+        if let Some(local) = self.operator_families.local(key) {
             self.registration_index.remove(local);
         }
         let Some(previous) = self.operator_family(key) else {
@@ -1147,6 +1143,11 @@ impl SchemaCatalog {
 
     fn store_operator_family(&mut self, family: &OperatorFamily) {
         self.clear_operator_family_registrations(family.key());
+        self.register_operator_family(family);
+        self.operator_families.store(family.clone());
+    }
+
+    fn register_operator_family(&mut self, family: &OperatorFamily) {
         self.registration_index.insert(family);
         let sort_families: std::collections::HashSet<_> = family.sort_families().collect();
         for sort_family in sort_families {
@@ -1168,8 +1169,6 @@ impl SchemaCatalog {
                 Some(&registration),
             );
         }
-        self.operator_families
-            .insert(family.key().clone(), Some(family.clone()));
     }
 }
 
@@ -2026,9 +2025,8 @@ impl SchemaCatalog {
         for (name, class) in &self.operator_classes {
             visit(NamedCatalogKind::OperatorClass(class.access_method()), name);
         }
-        for key in defined_keys(&self.operator_families) {
-            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
-        }
+        self.operator_families
+            .visit_local(|key| visit(NamedCatalogKind::OperatorFamily(key.method()), key.name()));
     }
 
     fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {

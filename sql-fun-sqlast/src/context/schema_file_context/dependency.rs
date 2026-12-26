@@ -4247,7 +4247,7 @@ impl CatalogDependent for DependentOperatorFamily {
         }
         let catalog = &mut context.inner.catalog;
         catalog.clear_operator_family_registrations(key);
-        catalog.operator_families.insert(key.clone(), None);
+        catalog.operator_families.remove(key, source.source_span());
         Ok(())
     }
 }
@@ -4255,14 +4255,15 @@ impl CatalogDependent for DependentOperatorFamily {
 #[cfg(test)]
 mod test_operator_family_removal {
     use crate::{
+        StringSpan,
         ast::ObjectKind,
         context::{
             BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
-            OperatorFamilyInfoRead, ParseContext,
+            MutSourcePathWithSpan, OperatorFamilyInfoRead, ParseContext,
             dependency::{DependencyIdentity, DependencyKind, OperatorFamilySortIdentity},
         },
         names::{FullName, SchemaName},
-        sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
+        sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType, SourcePathWithSpan},
         test_helpers,
         test_helpers::Masters,
     };
@@ -4308,6 +4309,11 @@ mod test_operator_family_removal {
         assert!(rejected.get_index_impl(&index).is_some());
         let mut child = test_helpers::schema_creation_child(parent.clone());
         child.set_search_path(&[SchemaName::from("public")]);
+        let original = parent.operator_family(&key).unwrap();
+        let id = parent.operator_families().unwrap().checked_id(&key);
+        let operator = original.removal_registrations()[0].operator().clone();
+        let source = SourcePathWithSpan::new("explicit.sql", &StringSpan::new(11, 67));
+        child.set_source_path_with_span(&source);
         let removed =
             test_helpers::apply(child, "DROP OPERATOR FAMILY family USING btree CASCADE;")?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
@@ -4328,9 +4334,19 @@ mod test_operator_family_removal {
                 .is_some()
         );
         assert!(parent.operator_family(&key).is_some());
+        let removed = test_helpers::schema_creation_child(removed.freeze());
+        removed
+            .catalog()
+            .operator_families
+            .assert_deleted(&key, original, &source);
         let recreated =
             test_helpers::apply(removed, "CREATE OPERATOR FAMILY public.family USING btree;")?;
         assert_eq!(recreated.operator_family(&key).unwrap().member_count(), 0);
+        assert_ne!(recreated.catalog().operator_families.checked_id(&key), id);
+        assert!(!recreated.catalog().operator_families.has_id(id));
+        assert!(recreated.operator_registrations(&operator).is_empty());
+        assert_eq!(parent.operator_registrations(&operator).len(), 1);
+        assert_eq!(parent.operator_families().unwrap().checked_id(&key), id);
         Ok(())
     }
 
@@ -4427,10 +4443,17 @@ mod test_operator_family_removal {
         assert!(parent.dependency_targets(&family).contains(&extension));
         assert!(parent.dependency_targets(&extension).contains(&family));
 
-        let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), drop)?;
+        let source = SourcePathWithSpan::new("extension.sql", &StringSpan::new(13, 70));
+        let mut child = test_helpers::schema_creation_child(parent.clone());
+        child.set_source_path_with_span(&source);
+        let child = test_helpers::apply(child, drop)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
 
         let child = child.freeze();
+        test_helpers::schema_creation_child(child.clone())
+            .catalog()
+            .operator_families
+            .assert_deleted(&key, parent.operator_family(&key).unwrap(), &source);
         assert!(child.operator_family(&key).is_none());
         assert!(child.operator_class_definition(&name, "btree").is_none());
         assert!(child.operator_family(&other_method).is_some());
@@ -4548,11 +4571,11 @@ impl CatalogDependent for DependentOperatorFamilySortMembers {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if let Some(mut definition) = context
-            .operator_family(self.0.referencing_family())
-            .cloned()
+        let key = self.0.referencing_family();
+        if !source.removes_operator_family(key)
+            && let Some(mut definition) = context.operator_family(key).cloned()
         {
             definition.remove_sort_members(self.0.sort_family());
             context.inner.catalog.store_operator_family(&definition);
@@ -4608,11 +4631,15 @@ impl CatalogDependent for DependentOperatorClass {
             return AnalysisError::raise_unexpected_input("dependent operator class is missing");
         };
         let key = OperatorFamilyKey::new(class.family().qualified_name(), &self.1);
-        if let Some(mut family) = context.operator_family(&key).cloned() {
+        // A family dropped by this plan must retain its complete pre-drop membership.
+        if !source.removes_operator_family(&key) {
+            let Some(mut family) = context.operator_family(&key).cloned() else {
+                return AnalysisError::raise_unexpected_input(
+                    "dependent operator family is missing",
+                );
+            };
             family.remove_class_members(&self.0);
             context.inner.catalog.store_operator_family(&family);
-        } else if !source.removes_operator_family(&key) {
-            return AnalysisError::raise_unexpected_input("dependent operator family is missing");
         }
         let identity =
             OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, &self.0, &self.1);

@@ -2,12 +2,12 @@ use crate::{
     ast::{ColumnConstraint, Index as AstIndex, Name, TableConstraint},
     catalog_objects::{Index, Table},
     context::IndexInfoRead,
-    names::{ConstraintName, FullName, LocalName, OperatorName, TableName},
+    names::{ColumnName, ConstraintName, FullName, LocalName, OperatorName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnRename, Constraint, CreateIndex, CreateTable,
-        IndexElementWithOrder, IndexTargetBinding, OperatorIdentity, OperatorLookupService,
-        ParseContext, PgBuiltInType, ScalarAnalysisContext, SemanticVisitor, TypeReference,
-        operators::BinaryCastCandidate,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnRename, Constraint, CreateIndex,
+        CreateTable, IndexElementWithOrder, IndexTargetBinding, OperatorIdentity,
+        OperatorLookupService, ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr,
+        SemanticVisitor, TypeReference, operators::BinaryCastCandidate,
     },
 };
 use ::sql_fun_core::{
@@ -64,6 +64,50 @@ impl Constraint {
             definition.map(Table::definition),
         )?;
         Ok(Some(Self::Exclusion(Box::new(value))))
+    }
+}
+
+struct PartitionComparison<'a> {
+    column: &'a ColumnName,
+    inherited: Option<&'a FullName>,
+    collation: Option<&'a FullName>,
+    equality: OperatorIdentity,
+}
+
+impl<'a> PartitionComparison<'a> {
+    fn resolve(
+        context: &impl ParseContext,
+        table: &'a CreateTable,
+        partition: &'a SemScalarExpr,
+        method: &str,
+        collation: Option<&'a FullName>,
+        class: Option<&FullName>,
+    ) -> Option<Self> {
+        let column = partition.index_column_name()?;
+        let definition = table.find_column(column, false)?;
+        let inherited = Self::resolved_collation(definition.declaration_collation().lookup());
+        let equality = OperatorLookupService::new(context).partition_equality(
+            &partition.get_type()?,
+            method,
+            class,
+        )?;
+        Some(Self {
+            column,
+            inherited,
+            collation: collation.or(inherited),
+            equality,
+        })
+    }
+
+    fn resolved_collation(lookup: Option<&CatalogNameLookup>) -> Option<&FullName> {
+        lookup?.resolved_name()
+    }
+
+    fn matches(&self, key: &IndexElementWithOrder, operator: &ExclusionOperator) -> bool {
+        let collation = Self::resolved_collation(key.collation()).or(self.inherited);
+        key.element().column_name() == Some(self.column)
+            && collation == self.collation
+            && operator.identity() == Some(&self.equality)
     }
 }
 
@@ -143,38 +187,21 @@ impl ExclusionConstraint {
         for (partition, (collation, class)) in
             table.partition_keys().zip(table.partition_key_modifiers())
         {
-            let Some(column) = partition.index_column_name() else {
-                return false;
-            };
-            let Some(definition) = table.find_column(column, false) else {
-                return false;
-            };
-            let inherited = if let Some(lookup) = definition.declaration_collation().lookup() {
-                lookup.resolved_name()
-            } else {
-                None
-            };
-            let Some(ty) = partition.get_type() else {
-                return false;
-            };
-            let Some(equality) = OperatorLookupService::new(context).partition_equality(
-                &ty,
+            let Some(required) = PartitionComparison::resolve(
+                context,
+                table,
+                partition,
                 strategy.method(),
+                collation,
                 class,
             ) else {
                 return false;
             };
-            let matched = index.keys().zip(operators).any(|(key, operator)| {
-                let explicit = if let Some(lookup) = key.collation() {
-                    lookup.resolved_name()
-                } else {
-                    None
-                };
-                key.element().column_name() == Some(column)
-                    && explicit.or(inherited) == collation.or(inherited)
-                    && operator.identity() == Some(&equality)
-            });
-            if !matched {
+            if !index
+                .keys()
+                .zip(operators)
+                .any(|(key, operator)| required.matches(key, operator))
+            {
                 return false;
             }
         }

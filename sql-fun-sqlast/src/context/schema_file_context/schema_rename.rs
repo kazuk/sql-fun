@@ -13,8 +13,8 @@ use crate::{
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, Kind, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RenameSchema,
-        TypeReference,
+        AnalysisError, IndexId, Kind, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
+        RenameSchema, TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -700,27 +700,44 @@ impl SchemaCatalog {
             let right = entry.right_arg_type();
             let previous = OperatorIdentity::bound(old, left, right);
             let replacement = OperatorIdentity::bound(new, left, right);
-            let source = DependencyIdentity::operator(&previous);
-            for edge in self.registered_dependents(&source).to_vec() {
-                let DependencyIdentity::Index(id) = edge.dependent() else {
-                    continue;
-                };
-                let Some(index) = self.get_index_by_id(*id) else {
-                    continue;
-                };
-                let (Some(table_id), Some(owner)) =
-                    (index.target().table_id(), index.owning_constraint())
-                else {
-                    continue;
-                };
-                if let Some((name, table)) = self.get_table_by_id(table_id) {
-                    let mut updated = table.clone();
-                    updated.rename_exclusion_operator(owner, &previous, &replacement);
-                    self.store_table(&name.clone(), &updated);
-                }
-            }
-            self.rekey_dependency_target(&source, &DependencyIdentity::operator(&replacement));
+            self.move_exclusion_overload(&previous, &replacement);
         }
+    }
+
+    fn move_exclusion_overload(
+        &mut self,
+        previous: &OperatorIdentity,
+        replacement: &OperatorIdentity,
+    ) {
+        let source = DependencyIdentity::operator(previous);
+        for edge in self.registered_dependents(&source).to_vec() {
+            if let DependencyIdentity::Index(id) = edge.dependent() {
+                self.update_exclusion_owner(*id, previous, replacement);
+            }
+        }
+        self.rekey_dependency_target(&source, &DependencyIdentity::operator(replacement));
+    }
+
+    fn update_exclusion_owner(
+        &mut self,
+        id: IndexId,
+        previous: &OperatorIdentity,
+        replacement: &OperatorIdentity,
+    ) {
+        let Some(index) = self.get_index_by_id(id) else {
+            return;
+        };
+        let (Some(table_id), Some(owner)) = (index.target().table_id(), index.owning_constraint())
+        else {
+            return;
+        };
+        let Some((name, table)) = self.get_table_by_id(table_id) else {
+            return;
+        };
+        let name = name.clone();
+        let mut updated = table.clone();
+        updated.rename_exclusion_operator(owner, previous, replacement);
+        self.store_table(&name, &updated);
     }
 
     fn move_operator_bindings(&mut self, old: &FullName, new: &FullName) {

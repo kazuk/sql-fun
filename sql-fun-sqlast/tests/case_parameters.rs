@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 // Timed-out outer_operator case removed in 654110eb7c1ade58dbe1327f579b18932c3e605a.
 // Timed-out outer_call case removed in d60b0d5f784396228fcbe87f91592f1c96319247.
 
+// Timed-out cte case removed in b51c2c7717bd774bf4b08f8719c2a3f6506b7c43.
 #[rstest::rstest]
 #[case::else_first(
     "CASE WHEN $1 THEN 'a'::varchar ELSE 'b'::bpchar END",

@@ -22,6 +22,7 @@ use crate::{
         IndexInfoRead, OperatorInfoRead, OperatorSignatureVisitor, SearchPathRead,
         SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
+        operator_family_info::SearchIndex,
         ownership::ConfiguredRoles,
         type_info::{GeneratedArrayNames, TypeMap},
     },
@@ -59,7 +60,7 @@ pub struct BaseContext {
     search_path: Vec<SchemaName>,
     functions: PgBuiltInFunctions,
     masters: ConflictMasters,
-    search_index: super::operator_family_info::SearchIndex,
+    search_index: SearchIndex,
     operator_families: std::collections::HashMap<OperatorFamilyKey, OperatorFamily>,
     catalog_metadata: CatalogMetadata,
 }
@@ -347,7 +348,7 @@ impl BaseContext {
             functions,
             masters,
             search_index: {
-                let mut index = super::operator_family_info::SearchIndex::default();
+                let mut index = SearchIndex::default();
                 for (key, family) in &operator_families {
                     index.insert(key, family);
                 }
@@ -757,8 +758,8 @@ impl crate::context::TextSearchDictionaryInfoRead for BaseContext {}
 impl crate::context::OperatorFamilyInfoRead for BaseContext {
     fn operator_search_members(
         &self,
-        operator: &crate::sem::OperatorIdentity,
-    ) -> Vec<(&crate::sem::OperatorFamilyKey, i32)> {
+        operator: &OperatorIdentity,
+    ) -> Vec<(&OperatorFamilyKey, i32)> {
         self.search_index.get(operator)
     }
 

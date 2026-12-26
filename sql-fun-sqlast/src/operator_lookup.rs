@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::{
     context::{BaseParseContext, ParseContext},
-    names::{OperatorName, SchemaName},
+    names::{FullName, OperatorName, SchemaName},
     sem::{
         BinaryOperatorDefinition, CommonType, OperatorClasses, OperatorDefinition,
         OperatorFamilyKey, OperatorFamilyStrategy, OperatorIdentity, OperatorKind, TypeReference,
@@ -42,7 +42,8 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
             .0
             .operator_search_members(declaration)
             .into_iter()
-            .filter_map(|(key, strategy)| (key == family).then_some(strategy))
+            .filter(|(key, _)| *key == family)
+            .map(|(_, strategy)| strategy)
             .collect::<Vec<_>>();
         strategies.sort_unstable();
         Some(strategies)
@@ -53,7 +54,7 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
     pub fn class_search_strategies(
         &self,
         declaration: &OperatorIdentity,
-        class: &crate::names::FullName,
+        class: &FullName,
         method: &str,
     ) -> Option<Vec<i32>> {
         let class = self.0.operator_class_definition(class, method)?;
@@ -328,13 +329,11 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
                 .any(|(family, strategy)| {
                     family.method() == "btree"
                         && OperatorFamilyStrategy::is_ordering(strategy)
-                        && self
-                            .0
-                            .operator_family(family)
-                            .and_then(|family| {
-                                family.operator_at(OperatorFamilyStrategy::BTREE_EQUALITY, input)
-                            })
-                            .is_some()
+                        && self.0.operator_family(family).is_some_and(|family| {
+                            family
+                                .operator_at(OperatorFamilyStrategy::BTREE_EQUALITY, input)
+                                .is_some()
+                        })
                 })
     }
 }

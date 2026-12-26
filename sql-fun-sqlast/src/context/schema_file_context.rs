@@ -70,6 +70,7 @@ use crate::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
             DependencyRemovalSource, OperatorFamilySortIdentity,
         },
+        operator_family_info::SearchIndex,
         ownership::{ConfiguredRoles, OwnershipCatalog},
         trigger_info::DependentTrigger,
     },
@@ -218,7 +219,7 @@ pub(super) struct SchemaCatalog {
         std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
     operator_classes: Vec<(FullName, OperatorClassDefinition)>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
-    search_index: super::operator_family_info::SearchIndex,
+    search_index: SearchIndex,
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
     internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
     removed_generators: std::collections::HashSet<InternalTriggerGenerator>,
@@ -1063,8 +1064,8 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
 impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     fn operator_search_members(
         &self,
-        operator: &crate::sem::OperatorIdentity,
-    ) -> Vec<(&crate::sem::OperatorFamilyKey, i32)> {
+        operator: &OperatorIdentity,
+    ) -> Vec<(&OperatorFamilyKey, i32)> {
         let mut entries = self.search_index.get(operator);
         entries.extend(
             self.base

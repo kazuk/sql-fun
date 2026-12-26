@@ -205,7 +205,9 @@ as well. The name must be free on the table and in the index's schema.
 Rename inherited CHECK and NOT NULL constraints on the parent. The change
 applies to descendants, including partitions. `ONLY` cannot exclude a child
 that must receive the change. A conflicting name on a descendant prevents
-the entire rename. A partition's own index keeps its name.
+the entire rename. After creating a partition, sql-fun can fail to find the
+parent's backing index when renaming its primary key
+([#1913](https://github.com/kazuk/sql-fun/issues/1913)).
 
 `ALTER CONSTRAINT` resolves the named constraint and analyzes changes to
 foreign-key deferrability and initial timing. `VALIDATE CONSTRAINT` accepts

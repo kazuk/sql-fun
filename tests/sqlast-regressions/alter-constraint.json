@@ -433,7 +433,7 @@
   },
   {
     "name": "rename-propagated",
-    "sql": "ALTER TABLE rename_parent VALIDATE CONSTRAINT inherited_check",
+    "sql": "ALTER TABLE rename_tree VALIDATE CONSTRAINT inherited_check",
     "expected": {
       "diagnostics": [],
       "columns": []
@@ -451,7 +451,7 @@
   },
   {
     "name": "rename-only",
-    "sql": "ALTER TABLE ONLY rename_parent RENAME CONSTRAINT inherited_check TO illegal",
+    "sql": "ALTER TABLE ONLY rename_tree RENAME CONSTRAINT inherited_check TO illegal",
     "expected": {
       "diagnostics": [
         "alter_constraint_invalid"

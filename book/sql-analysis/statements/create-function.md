@@ -114,9 +114,16 @@ can prevent a drop of the element type under `RESTRICT`.
 
 ## ALTER FUNCTION
 
-PostgreSQL accepts `ALTER FUNCTION f() RENAME TO g;`. sql-fun stops SQL
-conversion at this statement, so a schema script containing it can fail to
-initialize. See [#1799](https://github.com/kazuk/sql-fun/issues/1799).
+`ALTER FUNCTION f() RENAME TO g;` renames the zero-input overload in its
+current schema. Later statements can call `g()`. Other overloads of `f`
+and `g` keep their names. If a routine already has the destination name
+and input signature in that schema, sql-fun reports
+[`conflicting_creation`](../../diagnostics/conflicting_creation.md)
+and leaves both definitions unchanged.
+
+Previously resolved routine references and dependencies can become stale
+after a rename or point to a different routine if the old name and signature
+are reused. See [#1721](https://github.com/kazuk/sql-fun/issues/1721).
 
 sql-fun can convert and render PostgreSQL `ALTER FUNCTION` statements with
 volatility (`VOLATILE`, `STABLE`, or `IMMUTABLE`) and parallel safety

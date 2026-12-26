@@ -28,3 +28,12 @@ CREATE OPERATOR public.?#? (
   LEFTARG = pg_catalog._int4, RIGHTARG = integer[], FUNCTION = public.builtin_array_operator
 );
 ALTER TABLE public.array_fixture RENAME COLUMN value TO _value;
+
+CREATE FUNCTION public.master_dist_authinfo_cache_invalidate()
+RETURNS integer LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION public.master_dist_authinfo_cache_invalidate(text)
+RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE FUNCTION public.master_conninfo_cache_invalidate(integer)
+RETURNS integer LANGUAGE sql AS 'SELECT $1';
+ALTER FUNCTION master_dist_authinfo_cache_invalidate()
+RENAME TO master_conninfo_cache_invalidate;

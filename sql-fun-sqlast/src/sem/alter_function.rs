@@ -1,8 +1,9 @@
-//! Interpret PostgreSQL function attribute changes.
+//! Interpret PostgreSQL function changes.
 
 use crate::{
     ast::{self, FunctionOption, ObjectKind},
     context::ParseContext,
+    names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, OwnershipLookup, SemanticVisitor, SourcePathWithSpan,
         ownership::RequestedIdentity,
@@ -66,7 +67,8 @@ pub struct AlterFunction {
     parallel_safety: Option<ParallelSafety>,
     volatility: Option<FunctionVolatility>,
     target: OwnershipLookup,
-    duplicate_attribute: bool,
+    destination: Option<FullName>,
+    rejected: bool,
     source: Option<SourcePathWithSpan>,
 }
 
@@ -115,11 +117,22 @@ impl AlterFunction {
         if duplicate_attribute {
             context.report_analysis_problem(AnalysisProblem::AlterFunctionDuplicateAttribute)?;
         }
+        let mut destination = None;
+        let mut rejected = duplicate_attribute;
+        if let (Some(identity), Some(local)) = (target.identity(), ast.rename()) {
+            let name = identity.routine_name().replace_local_name(local);
+            if let Some(problem) = identity.routine_destination_problem(&name, context) {
+                context.report_analysis_problem(problem)?;
+                rejected = true;
+            }
+            destination = Some(name);
+        }
         Ok(Self {
             parallel_safety,
             volatility,
             target,
-            duplicate_attribute,
+            destination,
+            rejected,
             source: context.get_source_path_with_span().cloned(),
         })
     }
@@ -236,9 +249,14 @@ impl AlterFunction {
         &self.target
     }
 
+    /// Qualified new name requested by RENAME TO for a resolved target.
+    pub const fn destination(&self) -> Option<&FullName> {
+        self.destination.as_ref()
+    }
+
     /// Whether the catalog change can be applied.
     pub const fn applicable(&self) -> bool {
-        !self.duplicate_attribute && self.target.identity().is_some()
+        !self.rejected && self.target.identity().is_some()
     }
 
     /// Location of the original ALTER statement, when supplied.

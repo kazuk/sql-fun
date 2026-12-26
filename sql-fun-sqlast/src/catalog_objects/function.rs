@@ -217,8 +217,8 @@ impl Function {
         self.definition.remove_procedure_dependency(name)
     }
 
-    pub(crate) fn move_procedure(&mut self, destination: &FullName) {
-        self.definition.move_procedure(destination)
+    pub(crate) fn move_routine(&mut self, destination: &FullName) {
+        self.definition.move_routine(destination)
     }
 
     pub(crate) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {

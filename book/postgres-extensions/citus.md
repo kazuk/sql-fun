@@ -62,11 +62,12 @@ To check Columnar separately, change the extension name to
   to move `citus.pg_dist_partition` into `pg_catalog`
   ([#1747](https://github.com/kazuk/sql-fun/issues/1747)). Current versions
   analyze the move and resolve the table in the next index declaration.
-  The full package still fails with the same message. In isolated checks,
+  In earlier isolated checks,
   the script through line 1576 produced semantic errors. Adding the
   [function rename](../sql-analysis/statements/create-function.md#alter-function)
   on lines 1577–1578 stopped SQL conversion
-  ([#1799](https://github.com/kazuk/sql-fun/issues/1799)).
+  ([#1799](https://github.com/kazuk/sql-fun/issues/1799)). Current versions
+  support this rename. Full package compatibility remains unverified.
 - Columnar reported `unexpected input :VariableSetStmt.args len!=1`.
   Line 116 of `citus_columnar--11.1-1.sql` uses
   [RESET search_path](../sql-analysis/statements/set.md)

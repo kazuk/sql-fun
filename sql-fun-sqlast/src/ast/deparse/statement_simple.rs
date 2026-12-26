@@ -1027,6 +1027,10 @@ impl SqlEmit for AlterFunction {
         writer.postgres_only("ALTER FUNCTION")?;
         writer.sql("ALTER FUNCTION ");
         self.target.emit_named_target(writer)?;
+        if let Some(name) = &self.rename {
+            writer.sql(" RENAME TO ");
+            return writer.ident(name);
+        }
         for option in &self.options {
             writer.sql(" ");
             option.emit(writer)?;
@@ -1049,6 +1053,7 @@ mod test_alter_function_emit {
     #[case("f(text, int4)", r#""f"("text", "int4")"#, "PARALLEL SAFE")]
     #[case("f()", r#""f"()"#, "STABLE PARALLEL SAFE")]
     #[case("f(bool)", r#""f"("bool")"#, "PARALLEL UNSAFE VOLATILE")]
+    #[case("f()", r#""f"()"#, r#"RENAME TO "New Name""#)]
     fn preserves_function_identity_and_mode(
         #[case] target: &str,
         #[case] rendered_target: &str,

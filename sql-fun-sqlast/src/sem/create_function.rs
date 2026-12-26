@@ -375,7 +375,7 @@ impl CreateFunction {
     pub(crate) fn remove_procedure_dependency(&mut self, name: &str) {
         self.procedure_mut().remove_dependency(name);
     }
-    pub(crate) fn move_procedure(&mut self, destination: &FullName) {
+    pub(crate) fn move_routine(&mut self, destination: &FullName) {
         self.name = destination.clone();
     }
     pub(crate) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {

@@ -1,13 +1,13 @@
 use crate::{
     ast::ObjectKind,
-    catalog_objects::{Function, Schema},
+    catalog_objects::{Function, Role, Schema},
     names::FullName,
-    sem::{ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnershipIdentity, Role},
+    sem::{ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnershipIdentity},
 };
 
 /// Exact-name role lookup supplied by the explicitly selected analysis environment.
 pub trait RoleInfoRead {
-    /// Explicitly registered semantic roles, independent of project configuration.
+    /// Explicitly registered catalog roles, independent of project configuration.
     /// Layered contexts use this to preserve registrations without inheriting a
     /// frozen catalog's historical configured inventory. Providers that include
     /// project-configured roles in `role_by_name` must override this method to

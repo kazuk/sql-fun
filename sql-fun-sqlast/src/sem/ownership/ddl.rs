@@ -80,7 +80,7 @@ impl OwnerSpecification {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         if let Some(role) = context.role_by_name(ast.name()) {
-            Ok(Self::role(role))
+            Ok(Self::resolved_named(role.name()))
         } else {
             context
                 .report_analysis_problem(AnalysisProblem::ownership_role_not_found(ast.name()))?;

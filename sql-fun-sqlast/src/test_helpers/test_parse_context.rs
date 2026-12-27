@@ -6,9 +6,9 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, Conversion, EventTrigger, ForeignDataWrapper, ForeignServer,
-        ForeignTable, Function, Index, Operator, OperatorClass, Rule, Sequence, Table, Tablespace,
-        TablespaceId, TextSearchConfiguration, TextSearchDictionary, TextSearchParser,
-        TextSearchTemplate, Transform, Trigger, Type, View,
+        ForeignTable, Function, Index, Operator, OperatorClass, Role as CatalogRole, Rule,
+        Sequence, Table, Tablespace, TablespaceId, TextSearchConfiguration, TextSearchDictionary,
+        TextSearchParser, TextSearchTemplate, Transform, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
@@ -1301,7 +1301,8 @@ impl ParseContext for TestParseContext {
         operation(self)
     }
     fn insert_role(&mut self, role: &Role) {
-        self.ownership.insert_role(role);
+        let role = CatalogRole::from_definition(role, self);
+        self.ownership.insert_role(&role);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
         let Some(member) = change.member().filter(|_| change.applicable()) else {
@@ -1660,7 +1661,7 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::RoleInfoRead for TestContext<Constraints> {
-    fn role_by_name(&self, name: &str) -> Option<&Role> {
+    fn role_by_name(&self, name: &str) -> Option<&CatalogRole> {
         self.ownership.role(name)
     }
 }

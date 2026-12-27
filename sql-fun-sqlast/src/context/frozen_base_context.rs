@@ -376,10 +376,10 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::RoleInfoRead for $context {
-            fn registered_role_by_name(&self, name: &str) -> Option<&crate::sem::Role> {
+            fn registered_role_by_name(&self, name: &str) -> Option<&crate::catalog_objects::Role> {
                 crate::context::RoleInfoRead::registered_role_by_name(self.$catalog(), name)
             }
-            fn role_by_name(&self, name: &str) -> Option<&crate::sem::Role> {
+            fn role_by_name(&self, name: &str) -> Option<&crate::catalog_objects::Role> {
                 crate::context::RoleInfoRead::role_by_name(self.$catalog(), name)
             }
         }

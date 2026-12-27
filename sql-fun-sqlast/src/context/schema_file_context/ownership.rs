@@ -1,6 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Function, LargeObject, Schema},
+    catalog_objects::{Function, LargeObject, Role, Schema},
     context::{
         FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead,
         TableInfoRead, TypeInfoRead, ViewInfoRead,
@@ -10,7 +10,7 @@ use crate::{
     sem::{
         AlterOwner, AlterSequence, AnalysisError, ObjectPrivilegeChange,
         ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
-        OwnershipIdentityLegacy, Role, RoleMembershipDeclaration, model_definitions,
+        OwnershipIdentityLegacy, RoleMembershipDeclaration, model_definitions,
     },
 };
 
@@ -40,8 +40,8 @@ impl RoleInfoRead for SchemaCatalog {
 #[cfg(test)]
 mod test_roles_are_retained_in_the_selected_catalog {
     use crate::{
+        catalog_objects::Role,
         context::{ParseContext, RoleInfoRead},
-        sem::Role,
         test_helpers::ownership_context,
     };
 

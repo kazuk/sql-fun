@@ -227,7 +227,7 @@ impl ExtensionMembershipChange {
                 return Ok(Self::resolve_catalog_member(ast, context, |name| {
                     context
                         .text_search_template(name)
-                        .map(|item| OwnershipIdentity::named(kind, item.name()))
+                        .map(|item| OwnershipIdentity::text_search_template(item.id()))
                 }));
             }
             ObjectKind::TEXT_SEARCH_CONFIGURATION | ObjectKind::TEXT_SEARCH_DICTIONARY => {

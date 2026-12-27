@@ -237,7 +237,7 @@ pub use self::{
     },
     create_text_search_template::{
         CreateTextSearchTemplate, TextSearchTemplateDefinition, TextSearchTemplateFailure,
-        TextSearchTemplateOption,
+        TextSearchTemplateId, TextSearchTemplateOption,
     },
     create_trigger::{
         CreateTrigger, TriggerBody, TriggerConstraint, TriggerDependencies, TriggerEvent,

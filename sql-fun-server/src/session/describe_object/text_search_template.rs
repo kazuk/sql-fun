@@ -25,7 +25,7 @@ impl<'a> TextSearchTemplateTarget<'a> {
     pub(super) fn new(catalog: &'a dyn BaseParseContext, template: &'a TextSearchTemplate) -> Self {
         Self {
             catalog,
-            identity: DependencyIdentity::TextSearchTemplate(template.name().clone()),
+            identity: DependencyIdentity::TextSearchTemplate(template.id()),
             template,
         }
     }

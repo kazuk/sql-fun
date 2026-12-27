@@ -13,8 +13,8 @@ use crate::{
         ForeignTableId, IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyKey,
         OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
         SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
-        TextSearchParserId, TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity,
-        ViewDropCause, ViewId,
+        TextSearchParserId, TextSearchTemplateId, TransformIdentity, TriggerIdentity,
+        TypeReference, UserMappingIdentity, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -111,7 +111,7 @@ pub enum DependencyIdentity {
     /// A PostgreSQL text search dictionary.
     TextSearchDictionary(TextSearchDictionaryId),
     /// A PostgreSQL text search template.
-    TextSearchTemplate(FullName),
+    TextSearchTemplate(TextSearchTemplateId),
     /// A single PostgreSQL text search parser creation.
     TextSearchParser(TextSearchParserId),
     /// A foreign-data wrapper bound to a particular creation.
@@ -342,6 +342,16 @@ impl DependencyIdentity {
             _ => None,
         }
     }
+    pub(crate) const fn text_search_template(id: TextSearchTemplateId) -> Self {
+        Self::TextSearchTemplate(id)
+    }
+
+    pub(super) const fn text_search_template_id(&self) -> Option<TextSearchTemplateId> {
+        match self {
+            Self::TextSearchTemplate(id) => Some(*id),
+            _ => None,
+        }
+    }
 
     pub(crate) const fn table(id: TableId) -> Self {
         Self::Table(id)
@@ -569,9 +579,8 @@ impl DependencyIdentity {
                 return Some((&context.operator_class_by_id(*id)?.qualified_name()).into());
             }
             Self::TextSearchParser(id) => Some(context.text_search_parser_by_id(*id)?.name()),
-            Self::OperatorClass(name, _)
-            | Self::Collation(name)
-            | Self::TextSearchTemplate(name) => Some(name),
+            Self::OperatorClass(name, _) | Self::Collation(name) => Some(name),
+            Self::TextSearchTemplate(id) => Some(context.text_search_template_by_id(*id)?.name()),
             Self::OperatorFamily(key) => Some(key.name()),
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),

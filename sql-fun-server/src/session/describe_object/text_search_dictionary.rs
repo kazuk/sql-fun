@@ -48,8 +48,14 @@ impl DescribeTarget for TextSearchDictionaryTarget<'_> {
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
+        let Some(template) = self
+            .catalog
+            .text_search_template_by_id(self.dictionary.template_id())
+        else {
+            return Ok(DescribeMetadata::NotRetained);
+        };
         Ok(DescribeMetadata::Partial(
-            DescribeTextSearchDictionaryAttributes::new(qualified_name(self.dictionary.template())),
+            DescribeTextSearchDictionaryAttributes::new(qualified_name(template.name())),
         ))
     }
 

@@ -3249,7 +3249,9 @@ mod test_schema_removal {
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
         let identities = [
             DependencyIdentity::ForeignTable(catalog.foreign_table(&table).unwrap().id()),
-            DependencyIdentity::TextSearchTemplate(template.clone()),
+            DependencyIdentity::TextSearchTemplate(
+                catalog.text_search_template(&template).unwrap().id(),
+            ),
             DependencyIdentity::TextSearchDictionary(
                 catalog.text_search_dictionary(&dictionary).unwrap().id(),
             ),

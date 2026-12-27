@@ -16,6 +16,7 @@ pub(in crate::context) mod routine_catalog;
 mod rule;
 pub(in crate::context) mod server;
 mod tablespace;
+mod template;
 mod transform;
 mod trigger;
 pub(in crate::context) mod type_catalog;
@@ -30,7 +31,8 @@ pub(crate) use self::{
 pub(in crate::context) use self::{
     collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,
     operator::OperatorCatalog, operator_class::OperatorClassCatalog,
-    operator_family::OperatorFamilyCatalog, rule::RuleUpdates, trigger::TriggerUpdates,
+    operator_family::OperatorFamilyCatalog, rule::RuleUpdates, template::TemplateCatalog,
+    trigger::TriggerUpdates,
 };
 use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
 use std::{collections::HashMap, fmt::Write, hash::Hash, marker::PhantomData};

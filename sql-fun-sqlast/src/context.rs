@@ -89,7 +89,9 @@ pub use self::{
     text_search_parser_info::{
         TextSearchParserDeletion, TextSearchParserInfoRead, TextSearchParserInfoWrite,
     },
-    text_search_template_info::{TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite},
+    text_search_template_info::{
+        TextSearchTemplateDeletion, TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite,
+    },
     transformation_info::{TransformationInfoRead, TransformationInfoWrite},
     trigger_info::{
         GeneratedTriggerMember, InlineTriggerConstraint, InternalTriggerGenerator,

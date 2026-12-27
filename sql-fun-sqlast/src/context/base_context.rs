@@ -8,6 +8,8 @@ mod test_metadata;
 pub use self::{
     builtin_casts::PgBuiltinCasts, builtin_fun::PgBuiltInFunctions, builtin_ope::PgBuiltinOperators,
 };
+use crate::catalog_objects::Tablespace;
+use crate::catalog_objects::TablespaceId;
 
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
@@ -869,14 +871,11 @@ impl crate::context::TriggerInfoRead for BaseContext {
 impl crate::context::TransformationInfoRead for BaseContext {}
 
 impl BaseParseContext for BaseContext {
-    fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
+    fn tablespace(&self, name: &str) -> Option<&Tablespace> {
         self.tablespaces.get(name)
     }
 
-    fn tablespace_by_id(
-        &self,
-        id: crate::catalog_objects::TablespaceId,
-    ) -> Option<&crate::catalog_objects::Tablespace> {
+    fn tablespace_by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
         self.tablespaces.by_id(id)
     }
 

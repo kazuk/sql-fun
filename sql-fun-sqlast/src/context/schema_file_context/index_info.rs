@@ -257,9 +257,10 @@ impl SchemaFileContext {
                 self.get_table_by_id(id)
                     .is_some_and(|(_, table)| table.temporary())
             });
-            let inherited = index
-                .partition_parent()
-                .and_then(|parent| self.relation_tablespace(&DependencyIdentity::Index(*parent)));
+            let inherited = match index.partition_parent() {
+                Some(parent) => self.relation_tablespace(&DependencyIdentity::Index(*parent)),
+                None => None,
+            };
             let declared = if inherited.is_some() {
                 None
             } else {

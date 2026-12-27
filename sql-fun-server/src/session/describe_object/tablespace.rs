@@ -2,30 +2,50 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{
-        DescribeTarget, related_references, retained_location, retained_locations,
+    session::{
+        describe_object::{
+            DescribeTarget, assemble, object_reference, related_references, retained_location,
+            retained_locations,
+        },
+        resource_id::resource_name,
     },
 };
 use ::sql_fun_server_api::payloads::{
-    DescribeLocation, DescribeMetadata, DescribeReference, DescribeTablespaceAttributes,
+    DescribeLocation, DescribeMetadata, DescribeObjectResponse, DescribeReference,
+    DescribeTablespaceAttributes, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
-    catalog_objects::Tablespace,
+    catalog_objects::{Tablespace, TablespaceId},
     context::{
         BaseParseContext,
         dependency::{DependencyEdge, DependencyIdentity},
     },
+    names::FullName,
 };
 
-pub(super) struct TablespaceTarget<'a> {
-    catalog: &'a dyn BaseParseContext,
-    space: &'a Tablespace,
+pub(super) fn describe(
+    catalog: &dyn BaseParseContext,
+    wire: &str,
+    space: &Tablespace,
+) -> Result<DescribeObjectResponse, JsonRpcError> {
+    assemble(wire, &TablespaceTarget { catalog, space })
 }
 
-impl<'a> TablespaceTarget<'a> {
-    pub(super) fn new(catalog: &'a dyn BaseParseContext, space: &'a Tablespace) -> Self {
-        Self { catalog, space }
-    }
+pub(super) fn reference(
+    catalog: &dyn BaseParseContext,
+    id: TablespaceId,
+) -> Option<DescribeReference> {
+    let name = FullName::from_local_name(catalog.tablespace_by_id(id)?.name());
+    let token = ListObjectKind::Tablespace.resource_token();
+    Some(object_reference(&format!(
+        "{token}:{}",
+        resource_name(&name)
+    )))
+}
+
+struct TablespaceTarget<'a> {
+    catalog: &'a dyn BaseParseContext,
+    space: &'a Tablespace,
 }
 
 impl DescribeTarget for TablespaceTarget<'_> {
@@ -33,10 +53,13 @@ impl DescribeTarget for TablespaceTarget<'_> {
     type Children = ();
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        self.space
-            .creation()
-            .and_then(retained_location)
-            .map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
+        if let Some(source) = self.space.creation()
+            && let Some(location) = retained_location(source)
+        {
+            DescribeMetadata::Present(location)
+        } else {
+            DescribeMetadata::NotRetained
+        }
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
@@ -45,10 +68,10 @@ impl DescribeTarget for TablespaceTarget<'_> {
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let space = self.space;
-        let owner = space
-            .owner()
-            .and_then(|owner| owner.name().or_else(|| owner.session_keyword()))
-            .map(str::to_owned);
+        let owner = match space.owner() {
+            Some(owner) => owner.name().or(owner.session_keyword()).map(str::to_owned),
+            None => None,
+        };
         Ok(DescribeMetadata::Present(
             DescribeTablespaceAttributes::new(
                 space.is_builtin(),

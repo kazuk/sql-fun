@@ -1,3 +1,4 @@
+use crate::sem::ScalarConstExpr;
 use crate::{
     ast::{Expr, Literal, VariableSet as AstVariableSet, VariableSetKind},
     context::ParseContext,
@@ -115,7 +116,7 @@ impl VariableSet {
             && matches!(ast.kind(), VariableSetKind::Value)
             && ast.arguments().len() > 1;
         if resets_tablespace || multiple_temporary_tablespaces {
-            let value = SemScalarExpr::Const(crate::sem::ScalarConstExpr::string(""));
+            let value = SemScalarExpr::Const(ScalarConstExpr::string(""));
             let variable_set = Self::new(ast.name(), &value);
             let context = context.apply_variable_set(&variable_set)?;
             return Ok(AstAndContextPair::new(

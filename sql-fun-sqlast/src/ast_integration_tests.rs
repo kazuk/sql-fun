@@ -1608,15 +1608,14 @@ mod test_ownership_lifecycle {
 
         assert_eq!(previous.id(), current.id());
         assert_eq!(
-            previous
-                .owner()
-                .and_then(OwnerSpecification::session_keyword),
+            previous.owner().expect("initial owner").session_keyword(),
             Some("CURRENT_USER"),
         );
         assert_eq!(
             current
                 .owner()
-                .and_then(OwnerSpecification::resolved_role)
+                .expect("updated owner")
+                .resolved_role()
                 .map(Role::name),
             Some("alice"),
         );

@@ -676,36 +676,32 @@ impl SyntaxOption {
 impl SqlEmit for TablespaceStatement {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.postgres_only("tablespace statement")?;
-        match &self.action {
-            TablespaceAction::Create {
-                owner,
-                location,
-                options,
-            } => {
+        match self.action() {
+            TablespaceAction::Create(create) => {
                 writer.sql("CREATE TABLESPACE ");
-                writer.ident(&self.name)?;
-                if let Some(owner) = owner {
+                writer.ident(self.name())?;
+                if let Some(owner) = create.owner() {
                     writer.sql(" OWNER ");
                     owner.emit(writer)?;
                 }
                 writer.sql(" LOCATION ");
-                writer.string(location)?;
-                if !options.is_empty() {
+                writer.string(create.location())?;
+                if !create.options().is_empty() {
                     writer.sql(" WITH (");
-                    writer.list(options, ", ")?;
+                    writer.list(create.options(), ", ")?;
                     writer.sql(")");
                 }
             }
-            TablespaceAction::Drop { if_exists } => {
+            TablespaceAction::Drop(if_exists) => {
                 writer.sql("DROP TABLESPACE ");
                 if *if_exists {
                     writer.sql("IF EXISTS ");
                 }
-                writer.ident(&self.name)?;
+                writer.ident(self.name())?;
             }
             action => {
                 writer.sql("ALTER TABLESPACE ");
-                writer.ident(&self.name)?;
+                writer.ident(self.name())?;
                 match action {
                     TablespaceAction::Rename(new_name) => {
                         writer.sql(" RENAME TO ");
@@ -725,7 +721,7 @@ impl SqlEmit for TablespaceStatement {
                         writer.list(options, ", ")?;
                         writer.sql(")");
                     }
-                    TablespaceAction::Create { .. } | TablespaceAction::Drop { .. } => {
+                    TablespaceAction::Create(_) | TablespaceAction::Drop(_) => {
                         unreachable!("handled by the outer match")
                     }
                 }

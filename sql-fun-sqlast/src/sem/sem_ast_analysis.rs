@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::TablespaceChange;
 use crate::{
     AstAndContextPair, CacheContext,
     ast::{Statement as AstStatement, StatementNode as AstStatementNode},
@@ -124,7 +125,7 @@ impl SemAst {
             AstStatementNode::CreateOperator(ast) => Ok(Self::CreateOperator(Box::new(
                 CreateOperator::analyze(ast, context)?,
             ))),
-            AstStatementNode::Tablespace(ast) => super::TablespaceChange::analyze(ast, context)
+            AstStatementNode::Tablespace(ast) => TablespaceChange::analyze(ast, context)
                 .map(|change| Self::Tablespace(Box::new(change))),
             AstStatementNode::CreateAccessMethod(ast) => CreateAccessMethod::analyze(ast, context)
                 .map(|statement| Self::CreateAccessMethod(Box::new(statement))),
@@ -466,7 +467,7 @@ impl SemAst {
                 CreateTextSearchDictionary::analyze_and_apply(ast, context)
             }
             AstStatementNode::Tablespace(ast) => {
-                let change = super::TablespaceChange::analyze(ast, &mut context)?;
+                let change = TablespaceChange::analyze(ast, &mut context)?;
                 let context = context.apply_tablespace(&change)?;
                 Ok(AstAndContextPair::new(
                     Self::Tablespace(Box::new(change)),

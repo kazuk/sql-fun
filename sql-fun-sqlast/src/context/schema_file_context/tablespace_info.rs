@@ -1,8 +1,8 @@
 //! Apply effective relation placement to the target-side dependency graph.
 
-use super::{SchemaCatalog, SchemaFileContext};
+use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
 use crate::{
-    catalog_objects::TablespaceId,
+    catalog_objects::{Tablespace, TablespaceId},
     context::{
         BaseParseContext,
         dependency::{
@@ -39,10 +39,10 @@ impl SchemaFileContext {
             "default_tablespace"
         };
         match self.inner.catalog.variables.get(setting) {
-            Some(SemScalarExpr::Const(value)) => value
-                .as_string()
-                .and_then(|name| self.tablespace(name))
-                .map(crate::catalog_objects::Tablespace::id),
+            Some(SemScalarExpr::Const(value)) => {
+                let name = value.as_string()?;
+                self.tablespace(name).map(Tablespace::id)
+            }
             _ => None,
         }
     }

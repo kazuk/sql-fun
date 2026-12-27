@@ -1,6 +1,7 @@
 mod cast_info;
 mod conflict_info;
 
+use crate::sem::TablespaceChange;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -1176,7 +1177,7 @@ impl TransformationInfoWrite for TestParseContext {
 }
 
 impl ParseContext for TestParseContext {
-    fn apply_tablespace(self, _: &crate::sem::TablespaceChange) -> Result<Self, AnalysisError> {
+    fn apply_tablespace(self, _: &TablespaceChange) -> Result<Self, AnalysisError> {
         unimplemented!()
     }
 

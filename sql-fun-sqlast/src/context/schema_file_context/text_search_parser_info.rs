@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::TextSearchParser,
     context::{
         ExtensionInfoRead, TextSearchParserInfoRead, TextSearchParserInfoWrite,
         dependency::{
@@ -19,7 +20,7 @@ use crate::{
 };
 
 impl TextSearchParserInfoRead for SchemaCatalog {
-    fn text_search_parser(&self, name: &FullName) -> Option<&TextSearchParserDefinition> {
+    fn text_search_parser(&self, name: &FullName) -> Option<&TextSearchParser> {
         match self.text_search_parsers.get(name) {
             Some(local) => local.as_ref(),
             None => self.base.text_search_parser(name),
@@ -29,16 +30,17 @@ impl TextSearchParserInfoRead for SchemaCatalog {
 
 impl TextSearchParserInfoWrite for SchemaFileContext {
     fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
-        let name = definition.name();
+        let parser = TextSearchParser::from_definition(definition, &self);
+        let name = parser.name();
         self.inner
             .catalog
             .text_search_parsers
-            .insert(name.clone(), Some(definition.clone()));
+            .insert(name.clone(), Some(parser.clone()));
         // Keep exact routine bindings in the analysis graph. PostgreSQL omits
         // physical rows for pinned objects, but routine identities here carry
         // no pinning metadata. Removing a parser never follows its prerequisites.
         let action = DependentTextSearchParser::registration(name, DependencyKind::Normal);
-        for callback in definition.callbacks() {
+        for callback in parser.callbacks() {
             self.register_dependency(
                 DependencyIdentity::Routine(Arc::new(callback.clone())),
                 action.clone(),
@@ -92,16 +94,14 @@ impl CatalogDependent for DependentTextSearchParser {
 mod tests {
     use crate::{
         ast::ObjectKind,
+        catalog_objects::TextSearchParser,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
             SchemaFileContext, TextSearchParserInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
-        sem::{
-            OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserDefinition,
-            TextSearchParserFailure, TypeReference,
-        },
+        sem::{OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure, TypeReference},
         test_helpers,
         test_helpers::{TestParseContext, apply_ownership_sql},
     };
@@ -401,15 +401,14 @@ mod tests {
                 catalog.extension_membership(&member),
                 baseline.extension_membership(&member)
             );
-            let callbacks = |definition: &TextSearchParserDefinition| {
-                definition.callbacks().cloned().collect::<Vec<_>>()
-            };
+            let callbacks =
+                |definition: &TextSearchParser| definition.callbacks().cloned().collect::<Vec<_>>();
             assert_eq!(
                 catalog.text_search_parser(&name).map(callbacks),
                 baseline.text_search_parser(&name).map(callbacks)
             );
-            if let Some(definition) = baseline.text_search_parser(&name) {
-                for callback in definition.callbacks() {
+            if let Some(parser) = baseline.text_search_parser(&name) {
+                for callback in parser.callbacks() {
                     assert_same_routine(catalog, baseline, callback);
                     let identity = DependencyIdentity::Routine(callback.clone().into());
                     assert_same_edges(catalog, baseline, &identity);

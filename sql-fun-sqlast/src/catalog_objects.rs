@@ -16,6 +16,7 @@ mod schema;
 mod sequence;
 mod sql_type;
 mod table;
+mod text_search_parser;
 mod trigger;
 mod user_mapping;
 mod view;
@@ -37,6 +38,7 @@ pub use self::{
     sequence::Sequence,
     sql_type::Type,
     table::Table,
+    text_search_parser::TextSearchParser,
     trigger::Trigger,
     user_mapping::UserMapping,
     view::{View, ViewId},

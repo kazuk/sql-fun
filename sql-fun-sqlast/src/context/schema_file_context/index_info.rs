@@ -9,7 +9,10 @@ use crate::{
         dependency::{
             DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
         },
-        schema_file_context::{dependency::OwnedIndex, layered_map::Definition},
+        schema_file_context::{
+            dependency::OwnedIndex,
+            layered_map::{Definition, IdentifiedDefinition},
+        },
     },
     names::{ColumnName, FullName},
     sem::{
@@ -46,17 +49,18 @@ impl std::fmt::Debug for IndexDeletion {
 }
 
 impl Definition<FullName> for Index {
-    type Id = IndexId;
     type Deletion = IndexDeletion;
-
-    fn identity(&self) -> IndexId {
-        self.id()
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.get_index_impl(key)
     }
+}
 
+impl IdentifiedDefinition<FullName> for Index {
+    type Id = IndexId;
+    fn identity(&self) -> IndexId {
+        self.id()
+    }
     fn inherited_key(base: &FrozenBaseContext, id: IndexId) -> Option<&FullName> {
         base.index_name_by_id(id)
     }

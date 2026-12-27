@@ -11,7 +11,10 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
-        schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::Definition},
+        schema_file_context::{
+            SchemaCatalog, SchemaFileContext,
+            layered_map::{Definition, IdentifiedDefinition},
+        },
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -46,17 +49,18 @@ impl std::fmt::Debug for SequenceDeletion {
 }
 
 impl Definition<FullName> for Sequence {
-    type Id = SequenceId;
     type Deletion = SequenceDeletion;
-
-    fn identity(&self) -> SequenceId {
-        self.id()
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.get_sequence_impl(key)
     }
+}
 
+impl IdentifiedDefinition<FullName> for Sequence {
+    type Id = SequenceId;
+    fn identity(&self) -> SequenceId {
+        self.id()
+    }
     fn inherited_key(base: &FrozenBaseContext, id: SequenceId) -> Option<&FullName> {
         Some(base.get_sequence_by_id(id)?.0)
     }

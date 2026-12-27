@@ -9,7 +9,9 @@ use crate::{
             DependencyRemovalSource,
         },
         schema_file_context::{
-            SchemaCatalog, SchemaFileContext, layered_map::Definition, table_rename::RenameUpdates,
+            SchemaCatalog, SchemaFileContext,
+            layered_map::{Definition, IdentifiedDefinition},
+            table_rename::RenameUpdates,
         },
     },
     names::{ColumnName, FullName},
@@ -48,17 +50,18 @@ impl std::fmt::Debug for ForeignTableDeletion {
 }
 
 impl Definition<FullName> for ForeignTable {
-    type Id = ForeignTableId;
     type Deletion = ForeignTableDeletion;
-
-    fn identity(&self) -> ForeignTableId {
-        self.id()
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.foreign_table(key)
     }
+}
 
+impl IdentifiedDefinition<FullName> for ForeignTable {
+    type Id = ForeignTableId;
+    fn identity(&self) -> ForeignTableId {
+        self.id()
+    }
     fn inherited_key(base: &FrozenBaseContext, id: ForeignTableId) -> Option<&FullName> {
         Some(base.foreign_table_binding(id)?.name())
     }

@@ -4,26 +4,19 @@ use crate::{
     catalog_objects::TextSearchConfiguration,
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
+        },
     },
     names::FullName,
     sem::{SourcePathWithSpan, TextSearchConfigurationId},
 };
 
 impl Definition<FullName> for TextSearchConfiguration {
-    type Id = TextSearchConfigurationId;
     type Deletion = Option<SourcePathWithSpan>;
-
-    fn identity(&self) -> Self::Id {
-        self.id()
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.configurations()?.get(key)
-    }
-
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.configurations()?.by_id(id)?.0)
     }
 
     fn inherited_deletion<'a>(
@@ -31,6 +24,16 @@ impl Definition<FullName> for TextSearchConfiguration {
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.configurations()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<FullName> for TextSearchConfiguration {
+    type Id = TextSearchConfigurationId;
+    fn identity(&self) -> Self::Id {
+        self.id()
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
+        Some(base.configurations()?.by_id(id)?.0)
     }
 }
 

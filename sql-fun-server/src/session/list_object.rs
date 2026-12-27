@@ -80,6 +80,12 @@ fn named_summaries(
         }
     };
     catalog.local_named_objects(&mut visit);
+    catalog.visit_local_access_methods(&mut |definition| {
+        visit(
+            NamedCatalogKind::AccessMethod,
+            &FullName::from_local_name(definition.name()),
+        );
+    });
     catalog.visit_local_text_search_dictionaries(&mut |definition| {
         visit(NamedCatalogKind::TextSearchDictionary, definition.name());
     });
@@ -90,11 +96,78 @@ mod test_named_summaries {
     use crate::{schema_cache::SchemaProject, session::list_object::named_summaries};
     use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind};
     use ::sql_fun_sqlast::{
-        PostgresDialect,
+        PostgresDialect, SqlFileSnapshot,
         ast::Dialect,
         context::{BaseContext, TypeInfoRead},
-        names::FullName,
+        names::{FullName, SchemaName},
     };
+    use std::path::Path;
+
+    #[test]
+    fn access_method_listing_uses_only_live_local_definitions() {
+        let project = SchemaProject::new();
+        let (args, metadata) = project.schema_environment();
+        let base = BaseContext::new(&args, &metadata).unwrap().into();
+        let script = SqlFileSnapshot::from_text(
+            Path::new("probe.sql"),
+            "CREATE ACCESS METHOD reused TYPE INDEX HANDLER hashhandler;
+             CREATE ACCESS METHOD inherited_only TYPE INDEX HANDLER hashhandler;
+             ALTER EXTENSION probe DROP ACCESS METHOD inherited_only;
+             CREATE ACCESS METHOD dropped TYPE INDEX HANDLER hashhandler;"
+                .to_owned(),
+        );
+        let parent = PostgresDialect::parse_extension_snapshot(
+            &script,
+            &base,
+            &args,
+            &metadata,
+            &[SchemaName::from("public")],
+            ("probe", Some("public"), &[]),
+        )
+        .unwrap();
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let child = project.schema(
+            "child.sql",
+            "DROP EXTENSION probe CASCADE;
+             CREATE ACCESS METHOD reused TYPE TABLE HANDLER heap_tableam_handler;",
+        );
+        let child = PostgresDialect::parse_schema_file(
+            &child,
+            parent.base_context(),
+            &mut None,
+            &args,
+            &metadata,
+        )
+        .unwrap();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let filter = ListObjectArgs::new(
+            String::from("fixture").into(),
+            vec![ListObjectKind::AccessMethod],
+            None,
+            None,
+            None,
+        );
+        for (catalog, expected) in [
+            (
+                parent.base_context(),
+                &[
+                    "access-method:dropped",
+                    "access-method:inherited_only",
+                    "access-method:reused",
+                ][..],
+            ),
+            (child.base_context(), &["access-method:reused"][..]),
+        ] {
+            let mut listed = Vec::new();
+            named_summaries(catalog, &filter, Dialect::postgres(), &mut listed);
+            let mut ids: Vec<_> = listed
+                .iter()
+                .map(|(_, summary)| summary.resource_id())
+                .collect();
+            ids.sort_unstable();
+            assert_eq!(ids, expected);
+        }
+    }
 
     #[test]
     fn type_listing_uses_current_local_bindings_before_pagination() {

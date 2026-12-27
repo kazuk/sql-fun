@@ -5,7 +5,7 @@ use crate::{
     context::{
         ConflictInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{
-            Definition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
     },
     names::FullName,
@@ -27,19 +27,10 @@ struct Binding {
 }
 
 impl Definition<String> for Binding {
-    type Id = OperatorClassId;
     type Deletion = Option<SourcePathWithSpan>;
-
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.operator_class_catalog()?.map.get(key)
-    }
-
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.operator_class_catalog()?.map.by_id(id)?.0)
     }
 
     fn inherited_deletion<'a>(
@@ -47,6 +38,16 @@ impl Definition<String> for Binding {
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.operator_class_catalog()?.map.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for Binding {
+    type Id = OperatorClassId;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.operator_class_catalog()?.map.by_id(id)?.0)
     }
 }
 

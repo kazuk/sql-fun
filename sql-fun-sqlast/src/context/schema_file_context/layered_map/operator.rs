@@ -3,7 +3,7 @@ use crate::{
     context::{
         FrozenBaseContext, OperatorInfoRead, OperatorSignatureVisitor,
         schema_file_context::layered_map::{
-            Definition, LayeredCatalogMap, RekeyError, field, full_name,
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, field, full_name,
         },
     },
     names::{FullName, OperatorName},
@@ -155,22 +155,25 @@ impl OperatorRecord {
     }
 }
 impl Definition<String> for OperatorRecord {
-    type Id = OperatorId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> OperatorId {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.operators()?.records.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: OperatorId) -> Option<&String> {
-        Some(base.operators()?.records.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.operators()?.records.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for OperatorRecord {
+    type Id = OperatorId;
+    fn identity(&self) -> OperatorId {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: OperatorId) -> Option<&String> {
+        Some(base.operators()?.records.by_id(id)?.0)
     }
 }
 

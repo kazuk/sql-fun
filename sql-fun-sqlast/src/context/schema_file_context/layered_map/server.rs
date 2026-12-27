@@ -2,29 +2,32 @@ use crate::{
     catalog_objects::ForeignServer,
     context::{
         ForeignServerBinding, ForeignServerId, FrozenBaseContext, NamedCatalogKind,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+        schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     names::FullName,
     sem::SourcePathWithSpan,
 };
 
 impl Definition<String> for ForeignServerBinding {
-    type Id = ForeignServerId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id()
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.servers()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.servers()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.servers()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for ForeignServerBinding {
+    type Id = ForeignServerId;
+    fn identity(&self) -> Self::Id {
+        self.id()
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.servers()?.0.by_id(id)?.0)
     }
 }
 

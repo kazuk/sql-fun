@@ -5,6 +5,11 @@
     "expected": { "diagnostics": [], "columns": [] }
   },
   {
+    "name": "reject-multiple-leading-signs-in-concurrency",
+    "sql": "ALTER TABLESPACE pg_default SET (effective_io_concurrency = '+-0')",
+    "expected": { "diagnostics": ["tablespace"], "columns": [] }
+  },
+  {
     "name": "missing-alter-target",
     "sql": "ALTER TABLESPACE missing_space SET (random_page_cost = 2)",
     "expected": { "diagnostics": ["tablespace"], "columns": [] }

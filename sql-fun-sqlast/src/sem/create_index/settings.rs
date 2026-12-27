@@ -1,5 +1,9 @@
+use ::combine::{Parser, choice};
+
 use crate::sem::{
-    CreateIndex, IndexStorageParameter, problem::IndexProblemKind, storage_setting::StorageSetting,
+    CreateIndex, IndexStorageParameter,
+    problem::IndexProblemKind,
+    storage_setting::{StorageSetting, setting_word},
 };
 
 /// A validated index storage parameter value.
@@ -59,14 +63,17 @@ impl IndexStorageValue {
                 }
                 Ok(Self::integer(value))
             }
-            "buffering" if method == "gist" => ["auto", "on", "off"]
-                .into_iter()
-                .find(|option| option.eq_ignore_ascii_case(value))
-                .map(|option| Self::Buffering(option.to_owned()))
-                .ok_or(invalid),
-            "deduplicate_items" if method == "btree" => {
-                Ok(Self::boolean(boolean_setting(value).ok_or(invalid)?))
-            }
+            "buffering" if method == "gist" => choice((
+                setting_word("auto"),
+                setting_word("on"),
+                setting_word("off"),
+            ))
+            .parse(value)
+            .map(|(option, _)| Self::Buffering(option.to_owned()))
+            .map_err(|_| invalid),
+            "deduplicate_items" if method == "btree" => Ok(Self::boolean(
+                StorageSetting::boolean(value).ok_or(invalid)?,
+            )),
             "vacuum_cleanup_index_scale_factor" if method == "btree" => {
                 let value = StorageSetting::real(value).ok_or(invalid)?;
                 if !(0.0..=1e10).contains(&value) {
@@ -76,28 +83,6 @@ impl IndexStorageValue {
             }
             _ => Err(IndexProblemKind::unknown_parameter()),
         }
-    }
-}
-
-fn boolean_setting(value: &str) -> Option<bool> {
-    let value = value.to_ascii_lowercase();
-    if value.is_empty() || value == "o" {
-        return None;
-    }
-    if value == "1"
-        || "true".starts_with(&value)
-        || "yes".starts_with(&value)
-        || "on".starts_with(&value)
-    {
-        Some(true)
-    } else if value == "0"
-        || "false".starts_with(&value)
-        || "no".starts_with(&value)
-        || "off".starts_with(&value)
-    {
-        Some(false)
-    } else {
-        None
     }
 }
 

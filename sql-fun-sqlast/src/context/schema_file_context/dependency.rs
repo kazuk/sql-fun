@@ -5990,6 +5990,7 @@ impl SchemaCatalog {
 
 #[cfg(test)]
 mod tests {
+    use crate::catalog_objects::TablespaceId;
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -6227,7 +6228,11 @@ mod tests {
         assert!(base.get_index_impl(&index).is_some());
         assert_eq!(
             base.dependency_targets(&dependent),
-            &[owner, DependencyIdentity::Table(id)],
+            &[
+                owner,
+                DependencyIdentity::Table(id),
+                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+            ],
         );
         Ok(())
     }
@@ -6247,7 +6252,11 @@ mod tests {
         let dependent = DependencyIdentity::Index(original_id);
         assert_eq!(
             context.dependency_targets(&dependent),
-            &[owner.clone(), DependencyIdentity::Table(id)]
+            &[
+                owner.clone(),
+                DependencyIdentity::Table(id),
+                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+            ]
         );
 
         let context =
@@ -6255,7 +6264,11 @@ mod tests {
                 .into_context();
         assert_eq!(
             context.dependency_targets(&dependent),
-            &[owner.clone(), DependencyIdentity::Table(id)]
+            &[
+                owner.clone(),
+                DependencyIdentity::Table(id),
+                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+            ]
         );
         assert_eq!(
             context.registered_dependents(&owner)[0].dependent(),
@@ -6298,7 +6311,11 @@ mod tests {
         assert_eq!(edges[0].kind(), DependencyKind::Owned);
         assert_eq!(
             context.dependency_targets(&dependent),
-            &[owner.clone(), DependencyIdentity::Table(id)]
+            &[
+                owner.clone(),
+                DependencyIdentity::Table(id),
+                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+            ]
         );
 
         let context = test_helpers::checks_apply(
@@ -6353,7 +6370,11 @@ mod tests {
         );
         assert_eq!(
             context.dependency_targets(&dependent),
-            &[owner.clone(), DependencyIdentity::Table(id)]
+            &[
+                owner.clone(),
+                DependencyIdentity::Table(id),
+                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+            ]
         );
         let history = definition.alter_statements();
         assert_eq!(history.len(), 1);

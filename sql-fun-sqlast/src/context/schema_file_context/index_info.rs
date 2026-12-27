@@ -715,6 +715,7 @@ impl SemanticVisitor for IndexReferences<'_> {
 mod test_index_dependencies {
     use crate::{
         ast::ObjectKind,
+        catalog_objects::TablespaceId,
         context::{
             BaseParseContext, IndexInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
@@ -746,7 +747,10 @@ mod test_index_dependencies {
         );
         assert_eq!(
             context.dependency_targets(&constant),
-            &[DependencyIdentity::Table(table_id)]
+            &[
+                DependencyIdentity::Table(table_id),
+                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT),
+            ]
         );
         for sql in [
             "ALTER TABLE public.items RENAME COLUMN flag TO active",

@@ -32,8 +32,8 @@ impl LargeObject {
         &self.privileges
     }
 
-    pub(crate) fn append_privileges(&mut self, update: Self) {
-        debug_assert_eq!(self.oid, update.oid);
-        self.privileges.extend(update.privileges);
+    pub(crate) fn append_privileges(&mut self, update: &Self) {
+        assert_eq!(self.oid, update.oid);
+        self.privileges.extend(update.privileges.iter().cloned());
     }
 }

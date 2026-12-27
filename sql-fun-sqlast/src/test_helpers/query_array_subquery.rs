@@ -1,10 +1,11 @@
 use crate::{
     AstAndContextPair,
     ast::Dialect,
+    catalog_objects::Cast,
     context::{BaseParseContext as _, ParseContext as _, SchemaFileContext},
     names::FullName,
     parse_statements,
-    sem::{CastContext, CastDefinition, OverloadVariant, PgBuiltInType, SemAst, TypeReference},
+    sem::{CastContext, OverloadVariant, PgBuiltInType, SemAst, TypeReference},
     test_helpers::{TestParseContext, create_cache_context, query::catalog},
 };
 
@@ -20,11 +21,7 @@ pub(crate) fn composite_query_with_catalog(
     let mut cache_context = create_cache_context();
     for name in ["singleton", "pair", "container"] {
         let ty = TypeReference::concrete_type_ref(&FullName::with_schema("public", name), false);
-        base.set_get_implicit_cast_result(
-            &ty,
-            &ty,
-            Some(CastDefinition::new(CastContext::no_conversion())),
-        );
+        base.set_get_implicit_cast_result(&ty, &ty, Some(Cast::new(CastContext::no_conversion())));
         base.setup_function(
             &format!("take_{name}"),
             &[OverloadVariant::new(

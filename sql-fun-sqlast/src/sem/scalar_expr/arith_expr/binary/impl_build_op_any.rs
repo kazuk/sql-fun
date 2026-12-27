@@ -29,11 +29,12 @@ impl super::ArithExpr {
 mod test_build_op_any {
     use crate::{
         ast::Dialect,
+        catalog_objects::Cast,
         names::OperatorName,
         parse_statements,
         sem::{
-            ArithExpr, BinaryOperatorDefinition, CastContext, CastDefinition, OperatorDefinition,
-            PgBuiltInType, SemAst, SemScalarExpr, TypeDefinition, TypeReference,
+            ArithExpr, BinaryOperatorDefinition, CastContext, OperatorDefinition, PgBuiltInType,
+            SemAst, SemScalarExpr, TypeDefinition, TypeReference,
             scalar_expr::{ArrayExpr, ScalarConstExpr},
         },
         test_helpers,
@@ -59,7 +60,7 @@ mod test_build_op_any {
         context.set_get_implicit_cast_result(
             &source,
             &target,
-            Some(CastDefinition::new(if coercion || ambiguous {
+            Some(Cast::new(if coercion || ambiguous {
                 CastContext::implicit()
             } else {
                 CastContext::no_conversion()
@@ -73,7 +74,7 @@ mod test_build_op_any {
             context.set_get_implicit_cast_result(
                 &source,
                 &alternate,
-                Some(CastDefinition::new(CastContext::implicit())),
+                Some(Cast::new(CastContext::implicit())),
             );
             vec![
                 operator,
@@ -145,13 +146,13 @@ mod test_build_op_any {
         context.set_get_implicit_cast_result(
             &target,
             &target,
-            Some(CastDefinition::new(CastContext::no_conversion())),
+            Some(Cast::new(CastContext::no_conversion())),
         );
         if coercion {
             context.set_get_implicit_cast_result(
                 &PgBuiltInType::int4(),
                 &target,
-                Some(CastDefinition::new(CastContext::implicit())),
+                Some(Cast::new(CastContext::implicit())),
             );
         }
         let operator = BinaryOperatorDefinition::new(

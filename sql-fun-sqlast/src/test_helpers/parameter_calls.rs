@@ -1,5 +1,6 @@
 use crate::{
-    sem::{CastContext, CastDefinition, PgBuiltInType, Signature, TypeReference},
+    catalog_objects::Cast,
+    sem::{CastContext, PgBuiltInType, Signature, TypeReference},
     test_helpers::TestParseContext,
 };
 
@@ -27,7 +28,7 @@ pub(crate) fn numeric_array_comparison(array_cast: bool) -> (TestParseContext, V
     let (mut context, signatures) = comparison();
     let source = PgBuiltInType::int4();
     let target = PgBuiltInType::int8();
-    let cast = CastDefinition::new(CastContext::implicit());
+    let cast = Cast::new(CastContext::implicit());
     context.set_get_implicit_cast_result(&source, &target, Some(cast.clone()));
     context.set_get_implicit_castable_result(
         &source,

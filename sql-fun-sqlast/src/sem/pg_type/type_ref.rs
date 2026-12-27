@@ -649,6 +649,7 @@ impl TypeReference {
 #[cfg(test)]
 mod test_dynamic_matching {
     use crate::{
+        catalog_objects::Cast,
         sem::{
             CreateCompositeType, PgBuiltInType, TypeDefinition,
             create_comp_type::{CompositeFieldCollection, CompositeFieldDefinition},
@@ -674,11 +675,7 @@ mod test_dynamic_matching {
         #[values(false, true)] reverse: bool,
         #[values(false, true)] matching: bool,
     ) {
-        use crate::{
-            names::FullName,
-            sem::{CastContext, CastDefinition},
-            test_helpers::TestParseContext,
-        };
+        use crate::{names::FullName, sem::CastContext, test_helpers::TestParseContext};
 
         let mut context = TestParseContext::default();
         let source = record(&PgBuiltInType::int4());
@@ -722,7 +719,7 @@ mod test_dynamic_matching {
             if expected {
                 None
             } else {
-                Some(CastDefinition::new(CastContext::implicit()))
+                Some(Cast::new(CastContext::implicit()))
             },
         );
         assert_eq!(
@@ -742,11 +739,7 @@ mod test_dynamic_matching {
         #[values(false, true)] arrays: bool,
         #[values(false, true)] reverse: bool,
     ) {
-        use crate::{
-            names::FullName,
-            sem::{CastContext, CastDefinition},
-            test_helpers::TestParseContext,
-        };
+        use crate::{names::FullName, sem::CastContext, test_helpers::TestParseContext};
 
         let mut context = TestParseContext::default();
         let name = FullName::with_schema("public", "row_type");
@@ -787,7 +780,7 @@ mod test_dynamic_matching {
             if expected {
                 None
             } else {
-                Some(CastDefinition::new(CastContext::implicit()))
+                Some(Cast::new(CastContext::implicit()))
             },
         );
         assert_eq!(

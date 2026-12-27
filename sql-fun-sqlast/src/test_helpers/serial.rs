@@ -1,12 +1,13 @@
 //! Minimal catalog for serial declaration and schema transition tests.
 use crate::{
+    catalog_objects::Cast,
     context::{
         BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext, TableInfoRead,
         dependency::DependencyIdentity,
     },
     names::{ColumnName, FullName, SchemaName},
     sem::{
-        CastContext, CastDefinition, ColumnConstraint, ColumnDefinition, DefaultColumnConstraint,
+        CastContext, ColumnConstraint, ColumnDefinition, DefaultColumnConstraint,
         FunctionOverloadCollection, FunctionParam, OverloadVariant, PgBuiltInType, SemScalarExpr,
         TypeReference,
     },
@@ -34,7 +35,7 @@ pub(crate) fn register_nextval(base: &mut TestParseContext) {
     base.set_get_implicit_cast_result(
         &PgBuiltInType::text(),
         &TypeReference::from_full_name(FullName::with_schema("pg_catalog", "regclass")),
-        Some(CastDefinition::new(CastContext::implicit())),
+        Some(Cast::new(CastContext::implicit())),
     );
     let overload = OverloadVariant::new(
         &Some(PgBuiltInType::int8()),

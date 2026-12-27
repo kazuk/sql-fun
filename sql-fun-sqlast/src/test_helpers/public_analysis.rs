@@ -1,12 +1,12 @@
 use crate::{
     AstAndContextPair,
     ast::{Dialect, Statement},
+    catalog_objects::Cast,
     names::{FullName, OperatorName},
     parse_statements,
     sem::{
-        AnalysisError, BinaryOperatorDefinition, CastContext, CastDefinition,
-        FunctionOverloadCollection, FunctionParam, OperatorDefinition, OverloadVariant,
-        PgBuiltInType, SemAst,
+        AnalysisError, BinaryOperatorDefinition, CastContext, FunctionOverloadCollection,
+        FunctionParam, OperatorDefinition, OverloadVariant, PgBuiltInType, SemAst,
     },
     test_helpers::{TestParseContext, create_cache_context},
 };
@@ -25,17 +25,9 @@ pub(crate) fn context() -> TestParseContext {
     context.setup_type(text.clone());
     context.setup_type(PgBuiltInType::bool());
     for ty in [&int, &small, &text] {
-        context.set_get_implicit_cast_result(
-            ty,
-            ty,
-            Some(CastDefinition::new(CastContext::no_conversion())),
-        );
+        context.set_get_implicit_cast_result(ty, ty, Some(Cast::new(CastContext::no_conversion())));
     }
-    context.set_get_implicit_cast_result(
-        &small,
-        &int,
-        Some(CastDefinition::new(CastContext::implicit())),
-    );
+    context.set_get_implicit_cast_result(&small, &int, Some(Cast::new(CastContext::implicit())));
     let add = OperatorDefinition::binary(&[BinaryOperatorDefinition::new(&int, &int, &int, true)]);
     context.set_get_operator_op_result(
         &OperatorName::from_parts(None, "+"),

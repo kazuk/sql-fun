@@ -3,7 +3,7 @@ use std::{collections::HashSet, sync::OnceLock};
 
 use crate::{
     context::{BaseContext, CastCatalogLayer, CastInfoRead},
-    sem::{CastContext, CastDefinition, TypeReference},
+    sem::{CastContext, TypeReference},
 };
 
 use crate::test_helpers::{
@@ -17,7 +17,7 @@ impl TestParseContext {
         &mut self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-        result_value: Option<CastDefinition>,
+        result_value: Option<Cast>,
     ) {
         if let Some(definition) = result_value {
             if source_type == target_type && definition.context().is_no_conversion() {
@@ -26,7 +26,7 @@ impl TestParseContext {
             self.cast_declarations
                 .entry(source_type.clone())
                 .or_default()
-                .insert(target_type.clone(), definition.into());
+                .insert(target_type.clone(), definition);
         } else if let Some(targets) = self.cast_declarations.get_mut(source_type) {
             targets.remove(target_type);
             if targets.is_empty() {

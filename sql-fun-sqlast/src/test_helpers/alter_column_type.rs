@@ -2,11 +2,10 @@
 
 use crate::{
     ast::Dialect,
+    catalog_objects::Cast,
     context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName},
-    sem::{
-        AnalysisError, CastContext, CastDefinition, ColumnDefinition, PgBuiltInType, TypeDefinition,
-    },
+    sem::{AnalysisError, CastContext, ColumnDefinition, PgBuiltInType, TypeDefinition},
     test_helpers::{TestParseContext, conflict_masters::Masters, schema_creation, source_span},
 };
 
@@ -43,7 +42,7 @@ fn base() -> TestParseContext {
     context.set_get_implicit_cast_result(
         &PgBuiltInType::int4(),
         &PgBuiltInType::int8(),
-        Some(CastDefinition::new(CastContext::implicit())),
+        Some(Cast::new(CastContext::implicit())),
     );
     context.setup_table(
         "t",

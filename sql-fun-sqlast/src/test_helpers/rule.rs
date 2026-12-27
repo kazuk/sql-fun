@@ -1,12 +1,12 @@
 use crate::{
     ast::{CreateRule, CreateTableMode, Dialect, StatementKind, StatementNode},
-    catalog_objects::View,
+    catalog_objects::{Cast, View},
     context::{BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan, SchemaFileContext},
     names::{ColumnName, FullName, OperatorName, SchemaName, TableName},
     parse_statements,
     sem::{
-        AnalysisError, BinaryOperatorDefinition, CastContext, CastDefinition, ColumnDefinition,
-        CreateTable, CreateView, OperatorDefinition, PgBuiltInType, SemAst,
+        AnalysisError, BinaryOperatorDefinition, CastContext, ColumnDefinition, CreateTable,
+        CreateView, OperatorDefinition, PgBuiltInType, SemAst,
     },
     test_helpers::{
         TestParseContext, create_cache_context, source_span,
@@ -26,11 +26,7 @@ pub(crate) fn catalog() -> TestParseContext {
     context.set_get_search_path_result(&[SchemaName::from("public")]);
     MutSourcePathWithSpan::set_source_path_with_span(&mut context, &source_span());
     let int = PgBuiltInType::int4();
-    context.set_get_implicit_cast_result(
-        &int,
-        &int,
-        Some(CastDefinition::new(CastContext::NoConversion)),
-    );
+    context.set_get_implicit_cast_result(&int, &int, Some(Cast::new(CastContext::NoConversion)));
     let equality = OperatorDefinition::binary(&[BinaryOperatorDefinition::new(
         &int,
         &int,

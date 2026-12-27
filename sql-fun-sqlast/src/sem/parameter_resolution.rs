@@ -2395,6 +2395,7 @@ impl<'cache> ParameterResolution<'cache> {
 mod test_infers_assignment_parameters {
     use crate::{
         ast::Dialect,
+        catalog_objects::Cast,
         context::ParseContext,
         parse_statements,
         sem::{PgBuiltInType, SemAst},
@@ -2431,13 +2432,13 @@ mod test_infers_assignment_parameters {
     #[case::value("INSERT INTO items(id) VALUES($1)")]
     #[case::subscript("INSERT INTO arrays(a[$1]) VALUES(1)")]
     fn assignment_casts_do_not_become_overload_implicit_casts(#[case] sql: &str) {
-        use crate::sem::{CastContext, CastDefinition};
+        use crate::sem::CastContext;
         let mut context = test_helpers::insert_catalog(Dialect::postgres());
         context.setup_type(PgBuiltInType::int8());
         context.set_get_implicit_cast_result(
             &PgBuiltInType::int8(),
             &PgBuiltInType::int4(),
-            Some(CastDefinition::new(CastContext::assignment())),
+            Some(Cast::new(CastContext::assignment())),
         );
         let statement = parse_statements(sql, Dialect::postgres())
             .next()

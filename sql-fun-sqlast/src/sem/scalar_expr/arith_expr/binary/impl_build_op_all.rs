@@ -29,10 +29,11 @@ impl super::ArithExpr {
 mod test_build_op_all {
     use crate::{
         ast::Dialect,
+        catalog_objects::Cast,
         names::OperatorName,
         parse_statements,
         sem::{
-            ArithExpr, BinaryOperatorDefinition, CastContext, CastDefinition, InputTypeConstraint,
+            ArithExpr, BinaryOperatorDefinition, CastContext, InputTypeConstraint,
             OperatorDefinition, PgBuiltInType, SemAst, SemScalarExpr, TypeDefinition,
             TypeReference,
             scalar_expr::{ArrayExpr, ScalarConstExpr},
@@ -63,7 +64,7 @@ mod test_build_op_all {
         context.set_get_implicit_cast_result(
             &source,
             &target,
-            Some(CastDefinition::new(if coercion || ambiguous {
+            Some(Cast::new(if coercion || ambiguous {
                 CastContext::implicit()
             } else {
                 CastContext::no_conversion()
@@ -78,7 +79,7 @@ mod test_build_op_all {
             context.set_get_implicit_cast_result(
                 &source,
                 &left_target,
-                Some(CastDefinition::new(CastContext::implicit())),
+                Some(Cast::new(CastContext::implicit())),
             );
         }
         let name = OperatorName::new("=");
@@ -89,7 +90,7 @@ mod test_build_op_all {
             context.set_get_implicit_cast_result(
                 &source,
                 &alternate,
-                Some(CastDefinition::new(CastContext::implicit())),
+                Some(Cast::new(CastContext::implicit())),
             );
             vec![
                 operator,
@@ -251,13 +252,13 @@ mod test_build_op_all {
         context.set_get_implicit_cast_result(
             &target,
             &target,
-            Some(CastDefinition::new(CastContext::no_conversion())),
+            Some(Cast::new(CastContext::no_conversion())),
         );
         if coercion {
             context.set_get_implicit_cast_result(
                 &PgBuiltInType::int4(),
                 &target,
-                Some(CastDefinition::new(CastContext::implicit())),
+                Some(Cast::new(CastContext::implicit())),
             );
         }
         let left_target = if left_coercion {
@@ -269,7 +270,7 @@ mod test_build_op_all {
             context.set_get_implicit_cast_result(
                 &PgBuiltInType::int4(),
                 &left_target,
-                Some(CastDefinition::new(CastContext::implicit())),
+                Some(Cast::new(CastContext::implicit())),
             );
         }
         let operator =

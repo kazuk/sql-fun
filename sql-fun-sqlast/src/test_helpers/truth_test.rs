@@ -1,16 +1,13 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::Cast,
     test_helpers::{
         scalar_catalog::{categorized_scalar_catalog, schema_from_base},
         statements::schema_postgres,
     },
 };
 
-use crate::{
-    context::SchemaFileContext,
-    names::FullName,
-    sem::{CastContext, CastDefinition},
-};
+use crate::{context::SchemaFileContext, names::FullName, sem::CastContext};
 
 use crate::sem::{PgBuiltInType, TypeReference};
 
@@ -23,7 +20,7 @@ pub(crate) fn context(cast: Option<CastContext>) -> SchemaFileContext {
         base.set_get_implicit_cast_result(
             &PgBuiltInType::text(),
             &PgBuiltInType::bool(),
-            Some(CastDefinition::new(cast)),
+            Some(Cast::new(cast)),
         );
     }
     base.setup_binary("=", "int4", "int4", "bool", true);

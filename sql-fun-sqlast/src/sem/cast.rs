@@ -1,4 +1,4 @@
-use crate::catalog_objects::Type;
+use crate::catalog_objects::{Cast, Type};
 use std::sync::Arc;
 
 use crate::{
@@ -57,7 +57,7 @@ pub(crate) enum CastFunction {
 }
 
 impl CastFunction {
-    fn may_return_null_for_non_null_input(&self, context: &impl ParseContext) -> bool {
+    pub(crate) fn may_return_null_for_non_null_input(&self, context: &impl ParseContext) -> bool {
         match self {
             Self::Builtin(signature) => {
                 matches!(
@@ -73,6 +73,12 @@ impl CastFunction {
 }
 
 impl CastDefinition {
+    pub(crate) const fn catalog_fields(
+        &self,
+    ) -> (CastContext, Option<CastMethod>, Option<&CastFunction>) {
+        (self.cast_context, self.method, self.function.as_ref())
+    }
+
     /// Create a declaration with no specified conversion method.
     #[must_use]
     pub const fn new(cast_context: CastContext) -> Self {
@@ -96,62 +102,13 @@ impl CastDefinition {
             ..Self::declared(cast_context, CastMethod::Function)
         }
     }
-
-    /// Conversion mechanism recorded on the declaration.
-    #[must_use]
-    pub const fn method(&self) -> Option<CastMethod> {
-        self.method
-    }
-
-    /// Original builtin conversion signature, if recorded.
-    #[must_use]
-    pub fn builtin_signature(&self) -> Option<&str> {
-        match &self.function {
-            Some(CastFunction::Builtin(signature)) => Some(signature),
-            _ => None,
-        }
-    }
-
-    /// Backing routine for a schema-declared function cast.
-    pub fn schema_function(&self) -> Option<&OwnershipIdentity> {
-        match &self.function {
-            Some(CastFunction::Schema(identity)) => Some(identity),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn has_conversion_method(&self) -> bool {
-        self.method.is_some()
-    }
-
-    pub(crate) const fn is_implicit_binary(&self) -> bool {
-        self.use_in_implicit() && matches!(self.method, Some(CastMethod::Binary))
-    }
-
-    /// Whether the declaration is eligible for explicit coercion.
-    #[must_use]
-    pub const fn use_in_explicit(&self) -> bool {
-        self.cast_context.use_in_explicit()
-    }
-
-    /// Whether the declaration is eligible for implicit coercion.
-    #[must_use]
-    pub const fn use_in_implicit(&self) -> bool {
-        self.cast_context.use_in_implicit()
-    }
-
-    /// Declared coercion context.
-    #[must_use]
-    pub const fn context(&self) -> CastContext {
-        self.cast_context
-    }
 }
 
 #[derive(Debug, Clone)]
 enum CastOperation {
     Identity,
     InOut,
-    Direct(CastDefinition),
+    Direct(Cast),
     Domain(Box<ResolvedCast>),
     ArrayElements(Box<ResolvedCast>),
 }
@@ -181,7 +138,7 @@ impl ResolvedCast {
         }
     }
 
-    pub(crate) fn direct(definition: &CastDefinition) -> Self {
+    pub(crate) fn direct(definition: &Cast) -> Self {
         Self {
             context: definition.context(),
             operation: CastOperation::Direct(definition.clone()),
@@ -241,10 +198,7 @@ impl ResolvedCast {
 
     pub(crate) fn schema_function(&self) -> Option<&Arc<OwnershipIdentity>> {
         match &self.operation {
-            CastOperation::Direct(definition) => match &definition.function {
-                Some(CastFunction::Schema(identity)) => Some(identity),
-                _ => None,
-            },
+            CastOperation::Direct(definition) => definition.schema_function_arc(),
             CastOperation::Domain(inner) | CastOperation::ArrayElements(inner) => {
                 inner.schema_function()
             }
@@ -254,10 +208,9 @@ impl ResolvedCast {
 
     pub(crate) fn may_return_null_for_non_null_input(&self, context: &impl ParseContext) -> bool {
         match &self.operation {
-            CastOperation::Direct(definition) => definition
-                .function
-                .as_ref()
-                .is_some_and(|function| function.may_return_null_for_non_null_input(context)),
+            CastOperation::Direct(definition) => {
+                definition.may_return_null_for_non_null_input(context)
+            }
             CastOperation::Domain(inner) => inner.may_return_null_for_non_null_input(context),
             CastOperation::ArrayElements(_) | CastOperation::Identity | CastOperation::InOut => {
                 false
@@ -266,7 +219,7 @@ impl ResolvedCast {
     }
 
     /// The declaration selected by a direct conversion.
-    pub const fn declaration(&self) -> Option<&CastDefinition> {
+    pub const fn declaration(&self) -> Option<&Cast> {
         match &self.operation {
             CastOperation::Direct(definition) => Some(definition),
             _ => None,
@@ -640,7 +593,7 @@ mod application_tests {
             .expect("published cast");
         let selected = cast.declaration().expect("direct declaration");
         assert_eq!(
-            matches!(selected.method, Some(super::CastMethod::Binary)),
+            matches!(selected.method(), Some(super::CastMethod::Binary)),
             binary
         );
         if method.starts_with("WITH FUNCTION") {

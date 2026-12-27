@@ -1,7 +1,8 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::Cast,
     parse_statements,
-    sem::{AnalysisError, CastContext, CastDefinition, PgBuiltInType, SemAst},
+    sem::{AnalysisError, CastContext, PgBuiltInType, SemAst},
     test_helpers::{TestParseContext, create_cache_context, scalar_catalog::items_catalog},
 };
 
@@ -10,7 +11,7 @@ pub(crate) fn catalog_with_text_integer_cast() -> TestParseContext {
     context.set_get_implicit_cast_result(
         &PgBuiltInType::text(),
         &PgBuiltInType::int4(),
-        Some(CastDefinition::new(CastContext::explicit())),
+        Some(Cast::new(CastContext::explicit())),
     );
     context
 }

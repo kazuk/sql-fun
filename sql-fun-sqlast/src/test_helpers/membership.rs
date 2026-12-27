@@ -1,11 +1,12 @@
 pub(crate) use crate::test_helpers::query::expression;
 use crate::{
     ast::Dialect,
+    catalog_objects::Cast,
     context::SchemaFileContext,
     names::{FullName, OperatorName},
     sem::{
-        BinaryOperatorDefinition, CastContext, CastDefinition, OperatorDefinition, OverloadVariant,
-        PgBuiltInType, TypeReference,
+        BinaryOperatorDefinition, CastContext, OperatorDefinition, OverloadVariant, PgBuiltInType,
+        TypeReference,
     },
     test_helpers::{
         TestParseContext,
@@ -57,11 +58,7 @@ pub(crate) fn composite_schema() -> Result<SchemaFileContext, Box<dyn std::error
     let mut base = base_context(Dialect::postgres());
     for name in ["singleton", "pair"] {
         let ty = TypeReference::concrete_type_ref(&FullName::with_schema("public", name), false);
-        base.set_get_implicit_cast_result(
-            &ty,
-            &ty,
-            Some(CastDefinition::new(CastContext::no_conversion())),
-        );
+        base.set_get_implicit_cast_result(&ty, &ty, Some(Cast::new(CastContext::no_conversion())));
         base.setup_function(
             &format!("take_{name}"),
             &[OverloadVariant::new(

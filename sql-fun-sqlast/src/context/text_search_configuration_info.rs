@@ -8,8 +8,16 @@ pub trait TextSearchConfigurationInfoRead {
     /// Resolve a publication only while it remains visible.
     fn text_search_configuration_by_id(
         &self,
-        _id: TextSearchConfigurationId,
+        id: TextSearchConfigurationId,
     ) -> Option<&TextSearchConfigurationDefinition> {
+        Some(self.text_search_configuration_binding(id)?.1)
+    }
+
+    /// Resolve a visible publication together with its current qualified name.
+    fn text_search_configuration_binding(
+        &self,
+        _id: TextSearchConfigurationId,
+    ) -> Option<(&FullName, &TextSearchConfigurationDefinition)> {
         None
     }
 
@@ -33,6 +41,7 @@ pub trait TextSearchConfigurationInfoWrite: Sized {
     /// Publish a completed definition whose name was checked during analysis.
     fn register_text_search_configuration(
         self,
+        name: &FullName,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self;
 }

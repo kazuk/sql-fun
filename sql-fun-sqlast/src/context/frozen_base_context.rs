@@ -11,9 +11,9 @@ use crate::{
         schema_file_context::{
             PendingSqliteForeignKeys,
             layered_map::{
-                CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
-                OperatorClassCatalog, OperatorFamilyCatalog, dictionary::DictionaryCatalog,
-                routine_catalog::RoutineCatalog,
+                CollationCatalog, ConfigurationCatalog, ExtensionCatalog, LanguageCatalog,
+                OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
+                dictionary::DictionaryCatalog, routine_catalog::RoutineCatalog,
             },
         },
     },
@@ -64,6 +64,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn extensions(&self) -> Option<&ExtensionCatalog> {
+        None
+    }
+    fn configurations(&self) -> Option<&ConfigurationCatalog> {
         None
     }
     fn dictionaries(&self) -> Option<&DictionaryCatalog> {
@@ -203,6 +206,9 @@ impl FrozenBaseContext {
         }
     }
 
+    pub(super) fn configurations(&self) -> Option<&ConfigurationCatalog> {
+        self.0.configurations()
+    }
     pub(super) fn dictionaries(&self) -> Option<&DictionaryCatalog> {
         self.0.dictionaries()
     }
@@ -894,11 +900,11 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TextSearchConfigurationInfoRead for $context {
-            fn text_search_configuration_by_id(
+            fn text_search_configuration_binding(
                 &self,
                 id: crate::sem::TextSearchConfigurationId,
-            ) -> Option<&crate::sem::TextSearchConfigurationDefinition> {
-                self.$catalog().text_search_configuration_by_id(id)
+            ) -> Option<(&FullName, &crate::sem::TextSearchConfigurationDefinition)> {
+                self.$catalog().text_search_configuration_binding(id)
             }
 
             fn text_search_configuration(

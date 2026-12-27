@@ -648,7 +648,7 @@ fn reference(
         }
         DependencyIdentity::TextSearchConfiguration(id) => (
             ListObjectKind::TextSearchConfiguration.resource_token(),
-            catalog.text_search_configuration_by_id(*id)?.name(),
+            catalog.text_search_configuration_binding(*id)?.0,
         ),
         DependencyIdentity::Index(id) => ("index", catalog.get_index_by_id(*id)?.sql_name()?),
         DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {

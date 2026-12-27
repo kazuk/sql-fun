@@ -39,6 +39,9 @@ mod type_info;
 mod view_info;
 
 #[cfg(test)]
+pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
+
+#[cfg(test)]
 pub(crate) use self::schema_file_context::DictionaryCatalog;
 
 pub use self::{

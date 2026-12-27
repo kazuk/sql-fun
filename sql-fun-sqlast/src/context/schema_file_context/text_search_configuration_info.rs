@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use crate::{
-    ast::ObjectKind,
     context::{
         ExtensionInfoRead, TextSearchConfigurationInfoRead, TextSearchConfigurationInfoWrite,
         dependency::{
@@ -12,37 +11,24 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, ExtensionMembershipChange, OwnershipIdentity,
+        AnalysisError, DictionaryReferences, ExtensionMembershipChange, OwnershipIdentity,
         TextSearchConfigurationDefinition, TextSearchConfigurationId,
     },
 };
 
 impl TextSearchConfigurationInfoRead for SchemaCatalog {
-    fn text_search_configuration_by_id(
+    fn text_search_configuration_binding(
         &self,
         id: TextSearchConfigurationId,
-    ) -> Option<&TextSearchConfigurationDefinition> {
-        if let Some(local) = self
-            .text_search_configurations
-            .values()
-            .flatten()
-            .find(|entry| entry.id() == id)
-        {
-            return Some(local);
-        }
-        let inherited = self.base.text_search_configuration_by_id(id)?;
-        self.text_search_configuration(inherited.name())
-            .filter(|entry| entry.id() == id)
+    ) -> Option<(&FullName, &TextSearchConfigurationDefinition)> {
+        self.text_search_configurations.by_id(id)
     }
 
     fn text_search_configuration(
         &self,
         name: &FullName,
     ) -> Option<&TextSearchConfigurationDefinition> {
-        match self.text_search_configurations.get(name) {
-            Some(local) => local.as_ref(),
-            None => self.base.text_search_configuration(name),
-        }
+        self.text_search_configurations.get(name)
     }
 }
 
@@ -52,42 +38,57 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
         let catalog = &mut self.inner.catalog;
-        let previous = catalog
-            .text_search_configuration(definition.name())
-            .map(|entry| entry.mappings().dictionaries())
-            .unwrap_or_default();
-        let current = definition.mappings().dictionaries();
-        for dictionary in current.removed_since(&previous) {
-            catalog.unregister_dependency(
-                &DependencyIdentity::TextSearchDictionary(*dictionary),
-                &DependencyIdentity::TextSearchConfiguration(definition.id()),
-            );
-        }
-        for dictionary in current.added_since(&previous) {
-            catalog.register_dependency(
-                DependencyIdentity::TextSearchDictionary(*dictionary),
-                DependentTextSearchConfiguration::registration(definition, DependencyKind::Normal),
-            );
-        }
+        let Some((name, previous)) = catalog.text_search_configuration_binding(definition.id())
+        else {
+            return self;
+        };
+        let name = name.clone();
+        let previous = previous.mappings().dictionaries();
+        catalog.update_configuration_dependencies(definition, &previous);
         catalog
             .text_search_configurations
-            .insert(definition.name().clone(), Some(definition.clone()));
+            .insert(&name, definition.clone());
         self
     }
 
     fn register_text_search_configuration(
         mut self,
+        name: &FullName,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
-        let definition = definition.for_snapshot(self.inner.builtin_snapshot);
-        let name = definition.name().clone();
-        self = self.update_text_search_configuration(&definition);
-        self.inner.catalog.register_namespace(
-            &name,
+        let definition = definition.for_snapshot(name, self.inner.builtin_snapshot);
+        let catalog = &mut self.inner.catalog;
+        catalog.update_configuration_dependencies(&definition, &Default::default());
+        let member = OwnershipIdentity::TextSearchConfiguration(definition.id());
+        catalog.register_namespace(
+            name,
             DependentTextSearchConfiguration::registration(&definition, DependencyKind::Normal),
         );
-        self.record_named_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, &name);
+        catalog.text_search_configurations.insert(name, definition);
+        self.record_extension_member(&member);
         self
+    }
+}
+
+impl SchemaCatalog {
+    fn update_configuration_dependencies(
+        &mut self,
+        definition: &TextSearchConfigurationDefinition,
+        previous: &DictionaryReferences,
+    ) {
+        let current = definition.mappings().dictionaries();
+        for dictionary in current.removed_since(previous) {
+            self.unregister_dependency(
+                &DependencyIdentity::TextSearchDictionary(*dictionary),
+                &DependencyIdentity::TextSearchConfiguration(definition.id()),
+            );
+        }
+        for dictionary in current.added_since(previous) {
+            self.register_dependency(
+                DependencyIdentity::TextSearchDictionary(*dictionary),
+                DependentTextSearchConfiguration::registration(definition, DependencyKind::Normal),
+            );
+        }
     }
 }
 
@@ -123,11 +124,7 @@ impl CatalogDependent for DependentTextSearchConfiguration {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some(definition) = context.text_search_configuration_by_id(self.id) else {
-            return Ok(());
-        };
-        let name = definition.name().clone();
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_CONFIGURATION, &name);
+        let member = OwnershipIdentity::TextSearchConfiguration(self.id);
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -137,7 +134,7 @@ impl CatalogDependent for DependentTextSearchConfiguration {
             .inner
             .catalog
             .text_search_configurations
-            .insert(name, None);
+            .remove(self.id, source.source_span());
         Ok(())
     }
 }
@@ -146,11 +143,15 @@ impl CatalogDependent for DependentTextSearchConfiguration {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ParseContext, TextSearchConfigurationInfoRead,
+            BaseParseContext, ExtensionInfoRead, ParseContext, TextSearchConfigurationInfoRead,
             dependency::DependencyIdentity,
         },
         names::FullName,
-        test_helpers::{apply, postgres, schema_creation_child as child},
+        sem::OwnershipIdentity,
+        test_helpers::{
+            apply, mapping_context, postgres, schema_creation_child as child,
+            with_mapping_dictionaries,
+        },
     };
 
     #[test]
@@ -235,6 +236,101 @@ mod tests {
             old.id()
         );
         assert_eq!(parent.direct_dependencies(&member), edges);
+        Ok(())
+    }
+
+    #[test]
+    fn extension_membership_follows_inherited_schema_renames() -> testresult::TestResult {
+        let parent = apply(
+            with_mapping_dictionaries(mapping_context())?,
+            "CREATE SCHEMA src;
+             CREATE EXTENSION owner_probe;
+             CREATE TEXT SEARCH CONFIGURATION src.cfg (PARSER = missing.parser);
+             ALTER TEXT SEARCH CONFIGURATION src.cfg ADD MAPPING FOR word WITH public.d, public.e;
+             CREATE TEXT SEARCH CONFIGURATION public.snapshot (COPY = src.cfg);
+             ALTER EXTENSION owner_probe ADD TEXT SEARCH CONFIGURATION src.cfg;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let old = FullName::with_schema("src", "cfg");
+        let middle = FullName::with_schema("middle", "cfg");
+        let new = FullName::with_schema("dst", "cfg");
+        let original = parent.text_search_configuration(&old).unwrap();
+        let id = original.id();
+        let member = OwnershipIdentity::TextSearchConfiguration(id);
+        let dependency = DependencyIdentity::TextSearchConfiguration(id);
+        assert_eq!(parent.extension_membership_history(&member).len(), 1);
+
+        let first = apply(child(parent.clone()), "ALTER SCHEMA src RENAME TO middle;")?;
+        assert!(first.problems().is_empty(), "{:?}", first.problems());
+        assert!(first.text_search_configuration(&old).is_none());
+        assert_eq!(member.catalog_name(&first), Some(middle.clone()));
+        assert_eq!(first.extension_membership_history(&member).len(), 1);
+        assert_eq!(first.extension_membership(&member), Some("owner_probe"));
+
+        let moved = apply(
+            child(first.freeze()),
+            "ALTER SCHEMA middle RENAME TO dst;
+             CREATE SCHEMA src;
+             CREATE TEXT SEARCH CONFIGURATION src.cfg (COPY = public.snapshot);
+             ALTER TEXT SEARCH CONFIGURATION dst.cfg ALTER MAPPING FOR word WITH public.e, public.d;",
+        )?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        assert!(moved.text_search_configuration(&middle).is_none());
+        assert_eq!(member.catalog_name(&moved), Some(new.clone()));
+        assert_eq!(moved.extension_membership_history(&member).len(), 1);
+        assert_eq!(moved.extension_membership(&member), Some("owner_probe"));
+        assert!(
+            moved
+                .dependency_targets(&dependency)
+                .contains(&DependencyIdentity::Schema("dst".into()))
+        );
+        let replacement = moved.text_search_configuration(&old).unwrap().id();
+        assert_ne!(replacement, id);
+        let replacement_member = OwnershipIdentity::TextSearchConfiguration(replacement);
+        assert!(
+            moved
+                .extension_membership_history(&replacement_member)
+                .is_empty()
+        );
+
+        let moved = moved.freeze();
+        let detached = apply(
+            child(moved.clone()),
+            "ALTER EXTENSION owner_probe DROP TEXT SEARCH CONFIGURATION dst.cfg;",
+        )?;
+        assert!(detached.problems().is_empty(), "{:?}", detached.problems());
+        assert!(detached.extension_membership(&member).is_none());
+        assert_eq!(detached.text_search_configuration(&new).unwrap().id(), id);
+
+        let removed = apply(child(moved), "DROP EXTENSION owner_probe RESTRICT;")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.text_search_configuration(&new).is_none());
+        assert!(member.catalog_name(&removed).is_none());
+        assert_eq!(
+            removed.text_search_configuration(&old).unwrap().id(),
+            replacement
+        );
+        assert!(removed.extension_membership(&member).is_none());
+        let retired_history = removed.extension_membership_history(&member);
+        assert_eq!(retired_history.len(), 2);
+        assert!(retired_history[0].is_add());
+        assert!(!retired_history[1].is_add());
+        let (deleted, source) = removed
+            .inner
+            .catalog
+            .text_search_configurations
+            .deleted(&new)
+            .unwrap();
+        assert_eq!(deleted.id(), id);
+        let d = FullName::with_schema("public", "d");
+        let e = FullName::with_schema("public", "e");
+        assert!(deleted.mappings().lookup("word").eq([&e, &d]));
+        assert!(original.mappings().lookup("word").eq([&d, &e]));
+        assert!(source.is_some());
+
+        assert_eq!(member.catalog_name(&parent), Some(old));
+        assert_eq!(parent.extension_membership(&member), Some("owner_probe"));
         Ok(())
     }
 }

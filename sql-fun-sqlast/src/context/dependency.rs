@@ -549,7 +549,7 @@ impl DependencyIdentity {
                 Some(context.text_search_dictionary_by_id(*id)?.name())
             }
             Self::TextSearchConfiguration(id) => {
-                Some(context.text_search_configuration_by_id(*id)?.name())
+                Some(context.text_search_configuration_binding(*id)?.0)
             }
             Self::BoundOperatorClass(id) => {
                 return Some((&context.operator_class_by_id(*id)?.qualified_name()).into());

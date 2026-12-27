@@ -10,7 +10,7 @@ use crate::{
     names::FullName,
     sem::{
         ObjectPrivilegeDeclaration, OperatorClassId, RoleMembershipDeclaration,
-        TextSearchDictionaryId, TypeReference,
+        TextSearchConfigurationId, TextSearchDictionaryId, TypeReference,
     },
 };
 
@@ -188,6 +188,8 @@ pub enum OwnershipIdentity {
     ForeignServer(ForeignServerId),
     /// One foreign-data wrapper creation.
     ForeignDataWrapper(ForeignDataWrapperId),
+    /// One text search configuration creation.
+    TextSearchConfiguration(TextSearchConfigurationId),
     /// One text search dictionary creation.
     TextSearchDictionary(TextSearchDictionaryId),
     /// One SQL-defined operator class creation.
@@ -231,6 +233,7 @@ impl OwnershipIdentity {
         match self {
             Self::Legacy(value) => value.kind(),
             Self::ForeignServer(_) => ObjectKind::FOREIGN_SERVER,
+            Self::TextSearchConfiguration(_) => ObjectKind::TEXT_SEARCH_CONFIGURATION,
             Self::TextSearchDictionary(_) => ObjectKind::TEXT_SEARCH_DICTIONARY,
             Self::OperatorClass(_) => ObjectKind::OPERATOR_CLASS,
             Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
@@ -243,6 +246,7 @@ impl OwnershipIdentity {
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
+            | Self::TextSearchConfiguration(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -255,6 +259,9 @@ impl OwnershipIdentity {
             Self::Legacy(value) => Some(value.name().clone()),
             Self::ForeignServer(id) => id.catalog_name(catalog),
             Self::OperatorClass(id) => Some(catalog.operator_class_by_id(*id)?.qualified_name()),
+            Self::TextSearchConfiguration(id) => {
+                Some(catalog.text_search_configuration_binding(*id)?.0.clone())
+            }
             Self::TextSearchDictionary(id) => {
                 Some(catalog.text_search_dictionary_by_id(*id)?.name().clone())
             }
@@ -278,6 +285,9 @@ impl OwnershipIdentity {
                     class.access_method()
                 ))
             }
+            Self::TextSearchConfiguration(_) => {
+                Some(format!("text search configuration {}", self.name(context)?))
+            }
             Self::TextSearchDictionary(_) => {
                 Some(format!("text search dictionary {}", self.name(context)?))
             }
@@ -291,6 +301,7 @@ impl OwnershipIdentity {
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
+            | Self::TextSearchConfiguration(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -301,6 +312,7 @@ impl OwnershipIdentity {
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
+            | Self::TextSearchConfiguration(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -313,6 +325,7 @@ impl OwnershipIdentity {
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
+            | Self::TextSearchConfiguration(_)
             | Self::TextSearchDictionary(_) => self.clone(),
         }
     }

@@ -17,22 +17,21 @@ use crate::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Analysis-local identity of a single configuration publication.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TextSearchConfigurationId(u64);
 
 /// Catalog entry for a PostgreSQL text search configuration.
 #[derive(Clone, Debug)]
 pub struct TextSearchConfigurationDefinition {
-    name: FullName,
     id: TextSearchConfigurationId,
     protected: bool,
     mappings: MappingState,
 }
 
 impl TextSearchConfigurationDefinition {
-    pub(crate) fn for_snapshot(&self, builtin: bool) -> Self {
+    pub(crate) fn for_snapshot(&self, name: &FullName, builtin: bool) -> Self {
         let mut entry = self.clone();
-        entry.protected = builtin && self.name == FullName::with_schema("pg_catalog", "simple");
+        entry.protected = builtin && *name == FullName::with_schema("pg_catalog", "simple");
         entry
     }
 
@@ -45,9 +44,8 @@ impl TextSearchConfigurationDefinition {
         &self.mappings
     }
 
-    pub(super) fn with_mappings(&self, mappings: MappingState) -> Self {
+    pub(super) const fn with_mappings(&self, mappings: MappingState) -> Self {
         Self {
-            name: self.name.clone(),
             id: self.id,
             protected: self.protected,
             mappings,
@@ -57,11 +55,6 @@ impl TextSearchConfigurationDefinition {
     /// Stable across catalog layers until the configuration is removed.
     pub const fn id(&self) -> TextSearchConfigurationId {
         self.id
-    }
-
-    /// Qualified configuration name.
-    pub const fn name(&self) -> &FullName {
-        &self.name
     }
 }
 
@@ -138,7 +131,7 @@ impl CreateTextSearchConfiguration {
         let name = target.as_ref().ok().cloned();
         let (sources, validation) = analyze_sources(syntax, context);
         let applicability =
-            target.and_then(|target| finish_definition(target, context, validation?));
+            target.and_then(|target| finish_definition(&target, context, validation?));
         let definition = match applicability {
             Ok(definition) => Ok(definition),
             Err((failure, problem)) => {
@@ -160,7 +153,12 @@ impl CreateTextSearchConfiguration {
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(syntax, &mut context)?;
         if let Some(definition) = statement.definition() {
-            context = context.register_text_search_configuration(definition);
+            context = context.register_text_search_configuration(
+                statement
+                    .name()
+                    .expect("applicable configuration has a name"),
+                definition,
+            );
         }
         Ok(AstAndContextPair::new(
             SemAst::CreateTextSearchConfiguration(Box::new(statement)),
@@ -270,23 +268,22 @@ fn resolve_target(
 }
 
 fn finish_definition(
-    name: FullName,
+    name: &FullName,
     context: &impl ParseContext,
     mappings: MappingState,
 ) -> Result<TextSearchConfigurationDefinition, Rejection> {
-    if context.text_search_configuration(&name).is_some() {
+    if context.text_search_configuration(name).is_some() {
         let span = context.get_span().copied().unwrap_or_default();
         return Err((
             TextSearchConfigurationFailure::AlreadyExists,
             Box::new(AnalysisProblem::creation(CreationProblem::named(
-                &name,
+                name,
                 "text search configuration",
                 &span,
             ))),
         ));
     }
     Ok(TextSearchConfigurationDefinition {
-        name,
         id: TextSearchConfigurationId::allocate(),
         protected: false,
         mappings,

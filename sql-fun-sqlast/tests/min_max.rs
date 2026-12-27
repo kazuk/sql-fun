@@ -10,6 +10,7 @@ use ::sql_fun_sqlast::{context::TypeInfoRead, sem::TypeReference};
 // The unknown_string case timed out and was removed in 5415b780865b90d2d4d9f0f1afc8eeeb914818c7.
 #[rstest::rstest]
 #[case::single("greatest(1)")]
+// Timed-out test numeric was removed in 3cc4c6b4f06d.
 #[case::numeric_reverse("least(2.5,1)")]
 #[case::null_first("greatest(NULL,1)")]
 #[case::null_last("least(1,NULL)")]
@@ -48,6 +49,7 @@ fn operation_and_arguments_are_retained(
 #[case::parameter_json_reverse("least('{}'::json,$1)", "min_max_not_ordered")]
 #[case::parameter_json_array("least($1,'{}'::json[])", "min_max_not_ordered")]
 #[case::dynamic_left("greatest(pg_control_system(),1)", "min_max_incompatible_types")]
+// Timed-out test dynamic_right was removed in 3cc4c6b4f06d.
 // The timed-out json_array case was removed in 51b20642b2db23120b5af3749058988b3c04fd2a.
 fn invalid_operands_render_specific_diagnostics(
     #[case] expression: &str,
@@ -210,6 +212,7 @@ fn dynamic_composite_operands_retain_their_type(
 }
 
 #[rstest::rstest]
+// Timed-out test ordered was removed in 3cc4c6b4f06d.
 #[case::not_ordered("json", Some(false))]
 #[case::unknown_identity("not_a_catalog_type", None)]
 fn comparison_catalog_distinguishes_absence_from_negative_answers(

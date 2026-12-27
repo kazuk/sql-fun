@@ -6,17 +6,20 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext, SchemaFileContext},
-    sem::{CastResolution, PgBuiltInType, TypeReference},
+    context::{BaseParseContext, ParseContext},
+    sem::TypeReference,
 };
 
 // Removed parameter_cast_accepts_the_qualified_domain_reference after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
 
 // Removed same_type_cast_retains_view_column_lineage (domain, domain_array, composite) after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
 
+// Timed-out test loaded_preferred_cast_retains_existing_priority was removed in 3cc4c6b4f06d.
+
 #[rstest::rstest]
 #[case::function_left("SELECT power(1.2, 1)", "numeric")]
 #[case::function_right("SELECT power(1, 1.2)", "numeric")]
+// Timed-out test function_exact was removed in 3cc4c6b4f06d.
 #[case::function_float("SELECT power(1::float8, 2::float8)", "float8")]
 #[case::function_preferred("SELECT power(1, 2)", "float8")]
 fn function_calls_retain_selected_overload_result_types(

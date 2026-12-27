@@ -9,6 +9,7 @@ use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 
 #[rstest::rstest]
 #[case::char_type(r#"'r'::"char" <> ALL (ARRAY['t'::"char", 'x'::"char"])"#)]
+// Timed-out test name_type was removed in 3cc4c6b4f06d.
 #[case::false_with_null("1 = ALL (ARRAY[2,NULL]::integer[])")]
 #[case::integers("1 = ALL (ARRAY[1,2])")]
 #[case::mixed("2::bigint = ALL (ARRAY[1,2]::integer[])")]
@@ -16,6 +17,7 @@ use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 #[case::empty("1 = ALL (ARRAY[]::integer[])")]
 #[case::null_left_empty("NULL::integer = ALL (ARRAY[]::integer[])")]
 #[case::null_elements("1 = ALL (ARRAY[NULL]::integer[])")]
+// Timed-out test null_array was removed in 3cc4c6b4f06d.
 #[case::multidimensional("1 = ALL (ARRAY[[1,2],[3,4]])")]
 #[case::int2vector("1::smallint = ALL ('1 1'::int2vector)")]
 #[case::oidvector("1::oid = ALL ('1 1'::oidvector)")]
@@ -50,6 +52,7 @@ fn typed_all_retains_boolean_and_binding(#[case] expression: &str) -> testresult
     "1 = ALL (ARRAY['x']::text[])",
     "binary_operator_overload_resolution_failed"
 )]
+// Timed-out test array_left was removed in 3cc4c6b4f06d.
 #[case::not_boolean("1 + ALL (ARRAY[1,2])", "undefined_operator")]
 #[case::missing_operator("1 OPERATOR(public.===) ALL (ARRAY[1,2])", "undefined_operator")]
 fn invalid_all_keeps_operands_and_failure(

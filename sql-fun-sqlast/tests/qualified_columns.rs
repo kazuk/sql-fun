@@ -106,8 +106,11 @@ fn retains_failed_qualified_lookup(
     Ok(())
 }
 
+// Timed-out test omitted_database_settings_leave_catalog_qualifier_unknown was removed in 3cc4c6b4f06d.
+
 #[rstest::rstest]
 #[case::related(r#"SELECT "Other.DB".a.t.id FROM a.t"#, None, "column_cross_database")]
+// Timed-out test unknown was removed in 3cc4c6b4f06d.
 #[case::local(r#"SELECT "Other.DB".a.t.id FROM a.t"#, Some("Other.DB"), "")]
 fn checks_exact_database_names_before_local_binding(
     #[case] sql: &str,
@@ -139,9 +142,12 @@ fn checks_exact_database_names_before_local_binding(
     Ok(())
 }
 
+// Timed-out test related_database_does_not_resolve_or_publish_wrapper was removed in 3cc4c6b4f06d.
+
 #[rstest::rstest]
 #[case::insert("INSERT INTO a.u(id) VALUES(1) RETURNING a.u.id")]
 #[case::update("UPDATE a.u SET id = a.u.id RETURNING a.u.id")]
+// Timed-out test delete was removed in 3cc4c6b4f06d.
 fn dml_consumes_the_same_qualified_bindings(#[case] sql: &str) -> testresult::TestResult {
     let analyzed = heavy::qualified_columns_analyze(sql, Some("chosen"))?;
     let ast = analyzed.ast();

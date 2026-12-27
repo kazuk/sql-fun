@@ -669,6 +669,8 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
     Ok(())
 }
 
+// Timed-out test evaluation_service_reads_definition_options_and_retained_defaults was removed in 3cc4c6b4f06d.
+
 #[test]
 fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
 -> Result<(), Box<dyn std::error::Error>> {

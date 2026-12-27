@@ -4,12 +4,7 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use ::sql_fun_sqlast::{
-    ast::Dialect,
-    context::ParseContext,
-    parse_statements,
-    sem::{PgBuiltInType, SemAst},
-};
+use ::sql_fun_sqlast::{ast::Dialect, context::ParseContext, parse_statements, sem::SemAst};
 
 use crate::test_helpers::{create_cache_context, heavy};
 
@@ -43,6 +38,8 @@ fn real_catalog_contexts_produce_constraints(
 
 // Removed parser_adapter_retains_the_same_constraints after a standard timeout;
 // restore from 379f1ef4a1ac9b54a19263976d6b269a86d60709.
+
+// Timed-out test schema_defined_enum_supports_explicit_io_casts was removed in 3cc4c6b4f06d.
 
 // Removed the numeric case after a parallel timeout; restore from
 // 6c8282fafc5f7b72e86b3c5c5acaf6f5f6031613.

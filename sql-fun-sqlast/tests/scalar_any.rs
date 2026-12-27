@@ -8,10 +8,12 @@ use self::test_helpers::heavy;
 use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 
 #[rstest::rstest]
+// Timed-out test integers was removed in 3cc4c6b4f06d.
 #[case::mixed("2::bigint = ANY (ARRAY[1,2]::integer[])")]
 #[case::coerced_array("1::numeric = ANY (ARRAY[1,2]::real[])")]
 #[case::empty("1 = ANY (ARRAY[]::integer[])")]
 #[case::null_left_empty("NULL::integer = ANY (ARRAY[]::integer[])")]
+// Timed-out test null_elements was removed in 3cc4c6b4f06d.
 // The timed-out null_array case was removed in ec10de9eae4e1949d1f848c70eb4ac277aa0907b.
 #[case::multidimensional("1 = ANY (ARRAY[[1,2],[3,4]])")]
 #[case::records("pg_control_system() = ANY (ARRAY[pg_control_system()])")]
@@ -41,6 +43,7 @@ fn typed_any_retains_boolean_and_binding(#[case] expression: &str) -> testresult
 
 #[rstest::rstest]
 #[case::non_array("1 = ANY (1)", "require_array")]
+// Timed-out test incompatible was removed in 3cc4c6b4f06d.
 #[case::array_left(
     "ARRAY[1] = ANY (ARRAY[[1]])",
     "binary_operator_overload_resolution_failed"

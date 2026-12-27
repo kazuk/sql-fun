@@ -44,6 +44,7 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
 #[rstest::rstest]
 #[case::no_extension(0, TypeReference::from_master_type_name("float8"))]
 #[case::one_extension(1, PgBuiltInType::int4())]
+// Timed-out test two_extensions was removed in 3cc4c6b4f06d.
 fn runtime_file_chain_resolves_each_dump_from_its_ordered_prefix(
     #[case] extension_count: usize,
     #[case] answer_type: TypeReference,
@@ -67,6 +68,7 @@ fn runtime_file_chain_resolves_each_dump_from_its_ordered_prefix(
 }
 
 #[rstest::rstest]
+// Timed-out test unqualified was removed in 3cc4c6b4f06d.
 #[case::qualified("SELECT m.id FROM missing.items AS m")]
 fn missing_from_relation_reports_a_recoverable_problem(
     #[case] query: &str,
@@ -566,6 +568,7 @@ fn forked_files_keep_definitions_search_paths_provenance_and_problems_local()
 #[rstest::rstest]
 #[case::unqualified_first("items", &["a", "b"], "a", "b", Some("other_id"))]
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a", Some("other_id"))]
+// Timed-out test qualified_a was removed in 3cc4c6b4f06d.
 #[case::qualified_b("b.items", &["a", "b"], "b", "a", None)]
 fn inherited_alter_updates_only_the_resolved_child_table(
     #[case] target: &str,
@@ -610,6 +613,7 @@ fn inherited_alter_updates_only_the_resolved_child_table(
 #[rstest::rstest]
 #[case::qualified_a("a.items", &["b", "a"], "a", "b")]
 #[case::qualified_b("b.items", &["a", "b"], "b", "a")]
+// Timed-out test unqualified_first was removed in 3cc4c6b4f06d.
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a")]
 fn inherited_unqualified_declarations_are_altered_under_the_resolved_key(
     #[case] target: &str,
@@ -766,6 +770,8 @@ fn index_creation_uses_resolved_table_schema(
 
 // Index identity test removed in 94445f0ffc7cfc6a108b6b71110d0a200786fdd9 after a timeout.
 
+// Timed-out test explicit_and_constraint_indexes_in_distinct_schemas_coexist was removed in 3cc4c6b4f06d.
+
 #[rstest::rstest]
 #[case::own_schema("CREATE INDEX idx ON a.items(id);", false)]
 #[case::other_schema("CREATE INDEX idx ON b.items(id);", true)]
@@ -787,3 +793,5 @@ fn cluster_index_lookup_uses_target_table_schema(
     assert_eq!(!clustered.problems().is_empty(), missing);
     Ok(())
 }
+
+// Timed-out test absent_index_traverses_schema_layers_to_builtin_root was removed in 3cc4c6b4f06d.

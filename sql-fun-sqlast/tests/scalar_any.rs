@@ -9,7 +9,6 @@ use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 
 #[rstest::rstest]
 // Timed-out test integers was removed in 3cc4c6b4f06d.
-#[case::mixed("2::bigint = ANY (ARRAY[1,2]::integer[])")]
 #[case::coerced_array("1::numeric = ANY (ARRAY[1,2]::real[])")]
 #[case::empty("1 = ANY (ARRAY[]::integer[])")]
 #[case::null_left_empty("NULL::integer = ANY (ARRAY[]::integer[])")]

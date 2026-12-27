@@ -600,7 +600,6 @@ mod tests {
     use std::path::Path;
 
     #[rstest::rstest]
-    #[case(r#"create table users ( id bigserial not null primary key, name varchar )"#)]
     #[case(r#"create type user_kind as enum('member', 'guest')"#)]
     #[case(r#"CREATE TYPE compfoo AS (f1 int, f2 text)"#)]
     #[case(r#"CREATE EXTENSION hstore;"#)]

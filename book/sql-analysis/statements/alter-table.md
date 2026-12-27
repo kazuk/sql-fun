@@ -452,7 +452,9 @@ In SQLite, a column rename updates explicit foreign key references, including
 when the child table is declared before the parent. For example, after both
 tables are created, renaming `parent.id` to `new_id` changes
 `REFERENCES parent(id)` to `REFERENCES parent(new_id)`. The child column keeps
-its name.
+its name. If an existing table is renamed to the referenced table name, sql-fun
+leaves the foreign key unresolved. A subsequent column rename leaves the old
+column name in that reference ([#1953](https://github.com/kazuk/sql-fun/issues/1953)).
 
 `ALTER TABLE … RENAME [COLUMN] old_name TO new_name` changes the column name for
 later statements in explicitly supplied schema files. The column keeps its

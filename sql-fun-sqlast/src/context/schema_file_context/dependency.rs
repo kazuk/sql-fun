@@ -4817,7 +4817,7 @@ impl SchemaFileContext {
             }
             DependencyIdentity::InlineForeignKey(id, slot) => Arc::new(RegisteredForeignKey {
                 table: *id,
-                identity: ForeignKeyIdentity::UnnamedInline(*slot),
+                identity: ForeignKeyIdentity::InlineSlot(*slot),
             }),
             // Inline keys disappear with the owning column itself.
             _ => return None,
@@ -4895,7 +4895,7 @@ impl CatalogDependent for OwnedIndex {
 pub(crate) enum ForeignKeyIdentity {
     Table(ConstraintName),
     Inline(ConstraintName),
-    UnnamedInline(usize),
+    InlineSlot(usize),
 }
 
 pub(crate) type PendingSqliteForeignKeys = HashMap<TableId, HashSet<ForeignKeyIdentity>>;
@@ -4916,22 +4916,18 @@ impl ForeignKeyIdentity {
             Self::Table(identity) => {
                 child.bind_pending_sqlite_foreign_key(identity.as_str(), name, parent)
             }
-            Self::Inline(identity) => child.bind_pending_sqlite_inline_foreign_key(
-                Some(identity.as_str()),
-                None,
-                name,
-                parent,
-            ),
-            Self::UnnamedInline(slot) => {
-                child.bind_pending_sqlite_inline_foreign_key(None, Some(*slot), name, parent)
+            Self::Inline(_) => false,
+            Self::InlineSlot(slot) => {
+                child.bind_pending_sqlite_inline_foreign_key(*slot, name, parent)
             }
         }
     }
 
     fn inline(key: &ForeignKeyColumnConstraint) -> Option<Self> {
-        match key.name() {
-            Some(name) => Some(Self::Inline(name.into())),
-            None => key.catalog_slot().map(Self::UnnamedInline),
+        if let Some(slot) = key.dependency_slot() {
+            Some(Self::InlineSlot(slot))
+        } else {
+            Some(Self::Inline(key.name()?.into()))
         }
     }
 
@@ -4940,7 +4936,7 @@ impl ForeignKeyIdentity {
             Self::Table(name) | Self::Inline(name) => {
                 DependencyIdentity::Constraint(table, name.clone())
             }
-            Self::UnnamedInline(slot) => DependencyIdentity::InlineForeignKey(table, *slot),
+            Self::InlineSlot(slot) => DependencyIdentity::InlineForeignKey(table, *slot),
         }
     }
 }
@@ -4956,7 +4952,7 @@ impl CatalogDependent for RegisteredForeignKey {
         let identity = match self.identity {
             ForeignKeyIdentity::Table(_) => ForeignKeyIdentity::Table(name.clone()),
             ForeignKeyIdentity::Inline(_) => ForeignKeyIdentity::Inline(name.clone()),
-            ForeignKeyIdentity::UnnamedInline(_) => return None,
+            ForeignKeyIdentity::InlineSlot(_) => return None,
         };
         Some(Arc::new(Self {
             table: self.table,
@@ -4985,7 +4981,7 @@ impl CatalogDependent for RegisteredForeignKey {
             ForeignKeyIdentity::Inline(name) => {
                 table.remove_catalog_inline_foreign_key(Some(name), None)
             }
-            ForeignKeyIdentity::UnnamedInline(slot) => {
+            ForeignKeyIdentity::InlineSlot(slot) => {
                 table.remove_catalog_inline_foreign_key(None, Some(*slot))
             }
             ForeignKeyIdentity::Table(name) => table.remove_catalog_foreign_key(name),
@@ -5485,30 +5481,41 @@ impl SchemaFileContext {
         }
     }
 
-    pub(super) fn resolve_pending_sqlite_foreign_keys(&mut self, name: &FullName, parent: TableId) {
+    pub(super) fn resolve_pending_sqlite_foreign_keys(
+        &mut self,
+        name: &FullName,
+        parent: TableId,
+    ) -> Result<(), AnalysisError> {
         let name = name.sqlite_identity();
-        let pending = self
-            .inner
-            .catalog
-            .tables
-            .take_pending_sqlite_foreign_keys(&name);
-        for (id, identities) in pending {
-            let Some((child_name, child)) = self.get_table_by_id(id) else {
-                continue;
-            };
-            let child_name = child_name.clone();
+        let Some(pending) = self.inner.catalog.tables.pending_sqlite_foreign_keys(&name) else {
+            return Ok(());
+        };
+        // Stage every binding before publishing. A stale entry leaves the
+        // catalog, index and graph untouched.
+        let mut updates = Vec::with_capacity(pending.len());
+        for (&id, identities) in pending {
+            let (child_name, child) = self.get_table_by_id(id).ok_or_else(|| {
+                AnalysisError::unexpected_input_error("pending SQLite foreign key child is absent")
+            })?;
             let mut child = child.clone();
-            let mut bound = false;
             for identity in identities {
-                if identity.bind_pending_sqlite(&mut child, &name, parent) {
-                    bound = true;
-                    self.register_foreign_key(None, Some(parent), id, identity);
+                if !identity.bind_pending_sqlite(&mut child, &name, parent) {
+                    return AnalysisError::raise_unexpected_none(
+                        "pending SQLite foreign key constraint",
+                    );
                 }
             }
-            if bound {
-                self.inner.catalog.store_table(&child_name, &child);
+            updates.push((child_name.clone(), child, identities.clone()));
+        }
+
+        for (child_name, child, identities) in updates {
+            // Replacing the child removes its resolved references from the pending index.
+            self.inner.catalog.store_table(&child_name, &child);
+            for identity in identities {
+                self.register_foreign_key(None, Some(parent), child.id(), identity);
             }
         }
+        Ok(())
     }
 
     fn register_foreign_key(
@@ -5549,8 +5556,9 @@ mod sqlite_fk_registration {
 
     #[test]
     fn pending_references_bind_in_their_database_and_catalog_layer() -> testresult::TestResult {
-        let declaration = "CREATE TEMP TABLE child(x integer REFERENCES PaReNt(id),
-            y integer, FOREIGN KEY(y) REFERENCES parent(id))";
+        let declaration = "CREATE TEMP TABLE child(x integer CONSTRAINT fk REFERENCES PaReNt(id),
+            y integer, z integer CONSTRAINT fk REFERENCES parent(id),
+            FOREIGN KEY(y) REFERENCES parent(id))";
         let other = "CREATE TABLE main.parent(id integer PRIMARY KEY)";
         let parent = "CREATE TEMP TABLE PARENT(id integer PRIMARY KEY)";
         let rename = "ALTER TABLE temp.parent RENAME COLUMN id TO new_id";
@@ -5589,7 +5597,7 @@ mod sqlite_fk_registration {
                     .pending_sqlite_foreign_keys(&parent_name)
                     .unwrap()[&child.id()]
                     .len(),
-                2,
+                3,
             );
 
             let layer = test_helpers::checks_apply(layer, parent)?.into_context();
@@ -5606,24 +5614,29 @@ mod sqlite_fk_registration {
             let child = layer.get_table_impl(&child_name).unwrap();
             let (name, key) = child.catalog_foreign_keys().next().unwrap();
             assert_eq!(key.target_table_id(), Some(id));
-            let inline = child.catalog_inline_foreign_keys().next().unwrap();
-            assert_eq!(inline.primary_key_table_id(), Some(id));
             let edges = layer.registered_dependents(&DependencyIdentity::Table(id));
-            for identity in [
-                DependencyIdentity::Constraint(child.id(), name.into()),
-                inline.dependency_identity(child.id()).unwrap(),
-            ] {
+            let table_key = DependencyIdentity::Constraint(child.id(), name.into());
+            assert!(edges.iter().any(|edge| edge.dependent() == &table_key));
+            assert_eq!(edges.len(), 3);
+            for inline in child.catalog_inline_foreign_keys() {
+                assert_eq!(inline.primary_key_table_id(), Some(id));
+                let identity = inline.dependency_identity(child.id()).unwrap();
                 assert!(edges.iter().any(|edge| edge.dependent() == &identity));
             }
 
             let layer = test_helpers::checks_apply(layer, rename)?.into_context();
             assert!(layer.problems().is_empty(), "{:?}", layer.problems());
             let child = layer.get_table_impl(&child_name).unwrap();
-            let inline = child.catalog_inline_foreign_keys().next().unwrap();
             let key = child.foreign_keys().next().unwrap();
             let new_id = ColumnName::from("new_id");
-            assert_eq!(inline.column_name(), &ColumnName::from("x"));
-            assert_eq!(inline.primary_key_column(), Some(&new_id));
+            let inline_columns: Vec<_> = child
+                .catalog_inline_foreign_keys()
+                .map(|inline| {
+                    assert_eq!(inline.primary_key_column(), Some(&new_id));
+                    inline.column_name().as_str()
+                })
+                .collect();
+            assert_eq!(inline_columns, ["x", "z"]);
             assert_eq!(key.source_columns(), &[ColumnName::from("y")]);
             assert_eq!(key.target_columns(), Some([new_id].as_slice()));
             assert!(frozen.get_table_impl(&parent_name).is_none());
@@ -5657,7 +5670,11 @@ mod sqlite_fk_registration {
             .collect::<Result<_, _>>()?;
         assert_eq!(
             references,
-            [("x".into(), "new_id".into()), ("y".into(), "new_id".into())]
+            [
+                ("x".into(), "new_id".into()),
+                ("y".into(), "new_id".into()),
+                ("z".into(), "new_id".into()),
+            ]
         );
         Ok(())
     }

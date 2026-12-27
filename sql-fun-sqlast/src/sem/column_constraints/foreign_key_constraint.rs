@@ -32,10 +32,6 @@ pub struct ForeignKeyColumnConstraint {
 }
 
 impl ForeignKeyColumnConstraint {
-    pub(super) fn retain_target(&mut self, target: ForeignKeyTarget) {
-        self.primary_key_table = target;
-    }
-
     pub(crate) fn pending_sqlite_name(&self) -> Option<&FullName> {
         self.primary_key_table.pending_sqlite_name()
     }
@@ -101,10 +97,37 @@ impl ForeignKeyColumnConstraint {
         deferrablity: Option<Deferrability>,
         validity: Option<Validity>,
     ) -> Self {
+        Self::with_target(
+            table_name,
+            column_name,
+            ForeignKeyTarget::new(primary_key_table),
+            primary_key_column,
+            primary_key_column_type,
+            match_type,
+            delete_action,
+            update_action,
+            deferrablity,
+            validity,
+        )
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    pub(crate) fn with_target(
+        table_name: &TableName,
+        column_name: &ColumnName,
+        primary_key_table: ForeignKeyTarget,
+        primary_key_column: Option<&ColumnName>,
+        primary_key_column_type: Option<&TypeReference>,
+        match_type: Option<&ForeignKeyMatchType>,
+        delete_action: Option<ForeignKeyAction>,
+        update_action: Option<ForeignKeyAction>,
+        deferrablity: Option<Deferrability>,
+        validity: Option<Validity>,
+    ) -> Self {
         Self {
             table_name: table_name.clone(),
             column_name: column_name.clone(),
-            primary_key_table: ForeignKeyTarget::new(primary_key_table),
+            primary_key_table,
             primary_key_column: primary_key_column.cloned(),
             primary_key_column_type: primary_key_column_type.cloned(),
             match_type: match_type.cloned(),
@@ -169,11 +192,19 @@ impl ForeignKeyColumnConstraint {
     }
 
     pub(crate) fn dependency_identity(&self, table: TableId) -> Option<DependencyIdentity> {
-        match self.name() {
-            Some(name) => Some(DependencyIdentity::Constraint(table, name.into())),
-            None => self
-                .catalog_slot()
-                .map(|slot| DependencyIdentity::InlineForeignKey(table, slot)),
+        if let Some(slot) = self.dependency_slot() {
+            Some(DependencyIdentity::InlineForeignKey(table, slot))
+        } else {
+            Some(DependencyIdentity::Constraint(table, self.name()?.into()))
+        }
+    }
+
+    /// SQLite permits duplicate inline constraint names, so its edges use slots.
+    pub(crate) fn dependency_slot(&self) -> Option<usize> {
+        if matches!(self.supporting_index, SupportingIndex::TableOnly) || self.name().is_none() {
+            self.catalog_slot()
+        } else {
+            None
         }
     }
 

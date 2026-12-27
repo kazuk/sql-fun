@@ -837,10 +837,10 @@ impl CreateTable {
                 _ => None,
             };
             let target_type = self.referenced_column_type(context, &target, referenced_column);
-            let mut key = ForeignKeyColumnConstraint::new(
+            let mut key = ForeignKeyColumnConstraint::with_target(
                 self.name(),
                 &name,
-                target.id(),
+                target,
                 referenced_column,
                 target_type.as_ref(),
                 reference.match_type().as_ref(),
@@ -857,7 +857,7 @@ impl CreateTable {
             if let Some(declaration) = self.get_column_def(&name)
                 && let Some(source) = declaration.get_type()
                 && let Some(target_type) = &target_type
-                && let Some(target) = target.relation(context)
+                && let Some(target) = key.primary_key_table(context)
                 && let Some(referenced_column) = referenced_column
                 && source != target_type
             {

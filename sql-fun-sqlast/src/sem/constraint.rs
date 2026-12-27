@@ -294,9 +294,20 @@ impl Constraint {
         id: IndexId,
         parent: IndexId,
     ) -> bool {
+        if !self.set_partition_index_attachment(id, Some(parent)) {
+            return false;
+        }
+        self.rename_index_backed_constraint(name)
+    }
+
+    pub(crate) const fn set_partition_index_attachment(
+        &mut self,
+        id: IndexId,
+        parent: Option<IndexId>,
+    ) -> bool {
         match self {
-            Self::PrimaryKey(key) => key.bind_partition_index(name, id, parent),
-            Self::Unique(key) => key.bind_partition_index(name, id, parent),
+            Self::PrimaryKey(key) => key.bind_partition_index(id, parent),
+            Self::Unique(key) => key.bind_partition_index(id, parent),
             _ => return false,
         }
         true

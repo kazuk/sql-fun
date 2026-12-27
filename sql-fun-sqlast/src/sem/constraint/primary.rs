@@ -27,8 +27,7 @@ impl PrimaryKeyConstraint {
         self.index.bind(&self.keys, table, context);
     }
 
-    pub(super) fn bind_partition_index(&mut self, name: &str, id: IndexId, parent: IndexId) {
-        self.rename(name);
+    pub(super) const fn bind_partition_index(&mut self, id: IndexId, parent: Option<IndexId>) {
         self.index.bind_partition(id, parent);
     }
 

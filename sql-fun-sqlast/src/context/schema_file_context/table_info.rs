@@ -992,6 +992,7 @@ impl SchemaFileContext {
                     &DependencyIdentity::Index(copy.id()),
                 );
                 copy.detach_index();
+                child.set_partition_key_index(&copy);
                 self.inner.catalog.store_index(&copy);
             }
         }
@@ -1223,10 +1224,14 @@ impl SchemaFileContext {
         if let Some(mut existing) = self
             .indexes_for_table_id(child.id())
             .into_iter()
-            .find(|i| i.matches_partition_index(&copy))
+            .find(|candidate| {
+                candidate.matches_partition_index(&copy)
+                    && Self::matches_partition_constraint(child, candidate, constraint)
+            })
             .cloned()
         {
             existing.attach_to_index(index.id());
+            child.set_partition_key_index(&existing);
             self.register_partition_index(&existing);
             self.inner.catalog.store_index(&existing);
             return Ok(existing);
@@ -1240,6 +1245,29 @@ impl SchemaFileContext {
         self.store_created_index(&copy)?;
         Ok(copy)
     }
+
+    fn matches_partition_constraint(
+        child: &Table,
+        candidate: &Index,
+        parent: Option<&Constraint>,
+    ) -> bool {
+        if !matches!(
+            parent,
+            Some(Constraint::PrimaryKey(_) | Constraint::Unique(_))
+        ) {
+            return true;
+        }
+        let Some(owner) = candidate.owning_constraint() else {
+            return false;
+        };
+        matches!(
+            (parent, child.catalog_constraint(owner)),
+            (
+                Some(Constraint::PrimaryKey(_)),
+                Some(Constraint::PrimaryKey(_))
+            ) | (Some(Constraint::Unique(_)), Some(Constraint::Unique(_)))
+        )
+    }
 }
 
 #[cfg(test)]
@@ -1251,6 +1279,112 @@ mod test_partition_key_indexes {
         },
         test_helpers::{self, apply_ownership_sql},
     };
+
+    #[rstest::rstest]
+    #[case::primary("PRIMARY KEY (id)")]
+    #[case::unique("UNIQUE (id)")]
+    fn reuses_child_key_on_attach(#[case] key: &str) -> testresult::TestResult {
+        let base = test_helpers::schema(&[
+            &format!(
+                "CREATE TABLE p(id integer, CONSTRAINT parent_key {key}) PARTITION BY RANGE(id)"
+            ),
+            &format!("CREATE TABLE c(id integer NOT NULL, CONSTRAINT child_key {key})"),
+        ])?
+        .freeze();
+        let parent_name = test_helpers::name("parent_key");
+        let child_name = test_helpers::name("child_key");
+        let child_table = test_helpers::name("c");
+        let parent_id = base.get_index_impl(&parent_name).unwrap().id();
+        let child_id = base.get_index_impl(&child_name).unwrap().id();
+        assert_ne!(parent_id, child_id);
+
+        let attached = apply_ownership_sql(
+            test_helpers::child(&base),
+            "ALTER TABLE p ATTACH PARTITION c DEFAULT",
+        )?
+        .into_context()
+        .freeze();
+        let detached = apply_ownership_sql(
+            test_helpers::child(&attached),
+            "ALTER TABLE p DETACH PARTITION c",
+        )?
+        .into_context()
+        .freeze();
+
+        for (layer, attachment) in [
+            (&base, None),
+            (&attached, Some(parent_id)),
+            (&detached, None),
+        ] {
+            let table = layer.get_table_impl(&child_table).unwrap();
+            let indexes = layer.indexes_for_table_id(table.id());
+            assert_eq!(indexes.len(), 1);
+            let child = indexes[0];
+            assert_eq!(child.id(), child_id);
+            assert_eq!(layer.get_index_impl(&child_name).unwrap().id(), child_id);
+            assert_eq!(
+                layer.get_index_by_id(parent_id).unwrap().name(),
+                &parent_name
+            );
+            assert_eq!(layer.get_index_impl(&parent_name).unwrap().id(), parent_id);
+            assert_eq!(child.owning_constraint(), Some("child_key"));
+            let declared = table.declared_indexes(&child_table)?;
+            assert_eq!(declared.len(), 1);
+            assert_eq!(declared[0].id(), child_id);
+            assert_eq!(declared[0].name(), &child_name);
+            assert_eq!(declared[0].partition_parent(), attachment.as_ref());
+            assert_eq!(child.partition_parent(), attachment.as_ref());
+            let index_identity = DependencyIdentity::Index(child_id);
+            let targets = layer.dependency_targets(&index_identity);
+            assert!(targets.contains(&DependencyIdentity::Constraint(
+                table.id(),
+                "child_key".into()
+            )));
+            assert_eq!(
+                targets.contains(&DependencyIdentity::Index(parent_id)),
+                attachment.is_some()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn attach_creates_a_primary_key_when_child_has_only_a_unique_key() -> testresult::TestResult {
+        let base = test_helpers::schema(&[
+            "CREATE TABLE p(id integer CONSTRAINT parent_key PRIMARY KEY) PARTITION BY RANGE(id)",
+            "CREATE TABLE c(id integer NOT NULL CONSTRAINT child_unique UNIQUE)",
+        ])?
+        .freeze();
+        let unique_name = test_helpers::name("child_unique");
+        let parent_id = base
+            .get_index_impl(&test_helpers::name("parent_key"))
+            .unwrap()
+            .id();
+        let unique_id = base.get_index_impl(&unique_name).unwrap().id();
+        let attached = apply_ownership_sql(
+            test_helpers::child(&base),
+            "ALTER TABLE p ATTACH PARTITION c DEFAULT",
+        )?
+        .into_context();
+
+        let unique = attached.get_index_impl(&unique_name).unwrap();
+        assert_eq!(unique.id(), unique_id);
+        assert_eq!(unique.partition_parent(), None);
+        let primary = attached
+            .get_index_impl(&test_helpers::name("c_pkey"))
+            .unwrap();
+        assert_eq!(primary.partition_parent(), Some(&parent_id));
+        let child_name = test_helpers::name("c");
+        let child = attached.get_table_impl(&child_name).unwrap();
+        let declared = child.declared_indexes(&child_name)?;
+        assert_eq!(declared.len(), 2);
+        assert!(
+            declared
+                .iter()
+                .any(|index| index.id() == primary.id() && index.name() == primary.name())
+        );
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::primary(

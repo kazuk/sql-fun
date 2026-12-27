@@ -16,3 +16,5 @@ CREATE TABLE after_rename (
     code integer,
     FOREIGN KEY (id, code) REFERENCES parent (id, code)
 );
+CREATE TABLE review_p (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE reserved_pkey (id integer);

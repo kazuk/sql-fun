@@ -2,6 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::Conversion,
     context::{
         ConversionInfoRead, ConversionInfoWrite, ExtensionInfoRead,
         dependency::{
@@ -19,7 +20,7 @@ use crate::{
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ConversionLayer {
-    definitions: HashMap<FullName, Option<ConversionDefinition>>,
+    definitions: HashMap<FullName, Option<Conversion>>,
     defaults: HashMap<DefaultConversionKey, Option<FullName>>,
 }
 
@@ -28,12 +29,7 @@ impl ConversionLayer {
         self.definitions.keys()
     }
 
-    pub(super) fn move_binding(
-        &mut self,
-        old: &FullName,
-        new: &FullName,
-        definition: ConversionDefinition,
-    ) {
+    pub(super) fn move_binding(&mut self, old: &FullName, new: &FullName, definition: Conversion) {
         if let Some(key) = definition.default_key()
             && let (Some(source), Some(destination)) = (old.schema(), new.schema())
         {
@@ -48,7 +44,7 @@ impl ConversionLayer {
         self.definitions.insert(new.clone(), Some(definition));
     }
 
-    fn insert(&mut self, definition: &ConversionDefinition) {
+    fn insert(&mut self, definition: &Conversion) {
         if let Some(key) = definition.default_key() {
             self.defaults.insert(key, Some(definition.name().clone()));
         }
@@ -56,7 +52,7 @@ impl ConversionLayer {
             .insert(definition.name().clone(), Some(definition.clone()));
     }
 
-    fn remove(&mut self, definition: &ConversionDefinition) {
+    fn remove(&mut self, definition: &Conversion) {
         if let Some(key) = definition.default_key() {
             self.defaults.insert(key, None);
         }
@@ -65,7 +61,7 @@ impl ConversionLayer {
 }
 
 impl ConversionInfoRead for SchemaCatalog {
-    fn conversion(&self, name: &FullName) -> Option<&ConversionDefinition> {
+    fn conversion(&self, name: &FullName) -> Option<&Conversion> {
         match self.conversions.definitions.get(name) {
             Some(local) => local.as_ref(),
             None => self.base.conversion(name),
@@ -82,8 +78,9 @@ impl ConversionInfoRead for SchemaCatalog {
 
 impl ConversionInfoWrite for SchemaFileContext {
     fn register_conversion(mut self, definition: &ConversionDefinition) -> Self {
+        let definition = Conversion::from_definition(definition, &self);
         let name = definition.name();
-        self.inner.catalog.conversions.insert(definition);
+        self.inner.catalog.conversions.insert(&definition);
         let action = DependentConversion::registration(name, DependencyKind::Normal);
         self.register_dependency(
             DependencyIdentity::opaque(definition.callback()),
@@ -136,13 +133,14 @@ impl CatalogDependent for DependentConversion {
 mod tests {
     use crate::{
         ast::ObjectKind,
+        catalog_objects::Conversion,
         context::{
             BaseParseContext, ConversionInfoRead, ExtensionInfoRead, FrozenBaseContext,
             ParseContext, SchemaFileContext,
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::FullName,
-        sem::{AnalysisError, AnalysisProblem, ConversionDefinition, OwnershipIdentity},
+        sem::{AnalysisError, AnalysisProblem, OwnershipIdentity},
         test_helpers,
     };
 
@@ -248,7 +246,7 @@ mod tests {
 
     fn reject_duplicate(
         parent: &FrozenBaseContext,
-        member: &ConversionDefinition,
+        member: &Conversion,
         routine: &DependencyIdentity,
         extension: &DependencyIdentity,
     ) -> Result<SchemaFileContext, AnalysisError> {

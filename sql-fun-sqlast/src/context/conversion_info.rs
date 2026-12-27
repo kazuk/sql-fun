@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::Conversion,
     names::FullName,
     sem::{ConversionDefinition, DefaultConversionKey},
 };
@@ -6,7 +7,7 @@ use crate::{
 /// Reads from the effective encoding conversion catalog.
 pub trait ConversionInfoRead {
     /// Look up a conversion by its exact qualified name.
-    fn conversion(&self, _name: &FullName) -> Option<&ConversionDefinition> {
+    fn conversion(&self, _name: &FullName) -> Option<&Conversion> {
         None
     }
 

@@ -27,10 +27,10 @@ use crate::{
         AccessMethodKind, AlterTable, AnalysisError, CascadeTarget, ColumnCollection,
         ColumnConstraint, ColumnDrop, ColumnReferenceKind, Constraint, ConstraintTarget,
         CreateCompositeType, CreateTableAs, DropDependency, DropDependencyKind, DropFunction,
-        DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint, ForeignTableId,
-        IndexId, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, OwnershipIdentityLegacy,
-        RuleEvent, RuleIdentity, SemanticVisitor, SequenceId, SourcePathWithSpan, TableId,
-        TextSearchConfigurationId, TypeReference, ViewId,
+        DropOperator, ExtensionMembershipChange, ForeignTableId, IndexId, OperatorFamilyKey,
+        OperatorIdentity, OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent, RuleIdentity,
+        SemanticVisitor, SequenceId, SourcePathWithSpan, TableId, TextSearchConfigurationId,
+        TypeReference, ViewId,
     },
 };
 use std::{
@@ -4814,13 +4814,21 @@ pub(crate) type PendingSqliteForeignKeys = HashMap<TableId, HashSet<ForeignKeyId
 
 impl ForeignKeyIdentity {
     pub(super) fn pending_sqlite(table: &Table) -> impl Iterator<Item = (&FullName, Self)> {
-        let table_keys = table.catalog_foreign_keys().filter_map(|(identity, key)| {
-            Some((key.pending_sqlite_name()?, Self::Table(identity.into())))
-        });
+        let table_keys = table
+            .pending_sqlite_foreign_keys()
+            .map(|(name, identity)| (name, Self::Table(identity.clone())));
         let inline_keys = table
-            .catalog_inline_foreign_keys()
-            .filter_map(|key| Some((key.pending_sqlite_name()?, Self::inline(key)?)));
+            .pending_sqlite_inline_foreign_keys()
+            .map(|(name, identity)| (name, Self::from_inline_dependency(identity)));
         table_keys.chain(inline_keys)
+    }
+
+    fn from_inline_dependency(identity: DependencyIdentity) -> Self {
+        match identity {
+            DependencyIdentity::Constraint(_, name) => Self::Inline(name),
+            DependencyIdentity::InlineForeignKey(_, slot) => Self::InlineSlot(slot),
+            _ => unreachable!("inline foreign key dependency identity"),
+        }
     }
 
     fn bind_pending_sqlite(&self, child: &mut Table, name: &FullName, parent: TableId) -> bool {
@@ -4832,14 +4840,6 @@ impl ForeignKeyIdentity {
             Self::InlineSlot(slot) => {
                 child.bind_pending_sqlite_inline_foreign_key(*slot, name, parent)
             }
-        }
-    }
-
-    fn inline(key: &ForeignKeyColumnConstraint) -> Option<Self> {
-        if let Some(slot) = key.dependency_slot() {
-            Some(Self::InlineSlot(slot))
-        } else {
-            Some(Self::Inline(key.name()?.into()))
         }
     }
 
@@ -5362,14 +5362,7 @@ mod test_index_operator_classes {
 
 impl SchemaFileContext {
     pub(super) fn register_new_foreign_keys(&mut self, table: &Table, previous: Option<&Table>) {
-        for (identity, key) in table.catalog_foreign_keys() {
-            if previous.is_some_and(|previous| {
-                previous
-                    .catalog_foreign_keys()
-                    .any(|(existing, _)| existing == identity)
-            }) {
-                continue;
-            }
+        for (identity, key) in table.new_table_foreign_keys(previous) {
             self.register_foreign_key(
                 key.supporting_index_id(),
                 key.target_table_id(),
@@ -5377,23 +5370,12 @@ impl SchemaFileContext {
                 ForeignKeyIdentity::Table(identity.into()),
             );
         }
-        for key in table.catalog_inline_foreign_keys() {
-            let Some(identity) = ForeignKeyIdentity::inline(key) else {
-                continue;
-            };
-            if previous.is_some_and(|previous| {
-                previous
-                    .catalog_inline_foreign_keys()
-                    .filter_map(ForeignKeyIdentity::inline)
-                    .any(|existing| existing == identity)
-            }) {
-                continue;
-            }
+        for (identity, key) in table.new_inline_foreign_keys(previous) {
             self.register_foreign_key(
                 key.supporting_index_id(),
                 key.primary_key_table_id(),
                 table.id(),
-                identity,
+                ForeignKeyIdentity::from_inline_dependency(identity),
             );
         }
     }

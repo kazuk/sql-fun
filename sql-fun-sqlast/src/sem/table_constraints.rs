@@ -306,6 +306,34 @@ impl TableConstraints {
         self.foreign_keys().next().is_some()
     }
 
+    pub(crate) fn new_foreign_keys<'a>(
+        &'a self,
+        previous: Option<&'a Self>,
+    ) -> impl Iterator<Item = (&'a str, &'a ForeignKeyConstraint)> + 'a {
+        self.0.iter().filter_map(move |(identity, constraint)| {
+            if previous
+                .and_then(|previous| previous.0.get(identity))
+                .and_then(Constraint::as_foreign_key)
+                .is_some()
+            {
+                return None;
+            }
+            Some((identity.as_str(), constraint.as_foreign_key()?))
+        })
+    }
+
+    pub(crate) fn pending_sqlite_foreign_keys(
+        &self,
+    ) -> impl Iterator<Item = (&FullName, &ConstraintName)> {
+        self.0.iter().filter_map(|(identity, constraint)| {
+            Some((
+                constraint.as_foreign_key()?.pending_sqlite_name()?,
+                identity,
+            ))
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn catalog_foreign_keys(
         &self,
     ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {

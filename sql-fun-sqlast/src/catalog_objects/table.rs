@@ -825,6 +825,35 @@ impl Table {
             key.set_partition_index_attachment(index.id(), index.partition_parent().copied());
         }
     }
+    pub(crate) fn new_table_foreign_keys<'a>(
+        &'a self,
+        previous: Option<&'a Self>,
+    ) -> impl Iterator<Item = (&'a str, &'a ForeignKeyConstraint)> + 'a {
+        self.constraints
+            .new_foreign_keys(previous.map(|table| &table.constraints))
+    }
+
+    pub(crate) fn new_inline_foreign_keys<'a>(
+        &'a self,
+        previous: Option<&'a Self>,
+    ) -> impl Iterator<Item = (DependencyIdentity, &'a ForeignKeyColumnConstraint)> + 'a {
+        self.columns
+            .new_inline_foreign_keys(previous.map(|table| &table.columns), self.id)
+    }
+
+    pub(crate) fn pending_sqlite_foreign_keys(
+        &self,
+    ) -> impl Iterator<Item = (&FullName, &ConstraintName)> {
+        self.constraints.pending_sqlite_foreign_keys()
+    }
+
+    pub(crate) fn pending_sqlite_inline_foreign_keys(
+        &self,
+    ) -> impl Iterator<Item = (&FullName, DependencyIdentity)> {
+        self.columns.pending_sqlite_inline_foreign_keys(self.id)
+    }
+
+    #[cfg(test)]
     pub(crate) fn catalog_foreign_keys(
         &self,
     ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {
@@ -868,6 +897,7 @@ impl Table {
         }
         false
     }
+    #[cfg(test)]
     pub(crate) fn catalog_inline_foreign_keys(
         &self,
     ) -> impl Iterator<Item = &ForeignKeyColumnConstraint> {

@@ -268,6 +268,34 @@ impl ColumnCollection {
         self.inline_constraint_names().map(|(name, _)| name)
     }
 
+    pub(crate) fn new_inline_foreign_keys<'a>(
+        &'a self,
+        previous: Option<&'a Self>,
+        table: TableId,
+    ) -> impl Iterator<Item = (DependencyIdentity, &'a ForeignKeyColumnConstraint)> + 'a {
+        self.inline_foreign_keys().filter_map(move |key| {
+            let identity = key.dependency_identity(table)?;
+            if previous.is_some_and(|previous| {
+                previous
+                    .inline_foreign_keys()
+                    .filter_map(|key| key.dependency_identity(table))
+                    .any(|old| old == identity)
+            }) {
+                return None;
+            }
+            Some((identity, key))
+        })
+    }
+
+    pub(crate) fn pending_sqlite_inline_foreign_keys(
+        &self,
+        table: TableId,
+    ) -> impl Iterator<Item = (&FullName, DependencyIdentity)> {
+        self.inline_foreign_keys().filter_map(move |key| {
+            Some((key.pending_sqlite_name()?, key.dependency_identity(table)?))
+        })
+    }
+
     pub(crate) fn inline_foreign_key_dependency_identities(
         &self,
         table: TableId,

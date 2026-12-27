@@ -30,6 +30,7 @@ use std::collections::BTreeMap;
 #[case::numeric("CASE WHEN $1 THEN 1 ELSE 2.5 END", "numeric", Some(true))]
 // Timed-out numeric_reverse case removed in 0bc58515b0bdb0ff117a669d9d65b9bc4de8159f.
 #[case::unknown_string("CASE WHEN $1 THEN '2' ELSE 1 END", "int4", Some(true))]
+// Timed-out null_branch case removed in 3ccba8069ca628d8946ee6beabc6f7a6e8fecb47.
 #[case::omitted_else("CASE WHEN $1 THEN 1 END", "int4", Some(false))]
 #[case::all_null("CASE WHEN $1 THEN NULL ELSE NULL END", "text", Some(false))]
 #[case::all_strings("CASE WHEN $1 THEN 'a' ELSE 'b' END", "text", Some(true))]

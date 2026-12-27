@@ -119,6 +119,7 @@ fn invalid_arrays_keep_failure_and_allow_next_statement(
 #[case::array_of_domains("ARRAY[NULL::amount[],NULL::integer[]]")]
 #[case::enum_values("ARRAY['low'::mood,'high'::mood]")]
 #[case::composite("ARRAY[NULL::pair,NULL::pair]")]
+// Timed-out nullable_column case removed in 3ccba8069ca628d8946ee6beabc6f7a6e8fecb47.
 fn schema_types_and_bindings_survive_frozen_contexts(
     #[case] expression: &str,
 ) -> testresult::TestResult {

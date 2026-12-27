@@ -297,7 +297,7 @@ impl ForeignKeyTarget {
             && let Some((_, definition)) = context.get_table_by_id(id)
         {
             let definition = definition.clone();
-            let (columns, valid) = TableDeclaration::Alter(&definition)
+            let (columns, valid) = TableDeclaration::from_catalog_table(&definition)
                 .resolve_reference_columns(context, requested, explicit)?;
             Ok((Some(columns), valid))
         } else {

@@ -61,7 +61,7 @@ impl Constraint {
             context,
             table,
             &scope,
-            definition.map(TableDeclaration::Alter),
+            definition.map(TableDeclaration::from_catalog_table),
         )?;
         Ok(Some(Self::Exclusion(Box::new(value))))
     }

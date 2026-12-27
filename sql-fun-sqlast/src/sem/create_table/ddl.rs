@@ -709,7 +709,7 @@ impl CreateTable {
                     context,
                     self.name(),
                     &scope,
-                    Some(TableDeclaration::Create(self)),
+                    Some(TableDeclaration::from_create_table(self)),
                 )?;
                 self.record_declared_constraint(&Constraint::Exclusion(Box::new(exclusion)))?;
             }
@@ -828,7 +828,7 @@ impl CreateTable {
                 context,
                 &requested,
                 explicit.as_deref(),
-                TableDeclaration::Create(self),
+                TableDeclaration::from_create_table(self),
                 true,
             )?;
             let referenced_column = match columns.as_deref() {
@@ -893,7 +893,7 @@ impl CreateTable {
             if let Some(constraint) = Constraint::from_ast_declared_foreign_key(
                 definition,
                 context,
-                TableDeclaration::Create(table),
+                TableDeclaration::from_create_table(table),
             )? {
                 table.record_declared_constraint(&constraint)?;
             }

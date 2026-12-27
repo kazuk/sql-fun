@@ -19,6 +19,14 @@ pub(crate) enum TableDeclaration<'a> {
 }
 
 impl<'a> TableDeclaration<'a> {
+    pub(crate) const fn from_create_table(table: &'a CreateTable) -> Self {
+        Self::Create(table)
+    }
+
+    pub(crate) const fn from_catalog_table(table: &'a Table) -> Self {
+        Self::Alter(table)
+    }
+
     const fn constraints(self) -> &'a HashMap<ConstraintName, Constraint> {
         match self {
             Self::Create(table) => table.constraints(),

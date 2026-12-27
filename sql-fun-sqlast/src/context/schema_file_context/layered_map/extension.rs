@@ -1,5 +1,6 @@
 //! Keep installation overrides and storage identity private to extension lookup.
 use crate::{
+    catalog_objects::Extension,
     context::{
         ExtensionDefinition, FrozenBaseContext, NamedCatalogKind,
         schema_file_context::layered_map::{
@@ -7,7 +8,7 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{CreateExtension, SourcePathWithSpan},
+    sem::SourcePathWithSpan,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -33,7 +34,7 @@ impl ExtensionId {
 #[derive(Debug, Clone)]
 struct ExtensionBinding {
     id: ExtensionId,
-    declaration: Option<CreateExtension>,
+    declaration: Option<Extension>,
     schema: Option<String>,
 }
 
@@ -74,13 +75,13 @@ impl ExtensionCatalog {
             binding.schema.as_deref(),
         ))
     }
-    pub(in crate::context) fn create(&mut self, declaration: &CreateExtension) {
+    pub(in crate::context) fn create(&mut self, declaration: Extension) {
         self.0.insert(
             &declaration.name().to_owned(),
             ExtensionBinding {
                 id: ExtensionId::allocate(),
-                declaration: Some(declaration.clone()),
                 schema: declaration.schema().map(str::to_owned),
+                declaration: Some(declaration),
             },
         );
     }

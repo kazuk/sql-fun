@@ -1,6 +1,7 @@
 use crate::{
+    catalog_objects::Extension,
     names::FullName,
-    sem::{CreateExtension, ExtensionMembershipChange, Kind, OwnershipIdentity},
+    sem::{ExtensionMembershipChange, Kind, OwnershipIdentity},
 };
 
 /// Read the kind at an exact qualified identity, without search-path expansion.
@@ -20,15 +21,12 @@ pub trait ObjectInfoRead {
 
 /// Retained description of an effective extension catalog entry.
 pub struct ExtensionDefinition<'a> {
-    declaration: Option<&'a CreateExtension>,
+    declaration: Option<&'a Extension>,
     schema: Option<&'a str>,
 }
 
 impl<'a> ExtensionDefinition<'a> {
-    pub(crate) const fn new(
-        declaration: Option<&'a CreateExtension>,
-        schema: Option<&'a str>,
-    ) -> Self {
+    pub(crate) const fn new(declaration: Option<&'a Extension>, schema: Option<&'a str>) -> Self {
         Self {
             declaration,
             schema,
@@ -37,7 +35,7 @@ impl<'a> ExtensionDefinition<'a> {
 
     /// SQL declaration of this extension, if retained.
     #[must_use]
-    pub const fn declaration(&self) -> Option<&'a CreateExtension> {
+    pub const fn declaration(&self) -> Option<&'a Extension> {
         self.declaration
     }
 

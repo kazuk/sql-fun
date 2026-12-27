@@ -9,7 +9,7 @@ use crate::{
 
 use crate::{
     context::{FrozenBaseContext, SchemaFileContext},
-    names::{FullName, TableName, ViewName},
+    names::{FullName, ViewName},
     sem::TriggerIdentity,
 };
 pub(crate) const CREATE_AUDIT: &str =
@@ -35,15 +35,6 @@ pub(crate) fn apply(
     sql: &str,
 ) -> Result<AstAndContextPair<SchemaFileContext>, AnalysisError> {
     statements::apply(context, sql, Dialect::postgres())
-}
-pub(crate) fn table_trigger_count(context: &FrozenBaseContext) -> usize {
-    let target = FullName::with_schema("public", "items");
-    context
-        .get_table(&TableName::from(target.clone()))
-        .unwrap()
-        .triggers()
-        .resolve(context, &target)
-        .len()
 }
 pub(crate) fn active_count(context: &FrozenBaseContext) -> usize {
     let target = FullName::with_schema("public", "item_view");

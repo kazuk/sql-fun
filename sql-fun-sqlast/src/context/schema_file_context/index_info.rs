@@ -5,7 +5,7 @@ use crate::{
     catalog_objects::{Index, Table},
     context::{
         BaseParseContext, FrozenBaseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead,
-        ParseContext, SchemaFileContext, TableInfoRead,
+        ParseContext, SchemaFileContext, TableInfoRead, TablespaceInfoRead, TablespaceInfoWrite,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
         },
@@ -266,17 +266,39 @@ impl SchemaFileContext {
             } else {
                 index.tablespace()
             };
-            let Some(placement) = self.resolve_creation_tablespace(
-                declared,
-                temporary,
-                inherited,
-                index.target().is_partitioned(),
-            )?
-            else {
-                return Ok(());
+            let placement = match index.placement() {
+                Some(id) => id,
+                None => {
+                    let Some(id) = self.resolve_creation_tablespace(
+                        declared,
+                        temporary,
+                        inherited,
+                        index.target().is_partitioned(),
+                    )?
+                    else {
+                        return Ok(());
+                    };
+                    id
+                }
             };
             self.register_index_dependencies(index)?;
             self.place_relation(DependencyIdentity::Index(index.id()), placement);
+        }
+        self.inner.catalog.store_index(index);
+        Ok(())
+    }
+
+    pub(super) fn store_updated_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
+        let identity = DependencyIdentity::Index(index.id());
+        let placement = self.relation_tablespace(&identity);
+        self.inner.catalog.clear_dependency_sources(&identity);
+        if self.dialect() == Dialect::sqlite() {
+            self.register_sqlite_index_ownership(index)?;
+        } else if self.dialect() == Dialect::postgres() {
+            self.register_index_dependencies(index)?;
+        }
+        if let Some(placement) = placement {
+            self.place_relation(identity, placement);
         }
         self.inner.catalog.store_index(index);
         Ok(())
@@ -749,7 +771,7 @@ mod test_index_dependencies {
             context.dependency_targets(&constant),
             &[
                 DependencyIdentity::Table(table_id),
-                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT),
+                DependencyIdentity::Tablespace(TablespaceId::PG_DEFAULT),
             ]
         );
         for sql in [

@@ -5046,7 +5046,6 @@ impl SchemaFileContext {
         for (name, table) in tables.into_values() {
             self.inner.catalog.store_table(&name, &table);
         }
-        self.inner.catalog.clear_dependency_sources(&original);
         if let Some((previous, id)) = owner {
             let next = ConstraintName::from(new.name().as_str());
             self.inner
@@ -5054,7 +5053,7 @@ impl SchemaFileContext {
                 .move_constraint_edges(id, &previous, &next);
         }
         self.inner.catalog.indexes.rekey(old, new)?;
-        self.store_created_index(replacement)?;
+        self.store_updated_index(replacement)?;
         Ok(())
     }
 
@@ -6231,7 +6230,7 @@ mod tests {
             &[
                 owner,
                 DependencyIdentity::Table(id),
-                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+                DependencyIdentity::Tablespace(TablespaceId::PG_DEFAULT)
             ],
         );
         Ok(())
@@ -6255,7 +6254,7 @@ mod tests {
             &[
                 owner.clone(),
                 DependencyIdentity::Table(id),
-                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+                DependencyIdentity::Tablespace(TablespaceId::PG_DEFAULT)
             ]
         );
 
@@ -6267,7 +6266,7 @@ mod tests {
             &[
                 owner.clone(),
                 DependencyIdentity::Table(id),
-                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+                DependencyIdentity::Tablespace(TablespaceId::PG_DEFAULT)
             ]
         );
         assert_eq!(
@@ -6314,7 +6313,7 @@ mod tests {
             &[
                 owner.clone(),
                 DependencyIdentity::Table(id),
-                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+                DependencyIdentity::Tablespace(TablespaceId::PG_DEFAULT)
             ]
         );
 
@@ -6373,7 +6372,7 @@ mod tests {
             &[
                 owner.clone(),
                 DependencyIdentity::Table(id),
-                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT)
+                DependencyIdentity::Tablespace(TablespaceId::PG_DEFAULT)
             ]
         );
         let history = definition.alter_statements();

@@ -7,8 +7,8 @@ use crate::{
         Access, AlterCommand, AlterEnum, AlterFunction, AlterOwner, AlterProcedure, AlterRelation,
         AlterRelationKind, AlterSequence, AlterTypeSettings, BooleanExpr, BooleanOperator, Call,
         CallKind, Case, CaseArm, Cast, CastTarget, Change as EventTriggerChange, Collate, Comment,
-        CompositeType, CreateOperator, CreateRule, CreateTablespace, CreateTrigger, CreateType,
-        CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropCollation,
+        CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
+        DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropCollation,
         DropExtension, DropFunction, DropIndex, DropMaterializedView, DropProcedure, DropRule,
         DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType,
         EventTrigger, Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer,
@@ -16,10 +16,9 @@ use crate::{
         ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind,
         Order, Parameter, ProcedureChange, Query, RenameSchema, Role, RoleMembership, Sequence,
         Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
-        TableConstraint, TablespaceAction, TablespaceStatement, TransformTarget, TruthTest,
-        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
-        UserMapping, VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption,
-        Window,
+        TableConstraint, TablespaceStatement, TransformTarget, TruthTest, TryCollectFromWithTokens,
+        TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
+        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
         create_language::CreateLanguage,
@@ -931,43 +930,15 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             syn::NodeKind::CreateTableSpaceStmt => {
                 let create = statement_payload(value.as_create_table_space_stmt())?;
-                let owner = create
-                    .get_owner()
-                    .as_inner()
-                    .as_ref()
-                    .map(Role::try_from)
-                    .transpose()?;
-                let options =
-                    SyntaxOption::try_collect_from_with_tokens(create.get_options(), tokens)?;
-                Ok(Self::Tablespace(Box::new(TablespaceStatement::new(
-                    create.get_tablespacename(),
-                    TablespaceAction::Create(CreateTablespace::new(
-                        owner,
-                        create.get_location(),
-                        options,
-                    )),
-                ))))
+                TablespaceStatement::from_create(&create, tokens).map(Self::tablespace)
             }
             syn::NodeKind::AlterTableSpaceOptionsStmt => {
                 let alter = statement_payload(value.as_alter_table_space_options_stmt())?;
-                let options =
-                    SyntaxOption::try_collect_from_with_tokens(alter.get_options(), tokens)?;
-                let action = if alter.get_is_reset() {
-                    TablespaceAction::ResetOptions(options)
-                } else {
-                    TablespaceAction::SetOptions(options)
-                };
-                Ok(Self::Tablespace(Box::new(TablespaceStatement::new(
-                    alter.get_tablespacename(),
-                    action,
-                ))))
+                TablespaceStatement::from_options(&alter, tokens).map(Self::tablespace)
             }
             syn::NodeKind::DropTableSpaceStmt => {
                 let drop = statement_payload(value.as_drop_table_space_stmt())?;
-                Ok(Self::Tablespace(Box::new(TablespaceStatement::new(
-                    drop.get_tablespacename(),
-                    TablespaceAction::Drop(drop.get_missing_ok()),
-                ))))
+                Ok(Self::tablespace(TablespaceStatement::from_drop(&drop)))
             }
             syn::NodeKind::CreateAmStmt => {
                 let method = statement_payload(value.as_create_am_stmt())?;
@@ -1083,14 +1054,7 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                     alter_owner.get_object_type().as_inner(),
                     Some(syn::ObjectType::ObjectTablespace)
                 ) {
-                    let name = required(alter_owner.get_object().as_inner(), "tablespace name")?;
-                    let name = required(name.as_string().as_inner(), "tablespace identifier")?;
-                    let owner =
-                        required(alter_owner.get_newowner().as_inner(), "tablespace owner")?;
-                    return Ok(Self::Tablespace(Box::new(TablespaceStatement::new(
-                        name.get_sval(),
-                        TablespaceAction::Owner(Role::try_from(&owner)?),
-                    ))));
+                    return TablespaceStatement::from_owner(&alter_owner).map(Self::tablespace);
                 }
                 Ok(Self::alter_owner(AlterOwner::try_from_with_tokens(
                     &alter_owner,
@@ -1138,10 +1102,7 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                     rename.get_rename_type().as_inner(),
                     Some(syn::ObjectType::ObjectTablespace)
                 ) {
-                    return Ok(Self::Tablespace(Box::new(TablespaceStatement::new(
-                        rename.get_subname(),
-                        TablespaceAction::Rename(rename.get_newname()),
-                    ))));
+                    return Ok(Self::tablespace(TablespaceStatement::from_rename(&rename)));
                 }
                 Self::from_rename_stmt(&rename, tokens)
             }
@@ -1350,6 +1311,10 @@ impl StatementNode {
             }
             _ => unexpected_statement(),
         }
+    }
+
+    fn tablespace(value: TablespaceStatement) -> Self {
+        Self::Tablespace(Box::new(value))
     }
 
     fn from_rename_stmt(

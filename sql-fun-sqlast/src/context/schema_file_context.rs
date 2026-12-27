@@ -2003,7 +2003,17 @@ impl SchemaCatalog {
     }
 }
 
-impl BaseParseContext for SchemaCatalog {
+impl crate::context::TablespaceInfoRead for SchemaCatalog {
+    fn relation_tablespace(&self, relation: &DependencyIdentity) -> Option<TablespaceId> {
+        self.dependency_targets(relation).iter().find_map(|target| {
+            if let DependencyIdentity::Tablespace(id) = target {
+                Some(*id)
+            } else {
+                None
+            }
+        })
+    }
+
     fn tablespace_by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
         self.tablespaces.by_id(id)
     }
@@ -2011,7 +2021,9 @@ impl BaseParseContext for SchemaCatalog {
     fn tablespace(&self, name: &str) -> Option<&Tablespace> {
         self.tablespaces.get(name)
     }
+}
 
+impl BaseParseContext for SchemaCatalog {
     fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
         self.base.visit_schema_keys(visit);
         self.visit_local_names(&mut |kind, name| match kind {
@@ -2614,7 +2626,7 @@ mod test_parameter_type_hint_write {
     }
 }
 
-impl ParseContext for SchemaFileContext {
+impl crate::context::TablespaceInfoWrite for SchemaFileContext {
     fn configured_tablespace(&self, temporary: bool) -> Option<TablespaceId> {
         self.replayed_tablespace(temporary)
     }
@@ -2628,7 +2640,9 @@ impl ParseContext for SchemaFileContext {
         self.inner.catalog.tablespaces.apply(statement, source)?;
         Ok(self)
     }
+}
 
+impl ParseContext for SchemaFileContext {
     fn install_collation(mut self, definition: &CollationDefinition) -> Self {
         let collation = Collation::from_definition(definition, &self);
         self.inner.catalog.collations.install(collation);

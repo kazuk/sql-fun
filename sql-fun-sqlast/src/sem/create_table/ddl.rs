@@ -649,6 +649,7 @@ impl CreateTable {
         Self::resolve_ast_checks(ast, context, &mut table, names)?;
         table.validate_partition_constraints(context)?;
         table.validate_generated_sequences(context)?;
+        table.bind_placement(context)?;
         Ok(table)
     }
 

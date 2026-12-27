@@ -36,7 +36,7 @@ impl TablespaceCatalog {
     pub(crate) fn postgres_builtins() -> Self {
         let mut catalog = Self::default();
         for (id, name) in [
-            (TablespaceId::DATABASE_DEFAULT, "pg_default"),
+            (TablespaceId::PG_DEFAULT, "pg_default"),
             (TablespaceId::GLOBAL, "pg_global"),
         ] {
             let definition = Tablespace::builtin(id, name);
@@ -112,7 +112,7 @@ impl TablespaceCatalog {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{BaseParseContext, ParseContext},
+        context::{ParseContext, TablespaceInfoRead},
         test_helpers::{apply, postgres, schema_creation_child},
     };
 

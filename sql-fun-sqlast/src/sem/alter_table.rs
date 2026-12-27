@@ -24,7 +24,7 @@ use crate::{
         CreateTable, CreateView, DefaultColumnConstraint, IndexStorageChange, Kind,
         OwnerSpecification, ParseContext, ReplicaIdentityChange, ReplicaIdentityOutcome,
         RowSecurityChange, RowSecurityOutcome, SemScalarExpr, SemanticVisitor, SourcePathWithSpan,
-        TableAlterRequest, ViewId,
+        TableAlterRequest, TablespaceReference, ViewId,
         problem::{CreationProblem, ViewProblem},
     },
 };
@@ -804,6 +804,8 @@ pub struct AlterView {
     rejected: Option<Box<(ViewAlterRejection, Statement)>>,
     #[getter(skip)]
     bulk_targets: Option<Vec<ViewId>>,
+    bulk_source: Option<TablespaceReference>,
+    bulk_owners: Vec<OwnerSpecification>,
     view: Option<ViewId>,
     #[getter(skip)]
     ineligible_relation: Option<FullName>,
@@ -908,6 +910,8 @@ impl AlterView {
             view,
             rejected: None,
             bulk_targets: None,
+            bulk_source: None,
+            bulk_owners: Vec::new(),
             ineligible_relation: ineligible_relation.cloned(),
             commands: commands.to_vec(),
             source_location: source.cloned(),
@@ -916,16 +920,20 @@ impl AlterView {
 
     pub(crate) fn move_all(
         targets: Vec<ViewId>,
-        destination: &str,
+        from: TablespaceReference,
+        destination: TablespaceReference,
+        owners: Vec<OwnerSpecification>,
         source: Option<&SourcePathWithSpan>,
     ) -> Self {
         let mut change = Self::new(
             None,
             None,
-            &[AlterObjSubCommand::SetTablespace(destination.to_owned())],
+            &[AlterObjSubCommand::SetTablespace(destination)],
             source,
         );
         change.bulk_targets = Some(targets);
+        change.bulk_source = Some(from);
+        change.bulk_owners = owners;
         change
     }
 
@@ -975,7 +983,7 @@ pub enum AlterObjSubCommand {
     DropCluster,
     SetUnlogged(bool),
     DropOids,
-    SetTablespace(String),
+    SetTablespace(TablespaceReference),
     /// INHERIT or NO INHERIT.
     Inheritance(Box<InheritanceChange>),
     /// Attach, detach or finalize a partition.
@@ -1210,6 +1218,7 @@ impl AlterObjSubCommand {
     pub(super) fn declaration_can_apply(&self) -> bool {
         match self {
             Self::Rejected(_) | Self::RejectedDefaultTarget(_) => false,
+            Self::SetTablespace(reference) => reference.id().is_some(),
             Self::Partition(change) => change.applicable(),
             Self::Inheritance(change) => *change.applicable(),
             Self::TypedTable(change) => *change.applicable(),

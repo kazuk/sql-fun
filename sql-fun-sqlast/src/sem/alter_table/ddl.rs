@@ -16,7 +16,7 @@ use crate::{
         ColumnCollection, ColumnDefinition, Constraint, DefaultColumnConstraint, ForeignAction,
         ForeignAlterProblem, FromClause, IndexStorageChange, IndexStorageParameter,
         OwnerSpecification, ResolutionFailure, ScalarAnalysisContext, SemScalarExpr,
-        SourcePathWithSpan, ViewAlterRejection, WithClause,
+        SourcePathWithSpan, TablespaceReference, ViewAlterRejection, WithClause,
         create_foreign_table::ActionResult,
         problem::{IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
@@ -366,7 +366,10 @@ impl AlterObjSubCommand {
             AstAlterOperation::DropOids => return Ok(Self::DropOids),
             AstAlterOperation::SetLogged => return Ok(Self::SetUnlogged(false)),
             AstAlterOperation::SetUnlogged => return Ok(Self::SetUnlogged(true)),
-            AstAlterOperation::SetTablespace => return Ok(Self::SetTablespace(ast.name().clone())),
+            AstAlterOperation::SetTablespace => {
+                return TablespaceReference::destination(ast.name(), context)
+                    .map(Self::SetTablespace);
+            }
             AstAlterOperation::SetAccessMethod => return Self::table_method(ast.name(), context),
             AstAlterOperation::SetRelOptions => return Self::storage_parameters(ast, false),
             AstAlterOperation::ResetRelOptions => return Self::storage_parameters(ast, true),

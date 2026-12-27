@@ -28,6 +28,7 @@ mod search_path;
 mod sequence_info;
 mod source;
 mod table_info;
+mod tablespace_info;
 mod text_search_configuration_info;
 mod text_search_dictionary_info;
 mod text_search_parser_info;
@@ -40,9 +41,8 @@ mod view_info;
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
-use crate::{
-    catalog_objects::TablespaceId, context::dependency::DependencyIdentity, sem::TablespaceChange,
-};
+pub use self::tablespace_info::{TablespaceInfoRead, TablespaceInfoWrite};
+use crate::context::dependency::DependencyIdentity;
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};
@@ -151,7 +151,8 @@ use ::sql_fun_core::analysis_problem::AnalysisProblem;
 /// initialization; a frozen catalog does not supply their configuration.
 ///
 pub trait ParseContext:
-    ParameterTypeHintRead
+    TablespaceInfoWrite
+    + ParameterTypeHintRead
     + ParameterTypeHintWrite
     + RuleInfoWrite
     + EventTriggerInfoWrite
@@ -722,7 +723,7 @@ where
         )? {
             return Ok(self);
         }
-        let indexes = if self.dialect() == Dialect::postgres() {
+        let mut indexes = if self.dialect() == Dialect::postgres() {
             create_table.declared_indexes(&name)?
         } else {
             Vec::new()
@@ -743,33 +744,14 @@ where
             }
         }
         let placement = if self.dialect() == Dialect::postgres() {
-            let inherited = match create_table.partition_parent() {
-                Some(parent) => self.relation_tablespace(parent),
-                None => None,
-            };
-            let Some(placement) = self.resolve_creation_tablespace(
-                create_table.tablespace(),
-                create_table.temporary(),
-                inherited,
-                create_table.is_partitioned(),
-            )?
-            else {
+            let placement = create_table.definition().resolve_placement(&mut self)?.id();
+            let mut indexes_valid = true;
+            for index in &mut indexes {
+                indexes_valid &= index.bind_placement(create_table.temporary(), &mut self)?;
+            }
+            let Some(placement) = placement.filter(|_| indexes_valid) else {
                 return Ok(self);
             };
-            for index in &indexes {
-                if index.tablespace().is_some()
-                    && self
-                        .resolve_creation_tablespace(
-                            index.tablespace(),
-                            create_table.temporary(),
-                            None,
-                            index.target().is_partitioned(),
-                        )?
-                        .is_none()
-                {
-                    return Ok(self);
-                }
-            }
             Some(placement)
         } else {
             None
@@ -820,71 +802,6 @@ where
         let name = self.apply_default_schema(create_function.name())?;
         self.apply_create_function_impl(&name, create_function, preserves_rows)
     }
-
-    /// Explicit default placement configured by the current schema input.
-    fn configured_tablespace(&self, _temporary: bool) -> Option<TablespaceId> {
-        None
-    }
-
-    /// Resolve a placement clause or apply the current relation default.
-    fn resolve_tablespace(
-        &mut self,
-        declared: Option<&str>,
-        temporary: bool,
-        inherited: Option<TablespaceId>,
-    ) -> Result<Option<TablespaceId>, AnalysisError> {
-        let id = if let Some(name) = declared {
-            let Some(tablespace) = self.tablespace(name) else {
-                self.report_analysis_problem(AnalysisProblem::Tablespace(format!(
-                    "tablespace {name:?} does not exist"
-                )))?;
-                return Ok(None);
-            };
-            tablespace.id()
-        } else {
-            match inherited {
-                Some(id) if id != TablespaceId::DATABASE_DEFAULT => id,
-                _ => self
-                    .configured_tablespace(temporary)
-                    .unwrap_or(TablespaceId::DATABASE_DEFAULT),
-            }
-        };
-        if id == TablespaceId::GLOBAL {
-            self.report_analysis_problem(AnalysisProblem::Tablespace(
-                "only shared relations can be placed in pg_global".to_owned(),
-            ))?;
-            return Ok(None);
-        }
-        Ok(Some(id))
-    }
-
-    /// Resolve creation placement and reject the database default when
-    /// a partitioned relation explicitly selects it.
-    fn resolve_creation_tablespace(
-        &mut self,
-        declared: Option<&str>,
-        temporary: bool,
-        inherited: Option<TablespaceId>,
-        partitioned: bool,
-    ) -> Result<Option<TablespaceId>, AnalysisError> {
-        let placement = self.resolve_tablespace(declared, temporary, inherited)?;
-        if partitioned
-            && placement == Some(TablespaceId::DATABASE_DEFAULT)
-            && (declared.is_some() || self.configured_tablespace(temporary).is_some())
-        {
-            self.report_analysis_problem(AnalysisProblem::Tablespace(
-                "cannot specify default tablespace for partitioned relations".to_owned(),
-            ))?;
-            return Ok(None);
-        }
-        Ok(placement)
-    }
-
-    /// Place a published relation in its effective tablespace.
-    fn place_relation(&mut self, _member: DependencyIdentity, _tablespace: TablespaceId) {}
-
-    /// Apply a validated PostgreSQL tablespace statement.
-    fn apply_tablespace(self, statement: &TablespaceChange) -> Result<Self, AnalysisError>;
 
     /// apply `set` statement to current schema
     fn apply_variable_set(self, variable_set: &VariableSet) -> Result<Self, AnalysisError>;

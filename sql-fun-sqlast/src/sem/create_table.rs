@@ -16,7 +16,7 @@ pub(crate) use self::{
     generated_sequences::GeneratedSequences,
     relation::{InheritanceSource, InheritedDeclarations, Relation, Strategy},
 };
-use crate::names::ConstraintName;
+use crate::{names::ConstraintName, sem::TablespaceReference};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -545,6 +545,7 @@ pub struct CreateTable {
     cluster_on: Option<String>,
     access_method: Option<String>,
     relation: Option<Box<relation::Relation>>,
+    placement: Option<TablespaceReference>,
     partitioned: bool,
     partition: bool,
     row_security_enabled: bool,
@@ -975,6 +976,7 @@ impl CreateTable {
             cluster_on: Default::default(),
             access_method: None,
             relation: None,
+            placement: None,
             partitioned: false,
             partition: false,
             row_security_enabled: false,
@@ -988,6 +990,36 @@ impl CreateTable {
             temporary,
             source: source.clone(),
         }
+    }
+
+    pub(crate) fn bind_placement(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if context.dialect() == Dialect::postgres() {
+            self.placement = Some(self.resolve_placement(context)?);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn resolve_placement(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<TablespaceReference, AnalysisError> {
+        if let Some(placement) = &self.placement {
+            return Ok(placement.clone());
+        }
+        let inherited = match self.partition_parent() {
+            Some(parent) => context.relation_tablespace(parent),
+            None => None,
+        };
+        TablespaceReference::for_creation(
+            self.tablespace(),
+            self.temporary(),
+            inherited,
+            self.is_partitioned(),
+            context,
+        )
     }
 
     pub(crate) fn declared_indexes(
@@ -1381,7 +1413,7 @@ impl CreateTable {
             AlterObjSubCommand::DropCluster => self.cluster_on = None,
             AlterObjSubCommand::DropOids => (),
             AlterObjSubCommand::SetUnlogged(value) => self.set_unlogged(*value),
-            AlterObjSubCommand::SetTablespace(name) => self.set_tablespace(name),
+            AlterObjSubCommand::SetTablespace(name) => self.set_tablespace(name.name()),
             AlterObjSubCommand::SetAccessMethod(Ok(method)) => {
                 self.retain_access_method(method.clone())
             }

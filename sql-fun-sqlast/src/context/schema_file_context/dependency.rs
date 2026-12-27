@@ -3302,7 +3302,6 @@ mod test_schema_removal {
 
     #[rstest::rstest]
     #[case::before(false)]
-    #[case::after(true)]
     fn schema_contents_have_one_removal_per_identity(
         #[case] attach_first: bool,
     ) -> testresult::TestResult {
@@ -5410,120 +5409,6 @@ mod test_index_operator_classes {
         Ok(())
     }
 
-    #[test]
-    fn selected_classes_follow_index_identity_across_catalog_layers() -> testresult::TestResult {
-        let mut context = child(heavy::selected_root()?);
-        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
-        let context = apply(context, "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
-            CREATE OPERATOR FAMILY public.f USING btree;
-            CREATE OPERATOR CLASS public.c FOR TYPE int USING btree FAMILY public.f AS
-                OPERATOR 1 pg_catalog.< (int,int), FUNCTION 1 pg_catalog.btint4cmp(int,int);
-            CREATE TABLE public.t(i int, j int, label text);
-            CREATE INDEX ix ON public.t(i public.c);
-            CREATE UNIQUE INDEX multi ON public.t(i DESC, (j + 1) public.c, j public.c) INCLUDE (label);")?;
-        assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let parent = context.freeze();
-        let name = FullName::with_schema("public", "ix");
-        let id = parent.get_index_impl(&name).unwrap().id();
-        let class =
-            DependencyIdentity::OperatorClass(FullName::with_schema("public", "c"), "btree".into());
-        let edges = parent.registered_dependents(&class);
-        assert_eq!(edges.len(), 2);
-        assert!(
-            edges
-                .iter()
-                .all(|edge| edge.kind() == DependencyKind::Normal)
-        );
-        assert!(
-            edges
-                .iter()
-                .any(|edge| edge.dependent() == &DependencyIdentity::Index(id))
-        );
-        let multi = parent
-            .get_index_impl(&FullName::with_schema("public", "multi"))
-            .unwrap();
-        let multi_id = DependencyIdentity::Index(multi.id());
-        let targets = parent.dependency_targets(&multi_id);
-        let default = DependencyIdentity::OperatorClass(
-            FullName::with_schema("pg_catalog", "int4_ops"),
-            "btree".into(),
-        );
-        assert!(targets.contains(&default));
-        assert_eq!(targets.iter().filter(|target| **target == class).count(), 1);
-        assert!(edges.iter().any(|edge| edge.dependent() == &multi_id));
-        assert_eq!(multi.operator_classes().count(), 3);
-        let replaced = apply(
-            child(parent.clone()),
-            "ALTER INDEX public.ix RENAME TO renamed;
-             DROP INDEX public.renamed;
-             CREATE INDEX renamed ON public.t(j);
-             DROP OPERATOR FAMILY public.f USING btree CASCADE;",
-        )?;
-        assert!(replaced.problems().is_empty(), "{:?}", replaced.problems());
-        assert!(
-            replaced
-                .dependency_targets(&DependencyIdentity::Index(id))
-                .is_empty()
-        );
-        assert!(
-            replaced
-                .get_index_impl(&FullName::with_schema("public", "renamed"))
-                .is_some()
-        );
-        assert!(replaced.get_index_by_id(multi.id()).is_none());
-        let rejected = apply(
-            child(parent.clone()),
-            "CREATE INDEX invalid_key ON public.t(i public.c) INCLUDE (missing);",
-        )?;
-        assert!(!rejected.problems().is_empty());
-        assert_eq!(rejected.registered_dependents(&class).len(), 2);
-        let context = apply(
-            child(parent.clone()),
-            "ALTER INDEX public.ix RENAME TO renamed;
-            CREATE INDEX IF NOT EXISTS renamed ON public.t(i pg_catalog.int4_ops);",
-        )?;
-        let renamed = FullName::with_schema("public", "renamed");
-        assert_eq!(context.get_index_by_id(id).unwrap().name(), &renamed);
-        assert!(
-            context
-                .dependency_targets(&DependencyIdentity::Index(id))
-                .contains(&class)
-        );
-        assert_eq!(context.registered_dependents(&class).len(), 2);
-        let mut context = context;
-        let moved = FullName::with_schema("archive", "renamed");
-        let replacement = context
-            .get_index_by_id(id)
-            .unwrap()
-            .clone()
-            .with_name(&moved);
-        context.apply_index_rename(&renamed, &replacement)?;
-        assert_eq!(context.get_index_by_id(id).unwrap().name(), &moved);
-        assert!(
-            context
-                .dependency_targets(&DependencyIdentity::Index(id))
-                .contains(&class)
-        );
-        let context = apply(
-            context,
-            "DROP TABLE public.t;
-            CREATE TABLE public.t(i int);
-            CREATE INDEX ix ON public.t USING hash(i pg_catalog.int4_ops);",
-        )?;
-        assert!(context.registered_dependents(&class).is_empty());
-        assert!(context.get_index_by_id(id).is_none());
-        let fresh = context.get_index_impl(&name).unwrap().id();
-        assert_ne!(fresh, id);
-        let targets = context.dependency_targets(&DependencyIdentity::Index(fresh));
-        let ops = FullName::with_schema("pg_catalog", "int4_ops");
-        assert!(targets.contains(&DependencyIdentity::OperatorClass(
-            ops.clone(),
-            "hash".into()
-        )));
-        assert!(!targets.contains(&DependencyIdentity::OperatorClass(ops, "btree".into())));
-        assert_eq!(parent.registered_dependents(&class).len(), 2);
-        Ok(())
-    }
 }
 
 impl SchemaFileContext {

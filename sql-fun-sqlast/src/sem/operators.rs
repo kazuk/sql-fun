@@ -278,80 +278,6 @@ impl OperatorKind {
 }
 
 impl OperatorDefinition {
-    /// Operand placement shared by these overloads.
-    #[must_use]
-    pub const fn kind(&self) -> OperatorKind {
-        match self {
-            Self::Binary(_) => OperatorKind::Binary,
-            Self::LeftUnary(_) => OperatorKind::LeftUnary,
-            Self::RightUnary(_) => OperatorKind::RightUnary,
-        }
-    }
-
-    /// Borrow the binary overloads if present.
-    #[must_use]
-    pub const fn as_binary(&self) -> Option<&[BinaryOperatorDefinition]> {
-        self.binary_overloads()
-    }
-
-    pub(crate) const fn as_binary_mut(&mut self) -> Option<&mut Vec<BinaryOperatorDefinition>> {
-        match self {
-            Self::Binary(entries) => Some(entries),
-            _ => None,
-        }
-    }
-
-    /// Borrow the left unary overloads if present.
-    #[must_use]
-    pub const fn as_left_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
-        match self {
-            Self::LeftUnary(entries) => Some(entries.as_slice()),
-            _ => None,
-        }
-    }
-
-    /// Borrow the right unary overloads if present.
-    #[must_use]
-    pub const fn as_right_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
-        match self {
-            Self::RightUnary(entries) => Some(entries.as_slice()),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn as_right_unary_mut(&mut self) -> Option<&mut Vec<UnaryOperatorDefinition>> {
-        match self {
-            Self::RightUnary(entries) => Some(entries),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn visit_operands(
-        &self,
-        mut visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),
-    ) {
-        match self {
-            Self::Binary(overloads) => {
-                for overload in overloads {
-                    visit(
-                        Some(overload.left_arg_type()),
-                        Some(overload.right_arg_type()),
-                    );
-                }
-            }
-            Self::LeftUnary(overloads) => {
-                for overload in overloads {
-                    visit(Some(overload.arg_type()), None);
-                }
-            }
-            Self::RightUnary(overloads) => {
-                for overload in overloads {
-                    visit(None, Some(overload.arg_type()));
-                }
-            }
-        }
-    }
-
     pub(crate) fn single_declaration_name(&self) -> Option<&OperatorName> {
         fn shared_name<'a>(
             mut names: impl Iterator<Item = Option<&'a OperatorName>>,
@@ -382,25 +308,6 @@ impl OperatorDefinition {
         match self {
             Self::Binary(entries) => entries.is_empty(),
             Self::LeftUnary(entries) | Self::RightUnary(entries) => entries.is_empty(),
-        }
-    }
-
-    pub(crate) fn has_operands(
-        &self,
-        left: Option<&TypeReference>,
-        right: Option<&TypeReference>,
-    ) -> bool {
-        match (self, left, right) {
-            (Self::Binary(overloads), Some(left), Some(right)) => {
-                overloads.iter().any(|candidate| {
-                    candidate.left_arg_type() == left && candidate.right_arg_type() == right
-                })
-            }
-            (Self::LeftUnary(overloads), Some(arg), None)
-            | (Self::RightUnary(overloads), None, Some(arg)) => overloads
-                .iter()
-                .any(|candidate| candidate.arg_type() == arg),
-            _ => false,
         }
     }
 

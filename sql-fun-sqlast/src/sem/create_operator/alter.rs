@@ -402,7 +402,7 @@ mod tests {
         let mut references = FunctionReferences(Vec::new());
         statement.visit_references(&mut references)?;
         assert_eq!(references.0, [FullName::with_schema("public", "op")]);
-        let (identity, _) = statement.definition().expect("published operator");
+        let (identity, _, _) = statement.catalog_inputs().expect("published operator");
         let identity = identity.clone();
         let restriction = Some(Some(EstimatorSetting::written(&["rs".into()])));
         let join = Some(Some(EstimatorSetting::written(&[

@@ -15,9 +15,9 @@ use crate::{
     context::ParseContext,
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, AnalysisProblem, BinaryOperatorDefinition, ExactFunction,
-        OperatorDefinition, OperatorKind, OperatorLookupService, OwnershipIdentity,
-        SemanticVisitor, TypeReference, UnaryOperatorDefinition, operators::OperatorDependents,
+        AnalysisError, AnalysisProblem, BinaryOperatorDefinition, ExactFunction, OperatorKind,
+        OperatorLookupService, OwnershipIdentity, SemanticVisitor, TypeReference,
+        UnaryOperatorDefinition, operators::OperatorDependents,
         search_path::expand_operator_search_path,
     },
 };
@@ -479,28 +479,17 @@ impl CreateOperator {
         self.applicable
     }
 
-    pub(crate) fn definition(&self) -> Option<(&OperatorIdentity, OperatorDefinition)> {
+    pub(crate) fn catalog_inputs(&self) -> Option<(&OperatorIdentity, &TypeReference, bool)> {
         if !self.applicable {
             return None;
         }
         let identity = self.identity.as_ref()?;
         let implementation = self.implementation.as_ref()?.overload();
-        let result = implementation.ret_type().as_ref()?;
-        let definition = if let Some(left) = &identity.left {
-            OperatorDefinition::Binary(vec![BinaryOperatorDefinition::new(
-                left,
-                &identity.right,
-                result,
-                implementation.is_strict(),
-            )])
-        } else {
-            OperatorDefinition::RightUnary(vec![UnaryOperatorDefinition::new(
-                &identity.right,
-                result,
-                implementation.is_strict(),
-            )])
-        };
-        Some((identity, definition))
+        Some((
+            identity,
+            implementation.ret_type().as_ref()?,
+            implementation.is_strict(),
+        ))
     }
 
     pub(crate) fn declared_type_references(&self) -> impl Iterator<Item = &TypeReference> {

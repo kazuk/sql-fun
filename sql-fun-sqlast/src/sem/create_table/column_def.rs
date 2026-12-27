@@ -2,7 +2,7 @@ mod ddl;
 use crate::{
     ast::Dialect,
     context::dependency::DependencyIdentity,
-    names::{ColumnName, FullName as NamesFullName, TableName},
+    names::{ColumnName, ConstraintName, FullName as NamesFullName, TableName},
     sem::{
         AlterColumnType, AnalysisError, CatalogNameLookup, CollateColumnConstraint,
         ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint,
@@ -87,6 +87,59 @@ impl ColumnAttributes {
 }
 
 impl ColumnDefinition {
+    pub(super) fn index_inline_constraints(
+        &self,
+        column: usize,
+        locations: &mut std::collections::HashMap<ConstraintName, (usize, usize)>,
+        slots: &mut std::collections::HashMap<usize, (usize, usize)>,
+    ) {
+        for (index, item) in self.constraints.iter().enumerate() {
+            if let Some(key) = item.as_foreign_key()
+                && let Some(slot) = key.catalog_slot()
+            {
+                slots.insert(slot, (column, index));
+            }
+            if let Some(name) = item.catalog_constraint_name() {
+                locations.insert(name.into(), (column, index));
+            }
+        }
+    }
+
+    pub(super) fn inline_constraint_names(
+        &self,
+    ) -> impl Iterator<Item = (&str, &ColumnConstraint)> {
+        self.constraints
+            .iter()
+            .filter_map(|constraint| Some((constraint.catalog_constraint_name()?, constraint)))
+    }
+
+    pub(super) fn find_inline_foreign_key(
+        &self,
+        name: Option<&str>,
+        slot: Option<usize>,
+    ) -> Option<&ColumnConstraint> {
+        self.constraints.iter().find(|entry| {
+            entry.as_foreign_key().is_some_and(|key| {
+                slot.map_or_else(
+                    || key.name() == name,
+                    |slot| key.catalog_slot() == Some(slot),
+                )
+            })
+        })
+    }
+
+    pub(super) fn survives_as_non_generated(
+        &self,
+        context: &impl ParseContext,
+        change: &ColumnDrop,
+    ) -> bool {
+        !self.has_generation()
+            && self
+                .name()
+                .as_ref()
+                .is_some_and(|name| !change.matches_name(context, name))
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,

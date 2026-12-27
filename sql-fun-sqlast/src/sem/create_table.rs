@@ -33,10 +33,11 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnConstraint, ColumnConstraintTrait,
-        ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames, CreateIndex,
-        CreateSequence, ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr, Kind,
-        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId, SourcePathWithSpan,
-        TableDeclaration, TableExpression, TypeReference, problem::CreationProblem,
+        ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames,
+        CreateIndex, CreateSequence, ForeignKeyColumnConstraint, ForeignKeyConstraint,
+        IndirectionExpr, Kind, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId,
+        SourcePathWithSpan, TableDeclaration, TableExpression, TypeReference,
+        problem::CreationProblem,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -46,6 +47,116 @@ use std::collections::{HashMap, HashSet};
 pub struct ColumnCollection(Vec<ColumnDefinition>);
 
 impl ColumnCollection {
+    pub(crate) fn has_non_generated_column_after_drop(
+        &self,
+        context: &impl ParseContext,
+        change: &ColumnDrop,
+    ) -> bool {
+        self.0
+            .iter()
+            .any(|column| column.survives_as_non_generated(context, change))
+    }
+
+    pub(crate) fn rename_column_dependencies(
+        &mut self,
+        rename: &ColumnRename,
+        owned: bool,
+    ) -> Result<(), AnalysisError> {
+        for column in &mut self.0 {
+            column.rename_column_dependencies(rename, owned)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn collect_drop_dependencies(
+        &self,
+        context: &impl ParseContext,
+        change: &mut ColumnDrop,
+        owner: &FullName,
+        owned: bool,
+    ) -> Result<(), AnalysisError> {
+        for column in &self.0 {
+            column.collect_drop_dependencies(context, change, owner, owned)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn remove_named_check(&mut self, name: &str) {
+        for column in &mut self.0 {
+            column.remove_named_check(name);
+        }
+    }
+
+    pub(crate) fn reserve_check_names(&self, names: &mut ConstraintNames) {
+        for column in &self.0 {
+            column.reserve_check_names(names);
+        }
+    }
+
+    pub(crate) fn index_inline_constraints(
+        &self,
+        locations: &mut HashMap<ConstraintName, (usize, usize)>,
+        slots: &mut HashMap<usize, (usize, usize)>,
+    ) {
+        locations.clear();
+        slots.clear();
+        for (i, column) in self.0.iter().enumerate() {
+            column.index_inline_constraints(i, locations, slots);
+        }
+    }
+
+    pub(crate) fn inline_constraint_names(
+        &self,
+    ) -> impl Iterator<Item = (&str, &ColumnConstraint)> {
+        self.0
+            .iter()
+            .flat_map(ColumnDefinition::inline_constraint_names)
+    }
+
+    pub(crate) fn named_inline_constraints<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a ColumnConstraint> {
+        self.inline_constraint_names().filter_map(
+            move |(key, constraint)| {
+                if key == name { Some(constraint) } else { None }
+            },
+        )
+    }
+
+    pub(crate) fn set_primary_key_not_null(&mut self, keys: &[ColumnName]) {
+        for key in keys {
+            if let Some(column) = self.get_column_mut(key) {
+                column.set_not_null(Some(true));
+            }
+        }
+    }
+
+    pub(crate) fn find_inline_foreign_key(
+        &self,
+        name: Option<&str>,
+        slot: Option<usize>,
+    ) -> Option<ColumnConstraint> {
+        self.0
+            .iter()
+            .find_map(|column| column.find_inline_foreign_key(name, slot))
+            .cloned()
+    }
+
+    pub(crate) fn inline_foreign_key_identities(
+        &self,
+        id: TableId,
+    ) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        self.inline_foreign_keys().filter_map(move |key| {
+            if let Some(name) = key.name() {
+                Some(DependencyIdentity::Constraint(id, name.into()))
+            } else {
+                key.catalog_slot()
+                    .map(|slot| DependencyIdentity::InlineForeignKey(id, slot))
+            }
+        })
+    }
+
     pub(crate) fn set_column_default(&mut self, name: &ColumnName, expression: &SemScalarExpr) {
         if let Some(column) = self.get_column_mut(name) {
             column.set_default(expression);
@@ -64,10 +175,6 @@ impl ColumnCollection {
         self.columns()
             .flat_map(ColumnDefinition::constraints)
             .filter_map(ColumnConstraint::as_foreign_key)
-    }
-
-    pub(crate) fn columns_mut(&mut self) -> impl Iterator<Item = &mut ColumnDefinition> {
-        self.0.iter_mut()
     }
 
     pub(crate) fn constraint_at(&self, column: usize, constraint: usize) -> &ColumnConstraint {

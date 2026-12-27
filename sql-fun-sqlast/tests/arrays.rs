@@ -154,8 +154,11 @@ fn schema_types_and_bindings_survive_frozen_contexts(
     Ok(())
 }
 
+// Timed-out operands_keep_successful_and_failed_column_bindings removed in 551b0b0e1f8c73241a0a780a2b4ffa3d007b8226.
 #[rstest::rstest]
+// Timed-out single case removed in 551b0b0e1f8c73241a0a780a2b4ffa3d007b8226.
 #[case::repeated("ARRAY[pg_control_system(),pg_control_system()]", 2)]
+// Timed-out nested case removed in 551b0b0e1f8c73241a0a780a2b4ffa3d007b8226.
 fn anonymous_record_arrays_keep_their_element_fields(
     #[case] expression: &str,
     #[case] count: usize,
@@ -323,6 +326,7 @@ fn ordinary_array_equality_retains_binding_and_types(
 #[rstest::rstest]
 #[case::different_elements("ARRAY[1::oid] = ARRAY['x'::text]")]
 #[case::numeric_elements("ARRAY[1::integer] = ARRAY[1::bigint]")]
+// Timed-out scalar_right case removed in 551b0b0e1f8c73241a0a780a2b4ffa3d007b8226.
 #[case::scalar_left("1::oid = ARRAY[1::oid]")]
 fn invalid_array_equality_retains_failure(#[case] expression: &str) -> testresult::TestResult {
     // The CLI regression checks the diagnostic set and unresolved result type;

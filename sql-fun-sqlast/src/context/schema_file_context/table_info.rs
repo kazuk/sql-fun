@@ -315,9 +315,10 @@ impl PendingSqliteForeignKeyIndex {
     }
 
     fn get(&self, name: &FullName) -> Option<&PendingSqliteForeignKeys> {
-        self.buckets
-            .get(name)
-            .or_else(|| self.base.pending_sqlite_foreign_keys(name))
+        match self.buckets.get(name) {
+            Some(entries) => Some(entries),
+            None => self.base.pending_sqlite_foreign_keys(name),
+        }
     }
 
     fn take(&mut self, name: &FullName) -> PendingSqliteForeignKeys {

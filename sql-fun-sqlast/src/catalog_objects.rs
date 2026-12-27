@@ -2,6 +2,7 @@
 
 mod access_method;
 mod cast;
+mod collation;
 mod conversion;
 mod event_trigger;
 mod foreign_data_wrapper;
@@ -29,6 +30,7 @@ mod view;
 pub use self::{
     access_method::AccessMethod,
     cast::Cast,
+    collation::Collation,
     conversion::Conversion,
     event_trigger::EventTrigger,
     foreign_data_wrapper::ForeignDataWrapper,

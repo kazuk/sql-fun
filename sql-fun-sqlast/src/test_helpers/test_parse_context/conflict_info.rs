@@ -1,11 +1,10 @@
 use crate::{
-    catalog_objects::OperatorClass,
+    catalog_objects::{Collation, OperatorClass},
     context::{ConflictInfoRead, ConflictMasters},
     names::{FullName, TableName},
     sem::{
-        AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        DatabaseCollation, InsertArbiter, InsertConflict, InsertInferenceModifiers,
-        infer_from_catalog,
+        AnalysisError, CatalogNameLookup, ConflictArbiterInference, DatabaseCollation,
+        InsertArbiter, InsertConflict, InsertInferenceModifiers, infer_from_catalog,
     },
     test_helpers::test_parse_context::{TestContext, TestParseContext},
 };
@@ -43,7 +42,7 @@ impl<Constraints: std::fmt::Debug> ConflictInfoRead for TestContext<Constraints>
         let masters = self.masters.as_ref()?;
         masters.database()
     }
-    fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
+    fn collation_definition(&self, name: &FullName) -> Option<&Collation> {
         let masters = self.masters.as_ref()?;
         masters.qualified_collation(name)
     }

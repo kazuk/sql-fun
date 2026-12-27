@@ -66,9 +66,9 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        AccessMethod, Cast, ForeignTable, Function, Index, Language, Operator, OperatorClass,
-        OperatorFamily, Rule, Schema, Sequence, Table, TextSearchParser, TextSearchTemplate,
-        Trigger, View,
+        AccessMethod, Cast, Collation, ForeignTable, Function, Index, Language, Operator,
+        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchParser,
+        TextSearchTemplate, Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -2605,7 +2605,8 @@ mod test_parameter_type_hint_write {
 
 impl ParseContext for SchemaFileContext {
     fn install_collation(mut self, definition: &CollationDefinition) -> Self {
-        self.inner.catalog.collations.install(definition);
+        let collation = Collation::from_definition(definition, &self);
+        self.inner.catalog.collations.install(collation);
         let name = definition.qualified_name();
         self.inner.catalog.register_namespace(
             &name,
@@ -3470,7 +3471,7 @@ impl ConflictInfoRead for SchemaCatalog {
     fn database_collation(&self) -> Option<&DatabaseCollation> {
         self.base.database_collation()
     }
-    fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
+    fn collation_definition(&self, name: &FullName) -> Option<&Collation> {
         self.collations.lookup(name)
     }
     fn operator_class_definition(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {

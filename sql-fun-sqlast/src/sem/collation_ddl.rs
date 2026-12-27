@@ -108,7 +108,7 @@ impl CreateCollation {
             if original.provider() == "d" {
                 return Err(invalid("cannot copy the default collation".into()));
             }
-            original.copy_as(&name)
+            original.definition_for_copy(&name)
         } else {
             let options = CollationOptions::analyze(ast, context)?;
             CollationDefinition::declared(&name, context, &options)

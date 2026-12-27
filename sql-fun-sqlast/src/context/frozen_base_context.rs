@@ -497,7 +497,7 @@ macro_rules! forward_catalog_reads {
             fn collation_definition(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::CollationDefinition> {
+            ) -> Option<&crate::catalog_objects::Collation> {
                 self.$catalog().collation_definition(name)
             }
             fn operator_class_definition(

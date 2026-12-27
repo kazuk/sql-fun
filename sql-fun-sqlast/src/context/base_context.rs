@@ -20,8 +20,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, Conversion, Function, Index, Operator, OperatorClass, OperatorFamily, Schema,
-        Sequence, Table, Trigger, Type, View,
+        Cast, Collation, Conversion, Function, Index, Operator, OperatorClass, OperatorFamily,
+        Schema, Sequence, Table, Trigger, Type, View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
@@ -34,9 +34,9 @@ use crate::{
     },
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
-        AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        ConversionId, DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
-        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
+        AnalysisError, CatalogNameLookup, ConflictArbiterInference, ConversionId,
+        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamilyKey,
+        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
         PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
         TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
         ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
@@ -921,7 +921,7 @@ impl crate::context::ConflictInfoRead for BaseContext {
     fn database_collation(&self) -> Option<&DatabaseCollation> {
         self.masters.database()
     }
-    fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
+    fn collation_definition(&self, name: &FullName) -> Option<&Collation> {
         self.masters.qualified_collation(name)
     }
     fn operator_class_definition(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {

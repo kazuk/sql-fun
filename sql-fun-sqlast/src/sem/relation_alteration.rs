@@ -238,11 +238,11 @@ mod scheduled_table_tests {
         #[case] version: &str,
         #[case] change: &str,
     ) -> testresult::TestResult {
-        let context = test_helpers::seed(
+        let context = test_helpers::seed("CREATE TABLE t(a integer)", version)?;
+        let context = test_helpers::apply(
+            context,
             "CREATE TABLESPACE one LOCATION '/catalog-fixture';
-             CREATE TABLESPACE two LOCATION '/catalog-fixture';
-             CREATE TABLE t(a integer)",
-            version,
+             CREATE TABLESPACE two LOCATION '/catalog-fixture';",
         )?;
         let result = test_helpers::checks_apply(
             context,
@@ -336,9 +336,10 @@ mod scheduled_table_tests {
 
     #[test]
     fn physical_settings() -> testresult::TestResult {
-        let context = test_helpers::seed(
-            "CREATE TABLESPACE data LOCATION '/catalog-fixture'; CREATE TABLE t(a integer)",
-            "17",
+        let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+        let context = test_helpers::apply(
+            context,
+            "CREATE TABLESPACE data LOCATION '/catalog-fixture'",
         )?;
         let result = test_helpers::checks_apply(
             context,

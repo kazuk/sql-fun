@@ -451,6 +451,7 @@ mod view_removal_tests {
 #[cfg(test)]
 mod test_query_type_dependencies {
     use crate::{
+        catalog_objects::TablespaceId,
         context::{
             BaseParseContext, ParseContext, ViewInfoRead,
             dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
@@ -477,7 +478,10 @@ mod test_query_type_dependencies {
         target: &DependencyIdentity,
     ) {
         let mut outgoing = context.direct_dependencies(view);
-        outgoing.retain(|edge| !matches!(edge.target(), DependencyIdentity::Schema(_)));
+        outgoing.retain(|edge| {
+            edge.kind() != DependencyKind::Placement
+                && !matches!(edge.target(), DependencyIdentity::Schema(_))
+        });
         let incoming = dependent_views(context, target);
         assert_eq!(outgoing.len(), 1);
         assert_eq!(incoming, outgoing);
@@ -517,6 +521,10 @@ mod test_query_type_dependencies {
 
         assert_edge(&base, &ordinary, &scalar);
         assert_edge(&base, &materialized, &array);
+        assert_eq!(
+            base.relation_tablespace(&materialized),
+            Some(TablespaceId::DATABASE_DEFAULT)
+        );
 
         let child = test_helpers::apply(
             test_helpers::schema_creation_child(base.clone()),
@@ -1079,6 +1087,7 @@ mod test_view_provenance {
 #[cfg(test)]
 mod registered_view_drop_tests {
     use crate::{
+        catalog_objects::TablespaceId,
         context::{
             BaseParseContext, IndexInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
             TableInfoRead, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
@@ -1593,7 +1602,10 @@ mod registered_view_drop_tests {
         );
         assert_eq!(
             catalog.dependency_targets(&index_id),
-            std::slice::from_ref(&index_column)
+            &[
+                index_column.clone(),
+                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT),
+            ]
         );
 
         let result =

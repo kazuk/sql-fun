@@ -693,7 +693,7 @@ impl SchemaFileContext {
         let declaration = change.declaration();
         for &oid in change.large_object_targets() {
             let update = LargeObject::from_privilege_change(change, oid, &self);
-            self.inner.catalog.large_objects.append(update);
+            self.inner.catalog.large_objects.append(&update);
         }
         for identity in change.targets() {
             match identity {

@@ -42,7 +42,7 @@ impl LargeObjectCatalog {
             .map_or(&[], LargeObject::privilege_declarations)
     }
 
-    pub(in crate::context) fn append(&mut self, update: LargeObject) {
+    pub(in crate::context) fn append(&mut self, update: &LargeObject) {
         let oid = update.oid();
         if let Some(Slot::Live(local)) = self.0.slots.get_mut(&oid.to_string()) {
             local.append_privileges(update);
@@ -54,7 +54,7 @@ impl LargeObjectCatalog {
             record.append_privileges(update);
             record
         } else {
-            update
+            update.clone()
         };
         self.0.insert(&oid, record);
     }

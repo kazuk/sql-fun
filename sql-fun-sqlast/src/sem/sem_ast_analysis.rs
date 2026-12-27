@@ -600,7 +600,7 @@ mod tests {
     use std::path::Path;
 
     #[rstest::rstest]
-    // Commit d2d853f1814949a0a5330d03cd0fa6047c095385 removed the timed-out CREATE TABLE case.
+    // Commit ff1dd9dc363baf02952f1ca843be03ac6873b396 removed the timed-out CREATE TABLE case.
     #[case(r#"create type user_kind as enum('member', 'guest')"#)]
     #[case(r#"CREATE TYPE compfoo AS (f1 int, f2 text)"#)]
     #[case(r#"CREATE EXTENSION hstore;"#)]

@@ -2,14 +2,13 @@ use crate::{
     ast::Dialect,
     catalog_objects::Table,
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
-    names::{ColumnName, ConstraintName, FullName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnCollection, Constraint, CreateIndex, CreateSequence,
-        CreateTable, GeneratedSequence, Kind, Relation, SourcePathWithSpan, TableId,
-        TablespaceReference, problem::CreationProblem,
+        AnalysisError, AnalysisProblem, ColumnCollection, CreateIndex, CreateTable,
+        GeneratedSequenceView, Relation, SourcePathWithSpan, TableConstraintView, TableId,
+        TablespaceReference,
     },
 };
-use std::collections::{HashMap, HashSet};
 
 /// The row available for constraint analysis during CREATE or a staged ALTER.
 #[derive(Clone, Copy)]
@@ -27,10 +26,10 @@ impl<'a> TableDeclaration<'a> {
         Self::Alter(table)
     }
 
-    const fn constraints(self) -> &'a HashMap<ConstraintName, Constraint> {
+    const fn constraints(self) -> TableConstraintView<'a> {
         match self {
-            Self::Create(table) => table.constraints(),
-            Self::Alter(table) => table.constraints(),
+            Self::Create(table) => table.constraint_view(),
+            Self::Alter(table) => table.constraint_view(),
         }
     }
 
@@ -41,14 +40,11 @@ impl<'a> TableDeclaration<'a> {
         }
     }
 
-    fn staged_generated_sequences(self) -> impl Iterator<Item = &'a CreateSequence> {
-        let sequences = match self {
-            Self::Create(table) => table.generated_sequences(),
-            Self::Alter(table) => table.generated_sequences(),
-        };
-        sequences
-            .iter()
-            .filter_map(GeneratedSequence::staged_definition)
+    fn generated_sequences(self) -> GeneratedSequenceView<'a> {
+        match self {
+            Self::Create(table) => table.sequence_view(),
+            Self::Alter(table) => table.sequence_view(),
+        }
     }
 
     pub(crate) const fn is_partitioned(self) -> bool {
@@ -94,15 +90,9 @@ impl<'a> TableDeclaration<'a> {
     }
 
     pub(crate) fn primary_key_columns(self) -> Vec<&'a ColumnName> {
-        if let Some(pk) = self
-            .constraints()
-            .iter()
-            .find_map(|(_, c)| c.as_primary_key_constraint())
-        {
-            pk.keys().iter().collect()
-        } else {
-            self.declared_columns().inline_primary_key_columns()
-        }
+        self.constraints()
+            .primary_key_columns()
+            .unwrap_or_else(|| self.declared_columns().inline_primary_key_columns())
     }
 
     pub(crate) fn primary_key_column_names(self) -> Vec<ColumnName> {
@@ -115,20 +105,7 @@ impl<'a> TableDeclaration<'a> {
         primary_only: bool,
     ) -> Option<&'a str> {
         self.constraints()
-            .iter()
-            .filter(|(_, constraint)| {
-                if (primary_only && !constraint.is_primary_key_constraint())
-                    || constraint.period_column().is_none()
-                    || constraint.period_column() != columns.last()
-                {
-                    return false;
-                }
-                let key_columns = constraint.unique_key_columns();
-                key_columns.len() == columns.len()
-                    && key_columns.iter().all(|column| columns.contains(column))
-            })
-            .map(|(identity, _)| identity.as_str())
-            .min()
+            .matching_temporal_key(columns, primary_only)
     }
 
     pub(crate) fn resolve_reference_columns(
@@ -212,22 +189,7 @@ impl<'a> TableDeclaration<'a> {
         self,
         name: &FullName,
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
-        let mut indexes = Vec::new();
-        for constraint in self.constraints().values() {
-            if constraint.is_index_backed() {
-                for change in constraint.implicit_changes(&TableName::from(name.clone()))? {
-                    indexes.push(
-                        change
-                            .into_index()
-                            .with_table_identity(name)
-                            .with_bound_table(self.id()),
-                    );
-                }
-            }
-        }
-        // Constraint lookup uses a hash map. Publish in declaration order.
-        indexes.sort_unstable_by_key(CreateIndex::id);
-        Ok(indexes)
+        self.constraints().declared_indexes(name, self.id())
     }
 
     pub(crate) fn permits_generated_sequence_creation(
@@ -235,50 +197,16 @@ impl<'a> TableDeclaration<'a> {
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        let table = context.creation_name(self.name().full_name(), self.temporary())?;
-        let mut names = HashSet::new();
-        for sequence in self.staged_generated_sequences() {
-            let conflict = if sequence.name() == &table {
-                Some(Kind::table())
-            } else if !names.insert(sequence.name()) {
-                Some(Kind::sequence())
-            } else {
-                None
-            };
-            if let Some(kind) = conflict {
-                context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
-                    sequence.name(),
-                    Kind::sequence(),
-                    kind,
-                    self.source().span(),
-                )))?;
-                return Ok(false);
-            }
-            if !context.permits_relation_creation(
-                sequence.name(),
-                Kind::sequence(),
-                false,
-                false,
-            )? {
-                return Ok(false);
-            }
-            if CreateIndex::contains_name(indexes, sequence.name()) {
-                context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
-                    sequence.name(),
-                    Kind::index(),
-                    Kind::sequence(),
-                    self.source().span(),
-                )))?;
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        self.generated_sequences().permits_creation(
+            context,
+            indexes,
+            self.name(),
+            self.temporary(),
+            self.source(),
+        )
     }
 
     pub(crate) fn retained_primary_key_identity(self) -> Option<&'a str> {
-        self.constraints()
-            .iter()
-            .find(|(_, key)| key.is_primary_key_constraint())
-            .map(|(identity, _)| identity.as_str())
+        self.constraints().retained_primary_key_identity()
     }
 }

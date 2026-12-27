@@ -110,8 +110,10 @@ mod sem_ast_analysis;
 mod source_flag;
 mod sqlite_maintenance;
 mod storage_setting;
+mod table_constraints;
 mod table_declaration;
 mod table_expression;
+mod table_sequences;
 mod tablespace;
 
 mod top_level_statement;
@@ -404,8 +406,10 @@ pub(crate) use self::{
         expand_type_search_path, operator_search_keys,
     },
     select_statement::{ResultColumn, SelectStatementNode},
+    table_constraints::{TableConstraintView, TableConstraints},
     table_declaration::TableDeclaration,
     table_expression::TableExpression,
+    table_sequences::{GeneratedSequenceView, TableGeneratedSequences},
     tablespace::TablespaceUpdate,
     traversal::{
         ColumnReferenceKind, RelationRenamer, SemanticVisitor, SemanticVisitorMut, TypeReferences,

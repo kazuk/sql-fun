@@ -5,12 +5,15 @@ use crate::{
         IndexExpression, PartitionBound, PartitionDatum, PostgresAlterCommand, Table, TableExtras,
     },
     catalog_objects::Table as CatalogTable,
-    context::{ParseContext, dependency::DependencyIdentity},
+    context::{
+        ParseContext,
+        dependency::{DependencyIdentity, DependencyTargets},
+    },
     names::{AliasName, ColumnName, ConstraintName, FullName, OperatorName, TableName},
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
-        ColumnCollection, ColumnConstraint, ColumnDefinition, ColumnReferenceExpr, ColumnRename,
-        CommonType, Constraint, ConstraintNames, CreateTable, DeclarationCollation, DistinctExpr,
+        ColumnCollection, ColumnDefinition, ColumnReferenceExpr, ColumnRename, CommonType,
+        Constraint, ConstraintNames, CreateTable, DeclarationCollation, DistinctExpr,
         ForeignTableDefinition, ForeignTableId, IndexId, IndexStorageChange, IndexStorageParameter,
         OperatorClassId, PartitionIndexPlan, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
         SemanticVisitorMut, SourcePathWithSpan, TableExpression, TableId, TriggerGranularity,
@@ -525,6 +528,14 @@ impl Relation {
         &self.inherited
     }
 
+    pub(crate) fn dependency_expressions(
+        &self,
+        table: TableId,
+    ) -> impl Iterator<Item = (DependencyIdentity, &TableExpression)> {
+        self.partition_expressions()
+            .map(move |expression| (DependencyIdentity::Table(table), expression))
+    }
+
     pub(crate) fn partition_expressions(&self) -> impl Iterator<Item = &TableExpression> {
         self.keys.iter().chain(&self.values)
     }
@@ -712,9 +723,16 @@ impl Relation {
     pub(crate) fn bound_values(&self) -> impl Iterator<Item = &SemScalarExpr> {
         self.values.iter().map(TableExpression::expression)
     }
-    pub(crate) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
-        self.keys.iter_mut().chain(&mut self.values)
+    pub(crate) fn prepare_expressions(
+        &mut self,
+        collect: &mut impl FnMut(&SemScalarExpr) -> Result<DependencyTargets, AnalysisError>,
+    ) -> Result<(), AnalysisError> {
+        for expression in self.keys.iter_mut().chain(&mut self.values) {
+            expression.prepare(&mut *collect)?;
+        }
+        Ok(())
     }
+
     fn resolve_options(
         &mut self,
         ast: &Table,
@@ -1070,15 +1088,10 @@ impl InheritedRow {
     }
 
     fn partition_constraints(&mut self, parent: &CatalogTable) {
-        for (name, column) in parent.declared_columns().named_columns() {
-            if let Some(identity) = column.identity_constraint()
-                && let Some(child) = self.columns.get_column_mut(name)
-            {
-                child.push_constraint(ColumnConstraint::identity(identity.clone()));
-            }
-        }
+        self.columns
+            .inherit_identity_constraints(parent.declared_columns());
         self.constraints
-            .extend(parent.foreign_keys().map(Constraint::foreign));
+            .extend(parent.inherited_foreign_constraints());
     }
 }
 impl CreateTable {
@@ -1700,9 +1713,7 @@ impl ForeignTableDefinition {
         {
             return Ok(Some("invalid partition attachment".into()));
         }
-        if parent.foreign_keys().next().is_some()
-            || parent.catalog_inline_foreign_keys().next().is_some()
-        {
+        if parent.has_foreign_keys() {
             return Ok(Some(
                 "foreign key constraints are not supported on foreign tables".into(),
             ));
@@ -1721,8 +1732,7 @@ impl ForeignTableDefinition {
         }
         if self
             .columns()
-            .named_columns()
-            .any(|(name, _)| parent.get_column_def(name).is_none())
+            .has_columns_absent_from(parent.declared_columns())
         {
             return Ok(Some("partition has additional columns".into()));
         }

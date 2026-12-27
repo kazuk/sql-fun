@@ -35,6 +35,10 @@ impl PrimaryKeyConstraint {
         self.name = name.into();
     }
 
+    pub(crate) fn column_names(&self) -> Vec<&ColumnName> {
+        self.keys.iter().collect()
+    }
+
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {
         if owned {
             let mut keys: Vec<_> = self.keys.iter().cloned().collect();

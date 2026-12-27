@@ -434,7 +434,7 @@ impl CreateTable {
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        if !self.declarations_can_apply() || self.staged_generated_sequences().next().is_none() {
+        if !self.declarations_can_apply() || !self.has_staged_generated_sequences() {
             return Ok(());
         }
         let name = context.creation_name(self.name().full_name(), self.temporary())?;

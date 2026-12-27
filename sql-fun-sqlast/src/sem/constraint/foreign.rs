@@ -28,6 +28,17 @@ pub struct ForeignKeyConstraint {
 }
 
 impl ForeignKeyConstraint {
+    pub(crate) fn matches_inherited_key(&self, other: &Self) -> bool {
+        self.target_table_id() == other.target_table_id()
+            && self.target_columns() == other.target_columns()
+            && self.source_columns() == other.source_columns()
+            && self.delete_action() == other.delete_action()
+            && self.update_action() == other.update_action()
+            && self.delete_columns() == other.delete_columns()
+            && self.match_type() == other.match_type()
+            && self.deferrability() == other.deferrability()
+    }
+
     pub(crate) fn rename_constraint(&mut self, name: &ConstraintName) {
         self.name = name.clone();
     }

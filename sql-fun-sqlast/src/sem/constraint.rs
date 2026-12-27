@@ -19,7 +19,7 @@ use crate::{
     sem::{
         AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDefinition, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ImplicitChange,
-        IndexId, ParseContext, SemanticVisitor, SemanticVisitorMut, TableExpression,
+        IndexId, ParseContext, SemanticVisitor, SemanticVisitorMut, TableExpression, TableId,
     },
 };
 use std::collections::HashMap;
@@ -85,6 +85,26 @@ impl Constraint {
         }
     }
 
+    pub(crate) fn catalog_indexes(
+        &self,
+        name: &FullName,
+        id: TableId,
+    ) -> Result<Vec<CreateIndex>, AnalysisError> {
+        if !self.is_index_backed() {
+            return Ok(Vec::new());
+        }
+        Ok(self
+            .implicit_changes(&TableName::from(name.clone()))?
+            .into_iter()
+            .map(|change| {
+                change
+                    .into_index()
+                    .with_table_identity(name)
+                    .with_bound_table(id)
+            })
+            .collect())
+    }
+
     pub(crate) fn addition_indexes(
         &self,
         target: &TableName,
@@ -95,6 +115,18 @@ impl Constraint {
             .map(ImplicitChange::into_index)
             .collect())
     }
+    pub(crate) fn matches_temporal_key(&self, columns: &[ColumnName], primary_only: bool) -> bool {
+        if (primary_only && !self.is_primary_key_constraint())
+            || self.period_column().is_none()
+            || self.period_column() != columns.last()
+        {
+            return false;
+        }
+        let key_columns = self.unique_key_columns();
+        key_columns.len() == columns.len()
+            && key_columns.iter().all(|column| columns.contains(column))
+    }
+
     /// Inspect a table CHECK, including a rejected definition's retained expression.
     pub const fn as_check(&self) -> Option<&CheckConstraint> {
         if let Self::Check(value) = self {

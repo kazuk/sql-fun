@@ -6,7 +6,7 @@ use crate::{
     sem::{
         AlterColumnType, AnalysisError, CatalogNameLookup, CheckConstraint,
         CollateColumnConstraint, ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint,
-        ColumnRename, Constraint, ConstraintAction, ConstraintNames, DeclarationCollation,
+        ColumnRename, ConstraintAction, ConstraintNames, DeclarationCollation,
         DefaultColumnConstraint, DropDependencyKind, ForeignKeyColumnConstraint,
         GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr,
         SemanticVisitor, SemanticVisitorMut, TableExpression, TableId, TypeReference, WithTypmod,
@@ -93,6 +93,44 @@ impl ColumnDefinition {
             .iter()
             .filter_map(ColumnConstraint::as_nullability)
             .find(|constraint| constraint.is_not_null())
+    }
+
+    pub(super) fn dependency_expressions<'a>(
+        &'a self,
+        table: TableId,
+        name: &ColumnName,
+    ) -> Vec<(DependencyIdentity, &'a TableExpression)> {
+        let mut expressions = Vec::new();
+        if let Some(default) = self.retained_default() {
+            expressions.push((
+                DependencyIdentity::ColumnDefault(table, name.clone()),
+                default,
+            ));
+        }
+        if let Some(generated) = self.generated_constraint() {
+            expressions.push((
+                DependencyIdentity::GeneratedColumn(table, name.clone()),
+                generated.retained_expression(),
+            ));
+        }
+        let mut unnamed = 0;
+        for check in self
+            .constraints
+            .iter()
+            .filter_map(ColumnConstraint::as_check)
+        {
+            let dependent = if let Some(name) = check.name() {
+                DependencyIdentity::Constraint(table, name.into())
+            } else {
+                let identity = DependencyIdentity::InlineCheck(table, name.clone(), unnamed);
+                unnamed += 1;
+                identity
+            };
+            if check.can_apply() {
+                expressions.push((dependent, check.retained_expression()));
+            }
+        }
+        expressions
     }
 
     pub(super) fn inline_checks(&self) -> impl Iterator<Item = CheckConstraint> {
@@ -730,19 +768,7 @@ impl ColumnDefinition {
         }
     }
 
-    pub(crate) fn retain_inline_keys<'a>(
-        &mut self,
-        remaining: impl Iterator<Item = &'a Constraint>,
-    ) {
-        // Multiple inline declarations may have shared the removed index.
-        let (mut primary, mut unique) = (false, false);
-        for key in remaining {
-            if key.is_primary_key_constraint() {
-                primary = true;
-            } else {
-                unique = true;
-            }
-        }
+    pub(crate) fn retain_inline_keys(&mut self, primary: bool, unique: bool) {
         self.constraints.retain(|key| {
             (primary || key.as_primary_key().is_none()) && (unique || key.as_unique().is_none())
         });

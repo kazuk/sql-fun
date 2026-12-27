@@ -2,7 +2,7 @@
 
 use crate::{
     IVec,
-    ast::{Literal, Role, SyntaxOption, TryCollectFromWithTokens, postgres::required},
+    ast::{Literal, Role, SyntaxOption, TryCollectFromWithTokens},
     sem::AnalysisError,
     syn::{self, Opt, ScanToken},
 };
@@ -30,11 +30,27 @@ impl TablespaceStatement {
 #[derive(Clone, Debug)]
 pub(crate) enum TablespaceAction {
     Create(CreateTablespace),
-    Rename(String),
-    Owner(Role),
-    SetOptions(Vec<SyntaxOption>),
-    ResetOptions(Vec<SyntaxOption>),
-    Drop(bool),
+    Rename(RenameTablespace),
+    Options(TablespaceOptions),
+    Drop(DropTablespace),
+}
+
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub(crate) struct RenameTablespace {
+    destination: String,
+}
+
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub(crate) struct TablespaceOptions {
+    options: Vec<SyntaxOption>,
+    #[getter(copy)]
+    reset: bool,
+}
+
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub(crate) struct DropTablespace {
+    #[getter(copy)]
+    if_exists: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -93,35 +109,30 @@ impl TablespaceStatement {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         let options = SyntaxOption::try_collect_from_with_tokens(value.get_options(), tokens)?;
-        let action = if value.get_is_reset() {
-            TablespaceAction::ResetOptions(options)
-        } else {
-            TablespaceAction::SetOptions(options)
-        };
-        Ok(Self::new(value.get_tablespacename(), action))
+        Ok(Self::new(
+            value.get_tablespacename(),
+            TablespaceAction::Options(TablespaceOptions {
+                options,
+                reset: value.get_is_reset(),
+            }),
+        ))
     }
 
     pub(crate) fn from_drop(value: &syn::DropTableSpaceStmt) -> Self {
         Self::new(
             value.get_tablespacename(),
-            TablespaceAction::Drop(value.get_missing_ok()),
+            TablespaceAction::Drop(DropTablespace {
+                if_exists: value.get_missing_ok(),
+            }),
         )
-    }
-
-    pub(crate) fn from_owner(value: &syn::AlterOwnerStmt) -> Result<Self, AnalysisError> {
-        let name = required(value.get_object().as_inner(), "tablespace name")?;
-        let name = required(name.as_string().as_inner(), "tablespace identifier")?;
-        let owner = required(value.get_newowner().as_inner(), "tablespace owner")?;
-        Ok(Self::new(
-            name.get_sval(),
-            TablespaceAction::Owner(Role::try_from(&owner)?),
-        ))
     }
 
     pub(crate) fn from_rename(value: &syn::RenameStmt) -> Self {
         Self::new(
             value.get_subname(),
-            TablespaceAction::Rename(value.get_newname()),
+            TablespaceAction::Rename(RenameTablespace {
+                destination: value.get_newname(),
+            }),
         )
     }
 }

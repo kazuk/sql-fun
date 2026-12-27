@@ -8,7 +8,10 @@ mod test_metadata;
 pub use self::{
     builtin_casts::PgBuiltinCasts, builtin_fun::PgBuiltInFunctions, builtin_ope::PgBuiltinOperators,
 };
-use crate::catalog_objects::{Tablespace, TablespaceId};
+use crate::{
+    catalog_objects::{Tablespace, TablespaceId},
+    context::dependency::DependencyIdentity,
+};
 
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
@@ -516,10 +519,6 @@ impl BaseContext {
 }
 
 impl FrozenCatalog for BaseContext {
-    fn tablespaces(&self) -> Option<&TablespaceCatalog> {
-        Some(&self.tablespaces)
-    }
-
     fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
         Some(&self.operator_families)
     }
@@ -870,6 +869,14 @@ impl crate::context::TriggerInfoRead for BaseContext {
 impl crate::context::TransformationInfoRead for BaseContext {}
 
 impl crate::context::TablespaceInfoRead for BaseContext {
+    fn relation_tablespace(&self, _: &DependencyIdentity) -> Option<TablespaceId> {
+        None
+    }
+
+    fn visit_tablespaces(&self, visit: &mut dyn FnMut(&Tablespace)) {
+        self.tablespaces.visit_effective(visit);
+    }
+
     fn tablespace(&self, name: &str) -> Option<&Tablespace> {
         self.tablespaces.get(name)
     }

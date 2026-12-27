@@ -3,17 +3,19 @@
 use crate::{
     catalog_objects::{Tablespace, TablespaceId},
     context::{
-        FrozenBaseContext,
+        FrozenBaseContext, TablespaceInfoRead,
         schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
-    sem::{AnalysisError, SourcePathWithSpan, TablespaceChange, TablespaceUpdate},
+    sem::{
+        AnalysisError, OwnerSpecification, SourcePathWithSpan, TablespaceChange, TablespaceUpdate,
+    },
 };
 
 impl Definition<String> for Tablespace {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.tablespaces()?.0.get(key)
+        base.tablespace(key)
     }
 }
 
@@ -25,7 +27,7 @@ impl IdentifiedDefinition<String> for Tablespace {
     }
 
     fn inherited_key(base: &FrozenBaseContext, id: TablespaceId) -> Option<&String> {
-        Some(base.tablespaces()?.0.by_id(id)?.0)
+        Some(base.tablespace_by_id(id)?.name_key())
     }
 }
 
@@ -86,21 +88,31 @@ impl TablespaceCatalog {
         Ok(())
     }
 
+    pub(in crate::context) fn change_owner(
+        &mut self,
+        name: &str,
+        owner: &OwnerSpecification,
+        source: Option<SourcePathWithSpan>,
+    ) {
+        if let Some(mut space) = self.get(name).cloned() {
+            space.set_owner(owner.clone());
+            space.record_alteration(source);
+            self.0.insert(&name.to_owned(), space);
+        }
+    }
+
     pub(in crate::context) fn visit_effective(&self, visit: &mut dyn FnMut(&Tablespace)) {
-        let mut visited = std::collections::HashSet::new();
-        let mut layer = Some(self);
-        while let Some(current) = layer {
-            for &id in current.0.keys.keys() {
-                if visited.insert(id)
-                    && let Some(space) = self.by_id(id)
-                {
+        for &id in self.0.keys.keys() {
+            if let Some(space) = self.by_id(id) {
+                visit(space);
+            }
+        }
+        if let Some(base) = &self.0.base {
+            base.visit_tablespaces(&mut |space| {
+                if !self.0.keys.contains_key(&space.id()) && self.by_id(space.id()).is_some() {
                     visit(space);
                 }
-            }
-            layer = match &current.0.base {
-                Some(base) => base.tablespaces(),
-                None => None,
-            };
+            });
         }
     }
 

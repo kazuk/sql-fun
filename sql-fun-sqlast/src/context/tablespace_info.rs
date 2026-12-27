@@ -1,4 +1,5 @@
 //! Context services for PostgreSQL tablespaces.
+use ::sql_fun_core::analysis_problem::TablespaceProblem;
 
 use crate::{
     catalog_objects::{Tablespace, TablespaceId},
@@ -6,32 +7,28 @@ use crate::{
     sem::{AnalysisError, AnalysisProblem, TablespaceChange, TablespaceReference},
 };
 
-/// Read effective tablespace identities and placements.
+/// Read effective tablespace identities and relation assignments.
 pub trait TablespaceInfoRead {
     /// Look up a PostgreSQL tablespace by its canonical name.
-    fn tablespace(&self, _name: &str) -> Option<&Tablespace> {
-        None
-    }
+    fn tablespace(&self, _name: &str) -> Option<&Tablespace>;
 
     /// Resolve a PostgreSQL tablespace identity in the effective catalog.
-    fn tablespace_by_id(&self, _id: TablespaceId) -> Option<&Tablespace> {
-        None
-    }
+    fn tablespace_by_id(&self, _id: TablespaceId) -> Option<&Tablespace>;
 
-    /// Look up the placement recorded for a relation.
-    fn relation_tablespace(&self, _relation: &DependencyIdentity) -> Option<TablespaceId> {
-        None
-    }
+    /// Visit the effective inventory for external listing.
+    #[doc(hidden)]
+    fn visit_tablespaces(&self, visit: &mut dyn FnMut(&Tablespace));
+
+    /// Look up the tablespace recorded for a relation.
+    fn relation_tablespace(&self, _relation: &DependencyIdentity) -> Option<TablespaceId>;
 }
 
 /// Resolve and publish tablespace changes.
 pub trait TablespaceInfoWrite: TablespaceInfoRead + Sized {
-    /// Explicit default placement configured by the current schema input.
-    fn configured_tablespace(&self, _temporary: bool) -> Option<TablespaceId> {
-        None
-    }
+    /// Explicit default tablespace configured by the current schema input.
+    fn configured_tablespace(&self, _temporary: bool) -> Option<TablespaceId>;
 
-    /// Resolve a placement clause or apply the current relation default.
+    /// Resolve a TABLESPACE clause or apply the current relation default.
     fn resolve_tablespace(
         &mut self,
         declared: Option<&str>,
@@ -53,40 +50,19 @@ pub trait TablespaceInfoWrite: TablespaceInfoRead + Sized {
         };
         if id == TablespaceId::GLOBAL {
             self.report_analysis_problem(AnalysisProblem::Tablespace(
-                "only shared relations can be placed in pg_global".to_owned(),
+                TablespaceProblem::SharedOnly,
             ))?;
             return Ok(None);
         }
         Ok(Some(id))
     }
 
-    /// Resolve creation placement and reject the database default when
-    /// a partitioned relation explicitly selects it.
-    fn resolve_creation_tablespace(
+    /// Register the tablespace of a published relation.
+    fn register_relation_tablespace(
         &mut self,
-        declared: Option<&str>,
-        temporary: bool,
-        inherited: Option<TablespaceId>,
-        partitioned: bool,
-    ) -> Result<Option<TablespaceId>, AnalysisError>
-    where
-        Self: ParseContext,
-    {
-        let placement = self.resolve_tablespace(declared, temporary, inherited)?;
-        if partitioned
-            && placement == Some(TablespaceId::PG_DEFAULT)
-            && (declared.is_some() || self.configured_tablespace(temporary).is_some())
-        {
-            self.report_analysis_problem(AnalysisProblem::Tablespace(
-                "cannot specify default tablespace for partitioned relations".to_owned(),
-            ))?;
-            return Ok(None);
-        }
-        Ok(placement)
-    }
-
-    /// Place a published relation in its effective tablespace.
-    fn place_relation(&mut self, _member: DependencyIdentity, _tablespace: TablespaceId) {}
+        _member: DependencyIdentity,
+        _tablespace: TablespaceId,
+    );
 
     /// Apply a validated PostgreSQL tablespace statement.
     fn apply_tablespace(self, statement: &TablespaceChange) -> Result<Self, AnalysisError>;

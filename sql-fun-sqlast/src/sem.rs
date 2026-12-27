@@ -108,6 +108,7 @@ mod select_statement;
 mod sem_ast_analysis;
 mod source_flag;
 mod sqlite_maintenance;
+mod storage_setting;
 mod table_expression;
 mod tablespace;
 
@@ -706,6 +707,10 @@ pub enum SemAst {
 }
 
 impl SemAst {
+    pub(crate) fn tablespace(change: TablespaceChange) -> Self {
+        Self::Tablespace(Box::new(change))
+    }
+
     pub(crate) const fn drop_procedure(statement: DropProcedure) -> Self {
         Self::DropProcedure(statement)
     }

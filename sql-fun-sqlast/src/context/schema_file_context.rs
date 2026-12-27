@@ -44,7 +44,7 @@ mod view_info;
 use self::layered_map::ConversionCatalog;
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
-    layered_map::{ConfigurationCatalog, ParserCatalog, dictionary::DictionaryCatalog},
+    layered_map::{ConfigurationCatalog, ParserCatalog, TablespaceCatalog, dictionary::DictionaryCatalog},
 };
 use crate::{
     catalog_objects::{Tablespace, TablespaceId},
@@ -199,7 +199,7 @@ pub(super) struct SchemaCatalog {
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
     access_methods: AccessMethodCatalog,
-    tablespaces: layered_map::TablespaceCatalog,
+    tablespaces: TablespaceCatalog,
     conversions: ConversionCatalog,
     text_search_parsers: ParserCatalog,
     text_search_templates: std::collections::HashMap<FullName, Option<TextSearchTemplate>>,
@@ -325,7 +325,7 @@ impl SchemaCatalog {
             configured_roles: metadata.into(),
             base: base.clone(),
             access_methods: AccessMethodCatalog::new(base),
-            tablespaces: layered_map::TablespaceCatalog::new(base),
+            tablespaces: TablespaceCatalog::new(base),
             conversions: ConversionCatalog::new(base),
             text_search_templates: Default::default(),
             text_search_parsers: ParserCatalog::new(base),
@@ -2004,6 +2004,10 @@ impl SchemaCatalog {
 }
 
 impl crate::context::TablespaceInfoRead for SchemaCatalog {
+    fn visit_tablespaces(&self, visit: &mut dyn FnMut(&Tablespace)) {
+        self.tablespaces.visit_effective(visit);
+    }
+
     fn relation_tablespace(&self, relation: &DependencyIdentity) -> Option<TablespaceId> {
         self.dependency_targets(relation).iter().find_map(|target| {
             if let DependencyIdentity::Tablespace(id) = target {
@@ -2631,8 +2635,14 @@ impl crate::context::TablespaceInfoWrite for SchemaFileContext {
         self.replayed_tablespace(temporary)
     }
 
-    fn place_relation(&mut self, member: DependencyIdentity, tablespace: TablespaceId) {
-        self.inner.catalog.place_relation(member, tablespace);
+    fn register_relation_tablespace(
+        &mut self,
+        member: DependencyIdentity,
+        tablespace: TablespaceId,
+    ) {
+        self.inner
+            .catalog
+            .register_relation_tablespace(member, tablespace);
     }
 
     fn apply_tablespace(mut self, statement: &TablespaceChange) -> Result<Self, AnalysisError> {

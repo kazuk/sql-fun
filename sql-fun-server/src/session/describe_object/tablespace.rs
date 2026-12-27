@@ -4,7 +4,7 @@ use crate::{
     json_rpc::JsonRpcError,
     session::{
         describe_object::{
-            DescribeTarget, assemble, object_reference, related_references, retained_location,
+            DescribeTarget, object_reference, related_references, retained_location,
             retained_locations,
         },
         resource_id::resource_name,
@@ -12,7 +12,7 @@ use crate::{
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeObjectResponse, DescribeReference,
-    DescribeTablespaceAttributes, ListObjectKind,
+    DescribeTablespaceAttributes, DescribeTablespaceDefinition, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
     catalog_objects::{Tablespace, TablespaceId},
@@ -23,29 +23,42 @@ use ::sql_fun_sqlast::{
     names::FullName,
 };
 
-pub(super) fn describe(
-    catalog: &dyn BaseParseContext,
-    wire: &str,
-    space: &Tablespace,
-) -> Result<DescribeObjectResponse, JsonRpcError> {
-    assemble(wire, &TablespaceTarget { catalog, space })
-}
-
-pub(super) fn reference(
-    catalog: &dyn BaseParseContext,
-    id: TablespaceId,
-) -> Option<DescribeReference> {
-    let name = FullName::from_local_name(catalog.tablespace_by_id(id)?.name());
-    let token = ListObjectKind::Tablespace.resource_token();
-    Some(object_reference(&format!(
-        "{token}:{}",
-        resource_name(&name)
-    )))
-}
-
-struct TablespaceTarget<'a> {
+pub(in crate::session) struct TablespaceTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     space: &'a Tablespace,
+}
+
+impl<'a> TablespaceTarget<'a> {
+    pub(super) fn describe(
+        catalog: &'a dyn BaseParseContext,
+        wire: &str,
+        space: &'a Tablespace,
+    ) -> Result<DescribeObjectResponse, JsonRpcError> {
+        let target = Self { catalog, space };
+        Ok(DescribeObjectResponse::new(
+            wire,
+            target.creation(),
+            target.alterations(),
+            DescribeTablespaceDefinition::new(target.attributes()?, target.children()?).into(),
+            target.dependencies(),
+            target.dependents(),
+        ))
+    }
+
+    pub(super) fn reference(
+        catalog: &dyn BaseParseContext,
+        id: TablespaceId,
+    ) -> Option<DescribeReference> {
+        Some(object_reference(&Self::resource_id(
+            catalog.tablespace_by_id(id)?,
+        )))
+    }
+
+    pub(in crate::session) fn resource_id(space: &Tablespace) -> String {
+        let name = FullName::from_local_name(space.name());
+        let token = ListObjectKind::Tablespace.resource_token();
+        format!("{token}:{}", resource_name(&name))
+    }
 }
 
 impl DescribeTarget for TablespaceTarget<'_> {

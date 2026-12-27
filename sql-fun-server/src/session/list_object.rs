@@ -1,10 +1,11 @@
 //! Project layer-local catalog identities into paged schema summaries.
 
 use crate::session::{
+    describe_object::tablespace::TablespaceTarget,
     facade::Session,
     resource_id::{
-        cast_id, name_order, named_resource_id, operator_id, operator_name, resource_name,
-        resource_type, routine_id,
+        cast_id, name_order, named_resource_id, operator_id, operator_name, resource_type,
+        routine_id,
     },
 };
 use ::sql_fun_server_api::{
@@ -55,7 +56,7 @@ fn summaries(
         let name = FullName::from_local_name(space.name());
         if selected(args, kind, &name) {
             let display = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
-            let id = format!("{}:{}", kind.resource_token(), resource_name(&name));
+            let id = TablespaceTarget::resource_id(space);
             summaries.push((name, ObjectSummary::new(display, String::new(), id)));
         }
     });

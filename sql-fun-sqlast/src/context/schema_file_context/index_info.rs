@@ -253,36 +253,11 @@ impl SchemaFileContext {
         if self.dialect() == Dialect::sqlite() {
             self.register_sqlite_index_ownership(index)?;
         } else if self.dialect() == Dialect::postgres() {
-            let temporary = index.target().table_id().is_some_and(|id| {
-                self.get_table_by_id(id)
-                    .is_some_and(|(_, table)| table.temporary())
-            });
-            let inherited = match index.partition_parent() {
-                Some(parent) => self.relation_tablespace(&DependencyIdentity::Index(*parent)),
-                None => None,
-            };
-            let declared = if inherited.is_some() {
-                None
-            } else {
-                index.tablespace()
-            };
-            let placement = match index.placement() {
-                Some(id) => id,
-                None => {
-                    let Some(id) = self.resolve_creation_tablespace(
-                        declared,
-                        temporary,
-                        inherited,
-                        index.target().is_partitioned(),
-                    )?
-                    else {
-                        return Ok(());
-                    };
-                    id
-                }
+            let Some(tablespace) = index.catalog_tablespace(self)? else {
+                return Ok(());
             };
             self.register_index_dependencies(index)?;
-            self.place_relation(DependencyIdentity::Index(index.id()), placement);
+            self.register_relation_tablespace(DependencyIdentity::Index(index.id()), tablespace);
         }
         self.inner.catalog.store_index(index);
         Ok(())
@@ -290,15 +265,15 @@ impl SchemaFileContext {
 
     pub(super) fn store_updated_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
         let identity = DependencyIdentity::Index(index.id());
-        let placement = self.relation_tablespace(&identity);
+        let resolved_tablespace = self.relation_tablespace(&identity);
         self.inner.catalog.clear_dependency_sources(&identity);
         if self.dialect() == Dialect::sqlite() {
             self.register_sqlite_index_ownership(index)?;
         } else if self.dialect() == Dialect::postgres() {
             self.register_index_dependencies(index)?;
         }
-        if let Some(placement) = placement {
-            self.place_relation(identity, placement);
+        if let Some(resolved_tablespace) = resolved_tablespace {
+            self.register_relation_tablespace(identity, resolved_tablespace);
         }
         self.inner.catalog.store_index(index);
         Ok(())

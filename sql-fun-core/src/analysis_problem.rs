@@ -35,6 +35,7 @@ mod sequence;
 mod serial;
 mod table_function;
 mod table_sample;
+mod tablespace;
 mod trigger;
 mod truth_test;
 mod update;
@@ -80,6 +81,7 @@ pub use self::{
     serial::SerialProblem,
     table_function::TableFunctionProblem,
     table_sample::TableSampleProblem,
+    tablespace::{InvalidTablespaceOptionValue, TablespaceProblem},
     trigger::TriggerProblem,
     truth_test::TruthTestProblem,
     update::{UpdateProblem, UpdateProblemKind},
@@ -747,7 +749,7 @@ pub enum AnalysisProblem {
     /// An access-method name already exists in the database catalog.
     DuplicateAccessMethod(String),
     /// An invalid PostgreSQL tablespace declaration or alteration.
-    Tablespace(String),
+    Tablespace(TablespaceProblem),
     /// Invalid PostgreSQL operator family or class declaration.
     InvalidOperatorFamilyDeclaration(String),
 
@@ -1594,8 +1596,8 @@ Self::InvalidUserMapping(problem) => problem.diagnostic_message(),
             | Self::InvalidLanguageDeclaration(message, _)
             | Self::InvalidCastDeclaration(message, _)
             | Self::IgnoredDomainCast(message, _)
-            | Self::InvalidOperatorFamilyDeclaration(message)
-            | Self::Tablespace(message) => message.clone(),
+            | Self::InvalidOperatorFamilyDeclaration(message) => message.clone(),
+            Self::Tablespace(problem) => problem.to_string(),
             Self::UnverifiedBinaryCastCompatibility(_) => "sql-fun has not verified ABI or binary representation compatibility for this cast. Successful analysis does not guarantee runtime compatibility.".to_owned(),
             Self::ProcedureCall(failure, _) => failure.message(),
             Self::OpaqueDoBody(_) => "The DO body is opaque. sql-fun does not analyze or execute it. Subsequent analysis does not reflect its catalog effects.".to_owned(),

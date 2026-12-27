@@ -320,7 +320,7 @@ impl CreateIndex {
                     .get_table_by_id(id)
                     .is_some_and(|(_, table)| table.temporary())
             });
-            if !index.bind_placement(temporary, context)? {
+            if !index.bind_tablespace(temporary, context)? {
                 index.applicable = false;
             }
         }

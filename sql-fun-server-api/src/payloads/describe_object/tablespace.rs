@@ -9,22 +9,23 @@ pub struct DescribeTablespaceDefinition {
     children: DescribeMetadata<()>,
 }
 
-impl
-    From<(
-        DescribeMetadata<DescribeTablespaceAttributes>,
-        DescribeMetadata<()>,
-    )> for DescribeDefinition
-{
-    fn from(
-        (attributes, children): (
-            DescribeMetadata<DescribeTablespaceAttributes>,
-            DescribeMetadata<()>,
-        ),
+impl DescribeTablespaceDefinition {
+    /// Construct the typed definition from retained metadata.
+    #[must_use]
+    pub const fn new(
+        attributes: DescribeMetadata<DescribeTablespaceAttributes>,
+        children: DescribeMetadata<()>,
     ) -> Self {
-        Self::Tablespace(DescribeTablespaceDefinition {
+        Self {
             attributes,
             children,
-        })
+        }
+    }
+}
+
+impl From<DescribeTablespaceDefinition> for DescribeDefinition {
+    fn from(definition: DescribeTablespaceDefinition) -> Self {
+        Self::Tablespace(definition)
     }
 }
 

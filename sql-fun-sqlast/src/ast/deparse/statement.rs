@@ -10,6 +10,7 @@ use crate::{
         },
         deparse::{DeparseError, SqlEmit, SqlWriter},
         operator_family::CreateOperatorFamily,
+        tablespace::{CreateTablespace, DropTablespace, RenameTablespace, TablespaceOptions},
     },
     stack::with_stack,
 };
@@ -677,56 +678,59 @@ impl SqlEmit for TablespaceStatement {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.postgres_only("tablespace statement")?;
         match self.action() {
-            TablespaceAction::Create(create) => {
-                writer.sql("CREATE TABLESPACE ");
-                writer.ident(self.name())?;
-                if let Some(owner) = create.owner() {
-                    writer.sql(" OWNER ");
-                    owner.emit(writer)?;
-                }
-                writer.sql(" LOCATION ");
-                writer.string(create.location())?;
-                if !create.options().is_empty() {
-                    writer.sql(" WITH (");
-                    writer.list(create.options(), ", ")?;
-                    writer.sql(")");
-                }
-            }
-            TablespaceAction::Drop(if_exists) => {
-                writer.sql("DROP TABLESPACE ");
-                if *if_exists {
-                    writer.sql("IF EXISTS ");
-                }
-                writer.ident(self.name())?;
-            }
-            action => {
-                writer.sql("ALTER TABLESPACE ");
-                writer.ident(self.name())?;
-                match action {
-                    TablespaceAction::Rename(new_name) => {
-                        writer.sql(" RENAME TO ");
-                        writer.ident(new_name)?;
-                    }
-                    TablespaceAction::Owner(owner) => {
-                        writer.sql(" OWNER TO ");
-                        owner.emit(writer)?;
-                    }
-                    TablespaceAction::SetOptions(options) => {
-                        writer.sql(" SET (");
-                        writer.list(options, ", ")?;
-                        writer.sql(")");
-                    }
-                    TablespaceAction::ResetOptions(options) => {
-                        writer.sql(" RESET (");
-                        writer.list(options, ", ")?;
-                        writer.sql(")");
-                    }
-                    TablespaceAction::Create(_) | TablespaceAction::Drop(_) => {
-                        unreachable!("handled by the outer match")
-                    }
-                }
-            }
+            TablespaceAction::Create(create) => create.emit_named(self.name(), writer),
+            TablespaceAction::Drop(drop) => drop.emit_named(self.name(), writer),
+            TablespaceAction::Rename(rename) => rename.emit_named(self.name(), writer),
+            TablespaceAction::Options(options) => options.emit_named(self.name(), writer),
         }
+    }
+}
+
+impl CreateTablespace {
+    fn emit_named(&self, name: &str, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql("CREATE TABLESPACE ");
+        writer.ident(name)?;
+        if let Some(owner) = self.owner() {
+            writer.sql(" OWNER ");
+            owner.emit(writer)?;
+        }
+        writer.sql(" LOCATION ");
+        writer.string(self.location())?;
+        if !self.options().is_empty() {
+            writer.sql(" WITH (");
+            writer.list(self.options(), ", ")?;
+            writer.sql(")");
+        }
+        Ok(())
+    }
+}
+
+impl DropTablespace {
+    fn emit_named(&self, name: &str, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql("DROP TABLESPACE ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.ident(name)
+    }
+}
+
+impl RenameTablespace {
+    fn emit_named(&self, name: &str, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql("ALTER TABLESPACE ");
+        writer.ident(name)?;
+        writer.sql(" RENAME TO ");
+        writer.ident(self.destination())
+    }
+}
+
+impl TablespaceOptions {
+    fn emit_named(&self, name: &str, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql("ALTER TABLESPACE ");
+        writer.ident(name)?;
+        writer.sql(if self.reset() { " RESET (" } else { " SET (" });
+        writer.list(self.options(), ", ")?;
+        writer.sql(")");
         Ok(())
     }
 }

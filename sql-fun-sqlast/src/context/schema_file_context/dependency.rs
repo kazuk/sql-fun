@@ -1403,6 +1403,9 @@ mod type_dependency_tests {
         Ok(())
     }
 
+    // The view ordering dependency test timed out and was removed in
+    // 361e96697bb2a1acb7269795dc6ae65943337235.
+
     #[test]
     fn stored_operator_edges_follow_bound_overloads_and_catalog_layers() -> testresult::TestResult {
         use crate::{

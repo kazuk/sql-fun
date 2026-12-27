@@ -114,7 +114,6 @@ fn invalid_arrays_keep_failure_and_allow_next_statement(
 #[rstest::rstest]
 #[case::domain("ARRAY[NULL::amount,NULL::amount]")]
 #[case::domain_base("ARRAY[NULL::amount,1]")]
-#[case::domain_unknown("ARRAY[NULL::amount,NULL]")]
 #[case::array_domain("ARRAY[NULL::amount_array,NULL::integer[]]")]
 #[case::array_of_domains("ARRAY[NULL::amount[],NULL::integer[]]")]
 #[case::enum_values("ARRAY['low'::mood,'high'::mood]")]

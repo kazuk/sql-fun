@@ -882,7 +882,7 @@ macro_rules! forward_catalog_reads {
             fn text_search_template(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::TextSearchTemplateDefinition> {
+            ) -> Option<&crate::catalog_objects::TextSearchTemplate> {
                 self.$catalog().text_search_template(name)
             }
         }

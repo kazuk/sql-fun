@@ -1,9 +1,11 @@
-use crate::{names::FullName, sem::TextSearchTemplateDefinition};
+use crate::{
+    catalog_objects::TextSearchTemplate, names::FullName, sem::TextSearchTemplateDefinition,
+};
 
 /// Reads from the effective text search template catalog.
 pub trait TextSearchTemplateInfoRead {
-    /// Look up an text search template by its qualified name.
-    fn text_search_template(&self, _name: &FullName) -> Option<&TextSearchTemplateDefinition> {
+    /// Look up a text search template by its qualified name.
+    fn text_search_template(&self, _name: &FullName) -> Option<&TextSearchTemplate> {
         None
     }
 }

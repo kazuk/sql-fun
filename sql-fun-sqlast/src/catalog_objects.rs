@@ -12,6 +12,7 @@ mod foreign_table;
 mod function;
 mod index;
 mod language;
+mod large_object;
 mod operator;
 mod operator_class;
 mod operator_family;
@@ -44,6 +45,7 @@ pub use self::{
     function::Function,
     index::Index,
     language::Language,
+    large_object::LargeObject,
     operator::Operator,
     operator_class::OperatorClass,
     operator_family::OperatorFamily,

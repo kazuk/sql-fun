@@ -1,6 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Function, Schema},
+    catalog_objects::{Function, LargeObject, Schema},
     context::{
         FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead,
         TableInfoRead, TypeInfoRead, ViewInfoRead,
@@ -692,7 +692,8 @@ impl SchemaFileContext {
         }
         let declaration = change.declaration();
         for &oid in change.large_object_targets() {
-            self.inner.catalog.large_objects.append(oid, declaration);
+            let update = LargeObject::from_privilege_change(change, oid, &self);
+            self.inner.catalog.large_objects.append(update);
         }
         for identity in change.targets() {
             match identity {

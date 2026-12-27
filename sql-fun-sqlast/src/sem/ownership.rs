@@ -105,9 +105,13 @@ impl OwnerSpecification {
     }
     /// A successfully bound named owner.
     pub fn role(role: &Role) -> Self {
+        Self::resolved_named(role.name())
+    }
+
+    pub(crate) fn resolved_named(name: &str) -> Self {
         Self {
-            kind: OwnerKind::named(role.name()),
-            role: Some(Role::from(role.name())),
+            kind: OwnerKind::named(name),
+            role: Some(Role::from(name)),
         }
     }
     /// CURRENT_ROLE, without assuming a concrete session identity.

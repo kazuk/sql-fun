@@ -73,7 +73,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{
         AccessMethod, Cast, Collation, Extension, ForeignTable, Function, Index, Language,
-        Operator, OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, Trigger, View,
+        Operator, OperatorClass, OperatorFamily, Role as CatalogRole, Rule, Schema, Sequence,
+        Table, Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -2880,7 +2881,8 @@ impl ParseContext for SchemaFileContext {
         Ok(result)
     }
     fn insert_role(&mut self, role: &Role) {
-        self.inner.catalog.ownership.insert_role(role);
+        let role = CatalogRole::from_definition(role, self);
+        self.inner.catalog.ownership.insert_role(&role);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
         if let Some(OwnershipIdentity::ForeignDataWrapper(id)) = change.member()

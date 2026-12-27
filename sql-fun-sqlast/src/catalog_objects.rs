@@ -16,6 +16,7 @@ mod large_object;
 mod operator;
 mod operator_class;
 mod operator_family;
+mod role;
 mod rule;
 mod schema;
 mod sequence;
@@ -49,6 +50,7 @@ pub use self::{
     operator::Operator,
     operator_class::OperatorClass,
     operator_family::OperatorFamily,
+    role::Role,
     rule::Rule,
     schema::Schema,
     sequence::Sequence,

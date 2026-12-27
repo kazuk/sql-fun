@@ -25,7 +25,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{
         Cast, Collation, Conversion, Function, Index, Operator, OperatorClass, OperatorFamily,
-        Schema, Sequence, Table, TextSearchParser, TextSearchTemplate, Trigger, Type, View,
+        Role, Schema, Sequence, Table, TextSearchParser, TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
@@ -42,7 +42,7 @@ use crate::{
         AnalysisError, CatalogNameLookup, ConflictArbiterInference, ConversionId,
         DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamilyKey,
         OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
-        PhysicalTypeLayout, Role, SourcePathWithSpan, TextSearchParserId, TextSearchTemplateId,
+        PhysicalTypeLayout, SourcePathWithSpan, TextSearchParserId, TextSearchTemplateId,
         TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition, TypeReference,
         TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
         infer_from_catalog, load_operator_families,

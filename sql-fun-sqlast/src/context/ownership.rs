@@ -2,8 +2,9 @@
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::Role,
     names::FullName,
-    sem::{OwnedObjectDefinition, OwnershipIdentity, Role},
+    sem::{OwnedObjectDefinition, OwnershipIdentity},
 };
 
 /// Roles derived from the current analysis metadata, independent of frozen configuration.

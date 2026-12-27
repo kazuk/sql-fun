@@ -458,6 +458,12 @@ impl SchemaFileContext {
                 DependencyIdentity::BoundOperatorClass(*id),
                 DependencyKind::ExtensionMember,
             )),
+            OwnershipIdentity::TextSearchConfiguration(id) => {
+                Some(DependentTextSearchConfiguration::registration(
+                    self.text_search_configuration_by_id(*id)?,
+                    DependencyKind::ExtensionMember,
+                ))
+            }
             OwnershipIdentity::TextSearchDictionary(id) => Some(
                 DependentTextSearchDictionary::registration(*id, DependencyKind::ExtensionMember),
             ),
@@ -495,7 +501,6 @@ impl SchemaFileContext {
             ObjectKind::TEXT_SEARCH_PARSER => self.text_search_parser_member(name),
             ObjectKind::CONVERSION => self.conversion_member(name),
             ObjectKind::TEXT_SEARCH_TEMPLATE => self.text_search_template_member(name),
-            ObjectKind::TEXT_SEARCH_CONFIGURATION => self.text_search_configuration_member(name),
             ObjectKind::TEXT_SEARCH_DICTIONARY => self.text_search_dictionary_member(name),
             ObjectKind::LANGUAGE => Some(DependentLanguage::registration(
                 name,
@@ -514,12 +519,6 @@ impl SchemaFileContext {
     fn text_search_dictionary_member(&self, name: &FullName) -> Option<DependencyRegistration> {
         Some(DependentTextSearchDictionary::registration(
             self.text_search_dictionary(name)?.id(),
-            DependencyKind::ExtensionMember,
-        ))
-    }
-    fn text_search_configuration_member(&self, name: &FullName) -> Option<DependencyRegistration> {
-        Some(DependentTextSearchConfiguration::registration(
-            self.text_search_configuration(name)?,
             DependencyKind::ExtensionMember,
         ))
     }

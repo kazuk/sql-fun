@@ -12,8 +12,9 @@ use crate::{
             DictionaryCatalog, PendingSqliteForeignKeys, SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
             layered_map::{
-                CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
-                OperatorClassCatalog, OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
+                CollationCatalog, ConfigurationCatalog, ExtensionCatalog, LanguageCatalog,
+                OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
+                routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
         },
@@ -316,6 +317,10 @@ impl FrozenCatalog for SchemaCatalog {
     fn extensions(&self) -> Option<&ExtensionCatalog> {
         Some(&self.extensions)
     }
+    fn configurations(&self) -> Option<&ConfigurationCatalog> {
+        Some(&self.text_search_configurations)
+    }
+
     fn dictionaries(&self) -> Option<&DictionaryCatalog> {
         Some(&self.text_search_dictionaries)
     }

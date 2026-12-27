@@ -1,4 +1,5 @@
 mod collation;
+mod configuration;
 pub(in crate::context) mod dictionary;
 mod event_trigger;
 mod extension;
@@ -22,8 +23,9 @@ pub(in crate::context) use self::{
     operator_family::OperatorFamilyCatalog, rule::RuleUpdates, trigger::TriggerUpdates,
 };
 pub(crate) use self::{
-    event_trigger::EventTriggerCatalog, large_object::LargeObjectCatalog, rule::RuleCatalog,
-    transform::TransformCatalog, trigger::TriggerCatalog,
+    configuration::ConfigurationCatalog, event_trigger::EventTriggerCatalog,
+    large_object::LargeObjectCatalog, rule::RuleCatalog, transform::TransformCatalog,
+    trigger::TriggerCatalog,
 };
 use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
 use std::{collections::HashMap, fmt::Write, hash::Hash};

@@ -10,8 +10,8 @@ use crate::{
         TextSearchTemplate, Trigger, Type, View,
     },
     context::{
-        AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
-        CursorBindings, DiagnosticContext, DictionaryCatalog, EventTriggerCatalog,
+        AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
+        ConflictMasters, CursorBindings, DiagnosticContext, DictionaryCatalog, EventTriggerCatalog,
         ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ForeignTableBinding,
         FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt,
         IndexInfoRead, MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead,
@@ -62,7 +62,7 @@ pub struct TestContext<Constraints> {
     access_methods: HashMap<String, AccessMethod>,
     text_search_templates: HashMap<FullName, TextSearchTemplate>,
     text_search_parsers: HashMap<FullName, TextSearchParser>,
-    text_search_configurations: HashMap<FullName, TextSearchConfigurationDefinition>,
+    text_search_configurations: ConfigurationCatalog,
     text_search_dictionaries: DictionaryCatalog,
     event_triggers: EventTriggerCatalog,
     foreign_data_wrappers: WrapperCatalog,
@@ -691,13 +691,11 @@ impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Const
 }
 
 impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContext<Constraints> {
-    fn text_search_configuration_by_id(
+    fn text_search_configuration_binding(
         &self,
         id: TextSearchConfigurationId,
-    ) -> Option<&TextSearchConfigurationDefinition> {
-        self.text_search_configurations
-            .values()
-            .find(|item| item.id() == id)
+    ) -> Option<(&FullName, &TextSearchConfigurationDefinition)> {
+        self.text_search_configurations.by_id(id)
     }
 
     fn text_search_configuration(
@@ -748,17 +746,22 @@ impl crate::context::TextSearchParserInfoWrite for TestParseContext {
 
 impl crate::context::TextSearchConfigurationInfoWrite for TestParseContext {
     fn update_text_search_configuration(
-        self,
-        definition: &TextSearchConfigurationDefinition,
-    ) -> Self {
-        self.register_text_search_configuration(definition)
-    }
-    fn register_text_search_configuration(
         mut self,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
+        if let Some((name, _)) = self.text_search_configurations.by_id(definition.id()) {
+            self.text_search_configurations
+                .insert(&name.clone(), definition.clone());
+        }
+        self
+    }
+    fn register_text_search_configuration(
+        mut self,
+        name: &FullName,
+        definition: &TextSearchConfigurationDefinition,
+    ) -> Self {
         self.text_search_configurations
-            .insert(definition.name().to_owned(), definition.clone());
+            .insert(name, definition.clone());
         self
     }
 }
@@ -942,6 +945,9 @@ impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext<Constraints> {
+    fn configurations(&self) -> Option<&ConfigurationCatalog> {
+        Some(&self.text_search_configurations)
+    }
     fn dictionaries(&self) -> Option<&DictionaryCatalog> {
         Some(&self.text_search_dictionaries)
     }

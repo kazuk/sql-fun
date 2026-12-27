@@ -19,6 +19,13 @@ Use the new qualified name in `DROP OPERATOR CLASS` after renaming its schema.
 Existing indexes keep their operator-class dependencies, so `RESTRICT` still
 blocks the drop while a dependent index exists.
 
+Text search configurations also follow the renamed schema. Use the new
+qualified name as the source in `CREATE TEXT SEARCH CONFIGURATION ... (COPY = ...)`
+and as the target in `ALTER EXTENSION ... ADD/DROP TEXT SEARCH CONFIGURATION`.
+Existing extension membership follows the configuration through each rename.
+An extension drop that removes the original configuration leaves a new
+configuration created under the old name intact.
+
 ## Diagnostics
 
 If the original schema is missing, analysis reports
@@ -34,6 +41,6 @@ objects or show their original names. See
 [#1796](https://github.com/kazuk/sql-fun/issues/1796).
 
 Dependency checks for routines, operators, operator families,
-collations, conversions and text search objects can still use the original
+collations, conversions and other text search objects can still use the original
 qualified name. See [#1721](https://github.com/kazuk/sql-fun/issues/1721)
 and [#1800](https://github.com/kazuk/sql-fun/issues/1800).

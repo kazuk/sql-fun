@@ -18,3 +18,7 @@ CREATE TEXT SEARCH DICTIONARY public.d (TEMPLATE = probe);
 ALTER TEXT SEARCH CONFIGURATION public.snapshot ALTER MAPPING FOR word WITH d;
 ALTER TEXT SEARCH CONFIGURATION public.snapshot DROP MAPPING FOR asciiword;
 ALTER TEXT SEARCH CONFIGURATION public.keep ALTER MAPPING FOR "Opaque" WITH d;
+CREATE SCHEMA config_before;
+CREATE TEXT SEARCH CONFIGURATION config_before.moved (COPY = pg_catalog.english);
+ALTER SCHEMA config_before RENAME TO config_middle;
+ALTER SCHEMA config_middle RENAME TO config_after;

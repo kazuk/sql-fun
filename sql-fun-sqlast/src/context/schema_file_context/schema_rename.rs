@@ -4,8 +4,8 @@ use crate::{
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
         IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead, TextSearchParserInfoRead,
-        TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
+        SequenceInfoRead, TableInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+        TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
@@ -85,6 +85,7 @@ impl SchemaFileContext {
             }
         }
         catalog.move_schema_dictionaries(dictionaries, &namespace)?;
+        catalog.move_schema_configurations(&source, &namespace)?;
         catalog.move_schema_dependencies(&source, &target, new);
         catalog.rename_extension_member(ObjectKind::SCHEMA, &original, &destination);
         catalog.schemas.insert(old, None);
@@ -632,6 +633,31 @@ impl SchemaCatalog {
         Ok(())
     }
 
+    fn move_schema_configurations(
+        &mut self,
+        source: &DependencyIdentity,
+        namespace: &SchemaName,
+    ) -> Result<(), AnalysisError> {
+        let ids: Vec<_> = self
+            .registered_dependents(source)
+            .iter()
+            .filter_map(|edge| {
+                let DependencyIdentity::TextSearchConfiguration(id) = edge.dependent() else {
+                    return None;
+                };
+                Some(*id)
+            })
+            .collect();
+        for id in ids {
+            if let Some((name, _)) = self.text_search_configurations.by_id(id) {
+                let destination = name.replace_schema(namespace);
+                self.text_search_configurations
+                    .rekey(&name.clone(), &destination)?;
+            }
+        }
+        Ok(())
+    }
+
     fn move_schema_dependencies(
         &mut self,
         source: &DependencyIdentity,
@@ -947,10 +973,7 @@ impl SchemaCatalog {
             move_binding(&mut self.text_search_templates, old, new, value);
             self.rename_extension_member(ObjectKind::TEXT_SEARCH_TEMPLATE, old, new);
         }
-        if let Some(value) = self.text_search_configuration(old).cloned() {
-            move_binding(&mut self.text_search_configurations, old, new, value);
-            self.rename_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, old, new);
-        }
+
         Ok(())
     }
 

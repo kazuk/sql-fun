@@ -41,7 +41,8 @@ mod type_info;
 mod view_info;
 
 pub(crate) use self::{
-    dependency::PendingSqliteForeignKeys, layered_map::dictionary::DictionaryCatalog,
+    dependency::PendingSqliteForeignKeys,
+    layered_map::{ConfigurationCatalog, dictionary::DictionaryCatalog},
 };
 use crate::sem::OperatorClassId;
 
@@ -97,9 +98,8 @@ use crate::{
         OperatorLinks, OverloadVariant as SemOverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
         RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
-        TextSearchConfigurationDefinition, TriggerIdentity, TypeReference, TypeReferences,
-        VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport,
-        ViewUpdateSupport, infer_from_catalog,
+        TriggerIdentity, TypeReference, TypeReferences, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, infer_from_catalog,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class,
         problem::{CreationProblem, TriggerProblem},
@@ -196,8 +196,7 @@ pub(super) struct SchemaCatalog {
     conversions: conversion_info::ConversionLayer,
     text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParser>>,
     text_search_templates: std::collections::HashMap<FullName, Option<TextSearchTemplate>>,
-    text_search_configurations:
-        std::collections::HashMap<FullName, Option<TextSearchConfigurationDefinition>>,
+    text_search_configurations: ConfigurationCatalog,
     text_search_dictionaries: DictionaryCatalog,
     operator_classes: OperatorClassCatalog,
     registration_index: RegistrationIndex,
@@ -323,7 +322,7 @@ impl SchemaCatalog {
             conversions: conversion_info::ConversionLayer::default(),
             text_search_templates: Default::default(),
             text_search_parsers: Default::default(),
-            text_search_configurations: Default::default(),
+            text_search_configurations: ConfigurationCatalog::new(base),
             text_search_dictionaries: DictionaryCatalog::new(base),
             operator_classes: OperatorClassCatalog::new(base),
             registration_index: Default::default(),
@@ -1999,9 +1998,6 @@ impl SchemaCatalog {
         for name in defined_keys(&self.text_search_templates) {
             visit(NamedCatalogKind::TextSearchTemplate, name);
         }
-        for name in defined_keys(&self.text_search_configurations) {
-            visit(NamedCatalogKind::TextSearchConfiguration, name);
-        }
         self.rules.visit_local(|identity| {
             if let Some(name) = identity.current_target(self) {
                 visit(NamedCatalogKind::Rule(name), identity.name());
@@ -2057,6 +2053,8 @@ impl BaseParseContext for SchemaCatalog {
     #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);
+        self.text_search_configurations
+            .visit_local(&mut |name| visit(NamedCatalogKind::TextSearchConfiguration, name));
         self.foreign_data_wrappers.list(visit);
         self.operator_classes.list(visit);
         self.types.visit_listed_types(visit);

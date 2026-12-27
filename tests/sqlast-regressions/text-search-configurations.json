@@ -292,5 +292,21 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "copy-from-renamed-schema",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = config_after.moved)",
+    "expected": {
+      "diagnostics": ["query_deparse"],
+      "columns": []
+    }
+  },
+  {
+    "name": "copy-from-retired-schema",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = config_before.moved)",
+    "expected": {
+      "diagnostics": ["invalid_text_search_configuration", "query_deparse"],
+      "columns": []
+    }
   }
 ]

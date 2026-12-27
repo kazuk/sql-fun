@@ -121,6 +121,8 @@ mod view_write;
 mod wildcard_expansion;
 mod with_typmod;
 
+pub(crate) use self::mapping::DictionaryReferences;
+
 pub use self::{
     activation::{
         ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome, ActivationSelector,

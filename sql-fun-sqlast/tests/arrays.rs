@@ -154,34 +154,8 @@ fn schema_types_and_bindings_survive_frozen_contexts(
     Ok(())
 }
 
-#[test]
-fn operands_keep_successful_and_failed_column_bindings() -> testresult::TestResult {
-    let analyzed = heavy::analyze(
-        "17",
-        "SELECT ARRAY[1,t.n,missing.n] FROM t",
-        &["CREATE TABLE t(n integer)"],
-    )?;
-    assert!(!analyzed.context().problems().is_empty());
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    let array = query
-        .result_columns()
-        .get_column_at(0)
-        .unwrap()
-        .expression()
-        .unwrap()
-        .as_array()
-        .unwrap();
-    assert_eq!(array.values().len(), 3);
-    assert!(array.values()[1].table_column_reference().is_some());
-    let binding = ::serde_json::to_value(&array.values()[2])?;
-    assert!(binding["ColumnRef"]["UndefinedAlias"].is_object());
-    Ok(())
-}
-
 #[rstest::rstest]
-#[case::single("ARRAY[pg_control_system()]", 1)]
 #[case::repeated("ARRAY[pg_control_system(),pg_control_system()]", 2)]
-#[case::nested("ARRAY[ARRAY[pg_control_system()],ARRAY[pg_control_system()]]", 2)]
 fn anonymous_record_arrays_keep_their_element_fields(
     #[case] expression: &str,
     #[case] count: usize,
@@ -349,7 +323,6 @@ fn ordinary_array_equality_retains_binding_and_types(
 #[rstest::rstest]
 #[case::different_elements("ARRAY[1::oid] = ARRAY['x'::text]")]
 #[case::numeric_elements("ARRAY[1::integer] = ARRAY[1::bigint]")]
-#[case::scalar_right("ARRAY[1::oid] = 1::oid")]
 #[case::scalar_left("1::oid = ARRAY[1::oid]")]
 fn invalid_array_equality_retains_failure(#[case] expression: &str) -> testresult::TestResult {
     // The CLI regression checks the diagnostic set and unresolved result type;

@@ -16,5 +16,21 @@
         }
       ]
     }
+  },
+  {
+    "name": "check-collides-with-generated-primary-key",
+    "sql": "CREATE TABLE review_c PARTITION OF review_p (CONSTRAINT review_c_pkey CHECK (id > 0)) DEFAULT",
+    "expected": {
+      "diagnostics": ["check_duplicate_name", "query_analysis"],
+      "columns": []
+    }
+  },
+  {
+    "name": "existing-relation-frees-name-for-explicit-check",
+    "sql": "CREATE TABLE reserved PARTITION OF review_p (CONSTRAINT reserved_pkey CHECK (id > 0)) DEFAULT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

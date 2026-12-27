@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
     ast::{CreateTableMode, Dialect},
+    catalog_objects::Index,
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -1872,6 +1873,14 @@ impl CreateTable {
 
     pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {
         self.constraints.get(identity)
+    }
+
+    pub(crate) fn set_partition_key_index(&mut self, index: &Index) {
+        if let Some(owner) = index.owning_constraint()
+            && let Some(key) = self.constraints.get_mut(owner)
+        {
+            key.set_partition_index_attachment(index.id(), index.partition_parent().copied());
+        }
     }
 
     pub(crate) fn catalog_foreign_keys(

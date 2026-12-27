@@ -38,9 +38,9 @@ impl Default for ConstraintIndex {
 }
 
 impl ConstraintIndex {
-    pub(crate) const fn bind_partition(&mut self, id: IndexId, parent: IndexId) {
+    pub(crate) const fn bind_partition(&mut self, id: IndexId, parent: Option<IndexId>) {
         self.id = id;
-        self.partition_parent = Some(parent);
+        self.partition_parent = parent;
     }
 
     pub(crate) const fn id(&self) -> IndexId {

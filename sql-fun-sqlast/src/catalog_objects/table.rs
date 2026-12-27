@@ -6,6 +6,7 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, CreateTableMode,
         TableConstraint as AstTableConstraint,
     },
+    catalog_objects::Index,
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -388,6 +389,10 @@ impl Table {
 
     pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {
         self.0.catalog_constraint(identity)
+    }
+
+    pub(crate) fn set_partition_key_index(&mut self, index: &Index) {
+        self.0.set_partition_key_index(index);
     }
     pub(crate) fn catalog_foreign_keys(
         &self,

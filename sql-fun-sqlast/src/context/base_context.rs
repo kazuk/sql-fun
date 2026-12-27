@@ -435,7 +435,7 @@ impl BaseContext {
                     builtin_types_path.display()
                 )));
             }
-            let type_definition = Type::new(TypeDefinition::from(&builtin_type), None);
+            let type_definition = Type::new(&TypeDefinition::from(&builtin_type), None);
             let full_name = type_definition.full_name().expect("catalog type identity");
             if builtin_type_data
                 .definitions

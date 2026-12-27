@@ -280,7 +280,7 @@ impl TestParseContext {
         type_definition: &TypeDefinition,
     ) {
         self.type_definitions
-            .insert(type_name.clone(), Type::new(type_definition.clone(), None));
+            .insert(type_name.clone(), Type::new(type_definition, None));
     }
 
     pub(crate) fn set_array_element(&mut self, array: &TypeReference, element: &TypeReference) {

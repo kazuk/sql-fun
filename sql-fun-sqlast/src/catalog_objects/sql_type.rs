@@ -50,7 +50,7 @@ impl Type {
         source: Option<&SourcePathWithSpan>,
         _context: &impl ParseContext,
     ) -> Self {
-        let mut installed = Self::new(shell.clone(), id);
+        let mut installed = Self::new(shell, id);
         match &mut installed.data {
             TypeData::Shell(definition) => definition.set_creation_location(source),
             TypeData::Base(definition) => definition.set_creation_location(source),
@@ -60,7 +60,7 @@ impl Type {
     }
 
     pub(crate) fn relation_row(row: CreateCompositeType, id: Option<TypeId>) -> Self {
-        Self::new(TypeDefinition::CompositeType(row), id)
+        Self::from_data(TypeData::CompositeType(row), id)
     }
 
     pub(crate) fn without_attribute(&self, name: &ColumnName) -> Option<Self> {
@@ -74,23 +74,27 @@ impl Type {
         dto: &CreateEnum,
         context: &impl ParseContext,
     ) -> Self {
-        Self::new(TypeDefinition::from(dto), context.type_id_impl(name))
+        Self::from_data(TypeData::Enum(dto.clone()), context.type_id_impl(name))
     }
 
-    pub(crate) fn new(definition: TypeDefinition, id: Option<TypeId>) -> Self {
+    pub(crate) fn new(definition: &TypeDefinition, id: Option<TypeId>) -> Self {
+        let data = match definition {
+            TypeDefinition::Array(value) => TypeData::Array(value.clone()),
+            TypeDefinition::Enum(value) => TypeData::Enum(value.clone()),
+            TypeDefinition::CompositeType(value) => TypeData::CompositeType(value.clone()),
+            TypeDefinition::Domain(value) => TypeData::Domain(value.clone()),
+            TypeDefinition::Builtin(value) => TypeData::Builtin(value.clone()),
+            TypeDefinition::Shell(value) => TypeData::Shell(value.clone()),
+            TypeDefinition::Base(value) => TypeData::Base(value.clone()),
+            TypeDefinition::TableRef(id, reference) => TypeData::TableRef(*id, reference.clone()),
+            TypeDefinition::ImplicitComposite(value) => TypeData::ImplicitComposite(value.clone()),
+        };
+        Self::from_data(data, id)
+    }
+    fn from_data(data: TypeData, id: Option<TypeId>) -> Self {
         Self {
             id: id.unwrap_or_else(TypeId::allocate),
-            data: match definition {
-                TypeDefinition::Array(value) => TypeData::Array(value),
-                TypeDefinition::Enum(value) => TypeData::Enum(value),
-                TypeDefinition::CompositeType(value) => TypeData::CompositeType(value),
-                TypeDefinition::Domain(value) => TypeData::Domain(value),
-                TypeDefinition::Builtin(value) => TypeData::Builtin(value),
-                TypeDefinition::Shell(value) => TypeData::Shell(value),
-                TypeDefinition::Base(value) => TypeData::Base(value),
-                TypeDefinition::TableRef(a, b) => TypeData::TableRef(a, b),
-                TypeDefinition::ImplicitComposite(value) => TypeData::ImplicitComposite(value),
-            },
+            data,
         }
     }
     pub(crate) const fn id(&self) -> TypeId {
@@ -101,23 +105,23 @@ impl Type {
         dto: &CreateEnum,
         _context: &impl ParseContext,
     ) -> Self {
-        Self::new(TypeDefinition::from(&dto.with_name(name)), None)
+        Self::from_data(TypeData::Enum(dto.with_name(name)), None)
     }
     pub(crate) fn from_domain(dto: &CreateDomain, _context: &impl ParseContext) -> Self {
-        Self::new(TypeDefinition::from(dto), None)
+        Self::from_data(TypeData::Domain(dto.clone()), None)
     }
     pub(crate) fn from_composite(dto: &CreateCompositeType, _context: &impl ParseContext) -> Self {
-        Self::new(TypeDefinition::from(dto), None)
+        Self::from_data(TypeData::CompositeType(dto.clone()), None)
     }
     pub(crate) fn from_table(name: &TableName, id: TableId, _context: &impl ParseContext) -> Self {
-        Self::new(TypeDefinition::table_ref(name, id), None)
+        Self::new(&TypeDefinition::table_ref(name, id), None)
     }
     pub(crate) fn from_base(
         name: &FullName,
         dto: &TypeDefinition,
         context: &impl ParseContext,
     ) -> Self {
-        let mut installed = Self::new(dto.clone(), context.type_id_impl(name));
+        let mut installed = Self::new(dto, context.type_id_impl(name));
         match &mut installed.data {
             TypeData::Shell(definition) => {
                 definition.set_creation_location(context.get_source_path_with_span())

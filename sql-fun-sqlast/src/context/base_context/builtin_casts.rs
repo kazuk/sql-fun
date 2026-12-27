@@ -172,7 +172,7 @@ mod test_implicit_array_cast_nullability {
             catalog.types.store_definition(
                 name,
                 Type::new(
-                    TypeDefinition::builtin_with_category(name, None, None),
+                    &TypeDefinition::builtin_with_category(name, None, None),
                     None,
                 ),
             );

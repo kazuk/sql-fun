@@ -90,7 +90,10 @@ mod test_type_signatures {
         let mut types = TypeMap::default();
         for local in ["int4", "anyelement"] {
             let name = FullName::with_schema("pg_catalog", local);
-            types.store_definition(&name, Type::new(TypeDefinition::builtin(&name, None), None));
+            types.store_definition(
+                &name,
+                Type::new(&TypeDefinition::builtin(&name, None), None),
+            );
         }
         let scalar = FullName::with_schema("pg_catalog", "int4");
         let id = types.effective_id(&scalar).unwrap();

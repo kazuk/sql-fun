@@ -927,9 +927,26 @@ macro_rules! forward_catalog_reads {
         impl crate::context::TextSearchParserInfoRead for $context {
             fn text_search_parser(
                 &self,
-                name: &crate::names::FullName,
-            ) -> Option<&crate::catalog_objects::TextSearchParser> {
+                name: &$crate::names::FullName,
+            ) -> Option<&$crate::catalog_objects::TextSearchParser> {
                 self.$catalog().text_search_parser(name)
+            }
+
+            fn text_search_parser_by_id(
+                &self,
+                id: $crate::sem::TextSearchParserId,
+            ) -> Option<&$crate::catalog_objects::TextSearchParser> {
+                self.$catalog().text_search_parser_by_id(id)
+            }
+
+            fn deleted_text_search_parser(
+                &self,
+                name: &$crate::names::FullName,
+            ) -> Option<(
+                &$crate::catalog_objects::TextSearchParser,
+                &Option<$crate::sem::SourcePathWithSpan>,
+            )> {
+                self.$catalog().deleted_text_search_parser(name)
             }
         }
 

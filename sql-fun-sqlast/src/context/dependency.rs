@@ -13,8 +13,8 @@ use crate::{
         ForeignTableId, IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyKey,
         OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
         SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
-        TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
-        ViewId,
+        TextSearchParserId, TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity,
+        ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -110,8 +110,8 @@ pub enum DependencyIdentity {
     TextSearchDictionary(TextSearchDictionaryId),
     /// A PostgreSQL text search template.
     TextSearchTemplate(FullName),
-    /// A PostgreSQL text search parser with a qualified name.
-    TextSearchParser(FullName),
+    /// A single PostgreSQL text search parser creation.
+    TextSearchParser(TextSearchParserId),
     /// A foreign-data wrapper bound to a particular creation.
     ForeignDataWrapper(ForeignDataWrapperId),
     /// A single foreign server creation.
@@ -330,6 +330,17 @@ impl DependencyIdentity {
 }
 
 impl DependencyIdentity {
+    pub(crate) const fn text_search_parser(id: TextSearchParserId) -> Self {
+        Self::TextSearchParser(id)
+    }
+
+    pub(super) const fn text_search_parser_id(&self) -> Option<TextSearchParserId> {
+        match self {
+            Self::TextSearchParser(id) => Some(*id),
+            _ => None,
+        }
+    }
+
     pub(crate) const fn table(id: TableId) -> Self {
         Self::Table(id)
     }
@@ -555,10 +566,10 @@ impl DependencyIdentity {
             Self::BoundOperatorClass(id) => {
                 return Some((&context.operator_class_by_id(*id)?.qualified_name()).into());
             }
+            Self::TextSearchParser(id) => Some(context.text_search_parser_by_id(*id)?.name()),
             Self::OperatorClass(name, _)
             | Self::Collation(name)
-            | Self::TextSearchTemplate(name)
-            | Self::TextSearchParser(name) => Some(name),
+            | Self::TextSearchTemplate(name) => Some(name),
             Self::OperatorFamily(key) => Some(key.name()),
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),

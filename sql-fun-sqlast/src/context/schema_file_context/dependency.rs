@@ -3255,7 +3255,9 @@ mod test_schema_removal {
             DependencyIdentity::TextSearchDictionary(
                 catalog.text_search_dictionary(&dictionary).unwrap().id(),
             ),
-            DependencyIdentity::TextSearchParser(parser.clone()),
+            DependencyIdentity::text_search_parser(
+                catalog.text_search_parser(&parser).unwrap().id(),
+            ),
             DependencyIdentity::TextSearchConfiguration(
                 catalog.text_search_configuration(&config).unwrap().id(),
             ),

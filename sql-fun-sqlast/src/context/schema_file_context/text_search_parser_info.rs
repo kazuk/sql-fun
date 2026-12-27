@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use crate::{
-    ast::ObjectKind,
     catalog_objects::TextSearchParser,
     context::{
         ExtensionInfoRead, TextSearchParserInfoRead, TextSearchParserInfoWrite,
@@ -15,31 +14,37 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, TextSearchParserDefinition,
+        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, SourcePathWithSpan,
+        TextSearchParserDefinition, TextSearchParserId,
     },
 };
 
 impl TextSearchParserInfoRead for SchemaCatalog {
     fn text_search_parser(&self, name: &FullName) -> Option<&TextSearchParser> {
-        match self.text_search_parsers.get(name) {
-            Some(local) => local.as_ref(),
-            None => self.base.text_search_parser(name),
-        }
+        self.text_search_parsers.get(name)
+    }
+
+    fn text_search_parser_by_id(&self, id: TextSearchParserId) -> Option<&TextSearchParser> {
+        self.text_search_parsers.by_id(id)
+    }
+
+    fn deleted_text_search_parser(
+        &self,
+        name: &FullName,
+    ) -> Option<(&TextSearchParser, &Option<SourcePathWithSpan>)> {
+        self.text_search_parsers.deleted(name)
     }
 }
 
 impl TextSearchParserInfoWrite for SchemaFileContext {
     fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
-        let parser = TextSearchParser::from_definition(definition, &self);
+        let parser = TextSearchParser::from_definition(definition);
         let name = parser.name();
-        self.inner
-            .catalog
-            .text_search_parsers
-            .insert(name.clone(), Some(parser.clone()));
+        self.inner.catalog.text_search_parsers.insert(&parser);
         // Keep exact routine bindings in the analysis graph. PostgreSQL omits
         // physical rows for pinned objects, but routine identities here carry
         // no pinning metadata. Removing a parser never follows its prerequisites.
-        let action = DependentTextSearchParser::registration(name, DependencyKind::Normal);
+        let action = DependentTextSearchParser::registration(parser.id(), DependencyKind::Normal);
         for callback in parser.callbacks() {
             self.register_dependency(
                 DependencyIdentity::Routine(Arc::new(callback.clone())),
@@ -47,20 +52,23 @@ impl TextSearchParserInfoWrite for SchemaFileContext {
             );
         }
         self.inner.catalog.register_namespace(name, action);
-        self.record_named_extension_member(ObjectKind::TEXT_SEARCH_PARSER, name);
+        self.record_extension_member(&OwnershipIdentity::text_search_parser(parser.id()));
         self
     }
 }
 
 #[derive(Debug)]
-pub(super) struct DependentTextSearchParser(FullName);
+pub(super) struct DependentTextSearchParser(TextSearchParserId);
 
 impl DependentTextSearchParser {
-    pub(super) fn registration(name: &FullName, kind: DependencyKind) -> DependencyRegistration {
+    pub(super) fn registration(
+        id: TextSearchParserId,
+        kind: DependencyKind,
+    ) -> DependencyRegistration {
         DependencyRegistration::new(
-            DependencyIdentity::TextSearchParser(name.clone()),
+            DependencyIdentity::text_search_parser(id),
             kind,
-            Arc::new(Self(name.clone())),
+            Arc::new(Self(id)),
         )
     }
 }
@@ -75,7 +83,7 @@ impl CatalogDependent for DependentTextSearchParser {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &self.0);
+        let member = OwnershipIdentity::text_search_parser(self.0);
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -85,7 +93,7 @@ impl CatalogDependent for DependentTextSearchParser {
             .inner
             .catalog
             .text_search_parsers
-            .insert(self.0.clone(), None);
+            .remove(self.0, source.source_span());
         Ok(())
     }
 }
@@ -93,7 +101,6 @@ impl CatalogDependent for DependentTextSearchParser {
 #[cfg(test)]
 mod tests {
     use crate::{
-        ast::ObjectKind,
         catalog_objects::TextSearchParser,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
@@ -150,10 +157,11 @@ mod tests {
     #[test]
     fn detaching_an_inherited_member_keeps_its_ordinary_dependencies() -> testresult::TestResult {
         let parent = member_fixture()?;
-        let baseline = member_fixture()?;
+        let baseline = parent.clone();
         let name = FullName::with_schema("public", "script_member");
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
-        let parser = DependencyIdentity::TextSearchParser(name.clone());
+        let id = parent.text_search_parser(&name).unwrap().id();
+        let member = OwnershipIdentity::text_search_parser(id);
+        let parser = DependencyIdentity::text_search_parser(id);
         let owner = DependencyIdentity::Extension("parsers".into());
         let callbacks = callback_targets(&parent, &name);
         assert_eq!(callbacks.len(), 5);
@@ -202,12 +210,14 @@ mod tests {
         #[case] drop_sql: &str,
     ) -> testresult::TestResult {
         let parent = member_fixture()?;
-        let baseline = member_fixture()?;
+        let baseline = parent.clone();
         let name = FullName::with_schema("public", "existing");
         let other = FullName::with_schema("other", "existing");
-        let parser = DependencyIdentity::TextSearchParser(name.clone());
-        let other_parser = DependencyIdentity::TextSearchParser(other.clone());
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
+        let id = parent.text_search_parser(&name).unwrap().id();
+        let parser = DependencyIdentity::text_search_parser(id);
+        let other_parser =
+            DependencyIdentity::text_search_parser(parent.text_search_parser(&other).unwrap().id());
+        let member = OwnershipIdentity::text_search_parser(id);
         let owner = DependencyIdentity::Extension("parsers".into());
         let old_targets = callback_targets(&parent, &name);
         let child = test_helpers::schema_creation_child(parent.clone());
@@ -257,13 +267,129 @@ mod tests {
                 .iter()
                 .all(|target| !old_targets.contains(target))
         );
-        assert_callback_edges(&child, &parser, &new_targets);
+        let replacement = child.text_search_parser(&name).unwrap().id();
+        assert_ne!(replacement, id);
+        assert!(child.text_search_parser_by_id(id).is_none());
+        assert_eq!(
+            child.extension_membership(&OwnershipIdentity::text_search_parser(replacement)),
+            None
+        );
+        assert_callback_edges(
+            &child,
+            &DependencyIdentity::text_search_parser(replacement),
+            &new_targets,
+        );
         assert_old_callbacks_survive(&child, &parent, &name, &parser, &old_targets);
         assert_callback_edges(&child, &other_parser, &other_targets);
         assert_eq!(child.extension_membership(&member), None);
         assert!(child.text_search_parser(&other).is_some());
         assert!(child.text_search_parser(&name).is_some());
         assert_unchanged(&parent, &baseline);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case("DROP SCHEMA moved CASCADE; CREATE SCHEMA moved;")]
+    #[case("DROP EXTENSION parsers;")]
+    fn renamed_parser_is_removed_by_its_schema_or_extension(
+        #[case] removal: &str,
+    ) -> testresult::TestResult {
+        let declaration = format!("CREATE TEXT SEARCH PARSER original.tokens ({OPTIONS});");
+        let parent = test_helpers::apply(
+            callbacks()?,
+            &format!(
+                "CREATE SCHEMA original;
+                 {declaration}
+                 CREATE EXTENSION parsers;
+                 ALTER EXTENSION parsers ADD TEXT SEARCH PARSER original.tokens;"
+            ),
+        )?;
+        assert_clean(&parent);
+        let parent = parent.freeze();
+        let original = FullName::with_schema("original", "tokens");
+        let moved = FullName::with_schema("moved", "tokens");
+        let id = parent.text_search_parser(&original).unwrap().id();
+        let member = OwnershipIdentity::text_search_parser(id);
+        let parser = DependencyIdentity::text_search_parser(id);
+        let callbacks = callback_targets(&parent, &original);
+        let old_schema = DependencyIdentity::Schema("original".into());
+        let new_schema = DependencyIdentity::Schema("moved".into());
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "ALTER SCHEMA original RENAME TO intermediate; ALTER SCHEMA intermediate RENAME TO moved;",
+        )?;
+        assert_clean(&child);
+        assert!(child.text_search_parser(&original).is_none());
+        assert_eq!(child.text_search_parser(&moved).unwrap().id(), id);
+        assert_eq!(child.text_search_parser_by_id(id).unwrap().name(), &moved);
+        assert_eq!(child.extension_membership(&member), Some("parsers"));
+        assert_eq!(callback_targets(&child, &moved), callbacks);
+        let mut expected = parent.dependency_targets(&parser).to_vec();
+        for target in &mut expected {
+            if *target == old_schema {
+                *target = new_schema.clone();
+            }
+        }
+        let targets = child.dependency_targets(&parser);
+        assert_eq!(targets.len(), expected.len());
+        for target in &expected {
+            assert!(targets.contains(target));
+            assert!(
+                child
+                    .direct_dependents(target)
+                    .iter()
+                    .any(|edge| edge.dependent() == &parser)
+            );
+        }
+
+        let removed = test_helpers::apply(child, removal)?;
+        assert_clean(&removed);
+        assert!(removed.text_search_parser(&moved).is_none());
+        assert!(removed.text_search_parser_by_id(id).is_none());
+        let (deleted, source) = removed.deleted_text_search_parser(&moved).unwrap();
+        assert_eq!(deleted.id(), id);
+        assert!(source.is_some());
+        assert_eq!(removed.extension_membership(&member), None);
+        assert!(removed.direct_dependencies(&parser).is_empty());
+        assert!(removed.direct_dependents(&parser).is_empty());
+        for target in &expected {
+            assert!(
+                removed
+                    .direct_dependents(target)
+                    .iter()
+                    .all(|edge| edge.dependent() != &parser)
+            );
+        }
+
+        let removed = removed.freeze();
+        let recreated = test_helpers::schema_creation_child(removed);
+        assert_eq!(
+            recreated.deleted_text_search_parser(&moved).unwrap().0.id(),
+            id
+        );
+        let recreated = test_helpers::apply(
+            recreated,
+            &format!("CREATE TEXT SEARCH PARSER moved.tokens ({OPTIONS});"),
+        )?;
+        assert_clean(&recreated);
+        let replacement = recreated.text_search_parser(&moved).unwrap().id();
+        assert_ne!(replacement, id);
+        assert_eq!(
+            recreated.extension_membership(&OwnershipIdentity::text_search_parser(replacement)),
+            None
+        );
+        assert!(recreated.text_search_parser_by_id(id).is_none());
+        assert!(recreated.deleted_text_search_parser(&moved).is_none());
+        assert!(recreated.direct_dependencies(&parser).is_empty());
+
+        assert_eq!(
+            parent.text_search_parser_by_id(id).unwrap().name(),
+            &original
+        );
+        assert_eq!(parent.extension_membership(&member), Some("parsers"));
+        assert!(parent.dependency_targets(&parser).contains(&old_schema));
+        assert_eq!(callback_targets(&parent, &original), callbacks);
+        assert!(parent.text_search_parser(&moved).is_none());
         Ok(())
     }
 
@@ -275,7 +401,7 @@ mod tests {
         #[case] sql: &str,
     ) -> testresult::TestResult {
         let parent = member_fixture()?;
-        let baseline = member_fixture()?;
+        let baseline = parent.clone();
         let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), sql)?;
         assert_eq!(child.problems().len(), 1, "{:?}", child.problems());
         assert_unchanged(&child, &baseline);
@@ -300,9 +426,8 @@ mod tests {
         parser: &DependencyIdentity,
         callbacks: &[DependencyIdentity],
     ) {
-        let DependencyIdentity::TextSearchParser(name) = parser else {
-            unreachable!()
-        };
+        let id = parser.text_search_parser_id().unwrap();
+        let name = catalog.text_search_parser_by_id(id).unwrap().name();
         let mut expected = callbacks.to_vec();
         expected.push(DependencyIdentity::Schema(
             name.schema().unwrap().as_str().into(),
@@ -337,10 +462,10 @@ mod tests {
                 catalog.direct_dependencies(target),
                 parent.direct_dependencies(target)
             );
-            let script_parser = DependencyIdentity::TextSearchParser(FullName::with_schema(
-                "public",
-                "script_member",
-            ));
+            let script_member = FullName::with_schema("public", "script_member");
+            let script_parser = DependencyIdentity::text_search_parser(
+                parent.text_search_parser(&script_member).unwrap().id(),
+            );
             let expected = parent
                 .direct_dependents(target)
                 .into_iter()
@@ -372,7 +497,7 @@ mod tests {
 
     fn assert_same_edges(
         catalog: &impl BaseParseContext,
-        baseline: &FrozenBaseContext,
+        baseline: &impl BaseParseContext,
         identity: &DependencyIdentity,
     ) {
         assert_eq!(
@@ -396,29 +521,33 @@ mod tests {
             FullName::with_schema("other", "existing"),
             FullName::with_schema("public", "missing"),
         ] {
-            let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
-            assert_eq!(
-                catalog.extension_membership(&member),
-                baseline.extension_membership(&member)
-            );
-            let callbacks =
-                |definition: &TextSearchParser| definition.callbacks().cloned().collect::<Vec<_>>();
+            let callbacks = |definition: &TextSearchParser| {
+                (
+                    definition.id(),
+                    definition.callbacks().cloned().collect::<Vec<_>>(),
+                )
+            };
             assert_eq!(
                 catalog.text_search_parser(&name).map(callbacks),
                 baseline.text_search_parser(&name).map(callbacks)
             );
             if let Some(parser) = baseline.text_search_parser(&name) {
+                let member = OwnershipIdentity::text_search_parser(parser.id());
+                assert_eq!(
+                    catalog.extension_membership(&member),
+                    baseline.extension_membership(&member)
+                );
+                assert_same_edges(
+                    catalog,
+                    baseline,
+                    &DependencyIdentity::text_search_parser(parser.id()),
+                );
                 for callback in parser.callbacks() {
                     assert_same_routine(catalog, baseline, callback);
                     let identity = DependencyIdentity::Routine(callback.clone().into());
                     assert_same_edges(catalog, baseline, &identity);
                 }
             }
-            assert_same_edges(
-                catalog,
-                baseline,
-                &DependencyIdentity::TextSearchParser(name),
-            );
         }
         for name in ["parsers", "another_extension"] {
             assert_eq!(
@@ -441,10 +570,13 @@ mod tests {
     ) -> testresult::TestResult {
         let mut context = callbacks()?;
         let before = context.problems().len();
+        let existing = FullName::with_schema("public", "existing");
+        let callbacks = callback_targets(&context, &existing);
         if suppress_diagnostics {
             context.begin_parameter_type_analysis();
         }
         context.enter_extension_script("parsers", Some("public"));
+        let baseline = context.catalog().clone();
         let result = apply_ownership_sql(
             context,
             &format!(
@@ -472,18 +604,22 @@ mod tests {
             before + usize::from(!suppress_diagnostics)
         );
         let name = FullName::with_schema("public", "invalid");
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
-        let parser = DependencyIdentity::TextSearchParser(name.clone());
         assert!(context.text_search_parser(&name).is_none());
-        assert_eq!(context.extension_membership(&member), None);
-        assert!(context.direct_dependencies(&parser).is_empty());
-        assert!(context.direct_dependents(&parser).is_empty());
+        for callback in callbacks {
+            assert_eq!(
+                context.direct_dependents(&callback),
+                baseline.direct_dependents(&callback)
+            );
+        }
+        let owner = DependencyIdentity::Extension("parsers".into());
+        assert_same_edges(&context, &baseline, &owner);
 
         let context = test_helpers::apply(
             context,
             &format!("CREATE TEXT SEARCH PARSER invalid ({OPTIONS});"),
         )?;
-        assert!(context.text_search_parser(&name).is_some());
+        let member =
+            OwnershipIdentity::text_search_parser(context.text_search_parser(&name).unwrap().id());
         assert_eq!(context.extension_membership(&member), Some("parsers"));
         Ok(())
     }

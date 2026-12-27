@@ -4,15 +4,15 @@ use crate::{
     context::{
         BaseParseContext, ConflictInfoRead, ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead,
         OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead, SequenceInfoRead,
-        TableInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeInfoRead,
-        ViewInfoRead,
+        TableInfoRead, TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
         AnalysisError, IndexId, Kind, OperatorClassId, OperatorFamilyKey, OperatorIdentity,
-        OperatorKind, OwnershipIdentity, RenameSchema, TextSearchDictionaryId, TypeReference,
+        OperatorKind, OwnershipIdentity, RenameSchema, TextSearchDictionaryId, TextSearchParserId,
+        TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -48,6 +48,7 @@ impl SchemaFileContext {
                 _ => None,
             })
             .collect();
+        let parsers = catalog.schema_text_search_parser_moves(&source, &namespace)?;
         let classes = catalog.schema_operator_class_moves(&source, old, &namespace)?;
         let mut keys = HashSet::new();
         catalog.visit_schema_keys(&mut |name, method| {
@@ -85,6 +86,9 @@ impl SchemaFileContext {
             }
         }
         catalog.move_schema_dictionaries(dictionaries, &namespace)?;
+        for (id, new) in parsers {
+            catalog.text_search_parsers.rename(id, &new)?;
+        }
         catalog.move_schema_conversions(&source, &namespace)?;
         catalog.move_schema_configurations(&source, &namespace)?;
         catalog.move_schema_dependencies(&source, &target, new);
@@ -696,6 +700,29 @@ impl SchemaCatalog {
         self.rekey_dependency_target(source, target);
     }
 
+    fn schema_text_search_parser_moves(
+        &self,
+        source: &DependencyIdentity,
+        namespace: &SchemaName,
+    ) -> Result<Vec<(TextSearchParserId, FullName)>, RekeyError> {
+        self.registered_dependents(source)
+            .iter()
+            .filter_map(|edge| edge.dependent().text_search_parser_id())
+            .map(|id| {
+                let parser = self
+                    .text_search_parsers
+                    .by_id(id)
+                    .ok_or(RekeyError::MissingSource)?;
+                let old = parser.name();
+                let new = old.replace_schema(namespace);
+                if self.text_search_parsers.get(&new).is_some() {
+                    return Err(RekeyError::OccupiedDestination);
+                }
+                Ok((id, new))
+            })
+            .collect()
+    }
+
     fn schema_operator_class_moves(
         &self,
         source: &DependencyIdentity,
@@ -980,10 +1007,6 @@ impl SchemaCatalog {
         self.move_operator_bindings(old, new)?;
         if self.collations.rename_for_schema(old, new)? {
             self.rename_extension_member(ObjectKind::COLLATION, old, new);
-        }
-        if let Some(value) = self.text_search_parser(old).cloned() {
-            move_binding(&mut self.text_search_parsers, old, new, value);
-            self.rename_extension_member(ObjectKind::TEXT_SEARCH_PARSER, old, new);
         }
         if let Some(value) = self.text_search_template(old).cloned() {
             move_binding(&mut self.text_search_templates, old, new, value);

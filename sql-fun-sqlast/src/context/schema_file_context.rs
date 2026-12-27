@@ -43,7 +43,7 @@ mod view_info;
 use self::layered_map::ConversionCatalog;
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
-    layered_map::{ConfigurationCatalog, dictionary::DictionaryCatalog},
+    layered_map::{ConfigurationCatalog, ParserCatalog, dictionary::DictionaryCatalog},
 };
 use crate::sem::OperatorClassId;
 
@@ -67,8 +67,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{
         AccessMethod, Cast, Collation, ForeignTable, Function, Index, Language, Operator,
-        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchParser,
-        TextSearchTemplate, Trigger, View,
+        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchTemplate, Trigger,
+        View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -196,7 +196,7 @@ pub(super) struct SchemaCatalog {
     base: FrozenBaseContext,
     access_methods: AccessMethodCatalog,
     conversions: ConversionCatalog,
-    text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParser>>,
+    text_search_parsers: ParserCatalog,
     text_search_templates: std::collections::HashMap<FullName, Option<TextSearchTemplate>>,
     text_search_configurations: ConfigurationCatalog,
     text_search_dictionaries: DictionaryCatalog,
@@ -323,7 +323,7 @@ impl SchemaCatalog {
             access_methods: AccessMethodCatalog::new(base),
             conversions: ConversionCatalog::new(base),
             text_search_templates: Default::default(),
-            text_search_parsers: Default::default(),
+            text_search_parsers: ParserCatalog::new(base),
             text_search_configurations: ConfigurationCatalog::new(base),
             text_search_dictionaries: DictionaryCatalog::new(base),
             operator_classes: OperatorClassCatalog::new(base),
@@ -1968,9 +1968,6 @@ impl SchemaCatalog {
         self.visit_relation_names(visit);
         self.extensions.list(visit);
         self.foreign_servers.list(visit);
-        for name in defined_keys(&self.text_search_parsers) {
-            visit(NamedCatalogKind::TextSearchParser, name);
-        }
         for name in defined_keys(&self.text_search_templates) {
             visit(NamedCatalogKind::TextSearchTemplate, name);
         }
@@ -2026,6 +2023,8 @@ impl BaseParseContext for SchemaCatalog {
     #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);
+        self.text_search_parsers
+            .visit_local(&mut |parser| visit(NamedCatalogKind::TextSearchParser, parser.name()));
         self.text_search_configurations
             .visit_local(&mut |name| visit(NamedCatalogKind::TextSearchConfiguration, name));
         self.foreign_data_wrappers.list(visit);

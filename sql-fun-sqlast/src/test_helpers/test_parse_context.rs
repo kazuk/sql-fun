@@ -16,11 +16,11 @@ use crate::{
         ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ForeignTableBinding,
         FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt,
         IndexInfoRead, MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead,
-        OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext, RuleCatalog,
-        SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService,
-        TableInfoRead, TableInfoWrite, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
-        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
-        ViewInfoWrite, WrapperCatalog,
+        OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext, ParserCatalog,
+        RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog,
+        SourceAccessService, TableInfoRead, TableInfoWrite, TransformCatalog,
+        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
+        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -40,10 +40,11 @@ use crate::{
         SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
         TextSearchConfigurationDefinition, TextSearchConfigurationId,
         TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
-        TextSearchTemplateDefinition, TransformDefinition, TransformIdentity, TriggerIdentity,
-        TypeDefinition, TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, WithClause,
-        expand_search_path_inst, model_definitions, problem::TriggerProblem, search_schemas,
+        TextSearchParserId, TextSearchTemplateDefinition, TransformDefinition, TransformIdentity,
+        TriggerIdentity, TypeDefinition, TypeReference, UserMappingIdentity, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
+        WithClause, expand_search_path_inst, model_definitions, problem::TriggerProblem,
+        search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -62,7 +63,7 @@ pub struct TestContext<Constraints> {
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     access_methods: HashMap<String, AccessMethod>,
     text_search_templates: HashMap<FullName, TextSearchTemplate>,
-    text_search_parsers: HashMap<FullName, TextSearchParser>,
+    text_search_parsers: ParserCatalog,
     text_search_configurations: ConfigurationCatalog,
     text_search_dictionaries: DictionaryCatalog,
     event_triggers: EventTriggerCatalog,
@@ -689,6 +690,10 @@ impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Const
     fn text_search_parser(&self, name: &FullName) -> Option<&TextSearchParser> {
         self.text_search_parsers.get(name)
     }
+
+    fn text_search_parser_by_id(&self, id: TextSearchParserId) -> Option<&TextSearchParser> {
+        self.text_search_parsers.by_id(id)
+    }
 }
 
 impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContext<Constraints> {
@@ -735,9 +740,8 @@ impl crate::context::TextSearchTemplateInfoWrite for TestParseContext {
 
 impl crate::context::TextSearchParserInfoWrite for TestParseContext {
     fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
-        let parser = TextSearchParser::from_definition(definition, &self);
-        self.text_search_parsers
-            .insert(parser.name().clone(), parser);
+        let parser = TextSearchParser::from_definition(definition);
+        self.text_search_parsers.insert(&parser);
         self
     }
 }

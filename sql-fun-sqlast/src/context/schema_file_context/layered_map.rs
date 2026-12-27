@@ -11,6 +11,7 @@ mod large_object;
 mod operator;
 mod operator_class;
 mod operator_family;
+mod parser;
 pub(in crate::context) mod routine_catalog;
 mod rule;
 pub(in crate::context) mod server;
@@ -22,8 +23,8 @@ pub(in crate::context) mod user_mapping;
 pub(crate) use self::{
     access_method::AccessMethodCatalog, configuration::ConfigurationCatalog,
     conversion::ConversionCatalog, event_trigger::EventTriggerCatalog,
-    large_object::LargeObjectCatalog, rule::RuleCatalog, transform::TransformCatalog,
-    trigger::TriggerCatalog,
+    large_object::LargeObjectCatalog, parser::ParserCatalog, rule::RuleCatalog,
+    transform::TransformCatalog, trigger::TriggerCatalog,
 };
 pub(in crate::context) use self::{
     collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,

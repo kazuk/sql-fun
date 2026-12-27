@@ -2,6 +2,7 @@
 
 mod inheritance;
 pub(crate) use self::inheritance::DescendantChange;
+use crate::catalog_objects::TablespaceMember;
 
 use crate::{
     AstAndContextPair,
@@ -589,14 +590,17 @@ impl RelationAlteration {
         let mut targets = Vec::new();
         let mut indeterminate = None;
         source_tablespace.visit_members(context, &mut |member| {
-            let crate::catalog_objects::TablespaceMember::MaterializedView(view) = member else {
+            let TablespaceMember::MaterializedView(view) = member else {
                 return;
             };
             if owners.is_empty() {
                 targets.push(view.id());
                 return;
             }
-            let owner = view.owner().and_then(OwnerSpecification::name);
+            let owner = match view.owner() {
+                Some(owner) => owner.name(),
+                None => None,
+            };
             if owner.is_some_and(|role| owners.iter().any(|owner| owner.name() == Some(role))) {
                 targets.push(view.id());
             } else if owner.is_none() || owners.iter().any(|owner| owner.name().is_none()) {

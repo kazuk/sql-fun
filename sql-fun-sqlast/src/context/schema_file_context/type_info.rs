@@ -1,3 +1,4 @@
+use crate::context::schema_file_context::layered_map::TablespaceCatalog;
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Type,
@@ -266,7 +267,7 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
-    fn tablespaces(&self) -> Option<&super::layered_map::TablespaceCatalog> {
+    fn tablespaces(&self) -> Option<&TablespaceCatalog> {
         Some(&self.tablespaces)
     }
 

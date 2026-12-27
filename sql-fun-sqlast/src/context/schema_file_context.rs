@@ -46,7 +46,10 @@ pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
     layered_map::{ConfigurationCatalog, ParserCatalog, dictionary::DictionaryCatalog},
 };
+use crate::catalog_objects::Tablespace;
+use crate::catalog_objects::TablespaceId;
 use crate::sem::OperatorClassId;
+use crate::sem::TablespaceChange;
 
 pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{
@@ -2001,14 +2004,11 @@ impl SchemaCatalog {
 }
 
 impl BaseParseContext for SchemaCatalog {
-    fn tablespace_by_id(
-        &self,
-        id: crate::catalog_objects::TablespaceId,
-    ) -> Option<&crate::catalog_objects::Tablespace> {
+    fn tablespace_by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
         self.tablespaces.by_id(id)
     }
 
-    fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
+    fn tablespace(&self, name: &str) -> Option<&Tablespace> {
         self.tablespaces.get(name)
     }
 
@@ -2615,25 +2615,15 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
-    fn configured_tablespace(
-        &self,
-        temporary: bool,
-    ) -> Option<crate::catalog_objects::TablespaceId> {
+    fn configured_tablespace(&self, temporary: bool) -> Option<TablespaceId> {
         self.replayed_tablespace(temporary)
     }
 
-    fn place_relation(
-        &mut self,
-        member: DependencyIdentity,
-        tablespace: crate::catalog_objects::TablespaceId,
-    ) {
+    fn place_relation(&mut self, member: DependencyIdentity, tablespace: TablespaceId) {
         self.inner.catalog.place_relation(member, tablespace);
     }
 
-    fn apply_tablespace(
-        mut self,
-        statement: &crate::sem::TablespaceChange,
-    ) -> Result<Self, AnalysisError> {
+    fn apply_tablespace(mut self, statement: &TablespaceChange) -> Result<Self, AnalysisError> {
         let source = self.get_source_path_with_span().cloned();
         self.inner.catalog.tablespaces.apply(statement, source)?;
         Ok(self)

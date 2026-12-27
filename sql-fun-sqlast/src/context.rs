@@ -40,6 +40,9 @@ mod view_info;
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
+use crate::catalog_objects::TablespaceId;
+use crate::context::dependency::DependencyIdentity;
+use crate::sem::TablespaceChange;
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};
@@ -740,9 +743,10 @@ where
             }
         }
         let placement = if self.dialect() == Dialect::postgres() {
-            let inherited = create_table
-                .partition_parent()
-                .and_then(|parent| self.relation_tablespace(parent));
+            let inherited = match create_table.partition_parent() {
+                Some(parent) => self.relation_tablespace(parent),
+                None => None,
+            };
             let Some(placement) = self.resolve_creation_tablespace(
                 create_table.tablespace(),
                 create_table.temporary(),
@@ -778,10 +782,7 @@ where
         if self.dialect() == Dialect::postgres() {
             self.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
             if let Some(placement) = placement {
-                self.place_relation(
-                    crate::context::dependency::DependencyIdentity::Table(create_table.id()),
-                    placement,
-                );
+                self.place_relation(DependencyIdentity::Table(create_table.id()), placement);
             }
         }
         for index in indexes {
@@ -821,10 +822,7 @@ where
     }
 
     /// Explicit default placement configured by the current schema input.
-    fn configured_tablespace(
-        &self,
-        _temporary: bool,
-    ) -> Option<crate::catalog_objects::TablespaceId> {
+    fn configured_tablespace(&self, _temporary: bool) -> Option<TablespaceId> {
         None
     }
 
@@ -833,9 +831,8 @@ where
         &mut self,
         declared: Option<&str>,
         temporary: bool,
-        inherited: Option<crate::catalog_objects::TablespaceId>,
-    ) -> Result<Option<crate::catalog_objects::TablespaceId>, AnalysisError> {
-        use crate::catalog_objects::TablespaceId;
+        inherited: Option<TablespaceId>,
+    ) -> Result<Option<TablespaceId>, AnalysisError> {
         let id = if let Some(name) = declared {
             let Some(tablespace) = self.tablespace(name) else {
                 self.report_analysis_problem(AnalysisProblem::Tablespace(format!(
@@ -845,10 +842,12 @@ where
             };
             tablespace.id()
         } else {
-            inherited
-                .filter(|id| *id != TablespaceId::DATABASE_DEFAULT)
-                .or_else(|| self.configured_tablespace(temporary))
-                .unwrap_or(TablespaceId::DATABASE_DEFAULT)
+            match inherited {
+                Some(id) if id != TablespaceId::DATABASE_DEFAULT => id,
+                _ => self
+                    .configured_tablespace(temporary)
+                    .unwrap_or(TablespaceId::DATABASE_DEFAULT),
+            }
         };
         if id == TablespaceId::GLOBAL {
             self.report_analysis_problem(AnalysisProblem::Tablespace(
@@ -865,10 +864,9 @@ where
         &mut self,
         declared: Option<&str>,
         temporary: bool,
-        inherited: Option<crate::catalog_objects::TablespaceId>,
+        inherited: Option<TablespaceId>,
         partitioned: bool,
-    ) -> Result<Option<crate::catalog_objects::TablespaceId>, AnalysisError> {
-        use crate::catalog_objects::TablespaceId;
+    ) -> Result<Option<TablespaceId>, AnalysisError> {
         let placement = self.resolve_tablespace(declared, temporary, inherited)?;
         if partitioned
             && placement == Some(TablespaceId::DATABASE_DEFAULT)
@@ -883,18 +881,10 @@ where
     }
 
     /// Place a published relation in its effective tablespace.
-    fn place_relation(
-        &mut self,
-        _member: crate::context::dependency::DependencyIdentity,
-        _tablespace: crate::catalog_objects::TablespaceId,
-    ) {
-    }
+    fn place_relation(&mut self, _member: DependencyIdentity, _tablespace: TablespaceId) {}
 
     /// Apply a validated PostgreSQL tablespace statement.
-    fn apply_tablespace(
-        self,
-        statement: &crate::sem::TablespaceChange,
-    ) -> Result<Self, AnalysisError>;
+    fn apply_tablespace(self, statement: &TablespaceChange) -> Result<Self, AnalysisError>;
 
     /// apply `set` statement to current schema
     fn apply_variable_set(self, variable_set: &VariableSet) -> Result<Self, AnalysisError>;

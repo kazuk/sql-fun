@@ -1,3 +1,5 @@
+use crate::catalog_objects::Tablespace;
+use crate::catalog_objects::TablespaceId;
 use crate::{
     catalog_objects::{Function, Index, Language, Operator, Sequence, Table, Type},
     context::{
@@ -116,23 +118,17 @@ pub trait BaseParseContext:
     + std::fmt::Debug
 {
     /// Look up a PostgreSQL tablespace by its canonical name.
-    fn tablespace(&self, _name: &str) -> Option<&crate::catalog_objects::Tablespace> {
+    fn tablespace(&self, _name: &str) -> Option<&Tablespace> {
         None
     }
 
     /// Resolve a PostgreSQL tablespace identity in the effective catalog.
-    fn tablespace_by_id(
-        &self,
-        _id: crate::catalog_objects::TablespaceId,
-    ) -> Option<&crate::catalog_objects::Tablespace> {
+    fn tablespace_by_id(&self, _id: TablespaceId) -> Option<&Tablespace> {
         None
     }
 
     /// Look up the placement recorded for a relation.
-    fn relation_tablespace(
-        &self,
-        relation: &DependencyIdentity,
-    ) -> Option<crate::catalog_objects::TablespaceId> {
+    fn relation_tablespace(&self, relation: &DependencyIdentity) -> Option<TablespaceId> {
         self.dependency_targets(relation).iter().find_map(|target| {
             if let DependencyIdentity::Tablespace(id) = target {
                 Some(*id)

@@ -31,7 +31,7 @@ impl TablespaceChange {
         &self.name
     }
 
-    pub(crate) fn update(&self) -> Option<&TablespaceUpdate> {
+    pub(crate) const fn update(&self) -> Option<&TablespaceUpdate> {
         self.update.as_ref()
     }
 
@@ -47,7 +47,7 @@ impl TablespaceChange {
             }
         };
         Ok(Self {
-            name: ast.name.clone(),
+            name: ast.name().to_owned(),
             update,
         })
     }
@@ -56,36 +56,31 @@ impl TablespaceChange {
         ast: &TablespaceStatement,
         context: &mut impl ParseContext,
     ) -> Result<Result<Option<TablespaceUpdate>, String>, AnalysisError> {
-        let name = &ast.name;
+        let name = ast.name();
         let current = context.tablespace(name).cloned();
-        if let TablespaceAction::Create {
-            owner,
-            location,
-            options,
-        } = &ast.action
-        {
+        if let TablespaceAction::Create(create) = ast.action() {
             if let Err(problem) = Self::validate_new_name(name, current.is_some()) {
                 return Ok(Err(problem));
             }
-            let owner = match owner {
+            let owner = match create.owner() {
                 Some(owner) => OwnerSpecification::from_ast(owner, context)?,
                 None => OwnerSpecification::current_user(),
             };
             if !owner.can_apply() {
                 return Ok(Ok(None));
             }
-            let mut space = Tablespace::new(name, owner, location);
-            return Ok(Self::set_options(&mut space, options)
+            let mut space = Tablespace::new(name, owner, create.location());
+            return Ok(Self::set_options(&mut space, create.options())
                 .map(|()| Some(TablespaceUpdate::Store(space))));
         }
         let Some(mut space) = current else {
-            if matches!(ast.action, TablespaceAction::Drop { if_exists: true }) {
+            if matches!(ast.action(), TablespaceAction::Drop(true)) {
                 return Ok(Ok(None));
             }
             return Ok(Err(format!("tablespace {name:?} does not exist")));
         };
-        let update = match &ast.action {
-            TablespaceAction::Create { .. } => unreachable!("creation handled before lookup"),
+        let update = match ast.action() {
+            TablespaceAction::Create(_) => unreachable!("creation handled before lookup"),
             TablespaceAction::Rename(new_name) => {
                 let occupied = context.tablespace(new_name).is_some();
                 if let Err(problem) = Self::validate_new_name(new_name, occupied) {
@@ -126,7 +121,7 @@ impl TablespaceChange {
                 }
                 TablespaceUpdate::Store(space)
             }
-            TablespaceAction::Drop { .. } => {
+            TablespaceAction::Drop(_) => {
                 if space.is_builtin() {
                     return Ok(Err(format!("cannot drop builtin tablespace {name:?}")));
                 }

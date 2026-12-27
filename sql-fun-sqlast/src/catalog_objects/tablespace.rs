@@ -1,5 +1,6 @@
 //! Installed PostgreSQL tablespace definitions.
 
+use crate::catalog_objects::{Index, Table, View};
 use crate::{
     context::{BaseParseContext, dependency::DependencyIdentity},
     sem::{OwnerSpecification, SourcePathWithSpan},
@@ -21,11 +22,11 @@ impl TablespaceId {
 /// An effective catalog object using a tablespace.
 pub enum TablespaceMember<'a> {
     /// A table, including a partitioned table with a placement clause.
-    Table(&'a super::Table),
+    Table(&'a Table),
     /// A materialized view.
-    MaterializedView(&'a super::View),
+    MaterializedView(&'a View),
     /// A standalone or constraint-backed index.
-    Index(&'a super::Index),
+    Index(&'a Index),
 }
 
 /// A PostgreSQL tablespace visible in the analysis catalog.

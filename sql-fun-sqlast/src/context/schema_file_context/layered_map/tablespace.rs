@@ -97,11 +97,10 @@ impl TablespaceCatalog {
                     visit(space);
                 }
             }
-            layer = current
-                .0
-                .base
-                .as_ref()
-                .and_then(FrozenBaseContext::tablespaces);
+            layer = match &current.0.base {
+                Some(base) => base.tablespaces(),
+                None => None,
+            };
         }
     }
 
@@ -136,7 +135,7 @@ mod tests {
         let storage = altered.tablespace_by_id(id).expect("renamed tablespace");
         assert_eq!(storage.name(), "storage");
         assert_eq!(
-            storage.owner().and_then(|owner| owner.session_keyword()),
+            storage.owner().expect("updated owner").session_keyword(),
             Some("SESSION_USER")
         );
         assert_eq!(

@@ -187,10 +187,7 @@ fn describe(
         (ResourceKey::TextSearchTemplate(_), ResolvedTarget::TextSearchTemplate(template)) => Some(
             assemble(wire, &TextSearchTemplateTarget::new(catalog, template)),
         ),
-        (ResourceKey::Tablespace(_), ResolvedTarget::Tablespace(space)) => Some(assemble(
-            wire,
-            &tablespace::TablespaceTarget::new(catalog, space),
-        )),
+        (_, ResolvedTarget::Tablespace(space)) => Some(tablespace::describe(catalog, wire, space)),
         (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
             Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
         }
@@ -696,10 +693,7 @@ fn reference(
             ListObjectKind::TextSearchDictionary.resource_token(),
             catalog.text_search_dictionary_by_id(*id)?.name(),
         ),
-        DependencyIdentity::Tablespace(id) => {
-            global_name = FullName::from_local_name(catalog.tablespace_by_id(*id)?.name());
-            (ListObjectKind::Tablespace.resource_token(), &global_name)
-        }
+        DependencyIdentity::Tablespace(id) => return tablespace::reference(catalog, *id),
         DependencyIdentity::AccessMethod(name) => {
             global_name = FullName::from_local_name(name);
             (ListObjectKind::AccessMethod.resource_token(), &global_name)

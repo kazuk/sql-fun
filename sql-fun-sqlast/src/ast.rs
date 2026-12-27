@@ -104,7 +104,7 @@ pub(crate) use self::{
         ProjectionScopes, ScopedSource, ScopedSourceEdit,
     },
     recursive_cte::cte_key,
-    tablespace::{TablespaceAction, TablespaceStatement},
+    tablespace::{CreateTablespace, TablespaceAction, TablespaceStatement},
     validation::ContainsInvalidCteClause,
 };
 pub use self::{

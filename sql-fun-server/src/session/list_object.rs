@@ -73,9 +73,9 @@ fn summaries(
 
 #[cfg(test)]
 mod test_tablespaces {
-    use super::summaries;
     use crate::schema_cache::SchemaProject;
-    use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind};
+    use crate::session::list_object::summaries;
+    use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind, ObjectSummary};
     use ::sql_fun_sqlast::ast::Dialect;
 
     #[tokio::test]
@@ -100,7 +100,7 @@ mod test_tablespaces {
         let entries = summaries(schema.base_context(), &args, Dialect::postgres());
         let ids = entries
             .iter()
-            .map(|item| item.resource_id())
+            .map(ObjectSummary::resource_id)
             .collect::<Vec<_>>();
         assert_eq!(
             ids,

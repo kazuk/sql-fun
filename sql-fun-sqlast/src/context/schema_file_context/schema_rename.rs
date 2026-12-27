@@ -784,6 +784,7 @@ impl SchemaCatalog {
 mod test_operator_family_move {
     use crate::{
         ast::ObjectKind,
+        catalog_objects::OperatorFamily as InstalledFamily,
         context::{
             BaseParseContext, ConflictInfoRead, ExtensionInfoRead, FrozenBaseContext,
             OperatorFamilyInfoRead, ParseContext,
@@ -943,10 +944,8 @@ mod test_operator_family_move {
             Some("probe")
         );
         let mut replacement = schema_creation_child(parent.clone());
-        let family = crate::catalog_objects::OperatorFamily::from_definition(
-            &OperatorFamily::new(key.clone()),
-            &replacement,
-        );
+        let family =
+            InstalledFamily::from_definition(&OperatorFamily::new(key.clone()), &replacement);
         replacement.inner.catalog.store_operator_family(&family);
         assert_eq!(replacement.catalog().operator_families.checked_id(&key), id);
         assert!(replacement.operator_registrations(&operator).is_empty());

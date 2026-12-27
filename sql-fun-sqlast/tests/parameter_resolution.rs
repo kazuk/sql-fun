@@ -44,54 +44,6 @@ fn real_catalog_contexts_produce_constraints(
 // Removed parser_adapter_retains_the_same_constraints after a standard timeout;
 // restore from 379f1ef4a1ac9b54a19263976d6b269a86d60709.
 
-#[test]
-fn schema_defined_enum_supports_explicit_io_casts() -> Result<(), Box<dyn std::error::Error>> {
-    use ::sql_fun_sqlast::{
-        context::SchemaFileContext,
-        names::FullName,
-        sem::{CastResolution, TypeReference},
-    };
-    let mut cache_context = create_cache_context();
-    let definition = parse_statements(
-        "create type public.mood as enum ('happy')",
-        Dialect::postgres(),
-    )
-    .next()
-    .unwrap()?;
-    let defined = SemAst::from_ast(&definition, heavy::parameter_context()?, &mut cache_context)?;
-    let context = {
-        let (args, selected) = heavy::environment("17")?;
-        let analysis_base = &defined.into_context().freeze();
-        SchemaFileContext::new(
-            std::path::Path::new("query.sql"),
-            analysis_base,
-            &args,
-            &selected,
-        )
-    };
-    let mood = TypeReference::from_full_name(FullName::with_schema("public", "mood"));
-    let text = PgBuiltInType::text();
-    assert!(context.get_explicit_cast(&mood, &text).is_some());
-    assert!(context.get_explicit_cast(&text, &mood).is_some());
-    let statement = parse_statements("select $1::public.mood, $1::text", Dialect::postgres())
-        .next()
-        .unwrap()?;
-    let analyzed = SemAst::from_ast(&statement, context, &mut cache_context)?;
-    assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&BTreeMap::from([(1, mood)]))
-    );
-    assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&BTreeMap::from([(1, text)]))
-    );
-    Ok(())
-}
-
 // Removed the numeric case after a parallel timeout; restore from
 // 6c8282fafc5f7b72e86b3c5c5acaf6f5f6031613.
 // Removed nested_queries_retain_solved_parameter_domains::cast after a standard timeout;

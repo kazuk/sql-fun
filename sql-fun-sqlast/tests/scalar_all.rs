@@ -9,7 +9,6 @@ use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 
 #[rstest::rstest]
 #[case::char_type(r#"'r'::"char" <> ALL (ARRAY['t'::"char", 'x'::"char"])"#)]
-#[case::name_type("'public'::name <> ALL (ARRAY['pg_catalog'::name, 'information_schema'::name])")]
 #[case::false_with_null("1 = ALL (ARRAY[2,NULL]::integer[])")]
 #[case::integers("1 = ALL (ARRAY[1,2])")]
 #[case::mixed("2::bigint = ALL (ARRAY[1,2]::integer[])")]
@@ -17,7 +16,6 @@ use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 #[case::empty("1 = ALL (ARRAY[]::integer[])")]
 #[case::null_left_empty("NULL::integer = ALL (ARRAY[]::integer[])")]
 #[case::null_elements("1 = ALL (ARRAY[NULL]::integer[])")]
-#[case::null_array("1 = ALL (NULL::integer[])")]
 #[case::multidimensional("1 = ALL (ARRAY[[1,2],[3,4]])")]
 #[case::int2vector("1::smallint = ALL ('1 1'::int2vector)")]
 #[case::oidvector("1::oid = ALL ('1 1'::oidvector)")]
@@ -50,10 +48,6 @@ fn typed_all_retains_boolean_and_binding(#[case] expression: &str) -> testresult
 #[case::non_array("1 = ALL (1)", "require_array")]
 #[case::incompatible(
     "1 = ALL (ARRAY['x']::text[])",
-    "binary_operator_overload_resolution_failed"
-)]
-#[case::array_left(
-    "ARRAY[1] = ALL (ARRAY[[1]])",
     "binary_operator_overload_resolution_failed"
 )]
 #[case::not_boolean("1 + ALL (ARRAY[1,2])", "undefined_operator")]

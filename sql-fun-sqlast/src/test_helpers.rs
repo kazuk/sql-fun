@@ -210,7 +210,7 @@ pub(crate) use self::{
     drop_trigger::{
         CREATE_AUDIT as DROP_TRIGGER_CREATE_AUDIT, active_count as drop_trigger_active_count,
         apply as drop_trigger_apply, identity as drop_trigger_identity,
-        layer as drop_trigger_layer, statement as drop_trigger_statement, table_trigger_count,
+        layer as drop_trigger_layer, statement as drop_trigger_statement,
     },
     drop_trigger_syntax::drop_trigger as drop_trigger_syntax_drop_trigger,
     dynamic_types::record,

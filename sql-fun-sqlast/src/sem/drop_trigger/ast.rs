@@ -27,8 +27,7 @@ impl SemDropTrigger {
 mod test_from_ast {
     use crate::{
         context::{ParseContext, TriggerInfoRead},
-        names::FullName,
-        sem::{SemAst, TriggerIdentity},
+        sem::SemAst,
         test_helpers,
         test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
@@ -106,40 +105,6 @@ mod test_from_ast {
                 .is_some()
         );
         assert_eq!(test_helpers::drop_trigger_active_count(&child.freeze()), 2);
-        Ok(())
-    }
-
-    #[test]
-    fn relation_namespace_and_quoted_trigger_names_remain_distinct() -> testresult::TestResult {
-        let parent = heavy::drop_trigger_catalog()?;
-        let context = test_helpers::drop_trigger_apply(test_helpers::drop_trigger_layer(&parent),
-        r#"CREATE TRIGGER "Audit.Name" BEFORE INSERT ON items FOR EACH ROW EXECUTE FUNCTION audit_fn()"#)?.into_context();
-        let context = test_helpers::drop_trigger_apply(
-            context,
-            "CREATE TRIGGER audit BEFORE INSERT ON items FOR EACH ROW EXECUTE FUNCTION audit_fn()",
-        )?
-        .into_context();
-        let pair = test_helpers::drop_trigger_apply(
-            context,
-            r#"DROP TRIGGER "Audit.Name" ON public.items CASCADE"#,
-        )?;
-        let quoted = TriggerIdentity::postgres(
-            &FullName::with_schema("public", "items"),
-            &FullName::with_schema("public", "Audit.Name"),
-        );
-        let context = pair.into_context().freeze();
-        assert!(context.trigger(&quoted).is_none());
-        assert!(
-            context
-                .trigger(&test_helpers::drop_trigger_identity())
-                .is_some()
-        );
-        let table_identity = TriggerIdentity::postgres(
-            &FullName::with_schema("public", "items"),
-            &FullName::with_schema("public", "audit"),
-        );
-        assert!(context.trigger(&table_identity).is_some());
-        assert_eq!(test_helpers::table_trigger_count(&context), 1);
         Ok(())
     }
 

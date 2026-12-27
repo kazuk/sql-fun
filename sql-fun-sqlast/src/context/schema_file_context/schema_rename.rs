@@ -524,7 +524,7 @@ mod tests {
                 context
                     .text_search_dictionary(&name("words"))
                     .map(|entry| entry.id()),
-                visible.then_some(dictionary)
+                if visible { Some(dictionary) } else { None }
             );
             assert_eq!(context.collation_definition(&name("c")).is_some(), visible);
             assert_eq!(context.conversion(&name("conv")).is_some(), visible);

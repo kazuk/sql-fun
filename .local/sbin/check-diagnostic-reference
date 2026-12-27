@@ -237,7 +237,7 @@ SOURCE_WITNESS = {
         "OwnershipLookup": 10
     },
     "sql-fun-sqlast/src/sem/extension_membership.rs": {
-        "OwnershipLookup": 32,
+        "OwnershipLookup": 34,
         "ownership_target": 1
     },
     "sql-fun-sqlast/src/sem/ownership/ddl.rs": {

@@ -8,7 +8,7 @@ use crate::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
     },
-    names::FullName,
+    names::{FullName, SchemaName},
     sem::{ConversionId, DefaultConversionKey, SourcePathWithSpan},
 };
 
@@ -99,7 +99,7 @@ impl ConversionCatalog {
     pub(in crate::context) fn rename(
         &mut self,
         id: ConversionId,
-        schema: &crate::names::SchemaName,
+        schema: &SchemaName,
     ) -> Result<(), RekeyError> {
         let mut definition = self.by_id(id).ok_or(RekeyError::MissingSource)?.clone();
         let previous_default = definition.default_key();

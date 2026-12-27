@@ -356,7 +356,11 @@ impl CreateTableAs {
                 table.set_tablespace(name);
             }
             table.bind_tablespace(&mut context)?;
-            table.analyze_and_publish(context)?
+            if let Some(creation) = table.prepare_creation(&mut context)? {
+                context.apply_create_table(&creation)?
+            } else {
+                context
+            }
         };
         Ok(AstAndContextPair::new(
             SemAst::create_table_as(&table_as),

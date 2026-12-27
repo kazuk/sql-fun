@@ -5289,7 +5289,10 @@ mod test_index_operator_classes {
                 Some(&FullName::with_schema("public", "c"))
             );
         }
-        let context = analyzed.analyze_and_publish(context)?;
+        let creation = analyzed
+            .prepare_creation(&mut context)?
+            .expect("valid fixture table");
+        let context = context.apply_create_table(&creation)?;
         let context = apply(
             context,
             &format!("{alter} CREATE INDEX unrelated ON t(label) INCLUDE (i);"),
@@ -6567,7 +6570,10 @@ mod tests {
             );
         }
         assert_eq!(context.problems().len(), 1);
-        let context = analyzed.analyze_and_publish(context)?;
+        let creation = analyzed
+            .prepare_creation(&mut context)?
+            .expect("valid fixture table");
+        let context = context.apply_create_table(&creation)?;
         assert_eq!(
             context
                 .problems()

@@ -35,10 +35,16 @@ pub(crate) fn context(fact: Option<bool>) -> SchemaFileContext {
 impl SemAst {
     pub(crate) fn apply_declaration(
         &self,
-        context: SchemaFileContext,
+        mut context: SchemaFileContext,
     ) -> Result<SchemaFileContext, AnalysisError> {
         match self {
-            Self::CreateTable(table) => table.analyze_and_publish(context),
+            Self::CreateTable(table) => {
+                if let Some(creation) = table.prepare_creation(&mut context)? {
+                    context.apply_create_table(&creation)
+                } else {
+                    Ok(context)
+                }
+            }
             Self::CreateCompType(composite) => context.apply_create_comp_type(composite),
             Self::CreateDomain(domain) => context.apply_create_domain(domain),
             _ => panic!("expected a declaration"),

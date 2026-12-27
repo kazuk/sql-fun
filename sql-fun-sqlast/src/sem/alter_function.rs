@@ -48,6 +48,10 @@ pub enum FunctionVolatility {
     Immutable,
 }
 
+#[allow(
+    unknown_lints,
+    reason = "older Clippy versions do not recognize the Rust 1.101 lint below"
+)]
 #[expect(
     clippy::try_from_instead_of_from_str,
     reason = "preserve the existing TryFrom conversion API under Clippy 1.101"

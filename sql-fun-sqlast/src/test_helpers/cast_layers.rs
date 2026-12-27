@@ -54,7 +54,7 @@ pub(crate) fn register_function(
     context.set_test_cast(
         source,
         target,
-        Cast::function(cast_context, CastFunction::Schema(identity.clone().into())),
+        Cast::function(cast_context, &CastFunction::Schema(identity.clone().into())),
     );
     identity
 }

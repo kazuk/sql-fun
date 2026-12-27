@@ -73,10 +73,16 @@ impl CastFunction {
 }
 
 impl CastDefinition {
-    pub(crate) const fn catalog_fields(
-        &self,
-    ) -> (CastContext, Option<CastMethod>, Option<&CastFunction>) {
-        (self.cast_context, self.method, self.function.as_ref())
+    pub(crate) const fn context(&self) -> CastContext {
+        self.cast_context
+    }
+
+    pub(crate) const fn method(&self) -> Option<CastMethod> {
+        self.method
+    }
+
+    pub(crate) const fn conversion_function(&self) -> Option<&CastFunction> {
+        self.function.as_ref()
     }
 
     /// Create a declaration with no specified conversion method.

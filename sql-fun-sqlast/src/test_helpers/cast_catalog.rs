@@ -59,7 +59,7 @@ pub(crate) fn function_cast(source: &TypeReference, context: CastContext) -> Cas
         &FullName::with_schema("public", "cast_value"),
         &[Some(source.clone())],
     );
-    Cast::function(context, CastFunction::Schema(identity.into()))
+    Cast::function(context, &CastFunction::Schema(identity.into()))
 }
 
 #[cfg(test)]

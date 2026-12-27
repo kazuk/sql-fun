@@ -52,7 +52,7 @@ impl PgBuiltinCasts {
                     e => panic!("unexpected cast context {e}"),
                 };
                 let def = if matches!(ci.method, CastMethod::Function) {
-                    Cast::function(cc, CastFunction::Builtin(ci.func.into()))
+                    Cast::function(cc, &CastFunction::Builtin(ci.func.into()))
                 } else {
                     Cast::declared(cc, ci.method)
                 };
@@ -182,7 +182,7 @@ mod test_implicit_array_cast_nullability {
             catalog.types.bind(target.clone()),
             Cast::function(
                 CastContext::implicit(),
-                CastFunction::Builtin("int4(jsonb)".into()),
+                &CastFunction::Builtin("int4(jsonb)".into()),
             ),
         );
         catalog

@@ -21,10 +21,10 @@ use crate::{
         AlterColumnType, AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition,
         ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome, ColumnRename,
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
-        CreateTable, CreateView, DefaultColumnConstraint, IndexStorageChange, Kind,
-        OwnerSpecification, ParseContext, ReplicaIdentityChange, ReplicaIdentityOutcome,
-        RowSecurityChange, RowSecurityOutcome, SemScalarExpr, SemanticVisitor, SourcePathWithSpan,
-        TableAlterRequest, TablespaceReference, ViewId,
+        CreateView, DefaultColumnConstraint, IndexStorageChange, Kind, OwnerSpecification,
+        ParseContext, ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange,
+        RowSecurityOutcome, SemScalarExpr, SemanticVisitor, SourcePathWithSpan, TableAlterRequest,
+        TablespaceReference, ViewId,
         problem::{CreationProblem, ViewProblem},
     },
 };
@@ -1329,7 +1329,7 @@ impl AlterObjSubCommand {
             None
         }
     }
-    pub(crate) fn apply_column_attributes(&self, table: &mut CreateTable) {
+    pub(crate) fn apply_column_attributes(&self, table: &mut Table) {
         if let Self::ColumnAttributes(value) = self {
             value.apply(table);
         }

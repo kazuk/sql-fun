@@ -1,7 +1,8 @@
 mod ddl;
 use crate::{
+    catalog_objects::Table,
     names::{ColumnName, TableName},
-    sem::{ColumnDefinition, CreateTable, problem::AlterColumnProblem},
+    sem::{ColumnDefinition, problem::AlterColumnProblem},
 };
 
 /// The completed lookup of an ALTER COLUMN target.
@@ -284,7 +285,7 @@ impl AlterColumnAttributes {
             && self.can_apply()
     }
 
-    pub(crate) fn apply(&self, table: &mut CreateTable) {
+    pub(crate) fn apply(&self, table: &mut Table) {
         if self.can_apply() {
             table.apply_column_attributes(&self.column, &self.action);
         }

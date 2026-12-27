@@ -4,10 +4,10 @@ use crate::{
     context::{IndexInfoRead, dependency::DependencyIdentity},
     names::{ColumnName, ConstraintName, FullName, LocalName, OperatorName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnRename, Constraint, CreateIndex,
-        CreateTable, IndexElementWithOrder, IndexTargetBinding, OperatorIdentity,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnCollection, ColumnRename,
+        Constraint, CreateIndex, IndexElementWithOrder, IndexTargetBinding, OperatorIdentity,
         OperatorLookupService, ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr,
-        SemanticVisitor, TypeReference, operators::BinaryCastCandidate,
+        SemanticVisitor, TableDeclaration, TypeReference, operators::BinaryCastCandidate,
     },
 };
 use ::sql_fun_core::{
@@ -61,7 +61,7 @@ impl Constraint {
             context,
             table,
             &scope,
-            definition.map(Table::definition),
+            definition.map(TableDeclaration::Alter),
         )?;
         Ok(Some(Self::Exclusion(Box::new(value))))
     }
@@ -77,14 +77,14 @@ struct PartitionComparison<'a> {
 impl<'a> PartitionComparison<'a> {
     fn resolve(
         context: &impl ParseContext,
-        table: &'a CreateTable,
+        columns: &'a ColumnCollection,
         partition: &'a SemScalarExpr,
         method: &str,
         collation: Option<&'a FullName>,
         class: Option<DependencyIdentity>,
     ) -> Option<Self> {
         let column = partition.index_column_name()?;
-        let definition = table.find_column(column, false)?;
+        let definition = columns.find_column(column, false)?;
         let inherited = Self::resolved_collation(definition.declaration_collation().lookup());
         let equality = OperatorLookupService::new(context).partition_equality(
             &partition.get_type()?,
@@ -117,7 +117,7 @@ impl ExclusionConstraint {
         context: &mut impl ParseContext,
         table: &TableName,
         scope: &ScalarAnalysisContext<'_>,
-        definition: Option<&CreateTable>,
+        definition: Option<TableDeclaration<'_>>,
     ) -> Result<Self, AnalysisError> {
         let relation = table.full_name();
         let syntax = ast.exclusion_index(relation.name().as_str());
@@ -126,7 +126,7 @@ impl ExclusionConstraint {
             &relation.schema().cloned(),
             &LocalName::from(syntax.name().as_str()),
         );
-        let partitioned = definition.is_some_and(CreateTable::is_partitioned);
+        let partitioned = definition.is_some_and(TableDeclaration::is_partitioned);
         let index = Self::construct_index(ast, &syntax, context, table, scope, partitioned, &name)?;
         let (operators, valid) = Self::bind_elements(ast, &syntax, context, &name, &index)?;
         let covered = definition
@@ -177,21 +177,24 @@ impl ExclusionConstraint {
 
     fn covers_partitions(
         context: &impl ParseContext,
-        table: &CreateTable,
+        table: TableDeclaration<'_>,
         index: &CreateIndex,
         operators: &[ExclusionOperator],
     ) -> bool {
-        let Some(strategy) = table.partition_strategy_kind() else {
+        let Some(relation) = table.relation() else {
             return true;
         };
-        for ((partition, (collation, _)), class) in table
+        let Some(strategy) = relation.strategy() else {
+            return true;
+        };
+        for ((partition, (collation, _)), class) in relation
             .partition_keys()
-            .zip(table.partition_key_modifiers())
-            .zip(table.partition_class_dependencies())
+            .zip(relation.key_modifiers())
+            .zip(relation.partition_class_dependencies())
         {
             let Some(required) = PartitionComparison::resolve(
                 context,
-                table,
+                table.declared_columns(),
                 partition,
                 strategy.method(),
                 collation,

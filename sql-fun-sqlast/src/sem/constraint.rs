@@ -17,7 +17,7 @@ use crate::{
     catalog_objects::Table,
     names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDrop,
+        AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDefinition, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ImplicitChange,
         IndexId, ParseContext, SemanticVisitor, SemanticVisitorMut, TableExpression,
     },
@@ -103,7 +103,7 @@ impl Constraint {
             None
         }
     }
-    pub(super) fn retained_check_mut(&mut self) -> Option<&mut TableExpression> {
+    pub(crate) fn retained_check_mut(&mut self) -> Option<&mut TableExpression> {
         match self {
             Self::Check(check) if check.can_apply() => Some(check.retained_expression_mut()),
             _ => None,
@@ -544,5 +544,180 @@ impl Constraint {
             );
         }
         Ok(())
+    }
+}
+
+impl Constraint {
+    pub(crate) fn record_declaration(
+        constraints: &mut HashMap<ConstraintName, Self>,
+        constraint: &Self,
+    ) -> Result<(), AnalysisError> {
+        let key = if let Some(identity) = constraint.key_identity() {
+            identity
+        } else if constraint.name().is_empty() {
+            // An internal map slot identifies an unnamed declaration; it is never
+            // exposed as a fabricated SQL constraint/index name.
+            let mut slot = constraints.len();
+            loop {
+                let candidate = format!("<unnamed:{slot}>");
+                if !constraints.contains_key(candidate.as_str()) {
+                    break candidate;
+                }
+                slot += 1;
+            }
+        } else {
+            constraint.name().to_owned()
+        };
+        let key = if constraints.contains_key(key.as_str())
+            && constraint
+                .as_check()
+                .is_some_and(|check| !check.can_apply())
+        {
+            format!("<rejected-check:{}>", constraints.len())
+        } else {
+            key
+        };
+        if constraints.contains_key(key.as_str()) {
+            return Err(AnalysisError::unexpected_input_error(
+                "duplicate constraint name",
+            ));
+        }
+        constraints.insert(key.into(), constraint.clone());
+        Ok(())
+    }
+}
+
+impl ConstraintNames {
+    pub(crate) fn available_column_constraint_name(
+        context: &impl ParseContext,
+        identity: &FullName,
+        column: &ColumnName,
+        base: &str,
+        occupied: impl Fn(&str) -> bool,
+    ) -> String {
+        let table_name = identity.local_name();
+        let column_name = column.as_str();
+        for pass in 0.. {
+            let label = if pass == 0 {
+                base.to_owned()
+            } else {
+                format!("{base}{pass}")
+            };
+            let mut table_len = table_name.len();
+            let mut column_len = column_name.len();
+            let available = 63 - label.len() - 2;
+            while table_len + column_len > available {
+                if table_len > column_len {
+                    table_len -= 1;
+                } else {
+                    column_len -= 1;
+                }
+            }
+            let table = &table_name[..table_name.floor_char_boundary(table_len)];
+            let column = &column_name[..column_name.floor_char_boundary(column_len)];
+            let candidate = format!("{table}_{column}_{label}");
+            if !occupied(&candidate)
+                && !context.constraint_name_exists_in_namespace(identity, &candidate)
+            {
+                return candidate;
+            }
+        }
+        unreachable!()
+    }
+}
+
+impl ConstraintNames {
+    pub(crate) fn name_explicit_not_null_constraints(
+        context: &impl ParseContext,
+        identity: &FullName,
+        columns: &mut ColumnCollection,
+        constraints: &mut HashMap<ConstraintName, Constraint>,
+    ) -> bool {
+        if !Self::supports_named_not_null(context) {
+            return false;
+        }
+        let unnamed_table_constraints: HashMap<_, _> = constraints
+            .iter()
+            .filter_map(|(key, constraint)| match constraint {
+                Constraint::NotNull(value, true) if value.name().is_none() => {
+                    Some((value.column_name().clone(), key.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut inline_changed = false;
+        for column in columns.names() {
+            let unnamed_inline = columns
+                .get_column_def(&column)
+                .is_some_and(ColumnDefinition::has_unnamed_not_null);
+            let unnamed_table_key = unnamed_table_constraints.get(&column);
+            if (!unnamed_inline && unnamed_table_key.is_none())
+                || Self::named_not_null(columns, constraints, &column).is_some()
+            {
+                continue;
+            }
+            if unnamed_inline {
+                let name = Self::available_column_constraint_name(
+                    context,
+                    identity,
+                    &column,
+                    "not_null",
+                    |name| Self::has_stored_name(columns, constraints, name),
+                );
+                if let Some(definition) = columns.get_column_mut(&column) {
+                    inline_changed = true;
+                    definition.name_unnamed_not_null(&name);
+                }
+            } else if let Some(key) = unnamed_table_key {
+                let name = Self::available_column_constraint_name(
+                    context,
+                    identity,
+                    &column,
+                    "not_null",
+                    |name| Self::has_stored_name(columns, constraints, name),
+                );
+                if let Some(Constraint::NotNull(mut value, applicable)) = constraints.remove(key) {
+                    value.retain_declaration(Some(&name), value.no_inherit());
+                    constraints.insert(name.into(), Constraint::NotNull(value, applicable));
+                }
+            }
+        }
+        inline_changed
+    }
+
+    pub(crate) fn named_not_null<'a>(
+        columns: &'a ColumnCollection,
+        constraints: &'a HashMap<ConstraintName, Constraint>,
+        column: &ColumnName,
+    ) -> Option<&'a ColumnNullabilityConstraint> {
+        if let Some(definition) = columns.get_column_def(column)
+            && let Some(constraint) = definition.named_not_null()
+        {
+            return Some(constraint);
+        }
+        constraints
+            .values()
+            .find_map(|constraint| match constraint {
+                Constraint::NotNull(value, true)
+                    if value.column_name() == column && value.name().is_some() =>
+                {
+                    Some(value)
+                }
+                _ => None,
+            })
+    }
+
+    pub(crate) fn has_stored_name(
+        columns: &ColumnCollection,
+        constraints: &HashMap<ConstraintName, Constraint>,
+        name: &str,
+    ) -> bool {
+        constraints
+            .get(name)
+            .is_some_and(|constraint| constraint.name() == name)
+            || columns
+                .columns()
+                .flat_map(ColumnDefinition::constraints)
+                .any(|constraint| constraint.catalog_constraint_name() == Some(name))
     }
 }

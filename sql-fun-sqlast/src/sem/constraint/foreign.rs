@@ -4,8 +4,8 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyIndexScope,
-        ForeignKeyTarget, ImplicitChange, IndexId, SemanticVisitor, SupportingIndex, TableId,
+        AnalysisError, AnalysisProblem, ColumnRename, ForeignKeyIndexScope, ForeignKeyTarget,
+        ImplicitChange, IndexId, SemanticVisitor, SupportingIndex, TableDeclaration, TableId,
     },
 };
 
@@ -319,7 +319,7 @@ impl ForeignKeyConstraint {
     pub(super) fn temporal_key_name(
         &self,
         context: &impl ParseContext,
-        pending_target: Option<&CreateTable>,
+        pending_target: Option<TableDeclaration<'_>>,
         primary_only: bool,
     ) -> Option<String> {
         let id = self.target_table_id()?;

@@ -66,9 +66,9 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        AccessMethod, Cast, Collation, ForeignTable, Function, Index, Language, Operator,
-        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchTemplate, Trigger,
-        View,
+        AccessMethod, Cast, Collation, Extension, ForeignTable, Function, Index, Language,
+        Operator, OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchTemplate,
+        Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -2971,7 +2971,8 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        self.inner.catalog.extensions.create(create_extension);
+        let extension = Extension::from_create_extension(create_extension, &self);
+        self.inner.catalog.extensions.create(extension);
         self.inner
             .catalog
             .register_installation_schema(name, create_extension.schema());

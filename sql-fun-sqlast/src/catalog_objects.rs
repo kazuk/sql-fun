@@ -5,6 +5,7 @@ mod cast;
 mod collation;
 mod conversion;
 mod event_trigger;
+mod extension;
 mod foreign_data_wrapper;
 mod foreign_server;
 mod foreign_table;
@@ -33,6 +34,7 @@ pub use self::{
     collation::Collation,
     conversion::Conversion,
     event_trigger::EventTrigger,
+    extension::Extension,
     foreign_data_wrapper::ForeignDataWrapper,
     foreign_server::ForeignServer,
     foreign_table::ForeignTable,

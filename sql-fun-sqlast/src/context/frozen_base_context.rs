@@ -8,9 +8,12 @@ use crate::{
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
         RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
-        schema_file_context::layered_map::{
-            CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
-            OperatorFamilyCatalog, dictionary::DictionaryCatalog, routine_catalog::RoutineCatalog,
+        schema_file_context::{
+            PendingSqliteForeignKeys,
+            layered_map::{
+                CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
+                OperatorFamilyCatalog, dictionary::DictionaryCatalog, routine_catalog::RoutineCatalog,
+            },
         },
     },
     names::FullName,
@@ -68,6 +71,10 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
     fn servers(&self) -> Option<&ServerCatalog> {
         None
     }
+    fn pending_sqlite_foreign_keys(&self, _name: &FullName) -> Option<&PendingSqliteForeignKeys> {
+        None
+    }
+
     fn routines(&self) -> Option<&RoutineCatalog> {
         None
     }
@@ -198,6 +205,13 @@ impl FrozenBaseContext {
     pub(super) fn servers(&self) -> Option<&ServerCatalog> {
         self.0.servers()
     }
+    pub(super) fn pending_sqlite_foreign_keys(
+        &self,
+        name: &FullName,
+    ) -> Option<&PendingSqliteForeignKeys> {
+        self.0.pending_sqlite_foreign_keys(name)
+    }
+
     pub(super) fn routines(&self) -> Option<&RoutineCatalog> {
         self.0.routines()
     }

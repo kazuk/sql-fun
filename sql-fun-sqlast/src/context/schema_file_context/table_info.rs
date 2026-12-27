@@ -15,6 +15,7 @@ use crate::{
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
+            dependency::{ForeignKeyIdentity, PendingSqliteForeignKeys},
             layered_map::{Definition, LayeredCatalogMap, RekeyError},
         },
     },
@@ -231,6 +232,7 @@ pub struct TableDefinitionCollection {
     partitions: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
     definitions: LayeredCatalogMap<FullName, Table>,
     constraints: ConstraintIndex,
+    pending_sqlite_foreign_keys: PendingSqliteForeignKeyIndex,
 }
 
 impl TableDefinitionCollection {
@@ -240,6 +242,7 @@ impl TableDefinitionCollection {
             partitions: Default::default(),
             definitions: LayeredCatalogMap::new(base),
             constraints: ConstraintIndex::new(base),
+            pending_sqlite_foreign_keys: PendingSqliteForeignKeyIndex::new(base),
         }
     }
 
@@ -252,8 +255,10 @@ impl TableDefinitionCollection {
         definition.publish_generated_sequences();
         if let Some(old) = self.definitions.get(name) {
             self.constraints.update(name, old, false);
+            self.pending_sqlite_foreign_keys.update(old, false);
         }
         self.constraints.update(name, &definition, true);
+        self.pending_sqlite_foreign_keys.update(&definition, true);
         self.definitions.insert(name, definition);
     }
 
@@ -263,6 +268,21 @@ impl TableDefinitionCollection {
             .remove(key, table, source)
             .expect("resolved table");
         self.constraints.update(key, removed, false);
+        self.pending_sqlite_foreign_keys.update(removed, false);
+    }
+
+    pub(in crate::context) fn pending_sqlite_foreign_keys(
+        &self,
+        name: &FullName,
+    ) -> Option<&PendingSqliteForeignKeys> {
+        self.pending_sqlite_foreign_keys.get(name)
+    }
+
+    pub(super) fn take_pending_sqlite_foreign_keys(
+        &mut self,
+        name: &FullName,
+    ) -> PendingSqliteForeignKeys {
+        self.pending_sqlite_foreign_keys.take(name)
     }
 
     pub(super) fn rekey(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
@@ -278,6 +298,55 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
+
+/// Local buckets shadow inherited pending references, including empty buckets.
+#[derive(Clone, Debug)]
+struct PendingSqliteForeignKeyIndex {
+    base: FrozenBaseContext,
+    buckets: HashMap<FullName, PendingSqliteForeignKeys>,
+}
+
+impl PendingSqliteForeignKeyIndex {
+    fn new(base: &FrozenBaseContext) -> Self {
+        Self {
+            base: base.clone(),
+            buckets: HashMap::new(),
+        }
+    }
+
+    fn get(&self, name: &FullName) -> Option<&PendingSqliteForeignKeys> {
+        self.buckets
+            .get(name)
+            .or_else(|| self.base.pending_sqlite_foreign_keys(name))
+    }
+
+    fn take(&mut self, name: &FullName) -> PendingSqliteForeignKeys {
+        if let Some(entries) = self.buckets.get_mut(name) {
+            return std::mem::take(entries);
+        }
+        let Some(entries) = self.base.pending_sqlite_foreign_keys(name) else {
+            return HashMap::new();
+        };
+        self.buckets.insert(name.clone(), HashMap::new());
+        entries.clone()
+    }
+
+    fn update(&mut self, table: &Table, add: bool) {
+        for (name, identity) in ForeignKeyIdentity::pending_sqlite(table) {
+            let bucket = self.buckets.entry(name.clone()).or_insert_with(|| {
+                self.base
+                    .pending_sqlite_foreign_keys(name)
+                    .cloned()
+                    .unwrap_or_default()
+            });
+            if add {
+                bucket.entry(table.id()).or_default().insert(identity);
+            } else {
+                bucket.remove(&table.id());
+            }
+        }
+    }
+}
 
 /// Copy only the affected name's owner set on first write in a layer.
 /// An empty set masks every inherited owner of that name.
@@ -2015,6 +2084,9 @@ impl TableInfoWrite for SchemaFileContext {
     ) -> Result<(), AnalysisError> {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
+        if self.dialect() == Dialect::sqlite() {
+            self.resolve_pending_sqlite_foreign_keys(name, table.id());
+        }
         if self.dialect() == Dialect::postgres() {
             self.sync_associations(table, None);
             if let Some(DependencyIdentity::Table(parent)) = table.partition_parent()

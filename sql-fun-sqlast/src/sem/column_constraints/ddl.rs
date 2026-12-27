@@ -192,8 +192,8 @@ impl ColumnConstraint {
         };
         let target_column = ColumnName::from(target_column.as_str());
         let (binding, target_type) =
-            ForeignKeyTarget::resolve_column(context, &target, &target_column)?;
-        Ok(Self::foreign_key(ForeignKeyColumnConstraint::new(
+            ForeignKeyTarget::resolve_column(context, table, &target, &target_column)?;
+        let mut constraint = ForeignKeyColumnConstraint::new(
             table,
             column,
             binding.id(),
@@ -204,7 +204,9 @@ impl ColumnConstraint {
             ast.update_action().clone(),
             ast.deferrability().clone(),
             ast.validity().clone(),
-        )))
+        );
+        constraint.retain_target(binding);
+        Ok(Self::foreign_key(constraint))
     }
 }
 

@@ -39,6 +39,7 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
+pub(crate) use self::dependency::PendingSqliteForeignKeys;
 pub(crate) use self::layered_map::dictionary::DictionaryCatalog;
 
 pub(super) use self::type_info::TypeDeletion;

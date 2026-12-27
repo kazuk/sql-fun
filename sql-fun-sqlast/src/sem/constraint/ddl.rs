@@ -446,7 +446,7 @@ impl Constraint {
         } else {
             true
         };
-        let mut constraint = ForeignKeyConstraint::new(name, binding.id(), keys, &target_columns)
+        let mut constraint = ForeignKeyConstraint::new(name, binding, keys, &target_columns)
             .with_attributes(
                 ast.match_type().as_ref(),
                 ast.delete_action().as_ref(),

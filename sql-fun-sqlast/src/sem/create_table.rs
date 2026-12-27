@@ -1884,6 +1884,33 @@ impl CreateTable {
             })
     }
 
+    pub(crate) fn bind_pending_sqlite_foreign_key(
+        &mut self,
+        identity: &str,
+        parent: &FullName,
+        id: TableId,
+    ) -> bool {
+        match self.constraints.get_mut(identity) {
+            Some(Constraint::Foreign(key)) => key.bind_pending_sqlite(parent, id),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn bind_pending_sqlite_inline_foreign_key(
+        &mut self,
+        name: Option<&str>,
+        slot: Option<usize>,
+        parent: &FullName,
+        id: TableId,
+    ) -> bool {
+        self.columns
+            .0
+            .iter_mut()
+            .flat_map(ColumnDefinition::inline_foreign_keys_mut)
+            .find(|key| key.name() == name && (name.is_some() || key.catalog_slot() == slot))
+            .is_some_and(|key| key.bind_pending_sqlite(parent, id))
+    }
+
     pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {
         if self
             .constraints

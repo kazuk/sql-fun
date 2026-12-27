@@ -538,6 +538,11 @@ impl CreateTable {
         source: &SourcePathWithSpan,
         name: &TableName,
     ) -> Result<Self, AnalysisError> {
+        let column_owner = if context.dialect() == AstDialect::sqlite() {
+            TableName::from(context.creation_name(name.full_name(), ast.temporary())?)
+        } else {
+            name.clone()
+        };
         let mut columns = Vec::new();
         let mut pending = Vec::new();
         let mut sequences = GeneratedSequences::default();
@@ -563,7 +568,7 @@ impl CreateTable {
                 ColumnDefinition::from_ast_serial(
                     &declaration,
                     context,
-                    name,
+                    &column_owner,
                     ast.temporary(),
                     &mut sequences,
                 )?

@@ -1,7 +1,6 @@
 mod cast_info;
 mod conflict_info;
 
-use crate::sem::TablespaceChange;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -40,7 +39,7 @@ use crate::{
         OperatorFamily, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
         SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
-        TextSearchConfigurationDefinition, TextSearchConfigurationId,
+        TablespaceChange, TextSearchConfigurationDefinition, TextSearchConfigurationId,
         TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
         TextSearchParserId, TextSearchTemplateDefinition, TransformDefinition, TransformIdentity,
         TriggerIdentity, TypeDefinition, TypeReference, UserMappingIdentity, VariableSet,

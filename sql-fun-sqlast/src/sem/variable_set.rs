@@ -1,8 +1,10 @@
-use crate::sem::ScalarConstExpr;
 use crate::{
     ast::{Expr, Literal, VariableSet as AstVariableSet, VariableSetKind},
     context::ParseContext,
-    sem::{AnalysisError, AstAndContextPair, ScalarAnalysisContext, SemAst, SemScalarExpr},
+    sem::{
+        AnalysisError, AstAndContextPair, ScalarAnalysisContext, ScalarConstExpr, SemAst,
+        SemScalarExpr,
+    },
 };
 
 /// PostgreSQL search path setting in schema SQL.

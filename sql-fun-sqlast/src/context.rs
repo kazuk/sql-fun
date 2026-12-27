@@ -40,9 +40,9 @@ mod view_info;
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
-use crate::catalog_objects::TablespaceId;
-use crate::context::dependency::DependencyIdentity;
-use crate::sem::TablespaceChange;
+use crate::{
+    catalog_objects::TablespaceId, context::dependency::DependencyIdentity, sem::TablespaceChange,
+};
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};

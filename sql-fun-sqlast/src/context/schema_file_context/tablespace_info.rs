@@ -1,6 +1,5 @@
 //! Apply effective relation placement to the target-side dependency graph.
 
-use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
 use crate::{
     catalog_objects::{Tablespace, TablespaceId},
     context::{
@@ -9,6 +8,7 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
+        schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     sem::{AnalysisError, SemScalarExpr},
 };

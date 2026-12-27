@@ -1,6 +1,5 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::TablespaceChange;
 use crate::{
     AstAndContextPair, CacheContext,
     ast::{Statement as AstStatement, StatementNode as AstStatementNode},
@@ -20,8 +19,8 @@ use crate::{
         DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
         ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
         ParameterConstraints, ProcedureCall, RelationAlteration, RenameSchema,
-        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
-        UserMappingChange, VariableSet, cast::CreateCast,
+        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, TablespaceChange,
+        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };

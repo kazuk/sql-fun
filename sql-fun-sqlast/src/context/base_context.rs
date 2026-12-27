@@ -8,8 +8,7 @@ mod test_metadata;
 pub use self::{
     builtin_casts::PgBuiltinCasts, builtin_fun::PgBuiltInFunctions, builtin_ope::PgBuiltinOperators,
 };
-use crate::catalog_objects::Tablespace;
-use crate::catalog_objects::TablespaceId;
+use crate::catalog_objects::{Tablespace, TablespaceId};
 
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;

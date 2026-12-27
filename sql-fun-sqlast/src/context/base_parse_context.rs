@@ -1,7 +1,7 @@
-use crate::catalog_objects::Tablespace;
-use crate::catalog_objects::TablespaceId;
 use crate::{
-    catalog_objects::{Function, Index, Language, Operator, Sequence, Table, Type},
+    catalog_objects::{
+        Function, Index, Language, Operator, Sequence, Table, Tablespace, TablespaceId, Type,
+    },
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
         ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,

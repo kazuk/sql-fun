@@ -2,8 +2,8 @@
 use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
-        EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence, Table, Trigger,
-        Type,
+        EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence, Table,
+        TextSearchDictionary, Trigger, Type,
     },
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
@@ -18,10 +18,7 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{
-        OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId,
-        TextSearchDictionaryDefinition, TypeReference,
-    },
+    sem::{OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId, TypeReference},
 };
 use std::sync::Arc;
 
@@ -196,7 +193,7 @@ impl FrozenBaseContext {
     /// should use keyed lookup or dependency edges.
     pub fn visit_local_text_search_dictionaries(
         &self,
-        _visit: &mut dyn FnMut(&TextSearchDictionaryDefinition),
+        _visit: &mut dyn FnMut(&TextSearchDictionary),
     ) {
         #[cfg(test)]
         panic!("This is an external-facing API. Internal use is prohibited.");
@@ -912,14 +909,14 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::TextSearchDictionaryInfoRead for $context {
-            fn text_search_dictionary_by_id(&self, id: crate::sem::TextSearchDictionaryId) -> Option<&crate::sem::TextSearchDictionaryDefinition> {
+            fn text_search_dictionary_by_id(&self, id: crate::sem::TextSearchDictionaryId) -> Option<&crate::catalog_objects::TextSearchDictionary> {
                 self.$catalog().text_search_dictionary_by_id(id)
             }
 
             fn text_search_dictionary(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::TextSearchDictionaryDefinition> {
+            ) -> Option<&crate::catalog_objects::TextSearchDictionary> {
                 self.$catalog().text_search_dictionary(name)
             }
         }

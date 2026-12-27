@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
+    catalog_objects::TextSearchDictionary,
     context::{
         ExtensionInfoRead, TextSearchDictionaryInfoRead, TextSearchDictionaryInfoWrite,
         dependency::{
@@ -20,11 +21,11 @@ impl TextSearchDictionaryInfoRead for SchemaCatalog {
     fn text_search_dictionary_by_id(
         &self,
         id: TextSearchDictionaryId,
-    ) -> Option<&TextSearchDictionaryDefinition> {
+    ) -> Option<&TextSearchDictionary> {
         self.text_search_dictionaries.by_id(id)
     }
 
-    fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
+    fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionary> {
         self.text_search_dictionaries.get(name)
     }
 }
@@ -34,19 +35,20 @@ impl TextSearchDictionaryInfoWrite for SchemaFileContext {
         mut self,
         definition: &TextSearchDictionaryDefinition,
     ) -> Self {
-        let name = definition.name();
+        let dictionary = TextSearchDictionary::from_definition(definition, &self);
+        let name = dictionary.name();
         self.inner
             .catalog
             .text_search_dictionaries
-            .insert(definition);
+            .insert(&dictionary);
         let action =
-            DependentTextSearchDictionary::registration(definition.id(), DependencyKind::Normal);
+            DependentTextSearchDictionary::registration(dictionary.id(), DependencyKind::Normal);
         self.register_dependency(
-            DependencyIdentity::TextSearchTemplate(definition.template().clone()),
+            DependencyIdentity::TextSearchTemplate(dictionary.template().clone()),
             action.clone(),
         );
         self.inner.catalog.register_namespace(name, action);
-        self.record_extension_member(&OwnershipIdentity::TextSearchDictionary(definition.id()));
+        self.record_extension_member(&OwnershipIdentity::TextSearchDictionary(dictionary.id()));
         self
     }
 }

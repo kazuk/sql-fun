@@ -16,6 +16,7 @@ mod schema;
 mod sequence;
 mod sql_type;
 mod table;
+mod text_search_dictionary;
 mod text_search_parser;
 mod text_search_template;
 mod trigger;
@@ -39,6 +40,7 @@ pub use self::{
     sequence::Sequence,
     sql_type::Type,
     table::Table,
+    text_search_dictionary::TextSearchDictionary,
     text_search_parser::TextSearchParser,
     text_search_template::TextSearchTemplate,
     trigger::Trigger,

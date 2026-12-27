@@ -44,7 +44,9 @@ mod view_info;
 use self::layered_map::ConversionCatalog;
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
-    layered_map::{ConfigurationCatalog, ParserCatalog, TablespaceCatalog, dictionary::DictionaryCatalog},
+    layered_map::{
+        ConfigurationCatalog, ParserCatalog, TablespaceCatalog, dictionary::DictionaryCatalog,
+    },
 };
 use crate::{
     catalog_objects::{Tablespace, TablespaceId},
@@ -2008,16 +2010,6 @@ impl crate::context::TablespaceInfoRead for SchemaCatalog {
         self.tablespaces.visit_effective(visit);
     }
 
-    fn relation_tablespace(&self, relation: &DependencyIdentity) -> Option<TablespaceId> {
-        self.dependency_targets(relation).iter().find_map(|target| {
-            if let DependencyIdentity::Tablespace(id) = target {
-                Some(*id)
-            } else {
-                None
-            }
-        })
-    }
-
     fn tablespace_by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
         self.tablespaces.by_id(id)
     }
@@ -2631,10 +2623,6 @@ mod test_parameter_type_hint_write {
 }
 
 impl crate::context::TablespaceInfoWrite for SchemaFileContext {
-    fn configured_tablespace(&self, temporary: bool) -> Option<TablespaceId> {
-        self.replayed_tablespace(temporary)
-    }
-
     fn register_relation_tablespace(
         &mut self,
         member: DependencyIdentity,
@@ -3027,6 +3015,10 @@ impl ParseContext for SchemaFileContext {
             .catalog
             .register_installation_schema(name, create_extension.schema());
         Ok(self)
+    }
+
+    fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr> {
+        self.inner.catalog.variables.get(name)
     }
 
     fn apply_variable_set(mut self, variable_set: &VariableSet) -> Result<Self, AnalysisError> {

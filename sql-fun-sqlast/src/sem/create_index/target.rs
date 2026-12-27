@@ -149,6 +149,15 @@ impl IndexTargetBinding {
         !matches!(self.relation, IndexRelation::Unbound(_))
     }
 
+    pub(super) fn temporary_for_tablespace(&self, context: &impl ParseContext) -> Option<bool> {
+        match self.relation {
+            IndexRelation::Table(id) => Some(context.get_table_by_id(id)?.1.temporary()),
+            IndexRelation::View(_) => Some(false),
+            // A constraint on a pending table is bound with that table's definition.
+            IndexRelation::PendingTable(_) | IndexRelation::Unbound(_) => None,
+        }
+    }
+
     /// Bound index target when it is a table.
     pub const fn table_id(&self) -> Option<TableId> {
         if let IndexRelation::Table(id) = self.relation {

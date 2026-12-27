@@ -601,6 +601,14 @@ pub(crate) enum ValidatedTableTablespace {
 }
 
 impl ValidatedTableTablespace {
+    pub(crate) const fn id(&self) -> Option<TablespaceId> {
+        if let Self::Resolved(id) = self {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn register(self, id: TableId, context: &mut impl ParseContext) {
         if let Self::Resolved(tablespace) = self {
             context.register_relation_tablespace(DependencyIdentity::Table(id), tablespace);
@@ -1023,8 +1031,14 @@ impl CreateTable {
             return Ok(resolved_tablespace.clone());
         }
         let inherited = match self.partition_parent() {
-            Some(parent) => context.relation_tablespace(parent),
-            None => None,
+            Some(DependencyIdentity::Table(parent)) => {
+                if let Some((_, parent)) = context.get_table_by_id(*parent) {
+                    parent.resolved_tablespace()
+                } else {
+                    None
+                }
+            }
+            _ => None,
         };
         TablespaceReference::for_creation(
             self.tablespace(),

@@ -1,7 +1,7 @@
 //! Project layer-local catalog identities into paged schema summaries.
 
 use crate::session::{
-    describe_object::tablespace::TablespaceTarget,
+    describe_object::TablespaceTarget,
     facade::Session,
     resource_id::{
         cast_id, name_order, named_resource_id, operator_id, operator_name, resource_type,

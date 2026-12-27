@@ -1721,12 +1721,7 @@ impl SchemaFileContext {
         if alter_table.adds_primary_key() {
             table.retain_primary_key_not_null_names(self, &key)?;
         }
-        let mut indexes = self.alter_indexes(alter_table, &key)?;
-        for index in &mut indexes {
-            if !index.bind_tablespace(table.temporary(), self)? {
-                return Err(AlterTableApplicationError::Rejected);
-            }
-        }
+        let indexes = self.alter_indexes(alter_table, &key)?;
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
@@ -1743,9 +1738,11 @@ impl SchemaFileContext {
             .catalog
             .sync_table_expression_dependencies(&mut table, &previous_table)?;
         self.inner.catalog.store_table(&key, &table);
-        for command in alter_table.commands() {
-            command.apply_relation_tablespace(DependencyIdentity::Table(table.id()), self)?;
-        }
+        self.inner.catalog.sync_relation_tablespace(
+            DependencyIdentity::Table(table.id()),
+            previous_table.resolved_tablespace(),
+            table.resolved_tablespace(),
+        );
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
         }
@@ -1973,6 +1970,11 @@ impl SchemaFileContext {
             .parameter_type_hints
             .clone_from(&parent.parameter_type_hints);
         layer.inner.catalog.source = parent.catalog.source.clone();
+        layer
+            .inner
+            .catalog
+            .variables
+            .clone_from(&parent.catalog.variables);
         layer
             .inner
             .project_metadata
@@ -2214,8 +2216,8 @@ impl TableInfoWrite for SchemaFileContext {
         }
 
         let mut resolved = alter_table.clone();
-        resolved.resolve_implicit_indexes()?;
         let mut layer = self.alter_layer();
+        resolved.resolve_indexes(&mut layer)?;
         for pass in resolved.passes() {
             if let Err(error) = layer.validate_alter_pass(pass) {
                 self.take_alter_diagnostics(layer);

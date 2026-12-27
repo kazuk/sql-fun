@@ -2,7 +2,6 @@
 
 mod inheritance;
 pub(crate) use self::inheritance::DescendantChange;
-use crate::catalog_objects::TablespaceMember;
 
 use crate::{
     AstAndContextPair,
@@ -11,7 +10,7 @@ use crate::{
         AlterRelationKind as AstAlterRelationKind, ColumnConstraint as AstColumnConstraint,
         Dialect as AstDialect, Role as AstRole,
     },
-    catalog_objects::View,
+    catalog_objects::{TablespaceMember, View, ViewOwnerMatch},
     context::{
         AlterTableApplicationError, ParseContext, SchemaFileContext, dependency::DependencyIdentity,
     },
@@ -568,17 +567,10 @@ impl RelationAlteration {
                 let TablespaceMember::MaterializedView(name, view) = member else {
                     return;
                 };
-                let owner = match view.owner() {
-                    Some(owner) => owner.name(),
-                    None => None,
-                };
-                if owners.is_empty()
-                    || owner
-                        .is_some_and(|role| owners.iter().any(|owner| owner.name() == Some(role)))
-                {
-                    targets.push(view.id());
-                } else if owner.is_none() || owners.iter().any(|owner| owner.name().is_none()) {
-                    indeterminate = Some(name.clone());
+                match view.matches_owners(&owners) {
+                    ViewOwnerMatch::Matches => targets.push(view.id()),
+                    ViewOwnerMatch::DoesNotMatch => {}
+                    ViewOwnerMatch::Indeterminate => indeterminate = Some(name.clone()),
                 }
             });
             if let Some(name) = indeterminate {
@@ -929,7 +921,7 @@ impl RelationAlteration {
         let mut statement = Self::analyze_commands(ast, context, source)?;
         if let SemAst::AlterTable(table) = &mut statement {
             table.bind_target(context);
-            table.resolve_implicit_indexes()?;
+            table.resolve_indexes(context)?;
         }
         Ok(statement)
     }

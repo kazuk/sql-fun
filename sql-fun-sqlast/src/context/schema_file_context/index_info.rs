@@ -5,7 +5,7 @@ use crate::{
     catalog_objects::{Index, Table},
     context::{
         BaseParseContext, FrozenBaseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead,
-        ParseContext, SchemaFileContext, TableInfoRead, TablespaceInfoRead, TablespaceInfoWrite,
+        ParseContext, SchemaFileContext, TableInfoRead, TablespaceInfoWrite,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
         },
@@ -250,22 +250,28 @@ mod test_index_removal {
 
 impl SchemaFileContext {
     pub(super) fn store_created_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
+        let mut index = index.clone();
         if self.dialect() == Dialect::sqlite() {
-            self.register_sqlite_index_ownership(index)?;
+            self.register_sqlite_index_ownership(&index)?;
         } else if self.dialect() == Dialect::postgres() {
             let Some(tablespace) = index.catalog_tablespace(self)? else {
                 return Ok(());
             };
-            self.register_index_dependencies(index)?;
+            index.set_resolved_tablespace(tablespace);
+            self.register_index_dependencies(&index)?;
             self.register_relation_tablespace(DependencyIdentity::Index(index.id()), tablespace);
         }
-        self.inner.catalog.store_index(index);
+        self.inner.catalog.store_index(&index);
         Ok(())
     }
 
     pub(super) fn store_updated_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
         let identity = DependencyIdentity::Index(index.id());
-        let resolved_tablespace = self.relation_tablespace(&identity);
+        let resolved_tablespace = if let Some(previous) = self.get_index_by_id(index.id()) {
+            previous.resolved_tablespace()
+        } else {
+            None
+        };
         self.inner.catalog.clear_dependency_sources(&identity);
         if self.dialect() == Dialect::sqlite() {
             self.register_sqlite_index_ownership(index)?;
@@ -274,6 +280,10 @@ impl SchemaFileContext {
         }
         if let Some(resolved_tablespace) = resolved_tablespace {
             self.register_relation_tablespace(identity, resolved_tablespace);
+            let mut updated = index.clone();
+            updated.set_resolved_tablespace(resolved_tablespace);
+            self.inner.catalog.store_index(&updated);
+            return Ok(());
         }
         self.inner.catalog.store_index(index);
         Ok(())

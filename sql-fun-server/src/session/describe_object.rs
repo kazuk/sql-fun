@@ -16,12 +16,14 @@ mod rule;
 mod schema;
 mod sequence;
 mod table;
-pub(super) mod tablespace;
+mod tablespace;
 mod text_search_dictionary;
 mod text_search_template;
 mod trigger;
 mod type_definition;
 mod view;
+
+pub(super) use self::tablespace::TablespaceTarget;
 
 use self::{
     access_method::AccessMethodTarget, text_search_dictionary::TextSearchDictionaryTarget,
@@ -31,8 +33,7 @@ use self::{
 use self::{
     extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget,
     foreign_server::ForeignServerTarget, index::IndexTarget, sequence::SequenceTarget,
-    table::TableTarget, tablespace::TablespaceTarget, type_definition::TypeTarget,
-    view::ViewTarget,
+    table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
 };
 use crate::{
     json_rpc::JsonRpcError,

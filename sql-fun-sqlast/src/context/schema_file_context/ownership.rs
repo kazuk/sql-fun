@@ -3,7 +3,7 @@ use crate::{
     catalog_objects::{Function, Schema},
     context::{
         FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead,
-        TableInfoRead, TablespaceInfoRead, TypeInfoRead, ViewInfoRead,
+        TableInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -113,13 +113,7 @@ impl OwnershipInfoRead for SchemaCatalog {
         }
         let local_name = name.name().as_str();
         if kind == ObjectKind::TABLESPACE {
-            return self
-                .tablespace(local_name)
-                .map(|space| {
-                    OwnedObjectDefinition::new(&OwnershipIdentity::named(kind, name), space.owner())
-                })
-                .into_iter()
-                .collect();
+            return self.tablespace_ownership(name);
         }
         if kind == ObjectKind::FOREIGN_DATA_WRAPPER {
             let Some(id) = self.foreign_data_wrappers.id(local_name) else {

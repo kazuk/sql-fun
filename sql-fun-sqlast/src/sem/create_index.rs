@@ -436,6 +436,7 @@ impl CreateIndex {
         let tablespace = self.resolve_tablespace(temporary, context)?;
         let valid = tablespace.id().is_some();
         self.resolved_tablespace = Some(tablespace);
+        self.applicable &= valid;
         Ok(valid)
     }
 
@@ -447,8 +448,10 @@ impl CreateIndex {
         if let Some(tablespace) = &self.resolved_tablespace {
             return Ok(tablespace.clone());
         }
-        let inherited = if let Some(parent) = self.partition_parent() {
-            context.relation_tablespace(&DependencyIdentity::Index(*parent))
+        let inherited = if let Some(parent) = self.partition_parent()
+            && let Some(index) = context.get_index_by_id(*parent)
+        {
+            index.resolved_tablespace()
         } else {
             None
         };
@@ -470,13 +473,13 @@ impl CreateIndex {
         &self,
         context: &mut impl ParseContext,
     ) -> Result<Option<TablespaceId>, AnalysisError> {
-        let temporary = if let Some(id) = self.target().table_id() {
-            context
-                .get_table_by_id(id)
-                .is_some_and(|(_, table)| table.temporary())
-        } else {
-            false
-        };
+        if let Some(reference) = &self.resolved_tablespace {
+            return Ok(reference.id());
+        }
+        let temporary = self
+            .target()
+            .temporary_for_tablespace(context)
+            .unwrap_or(false);
         Ok(self.resolve_tablespace(temporary, context)?.id())
     }
 

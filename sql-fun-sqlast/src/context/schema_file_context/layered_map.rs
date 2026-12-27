@@ -25,8 +25,7 @@ pub(crate) use self::{
     access_method::AccessMethodCatalog, configuration::ConfigurationCatalog,
     conversion::ConversionCatalog, event_trigger::EventTriggerCatalog,
     large_object::LargeObjectCatalog, parser::ParserCatalog, rule::RuleCatalog,
-    tablespace::TablespaceCatalog,
-    transform::TransformCatalog, trigger::TriggerCatalog,
+    tablespace::TablespaceCatalog, transform::TransformCatalog, trigger::TriggerCatalog,
 };
 pub(in crate::context) use self::{
     collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,

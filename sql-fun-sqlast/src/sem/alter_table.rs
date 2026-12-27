@@ -13,7 +13,7 @@ use crate::{
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{AlterRelation as AstAlterRelation, Dialect, Statement, StatementNode},
-    catalog_objects::Table,
+    catalog_objects::{Table, TablespaceId},
     context::{AlterTableApplicationError, GetSourcePathWithSpan, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -272,17 +272,39 @@ impl AlterTable {
     }
 
     // Allocate index identities once, before the validation and publication passes.
-    pub(crate) fn resolve_implicit_indexes(&mut self) -> Result<(), AnalysisError> {
-        if self.addition_indexes.is_none()
-            && self.implicit_indexes.is_empty()
-            && self.passes.is_empty()
-        {
+    pub(crate) fn resolve_indexes(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self.analysis_rejected || self.is_no_op() || !self.passes.is_empty() {
+            return Ok(());
+        }
+        if self.addition_indexes.is_none() && self.implicit_indexes.is_empty() {
             for command in &self.commands {
                 if let Some(constraint) = command.added_constraint() {
                     for change in constraint.implicit_changes(&self.table)? {
                         self.implicit_indexes.push(change.into_index());
                     }
                 }
+            }
+        }
+        let target = if let Some(id) = self.table_id() {
+            context.get_table_by_id(id).map(|(_, table)| table)
+        } else {
+            context.get_table(&self.table)
+        };
+        let Some(temporary) = target.map(Table::temporary) else {
+            return Ok(());
+        };
+        if let Some(indexes) = &mut self.addition_indexes {
+            for index in indexes {
+                if self.adopted_indexes.source_for(index.name()).is_none() {
+                    self.analysis_rejected |= !index.bind_tablespace(temporary, context)?;
+                }
+            }
+        } else {
+            for index in &mut self.implicit_indexes {
+                self.analysis_rejected |= !index.bind_tablespace(temporary, context)?;
             }
         }
         Ok(())
@@ -1022,18 +1044,12 @@ pub enum AlterObjSubCommand {
 }
 
 impl AlterObjSubCommand {
-    pub(crate) fn apply_relation_tablespace(
-        &self,
-        relation: DependencyIdentity,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
+    pub(crate) const fn resolved_tablespace(&self) -> Option<TablespaceId> {
         if let Self::SetTablespace(reference) = self {
-            let Some(id) = reference.id() else {
-                return AnalysisError::raise_unexpected_none("validated tablespace reference");
-            };
-            context.register_relation_tablespace(relation, id);
+            reference.id()
+        } else {
+            None
         }
-        Ok(())
     }
 
     pub(crate) const fn activation(change: ActivationChange) -> Self {

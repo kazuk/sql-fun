@@ -477,7 +477,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
                 method: &str,
-            ) -> Option<&crate::sem::OperatorClassDefinition> {
+            ) -> Option<&crate::catalog_objects::OperatorClass> {
                 self.$catalog().operator_class_definition(name, method)
             }
             fn lookup_sqlite_collation(
@@ -805,7 +805,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
                 method: &str,
-            ) -> Option<&crate::sem::OperatorClassDefinition> {
+            ) -> Option<&crate::catalog_objects::OperatorClass> {
                 self.$catalog().master_operator_class(name, method)
             }
 
@@ -813,7 +813,7 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().operator_class_id(name, method)
             }
 
-            fn operator_class_by_id(&self, id: crate::sem::OperatorClassId) -> Option<&crate::sem::OperatorClassDefinition> {
+            fn operator_class_by_id(&self, id: crate::sem::OperatorClassId) -> Option<&crate::catalog_objects::OperatorClass> {
                 self.$catalog().operator_class_by_id(id)
             }
 
@@ -821,14 +821,14 @@ macro_rules! forward_catalog_reads {
                 &self,
                 method: &str,
                 input: &crate::sem::TypeReference,
-            ) -> Vec<&crate::sem::OperatorClassDefinition> {
+            ) -> Vec<&crate::catalog_objects::OperatorClass> {
                 self.$catalog().operator_class_defaults(method, input)
             }
 
             fn operator_family_classes(
                 &self,
                 key: &crate::sem::OperatorFamilyKey,
-            ) -> Vec<&crate::sem::OperatorClassDefinition> {
+            ) -> Vec<&crate::catalog_objects::OperatorClass> {
                 self.$catalog().operator_family_classes(key)
             }
 
@@ -836,7 +836,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 key: &crate::sem::OperatorFamilyKey,
                 typ: &crate::sem::TypeReference,
-            ) -> Option<&crate::sem::OperatorClassDefinition> {
+            ) -> Option<&crate::catalog_objects::OperatorClass> {
                 self.$catalog().operator_class_for_family_type(key, typ)
             }
 

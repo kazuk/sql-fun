@@ -4,10 +4,11 @@
 mod tests;
 
 use crate::{
+    catalog_objects::OperatorClass,
     names::FullName,
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, DatabaseCollation,
-        OperatorClassDefinition, OperatorFamilyKey, TypeReference,
+        OperatorFamilyKey, TypeReference,
     },
 };
 use std::{
@@ -28,7 +29,7 @@ struct CollationPayload {
 pub(crate) struct ConflictMasters {
     database: Option<DatabaseCollation>,
     collations: Vec<CollationDefinition>,
-    operator_classes: Vec<OperatorClassDefinition>,
+    operator_classes: Vec<OperatorClass>,
     sqlite_collations: Vec<String>,
     class_keys: HashMap<FullName, HashMap<String, usize>>,
     family_classes: HashMap<OperatorFamilyKey, Vec<usize>>,
@@ -268,7 +269,7 @@ mod test_qualified_collation {
 
 impl ConflictMasters {
     #[cfg(not(test))]
-    pub(super) fn operator_classes(&self) -> &[OperatorClassDefinition] {
+    pub(super) fn operator_classes(&self) -> &[OperatorClass] {
         &self.operator_classes
     }
 
@@ -292,10 +293,7 @@ impl ConflictMasters {
         }
     }
 
-    pub(super) fn classes_in_family(
-        &self,
-        key: &OperatorFamilyKey,
-    ) -> Vec<&OperatorClassDefinition> {
+    pub(super) fn classes_in_family(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClass> {
         self.family_classes
             .get(key)
             .into_iter()
@@ -308,7 +306,7 @@ impl ConflictMasters {
         &self,
         method: &str,
         input: &TypeReference,
-    ) -> Vec<&OperatorClassDefinition> {
+    ) -> Vec<&OperatorClass> {
         self.class_defaults
             .get(method)
             .into_iter()
@@ -323,7 +321,7 @@ impl ConflictMasters {
         key: &OperatorFamilyKey,
         typ: &TypeReference,
         same_type: impl Fn(&TypeReference, &TypeReference) -> bool,
-    ) -> Option<&OperatorClassDefinition> {
+    ) -> Option<&OperatorClass> {
         self.classes_in_family(key)
             .into_iter()
             .filter(|class| same_type(&class.input_reference(), typ))
@@ -331,11 +329,7 @@ impl ConflictMasters {
     }
 
     /// Read an exact operator-class identity without selecting a default class.
-    pub fn operator_class(
-        &self,
-        name: &FullName,
-        access_method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    pub fn operator_class(&self, name: &FullName, access_method: &str) -> Option<&OperatorClass> {
         Some(&self.operator_classes[*self.class_keys.get(name)?.get(access_method)?])
     }
 

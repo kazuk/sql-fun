@@ -1,8 +1,9 @@
 use crate::{
+    catalog_objects::OperatorClass,
     names::{FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        DatabaseCollation, InsertConflict, OperatorClassDefinition,
+        DatabaseCollation, InsertConflict,
     },
 };
 
@@ -49,7 +50,7 @@ pub trait ConflictInfoRead {
         &self,
         name: &FullName,
         access_method: &str,
-    ) -> Option<&OperatorClassDefinition>;
+    ) -> Option<&OperatorClass>;
 
     /// Resolve a name in the explicit SQLite connection-local namespace.
     /// Available independently of the context's historical analysis dialect;

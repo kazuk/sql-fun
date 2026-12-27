@@ -3,15 +3,15 @@
 use crate::{
     AstAndContextPair,
     ast::{Dialect, Index as AstIndex, IndexExpression as AstIndexExpression},
+    catalog_objects::OperatorClass,
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateIndex,
         FromClause, IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId,
-        IndexStorageChange, IndexStorageParameter, IndexTargetBinding, OperatorClassDefinition,
-        PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr, SemanticVisitor, SortOrder,
-        TypeReference, WithClause, conflict_masters::OperatorClasses,
-        create_index::IndexOperatorClass,
+        IndexStorageChange, IndexStorageParameter, IndexTargetBinding, PgBuiltInType,
+        ScalarAnalysisContext, SemAst, SemScalarExpr, SemanticVisitor, SortOrder, TypeReference,
+        WithClause, conflict_masters::OperatorClasses, create_index::IndexOperatorClass,
     },
 };
 
@@ -97,7 +97,7 @@ impl IndexElementWithOrder {
         &self,
         method: &str,
         context: &'a impl ParseContext,
-    ) -> Option<&'a OperatorClassDefinition> {
+    ) -> Option<&'a OperatorClass> {
         let ty = self.input_type()?;
         Self::default_for_type(&ty, method, context)
     }
@@ -114,7 +114,7 @@ impl IndexElementWithOrder {
         ty: &TypeReference,
         method: &str,
         context: &'a impl ParseContext,
-    ) -> Option<&'a OperatorClassDefinition> {
+    ) -> Option<&'a OperatorClass> {
         let ty = ty.domain_base_type(context)?;
         OperatorClasses::default_for(context, &ty, method).map(|(class, _)| class)
     }

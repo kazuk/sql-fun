@@ -1,6 +1,7 @@
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::{
+    catalog_objects::OperatorClass,
     context::{
         ConflictInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{
@@ -8,10 +9,7 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{
-        OperatorClassDefinition, OperatorClassId, OperatorFamilyKey, SourcePathWithSpan,
-        TypeReference,
-    },
+    sem::{OperatorClassId, OperatorFamilyKey, SourcePathWithSpan, TypeReference},
 };
 use std::collections::HashMap;
 
@@ -25,7 +23,7 @@ fn storage_key(name: &FullName, method: &str) -> String {
 #[derive(Clone, Debug)]
 struct Binding {
     id: OperatorClassId,
-    class: OperatorClassDefinition,
+    class: OperatorClass,
 }
 
 impl Definition<String> for Binding {
@@ -66,11 +64,7 @@ impl OperatorClassCatalog {
         }
     }
 
-    pub(in crate::context) fn get(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    pub(in crate::context) fn get(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.map.get_with(
             &storage_key(name, method),
             |binding| &binding.class,
@@ -91,7 +85,7 @@ impl OperatorClassCatalog {
         }
     }
 
-    pub(in crate::context) fn shadows(&self, class: &OperatorClassDefinition) -> bool {
+    pub(in crate::context) fn shadows(&self, class: &OperatorClass) -> bool {
         self.map
             .slots
             .get(&storage_key(&class.qualified_name(), class.access_method()))
@@ -102,7 +96,7 @@ impl OperatorClassCatalog {
         &'a self,
         method: &str,
         input: &TypeReference,
-    ) -> impl Iterator<Item = &'a OperatorClassDefinition> {
+    ) -> impl Iterator<Item = &'a OperatorClass> {
         self.defaults
             .get(method)
             .into_iter()
@@ -115,17 +109,11 @@ impl OperatorClassCatalog {
         Some(self.map.get(&storage_key(name, method))?.id)
     }
 
-    pub(in crate::context) fn by_id(
-        &self,
-        id: OperatorClassId,
-    ) -> Option<&OperatorClassDefinition> {
+    pub(in crate::context) fn by_id(&self, id: OperatorClassId) -> Option<&OperatorClass> {
         Some(&self.map.by_id(id)?.1.class)
     }
 
-    pub(in crate::context) fn insert(
-        &mut self,
-        mut class: OperatorClassDefinition,
-    ) -> OperatorClassId {
+    pub(in crate::context) fn insert(&mut self, mut class: OperatorClass) -> OperatorClassId {
         let id = OperatorClassId::allocate();
         class.bind(id);
         let key = storage_key(&class.qualified_name(), class.access_method());
@@ -184,7 +172,7 @@ impl OperatorClassCatalog {
         Ok(())
     }
 
-    fn index_default(&mut self, id: OperatorClassId, class: &OperatorClassDefinition) {
+    fn index_default(&mut self, id: OperatorClassId, class: &OperatorClass) {
         if class.default() {
             let ids = self
                 .defaults
@@ -210,7 +198,7 @@ impl OperatorClassCatalog {
 impl OperatorClassCatalog {
     pub(in crate::context) fn assert_deleted(
         &self,
-        original: &OperatorClassDefinition,
+        original: &OperatorClass,
         source: &SourcePathWithSpan,
     ) {
         let key = storage_key(&original.qualified_name(), original.access_method());

@@ -11,6 +11,7 @@ mod function;
 mod index;
 mod language;
 mod operator;
+mod operator_class;
 mod rule;
 mod schema;
 mod sequence;
@@ -36,6 +37,7 @@ pub use self::{
     index::Index,
     language::Language,
     operator::Operator,
+    operator_class::OperatorClass,
     rule::Rule,
     schema::Schema,
     sequence::Sequence,

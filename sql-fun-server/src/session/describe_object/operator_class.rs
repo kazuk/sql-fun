@@ -16,12 +16,13 @@ use ::sql_fun_server_api::payloads::{
     DescribeOperatorFamilyMember, DescribeReference, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::OperatorClass,
     context::{
         BaseParseContext, NamedCatalogKind,
         dependency::{DependencyEdge, DependencyIdentity},
     },
     names::FullName,
-    sem::{OperatorClassDefinition, OperatorFamilyKey},
+    sem::OperatorFamilyKey,
 };
 
 pub(super) fn class_id(name: &FullName, method: &str) -> String {
@@ -53,14 +54,11 @@ pub(super) struct OperatorClassTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,
     family: OperatorFamilyKey,
-    class: &'a OperatorClassDefinition,
+    class: &'a OperatorClass,
 }
 
 impl<'a> OperatorClassTarget<'a> {
-    pub(super) fn new(
-        catalog: &'a dyn BaseParseContext,
-        class: &'a OperatorClassDefinition,
-    ) -> Self {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, class: &'a OperatorClass) -> Self {
         Self {
             catalog,
             identity: DependencyIdentity::operator_class(

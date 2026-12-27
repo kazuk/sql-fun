@@ -6,7 +6,7 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Function, Index, Operator, Rule, Sequence, Table, TextSearchConfiguration,
+        Function, Index, Operator, OperatorClass, Rule, Sequence, Table, TextSearchConfiguration,
         TextSearchDictionary, TextSearchParser, TextSearchTemplate, Trigger, Type, View,
     },
     context::{
@@ -642,11 +642,7 @@ impl DiagnosticContext for TestParseContext {
 }
 
 impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constraints> {
-    fn master_operator_class(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    fn master_operator_class(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.masters.as_ref()?.operator_class(name, method)
     }
 

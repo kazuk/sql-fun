@@ -7,8 +7,7 @@ pub(super) use self::ddl::ConstraintIndex;
 pub(crate) use self::target::IndexTargetBehavior;
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
 use crate::{
-    context::dependency::DependencyIdentity,
-    sem::{OperatorClassDefinition, OperatorClassId},
+    catalog_objects::OperatorClass, context::dependency::DependencyIdentity, sem::OperatorClassId,
 };
 
 use crate::sem::{CatalogNameLookup, IndexStorageParameter, TableId};
@@ -137,7 +136,7 @@ impl IndexOperatorClass {
         Box::new(Self::Explicit(binding, id))
     }
 
-    fn default_class(class: &OperatorClassDefinition) -> Box<Self> {
+    fn default_class(class: &OperatorClass) -> Box<Self> {
         Box::new(Self::Default(class.qualified_name(), class.id()))
     }
 

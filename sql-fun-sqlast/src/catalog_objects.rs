@@ -20,6 +20,7 @@ mod schema;
 mod sequence;
 mod sql_type;
 mod table;
+mod tablespace;
 mod text_search_configuration;
 mod text_search_dictionary;
 mod text_search_parser;
@@ -50,6 +51,7 @@ pub use self::{
     sequence::Sequence,
     sql_type::Type,
     table::Table,
+    tablespace::{Tablespace, TablespaceId},
     text_search_configuration::TextSearchConfiguration,
     text_search_dictionary::TextSearchDictionary,
     text_search_parser::TextSearchParser,

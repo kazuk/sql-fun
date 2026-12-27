@@ -783,6 +783,12 @@ where
         self.apply_create_function_impl(&name, create_function, preserves_rows)
     }
 
+    /// Apply a validated PostgreSQL tablespace statement.
+    fn apply_tablespace(
+        self,
+        statement: &crate::sem::TablespaceChange,
+    ) -> Result<Self, AnalysisError>;
+
     /// apply `set` statement to current schema
     fn apply_variable_set(self, variable_set: &VariableSet) -> Result<Self, AnalysisError>;
 

@@ -16,6 +16,7 @@ mod rule;
 mod schema;
 mod sequence;
 mod table;
+mod tablespace;
 mod text_search_dictionary;
 mod text_search_template;
 mod trigger;
@@ -186,6 +187,9 @@ fn describe(
         (ResourceKey::TextSearchTemplate(_), ResolvedTarget::TextSearchTemplate(template)) => Some(
             assemble(wire, &TextSearchTemplateTarget::new(catalog, template)),
         ),
+        (ResourceKey::Tablespace(_), ResolvedTarget::Tablespace(space)) => {
+            Some(assemble(wire, &tablespace::TablespaceTarget(space)))
+        }
         (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
             Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
         }

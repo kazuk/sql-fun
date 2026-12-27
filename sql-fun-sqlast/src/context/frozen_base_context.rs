@@ -3,7 +3,7 @@ use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
         AccessMethod, EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence,
-        Table, TextSearchDictionary, Trigger, Type,
+        Table, Tablespace, TablespaceId, TextSearchDictionary, Trigger, Type,
     },
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
@@ -13,7 +13,7 @@ use crate::{
             layered_map::{
                 AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
                 ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
-                OperatorFamilyCatalog, dictionary::DictionaryCatalog,
+                OperatorFamilyCatalog, TablespaceCatalog, dictionary::DictionaryCatalog,
                 routine_catalog::RoutineCatalog,
             },
         },
@@ -65,6 +65,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn extensions(&self) -> Option<&ExtensionCatalog> {
+        None
+    }
+    fn tablespaces(&self) -> Option<&TablespaceCatalog> {
         None
     }
     fn configurations(&self) -> Option<&ConfigurationCatalog> {
@@ -228,6 +231,25 @@ impl FrozenBaseContext {
         if let Some(dictionaries) = self.dictionaries() {
             dictionaries.visit_local(_visit);
         }
+    }
+
+    pub(super) fn tablespaces(&self) -> Option<&TablespaceCatalog> {
+        self.0.tablespaces()
+    }
+
+    /// Visit the effective PostgreSQL tablespace inventory for server object listing.
+    ///
+    /// Analysis should use keyed lookup and placement dependencies.
+    pub fn visit_effective_tablespaces(&self, visit: &mut dyn FnMut(&Tablespace)) {
+        if let Some(tablespaces) = self.tablespaces() {
+            tablespaces.visit_effective(visit);
+        }
+    }
+
+    /// Resolve an identity in the effective catalog layer.
+    #[must_use]
+    pub fn tablespace_by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
+        self.tablespaces()?.by_id(id)
     }
 
     pub(super) fn configurations(&self) -> Option<&ConfigurationCatalog> {
@@ -1030,6 +1052,10 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::BaseParseContext for $context {
+            fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
+                self.$catalog().tablespace(name)
+            }
+
             fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {
                 self.$catalog().visit_schema_keys(visit);
             }

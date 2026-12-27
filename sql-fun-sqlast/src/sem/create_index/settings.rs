@@ -82,7 +82,7 @@ impl IndexStorageValue {
 fn radix_prefix(value: &str, prefix: [char; 2]) -> Option<&str> {
     value.strip_prefix('0')?.strip_prefix(prefix)
 }
-fn integer_setting(value: &str) -> Option<i32> {
+pub(in crate::sem) fn integer_setting(value: &str) -> Option<i32> {
     let value = value.trim_matches(|character: char| character.is_ascii_whitespace());
     let unsigned = value.strip_prefix('+').unwrap_or(value);
     let negative = unsigned.starts_with('-');
@@ -111,9 +111,8 @@ fn integer_setting(value: &str) -> Option<i32> {
     i32::try_from(if negative { -number } else { number }).ok()
 }
 
-// strtod accepts hexadecimal fractions as well as decimal input. Keep this
-// conversion local to index settings; no server or platform C library is needed.
-fn real_setting(value: &str) -> Option<f64> {
+// PostgreSQL real reloptions accept hexadecimal fractions as well as decimal input.
+pub(in crate::sem) fn real_setting(value: &str) -> Option<f64> {
     let value = value.trim_matches(|character: char| character.is_ascii_whitespace());
     let unsigned = value.strip_prefix('+').unwrap_or(value);
     let negative = unsigned.starts_with('-');

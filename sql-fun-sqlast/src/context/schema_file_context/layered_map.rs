@@ -15,6 +15,7 @@ mod parser;
 pub(in crate::context) mod routine_catalog;
 mod rule;
 pub(in crate::context) mod server;
+mod tablespace;
 mod transform;
 mod trigger;
 pub(in crate::context) mod type_catalog;
@@ -24,6 +25,7 @@ pub(crate) use self::{
     access_method::AccessMethodCatalog, configuration::ConfigurationCatalog,
     conversion::ConversionCatalog, event_trigger::EventTriggerCatalog,
     large_object::LargeObjectCatalog, parser::ParserCatalog, rule::RuleCatalog,
+    tablespace::TablespaceCatalog,
     transform::TransformCatalog, trigger::TriggerCatalog,
 };
 pub(in crate::context) use self::{

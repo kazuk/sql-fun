@@ -195,6 +195,7 @@ pub(super) struct SchemaCatalog {
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
     access_methods: AccessMethodCatalog,
+    tablespaces: layered_map::TablespaceCatalog,
     conversions: ConversionCatalog,
     text_search_parsers: ParserCatalog,
     text_search_templates: std::collections::HashMap<FullName, Option<TextSearchTemplate>>,
@@ -321,6 +322,7 @@ impl SchemaCatalog {
             configured_roles: metadata.into(),
             base: base.clone(),
             access_methods: AccessMethodCatalog::new(base),
+            tablespaces: layered_map::TablespaceCatalog::new(base),
             conversions: ConversionCatalog::new(base),
             text_search_templates: Default::default(),
             text_search_parsers: ParserCatalog::new(base),
@@ -2000,6 +2002,10 @@ impl SchemaCatalog {
 }
 
 impl BaseParseContext for SchemaCatalog {
+    fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
+        self.tablespaces.get(name)
+    }
+
     fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
         self.base.visit_schema_keys(visit);
         self.visit_local_names(&mut |kind, name| match kind {
@@ -2603,6 +2609,15 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn apply_tablespace(
+        mut self,
+        statement: &crate::sem::TablespaceChange,
+    ) -> Result<Self, AnalysisError> {
+        let source = self.get_source_path_with_span().cloned();
+        self.inner.catalog.tablespaces.apply(statement, source)?;
+        Ok(self)
+    }
+
     fn install_collation(mut self, definition: &CollationDefinition) -> Self {
         let collation = Collation::from_definition(definition, &self);
         self.inner.catalog.collations.install(collation);

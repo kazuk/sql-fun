@@ -48,6 +48,7 @@ mod rows_from;
 mod rule;
 #[cfg(feature = "sqlite")]
 mod sqlite;
+mod tablespace;
 mod traversal;
 mod trigger;
 mod user_mapping;
@@ -103,6 +104,7 @@ pub(crate) use self::{
         ProjectionScopes, ScopedSource, ScopedSourceEdit,
     },
     recursive_cte::cte_key,
+    tablespace::{TablespaceAction, TablespaceStatement},
     validation::ContainsInvalidCteClause,
 };
 pub use self::{
@@ -421,6 +423,7 @@ pub(crate) enum StatementNode {
     )]
     CreateLanguage(Box<create_language::CreateLanguage>),
     CreateAccessMethod(Box<CreateAccessMethod>),
+    Tablespace(Box<TablespaceStatement>),
     CreateOperatorClass(Box<create_operator_class::CreateOperatorClass>),
     CreateOperatorFamily(Box<operator_family::CreateOperatorFamily>),
     AlterOperatorFamily(Box<operator_family::AlterOperatorFamily>),

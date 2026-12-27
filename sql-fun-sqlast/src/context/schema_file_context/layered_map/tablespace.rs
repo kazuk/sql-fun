@@ -1,0 +1,163 @@
+//! Layered storage for cluster-wide PostgreSQL tablespace names.
+
+use crate::{
+    catalog_objects::{Tablespace, TablespaceId},
+    context::{
+        FrozenBaseContext,
+        schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
+    },
+    sem::{AnalysisError, SourcePathWithSpan, TablespaceChange, TablespaceUpdate},
+};
+
+impl Definition<String> for Tablespace {
+    type Deletion = Option<SourcePathWithSpan>;
+
+    fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
+        base.tablespaces()?.0.get(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for Tablespace {
+    type Id = TablespaceId;
+
+    fn identity(&self) -> TablespaceId {
+        self.id()
+    }
+
+    fn inherited_key(base: &FrozenBaseContext, id: TablespaceId) -> Option<&String> {
+        Some(base.tablespaces()?.0.by_id(id)?.0)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TablespaceCatalog(LayeredCatalogMap<String, Tablespace>);
+
+impl TablespaceCatalog {
+    pub(crate) fn postgres_builtins() -> Self {
+        let mut catalog = Self::default();
+        for (id, name) in [(1663, "pg_default"), (1664, "pg_global")] {
+            let definition = Tablespace::builtin(id, name);
+            catalog.0.insert(&name.to_owned(), definition);
+        }
+        catalog
+    }
+
+    pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
+        Self(LayeredCatalogMap::new(base))
+    }
+
+    pub(in crate::context) fn get(&self, name: &str) -> Option<&Tablespace> {
+        self.0.get(&name.to_owned())
+    }
+
+    pub(in crate::context) fn apply(
+        &mut self,
+        statement: &TablespaceChange,
+        source: Option<SourcePathWithSpan>,
+    ) -> Result<(), AnalysisError> {
+        let name = statement.name().to_owned();
+        match statement.update() {
+            Some(TablespaceUpdate::Store(space)) => {
+                let mut space = space.clone();
+                if self.get(&name).is_some() {
+                    space.record_alteration(source);
+                } else {
+                    space.record_creation(source);
+                }
+                self.0.insert(&name, space);
+            }
+            Some(TablespaceUpdate::Rename(space)) => {
+                let new_name = space.name().to_owned();
+                self.0.rekey(&name, &new_name)?;
+                let mut space = space.clone();
+                space.record_alteration(source);
+                self.0.insert(&new_name, space);
+            }
+            Some(TablespaceUpdate::Drop) => {
+                if let Some(space) = self.0.get(&name).cloned() {
+                    self.0.remove(&name, space, source);
+                }
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    pub(in crate::context) fn visit_effective(&self, visit: &mut dyn FnMut(&Tablespace)) {
+        let mut visited = std::collections::HashSet::new();
+        let mut layer = Some(self);
+        while let Some(current) = layer {
+            for &id in current.0.keys.keys() {
+                if visited.insert(id)
+                    && let Some(space) = self.by_id(id)
+                {
+                    visit(space);
+                }
+            }
+            layer = current
+                .0
+                .base
+                .as_ref()
+                .and_then(FrozenBaseContext::tablespaces);
+        }
+    }
+
+    pub(in crate::context) fn by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
+        Some(self.0.by_id(id)?.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        context::{BaseParseContext, ParseContext},
+        test_helpers::{apply, postgres, schema_creation_child},
+    };
+
+    #[test]
+    fn changes_preserve_effective_identity_and_parent_layer() -> testresult::TestResult {
+        let parent = postgres(
+            "CREATE TABLESPACE fast LOCATION '/catalog-fixture' WITH (random_page_cost = 2);",
+        )?
+        .freeze();
+        let id = parent.tablespace("fast").expect("created tablespace").id();
+        let altered = apply(
+            schema_creation_child(parent.clone()),
+            "ALTER TABLESPACE fast RENAME TO storage;
+             ALTER TABLESPACE storage OWNER TO SESSION_USER;
+             ALTER TABLESPACE storage SET (seq_page_cost = 3);
+             ALTER TABLESPACE storage RESET (random_page_cost);",
+        )?
+        .freeze();
+        assert!(altered.tablespace("fast").is_none());
+        let storage = altered.tablespace_by_id(id).expect("renamed tablespace");
+        assert_eq!(storage.name(), "storage");
+        assert_eq!(
+            storage.owner().and_then(|owner| owner.session_keyword()),
+            Some("SESSION_USER")
+        );
+        assert_eq!(
+            storage.options().get("seq_page_cost").map(String::as_str),
+            Some("3")
+        );
+        assert!(!storage.options().contains_key("random_page_cost"));
+        assert_eq!(
+            parent.tablespace("fast").expect("unchanged parent").id(),
+            id
+        );
+
+        let dropped = apply(
+            schema_creation_child(altered),
+            "DROP TABLESPACE storage;
+             DROP TABLESPACE IF EXISTS storage;
+             CREATE TABLESPACE storage LOCATION '/catalog-fixture';",
+        )?
+        .freeze();
+        assert!(dropped.tablespace_by_id(id).is_none());
+        assert_ne!(
+            dropped.tablespace("storage").expect("new tablespace").id(),
+            id
+        );
+        Ok(())
+    }
+}

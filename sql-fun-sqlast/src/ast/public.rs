@@ -213,6 +213,8 @@ pub enum StatementKind {
     CreateLanguage,
     /// A PostgreSQL access method declaration.
     CreateAccessMethod,
+    /// A PostgreSQL tablespace declaration, alteration, or removal.
+    Tablespace,
     /// A PostgreSQL operator class declaration.
     CreateOperatorClass,
     /// CREATE OPERATOR FAMILY.
@@ -331,6 +333,7 @@ impl std::fmt::Display for StatementKind {
             Self::CreateCast => "CREATE CAST",
             Self::CreateLanguage => "CREATE LANGUAGE",
             Self::CreateAccessMethod => "CREATE ACCESS METHOD",
+            Self::Tablespace => "tablespace statement",
             Self::CreateOperatorClass => "CREATE OPERATOR CLASS",
             Self::CreateOperatorFamily => "CREATE OPERATOR FAMILY",
             Self::AlterOperatorFamily => "ALTER OPERATOR FAMILY",
@@ -605,6 +608,7 @@ impl StatementNode {
             Self::CreateCast(_) => StatementKind::CreateCast,
             Self::CreateLanguage(_) => StatementKind::CreateLanguage,
             Self::CreateAccessMethod(_) => StatementKind::CreateAccessMethod,
+            Self::Tablespace(_) => StatementKind::Tablespace,
             Self::CreateOperatorClass(_) => StatementKind::CreateOperatorClass,
             Self::CreateOperatorFamily(_) => StatementKind::CreateOperatorFamily,
             Self::AlterOperatorFamily(_) => StatementKind::AlterOperatorFamily,

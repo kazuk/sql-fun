@@ -107,6 +107,8 @@ pub enum ListObjectKind {
     ForeignServer,
     /// A access method definition.
     AccessMethod,
+    /// PostgreSQL tablespace.
+    Tablespace,
     /// A text search template definition.
     TextSearchTemplate,
     /// A text search parser definition.
@@ -167,6 +169,7 @@ resource_kind_tokens! {
     ForeignDataWrapper => "foreign-data-wrapper",
     ForeignServer => "foreign-server",
     AccessMethod => "access-method",
+    Tablespace => "tablespace",
     TextSearchTemplate => "text-search-template",
     TextSearchParser => "text-search-parser",
     TextSearchConfiguration => "text-search-configuration",

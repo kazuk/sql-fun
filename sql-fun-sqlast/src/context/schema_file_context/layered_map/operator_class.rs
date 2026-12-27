@@ -175,13 +175,13 @@ impl OperatorClassCatalog {
         &mut self,
         id: OperatorClassId,
         family: &OperatorFamilyKey,
-    ) {
-        if let Some((key, binding)) = self.map.by_id(id) {
-            let (key, mut binding) = (key.clone(), binding.clone());
-            binding.class.set_family(family);
-            self.index_default(id, &binding.class);
-            self.map.insert(&key, binding);
-        }
+    ) -> Result<(), RekeyError> {
+        let (key, binding) = self.map.by_id(id).ok_or(RekeyError::MissingSource)?;
+        let (key, mut binding) = (key.clone(), binding.clone());
+        binding.class.set_family(family);
+        self.index_default(id, &binding.class);
+        self.map.insert(&key, binding);
+        Ok(())
     }
 
     fn index_default(&mut self, id: OperatorClassId, class: &OperatorClassDefinition) {
@@ -203,5 +203,27 @@ impl OperatorClassCatalog {
             unreachable!("just moved")
         };
         binding
+    }
+}
+
+#[cfg(test)]
+impl OperatorClassCatalog {
+    pub(in crate::context) fn assert_deleted(
+        &self,
+        original: &OperatorClassDefinition,
+        source: &SourcePathWithSpan,
+    ) {
+        let key = storage_key(&original.qualified_name(), original.access_method());
+        let (binding, deletion) = self.map.deleted(&key).expect("class tombstone");
+        assert_eq!(&binding.class, original);
+        assert_eq!(Some(binding.id), original.id());
+        let deletion = deletion.as_ref().expect("deletion source");
+        assert_eq!(deletion.source_path(), source.source_path());
+        assert_eq!(deletion.span(), source.span());
+        assert!(self.by_id(binding.id).is_none());
+    }
+
+    pub(in crate::context) fn has_tombstone(&self, name: &FullName, method: &str) -> bool {
+        self.map.deleted(&storage_key(name, method)).is_some()
     }
 }

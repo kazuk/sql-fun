@@ -798,6 +798,14 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().operator_registrations(operator)
             }
 
+            fn master_operator_class(
+                &self,
+                name: &crate::names::FullName,
+                method: &str,
+            ) -> Option<&crate::sem::OperatorClassDefinition> {
+                self.$catalog().master_operator_class(name, method)
+            }
+
             fn operator_class_id(&self, name: &crate::names::FullName, method: &str) -> Option<crate::sem::OperatorClassId> {
                 self.$catalog().operator_class_id(name, method)
             }

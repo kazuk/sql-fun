@@ -123,6 +123,15 @@ pub trait OperatorFamilyInfoRead {
     /// All registrations for one declaration, including ordering-only members.
     fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>>;
 
+    /// Read an immutable class from the master catalog by its qualified key.
+    fn master_operator_class(
+        &self,
+        _name: &FullName,
+        _method: &str,
+    ) -> Option<&OperatorClassDefinition> {
+        None
+    }
+
     /// Resolve a SQL-defined class to the identity of its creation.
     fn operator_class_id(&self, _name: &FullName, _method: &str) -> Option<OperatorClassId> {
         None

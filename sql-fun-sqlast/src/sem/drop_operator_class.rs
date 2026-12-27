@@ -118,13 +118,14 @@ impl DropOperatorClass {
 #[cfg(test)]
 mod tests {
     use crate::{
+        StringSpan,
         ast::ObjectKind,
         context::{
-            ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, OperatorFamilyInfoRead,
-            ParseContext, TableInfoRead,
+            ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, MutSourcePathWithSpan,
+            OperatorFamilyInfoRead, ParseContext, TableInfoRead,
         },
         names::{FullName, SchemaName},
-        sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
+        sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType, SourcePathWithSpan},
         test_helpers::{Masters, apply, schema_creation_child as child},
     };
 
@@ -176,7 +177,13 @@ mod tests {
         assert_eq!(blocked.operator_family(&family).unwrap().member_count(), 3);
         let mut context = child(parent.clone());
         context.set_search_path(&[SchemaName::from("public")]);
+        let source = SourcePathWithSpan::new("direct-drop.sql", &StringSpan::new(7, 53));
+        context.set_source_path_with_span(&source);
         let removed = apply(context, "DROP OPERATOR CLASS c USING btree CASCADE;")?;
+        removed.assert_operator_class_deleted(
+            parent.operator_class_definition(&class, "btree").unwrap(),
+            &source,
+        );
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert!(removed.operator_class_definition(&class, "btree").is_none());
         assert!(removed.operator_class_by_id(original).is_none());
@@ -207,6 +214,7 @@ mod tests {
         assert!(recreated.get_index_impl(&index).is_some());
         let replacement = recreated.operator_class_id(&class, "btree").unwrap();
         assert_ne!(replacement, original);
+        assert!(!recreated.has_operator_class_tombstone(&class, "btree"));
         assert!(recreated.operator_class_by_id(original).is_none());
         assert!(parent.operator_class_by_id(original).is_some());
         Ok(())

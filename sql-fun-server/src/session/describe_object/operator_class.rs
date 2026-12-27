@@ -41,7 +41,10 @@ pub(super) fn reference_id(
             let class = catalog.operator_class_by_id(*id)?;
             Some(class_id(&class.qualified_name(), class.access_method()))
         }
-        DependencyIdentity::OperatorClass(name, method) => Some(class_id(name, method)),
+        DependencyIdentity::OperatorClass(name, method) => {
+            catalog.master_operator_class(name, method)?;
+            Some(class_id(name, method))
+        }
         _ => None,
     }
 }
@@ -60,9 +63,10 @@ impl<'a> OperatorClassTarget<'a> {
     ) -> Self {
         Self {
             catalog,
-            identity: DependencyIdentity::OperatorClass(
-                class.qualified_name(),
-                class.access_method().to_owned(),
+            identity: DependencyIdentity::operator_class(
+                catalog,
+                &class.qualified_name(),
+                class.access_method(),
             ),
             family: OperatorFamilyKey::new(
                 class.family().qualified_name(),

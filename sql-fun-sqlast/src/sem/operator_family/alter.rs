@@ -121,7 +121,7 @@ impl AlterOperatorFamily {
                 left: Arc::new(left),
                 right: Arc::new(right),
             };
-            if let Err(problem) = family.remove_loose_member(&slot) {
+            if let Err(problem) = family.remove_loose_member(&slot, context) {
                 report_family_problem(context, problem)?;
                 return Ok(false);
             }
@@ -147,7 +147,11 @@ impl AlterOperatorFamily {
 }
 
 impl OperatorFamily {
-    fn remove_loose_member(&mut self, slot: &FamilySlot) -> Result<(), String> {
+    fn remove_loose_member(
+        &mut self,
+        slot: &FamilySlot,
+        context: &impl ParseContext,
+    ) -> Result<(), String> {
         let member = self.members.get(slot).ok_or_else(|| {
             format!(
                 "{:?} slot {} for ({}, {}) is absent from the operator family",
@@ -159,7 +163,15 @@ impl OperatorFamily {
                 self.members.remove(slot);
                 Ok(())
             }
-            MemberOwner::BoundClass(_) => Err("an operator class requires this member".to_owned()),
+            MemberOwner::BoundClass(id) => match context.operator_class_by_id(*id) {
+                Some(class) => Err(format!(
+                    "operator class {} requires this member",
+                    class.qualified_name()
+                )),
+                None => {
+                    Err("operator class owning this member is missing from the catalog".to_owned())
+                }
+            },
             MemberOwner::Class(class) => {
                 Err(format!("operator class {class} requires this member"))
             }

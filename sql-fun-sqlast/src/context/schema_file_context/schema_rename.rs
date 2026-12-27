@@ -656,29 +656,32 @@ impl SchemaCatalog {
         schema: &str,
         namespace: &SchemaName,
     ) -> Result<Vec<(OperatorClassId, FullName)>, RekeyError> {
-        self.registered_dependents(source)
-            .iter()
-            .filter(|edge| edge.kind() == DependencyKind::Normal)
-            .filter_map(|edge| self.class_dependency_definition(edge.dependent()))
-            .filter_map(|class| {
-                let name = class.qualified_name();
-                if name.schema().is_none_or(|part| part.as_str() != schema) {
-                    return None;
-                }
-                let destination = name.replace_schema(namespace);
-                let method = class.access_method();
-                Some(
-                    if self
-                        .operator_class_definition(&destination, method)
-                        .is_some()
-                    {
-                        Err(RekeyError::OccupiedDestination)
-                    } else {
-                        Ok((class.id()?, destination))
-                    },
-                )
-            })
-            .collect()
+        let mut moves = Vec::new();
+        for edge in self.registered_dependents(source) {
+            let DependencyIdentity::BoundOperatorClass(id) = edge.dependent() else {
+                continue;
+            };
+            if edge.kind() != DependencyKind::Normal {
+                continue;
+            }
+            let class = self
+                .operator_classes
+                .by_id(*id)
+                .ok_or(RekeyError::MissingSource)?;
+            let name = class.qualified_name();
+            if name.schema().is_none_or(|part| part.as_str() != schema) {
+                return Err(RekeyError::MissingSource);
+            }
+            let destination = name.replace_schema(namespace);
+            if self
+                .operator_class_definition(&destination, class.access_method())
+                .is_some()
+            {
+                return Err(RekeyError::OccupiedDestination);
+            }
+            moves.push((*id, destination));
+        }
+        Ok(moves)
     }
 
     fn move_operator_family_key(
@@ -695,15 +698,30 @@ impl SchemaCatalog {
         if self.operator_family(&destination).is_some() {
             return Err(RekeyError::OccupiedDestination);
         }
+        let target = DependencyIdentity::OperatorFamily(key.clone());
+        let replacement = DependencyIdentity::OperatorFamily(destination.clone());
+        let classes: Vec<_> = self
+            .registered_dependents(&target)
+            .iter()
+            .filter_map(|edge| match edge.dependent() {
+                DependencyIdentity::BoundOperatorClass(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for id in &classes {
+            let class = self
+                .operator_classes
+                .by_id(*id)
+                .ok_or(RekeyError::MissingSource)?;
+            if !class.belongs_to(&key) {
+                return Err(RekeyError::MissingSource);
+            }
+        }
+
         self.clear_operator_family_registrations(&key);
         self.operator_families.rekey(&key, destination.clone())?;
-        let target = DependencyIdentity::OperatorFamily(key);
-        let replacement = DependencyIdentity::OperatorFamily(destination.clone());
-        let edges = self.registered_dependents(&target).to_vec();
-        for edge in &edges {
-            if let DependencyIdentity::BoundOperatorClass(id) = edge.dependent() {
-                self.operator_classes.move_family(*id, &destination);
-            }
+        for id in classes {
+            self.operator_classes.move_family(id, &destination)?;
         }
         self.rekey_dependency_target(&target, &replacement);
         let family = self
@@ -773,7 +791,7 @@ mod test_operator_family_move {
         }
         for target in [
             DependencyIdentity::OperatorFamily(family),
-            DependencyIdentity::OperatorClass(name.clone(), "btree".into()),
+            DependencyIdentity::operator_class(base, name, "btree"),
         ] {
             assert_eq!(
                 catalog.direct_dependencies(&target),

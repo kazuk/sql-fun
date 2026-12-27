@@ -763,6 +763,14 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
         self.registration_index.get(&self.types, operator)
     }
 
+    fn master_operator_class(
+        &self,
+        name: &FullName,
+        method: &str,
+    ) -> Option<&OperatorClassDefinition> {
+        self.masters.operator_class(name, method)
+    }
+
     fn operator_class_defaults(
         &self,
         method: &str,

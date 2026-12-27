@@ -641,6 +641,14 @@ impl DiagnosticContext for TestParseContext {
 }
 
 impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constraints> {
+    fn master_operator_class(
+        &self,
+        name: &FullName,
+        method: &str,
+    ) -> Option<&OperatorClassDefinition> {
+        self.masters.as_ref()?.operator_class(name, method)
+    }
+
     fn operator_registrations(&self, _: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {
         Vec::new()
     }

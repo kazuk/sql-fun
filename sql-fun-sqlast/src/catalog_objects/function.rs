@@ -5,17 +5,33 @@ use crate::{
     names::FullName,
     sem::{
         AggregateSupport, AlterFunction, AnalysisError, ArgumentBindingCollection,
-        ColumnCollection, CreateFunction, FunctionOverloadCollection, FunctionVolatility,
-        ObjectPrivilegeDeclaration, OverloadVariant, OwnerSpecification, OwnershipIdentity,
-        OwnershipLookup, ParallelSafety, ProcedureAttribute, ProcedureSetting, SemanticVisitor,
-        SourcePathWithSpan, TypeDefinition, TypeReference,
+        ColumnCollection, CreateFunction, FunctionDeclarationOutcome, FunctionOverloadCollection,
+        FunctionVolatility, LanguageDefinition, ObjectPrivilegeDeclaration, OverloadVariant,
+        OwnerSpecification, OwnershipIdentity, OwnershipLookup, ParallelSafety, ProcedureAttribute,
+        ProcedureMetadata, ProcedureSetting, SemanticVisitor, SourcePathWithSpan, TypeDefinition,
+        TypeReference,
     },
 };
 
 /// A function or procedure in the routine catalog.
 #[derive(Debug, Clone)]
 pub struct Function {
-    definition: CreateFunction,
+    language: Option<OwnershipLookup>,
+    parallel_safety: Option<ParallelSafety>,
+    volatility: Option<FunctionVolatility>,
+    parallel_changes: Vec<AlterFunction>,
+    source: Option<SourcePathWithSpan>,
+    owner: Option<OwnerSpecification>,
+    object_kind: ObjectKind,
+    procedure: Option<Box<ProcedureMetadata>>,
+    name: FullName,
+    overloads: FunctionOverloadCollection,
+    returning_columdef: Option<ColumnCollection>,
+    builtin_properties: Option<(bool, bool)>,
+    aggregate_support: Option<Box<AggregateSupport>>,
+    privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
+    replace: bool,
+    outcome: FunctionDeclarationOutcome,
 }
 
 impl Function {
@@ -26,19 +42,42 @@ impl Function {
         Self::split(statement)
     }
 
-    pub(crate) const fn from_definition(definition: CreateFunction) -> Self {
-        Self { definition }
+    pub(crate) fn from_definition(definition: &CreateFunction) -> Self {
+        Self {
+            language: definition.language().cloned(),
+            parallel_safety: definition.parallel_safety(),
+            volatility: definition.volatility(),
+            parallel_changes: Vec::new(),
+            source: definition.source().cloned(),
+            owner: definition.owner().cloned(),
+            object_kind: definition.object_kind(),
+            procedure: definition.procedure_metadata().cloned().map(Box::new),
+            name: definition.name().clone(),
+            overloads: definition.overloads().clone(),
+            returning_columdef: definition.raw_result_columns().cloned(),
+            builtin_properties: definition.builtin_properties(),
+            aggregate_support: definition.aggregate_support().cloned().map(Box::new),
+            privilege_declarations: Vec::new(),
+            replace: definition.replace(),
+            outcome: definition.outcome().clone(),
+        }
     }
 
     pub(crate) fn split_definitions(&self) -> Vec<Self> {
-        Self::split(&self.definition)
+        let mut definitions = Vec::new();
+        for overload in &self.overloads {
+            let mut definition = self.clone();
+            definition.overloads = FunctionOverloadCollection::new(std::slice::from_ref(overload));
+            definitions.push(definition);
+        }
+        definitions
     }
 
     fn split(statement: &CreateFunction) -> Vec<Self> {
         statement
             .split_definitions()
             .into_iter()
-            .map(Self::from_definition)
+            .map(|definition| Self::from_definition(&definition))
             .collect()
     }
 
@@ -47,99 +86,125 @@ impl Function {
         existing: &'a [Self],
         pending: &'a [Self],
     ) -> Option<&'a Self> {
-        self.definition
-            .previous_definition(existing, pending, |routine| &routine.definition)
+        for definitions in [existing, pending] {
+            for previous in definitions {
+                if self
+                    .overloads
+                    .same_first_identity_signature(&previous.overloads)
+                {
+                    return Some(previous);
+                }
+            }
+        }
+        None
     }
 
     pub(crate) fn previous_declaration<'a>(
         candidate: &CreateFunction,
         existing: &'a [Self],
         pending: &'a [CreateFunction],
-    ) -> Option<&'a CreateFunction> {
-        if let Some(previous) =
-            candidate.previous_definition(existing, &[], |routine| &routine.definition)
-        {
-            return Some(&previous.definition);
+    ) -> Option<PreviousDeclaration<'a>> {
+        for previous in existing {
+            if candidate
+                .overloads()
+                .same_first_identity_signature(&previous.overloads)
+            {
+                return Some(PreviousDeclaration::installed(previous));
+            }
         }
-        candidate.previous_definition(&[], pending, |routine| routine)
+        candidate
+            .previous_definition(pending, &[], |routine| routine)
+            .map(PreviousDeclaration::pending)
+    }
+
+    /// Whether the declaration requested replacement of an existing routine.
+    #[must_use]
+    pub const fn replace(&self) -> bool {
+        self.replace
     }
 
     /// Support functions and state for an aggregate.
     #[must_use]
     pub fn aggregate_support(&self) -> Option<&AggregateSupport> {
-        self.definition.aggregate_support()
+        self.aggregate_support.as_deref()
     }
 
     /// Whether analysis accepted the declaration for catalog application.
     #[must_use]
     pub const fn is_applicable(&self) -> bool {
-        self.definition.is_applicable()
+        self.outcome.is_applicable()
     }
 
     /// Why the declaration was rejected, independent of diagnostic delivery.
     #[must_use]
     pub fn rejection_reason(&self) -> Option<&str> {
-        self.definition.rejection_reason()
+        self.outcome.rejection_reason()
     }
 
     /// The implicit shell to register together with this declaration, if any.
     #[must_use]
     pub fn implicit_shell(&self) -> Option<&TypeDefinition> {
-        self.definition.implicit_shell()
+        self.outcome.implicit_shell()
     }
 
     /// Object privilege declarations in statement order.
     #[must_use]
     pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
-        self.definition.privilege_declarations()
+        &self.privilege_declarations
     }
 
     pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
-        self.definition.append_privilege(declaration)
+        self.privilege_declarations.push(declaration.clone());
     }
 
     /// Parallel safety recorded for this definition, if available.
     #[must_use]
     pub const fn parallel_safety(&self) -> Option<ParallelSafety> {
-        self.definition.parallel_safety()
+        self.parallel_safety
     }
 
     /// Applied ALTER FUNCTION PARALLEL statements in source order.
     #[must_use]
     pub fn parallel_changes(&self) -> &[AlterFunction] {
-        self.definition.parallel_changes()
+        &self.parallel_changes
     }
 
     /// Volatility recorded for this definition, if available.
     #[must_use]
     pub const fn volatility(&self) -> Option<FunctionVolatility> {
-        self.definition.volatility()
+        self.volatility
     }
 
     pub(crate) fn apply_attributes(&mut self, statement: &AlterFunction) {
-        self.definition.apply_attributes(statement)
+        if let Some(mode) = statement.parallel_safety() {
+            self.parallel_safety = Some(mode);
+            self.parallel_changes.push(statement.clone());
+        }
+        if let Some(volatility) = statement.volatility() {
+            self.volatility = Some(volatility);
+        }
     }
 
     /// Source of the declaration, when the catalog supplies one.
     #[must_use]
     pub const fn source(&self) -> Option<&SourcePathWithSpan> {
-        self.definition.source()
+        self.source.as_ref()
     }
 
     /// Owner recorded for this routine, if known.
     #[must_use]
     pub const fn owner(&self) -> Option<&OwnerSpecification> {
-        self.definition.owner()
+        self.owner.as_ref()
     }
 
     pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
-        self.definition.change_owner(owner)
+        self.owner = Some(owner.clone());
     }
 
     /// Declared overloads in candidate order.
     #[must_use]
     pub const fn overloads(&self) -> &FunctionOverloadCollection {
-        self.definition.overloads()
+        &self.overloads
     }
 
     /// Resolve an overload for the supplied argument types.
@@ -152,25 +217,34 @@ impl Function {
     where
         TParseContext: ParseContext,
     {
-        self.definition.resolve_overload(arg_types, context)
+        if self.overloads.len() == 1 {
+            self.overloads.get_at(0).cloned()
+        } else {
+            self.overloads.resolve_overload(context, arg_types)
+        }
     }
 
     /// Columns retained for the set-returning declaration, in result order.
     #[must_use]
     pub const fn result_columns(&self) -> Option<&ColumnCollection> {
-        self.definition.result_columns()
+        // Builtin definitions share a name-level shape across overloads.
+        // Their individual output columns belong to OverloadVariant::returning_table.
+        if self.builtin_properties.is_some() {
+            return None;
+        }
+        self.returning_columdef.as_ref()
     }
 
     /// Whether the function has a retained table result.
     #[must_use]
     pub const fn is_table_function(&self) -> bool {
-        self.definition.is_table_function()
+        self.returning_columdef.is_some()
     }
 
     /// Declared routine name.
     #[must_use]
     pub const fn name(&self) -> &FullName {
-        self.definition.name()
+        &self.name
     }
 
     pub(crate) fn matches_all_procedure_arguments(
@@ -178,110 +252,143 @@ impl Function {
         arguments: &[Option<TypeReference>],
         context: &impl ParseContext,
     ) -> bool {
-        self.definition
-            .matches_all_procedure_arguments(arguments, context)
+        if !self.is_procedure() {
+            return false;
+        }
+        self.overloads.get_at(0).is_some_and(|overload| {
+            let all = overload.all_parameter_types();
+            context.same_catalog_signature(&all, arguments)
+        })
     }
 
     /// Whether this procedure runs with the privileges of its definer.
     #[must_use]
     pub fn procedure_security_definer(&self) -> Option<bool> {
-        self.definition.procedure_security_definer()
+        self.procedure
+            .as_deref()
+            .map(ProcedureMetadata::security_definer)
     }
 
     /// Procedure-local setting, including unknown session captures.
     #[must_use]
     pub fn procedure_setting(&self, name: &str) -> Option<&ProcedureSetting> {
-        self.definition.procedure_setting(name)
+        self.procedure.as_ref()?.setting(name)
     }
 
     /// Explicit automatic dependencies, independent of extension membership.
     #[must_use]
     pub fn procedure_extensions(&self) -> &[String] {
-        self.definition.procedure_extensions()
+        self.procedure.as_ref().map_or(&[], |p| p.extensions())
+    }
+
+    fn procedure_mut(&mut self) -> &mut ProcedureMetadata {
+        self.procedure.as_deref_mut().expect("resolved procedure")
     }
 
     pub(crate) fn depends_on_extension(&self, name: &str) -> bool {
-        self.definition.depends_on_extension(name)
+        self.procedure_extensions()
+            .iter()
+            .any(|extension| extension == name)
     }
 
     pub(crate) fn retain_procedure_dependencies(&mut self, previous: &Self) {
-        self.definition
-            .retain_procedure_dependencies(&previous.definition)
+        if let (Some(metadata), Some(original)) = (&mut self.procedure, &previous.procedure) {
+            metadata.retain_dependencies(original);
+        }
     }
 
     pub(crate) fn add_procedure_dependency(&mut self, name: &str) {
-        self.definition.add_procedure_dependency(name)
+        self.procedure_mut().add_dependency(name);
     }
 
     pub(crate) fn remove_procedure_dependency(&mut self, name: &str) {
-        self.definition.remove_procedure_dependency(name)
+        self.procedure_mut().remove_dependency(name);
     }
 
     pub(crate) fn move_routine(&mut self, destination: &FullName) {
-        self.definition.move_routine(destination)
+        self.name = destination.clone();
     }
 
     pub(crate) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {
-        self.definition.apply_procedure_attribute(attribute)
+        attribute.apply_to(self.procedure_mut());
     }
 
     /// Actual routine kind (FUNCTION or PROCEDURE).
     #[must_use]
     pub const fn object_kind(&self) -> ObjectKind {
-        self.definition.object_kind()
+        self.object_kind
     }
 
     /// Whether this retained definition declares a procedure.
     #[must_use]
     pub fn is_procedure(&self) -> bool {
-        self.definition.is_procedure()
+        self.object_kind == ObjectKind::PROCEDURE
     }
 
     /// Whether this retained definition declares an aggregate.
     #[must_use]
     pub fn is_aggregate(&self) -> bool {
-        self.definition.is_aggregate()
+        self.object_kind == ObjectKind::AGGREGATE || self.catalog_aggregate()
     }
 
     pub(crate) fn retain_privilege_declarations(&mut self, previous: &Self) {
-        self.definition
-            .retain_privilege_declarations(&previous.definition)
+        self.privilege_declarations
+            .clone_from(&previous.privilege_declarations);
     }
 
     pub(crate) const fn set_builtin_properties(&mut self, aggregate: bool, returns_set: bool) {
-        self.definition
-            .set_builtin_properties(aggregate, returns_set)
+        self.builtin_properties = Some((aggregate, returns_set));
     }
 
     pub(crate) const fn catalog_aggregate(&self) -> bool {
-        self.definition.catalog_aggregate()
+        matches!(self.builtin_properties, Some((true, _)))
     }
 
     /// Whether the catalog models a set or table result.
     #[must_use]
     pub fn catalog_returns_set(&self) -> bool {
-        self.definition.catalog_returns_set()
+        self.builtin_properties
+            .map_or_else(|| self.is_table_function(), |(_, returns_set)| returns_set)
     }
 
     pub(crate) fn is_ordinary_scalar_cast_function(&self, context: &impl ParseContext) -> bool {
-        self.definition.is_ordinary_scalar_cast_function(context)
+        if self.object_kind != ObjectKind::FUNCTION || self.catalog_returns_set() {
+            return false;
+        }
+        if self.builtin_properties.is_some() {
+            return self.overloads.get_at(0).is_some_and(|signature| {
+                context.function_preserves_view_rows(&self.name, signature)
+            });
+        }
+        true
     }
 
     /// Completed lookup for an explicitly declared language.
     #[must_use]
     pub const fn language(&self) -> Option<&OwnershipLookup> {
-        self.definition.language()
+        self.language.as_ref()
     }
 
     pub(crate) fn language_dependency(&self) -> Option<&FullName> {
-        self.definition.language_dependency()
+        let name = self.language()?.identity()?.legacy_name()?;
+        if LanguageDefinition::is_system_required(name) {
+            None
+        } else {
+            Some(name)
+        }
     }
 
     pub(crate) fn visit_declared_types<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        self.definition.visit_declared_types(visitor)
+        for overload in &self.overloads {
+            overload.visit_references(visitor)?;
+        }
+        if let Some(columns) = &self.returning_columdef {
+            columns.visit_references(visitor)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn append_bound_overloads(
@@ -289,10 +396,55 @@ impl Function {
         key: &FullName,
         overloads: &mut FunctionOverloadCollection,
     ) {
-        self.definition.append_bound_overloads(key, overloads)
+        for overload in &self.overloads {
+            let identity = OwnershipIdentity::with_arguments(
+                self.object_kind,
+                key,
+                &overload.identity_arguments(),
+            );
+            overloads.push(&overload.clone().with_routine_identity(identity));
+        }
     }
 
     pub(crate) fn ownership_identity(&self, key: &FullName) -> OwnershipIdentity {
-        self.definition.ownership_identity(key)
+        let arguments = self
+            .overloads
+            .get_at(0)
+            .map_or_else(Vec::new, OverloadVariant::identity_arguments);
+        OwnershipIdentity::with_arguments(self.object_kind, key, &arguments)
+    }
+}
+
+pub(crate) enum PreviousDeclaration<'a> {
+    Installed(&'a Function),
+    Pending(&'a CreateFunction),
+}
+
+impl<'a> PreviousDeclaration<'a> {
+    const fn installed(previous: &'a Function) -> Self {
+        Self::Installed(previous)
+    }
+
+    const fn pending(previous: &'a CreateFunction) -> Self {
+        Self::Pending(previous)
+    }
+
+    pub(crate) fn can_be_replaced_by(&self, candidate: &CreateFunction) -> bool {
+        match self {
+            Self::Installed(previous) => candidate.can_replace_parts(
+                previous.object_kind,
+                previous.catalog_aggregate(),
+                previous.returning_columdef.as_ref(),
+                &previous.overloads,
+            ),
+            Self::Pending(previous) => candidate.can_replace(previous),
+        }
+    }
+
+    pub(crate) fn language_dependency(&self) -> Option<&FullName> {
+        match self {
+            Self::Installed(previous) => previous.language_dependency(),
+            Self::Pending(previous) => previous.language_dependency(),
+        }
     }
 }

@@ -448,7 +448,7 @@ mod tests {
             let overload =
                 OverloadVariant::new(&Some(internal.clone()), &vec![param; arity], false, false);
             let name = FullName::with_schema("pg_catalog", name);
-            let mut routine = Function::from_definition(CreateFunction::new(
+            let mut routine = Function::from_definition(&CreateFunction::new(
                 &name,
                 &FunctionOverloadCollection::new(&[overload]),
                 &None,

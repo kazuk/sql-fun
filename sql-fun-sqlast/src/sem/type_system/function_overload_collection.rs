@@ -57,6 +57,11 @@ impl<'a> IntoIterator for &'a FunctionOverloadCollection {
 }
 
 impl FunctionOverloadCollection {
+    pub(crate) fn same_first_identity_signature(&self, other: &Self) -> bool {
+        self.get_at(0).map(OverloadVariant::identity_arguments)
+            == other.get_at(0).map(OverloadVariant::identity_arguments)
+    }
+
     /// Report a specific binding cause only when every candidate agrees.
     /// A bindable candidate suppresses binding diagnostics even if its types fail.
     pub(crate) fn binding_problem(

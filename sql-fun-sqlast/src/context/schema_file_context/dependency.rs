@@ -499,7 +499,7 @@ mod test_routine_reference_registration {
         let abs = FullName::with_schema("pg_catalog", "abs");
         let arg = FunctionParam::new_input_param(&None, &Some(int4.clone()), &None);
         let overload = OverloadVariant::new(&Some(int4), &vec![arg], true, false);
-        let mut builtin = Function::from_definition(CreateFunction::new(
+        let mut builtin = Function::from_definition(&CreateFunction::new(
             &abs,
             &FunctionOverloadCollection::new(&[overload]),
             &None,
@@ -567,7 +567,7 @@ mod test_routine_reference_registration {
         let anyelement = Some(TypeReference::from_master_type_name("anyelement"));
         let arg = FunctionParam::new_input_param(&None, &anyelement, &None);
         let overload = OverloadVariant::new(&anyelement, &vec![arg], true, false);
-        let routine = Function::from_definition(CreateFunction::new(
+        let routine = Function::from_definition(&CreateFunction::new(
             &name,
             &FunctionOverloadCollection::new(&[overload]),
             &None,

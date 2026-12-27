@@ -1703,7 +1703,7 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
     fn routine_definitions(&self, name: &FullName) -> Vec<Function> {
         self.get_function_impl(name)
             .map_or_else(Vec::new, |overloads| {
-                Function::from_definition(CreateFunction::new(name, &overloads, &None))
+                Function::from_definition(&CreateFunction::new(name, &overloads, &None))
                     .split_definitions()
             })
     }

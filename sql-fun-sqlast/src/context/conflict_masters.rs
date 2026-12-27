@@ -4,12 +4,9 @@
 mod tests;
 
 use crate::{
-    catalog_objects::OperatorClass,
+    catalog_objects::{Collation, OperatorClass},
     names::FullName,
-    sem::{
-        AnalysisError, CatalogNameLookup, CollationDefinition, DatabaseCollation,
-        OperatorFamilyKey, TypeReference,
-    },
+    sem::{AnalysisError, CatalogNameLookup, DatabaseCollation, OperatorFamilyKey, TypeReference},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -21,14 +18,14 @@ use std::{
 #[derive(Debug, serde::Deserialize)]
 struct CollationPayload {
     database: DatabaseCollation,
-    collations: Vec<CollationDefinition>,
+    collations: Vec<Collation>,
 }
 
 /// Loaded master definitions. Lookup never opens files or database connections.
 #[derive(Debug, Clone)]
 pub(crate) struct ConflictMasters {
     database: Option<DatabaseCollation>,
-    collations: Vec<CollationDefinition>,
+    collations: Vec<Collation>,
     operator_classes: Vec<OperatorClass>,
     sqlite_collations: Vec<String>,
     class_keys: HashMap<FullName, HashMap<String, usize>>,
@@ -202,7 +199,7 @@ impl ConflictMasters {
 
     /// Read the encoding-eligible definition at an exact qualified name.
     /// Encoding-specific definitions precede encoding-independent definitions.
-    pub fn qualified_collation(&self, name: &FullName) -> Option<&CollationDefinition> {
+    pub fn qualified_collation(&self, name: &FullName) -> Option<&Collation> {
         let encoding = self.database.as_ref()?.encoding();
         if let Some(specific) = self
             .collations

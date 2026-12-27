@@ -1,5 +1,6 @@
 //! Keep storage identity and qualified names together across schema moves.
 use crate::{
+    catalog_objects::Collation,
     context::{
         ConflictInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{
@@ -7,14 +8,14 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{CollationDefinition, SourcePathWithSpan},
+    sem::SourcePathWithSpan,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 struct CollationBinding {
     id: CollationId,
-    definition: CollationDefinition,
+    definition: Collation,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -66,7 +67,7 @@ impl CollationCatalog {
         Self(LayeredCatalogMap::new(base))
     }
 
-    pub(in crate::context) fn lookup(&self, name: &FullName) -> Option<&CollationDefinition> {
+    pub(in crate::context) fn lookup(&self, name: &FullName) -> Option<&Collation> {
         self.0.get_with(
             name,
             |binding| &binding.definition,
@@ -98,12 +99,12 @@ mod lookup_tests {
 }
 
 impl CollationCatalog {
-    pub(in crate::context) fn install(&mut self, definition: &CollationDefinition) {
+    pub(in crate::context) fn install(&mut self, definition: Collation) {
         self.0.insert(
             &definition.qualified_name(),
             CollationBinding {
                 id: CollationId::allocate(),
-                definition: definition.clone(),
+                definition,
             },
         );
     }
@@ -118,7 +119,7 @@ impl CollationCatalog {
     }
 
     // Builtins live in the qualified provider until a mutation needs a binding.
-    fn materialize(&mut self, name: &FullName, definition: &CollationDefinition) -> CollationId {
+    fn materialize(&mut self, name: &FullName, definition: &Collation) -> CollationId {
         if let Some(binding) = self.0.get(name) {
             return binding.id;
         }

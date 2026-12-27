@@ -222,7 +222,7 @@ mod test_extension_config_error {
     fn test_extension_sql_not_exist() -> TestResult {
         let err: Result<(), _> = ExtensionConfigError::extension_sql_not_exist(
             "extension_name",
-            &ExtensionVersion::try_from("0.1")?,
+            &"0.1".parse::<ExtensionVersion>()?,
             PathBuf::from("aaa"),
         );
         assert!(err.is_err());

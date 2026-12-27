@@ -43,18 +43,10 @@ impl CreateAccessMethod {
     }
 }
 
-#[allow(
-    unknown_lints,
-    reason = "older Clippy versions do not recognize the Rust 1.101 lint below"
-)]
-#[expect(
-    clippy::try_from_instead_of_from_str,
-    reason = "preserve the existing TryFrom conversion API under Clippy 1.101"
-)]
-impl TryFrom<&str> for AccessMethodKind {
-    type Error = AnalysisError;
+impl std::str::FromStr for AccessMethodKind {
+    type Err = AnalysisError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         // PostgreSQL pg_am.h AMTYPE_TABLE and AMTYPE_INDEX.
         match value {
             "t" => Ok(Self::Table),
@@ -98,7 +90,7 @@ impl TryFromWithTokens<&syn::CreateAmStmt> for CreateAccessMethod {
 
         Ok(Self {
             name: value.get_amname(),
-            kind: AccessMethodKind::try_from(value.get_amtype().as_str())?,
+            kind: value.get_amtype().parse()?,
             handler: Name::try_from(value.get_handler_name())?,
             name_span,
             handler_span,

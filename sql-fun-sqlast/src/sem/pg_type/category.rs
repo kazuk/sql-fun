@@ -25,23 +25,34 @@ impl TryFrom<char> for TypeCategory {
 }
 
 // PostgreSQL CREATE TYPE uses the leading character of the CATEGORY value.
-#[allow(
-    unknown_lints,
-    reason = "older Clippy versions do not recognize the Rust 1.101 lint below"
-)]
-#[expect(
-    clippy::try_from_instead_of_from_str,
-    reason = "preserve the existing TryFrom conversion API under Clippy 1.101"
-)]
-impl TryFrom<&str> for TypeCategory {
-    type Error = &'static str;
+impl std::str::FromStr for TypeCategory {
+    type Err = &'static str;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         let code = value
             .chars()
             .next()
             .ok_or("type category must begin with a printable ASCII character")?;
         Self::try_from(code)
+    }
+}
+
+#[cfg(test)]
+mod tests_from_str {
+    use crate::sem::pg_type::category::TypeCategory;
+
+    #[rstest::rstest]
+    #[case("S", Some('S'))]
+    #[case(" ", Some(' '))]
+    #[case("SS", Some('S'))]
+    #[case("", None)]
+    #[case("é", None)]
+    #[case("\n", None)]
+    fn converts_postgres_category_option(#[case] value: &str, #[case] expected: Option<char>) {
+        assert_eq!(
+            value.parse::<TypeCategory>().ok().map(TypeCategory::code),
+            expected
+        );
     }
 }
 
@@ -54,20 +65,6 @@ impl From<TypeCategory> for char {
 #[cfg(test)]
 mod tests {
     use crate::sem::pg_type::category::TypeCategory;
-
-    #[rstest::rstest]
-    #[case("S", Some('S'))]
-    #[case(" ", Some(' '))]
-    #[case("SS", Some('S'))]
-    #[case("", None)]
-    #[case("é", None)]
-    #[case("\n", None)]
-    fn converts_postgres_category_option(#[case] value: &str, #[case] expected: Option<char>) {
-        assert_eq!(
-            TypeCategory::try_from(value).ok().map(TypeCategory::code),
-            expected
-        );
-    }
 
     #[rstest::rstest]
     #[case::internal('Z')]

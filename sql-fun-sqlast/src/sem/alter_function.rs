@@ -48,18 +48,10 @@ pub enum FunctionVolatility {
     Immutable,
 }
 
-#[allow(
-    unknown_lints,
-    reason = "older Clippy versions do not recognize the Rust 1.101 lint below"
-)]
-#[expect(
-    clippy::try_from_instead_of_from_str,
-    reason = "preserve the existing TryFrom conversion API under Clippy 1.101"
-)]
-impl TryFrom<&str> for FunctionVolatility {
-    type Error = AnalysisError;
+impl std::str::FromStr for FunctionVolatility {
+    type Err = AnalysisError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "volatile" => Ok(Self::Volatile),
             "stable" => Ok(Self::Stable),
@@ -94,7 +86,7 @@ impl AlterFunction {
                     parallel_safety = Some(ParallelSafety::try_from(option)?);
                 }
                 FunctionOption::Volatility(value) if volatility.is_none() => {
-                    volatility = Some(FunctionVolatility::try_from(value.as_str())?);
+                    volatility = Some(value.parse()?);
                 }
                 FunctionOption::Parallel(_) | FunctionOption::Volatility(_) => {
                     duplicate_attribute = true;

@@ -8,7 +8,7 @@ use crate::{
         AccessMethod, Cast, Conversion, EventTrigger, ForeignDataWrapper, ForeignServer,
         ForeignTable, Function, Index, Operator, OperatorClass, Rule, Sequence, Table,
         TextSearchConfiguration, TextSearchDictionary, TextSearchParser, TextSearchTemplate,
-        Trigger, Type, View,
+        Transform, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
@@ -947,7 +947,7 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
 impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
     for TestContext<Constraints>
 {
-    fn transformation(&self, key: &TransformIdentity) -> Option<&TransformDefinition> {
+    fn transformation(&self, key: &TransformIdentity) -> Option<&Transform> {
         self.transforms.get(key)
     }
 }
@@ -1169,7 +1169,8 @@ impl crate::context::ParameterTypeHintWrite for TestParseContext {
 
 impl TransformationInfoWrite for TestParseContext {
     fn register_transformation(mut self, definition: &TransformDefinition) -> Self {
-        self.transforms.store(definition);
+        let transform = Transform::from_definition(definition, &self);
+        self.transforms.store(&transform);
         self
     }
 }

@@ -1,9 +1,12 @@
-use crate::sem::{TransformDefinition, TransformIdentity};
+use crate::{
+    catalog_objects::Transform,
+    sem::{TransformDefinition, TransformIdentity},
+};
 
 /// Read PostgreSQL transforms by canonical data type and language.
 pub trait TransformationInfoRead {
-    /// Look up a validated definition in the effective catalog.
-    fn transformation(&self, _identity: &TransformIdentity) -> Option<&TransformDefinition> {
+    /// Look up an installed transform in the effective catalog.
+    fn transformation(&self, _identity: &TransformIdentity) -> Option<&Transform> {
         None
     }
 }

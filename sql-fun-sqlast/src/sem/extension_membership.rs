@@ -231,9 +231,21 @@ impl ExtensionMembershipChange {
                 }));
             }
             ObjectKind::TEXT_SEARCH_DICTIONARY => {
-                return Ok(Self::resolve_catalog_name(ast, context, |name| {
-                    context.text_search_dictionary(name).map(|item| item.name())
-                }));
+                let target = ast.object_target().expect("dictionary target");
+                let name = postgres_local_name(target.name(), context);
+                if let Ok(name) = &name
+                    && let Some(dictionary) = expand_search_path_inst(context, name, |key| {
+                        context.text_search_dictionary(key)
+                    })
+                {
+                    return Ok(OwnershipLookup::resolved(
+                        &OwnershipIdentity::TextSearchDictionary(dictionary.id()),
+                    ));
+                }
+                return Ok(OwnershipLookup::not_found(&OwnershipIdentity::named(
+                    ast.kind(),
+                    &name.unwrap_or_else(|_| FullName::from_local_name(&target.name().join("."))),
+                )));
             }
             ObjectKind::TEXT_SEARCH_PARSER => {
                 return Ok(Self::resolve_catalog_name(ast, context, |name| {

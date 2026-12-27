@@ -12,8 +12,9 @@ use crate::{
         DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView, ForeignTableId,
         IndexId, LanguageDefinition, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
         OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
-        SourcePathWithSpan, TableId, TextSearchConfigurationId, TransformIdentity, TriggerIdentity,
-        TypeReference, UserMappingIdentity, ViewDropCause, ViewId,
+        SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
+        TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
+        ViewId,
     },
 };
 use std::{
@@ -106,7 +107,7 @@ pub enum DependencyIdentity {
     /// A PostgreSQL text search configuration.
     TextSearchConfiguration(TextSearchConfigurationId),
     /// A PostgreSQL text search dictionary.
-    TextSearchDictionary(FullName),
+    TextSearchDictionary(TextSearchDictionaryId),
     /// A PostgreSQL text search template.
     TextSearchTemplate(FullName),
     /// A PostgreSQL text search parser with a qualified name.
@@ -533,13 +534,15 @@ impl DependencyIdentity {
                 }
             }
             Self::Routine(identity) => identity.legacy_name(),
+            Self::TextSearchDictionary(id) => {
+                Some(context.text_search_dictionary_by_id(*id)?.name())
+            }
             Self::TextSearchConfiguration(id) => {
                 Some(context.text_search_configuration_by_id(*id)?.name())
             }
             Self::OperatorClass(name, _)
             | Self::Collation(name)
             | Self::Conversion(name)
-            | Self::TextSearchDictionary(name)
             | Self::TextSearchTemplate(name)
             | Self::TextSearchParser(name) => Some(name),
             Self::OperatorFamily(key) => Some(key.name()),

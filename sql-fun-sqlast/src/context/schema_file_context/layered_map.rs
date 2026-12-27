@@ -1,4 +1,5 @@
 mod collation;
+pub(in crate::context) mod dictionary;
 mod event_trigger;
 mod extension;
 pub(in crate::context) mod fdw;

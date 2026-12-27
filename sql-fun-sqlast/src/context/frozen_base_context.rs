@@ -10,11 +10,14 @@ use crate::{
         RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
         schema_file_context::layered_map::{
             CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
-            OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
+            OperatorFamilyCatalog, dictionary::DictionaryCatalog, routine_catalog::RoutineCatalog,
         },
     },
     names::FullName,
-    sem::{OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId, TypeReference},
+    sem::{
+        OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId,
+        TextSearchDictionaryDefinition, TypeReference,
+    },
 };
 use std::sync::Arc;
 
@@ -57,6 +60,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn extensions(&self) -> Option<&ExtensionCatalog> {
+        None
+    }
+    fn dictionaries(&self) -> Option<&DictionaryCatalog> {
         None
     }
     fn servers(&self) -> Option<&ServerCatalog> {
@@ -169,6 +175,19 @@ impl FrozenBaseContext {
     }
     pub(super) fn extensions(&self) -> Option<&ExtensionCatalog> {
         self.0.extensions()
+    }
+    /// Visit live dictionary definitions registered in this catalog layer for object listing.
+    pub fn visit_local_text_search_dictionaries(
+        &self,
+        visit: &mut dyn FnMut(&TextSearchDictionaryDefinition),
+    ) {
+        if let Some(dictionaries) = self.dictionaries() {
+            dictionaries.visit_local(visit);
+        }
+    }
+
+    pub(super) fn dictionaries(&self) -> Option<&DictionaryCatalog> {
+        self.0.dictionaries()
     }
     pub(super) fn servers(&self) -> Option<&ServerCatalog> {
         self.0.servers()
@@ -839,6 +858,10 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::TextSearchDictionaryInfoRead for $context {
+            fn text_search_dictionary_by_id(&self, id: crate::sem::TextSearchDictionaryId) -> Option<&crate::sem::TextSearchDictionaryDefinition> {
+                self.$catalog().text_search_dictionary_by_id(id)
+            }
+
             fn text_search_dictionary(
                 &self,
                 name: &crate::names::FullName,

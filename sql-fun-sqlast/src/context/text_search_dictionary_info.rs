@@ -1,7 +1,18 @@
-use crate::{names::FullName, sem::TextSearchDictionaryDefinition};
+use crate::{
+    names::FullName,
+    sem::{TextSearchDictionaryDefinition, TextSearchDictionaryId},
+};
 
 /// Reads from the effective text search dictionary catalog.
 pub trait TextSearchDictionaryInfoRead {
+    /// Resolve a live dictionary by its creation identity.
+    fn text_search_dictionary_by_id(
+        &self,
+        _id: TextSearchDictionaryId,
+    ) -> Option<&TextSearchDictionaryDefinition> {
+        None
+    }
+
     /// Look up a text search dictionary by its qualified name.
     fn text_search_dictionary(&self, _name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
         None

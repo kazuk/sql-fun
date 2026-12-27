@@ -4,16 +4,15 @@ use crate::{
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
         IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead, TextSearchParserInfoRead,
+        TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
         AnalysisError, IndexId, Kind, OperatorFamilyKey, OperatorIdentity, OperatorKind,
-        OwnershipIdentity, RenameSchema, TypeReference,
+        OwnershipIdentity, RenameSchema, TextSearchDictionaryId, TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -41,6 +40,14 @@ impl SchemaFileContext {
         let source = DependencyIdentity::Schema(old.to_owned());
         let target = DependencyIdentity::Schema(new.to_owned());
         let namespace = SchemaName::from(new);
+        let dictionaries: Vec<_> = catalog
+            .direct_dependents(&source)
+            .iter()
+            .filter_map(|edge| match edge.dependent() {
+                DependencyIdentity::TextSearchDictionary(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
         let mut keys = HashSet::new();
         catalog.visit_schema_keys(&mut |name, method| {
             if name.schema().is_some_and(|schema| schema.as_str() == old) {
@@ -73,6 +80,7 @@ impl SchemaFileContext {
                 catalog.move_named_bindings(&name, &replacement)?;
             }
         }
+        catalog.move_schema_dictionaries(dictionaries, &namespace)?;
         catalog.move_schema_dependencies(&source, &target, new);
         catalog.rename_extension_member(ObjectKind::SCHEMA, &original, &destination);
         catalog.schemas.insert(old, None);
@@ -460,6 +468,10 @@ mod tests {
         let record = parent
             .type_id_impl(&FullName::with_schema("src", "record_type"))
             .unwrap();
+        let dictionary = parent
+            .text_search_dictionary(&FullName::with_schema("src", "words"))
+            .unwrap()
+            .id();
         let config = parent
             .text_search_configuration(&FullName::with_schema("src", "config"))
             .unwrap()
@@ -474,6 +486,13 @@ mod tests {
         )?;
         let context = apply(child(first.freeze()), "ALTER SCHEMA middle RENAME TO dst;")?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let renamed = context.text_search_dictionary_by_id(dictionary).unwrap();
+        assert_eq!(renamed.name(), &FullName::with_schema("dst", "words"));
+        assert!(
+            context
+                .dependency_targets(&DependencyIdentity::TextSearchDictionary(dictionary))
+                .contains(&DependencyIdentity::Schema("dst".into()))
+        );
         for (schema, visible) in [("src", false), ("middle", false), ("dst", true)] {
             let name = |local: &str| FullName::with_schema(schema, local);
             assert_eq!(
@@ -502,8 +521,10 @@ mod tests {
                 visible
             );
             assert_eq!(
-                context.text_search_dictionary(&name("words")).is_some(),
-                visible
+                context
+                    .text_search_dictionary(&name("words"))
+                    .map(|entry| entry.id()),
+                visible.then_some(dictionary)
             );
             assert_eq!(context.collation_definition(&name("c")).is_some(), visible);
             assert_eq!(context.conversion(&name("conv")).is_some(), visible);
@@ -586,6 +607,21 @@ impl SchemaCatalog {
             self.types.rekey(&name, &replacement)?;
             self.rename_generated_array(&replacement);
             self.rename_extension_member(kind, &name, &replacement);
+        }
+        Ok(())
+    }
+
+    fn move_schema_dictionaries(
+        &mut self,
+        dictionaries: Vec<TextSearchDictionaryId>,
+        namespace: &SchemaName,
+    ) -> Result<(), RekeyError> {
+        for id in dictionaries {
+            if let Some(dictionary) = self.text_search_dictionaries.by_id(id) {
+                let old = dictionary.name().clone();
+                self.text_search_dictionaries
+                    .rename(&old, &old.replace_schema(namespace))?;
+            }
         }
         Ok(())
     }
@@ -832,10 +868,6 @@ impl SchemaCatalog {
         if let Some(value) = self.text_search_configuration(old).cloned() {
             move_binding(&mut self.text_search_configurations, old, new, value);
             self.rename_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, old, new);
-        }
-        if let Some(value) = self.text_search_dictionary(old).cloned() {
-            move_binding(&mut self.text_search_dictionaries, old, new, value);
-            self.rename_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, old, new);
         }
         Ok(())
     }

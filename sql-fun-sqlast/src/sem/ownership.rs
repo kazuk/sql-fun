@@ -8,7 +8,10 @@ use crate::{
     context::{BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext},
     identifier::CanonicalIdentifier,
     names::FullName,
-    sem::{ObjectPrivilegeDeclaration, RoleMembershipDeclaration, TypeReference},
+    sem::{
+        ObjectPrivilegeDeclaration, RoleMembershipDeclaration, TextSearchDictionaryId,
+        TypeReference,
+    },
 };
 
 /// A role supplied by the analysis environment, independent of SQL spelling.
@@ -185,6 +188,8 @@ pub enum OwnershipIdentity {
     ForeignServer(ForeignServerId),
     /// One foreign-data wrapper creation.
     ForeignDataWrapper(ForeignDataWrapperId),
+    /// One text search dictionary creation.
+    TextSearchDictionary(TextSearchDictionaryId),
     /// Existing name and signature based representation.
     #[serde(untagged)]
     Legacy(OwnershipIdentityLegacy),
@@ -224,6 +229,7 @@ impl OwnershipIdentity {
         match self {
             Self::Legacy(value) => value.kind(),
             Self::ForeignServer(_) => ObjectKind::FOREIGN_SERVER,
+            Self::TextSearchDictionary(_) => ObjectKind::TEXT_SEARCH_DICTIONARY,
             Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
         }
     }
@@ -231,7 +237,9 @@ impl OwnershipIdentity {
     pub(crate) const fn legacy_name(&self) -> Option<&FullName> {
         match self {
             Self::Legacy(value) => Some(value.name()),
-            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
+            Self::ForeignServer(_)
+            | Self::ForeignDataWrapper(_)
+            | Self::TextSearchDictionary(_) => None,
         }
     }
     pub(crate) const fn routine_name(&self) -> &FullName {
@@ -242,6 +250,9 @@ impl OwnershipIdentity {
         match self {
             Self::Legacy(value) => Some(value.name().clone()),
             Self::ForeignServer(id) => id.catalog_name(catalog),
+            Self::TextSearchDictionary(id) => {
+                Some(catalog.text_search_dictionary_by_id(*id)?.name().clone())
+            }
             Self::ForeignDataWrapper(id) => id.catalog_name(catalog),
         }
     }
@@ -254,6 +265,9 @@ impl OwnershipIdentity {
         match self {
             Self::Legacy(value) => Some(value.to_string()),
             Self::ForeignServer(id) => id.display_ownership(context),
+            Self::TextSearchDictionary(_) => {
+                Some(format!("text search dictionary {}", self.name(context)?))
+            }
             Self::ForeignDataWrapper(id) => id.display_ownership(context),
         }
     }
@@ -261,14 +275,18 @@ impl OwnershipIdentity {
     pub fn arguments(&self) -> Option<&[Option<TypeReference>]> {
         match self {
             Self::Legacy(value) => value.arguments(),
-            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
+            Self::ForeignServer(_)
+            | Self::ForeignDataWrapper(_)
+            | Self::TextSearchDictionary(_) => None,
         }
     }
     /// Access method for an operator class or family.
     pub fn access_method(&self) -> Option<&str> {
         match self {
             Self::Legacy(value) => value.access_method(),
-            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => None,
+            Self::ForeignServer(_)
+            | Self::ForeignDataWrapper(_)
+            | Self::TextSearchDictionary(_) => None,
         }
     }
     pub(crate) fn cast(types: &[Option<TypeReference>; 2]) -> Self {
@@ -277,7 +295,9 @@ impl OwnershipIdentity {
     pub(crate) fn with_name(&self, name: &FullName) -> Self {
         match self {
             Self::Legacy(value) => Self::Legacy(value.with_name(name)),
-            Self::ForeignServer(_) | Self::ForeignDataWrapper(_) => self.clone(),
+            Self::ForeignServer(_)
+            | Self::ForeignDataWrapper(_)
+            | Self::TextSearchDictionary(_) => self.clone(),
         }
     }
     pub(crate) fn matches(&self, definition: &Self, context: &impl ParseContext) -> bool {

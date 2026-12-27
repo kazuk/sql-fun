@@ -10,13 +10,13 @@ use crate::{
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
-        CursorBindings, DiagnosticContext, EventTriggerCatalog, ForeignDataWrapperId,
-        ForeignServerBinding, ForeignServerId, ForeignTableBinding, FrozenBaseContext,
-        FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
-        MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OperatorRegistration,
-        OwnershipCatalog, ParameterTypeHints, ParseContext, RuleCatalog, SearchPathRead,
-        SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead,
-        TableInfoWrite, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
+        CursorBindings, DiagnosticContext, DictionaryCatalog, EventTriggerCatalog,
+        ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ForeignTableBinding,
+        FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt,
+        IndexInfoRead, MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead,
+        OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext, RuleCatalog,
+        SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService,
+        TableInfoRead, TableInfoWrite, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
         TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
         ViewInfoWrite, WrapperCatalog,
     },
@@ -37,11 +37,11 @@ use crate::{
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
         SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
         TextSearchConfigurationDefinition, TextSearchConfigurationId,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
-        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
-        model_definitions, problem::TriggerProblem, search_schemas,
+        TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
+        TextSearchTemplateDefinition, TransformDefinition, TransformIdentity, TriggerIdentity,
+        TypeDefinition, TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, WithClause,
+        expand_search_path_inst, model_definitions, problem::TriggerProblem, search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -62,7 +62,7 @@ pub struct TestContext<Constraints> {
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_parsers: HashMap<FullName, TextSearchParserDefinition>,
     text_search_configurations: HashMap<FullName, TextSearchConfigurationDefinition>,
-    text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
+    text_search_dictionaries: DictionaryCatalog,
     event_triggers: EventTriggerCatalog,
     foreign_data_wrappers: WrapperCatalog,
     foreign_tables: HashMap<FullName, ForeignTable>,
@@ -699,6 +699,12 @@ impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContex
     }
 }
 impl<Constraints> crate::context::TextSearchDictionaryInfoRead for TestContext<Constraints> {
+    fn text_search_dictionary_by_id(
+        &self,
+        id: TextSearchDictionaryId,
+    ) -> Option<&TextSearchDictionaryDefinition> {
+        self.text_search_dictionaries.by_id(id)
+    }
     fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
         self.text_search_dictionaries.get(name)
     }
@@ -750,8 +756,7 @@ impl crate::context::TextSearchDictionaryInfoWrite for TestParseContext {
         mut self,
         definition: &TextSearchDictionaryDefinition,
     ) -> Self {
-        self.text_search_dictionaries
-            .insert(definition.name().to_owned(), definition.clone());
+        self.text_search_dictionaries.insert(definition);
         self
     }
 }
@@ -925,6 +930,9 @@ impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext<Constraints> {
+    fn dictionaries(&self) -> Option<&DictionaryCatalog> {
+        Some(&self.text_search_dictionaries)
+    }
     fn exact_ownership(&self, identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
         self.ownership.get(identity)
     }

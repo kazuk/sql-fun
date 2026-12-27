@@ -1,7 +1,8 @@
 # Browse the current project schema
 
 The bare command discovers the project and lists the dump's definitions across
-kinds. The builtin integer type appears only when listing the builtin layer.
+kinds. The effective tablespace inventory includes the builtin tablespaces.
+The builtin integer type appears only when listing the builtin layer.
 
 ```scrut
 $ project="$SQL_FUN_API_FIXTURE/list-project"
@@ -14,6 +15,8 @@ $ project="$SQL_FUN_API_FIXTURE/list-project"
 > export SQL_FUN_HOME="$SQL_FUN_API_FIXTURE/home"
 > "$SQL_FUN_BIN" list-object | cut -f2
 schema:empty
+tablespace:pg_default
+tablespace:pg_global
 table:public.entries
 type:public.entries
 ```
@@ -268,8 +271,8 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >       .dependencies.status,
 >       [.dependencies.value[] | [.kind, (.resource_id // .owner_resource_id), .name]]]'
 > done
-["index:index_sample.entry%2Ekeys","Index","present","present","table:index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial",[["object","operator-class:pg_catalog.int4_ops:btree",null],["column","table:index_sample.entries","id"],["column","table:index_sample.entries","extra"]]]
-["index:public.entry%2Ekeys","Index","present","present","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial",[["object","operator-class:pg_catalog.int4_ops:btree",null],["column","table:public.entries","id"]]]
+["index:index_sample.entry%2Ekeys","Index","present","present","table:index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial",[["object","operator-class:pg_catalog.int4_ops:btree",null],["column","table:index_sample.entries","id"],["column","table:index_sample.entries","extra"],["object","tablespace:pg_default",null]]]
+["index:public.entry%2Ekeys","Index","present","present","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial",[["object","operator-class:pg_catalog.int4_ops:btree",null],["column","table:public.entries","id"],["object","tablespace:pg_default",null]]]
 ```
 
 ```scrut
@@ -423,6 +426,9 @@ null
 column
 table:public.renamed_target
 id
+object
+tablespace:pg_default
+null
 index:public.bound_view
 materialized-view:public.indexed_view
 object
@@ -431,6 +437,9 @@ null
 column
 materialized-view:public.indexed_view
 id
+object
+tablespace:pg_default
+null
 ```
 
 ## Describe a listed materialized view

@@ -1,10 +1,11 @@
 use crate::{
+    catalog_objects::OperatorClass,
     context::{ConflictInfoRead, ConflictMasters},
     names::{FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
         DatabaseCollation, InsertArbiter, InsertConflict, InsertInferenceModifiers,
-        OperatorClassDefinition, infer_from_catalog,
+        infer_from_catalog,
     },
     test_helpers::test_parse_context::{TestContext, TestParseContext},
 };
@@ -46,11 +47,7 @@ impl<Constraints: std::fmt::Debug> ConflictInfoRead for TestContext<Constraints>
         let masters = self.masters.as_ref()?;
         masters.qualified_collation(name)
     }
-    fn operator_class_definition(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    fn operator_class_definition(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         let masters = self.masters.as_ref()?;
         masters.operator_class(name, method)
     }

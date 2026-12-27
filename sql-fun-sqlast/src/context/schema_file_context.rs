@@ -65,8 +65,8 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        AccessMethod, Cast, ForeignTable, Function, Index, Language, Operator, Rule, Schema,
-        Sequence, Table, TextSearchParser, TextSearchTemplate, Trigger, View,
+        AccessMethod, Cast, ForeignTable, Function, Index, Language, Operator, OperatorClass, Rule,
+        Schema, Sequence, Table, TextSearchParser, TextSearchTemplate, Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -378,7 +378,7 @@ mod test_schema_file_context {
 impl SchemaFileContext {
     pub(crate) fn assert_operator_class_deleted(
         &self,
-        original: &OperatorClassDefinition,
+        original: &OperatorClass,
         source: &SourcePathWithSpan,
     ) {
         self.inner
@@ -1041,11 +1041,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
         entries
     }
 
-    fn master_operator_class(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    fn master_operator_class(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.base.master_operator_class(name, method)
     }
 
@@ -1053,15 +1049,11 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
         self.operator_classes.id(name, method)
     }
 
-    fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClassDefinition> {
+    fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClass> {
         self.operator_classes.by_id(id)
     }
 
-    fn operator_class_defaults(
-        &self,
-        method: &str,
-        input: &TypeReference,
-    ) -> Vec<&OperatorClassDefinition> {
+    fn operator_class_defaults(&self, method: &str, input: &TypeReference) -> Vec<&OperatorClass> {
         let bound = if let TypeReference::Unresolved(_) = input
             && let Some(name) = input.full_name()
             && let Some(id) = self.type_id_impl(name)
@@ -1089,7 +1081,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
             .collect()
     }
 
-    fn operator_family_classes(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClassDefinition> {
+    fn operator_family_classes(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClass> {
         self.registered_dependents(&DependencyIdentity::OperatorFamily(key.clone()))
             .iter()
             .filter_map(|edge| self.class_dependency_definition(edge.dependent()))
@@ -1109,7 +1101,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
         &self,
         key: &OperatorFamilyKey,
         typ: &TypeReference,
-    ) -> Option<&OperatorClassDefinition> {
+    ) -> Option<&OperatorClass> {
         self.operator_family_classes(key)
             .into_iter()
             .filter(|class| self.same_catalog_type(&class.input_reference(), typ))
@@ -1128,10 +1120,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
 }
 
 impl SchemaCatalog {
-    fn class_dependency_definition(
-        &self,
-        identity: &DependencyIdentity,
-    ) -> Option<&OperatorClassDefinition> {
+    fn class_dependency_definition(&self, identity: &DependencyIdentity) -> Option<&OperatorClass> {
         match identity {
             DependencyIdentity::BoundOperatorClass(id) => self.operator_classes.by_id(*id),
             DependencyIdentity::OperatorClass(name, method) => {
@@ -1201,7 +1190,8 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         class: &OperatorClassDefinition,
         family: &OperatorFamily,
     ) -> Self {
-        let id = self.inner.catalog.operator_classes.insert(class.clone());
+        let installed = OperatorClass::from_definition(class, &self);
+        let id = self.inner.catalog.operator_classes.insert(installed);
         let dependent = DependencyIdentity::BoundOperatorClass(id);
         let action = Arc::new(DependentOperatorClass::new(dependent.clone()));
         let edge =
@@ -3500,11 +3490,7 @@ impl ConflictInfoRead for SchemaCatalog {
     fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
         self.collations.lookup(name)
     }
-    fn operator_class_definition(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    fn operator_class_definition(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.operator_classes.get(name, method)
     }
     fn lookup_sqlite_collation(&self, name: &FullName) -> CatalogNameLookup {

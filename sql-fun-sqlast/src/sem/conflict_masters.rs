@@ -3,6 +3,7 @@ mod tests;
 
 use crate::{
     ast::Dialect,
+    catalog_objects::OperatorClass,
     context::{BaseParseContext, ParseContext},
     names::FullName,
     sem::{
@@ -480,7 +481,7 @@ impl OperatorClasses {
         context: &'a impl ParseContext,
         ty: &TypeReference,
         method: &str,
-    ) -> Option<(&'a OperatorClassDefinition, TypeReference)> {
+    ) -> Option<(&'a OperatorClass, TypeReference)> {
         let mut best = None;
         let mut best_rank = None;
         let mut tied = false;
@@ -512,7 +513,7 @@ impl OperatorClasses {
             }
             let input = class.input_reference();
             let input = context.resolve_bound_type(&input).unwrap_or(input);
-            let Some(rank) = class.default_rank(context, ty, &input) else {
+            let Some(rank) = Self::default_rank(context, ty, &input) else {
                 continue;
             };
             let rank = Some(rank);
@@ -526,11 +527,8 @@ impl OperatorClasses {
         }
         if tied { None } else { best }
     }
-}
 
-impl OperatorClassDefinition {
     fn default_rank(
-        &self,
         context: &impl ParseContext,
         ty: &TypeReference,
         input: &TypeReference,

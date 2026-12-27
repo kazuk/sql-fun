@@ -14,11 +14,11 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     ast::{CreateOperatorFamily as Syntax, Name},
+    catalog_objects::OperatorClass,
     context::{BaseParseContext, ParseContext},
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodKind, AnalysisError, AnalysisProblem, OperatorClassDefinition,
-        OperatorIdentity, TypeReference,
+        AccessMethodKind, AnalysisError, AnalysisProblem, OperatorIdentity, TypeReference,
         search_path::{postgres_creation_schema, search_schemas},
     },
 };
@@ -118,7 +118,7 @@ impl OperatorFamily {
     /// Members attributed to this exact class within its family.
     pub fn class_members<'a>(
         &'a self,
-        class: &OperatorClassDefinition,
+        class: &OperatorClass,
     ) -> impl Iterator<Item = OperatorFamilyMember<'a>> {
         let name = class.qualified_name();
         let matches_family = class.belongs_to(&self.key);

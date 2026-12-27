@@ -20,7 +20,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, Function, Index, Operator, Schema, Sequence, Table, Trigger, Type, View,
+        Cast, Function, Index, Operator, OperatorClass, Schema, Sequence, Table, Trigger, Type,
+        View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
@@ -34,12 +35,12 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
-        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
-        OperatorLinks, OverloadVariant, OwnedObjectDefinition, PhysicalTypeLayout, Role,
-        SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
-        TypeReference, TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport,
-        ViewUpdateSupport, infer_from_catalog, load_operator_families,
+        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamily,
+        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
+        PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
+        TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
+        ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
+        infer_from_catalog, load_operator_families,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
     },
@@ -763,19 +764,11 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
         self.registration_index.get(&self.types, operator)
     }
 
-    fn master_operator_class(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    fn master_operator_class(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.masters.operator_class(name, method)
     }
 
-    fn operator_class_defaults(
-        &self,
-        method: &str,
-        input: &TypeReference,
-    ) -> Vec<&OperatorClassDefinition> {
+    fn operator_class_defaults(&self, method: &str, input: &TypeReference) -> Vec<&OperatorClass> {
         let nominal = match input {
             TypeReference::Bound(bound) => {
                 let Some(name) = self.type_name_impl(bound.id()) else {
@@ -788,7 +781,7 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
         self.masters.class_defaults(method, &nominal)
     }
 
-    fn operator_family_classes(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClassDefinition> {
+    fn operator_family_classes(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClass> {
         self.masters.classes_in_family(key)
     }
 
@@ -800,7 +793,7 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
         &self,
         key: &OperatorFamilyKey,
         typ: &TypeReference,
-    ) -> Option<&OperatorClassDefinition> {
+    ) -> Option<&OperatorClass> {
         self.masters
             .operator_class_for_family_type(key, typ, |left, right| {
                 self.same_catalog_type(left, right)
@@ -902,11 +895,7 @@ impl crate::context::ConflictInfoRead for BaseContext {
     fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
         self.masters.qualified_collation(name)
     }
-    fn operator_class_definition(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    fn operator_class_definition(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.masters.operator_class(name, method)
     }
     fn lookup_sqlite_collation(&self, name: &FullName) -> CatalogNameLookup {

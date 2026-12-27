@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::OperatorClass,
     context::type_info::TypeMap,
     names::FullName,
     sem::{
@@ -124,11 +125,7 @@ pub trait OperatorFamilyInfoRead {
     fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>>;
 
     /// Read an immutable class from the master catalog by its qualified key.
-    fn master_operator_class(
-        &self,
-        _name: &FullName,
-        _method: &str,
-    ) -> Option<&OperatorClassDefinition> {
+    fn master_operator_class(&self, _name: &FullName, _method: &str) -> Option<&OperatorClass> {
         None
     }
 
@@ -138,7 +135,7 @@ pub trait OperatorFamilyInfoRead {
     }
 
     /// Read the effective definition of one SQL-defined class.
-    fn operator_class_by_id(&self, _id: OperatorClassId) -> Option<&OperatorClassDefinition> {
+    fn operator_class_by_id(&self, _id: OperatorClassId) -> Option<&OperatorClass> {
         None
     }
 
@@ -147,12 +144,12 @@ pub trait OperatorFamilyInfoRead {
         &self,
         _method: &str,
         _input: &TypeReference,
-    ) -> Vec<&OperatorClassDefinition> {
+    ) -> Vec<&OperatorClass> {
         Vec::new()
     }
 
     /// Class candidates belonging to one method-qualified family.
-    fn operator_family_classes(&self, _key: &OperatorFamilyKey) -> Vec<&OperatorClassDefinition> {
+    fn operator_family_classes(&self, _key: &OperatorFamilyKey) -> Vec<&OperatorClass> {
         Vec::new()
     }
 
@@ -161,7 +158,7 @@ pub trait OperatorFamilyInfoRead {
         &self,
         _key: &OperatorFamilyKey,
         _typ: &TypeReference,
-    ) -> Option<&OperatorClassDefinition> {
+    ) -> Option<&OperatorClass> {
         None
     }
 

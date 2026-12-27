@@ -312,7 +312,7 @@ impl CreateEnum {
         self.type_ref.rename_relation(old, new);
     }
 
-    pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+    pub(crate) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
         self.creation_location.as_ref()
     }
 
@@ -321,11 +321,11 @@ impl CreateEnum {
         self
     }
 
-    pub(super) fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
+    pub(crate) fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
         &self.applied_alter_locations
     }
 
-    pub(super) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
+    pub(crate) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
         self.applied_alter_locations.extend_from_slice(locations);
     }
 

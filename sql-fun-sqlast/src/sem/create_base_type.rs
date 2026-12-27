@@ -126,14 +126,7 @@ impl CreateType {
                 .definition()
                 .full_name()
                 .expect("named definition");
-            let mut definition = declaration.definition().clone();
-            definition.set_shell_or_base_creation_location(context.get_source_path_with_span());
-            if !definition.is_shell()
-                && let Some(shell) = context.get_type_impl(name).filter(|ty| ty.is_shell())
-            {
-                definition.extend_applied_alter_locations(shell.applied_alter_locations());
-            }
-            context.insert_shell_or_base_type(name, &definition);
+            context.insert_shell_or_base_type(name, declaration.definition());
         }
         Ok(AstAndContextPair::new(statement, context))
     }

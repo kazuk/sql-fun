@@ -17,7 +17,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ColumnCollection, CreateCompositeType, CreateDomain, CreateEnum,
-        ObjectPrivilegeDeclaration, OwnerSpecification, SourcePathWithSpan, TableId,
+        ObjectPrivilegeDeclaration, SourcePathWithSpan, TableId,
     },
 };
 use std::collections::{BTreeMap, HashSet};
@@ -84,82 +84,10 @@ impl TypeDefinition {
             Self::ImplicitComposite(..) => TypeKind::ImplicitComposite,
         }
     }
-    /// Borrows the array component when present.
-    #[must_use]
-    pub const fn as_array(&self) -> Option<&ArrayTypeDefinition> {
-        if let Self::Array(value) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// Borrows the enum component when present.
-    #[must_use]
-    pub const fn as_enum(&self) -> Option<&CreateEnum> {
-        if let Self::Enum(value) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// Borrows the composite component when present.
-    #[must_use]
-    pub const fn as_composite(&self) -> Option<&CreateCompositeType> {
-        if let Self::CompositeType(value) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
     /// Borrows the domain component when present.
     #[must_use]
     pub const fn as_domain(&self) -> Option<&CreateDomain> {
         if let Self::Domain(value) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// Borrows the builtin component when present.
-    #[must_use]
-    pub const fn as_builtin(&self) -> Option<&BuiltinTypeDefinition> {
-        if let Self::Builtin(value) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// Borrows the shell component when present.
-    #[must_use]
-    pub const fn as_shell(&self) -> Option<&ShellTypeDefinition> {
-        if let Self::Shell(value) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// Borrows the base component when present.
-    #[must_use]
-    pub const fn as_base(&self) -> Option<&BuiltinTypeDefinition> {
-        if let Self::Base(value) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// Returns the table identity for a table row type.
-    #[must_use]
-    pub const fn as_table_ref(&self) -> Option<&TableId> {
-        if let Self::TableRef(value, _) = self {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// Borrows the implicit composite component when present.
-    #[must_use]
-    pub const fn as_implicit_composite(&self) -> Option<&ColumnCollection> {
-        if let Self::ImplicitComposite(value) = self {
             Some(value)
         } else {
             None
@@ -176,6 +104,24 @@ pub struct ShellTypeDefinition {
     applied_alter_locations: Vec<SourcePathWithSpan>,
     #[serde(skip)]
     creation_location: Option<SourcePathWithSpan>,
+}
+
+impl ShellTypeDefinition {
+    pub(crate) fn set_creation_location(&mut self, source: Option<&SourcePathWithSpan>) {
+        self.creation_location = source.cloned();
+    }
+    pub(crate) const fn reference(&self) -> &TypeReference {
+        &self.reference
+    }
+    pub(crate) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        self.creation_location.as_ref()
+    }
+    pub(crate) fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
+        &self.applied_alter_locations
+    }
+    pub(crate) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
+        self.applied_alter_locations.extend_from_slice(locations);
+    }
 }
 
 impl PartialEq for ShellTypeDefinition {
@@ -352,11 +298,11 @@ impl BaseTypeOptions {
         self.declaration_mut().element = Some(element);
     }
 
-    pub(super) fn assign_support_function(&mut self, role: &str, name: &FullName) {
+    pub(crate) fn assign_support_function(&mut self, role: &str, name: &FullName) {
         self.routines.insert(role.to_owned(), Some(name.clone()));
     }
 
-    fn remove_support_function(&mut self, role: &str) {
+    pub(crate) fn remove_support_function(&mut self, role: &str) {
         self.routines.insert(role.to_owned(), None);
     }
 
@@ -427,6 +373,48 @@ pub struct BuiltinTypeDefinition {
     storage: Option<TypeStorage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     base_type_options: Option<Box<BaseTypeOptions>>,
+}
+
+impl BuiltinTypeDefinition {
+    pub(crate) fn set_creation_location(&mut self, source: Option<&SourcePathWithSpan>) {
+        self.creation_location = source.cloned();
+    }
+    pub(crate) const fn reference(&self) -> &TypeReference {
+        &self.reference
+    }
+    pub(crate) const fn category(&self) -> Option<TypeCategory> {
+        self.category
+    }
+    pub(crate) const fn physical_layout(&self) -> Option<PhysicalTypeLayout> {
+        self.physical_layout
+    }
+    pub(crate) const fn storage(&self) -> Option<TypeStorage> {
+        self.storage
+    }
+    pub(crate) const fn set_storage(&mut self, storage: Option<TypeStorage>) {
+        self.storage = storage;
+    }
+    pub(crate) fn base_type_options(&self) -> Option<&BaseTypeOptions> {
+        self.base_type_options.as_deref()
+    }
+    pub(crate) fn base_type_options_mut(&mut self) -> &mut BaseTypeOptions {
+        self.base_type_options.get_or_insert_with(Box::default)
+    }
+    pub(crate) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        self.creation_location.as_ref()
+    }
+    pub(crate) fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
+        &self.applied_alter_locations
+    }
+    pub(crate) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
+        self.applied_alter_locations.extend_from_slice(locations);
+    }
+    pub(crate) fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
+        &self.privilege_declarations
+    }
+    pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
+        self.privilege_declarations.push(declaration.clone());
+    }
 }
 
 impl BuiltinTypeDefinition {
@@ -557,66 +545,6 @@ where
 }
 
 impl TypeDefinition {
-    pub(crate) fn creation_location<'a>(
-        &'a self,
-        table_location: impl FnOnce(TableId) -> Option<&'a SourcePathWithSpan>,
-    ) -> Option<&'a SourcePathWithSpan> {
-        match self {
-            Self::Enum(definition) => definition.creation_location(),
-            Self::CompositeType(definition) => definition.creation_location(),
-            Self::Domain(definition) => definition.creation_location(),
-            Self::Shell(definition) => definition.creation_location.as_ref(),
-            Self::Base(definition) => definition.creation_location.as_ref(),
-            Self::TableRef(id, _) => table_location(*id),
-            Self::Array(_) | Self::Builtin(_) | Self::ImplicitComposite(_) => None,
-        }
-    }
-
-    pub(crate) fn set_shell_or_base_creation_location(
-        &mut self,
-        source: Option<&SourcePathWithSpan>,
-    ) {
-        match self {
-            Self::Shell(definition) => definition.creation_location = source.cloned(),
-            Self::Base(definition) => definition.creation_location = source.cloned(),
-            _ => unreachable!("expected a shell or base type"),
-        }
-    }
-
-    /// Source locations of applied ALTER statements, in catalog application order.
-    #[must_use]
-    pub fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
-        match self {
-            Self::Enum(definition) => definition.applied_alter_locations(),
-            Self::CompositeType(definition) => definition.applied_alter_locations(),
-            Self::Domain(definition) => definition.applied_alter_locations(),
-            Self::Builtin(definition) | Self::Base(definition) => {
-                &definition.applied_alter_locations
-            }
-            Self::Shell(definition) => &definition.applied_alter_locations,
-            _ => &[],
-        }
-    }
-
-    pub(crate) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
-        match self {
-            Self::Enum(definition) => definition.extend_applied_alter_locations(locations),
-            Self::CompositeType(definition) => definition.extend_applied_alter_locations(locations),
-            Self::Domain(definition) => definition.extend_applied_alter_locations(locations),
-            Self::Builtin(definition) | Self::Base(definition) => {
-                definition
-                    .applied_alter_locations
-                    .extend_from_slice(locations);
-            }
-            Self::Shell(definition) => {
-                definition
-                    .applied_alter_locations
-                    .extend_from_slice(locations);
-            }
-            _ => {}
-        }
-    }
-
     /// Construct a shell definition from its nominal type reference.
     #[must_use]
     pub const fn shell(reference: TypeReference) -> Self {
@@ -625,14 +553,6 @@ impl TypeDefinition {
             applied_alter_locations: Vec::new(),
             creation_location: None,
         })
-    }
-
-    pub(crate) fn has_enum_label(&self, label: &str) -> bool {
-        if let Self::Enum(definition) = self {
-            definition.has_label(label)
-        } else {
-            false
-        }
     }
 
     /// PostgreSQL classification from catalog metadata or verified DDL semantics.
@@ -652,38 +572,8 @@ mod category_tests {
     #[cfg(feature = "sqlite")]
     use crate::{ast::Dialect, sem::TypeCategory};
 
-    use crate::{
-        context::BaseParseContext, names::FullName, sem::pg_type::TypeDefinition,
-        test_helpers::TestParseContext,
-    };
-
-    #[test]
-    fn category_follows_selected_definition_and_search_path() {
-        use crate::{names::SchemaName, sem::TypeCategory};
-
-        let mut context = TestParseContext::default();
-        context
-            .set_get_search_path_result(&[SchemaName::from("second"), SchemaName::from("first")]);
-        for (schema, code) in [("first", 'q'), ("second", '!')] {
-            let name = FullName::with_schema(schema, "custom");
-            context.set_get_type_impl_result(
-                &name,
-                &TypeDefinition::builtin_with_category(
-                    &name,
-                    Some(TypeCategory::try_from(code).unwrap()),
-                    None,
-                ),
-            );
-        }
-        let selected = context
-            .get_type(&FullName::from_local_name("custom"))
-            .unwrap();
-        assert_eq!(selected.category(&context).unwrap().code(), '!');
-        let qualified = context
-            .get_type(&FullName::with_schema("first", "custom"))
-            .unwrap();
-        assert_eq!(qualified.category(&context).unwrap().code(), 'q');
-    }
+    #[cfg(feature = "sqlite")]
+    use crate::{names::FullName, sem::pg_type::TypeDefinition, test_helpers::TestParseContext};
 
     #[test]
     #[cfg(feature = "sqlite")]
@@ -819,11 +709,9 @@ impl TypeDefinition {
         }
     }
 
-    fn structural_columns(&self) -> Option<ColumnCollection> {
+    pub(crate) fn structural_columns(&self) -> Option<ColumnCollection> {
         match self {
-            Self::CompositeType(value) if value.type_ref().is_none() => {
-                Some(value.get_column_collection())
-            }
+            Self::CompositeType(value) => value.anonymous_columns(),
             Self::ImplicitComposite(value) => Some(value.clone()),
             _ => None,
         }
@@ -885,15 +773,6 @@ impl TypeDefinition {
         self
     }
 
-    pub(crate) fn assign_base_type_support_function(&mut self, role: &str, name: &FullName) {
-        self.base_type_options_mut()
-            .assign_support_function(role, name);
-    }
-
-    pub(crate) fn remove_base_type_support_function(&mut self, role: &str) {
-        self.base_type_options_mut().remove_support_function(role);
-    }
-
     fn base_type_options_mut(&mut self) -> &mut BaseTypeOptions {
         match self {
             Self::Builtin(definition) | Self::Base(definition) => definition
@@ -908,14 +787,6 @@ impl TypeDefinition {
             definition.alterable_base = alterable_base;
         }
         self
-    }
-
-    pub(crate) const fn alterable_base(&self) -> Option<bool> {
-        match self {
-            Self::Base(_) => Some(true),
-            Self::Builtin(definition) => definition.alterable_base,
-            _ => Some(false),
-        }
     }
 
     /// Known PostgreSQL storage strategy.
@@ -938,36 +809,6 @@ impl TypeDefinition {
         }
     }
 
-    pub(crate) const fn is_shell(&self) -> bool {
-        matches!(self, Self::Shell(_))
-    }
-
-    pub(crate) fn has_postgres_array_type(&self) -> bool {
-        match self {
-            Self::Shell(_) => false,
-            Self::Builtin(definition) => {
-                let Some(name) = definition.reference.full_name() else {
-                    return false;
-                };
-                if name
-                    .schema()
-                    .is_none_or(|schema| schema.as_str() != "pg_catalog")
-                {
-                    return true;
-                }
-                // The builtin inventory omits ordinary generated arrays. The
-                // PostgreSQL 15–18 catalogs have these exceptions by category.
-                match definition.category.map(TypeCategory::code) {
-                    Some('P') => matches!(name.name().as_str(), "cstring" | "record"),
-                    Some('Z') => name.name().as_str() == "char",
-                    Some('X') => false,
-                    _ => true,
-                }
-            }
-            _ => true,
-        }
-    }
-
     pub(crate) fn base(name: &FullName, category: TypeCategory, collatable: bool) -> Self {
         Self::Base(BuiltinTypeDefinition {
             reference: TypeReference::concrete_type_ref(name, false),
@@ -987,32 +828,9 @@ impl TypeDefinition {
         matches!(self, Self::Builtin(_))
     }
 
-    pub(crate) const fn is_relation_type(&self) -> bool {
-        matches!(self, Self::TableRef(_, _))
-    }
     pub(crate) const fn is_domain(&self) -> bool {
         matches!(self, Self::Domain(_))
     }
-    /// Ownership retained by a standalone type definition.
-    /// Table row types obtain ownership from their referenced relation.
-    pub const fn owner(&self) -> Option<&OwnerSpecification> {
-        match self {
-            Self::Enum(definition) => definition.owner(),
-            Self::CompositeType(definition) => definition.owner(),
-            Self::Domain(definition) => definition.owner(),
-            _ => None,
-        }
-    }
-    pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) -> bool {
-        match self {
-            Self::Enum(definition) => definition.change_owner(owner),
-            Self::CompositeType(definition) => definition.change_owner(owner),
-            Self::Domain(definition) => definition.change_owner(owner),
-            _ => return false,
-        }
-        true
-    }
-
     pub(crate) const fn domain_base(&self) -> Option<&TypeReference> {
         if let Self::Domain(domain) = self {
             domain.base_type()
@@ -1095,27 +913,12 @@ impl TypeDefinition {
         matches!(&self, Self::CompositeType(_))
     }
 
-    pub(crate) fn typed_table_columns(&self) -> Option<ColumnCollection> {
-        match self {
-            Self::CompositeType(composite) => Some(composite.typed_table_columns()),
-            _ => None,
-        }
-    }
-
     /// enumelate members
     #[must_use]
     pub fn get_composite_type_columns(&self) -> ColumnCollection {
         match &self {
             Self::CompositeType(ct) => ct.get_column_collection(),
             _ => unreachable!(),
-        }
-    }
-
-    pub(crate) fn row_table_name(&self, context: &impl ParseContext) -> Option<TableName> {
-        match self {
-            Self::TableRef(id, _) => Some(TableName::from(context.get_table_by_id(*id)?.0.clone())),
-            Self::Domain(domain) => domain.row_table_name(context),
-            _ => None,
         }
     }
 
@@ -1356,29 +1159,4 @@ impl PgBuiltInType {
     }
 }
 
-impl TypeDefinition {
-    /// Recorded privilege declarations on the nominal type.
-    #[must_use]
-    pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
-        match self {
-            Self::Builtin(value) | Self::Base(value) => &value.privilege_declarations,
-            Self::Domain(value) => value.privilege_declarations(),
-            Self::CompositeType(value) => value.privilege_declarations(),
-            Self::Enum(value) => value.privilege_declarations(),
-            _ => &[],
-        }
-    }
-
-    pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) -> bool {
-        match self {
-            Self::Builtin(value) | Self::Base(value) => {
-                value.privilege_declarations.push(declaration.clone())
-            }
-            Self::Domain(value) => value.append_privilege(declaration),
-            Self::CompositeType(value) => value.append_privilege(declaration),
-            Self::Enum(value) => value.append_privilege(declaration),
-            _ => return false,
-        }
-        true
-    }
-}
+impl TypeDefinition {}

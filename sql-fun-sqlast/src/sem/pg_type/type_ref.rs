@@ -339,7 +339,7 @@ mod collation_capability_tests {
 }
 
 impl TypeReference {
-    pub(super) fn collation_capability_in(
+    pub(crate) fn collation_capability_in(
         &self,
         context: &impl ParseContext,
         visited: &mut HashSet<FullName>,

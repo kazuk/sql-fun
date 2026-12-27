@@ -1158,5 +1158,3 @@ impl PgBuiltInType {
         Self::builtin_reference("varbit")
     }
 }
-
-impl TypeDefinition {}

@@ -311,10 +311,9 @@ impl TableConstraints {
         previous: Option<&'a Self>,
     ) -> impl Iterator<Item = (&'a str, &'a ForeignKeyConstraint)> + 'a {
         self.0.iter().filter_map(move |(identity, constraint)| {
-            if previous
-                .and_then(|previous| previous.0.get(identity))
-                .and_then(Constraint::as_foreign_key)
-                .is_some()
+            if let Some(previous) = previous
+                && let Some(existing) = previous.0.get(identity)
+                && existing.as_foreign_key().is_some()
             {
                 return None;
             }

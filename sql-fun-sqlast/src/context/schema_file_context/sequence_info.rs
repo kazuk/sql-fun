@@ -1083,10 +1083,7 @@ mod sequence_dependency_lifecycle_tests {
         let table = context.finish_analysis(Ok(table))?;
         assert!(!table.declarations_can_apply());
         let remote = FullName::with_schema("other", "custom_seq");
-        let rejected = table
-            .staged_generated_sequences()
-            .find(|seq| seq.name() == &remote)
-            .unwrap();
+        let rejected = table.staged_generated_sequence(&remote).unwrap();
         assert!(!rejected.can_apply());
         assert!(rejected.owning_table_id().is_none());
         assert!(context.problems().is_empty());

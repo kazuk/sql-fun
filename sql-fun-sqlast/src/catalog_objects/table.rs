@@ -7,7 +7,10 @@ use crate::{
         TableConstraint as AstTableConstraint,
     },
     catalog_objects::{Index, TablespaceId},
-    context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
+    context::{
+        GetSourcePathWithSpan, ParseContext,
+        dependency::{DependencyIdentity, DependencyTargets},
+    },
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterColumnAttributes, AlterConstraint, AlterObjSubCommand, AlterTable, AnalysisError,
@@ -16,331 +19,17 @@ use crate::{
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
         CreateTable, DefaultColumnConstraint, DropTable, ForeignKeyColumnConstraint,
-        ForeignKeyConstraint, ForeignTableDefinition, GeneratedSequence, IndexStorageChange,
+        ForeignKeyConstraint, ForeignTableDefinition, GeneratedSequenceView, IndexStorageChange,
         IndexStorageParameter, InheritanceChange, InheritanceRow, InheritedDeclarations,
         InsertArbiter, ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification,
         PartitionChange, PartitionChild, PartitionConstraints, PartitionRow, PartitionStrategy,
         Relation, RelationRenamer, ReplicaIdentity, RuleIdentity, RuleReferences,
-        ScalarAnalysisContext, SemScalarExpr, SequenceId, SourcePathWithSpan, TableDeclaration,
-        TableExpression, TableId, TablePartitionBound, TablespaceReference, TriggerIdentity,
-        TriggerReferences, TypeReference, TypedTableChange, problem::AlterColumnProblem,
+        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, TableConstraintView,
+        TableConstraints, TableDeclaration, TableExpression, TableGeneratedSequences, TableId,
+        TablePartitionBound, TablespaceReference, TriggerIdentity, TriggerReferences,
+        TypeReference, TypedTableChange, problem::AlterColumnProblem,
     },
 };
-
-#[derive(Debug, Clone)]
-struct TableGeneratedSequences(Vec<GeneratedSequence>);
-
-impl TableGeneratedSequences {
-    fn as_slice(&self) -> &[GeneratedSequence] {
-        &self.0
-    }
-
-    fn record_added(&mut self, sequences: &[CreateSequence]) {
-        self.0.extend(
-            sequences
-                .iter()
-                .map(|sequence| GeneratedSequence::published(sequence.id())),
-        );
-    }
-
-    fn retain_staged(&mut self, sequences: Vec<CreateSequence>) {
-        self.0 = sequences
-            .into_iter()
-            .map(GeneratedSequence::staged)
-            .collect();
-    }
-
-    fn staged(&self) -> impl Iterator<Item = &CreateSequence> {
-        self.0
-            .iter()
-            .filter_map(GeneratedSequence::staged_definition)
-    }
-
-    fn ids(&self) -> impl Iterator<Item = SequenceId> + '_ {
-        self.0.iter().map(GeneratedSequence::id)
-    }
-
-    fn publish(&mut self) {
-        for sequence in &mut self.0 {
-            sequence.publish();
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-struct TableConstraints(HashMap<ConstraintName, Constraint>);
-
-impl TableConstraints {
-    const fn as_map(&self) -> &HashMap<ConstraintName, Constraint> {
-        &self.0
-    }
-
-    fn get(&self, name: &str) -> Option<&Constraint> {
-        self.0.get(name)
-    }
-
-    fn get_mut(&mut self, name: &str) -> Option<&mut Constraint> {
-        self.0.get_mut(name)
-    }
-
-    fn remove(&mut self, name: &str) -> Option<Constraint> {
-        self.0.remove(name)
-    }
-
-    fn insert(&mut self, name: ConstraintName, constraint: Constraint) {
-        self.0.insert(name, constraint);
-    }
-
-    fn retain_primary_key_not_null_names(
-        &mut self,
-        context: &impl ParseContext,
-        identity: &FullName,
-        table: &TableName,
-        columns: &mut ColumnCollection,
-        keys: &[ColumnName],
-    ) -> Result<(), AnalysisError> {
-        ConstraintNames::retain_primary_key_not_null_names(
-            context,
-            identity,
-            table,
-            columns,
-            &mut self.0,
-            keys,
-        )
-    }
-
-    fn name_explicit_not_null_constraints(
-        &mut self,
-        context: &impl ParseContext,
-        identity: &FullName,
-        columns: &mut ColumnCollection,
-    ) -> bool {
-        ConstraintNames::name_explicit_not_null_constraints(context, identity, columns, &mut self.0)
-    }
-
-    fn has_stored_name(&self, columns: &ColumnCollection, name: &str) -> bool {
-        ConstraintNames::has_stored_name(columns, &self.0, name)
-    }
-
-    fn named_not_null<'a>(
-        &'a self,
-        columns: &'a ColumnCollection,
-        column: &ColumnName,
-    ) -> Option<&'a ColumnNullabilityConstraint> {
-        ConstraintNames::named_not_null(columns, &self.0, column)
-    }
-
-    fn record_declaration(&mut self, constraint: &Constraint) -> Result<(), AnalysisError> {
-        Constraint::record_declaration(&mut self.0, constraint)
-    }
-
-    fn attach_foreign_keys(&mut self, parent: &Self) -> Result<(), AnalysisError> {
-        for key in parent.foreign_keys() {
-            if !self.foreign_keys().any(|other| {
-                other.target_table_id() == key.target_table_id()
-                    && other.target_columns() == key.target_columns()
-                    && other.source_columns() == key.source_columns()
-                    && other.delete_action() == key.delete_action()
-                    && other.update_action() == key.update_action()
-                    && other.delete_columns() == key.delete_columns()
-                    && other.match_type() == key.match_type()
-                    && other.deferrability() == key.deferrability()
-            }) {
-                self.record_declaration(&Constraint::foreign(key))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn inline_keys_for<'a>(&'a self, key: &'a ColumnName) -> impl Iterator<Item = &'a Constraint> {
-        self.0.values().filter(move |other| {
-            other.is_inline_key() && other.unique_key_columns().first() == Some(key)
-        })
-    }
-
-    fn insert_arbiters(
-        &self,
-        destination: &TableName,
-        columns: &[ColumnName],
-    ) -> Vec<InsertArbiter> {
-        self.0
-            .values()
-            .filter(|constraint| {
-                constraint.matches_unique_columns(columns)
-                    && !(constraint.is_inline_key() && constraint.name().is_empty())
-            })
-            .map(|constraint| InsertArbiter::table_constraint(destination, constraint))
-            .collect()
-    }
-
-    fn remove_explicit_not_null(&mut self, column: &ColumnName) {
-        self.0.retain(|_, constraint| !matches!(constraint, Constraint::NotNull(value, true) if value.column_name() == column));
-    }
-
-    fn validate_explicit_not_null(&mut self, column: &ColumnName) -> bool {
-        let Some(value) = self.0.values_mut().find_map(|constraint| match constraint {
-            Constraint::NotNull(value, true) if value.column_name() == column => Some(value),
-            _ => None,
-        }) else {
-            return false;
-        };
-        value.mark_validated();
-        true
-    }
-
-    fn explicit_not_null(&self, column: &ColumnName) -> Option<&ColumnNullabilityConstraint> {
-        self.0.values().find_map(|constraint| match constraint {
-            Constraint::NotNull(value, true) if value.column_name() == column => Some(value),
-            _ => None,
-        })
-    }
-
-    fn rename_column_dependencies(
-        &mut self,
-        rename: &ColumnRename,
-        owned: bool,
-    ) -> Result<(), AnalysisError> {
-        for constraint in self.0.values_mut() {
-            constraint.rename_column(rename, owned)?;
-        }
-        Ok(())
-    }
-
-    fn declarations_can_apply(&self) -> bool {
-        self.0.values().all(|constraint| {
-            if let Constraint::Foreign(key) = constraint {
-                key.can_publish_to_postgres_catalog()
-            } else {
-                constraint.declaration_validation_passed()
-            }
-        })
-    }
-
-    fn rename_expressions(
-        &mut self,
-        old: &TableName,
-        new: &TableName,
-        visitor: &mut RelationRenamer<'_>,
-    ) -> Result<(), AnalysisError> {
-        for constraint in self.0.values_mut() {
-            if let Constraint::Exclusion(value) = constraint {
-                value.rename_relation(old, new)?;
-            }
-            constraint.walk_check(visitor)?;
-        }
-        Ok(())
-    }
-
-    fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        for constraint in self.0.values_mut() {
-            constraint.rename_relation(old, new);
-        }
-    }
-
-    fn checks(&self) -> impl Iterator<Item = &CheckConstraint> {
-        self.0.values().filter_map(Constraint::as_check)
-    }
-
-    fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
-        self.0
-            .values_mut()
-            .filter_map(Constraint::retained_check_mut)
-    }
-
-    fn check_expressions(&self) -> impl Iterator<Item = (&str, &TableExpression)> {
-        self.0.iter().filter_map(|(name, constraint)| {
-            let check = constraint.as_check().filter(|check| check.can_apply())?;
-            Some((name.as_str(), check.retained_expression()))
-        })
-    }
-
-    fn foreign_keys(&self) -> impl Iterator<Item = &ForeignKeyConstraint> {
-        self.0.values().filter_map(Constraint::as_foreign_key)
-    }
-
-    fn catalog_foreign_keys(&self) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {
-        self.0.iter().filter_map(|(identity, constraint)| {
-            Some((identity.as_str(), constraint.as_foreign_key()?))
-        })
-    }
-
-    fn stored_names(&self) -> impl Iterator<Item = &str> {
-        self.0
-            .values()
-            .map(Constraint::name)
-            .filter(|name| !name.is_empty())
-    }
-
-    fn named(&self) -> Vec<(&str, &Constraint)> {
-        self.sorted()
-            .into_iter()
-            .filter(|(_, constraint)| !constraint.name().is_empty())
-            .collect()
-    }
-
-    fn dependency_identities(&self, id: TableId) -> impl Iterator<Item = DependencyIdentity> + '_ {
-        self.sorted()
-            .into_iter()
-            .map(move |(name, _)| DependencyIdentity::Constraint(id, name.into()))
-    }
-
-    fn named_constraint(&self, name: &str) -> Option<&Constraint> {
-        self.get(name)
-            .filter(|constraint| constraint.name() == name)
-    }
-
-    fn has_matching_inherited_check(&self, check: &CheckConstraint) -> bool {
-        self.checks().any(|local| local.same_inherited_check(check))
-    }
-
-    fn cloned_sorted(&self) -> Vec<Constraint> {
-        self.sorted()
-            .into_iter()
-            .map(|(_, constraint)| constraint.clone())
-            .collect()
-    }
-
-    fn merge_inherited_checks(
-        &self,
-        row: &mut PartitionRow,
-        local: &[CheckConstraint],
-        result: &mut PartitionConstraints,
-    ) -> Result<(), AnalysisError> {
-        for check in self.checks().filter(|check| !check.no_inherit()) {
-            result.merge_check(row, check.clone(), local)?;
-        }
-        Ok(())
-    }
-
-    fn sorted(&self) -> Vec<(&str, &Constraint)> {
-        let mut constraints: Vec<_> = self
-            .0
-            .iter()
-            .map(|(name, constraint)| (name.as_str(), constraint))
-            .collect();
-        constraints.sort_unstable_by(|left, right| left.0.cmp(right.0));
-        constraints
-    }
-
-    fn collect_drop_dependencies(
-        &self,
-        context: &impl ParseContext,
-        change: &mut ColumnDrop,
-        owner: &FullName,
-        owned: bool,
-    ) -> Result<(), AnalysisError> {
-        for (identity, constraint) in &self.0 {
-            constraint.collect_drop_dependencies(context, change, owner, identity, owned)?;
-        }
-        Ok(())
-    }
-
-    fn reserve_names(&self, names: &mut ConstraintNames) {
-        for constraint in self.0.values() {
-            names.reserve(constraint.name());
-        }
-    }
-}
 
 /// Installed table state, including subsequent changes to its definition.
 #[derive(Debug, Clone)]
@@ -384,12 +73,12 @@ impl Table {
         self.resolved_tablespace
     }
 
-    pub(crate) const fn constraints(&self) -> &HashMap<ConstraintName, Constraint> {
-        self.constraints.as_map()
+    pub(crate) const fn constraint_view(&self) -> TableConstraintView<'_> {
+        self.constraints.view()
     }
 
-    pub(crate) fn generated_sequences(&self) -> &[GeneratedSequence] {
-        self.generated_sequences.as_slice()
+    pub(crate) fn sequence_view(&self) -> GeneratedSequenceView<'_> {
+        self.generated_sequences.view()
     }
 
     pub(crate) const fn creation_tablespace(&self) -> Option<&TablespaceReference> {
@@ -490,7 +179,7 @@ impl Table {
     pub(crate) fn from_create_table(dto: &CreateTable, _context: &impl ParseContext) -> Self {
         Self {
             id: dto.id(),
-            generated_sequences: TableGeneratedSequences(dto.generated_sequences().to_vec()),
+            generated_sequences: dto.catalog_generated_sequences(),
             generated_sequences_rejected: dto.generated_sequences_rejected(),
             target_rejected: dto.target_rejected(),
             name: dto.name().clone(),
@@ -504,7 +193,7 @@ impl Table {
             row_security_enabled: false,
             replica_identity: ReplicaIdentity::default(),
             row_security_forced: false,
-            constraints: TableConstraints(dto.constraints().clone()),
+            constraints: dto.catalog_constraints(),
             inline_locations_dirty: true,
             inline_slots: HashMap::new(),
             inline_locations: HashMap::new(),
@@ -630,12 +319,20 @@ impl Table {
     pub(crate) fn retain_generated_sequences(&mut self, sequences: Vec<CreateSequence>) {
         self.generated_sequences.retain_staged(sequences);
     }
-    pub(crate) fn staged_generated_sequences(&self) -> impl Iterator<Item = &CreateSequence> {
-        self.generated_sequences.staged()
+    pub(crate) fn apply_generated_sequences<C: ParseContext>(
+        &self,
+        context: C,
+    ) -> Result<C, AnalysisError> {
+        self.generated_sequences.apply_staged(context)
     }
-    pub(crate) fn generated_sequence_ids(&self) -> impl Iterator<Item = SequenceId> + '_ {
-        self.generated_sequences.ids()
+
+    pub(crate) fn serial_sequences<'a, C: crate::context::SequenceInfoRead + ?Sized>(
+        &self,
+        context: &'a C,
+    ) -> Vec<&'a crate::catalog_objects::Sequence> {
+        self.generated_sequences.serial_sequences(context)
     }
+
     pub(crate) fn publish_generated_sequences(&mut self) {
         self.generated_sequences.publish();
     }
@@ -988,9 +685,8 @@ impl Table {
                     && let [key] = removed.unique_key_columns().as_slice()
                     && let Some(column) = self.columns.get_column_mut(key)
                 {
-                    let remaining = self.constraints.inline_keys_for(key);
                     self.inline_locations_dirty = true;
-                    column.retain_inline_keys(remaining);
+                    self.constraints.retain_inline_keys(key, column);
                 }
             }
             ConstraintTarget::Inline(target) => {
@@ -1074,12 +770,28 @@ impl Table {
         self.inline_locations_dirty = true;
         self.columns.remove_named_check(name);
     }
-    pub(crate) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
-        self.constraints
-            .expressions_mut()
-            .chain(self.columns.expressions_mut())
-            .chain(self.relation.iter_mut().flat_map(|r| r.expressions_mut()))
+    pub(crate) fn prepare_expressions(
+        &mut self,
+        mut collect: impl FnMut(&SemScalarExpr) -> Result<DependencyTargets, AnalysisError>,
+    ) -> Result<(), AnalysisError> {
+        self.constraints.prepare_expressions(&mut collect)?;
+        self.columns.prepare_expressions(&mut collect)?;
+        if let Some(relation) = &mut self.relation {
+            relation.prepare_expressions(&mut collect)?;
+        }
+        Ok(())
     }
+
+    pub(crate) fn dependency_expressions(&self) -> Vec<(DependencyIdentity, &TableExpression)> {
+        let mut expressions = self.constraints.dependency_expressions(self.id);
+        if let Some(relation) = self.relation() {
+            expressions.extend(relation.dependency_expressions(self.id));
+        }
+        expressions.extend(self.columns.dependency_expressions(self.id));
+        expressions
+    }
+
+    #[cfg(test)]
     pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &TableExpression)> {
         self.constraints.check_expressions()
     }
@@ -1191,6 +903,54 @@ impl Table {
             .stored_names()
             .chain(self.columns.stored_inline_constraint_names())
     }
+    pub(crate) fn foreign_key_dependency_identities(
+        &self,
+    ) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        self.constraints
+            .foreign_key_dependency_identities(self.id)
+            .chain(
+                self.columns
+                    .inline_foreign_key_dependency_identities(self.id),
+            )
+    }
+
+    pub(crate) fn declaration_dependency_identities(
+        &self,
+    ) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        std::iter::once(DependencyIdentity::Table(self.id))
+            .chain(self.columns.declared_column_dependency_identities(self.id))
+            .chain(self.foreign_key_dependency_identities())
+    }
+
+    pub(crate) fn inherited_foreign_constraints(&self) -> Vec<Constraint> {
+        self.constraints.inherited_foreign_constraints()
+    }
+
+    pub(crate) fn has_foreign_keys(&self) -> bool {
+        self.constraints.has_foreign_keys() || self.columns.has_inline_foreign_keys()
+    }
+
+    pub(crate) fn has_named_inline_check(&self, name: &str) -> bool {
+        self.columns.has_named_inline_check(name)
+    }
+
+    pub(crate) fn has_named_inline_foreign_key(&self, name: &str) -> bool {
+        self.columns.has_named_inline_foreign_key(name)
+    }
+
+    pub(crate) fn resolve_constraint_target(
+        &self,
+        name: &str,
+        include_not_null: bool,
+    ) -> ConstraintTarget {
+        let table = self.constraint(name).filter(|constraint| {
+            include_not_null || !matches!(constraint, Constraint::NotNull(..))
+        });
+        self.columns
+            .resolve_constraint_target(name, table, include_not_null)
+    }
+
+    #[cfg(test)]
     pub(crate) fn named_inline_constraints<'a>(
         &'a self,
         name: &'a str,
@@ -1271,13 +1031,6 @@ impl Table {
             .collect_drop_dependencies(context, change, owner, owned)?;
         Ok(())
     }
-    pub(crate) fn partition_expressions(&self) -> impl Iterator<Item = &TableExpression> {
-        self.relation
-            .as_deref()
-            .into_iter()
-            .flat_map(Relation::partition_expressions)
-    }
-
     /// Parent identities, including foreign parents, in declaration order.
     pub fn parents(&self) -> &[DependencyIdentity] {
         self.relation.as_deref().map_or(&[], Relation::parent_ids)

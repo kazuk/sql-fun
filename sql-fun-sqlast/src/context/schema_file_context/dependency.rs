@@ -29,8 +29,8 @@ use crate::{
         CreateCompositeType, CreateTableAs, DropDependency, DropDependencyKind, DropFunction,
         DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint, ForeignTableId,
         IndexId, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, OwnershipIdentityLegacy,
-        RuleEvent, RuleIdentity, SemanticVisitor, SequenceId, SourcePathWithSpan, TableExpression,
-        TableId, TextSearchConfigurationId, TypeReference, ViewId,
+        RuleEvent, RuleIdentity, SemanticVisitor, SequenceId, SourcePathWithSpan, TableId,
+        TextSearchConfigurationId, TypeReference, ViewId,
     },
 };
 use std::{
@@ -941,12 +941,9 @@ impl SchemaCatalog {
     }
 
     pub(super) fn prepare_table_expressions(&self, table: &mut Table) -> Result<(), AnalysisError> {
-        for expression in table.expressions_mut() {
-            expression.prepare(|bound| {
-                self.semantic_dependency_targets(|visitor| bound.visit(visitor))
-            })?;
-        }
-        Ok(())
+        table.prepare_expressions(|bound| {
+            self.semantic_dependency_targets(|visitor| bound.visit(visitor))
+        })
     }
 
     pub(super) fn register_created_expressions(
@@ -958,7 +955,7 @@ impl SchemaCatalog {
         let stored = self
             .get_table_impl(name)
             .ok_or_else(|| AnalysisError::unexpected_input_error("created table"))?;
-        if table_expressions(stored).is_empty() {
+        if stored.dependency_expressions().is_empty() {
             return Ok(());
         }
         let mut table = stored.clone();
@@ -1004,17 +1001,11 @@ impl SchemaCatalog {
         for column in table.dependency_column_names() {
             self.clear_dependencies(&DependencyIdentity::TableColumn(id, column));
         }
-        for (dependent, _) in table_expressions(table) {
+        for (dependent, _) in table.dependency_expressions() {
             self.clear_dependencies(&dependent);
         }
-        for (name, _) in table.catalog_foreign_keys() {
-            self.clear_dependencies(&DependencyIdentity::Constraint(id, name.into()));
-        }
-        for constraint in table
-            .catalog_inline_foreign_keys()
-            .filter_map(ForeignKeyIdentity::inline)
-        {
-            self.clear_dependencies(&constraint.dependency(id));
+        for identity in table.foreign_key_dependency_identities() {
+            self.clear_dependencies(&identity);
         }
     }
 
@@ -1144,23 +1135,9 @@ pub(crate) fn table_dependency_targets(
     catalog: &(impl BaseParseContext + ?Sized),
     table: &Table,
 ) -> Vec<DependencyIdentity> {
-    let id = table.id();
-    let columns = table
-        .column_names()
-        .into_iter()
-        .map(|column| DependencyIdentity::TableColumn(id, column));
-    let keys = table
-        .catalog_foreign_keys()
-        .map(|(name, _)| DependencyIdentity::Constraint(id, name.into()));
-    let inline = table
-        .catalog_inline_foreign_keys()
-        .filter_map(ForeignKeyIdentity::inline)
-        .map(|key| key.dependency(id));
-    let declarations = std::iter::once(DependencyIdentity::Table(id))
-        .chain(columns)
-        .chain(keys)
-        .chain(inline);
-    let expressions = table_expressions(table)
+    let declarations = table.declaration_dependency_identities();
+    let expressions = table
+        .dependency_expressions()
         .into_iter()
         .map(|(_, expression)| expression.targets());
     let declarations = declarations.map(|owner| catalog.dependency_targets(&owner));
@@ -1169,7 +1146,7 @@ pub(crate) fn table_dependency_targets(
 
 fn table_expression_edges(table: &Table) -> Vec<DependencyEdge> {
     let mut edges = Vec::new();
-    for (owner, expression) in table_expressions(table) {
+    for (owner, expression) in table.dependency_expressions() {
         for target in expression.targets() {
             // Retain bound row references for inspection. Table DDL already
             // handles their removal separately from external dependencies.
@@ -1186,48 +1163,6 @@ fn table_expression_edges(table: &Table) -> Vec<DependencyEdge> {
         }
     }
     edges
-}
-
-fn table_expressions(table: &Table) -> Vec<(DependencyIdentity, &TableExpression)> {
-    let id = table.id();
-    let mut expressions: Vec<_> = table
-        .table_check_expressions()
-        .map(|(name, expression)| (DependencyIdentity::Constraint(id, name.into()), expression))
-        .collect();
-    expressions.extend(
-        table
-            .partition_expressions()
-            .map(|expr| (DependencyIdentity::Table(id), expr)),
-    );
-    for (name, column) in table.declared_columns().named_columns() {
-        if let Some(default) = column.retained_default() {
-            expressions.push((DependencyIdentity::ColumnDefault(id, name.clone()), default));
-        }
-        if let Some(generated) = column.generated_constraint() {
-            expressions.push((
-                DependencyIdentity::GeneratedColumn(id, name.clone()),
-                generated.retained_expression(),
-            ));
-        }
-        let mut unnamed = 0;
-        for check in column
-            .constraints()
-            .iter()
-            .filter_map(|item| item.as_check())
-        {
-            let dependent = if let Some(name) = check.name() {
-                DependencyIdentity::Constraint(id, name.into())
-            } else {
-                let identity = DependencyIdentity::InlineCheck(id, name.clone(), unnamed);
-                unnamed += 1;
-                identity
-            };
-            if check.can_apply() {
-                expressions.push((dependent, check.retained_expression()));
-            }
-        }
-    }
-    expressions
 }
 
 // Integration coverage for DDL publication, bound identities and layered graph queries.
@@ -4781,15 +4716,9 @@ impl SchemaFileContext {
             DependencyIdentity::Constraint(id, member) => {
                 if table.catalog_constraint(member).is_some() {
                     Arc::new(DependentTableConstraint(*id, member.clone()))
-                } else if table
-                    .named_inline_constraints(member)
-                    .any(|item| item.as_check().is_some())
-                {
+                } else if table.has_named_inline_check(member) {
                     Arc::new(NamedCheck::new(*id, member.clone()))
-                } else if table
-                    .catalog_inline_foreign_keys()
-                    .any(|key| key.name() == Some(member))
-                {
+                } else if table.has_named_inline_foreign_key(member) {
                     Arc::new(RegisteredForeignKey {
                         table: *id,
                         identity: ForeignKeyIdentity::Inline(member.clone()),

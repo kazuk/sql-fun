@@ -23,14 +23,7 @@ pub trait SequenceInfoRead {
 
     /// Resolve a table's retained serial sequence references in table order.
     fn serial_sequences_for_table(&self, table: &Table) -> Vec<&Sequence> {
-        table
-            .generated_sequence_ids()
-            .filter_map(|id| {
-                self.get_sequence_by_id(id)
-                    .map(|(_, definition)| definition)
-            })
-            .filter(|definition| !definition.is_identity_sequence())
-            .collect()
+        table.serial_sequences(self)
     }
 
     /// Get an installed sequence by full name.

@@ -1334,16 +1334,11 @@ impl SchemaCatalog {
             let mode = self.internal_trigger_mode(&id);
             members.push(TriggerInventoryMember::generated(id, mode));
         };
-        let constraints = table
-            .catalog_foreign_keys()
-            .map(|(name, _)| InternalTriggerGenerator::constraint(owner, name));
-        let inline = table
-            .catalog_inline_foreign_keys()
-            .filter_map(|key| key.dependency_identity(owner))
-            .filter_map(|id| InternalTriggerGenerator::foreign_key(&id));
-        for generator in constraints.chain(inline) {
-            add(&generator, CheckInsert);
-            add(&generator, CheckUpdate);
+        for identity in table.foreign_key_dependency_identities() {
+            if let Some(generator) = InternalTriggerGenerator::foreign_key(&identity) {
+                add(&generator, CheckInsert);
+                add(&generator, CheckUpdate);
+            }
         }
         let indexes = self.indexes_for_table_id(owner);
         for generator in self.incoming_foreign_keys(owner, &indexes) {

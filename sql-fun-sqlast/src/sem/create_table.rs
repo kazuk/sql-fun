@@ -29,14 +29,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::{
     ast::{CreateTableMode, Dialect},
     catalog_objects::{Table, TablespaceId},
-    context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
+    context::{
+        GetSourcePathWithSpan, ParseContext,
+        dependency::{DependencyIdentity, DependencyTargets},
+    },
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnConstraint, ColumnConstraintTrait,
-        ColumnDrop, ColumnRename, Constraint, ConstraintNames, CreateIndex, CreateSequence,
-        ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr, Kind, SemScalarExpr,
-        SemanticVisitor, SemanticVisitorMut, SequenceId, SourcePathWithSpan, SystemColumnRef,
-        TableDeclaration, TableExpression, TypeReference, problem::CreationProblem,
+        ColumnDrop, ColumnRename, Constraint, ConstraintNames, ConstraintTarget, CreateIndex,
+        CreateSequence, ForeignKeyColumnConstraint, ForeignKeyConstraint, GeneratedSequenceView,
+        IndirectionExpr, Kind, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId,
+        SourcePathWithSpan, SystemColumnRef, TableConstraintView, TableConstraints,
+        TableDeclaration, TableExpression, TableGeneratedSequences, TypeReference,
+        problem::CreationProblem,
     },
 };
 use std::{
@@ -261,6 +266,59 @@ impl ColumnCollection {
 
     pub(crate) fn stored_inline_constraint_names(&self) -> impl Iterator<Item = &str> {
         self.inline_constraint_names().map(|(name, _)| name)
+    }
+
+    pub(crate) fn inline_foreign_key_dependency_identities(
+        &self,
+        table: TableId,
+    ) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        self.inline_foreign_keys()
+            .filter_map(move |key| key.dependency_identity(table))
+    }
+
+    pub(crate) fn declared_column_dependency_identities(
+        &self,
+        table: TableId,
+    ) -> impl Iterator<Item = DependencyIdentity> {
+        self.names()
+            .into_iter()
+            .map(move |column| DependencyIdentity::TableColumn(table, column))
+    }
+
+    pub(crate) fn inherit_identity_constraints(&mut self, parent: &Self) {
+        for (name, column) in parent.named_columns() {
+            if let Some(identity) = column.identity_constraint()
+                && let Some(child) = self.get_column_mut(name)
+            {
+                child.push_constraint(ColumnConstraint::identity(identity.clone()));
+            }
+        }
+    }
+
+    pub(crate) fn has_inline_foreign_keys(&self) -> bool {
+        self.inline_foreign_keys().next().is_some()
+    }
+
+    pub(crate) fn has_named_inline_check(&self, name: &str) -> bool {
+        self.named_inline_constraints(name)
+            .any(|item| item.as_check().is_some())
+    }
+
+    pub(crate) fn has_named_inline_foreign_key(&self, name: &str) -> bool {
+        self.inline_foreign_keys()
+            .any(|key| key.name() == Some(name))
+    }
+
+    pub(crate) fn resolve_constraint_target(
+        &self,
+        name: &str,
+        table: Option<&Constraint>,
+        include_not_null: bool,
+    ) -> ConstraintTarget {
+        let mut inline = self
+            .named_inline_constraints(name)
+            .filter(|constraint| include_not_null || constraint.as_nullability().is_none());
+        ConstraintTarget::from_matches(table, inline.next(), inline.next())
     }
 
     pub(crate) fn named_inline_constraints<'a>(
@@ -530,6 +588,25 @@ impl ColumnCollection {
                 column.declaration_collation().lookup()?.resolved_name()?,
             ))
         })
+    }
+
+    pub(crate) fn dependency_expressions(
+        &self,
+        table: TableId,
+    ) -> Vec<(DependencyIdentity, &TableExpression)> {
+        self.named_columns()
+            .flat_map(|(name, column)| column.dependency_expressions(table, name))
+            .collect()
+    }
+
+    pub(crate) fn prepare_expressions(
+        &mut self,
+        collect: &mut impl FnMut(&SemScalarExpr) -> Result<DependencyTargets, AnalysisError>,
+    ) -> Result<(), AnalysisError> {
+        for expression in self.expressions_mut() {
+            expression.prepare(&mut *collect)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
@@ -860,8 +937,12 @@ impl ValidatedTableTablespace {
 }
 
 impl CreateTable {
-    pub(crate) fn generated_sequences(&self) -> &[GeneratedSequence] {
-        &self.generated_sequences
+    pub(crate) fn sequence_view(&self) -> GeneratedSequenceView<'_> {
+        GeneratedSequenceView::new(&self.generated_sequences)
+    }
+
+    pub(crate) fn catalog_generated_sequences(&self) -> TableGeneratedSequences {
+        TableGeneratedSequences::from_definitions(&self.generated_sequences)
     }
 
     pub(crate) const fn generated_sequences_rejected(&self) -> bool {
@@ -884,8 +965,12 @@ impl CreateTable {
         self.resolved_tablespace.as_ref()
     }
 
-    pub(crate) const fn constraints(&self) -> &HashMap<ConstraintName, Constraint> {
-        &self.constraints
+    pub(crate) const fn constraint_view(&self) -> TableConstraintView<'_> {
+        TableConstraintView::new(&self.constraints)
+    }
+
+    pub(crate) fn catalog_constraints(&self) -> TableConstraints {
+        TableConstraints::from_definitions(&self.constraints)
     }
 
     pub(super) fn retain_access_method(&mut self, method: Option<String>) {
@@ -941,10 +1026,18 @@ impl CreateTable {
             .collect();
     }
 
-    pub(crate) fn staged_generated_sequences(&self) -> impl Iterator<Item = &CreateSequence> {
+    pub(crate) fn has_staged_generated_sequences(&self) -> bool {
+        self.generated_sequences
+            .iter()
+            .any(|sequence| sequence.staged_definition().is_some())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn staged_generated_sequence(&self, name: &FullName) -> Option<&CreateSequence> {
         self.generated_sequences
             .iter()
             .filter_map(GeneratedSequence::staged_definition)
+            .find(|sequence| sequence.name() == name)
     }
 
     /// Whether analyzed declarations and generated sequences permit catalog application.

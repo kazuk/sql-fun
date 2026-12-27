@@ -720,9 +720,7 @@ where
     ) -> Result<Self, AnalysisError> {
         let table = creation.table();
         let name = creation.name();
-        for sequence in table.staged_generated_sequences() {
-            self = self.apply_create_sequence(sequence)?;
-        }
+        self = table.apply_generated_sequences(self)?;
         self.insert_create_table(name, table);
         if self.dialect() == Dialect::postgres() {
             self.insert_table_ref_type(&TableName::from(name.clone()), table.id());

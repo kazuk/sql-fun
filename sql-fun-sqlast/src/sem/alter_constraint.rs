@@ -150,14 +150,15 @@ impl ConstraintAction {
 
 impl ConstraintTarget {
     fn lookup(table: &Table, name: &str, context: &impl ParseContext) -> Self {
-        let postgres18 = is_postgres18_or_later(context);
-        let table_constraint = table
-            .constraint(name)
-            .filter(|constraint| postgres18 || !matches!(constraint, Constraint::NotNull(..)));
-        let mut inline = table
-            .named_inline_constraints(name)
-            .filter(|constraint| postgres18 || constraint.as_nullability().is_none());
-        match (table_constraint, inline.next(), inline.next()) {
+        table.resolve_constraint_target(name, is_postgres18_or_later(context))
+    }
+
+    pub(crate) fn from_matches(
+        table: Option<&Constraint>,
+        first: Option<&ColumnConstraint>,
+        second: Option<&ColumnConstraint>,
+    ) -> Self {
+        match (table, first, second) {
             (Some(constraint), None, _) => Self::Table(Box::new(constraint.clone())),
             (None, Some(constraint), None) => Self::Inline(Box::new(constraint.clone())),
             (None, None, _) => Self::Missing,

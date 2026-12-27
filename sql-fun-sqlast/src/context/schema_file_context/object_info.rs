@@ -438,6 +438,9 @@ impl SchemaFileContext {
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
         match member {
+            OwnershipIdentity::TextSearchDictionary(id) => Some(
+                DependentTextSearchDictionary::registration(*id, DependencyKind::ExtensionMember),
+            ),
             OwnershipIdentity::ForeignServer(id) => Some(DependentForeignData::server_member(*id)),
             OwnershipIdentity::ForeignDataWrapper(id) => {
                 Some(DependentForeignData::wrapper_member(*id))
@@ -490,7 +493,7 @@ impl SchemaFileContext {
 
     fn text_search_dictionary_member(&self, name: &FullName) -> Option<DependencyRegistration> {
         Some(DependentTextSearchDictionary::registration(
-            self.text_search_dictionary(name)?.name(),
+            self.text_search_dictionary(name)?.id(),
             DependencyKind::ExtensionMember,
         ))
     }

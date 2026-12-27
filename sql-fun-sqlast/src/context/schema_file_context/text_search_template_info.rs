@@ -140,9 +140,13 @@ mod tests {
         let dict_name = FullName::with_schema("public", "dep");
         let other_dictionary = FullName::with_schema("other", "dep");
         let template = DependencyIdentity::TextSearchTemplate(name.clone());
-        let dictionary = DependencyIdentity::TextSearchDictionary(dict_name.clone());
+        let dictionary = DependencyIdentity::TextSearchDictionary(
+            parent.text_search_dictionary(&dict_name).unwrap().id(),
+        );
         let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, &name);
-        let dict_member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_DICTIONARY, &dict_name);
+        let dict_member = OwnershipIdentity::TextSearchDictionary(
+            parent.text_search_dictionary(&dict_name).unwrap().id(),
+        );
         let owner = DependencyIdentity::Extension("template_owner".into());
         let dict_owner = DependencyIdentity::Extension("dictionary_owner".into());
         let callbacks: Vec<_> = parent
@@ -268,7 +272,9 @@ mod tests {
             );
         }
         for name in &dictionary_names {
-            identities.push(DependencyIdentity::TextSearchDictionary(name.clone()));
+            identities.push(DependencyIdentity::TextSearchDictionary(
+                parent.text_search_dictionary(name).unwrap().id(),
+            ));
         }
 
         let inspect = |catalog: &dyn BaseParseContext| {
@@ -291,7 +297,9 @@ mod tests {
             let dictionaries = dictionary_names
                 .iter()
                 .map(|name| {
-                    let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_DICTIONARY, name);
+                    let member = OwnershipIdentity::TextSearchDictionary(
+                        parent.text_search_dictionary(name).unwrap().id(),
+                    );
                     (
                         catalog
                             .text_search_dictionary(name)

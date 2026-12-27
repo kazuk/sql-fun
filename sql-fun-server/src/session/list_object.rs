@@ -68,7 +68,7 @@ fn named_summaries(
     dialect: Dialect,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
-    catalog.local_named_objects(&mut |kind_identity, name| {
+    let mut visit = |kind_identity: NamedCatalogKind<'_>, name: &FullName| {
         let kind = named_kind(kind_identity);
         if selected(args, kind, name) {
             let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
@@ -78,6 +78,10 @@ fn named_summaries(
                 ObjectSummary::new(qualified_name, String::new(), resource_id),
             ));
         }
+    };
+    catalog.local_named_objects(&mut visit);
+    catalog.visit_local_text_search_dictionaries(&mut |definition| {
+        visit(NamedCatalogKind::TextSearchDictionary, definition.name());
     });
 }
 

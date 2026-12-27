@@ -39,6 +39,8 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
+pub(crate) use self::layered_map::dictionary::DictionaryCatalog;
+
 pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{
     dependency::{
@@ -91,11 +93,10 @@ use crate::{
         OperatorLinks, OverloadVariant as SemOverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
         RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
-        TextSearchConfigurationDefinition, TextSearchDictionaryDefinition,
-        TextSearchParserDefinition, TextSearchTemplateDefinition, TriggerIdentity, TypeReference,
-        TypeReferences, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewMergeSupport, ViewUpdateSupport, infer_from_catalog,
-        lookup_collation as conflict_masters_lookup_collation,
+        TextSearchConfigurationDefinition, TextSearchParserDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, TypeReferences, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
+        infer_from_catalog, lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class,
         problem::{CreationProblem, TriggerProblem},
     },
@@ -193,8 +194,7 @@ pub(super) struct SchemaCatalog {
         std::collections::HashMap<FullName, Option<TextSearchTemplateDefinition>>,
     text_search_configurations:
         std::collections::HashMap<FullName, Option<TextSearchConfigurationDefinition>>,
-    text_search_dictionaries:
-        std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
+    text_search_dictionaries: DictionaryCatalog,
     operator_classes: Vec<(FullName, OperatorClassDefinition)>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
     registration_index: RegistrationIndex,
@@ -321,7 +321,7 @@ impl SchemaCatalog {
             text_search_templates: Default::default(),
             text_search_parsers: Default::default(),
             text_search_configurations: Default::default(),
-            text_search_dictionaries: Default::default(),
+            text_search_dictionaries: DictionaryCatalog::new(base),
             operator_classes: Default::default(),
             removed_operator_classes: Default::default(),
             registration_index: Default::default(),
@@ -1923,9 +1923,6 @@ impl SchemaCatalog {
         for name in defined_keys(&self.text_search_configurations) {
             visit(NamedCatalogKind::TextSearchConfiguration, name);
         }
-        for name in defined_keys(&self.text_search_dictionaries) {
-            visit(NamedCatalogKind::TextSearchDictionary, name);
-        }
         self.rules.visit_local(|identity| {
             if let Some(name) = identity.current_target(self) {
                 visit(NamedCatalogKind::Rule(name), identity.name());
@@ -2810,6 +2807,16 @@ impl ParseContext for SchemaFileContext {
         }
         if let Some(OwnershipIdentity::ForeignServer(id)) = change.member()
             && self.inner.catalog.foreign_servers.by_id(*id).is_none()
+        {
+            return;
+        }
+        if let Some(OwnershipIdentity::TextSearchDictionary(id)) = change.member()
+            && self
+                .inner
+                .catalog
+                .text_search_dictionaries
+                .by_id(*id)
+                .is_none()
         {
             return;
         }

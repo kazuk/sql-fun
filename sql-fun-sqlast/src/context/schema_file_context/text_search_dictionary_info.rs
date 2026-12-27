@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use crate::{
-    ast::ObjectKind,
     context::{
         ExtensionInfoRead, TextSearchDictionaryInfoRead, TextSearchDictionaryInfoWrite,
         dependency::{
@@ -12,16 +11,21 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, TextSearchDictionaryDefinition,
+        AnalysisError, ExtensionMembershipChange, OwnershipIdentity,
+        TextSearchDictionaryDefinition, TextSearchDictionaryId,
     },
 };
 
 impl TextSearchDictionaryInfoRead for SchemaCatalog {
+    fn text_search_dictionary_by_id(
+        &self,
+        id: TextSearchDictionaryId,
+    ) -> Option<&TextSearchDictionaryDefinition> {
+        self.text_search_dictionaries.by_id(id)
+    }
+
     fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
-        match self.text_search_dictionaries.get(name) {
-            Some(local) => local.as_ref(),
-            None => self.base.text_search_dictionary(name),
-        }
+        self.text_search_dictionaries.get(name)
     }
 }
 
@@ -34,27 +38,31 @@ impl TextSearchDictionaryInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .text_search_dictionaries
-            .insert(name.clone(), Some(definition.clone()));
-        let action = DependentTextSearchDictionary::registration(name, DependencyKind::Normal);
+            .insert(definition);
+        let action =
+            DependentTextSearchDictionary::registration(definition.id(), DependencyKind::Normal);
         self.register_dependency(
             DependencyIdentity::TextSearchTemplate(definition.template().clone()),
             action.clone(),
         );
         self.inner.catalog.register_namespace(name, action);
-        self.record_named_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, name);
+        self.record_extension_member(&OwnershipIdentity::TextSearchDictionary(definition.id()));
         self
     }
 }
 
 #[derive(Debug)]
-pub(super) struct DependentTextSearchDictionary(FullName);
+pub(super) struct DependentTextSearchDictionary(TextSearchDictionaryId);
 
 impl DependentTextSearchDictionary {
-    pub(super) fn registration(name: &FullName, kind: DependencyKind) -> DependencyRegistration {
+    pub(super) fn registration(
+        id: TextSearchDictionaryId,
+        kind: DependencyKind,
+    ) -> DependencyRegistration {
         DependencyRegistration::new(
-            DependencyIdentity::TextSearchDictionary(name.clone()),
+            DependencyIdentity::TextSearchDictionary(id),
             kind,
-            Arc::new(Self(name.clone())),
+            Arc::new(Self(id)),
         )
     }
 }
@@ -69,7 +77,7 @@ impl CatalogDependent for DependentTextSearchDictionary {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_DICTIONARY, &self.0);
+        let member = OwnershipIdentity::TextSearchDictionary(self.0);
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -79,7 +87,7 @@ impl CatalogDependent for DependentTextSearchDictionary {
             .inner
             .catalog
             .text_search_dictionaries
-            .insert(self.0.clone(), None);
+            .remove(self.0, source.source_span());
         Ok(())
     }
 }
@@ -87,7 +95,6 @@ impl CatalogDependent for DependentTextSearchDictionary {
 #[cfg(test)]
 mod tests {
     use crate::{
-        ast::ObjectKind,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
             SchemaFileContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
@@ -131,9 +138,11 @@ mod tests {
         let other = FullName::with_schema("other", "member");
         let shared = FullName::with_schema("public", "shared");
         let replacement = FullName::with_schema("public", "replacement");
-        let dictionary = DependencyIdentity::TextSearchDictionary(name.clone());
+        let old_id = parent.text_search_dictionary(&name).unwrap().id();
+        let other_id = parent.text_search_dictionary(&other).unwrap().id();
+        let dictionary = DependencyIdentity::TextSearchDictionary(old_id);
         let template = DependencyIdentity::TextSearchTemplate(shared.clone());
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_DICTIONARY, &name);
+        let member = OwnershipIdentity::TextSearchDictionary(old_id);
         let extension = DependencyIdentity::Extension("dictionary_probe".into());
         let before = parent.direct_dependencies(&dictionary);
         let before_dependents = parent.direct_dependents(&dictionary);
@@ -157,7 +166,7 @@ mod tests {
         assert!(removed.dependency_targets(&extension).is_empty());
         assert_normal_dependency(
             &removed,
-            &DependencyIdentity::TextSearchDictionary(other.clone()),
+            &DependencyIdentity::TextSearchDictionary(other_id),
             &template,
         );
         assert_visible(&removed, std::slice::from_ref(&other));
@@ -172,7 +181,19 @@ mod tests {
             &replacement
         );
         let replacement = DependencyIdentity::TextSearchTemplate(replacement);
-        assert_normal_dependency(&recreated, &dictionary, &replacement);
+        let new_id = recreated.text_search_dictionary(&name).unwrap().id();
+        assert_ne!(new_id, old_id);
+        assert!(recreated.text_search_dictionary_by_id(old_id).is_none());
+        assert!(recreated.dependency_targets(&dictionary).is_empty());
+        assert_normal_dependency(
+            &recreated,
+            &DependencyIdentity::TextSearchDictionary(new_id),
+            &replacement,
+        );
+        assert_eq!(
+            recreated.extension_membership(&OwnershipIdentity::TextSearchDictionary(new_id)),
+            None
+        );
         assert!(
             recreated
                 .direct_dependents(&template)
@@ -181,7 +202,7 @@ mod tests {
         );
         assert_normal_dependency(
             &recreated,
-            &DependencyIdentity::TextSearchDictionary(other.clone()),
+            &DependencyIdentity::TextSearchDictionary(other_id),
             &template,
         );
         assert_eq!(recreated.extension_membership(&member), None);
@@ -207,8 +228,12 @@ mod tests {
         let parent = fixture()?;
         let name = FullName::with_schema("public", "member");
         let other = FullName::with_schema("other", "member");
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_DICTIONARY, &name);
-        let dictionary = DependencyIdentity::TextSearchDictionary(name.clone());
+        let member = OwnershipIdentity::TextSearchDictionary(
+            parent.text_search_dictionary(&name).unwrap().id(),
+        );
+        let dictionary = DependencyIdentity::TextSearchDictionary(
+            parent.text_search_dictionary(&name).unwrap().id(),
+        );
         let shared = FullName::with_schema("public", "shared");
         let template = DependencyIdentity::TextSearchTemplate(shared.clone());
         let extension = DependencyIdentity::Extension("dictionary_probe".into());
@@ -270,7 +295,7 @@ mod tests {
     )]
     fn rejected_membership_preserves_child_and_parent(#[case] sql: &str) -> testresult::TestResult {
         let parent = fixture()?;
-        let baseline = fixture()?;
+        let baseline = parent.clone();
         let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), sql)?;
         assert_eq!(child.problems().len(), 1);
         for catalog in [&parent as &dyn BaseParseContext, &child] {
@@ -287,7 +312,10 @@ mod tests {
                         .text_search_dictionary(&name)
                         .map(|item| item.template()),
                 );
-                let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_DICTIONARY, &name);
+                let Some(definition) = parent.text_search_dictionary(&name) else {
+                    continue;
+                };
+                let member = OwnershipIdentity::TextSearchDictionary(definition.id());
                 assert_eq!(
                     catalog.extension_membership(&member),
                     baseline.extension_membership(&member)
@@ -295,7 +323,7 @@ mod tests {
                 assert_same_edges(
                     catalog,
                     &baseline,
-                    &DependencyIdentity::TextSearchDictionary(name),
+                    &DependencyIdentity::TextSearchDictionary(definition.id()),
                 );
             }
             for identity in [
@@ -337,14 +365,23 @@ mod tests {
         dictionary: &DependencyIdentity,
         template: &DependencyIdentity,
     ) {
-        let DependencyIdentity::TextSearchDictionary(name) = dictionary else {
+        let DependencyIdentity::TextSearchDictionary(id) = dictionary else {
             unreachable!()
         };
         assert_eq!(
             catalog.dependency_targets(dictionary),
             &[
                 template.clone(),
-                DependencyIdentity::Schema(name.schema().unwrap().as_str().into())
+                DependencyIdentity::Schema(
+                    catalog
+                        .text_search_dictionary_by_id(*id)
+                        .unwrap()
+                        .name()
+                        .schema()
+                        .unwrap()
+                        .as_str()
+                        .into()
+                )
             ]
         );
         let edges = catalog.direct_dependencies(dictionary);

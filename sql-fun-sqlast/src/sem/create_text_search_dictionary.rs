@@ -15,14 +15,45 @@ use crate::{
     },
 };
 
+/// Stable identity of a single text search dictionary creation.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TextSearchDictionaryId(u64);
+
+impl TextSearchDictionaryId {
+    fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("dictionary identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return Self(previous),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Catalog identity of a PostgreSQL text search dictionary and its template.
 #[derive(Clone, Debug)]
 pub struct TextSearchDictionaryDefinition {
+    id: TextSearchDictionaryId,
     name: FullName,
     template: FullName,
 }
 
 impl TextSearchDictionaryDefinition {
+    /// Identity of this creation across catalog layers and schema renames.
+    pub const fn id(&self) -> TextSearchDictionaryId {
+        self.id
+    }
+
+    pub(crate) fn set_catalog_name(&mut self, name: FullName) {
+        self.name = name;
+    }
+
     /// Qualified dictionary name.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -278,6 +309,7 @@ fn resolve_definition(
         ));
     }
     Ok(TextSearchDictionaryDefinition {
+        id: TextSearchDictionaryId::allocate(),
         name,
         template: template.name().clone(),
     })

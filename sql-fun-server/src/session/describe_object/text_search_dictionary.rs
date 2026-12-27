@@ -28,7 +28,7 @@ impl<'a> TextSearchDictionaryTarget<'a> {
     ) -> Self {
         Self {
             catalog,
-            identity: DependencyIdentity::TextSearchDictionary(dictionary.name().clone()),
+            identity: DependencyIdentity::TextSearchDictionary(dictionary.id()),
             dictionary,
         }
     }

@@ -402,7 +402,9 @@ impl SchemaFileContext {
         let owner = alteration.owner();
         match identity {
             OwnershipIdentity::Legacy(key) => self.change_legacy_owner(key, owner)?,
-            OwnershipIdentity::ForeignDataWrapper(_) | OwnershipIdentity::ForeignServer(_) => {
+            OwnershipIdentity::ForeignDataWrapper(_)
+            | OwnershipIdentity::ForeignServer(_)
+            | OwnershipIdentity::TextSearchDictionary(_) => {
                 self.change_foreign_owner(identity, owner)
             }
         }
@@ -684,7 +686,9 @@ impl SchemaFileContext {
         for identity in change.targets() {
             match identity {
                 OwnershipIdentity::Legacy(key) => self.append_legacy_privilege(key, declaration),
-                OwnershipIdentity::ForeignDataWrapper(_) | OwnershipIdentity::ForeignServer(_) => {
+                OwnershipIdentity::ForeignDataWrapper(_)
+                | OwnershipIdentity::ForeignServer(_)
+                | OwnershipIdentity::TextSearchDictionary(_) => {
                     self.append_foreign_privilege(identity, declaration)
                 }
             }

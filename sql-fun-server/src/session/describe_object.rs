@@ -302,8 +302,7 @@ mod test_sqlite_description {
         catalog.base_context().local_named_objects(&mut |kind, _| {
             assert!(!matches!(
                 kind,
-                NamedCatalogKind::TextSearchDictionary
-                    | NamedCatalogKind::OperatorClass(_)
+                NamedCatalogKind::OperatorClass(_)
                     | NamedCatalogKind::OperatorFamily(_)
                     | NamedCatalogKind::Schema
                     | NamedCatalogKind::Rule(_)
@@ -312,6 +311,11 @@ mod test_sqlite_description {
                     | NamedCatalogKind::ForeignServer
             ));
         });
+        catalog
+            .base_context()
+            .visit_local_text_search_dictionaries(&mut |_| {
+                panic!("unexpected dictionary in SQLite inventory");
+            });
         let Err(error) = describe(
             catalog.base_context(),
             "text-search-dictionary:public.words",
@@ -681,9 +685,10 @@ fn reference(
         DependencyIdentity::TextSearchTemplate(name) => {
             (ListObjectKind::TextSearchTemplate.resource_token(), name)
         }
-        DependencyIdentity::TextSearchDictionary(name) => {
-            (ListObjectKind::TextSearchDictionary.resource_token(), name)
-        }
+        DependencyIdentity::TextSearchDictionary(id) => (
+            ListObjectKind::TextSearchDictionary.resource_token(),
+            catalog.text_search_dictionary_by_id(*id)?.name(),
+        ),
         DependencyIdentity::AccessMethod(name) => {
             global_name = FullName::from_local_name(name);
             (ListObjectKind::AccessMethod.resource_token(), &global_name)

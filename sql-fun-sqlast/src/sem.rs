@@ -223,6 +223,7 @@ pub use self::{
     },
     create_text_search_dictionary::{
         CreateTextSearchDictionary, TextSearchDictionaryDefinition, TextSearchDictionaryFailure,
+        TextSearchDictionaryId,
     },
     create_text_search_parser::{
         CreateTextSearchParser, TextSearchParserDefinition, TextSearchParserFailure,

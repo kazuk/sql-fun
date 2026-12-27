@@ -6,7 +6,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, SemAst, TextSearchConfigurationDefinition,
-        TextSearchConfigurationId,
+        TextSearchConfigurationId, TextSearchDictionaryId,
         search_path::{expand_search_path_inst, postgres_local_name},
     },
 };
@@ -65,39 +65,53 @@ impl From<&Action> for MappingOperation {
 }
 
 #[derive(Default)]
-pub(crate) struct DictionaryReferences(HashSet<FullName>);
+pub(crate) struct DictionaryReferences(HashSet<TextSearchDictionaryId>);
 
 impl DictionaryReferences {
     pub(crate) fn added_since<'a>(
         &'a self,
         previous: &'a Self,
-    ) -> impl Iterator<Item = &'a FullName> {
+    ) -> impl Iterator<Item = &'a TextSearchDictionaryId> {
         self.0.difference(&previous.0)
     }
     pub(crate) fn removed_since<'a>(
         &'a self,
         previous: &'a Self,
-    ) -> impl Iterator<Item = &'a FullName> {
+    ) -> impl Iterator<Item = &'a TextSearchDictionaryId> {
         previous.0.difference(&self.0)
     }
 }
 
 impl From<&MappingState> for DictionaryReferences {
     fn from(state: &MappingState) -> Self {
-        Self(state.entries.values().flatten().cloned().collect())
+        Self(
+            state
+                .entries
+                .values()
+                .flat_map(|entry| entry.ids.iter().copied())
+                .collect(),
+        )
     }
 }
 
 /// Ordered dictionary lists for mapped tokens.
 #[derive(Clone, Debug, Default)]
 pub struct MappingState {
-    entries: HashMap<String, Vec<FullName>>,
+    entries: HashMap<String, DictionaryMapping>,
+}
+
+#[derive(Clone, Debug)]
+struct DictionaryMapping {
+    names: Vec<FullName>,
+    ids: Vec<TextSearchDictionaryId>,
 }
 
 impl MappingState {
     /// Ordered dictionaries for the token, empty if unmapped.
     pub fn lookup(&self, token: &str) -> &[FullName] {
-        self.entries.get(token).map_or(&[], Vec::as_slice)
+        self.entries
+            .get(token)
+            .map_or(&[], |entry| entry.names.as_slice())
     }
 
     pub(crate) fn dictionaries(&self) -> DictionaryReferences {
@@ -108,14 +122,15 @@ impl MappingState {
         &mut self,
         operation: MappingOperation,
         tokens: &[String],
-        dictionaries: &[FullName],
+        dictionaries: &[(FullName, TextSearchDictionaryId)],
     ) -> Result<(), MappingFailure> {
         if operation.replaces_dictionary() {
             for (token, list) in &mut self.entries {
                 if tokens.is_empty() || tokens.contains(token) {
-                    for entry in list {
-                        if entry == &dictionaries[0] {
-                            entry.clone_from(&dictionaries[1]);
+                    for (name, id) in list.names.iter_mut().zip(&mut list.ids) {
+                        if *id == dictionaries[0].1 {
+                            name.clone_from(&dictionaries[1].0);
+                            *id = dictionaries[1].1;
                         }
                     }
                 }
@@ -129,7 +144,9 @@ impl MappingState {
             if dictionaries.is_empty() {
                 self.entries.remove(token);
             } else {
-                self.entries.insert(token.clone(), dictionaries.to_vec());
+                let (names, ids) = dictionaries.iter().cloned().unzip();
+                self.entries
+                    .insert(token.clone(), DictionaryMapping { names, ids });
             }
         }
         Ok(())
@@ -189,11 +206,11 @@ fn resolve_target<'a>(
 fn resolve_dictionary(
     parts: &[String],
     context: &impl ParseContext,
-) -> Result<FullName, MappingFailure> {
+) -> Result<(FullName, TextSearchDictionaryId), MappingFailure> {
     let name = postgres_local_name(parts, context)
         .map_err(|error| MappingFailure::dictionary(error.to_string()))?;
     expand_search_path_inst(context, &name, |key| context.text_search_dictionary(key))
-        .map(|dictionary| dictionary.name().clone())
+        .map(|dictionary| (dictionary.name().clone(), dictionary.id()))
         .ok_or_else(|| {
             MappingFailure::dictionary(format!("text search dictionary {name} does not exist"))
         })
@@ -266,7 +283,10 @@ impl AlterTextSearchConfiguration {
             operation,
             tokens: syntax.tokens().to_vec(),
             target: binding,
-            dictionaries,
+            dictionaries: dictionaries
+                .into_iter()
+                .map(|binding| binding.map(|(name, _)| name))
+                .collect(),
             outcome,
         })
     }
@@ -297,7 +317,7 @@ mod tests {
         ast::{Dialect, StatementNode},
         context::{
             BaseParseContext, ParseContext, TextSearchConfigurationInfoRead,
-            dependency::DependencyIdentity,
+            TextSearchDictionaryInfoRead, dependency::DependencyIdentity,
         },
         names::FullName,
         parse_statements,
@@ -320,7 +340,9 @@ mod tests {
         assert!(context.problems().is_empty());
         let src = FullName::with_schema("public", "src");
         let d = FullName::with_schema("public", "d");
-        let dictionary = DependencyIdentity::TextSearchDictionary(d.clone());
+        let dictionary = DependencyIdentity::TextSearchDictionary(
+            context.text_search_dictionary(&d).unwrap().id(),
+        );
         let edges = context.direct_dependents(&dictionary);
         assert_eq!(edges.len(), 1);
         let syntax = parse_statements(
@@ -419,7 +441,9 @@ mod tests {
             source.mappings().lookup("custom"),
             [d.clone(), e.clone(), d.clone()].as_slice()
         );
-        let dictionary = DependencyIdentity::TextSearchDictionary(d);
+        let dictionary = DependencyIdentity::TextSearchDictionary(
+            parent.text_search_dictionary(&d).unwrap().id(),
+        );
         assert_eq!(parent.direct_dependents(&dictionary).len(), 2);
         assert!(original.mappings().lookup("word").is_empty());
         let context = apply(

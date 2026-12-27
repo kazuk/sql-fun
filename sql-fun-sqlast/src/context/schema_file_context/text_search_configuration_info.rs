@@ -59,13 +59,13 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
         let current = definition.mappings().dictionaries();
         for dictionary in current.removed_since(&previous) {
             catalog.unregister_dependency(
-                &DependencyIdentity::TextSearchDictionary(dictionary.clone()),
+                &DependencyIdentity::TextSearchDictionary(*dictionary),
                 &DependencyIdentity::TextSearchConfiguration(definition.id()),
             );
         }
         for dictionary in current.added_since(&previous) {
             catalog.register_dependency(
-                DependencyIdentity::TextSearchDictionary(dictionary.clone()),
+                DependencyIdentity::TextSearchDictionary(*dictionary),
                 DependentTextSearchConfiguration::registration(definition, DependencyKind::Normal),
             );
         }

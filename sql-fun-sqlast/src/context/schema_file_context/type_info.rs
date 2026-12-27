@@ -9,7 +9,7 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
         },
         schema_file_context::{
-            SchemaCatalog, SchemaFileContext,
+            DictionaryCatalog, SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
             layered_map::{
                 CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
@@ -308,6 +308,9 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn extensions(&self) -> Option<&ExtensionCatalog> {
         Some(&self.extensions)
+    }
+    fn dictionaries(&self) -> Option<&DictionaryCatalog> {
+        Some(&self.text_search_dictionaries)
     }
     fn servers(&self) -> Option<&ServerCatalog> {
         Some(&self.foreign_servers)

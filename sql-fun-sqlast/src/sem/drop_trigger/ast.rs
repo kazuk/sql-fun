@@ -109,7 +109,7 @@ mod test_from_ast {
     }
 
     // Removed relation_namespace_and_quoted_trigger_names_remain_distinct after a timeout.
-    // Restore from ea81e1bf726c0b60735a014c3010124a19103f5d.
+    // Restore from 007c7a5a1ee941898eb93320ef8120a01a90e72f.
 
     #[cfg(feature = "sqlite")]
     #[cfg(test)]

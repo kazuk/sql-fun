@@ -50,7 +50,7 @@ fn function_calls_retain_selected_overload_result_types(
 // Removed function_left after a standard timeout; restore from
 // 89e90c449dcebe061c331d9357763aad84740259.
 // Removed function_right after a standard timeout; restore from
-// 586c68a09ff337c8ccb9ec1d7a587e91343be795.
+// 9b665655f561b7724fae885ffe9037841e0f9df9.
 // Removed function_exact after a standard timeout; restore from
 // 64297045ff264e0b9373922b0fa21fa42fa3c7ac.
 #[case::function_preferred("SELECT power($1::int4, 2)", "float8")]

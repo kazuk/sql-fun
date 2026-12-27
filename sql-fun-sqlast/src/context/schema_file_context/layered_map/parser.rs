@@ -3,13 +3,13 @@
 use crate::{
     catalog_objects::TextSearchParser,
     context::{
-        FrozenBaseContext, TextSearchParserInfoRead,
+        FrozenBaseContext, TextSearchParserDeletion, TextSearchParserInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
     },
     names::FullName,
-    sem::{SourcePathWithSpan, TextSearchParserId},
+    sem::{AnalysisError, SourcePathWithSpan, TextSearchParserId},
 };
 
 impl Definition<FullName> for TextSearchParser {
@@ -23,7 +23,8 @@ impl Definition<FullName> for TextSearchParser {
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.deleted_text_search_parser(key)
+        let deletion = base.deleted_text_search_parser(key)?;
+        Some((deletion.definition(), deletion.source()))
     }
 }
 
@@ -61,11 +62,22 @@ impl ParserCatalog {
         &mut self,
         id: TextSearchParserId,
         source: Option<&SourcePathWithSpan>,
-    ) {
-        if let Some((key, definition)) = self.0.by_id(id) {
-            self.0
-                .remove(&key.clone(), definition.clone(), source.cloned());
+    ) -> Result<(), AnalysisError> {
+        let Some((key, definition)) = self.0.by_id(id) else {
+            return Err(AnalysisError::unexpected_input_error(
+                "text search parser scheduled for removal is missing",
+            ));
+        };
+        if self
+            .0
+            .remove(&key.clone(), definition.clone(), source.cloned())
+            .is_none()
+        {
+            return Err(AnalysisError::unexpected_input_error(
+                "missing text search parser during removal",
+            ));
         }
+        Ok(())
     }
 
     pub(in crate::context) fn rename(
@@ -80,11 +92,9 @@ impl ParserCatalog {
         Ok(())
     }
 
-    pub(in crate::context) fn deleted(
-        &self,
-        name: &FullName,
-    ) -> Option<(&TextSearchParser, &Option<SourcePathWithSpan>)> {
-        self.0.deleted(name)
+    pub(crate) fn deleted(&self, name: &FullName) -> Option<TextSearchParserDeletion<'_>> {
+        let (definition, source) = self.0.deleted(name)?;
+        Some(TextSearchParserDeletion::new(definition, source))
     }
 
     #[cfg(not(test))]

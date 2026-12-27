@@ -26,7 +26,8 @@ use crate::{
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor,
-        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
+        SearchPathRead, SequenceInfoRead, TableInfoRead, TextSearchParserDeletion, TypeId,
+        TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
         operator_family_info::RegistrationIndex,
         ownership::ConfiguredRoles,
@@ -791,6 +792,10 @@ impl crate::context::TextSearchParserInfoRead for BaseContext {
     }
 
     fn text_search_parser_by_id(&self, _id: TextSearchParserId) -> Option<&TextSearchParser> {
+        None
+    }
+
+    fn deleted_text_search_parser(&self, _name: &FullName) -> Option<TextSearchParserDeletion<'_>> {
         None
     }
 }

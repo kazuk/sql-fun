@@ -942,10 +942,7 @@ macro_rules! forward_catalog_reads {
             fn deleted_text_search_parser(
                 &self,
                 name: &$crate::names::FullName,
-            ) -> Option<(
-                &$crate::catalog_objects::TextSearchParser,
-                &Option<$crate::sem::SourcePathWithSpan>,
-            )> {
+            ) -> Option<$crate::context::TextSearchParserDeletion<'_>> {
                 self.$catalog().deleted_text_search_parser(name)
             }
         }

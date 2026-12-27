@@ -18,9 +18,10 @@ use crate::{
         IndexInfoRead, MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead,
         OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext, ParserCatalog,
         RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog,
-        SourceAccessService, TableInfoRead, TableInfoWrite, TransformCatalog,
-        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
-        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
+        SourceAccessService, TableInfoRead, TableInfoWrite, TextSearchParserDeletion,
+        TransformCatalog, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
+        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
+        WrapperCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -693,6 +694,10 @@ impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Const
 
     fn text_search_parser_by_id(&self, id: TextSearchParserId) -> Option<&TextSearchParser> {
         self.text_search_parsers.by_id(id)
+    }
+
+    fn deleted_text_search_parser(&self, name: &FullName) -> Option<TextSearchParserDeletion<'_>> {
+        self.text_search_parsers.deleted(name)
     }
 }
 

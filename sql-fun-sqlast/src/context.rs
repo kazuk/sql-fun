@@ -84,7 +84,9 @@ pub use self::{
         TextSearchConfigurationInfoRead, TextSearchConfigurationInfoWrite,
     },
     text_search_dictionary_info::{TextSearchDictionaryInfoRead, TextSearchDictionaryInfoWrite},
-    text_search_parser_info::{TextSearchParserInfoRead, TextSearchParserInfoWrite},
+    text_search_parser_info::{
+        TextSearchParserDeletion, TextSearchParserInfoRead, TextSearchParserInfoWrite,
+    },
     text_search_template_info::{TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite},
     transformation_info::{TransformationInfoRead, TransformationInfoWrite},
     trigger_info::{

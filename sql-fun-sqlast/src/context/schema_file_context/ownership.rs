@@ -405,21 +405,21 @@ impl SchemaFileContext {
             OwnershipIdentity::ForeignDataWrapper(_)
             | OwnershipIdentity::ForeignServer(_)
             | OwnershipIdentity::TextSearchDictionary(_) => {
-                self.change_foreign_owner(identity, owner)
+                self.change_id_backed_owner(identity, owner)
             }
         }
         Ok(self)
     }
-    fn change_foreign_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        let mut definition = self.foreign_definition(identity);
+    fn change_id_backed_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
+        let mut definition = self.id_backed_definition(identity);
         definition.change_owner(owner);
         self.inner.catalog.ownership.insert(&definition);
     }
-    fn foreign_definition(&self, identity: &OwnershipIdentity) -> OwnedObjectDefinition {
+    fn id_backed_definition(&self, identity: &OwnershipIdentity) -> OwnedObjectDefinition {
         self.inner
             .catalog
             .exact_ownership(identity)
-            .expect("resolved foreign object has an ownership definition")
+            .expect("resolved ID-backed object has an ownership definition")
             .clone()
     }
     fn change_legacy_owner(
@@ -689,18 +689,18 @@ impl SchemaFileContext {
                 OwnershipIdentity::ForeignDataWrapper(_)
                 | OwnershipIdentity::ForeignServer(_)
                 | OwnershipIdentity::TextSearchDictionary(_) => {
-                    self.append_foreign_privilege(identity, declaration)
+                    self.append_id_backed_privilege(identity, declaration)
                 }
             }
         }
         self
     }
-    fn append_foreign_privilege(
+    fn append_id_backed_privilege(
         &mut self,
         identity: &OwnershipIdentity,
         declaration: &ObjectPrivilegeDeclaration,
     ) {
-        let mut definition = self.foreign_definition(identity);
+        let mut definition = self.id_backed_definition(identity);
         definition.append_privilege(declaration);
         self.inner.catalog.ownership.insert(&definition);
     }

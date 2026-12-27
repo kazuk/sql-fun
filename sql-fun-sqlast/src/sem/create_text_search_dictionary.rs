@@ -59,7 +59,7 @@ impl TextSearchDictionaryDefinition {
         &self.name
     }
 
-    /// Qualified name of the resolved template.
+    /// Qualified template name captured when the declaration was analyzed.
     pub const fn template(&self) -> &FullName {
         &self.template
     }

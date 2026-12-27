@@ -617,11 +617,13 @@ impl SchemaCatalog {
         namespace: &SchemaName,
     ) -> Result<(), RekeyError> {
         for id in dictionaries {
-            if let Some(dictionary) = self.text_search_dictionaries.by_id(id) {
-                let old = dictionary.name().clone();
-                self.text_search_dictionaries
-                    .rename(&old, &old.replace_schema(namespace))?;
-            }
+            let dictionary = self
+                .text_search_dictionaries
+                .by_id(id)
+                .ok_or(RekeyError::MissingSource)?;
+            let old = dictionary.name().clone();
+            self.text_search_dictionaries
+                .rename(&old, &old.replace_schema(namespace))?;
         }
         Ok(())
     }

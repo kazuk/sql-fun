@@ -77,6 +77,15 @@ impl DictionaryCatalog {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(in crate::context) fn deleted(
+        &self,
+        name: &FullName,
+    ) -> Option<(&TextSearchDictionaryDefinition, &Option<SourcePathWithSpan>)> {
+        self.0.deleted(name)
+    }
+
+    #[cfg(not(test))]
     pub(in crate::context) fn visit_local(
         &self,
         visit: &mut dyn FnMut(&TextSearchDictionaryDefinition),

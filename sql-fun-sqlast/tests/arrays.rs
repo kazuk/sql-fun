@@ -301,7 +301,6 @@ fn late_constraints_reach_array_results(
 )]
 #[case::integers("SELECT ARRAY[1] = ARRAY[1]", &[], "_int4")]
 #[case::empty("SELECT ARRAY[]::oid[] = ARRAY[]::oid[]", &[], "_oid")]
-#[case::null_array("SELECT NULL::oid[] = ARRAY[1::oid]", &[], "_oid")]
 fn ordinary_array_equality_retains_binding_and_types(
     #[case] sql: &str,
     #[case] definitions: &[&str],

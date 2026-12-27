@@ -719,6 +719,7 @@ enum RemovalStatement<'a> {
     DropProcedure(Option<&'a SourcePathWithSpan>),
     DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
+    DropSqliteTable(&'a SourcePathWithSpan),
     DropExtension(&'a DropExtension),
     DropIndex(&'a DropIndex),
     DropSchema(&'a DropSchema),
@@ -741,6 +742,7 @@ impl<'a> RemovalStatement<'a> {
             | Self::DropProcedure(source)
             | Self::DropCast(source) => source,
             Self::DropTable(statement) => statement.postgres_plan()?.source(),
+            Self::DropSqliteTable(source) => Some(source),
             Self::DropExtension(statement) => statement.source(),
             Self::DropIndex(statement) => statement.source(),
             Self::DropSchema(statement) => statement.source(),
@@ -760,7 +762,9 @@ impl<'a> RemovalStatement<'a> {
             Self::DropEventTrigger(_) => RemovalCause::EventTrigger,
             Self::DropProcedure(_) => RemovalCause::procedure(),
             Self::DropCast(_) => RemovalCause::Cast,
-            Self::DropTable(_) => RemovalCause::Table(self.source_span().cloned()),
+            Self::DropTable(_) | Self::DropSqliteTable(_) => {
+                RemovalCause::Table(self.source_span().cloned())
+            }
             Self::DropExtension(_) => RemovalCause::Extension(self.source_span().cloned()),
             Self::DropIndex(_) => RemovalCause::Index(self.source_span().cloned()),
             Self::DropSchema(_) => RemovalCause::Schema(self.source_span().cloned()),
@@ -875,6 +879,13 @@ impl<'a> DependencyRemovalSource<'a> {
     pub(crate) const fn from_table_drop(statement: &'a DropTable) -> Self {
         Self {
             statement: RemovalStatement::DropTable(statement),
+            dependents: &[],
+        }
+    }
+
+    pub(crate) const fn from_sqlite_table_drop(source: &'a SourcePathWithSpan) -> Self {
+        Self {
+            statement: RemovalStatement::DropSqliteTable(source),
             dependents: &[],
         }
     }

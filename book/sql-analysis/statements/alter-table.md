@@ -546,7 +546,10 @@ and rejected operations. PostgreSQL supports table/column IF EXISTS,
 RESTRICT/CASCADE, repeated removals and combinations with supported column
 attributes. SQLite uses case-insensitive column lookup. It rejects removal of
 its final non-generated column or a column required by a retained key, index,
-CHECK or trigger on the same table. Analysis can miss references in
+CHECK or trigger on the same table. SQLite can detect index dependencies when
+the caller supplies index metadata explicitly. Analysis of SQLite `CREATE INDEX`
+and `DROP INDEX` statements is tracked in
+[#552](https://github.com/kazuk/sql-fun/issues/552). Analysis can miss references in
 [views](https://github.com/kazuk/sql-fun/issues/1814) or
 [triggers on other tables](https://github.com/kazuk/sql-fun/issues/1815).
 An inline CHECK on the removed SQLite column is

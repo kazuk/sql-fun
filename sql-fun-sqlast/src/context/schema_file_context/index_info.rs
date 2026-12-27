@@ -107,6 +107,107 @@ mod test_index_removal {
     };
     use std::path::Path;
 
+    // Exercise SQLite registration, owner lookup and removal across catalog layers.
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_table_drop_removes_inherited_indexes_and_edges() -> testresult::TestResult {
+        use crate::{
+            StringSpan,
+            context::{
+                BaseParseContext, MutSourcePathWithSpan, TableInfoRead,
+                dependency::{DependencyIdentity, DependencyKind},
+            },
+            names::{ColumnName, TableName},
+            sem::{
+                CreateIndex, IndexElement, IndexElementCollection, IndexElementWithOrder,
+                ScalarConstExpr, SemScalarExpr, SortOrder, SourcePathWithSpan,
+            },
+        };
+
+        let table = FullName::with_schema("main", "t");
+        let mut parent = test_helpers::sqlite_schema(&["CREATE TABLE t(a,b,c)"])?;
+        let columns = IndexElementCollection::from_column_names(
+            &vec![ColumnName::from("A"), ColumnName::from("b")].into(),
+        );
+        let mut constant = IndexElementCollection::default();
+        constant.push(IndexElementWithOrder::new(
+            &IndexElement::from(&SemScalarExpr::literal(&ScalarConstExpr::new_integer(1))),
+            SortOrder::Asc,
+            &None,
+        ));
+        let id = parent.get_table_impl(&table).unwrap().id();
+        let cases = [
+            (
+                FullName::with_schema("main", "ix"),
+                columns,
+                vec![
+                    DependencyIdentity::TableColumn(id, ColumnName::from("a")),
+                    DependencyIdentity::TableColumn(id, ColumnName::from("b")),
+                ],
+            ),
+            (
+                FullName::with_schema("main", "ix_const"),
+                constant,
+                vec![DependencyIdentity::Table(id)],
+            ),
+        ];
+        for (name, keys, _) in &cases {
+            parent = parent.apply_create_index(&CreateIndex::new(
+                name,
+                &TableName::from(table.clone()),
+                keys,
+            ))?;
+        }
+        let owned = parent.indexes_for_table_id(id);
+        assert_eq!(owned.len(), cases.len());
+        for (name, _, _) in &cases {
+            assert_eq!(owned.iter().filter(|index| index.name() == name).count(), 1);
+        }
+
+        let parent = parent.freeze();
+        let mut context = test_helpers::child(&parent);
+        let source = SourcePathWithSpan::new("sqlite-drop.sql", &StringSpan::new(3, 12));
+        context.set_source_path_with_span(&source);
+        let dropped = test_helpers::sqlite(context, "DROP TABLE t")?.into_context();
+        assert!(dropped.get_table_by_id(id).is_none());
+        assert!(parent.get_table_by_id(id).is_some());
+        for (name, _, targets) in &cases {
+            let index_id = parent.get_index_impl(name).unwrap().id();
+            let identity = DependencyIdentity::Index(index_id);
+            assert!(dropped.get_index_impl(name).is_none());
+            assert!(dropped.get_index_by_id(index_id).is_none());
+            assert!(parent.get_index_by_id(index_id).is_some());
+            assert!(dropped.dependency_targets(&identity).is_empty());
+            assert_eq!(parent.dependency_targets(&identity), targets);
+            for target in targets {
+                assert_eq!(
+                    parent
+                        .registered_dependents(target)
+                        .iter()
+                        .filter(|edge| {
+                            edge.dependent() == &identity && edge.kind() == DependencyKind::Owned
+                        })
+                        .count(),
+                    1
+                );
+                assert!(
+                    dropped
+                        .registered_dependents(target)
+                        .iter()
+                        .all(|edge| edge.dependent() != &identity)
+                );
+            }
+            let (_, deletion) = dropped.inner.catalog.indexes.deleted(name).unwrap();
+            let RemovalCause::Table(Some(location)) = &deletion.cause else {
+                panic!("expected index removal to retain the table drop location");
+            };
+            assert_eq!(location.source_path(), source.source_path());
+            assert_eq!(location.span().offset(), source.span().offset());
+            assert_eq!(location.span().len(), source.span().len());
+        }
+        Ok(())
+    }
+
     #[rstest::rstest]
     #[case::direct("DROP INDEX public.ix", true)]
     #[case::dependent("DROP TABLE public.items", false)]
@@ -145,11 +246,49 @@ mod test_index_removal {
 
 impl SchemaFileContext {
     pub(super) fn store_created_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
-        if self.dialect() == Dialect::postgres() {
+        if self.dialect() == Dialect::postgres() || self.dialect() == Dialect::sqlite() {
             self.register_index_dependencies(index)?;
         }
         self.inner.catalog.store_index(index);
         Ok(())
+    }
+
+    fn register_sqlite_index_ownership(&mut self, index: &Index, columns: Vec<DependencyIdentity>) {
+        let Some(id) = index.target().table_id() else {
+            return;
+        };
+        let Some((_, table)) = self.get_table_by_id(id) else {
+            return;
+        };
+        let mut seen = HashSet::new();
+        let mut targets: Vec<_> = columns
+            .into_iter()
+            .filter_map(|target| {
+                let DependencyIdentity::TableColumn(owner, column) = target else {
+                    return None;
+                };
+                if owner != id {
+                    return None;
+                }
+                let name = table.find_column(&column, true)?.name().as_ref()?;
+                Some(DependencyIdentity::TableColumn(id, name.clone()))
+            })
+            .filter(|target| seen.insert(target.clone()))
+            .collect();
+        if targets.is_empty() {
+            targets.push(DependencyIdentity::Table(id));
+        }
+        let action = Arc::new(OwnedIndex::new(index.id()));
+        for target in targets {
+            self.register_dependency(
+                target,
+                DependencyRegistration::new(
+                    DependencyIdentity::Index(index.id()),
+                    DependencyKind::Owned,
+                    action.clone(),
+                ),
+            );
+        }
     }
 
     pub(super) fn register_partition_index(&mut self, index: &Index) {
@@ -172,6 +311,10 @@ impl SchemaFileContext {
             types: Vec::new(),
         };
         index.visit_references(&mut references)?;
+        if self.dialect() == Dialect::sqlite() {
+            self.register_sqlite_index_ownership(index, references.columns);
+            return Ok(());
+        }
         let owner = match (index.target().table_id(), index.owning_constraint()) {
             (Some(id), Some(name)) => Some(DependencyIdentity::Constraint(id, name.into())),
             _ => None,

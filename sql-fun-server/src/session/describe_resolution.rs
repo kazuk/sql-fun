@@ -8,8 +8,8 @@ use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{
-        Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language, Rule, Schema, Sequence,
-        Table, Trigger, Type, View,
+        AccessMethod, Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language, Rule,
+        Schema, Sequence, Table, Trigger, Type, View,
     },
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
@@ -17,10 +17,10 @@ use ::sql_fun_sqlast::{
     },
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodDefinition, BinaryOperatorDefinition, Kind as RelationKind,
-        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorKind, OverloadVariant,
-        RuleIdentity, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeReference, UnaryOperatorDefinition,
+        BinaryOperatorDefinition, Kind as RelationKind, OperatorClassDefinition, OperatorFamily,
+        OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
+        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
+        TypeReference, UnaryOperatorDefinition,
     },
 };
 
@@ -41,7 +41,7 @@ pub(super) enum ResolvedTarget<'a> {
     Extension(&'a str, ExtensionDefinition<'a>),
     ForeignDataWrapper(ForeignDataWrapperId, &'a ForeignDataWrapper),
     ForeignServer(&'a ForeignServerBinding),
-    AccessMethod(&'a AccessMethodDefinition),
+    AccessMethod(&'a AccessMethod),
     TextSearchTemplate(&'a TextSearchTemplateDefinition),
     TextSearchDictionary(&'a TextSearchDictionaryDefinition),
     Routine(RoutineKind, &'a FullName, ResolvedRoutine),

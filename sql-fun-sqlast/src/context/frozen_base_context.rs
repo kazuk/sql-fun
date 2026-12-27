@@ -785,7 +785,7 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().access_method_can_exclude(name)
             }
 
-            fn access_method(&self, name: &str) -> Option<&crate::sem::AccessMethodDefinition> {
+            fn access_method(&self, name: &str) -> Option<&crate::catalog_objects::AccessMethod> {
                 self.$catalog().access_method(name)
             }
         }

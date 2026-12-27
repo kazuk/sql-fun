@@ -10,24 +10,22 @@ use ::sql_fun_server_api::payloads::{
     DescribeReference,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::AccessMethod,
     context::{
         BaseParseContext,
         dependency::{DependencyEdge, DependencyIdentity},
     },
-    sem::{AccessMethodDefinition, AccessMethodKind},
+    sem::AccessMethodKind,
 };
 
 pub(super) struct AccessMethodTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,
-    method: &'a AccessMethodDefinition,
+    method: &'a AccessMethod,
 }
 
 impl<'a> AccessMethodTarget<'a> {
-    pub(super) fn new(
-        catalog: &'a dyn BaseParseContext,
-        method: &'a AccessMethodDefinition,
-    ) -> Self {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, method: &'a AccessMethod) -> Self {
         Self {
             catalog,
             identity: DependencyIdentity::AccessMethod(method.name().to_owned()),

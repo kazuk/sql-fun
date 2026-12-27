@@ -1,4 +1,4 @@
-use crate::sem::AccessMethodDefinition;
+use crate::{catalog_objects::AccessMethod, sem::AccessMethodDefinition};
 
 /// Reads from the effective database-wide access-method catalog.
 pub trait AccessMethodInfoRead {
@@ -8,7 +8,7 @@ pub trait AccessMethodInfoRead {
     }
 
     /// Look up an access method by its normalized SQL identifier.
-    fn access_method(&self, _name: &str) -> Option<&AccessMethodDefinition> {
+    fn access_method(&self, _name: &str) -> Option<&AccessMethod> {
         None
     }
 }

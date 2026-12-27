@@ -5,8 +5,8 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
-        Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable, Function, Index,
-        Operator, Rule, Sequence, Table, Trigger, Type, View,
+        AccessMethod, Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable,
+        Function, Index, Operator, Rule, Sequence, Table, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -58,7 +58,7 @@ pub struct TestContext<Constraints> {
     ownership: OwnershipCatalog,
     transforms: TransformCatalog,
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
-    access_methods: HashMap<String, AccessMethodDefinition>,
+    access_methods: HashMap<String, AccessMethod>,
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_parsers: HashMap<FullName, TextSearchParserDefinition>,
     text_search_configurations: HashMap<FullName, TextSearchConfigurationDefinition>,
@@ -661,7 +661,7 @@ impl crate::context::OperatorFamilyInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::AccessMethodInfoRead for TestContext<Constraints> {
-    fn access_method(&self, name: &str) -> Option<&AccessMethodDefinition> {
+    fn access_method(&self, name: &str) -> Option<&AccessMethod> {
         self.access_methods.get(name)
     }
 }
@@ -706,8 +706,9 @@ impl<Constraints> crate::context::TextSearchDictionaryInfoRead for TestContext<C
 
 impl crate::context::AccessMethodInfoWrite for TestParseContext {
     fn register_access_method(mut self, definition: &AccessMethodDefinition) -> Self {
+        let method = AccessMethod::from_definition(definition, &self);
         self.access_methods
-            .insert(definition.name().to_owned(), definition.clone());
+            .insert(definition.name().to_owned(), method);
         self
     }
 }

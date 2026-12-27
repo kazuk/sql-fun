@@ -58,8 +58,8 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, ForeignTable, Function, Index, Language, Operator, Rule, Schema, Sequence, Table,
-        Trigger, View,
+        AccessMethod, Cast, ForeignTable, Function, Index, Language, Operator, Rule, Schema,
+        Sequence, Table, Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -186,7 +186,7 @@ pub(super) struct SchemaCatalog {
     user_mappings: MappingCatalog,
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
-    access_methods: std::collections::HashMap<String, Option<AccessMethodDefinition>>,
+    access_methods: std::collections::HashMap<String, Option<AccessMethod>>,
     conversions: conversion_info::ConversionLayer,
     text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParserDefinition>>,
     text_search_templates:
@@ -1178,7 +1178,7 @@ impl crate::context::AccessMethodInfoRead for SchemaCatalog {
         }
     }
 
-    fn access_method(&self, name: &str) -> Option<&AccessMethodDefinition> {
+    fn access_method(&self, name: &str) -> Option<&AccessMethod> {
         if let Some(definition) = self.access_methods.get(name) {
             definition.as_ref()
         } else {
@@ -1197,14 +1197,12 @@ impl SchemaFileContext {
 
 impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
     fn register_access_method(mut self, definition: &AccessMethodDefinition) -> Self {
-        self.inner.catalog.access_methods.insert(
-            definition.name().to_owned(),
-            Some(
-                definition
-                    .clone()
-                    .with_builtin_snapshot(self.inner.builtin_snapshot),
-            ),
-        );
+        let method = AccessMethod::from_definition(definition, &self)
+            .with_builtin_snapshot(self.inner.builtin_snapshot);
+        self.inner
+            .catalog
+            .access_methods
+            .insert(definition.name().to_owned(), Some(method));
         self.register_dependency(
             DependencyIdentity::opaque(definition.handler()),
             DependentAccessMethod::registration(definition.name(), DependencyKind::Normal),

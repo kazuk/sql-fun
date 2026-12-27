@@ -150,7 +150,7 @@ impl CreateFunction {
             if let Some(previous) =
                 Function::previous_declaration(&candidate, &existing, &candidates)
             {
-                if !self.replace() || !candidate.can_replace(previous) {
+                if !self.replace() || !previous.can_be_replaced_by(&candidate) {
                     let span = context
                         .get_source_path_with_span()
                         .map_or(StringSpan::default(), |source| *source.span());

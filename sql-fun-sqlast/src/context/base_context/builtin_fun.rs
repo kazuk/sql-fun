@@ -498,7 +498,7 @@ impl PgBuiltInFunctions {
         }
         let col_defs = details.first().map(|detail| detail.output_columns(types));
 
-        Function::from_definition(CreateFunction::new(
+        Function::from_definition(&CreateFunction::new(
             &FullName::with_schema("pg_catalog", local_name),
             &variants,
             &col_defs,

@@ -97,7 +97,7 @@ impl ProcedureAttribute {
         }
     }
 
-    pub(super) fn apply_to(&self, definition: &mut ProcedureMetadata) {
+    pub(crate) fn apply_to(&self, definition: &mut ProcedureMetadata) {
         match self {
             Self::SecurityDefiner(enabled) => definition.set_procedure_security_definer(*enabled),
             Self::Set(name, value) => definition.set_procedure_setting(name, value),

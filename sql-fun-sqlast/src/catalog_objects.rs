@@ -2,6 +2,7 @@
 
 mod access_method;
 mod cast;
+mod conversion;
 mod event_trigger;
 mod foreign_data_wrapper;
 mod foreign_server;
@@ -22,6 +23,7 @@ mod view;
 pub use self::{
     access_method::AccessMethod,
     cast::Cast,
+    conversion::Conversion,
     event_trigger::EventTrigger,
     foreign_data_wrapper::ForeignDataWrapper,
     foreign_server::ForeignServer,

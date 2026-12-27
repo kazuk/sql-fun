@@ -833,7 +833,7 @@ macro_rules! forward_catalog_reads {
             fn conversion(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::ConversionDefinition> {
+            ) -> Option<&crate::catalog_objects::Conversion> {
                 self.$catalog().conversion(name)
             }
 

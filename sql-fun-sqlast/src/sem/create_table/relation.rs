@@ -1617,21 +1617,19 @@ impl CreateTable {
         let mut indexes = context.indexes_for_table_id(*parent);
         indexes.sort_unstable_by_key(|index| index.id());
         for index in indexes {
-            let Some(mut constraint) = index
-                .owning_constraint()
-                .and_then(|owner| table.catalog_constraint(owner))
-                .filter(|key| matches!(key, Constraint::PrimaryKey(_) | Constraint::Unique(_)))
-                .cloned()
-            else {
-                continue;
-            };
-            let name = index.partition_name(&destination, Some(&constraint), context, |name| {
-                self.catalog_constraint(name.name().as_str()).is_some()
-            });
-            let name = name.name().as_str();
-            constraint.bind_partition_index(name, IndexId::next(), index.id());
-            names.reserve(name);
-            self.record_declared_constraint(&constraint)?;
+            if let Some(owner) = index.owning_constraint()
+                && let Some(constraint @ (Constraint::PrimaryKey(_) | Constraint::Unique(_))) =
+                    table.catalog_constraint(owner)
+            {
+                let name = index.partition_name(&destination, Some(constraint), context, |name| {
+                    self.catalog_constraint(name.name().as_str()).is_some()
+                });
+                let name = name.name().as_str();
+                let mut constraint = constraint.clone();
+                constraint.bind_partition_index(name, IndexId::next(), index.id());
+                names.reserve(name);
+                self.record_declared_constraint(&constraint)?;
+            }
         }
         Ok(())
     }

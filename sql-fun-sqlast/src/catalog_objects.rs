@@ -1,5 +1,6 @@
 //! Installed catalog state.
 
+mod access_method;
 mod cast;
 mod event_trigger;
 mod foreign_data_wrapper;
@@ -19,6 +20,7 @@ mod user_mapping;
 mod view;
 
 pub use self::{
+    access_method::AccessMethod,
     cast::Cast,
     event_trigger::EventTrigger,
     foreign_data_wrapper::ForeignDataWrapper,

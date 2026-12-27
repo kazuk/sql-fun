@@ -1,20 +1,19 @@
 //! Direct, target-side catalog dependency registrations.
 
 use crate::{
-    catalog_objects::Table,
+    catalog_objects::{AccessMethod, Table},
     context::{
         BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext, SchemaFileContext,
     },
     identifier::CanonicalIdentifier,
     names::{ColumnName, ConstraintName, FullName},
     sem::{
-        AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnDrop, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence, DropTable,
-        DropView, ForeignTableId, IndexId, LanguageDefinition, OperatorClassDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RemovalCause,
-        RuleIdentity, SequenceId, SourcePathWithSpan, TableId, TextSearchConfigurationId,
-        TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
-        ViewId,
+        AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, DropExtension,
+        DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView, ForeignTableId,
+        IndexId, LanguageDefinition, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
+        SourcePathWithSpan, TableId, TextSearchConfigurationId, TransformIdentity, TriggerIdentity,
+        TypeReference, UserMappingIdentity, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -468,7 +467,7 @@ impl DependencyIdentity {
                 .is_some_and(OperatorFamily::is_system_required),
             Self::AccessMethod(name) => context
                 .access_method(name)
-                .is_some_and(AccessMethodDefinition::is_builtin),
+                .is_some_and(AccessMethod::is_builtin),
             _ => false,
         }
     }

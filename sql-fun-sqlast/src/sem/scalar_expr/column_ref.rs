@@ -666,6 +666,7 @@ impl ColumnReferenceExpr {
         visitor: &mut V,
         kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
+        visitor.column_reference(self)?;
         match self {
             Self::ForeignColumn(id, _) => {
                 visitor.schema_foreign_column(*id, self.get_column_name())?

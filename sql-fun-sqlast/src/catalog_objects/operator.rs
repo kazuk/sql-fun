@@ -1,16 +1,26 @@
 //! Installed operator overloads.
+#[cfg(test)]
+use crate::sem::OperatorDefinition;
+
 use crate::{
     context::ParseContext,
     sem::{
-        BinaryOperatorDefinition, CreateOperator, OperatorDefinition, OperatorIdentity,
-        OperatorKind, OperatorLinks, TypeReference, UnaryOperatorDefinition,
+        BinaryOperatorDefinition, CreateOperator, OperatorIdentity, OperatorKind, OperatorLinks,
+        TypeReference, UnaryOperatorDefinition,
     },
 };
 
 /// Overloads stored together under one catalog name and operand placement.
 #[derive(Debug, Clone)]
 pub struct Operator {
-    definition: OperatorDefinition,
+    entries: OperatorEntries,
+}
+
+#[derive(Debug, Clone)]
+enum OperatorEntries {
+    Binary(Vec<BinaryOperatorDefinition>),
+    LeftUnary(Vec<UnaryOperatorDefinition>),
+    RightUnary(Vec<UnaryOperatorDefinition>),
 }
 
 impl Operator {
@@ -18,26 +28,66 @@ impl Operator {
         statement: &'a CreateOperator,
         _context: &impl ParseContext,
     ) -> Option<(&'a OperatorIdentity, Self)> {
-        let (identity, definition) = statement.definition()?;
-        Some((identity, Self { definition }))
+        let (identity, result, strict) = statement.catalog_inputs()?;
+        let operands = identity.operands();
+        let operator = if let Some(left) = operands.left() {
+            Self::binary(&[BinaryOperatorDefinition::new(
+                left,
+                operands.right(),
+                result,
+                strict,
+            )])
+        } else {
+            Self::right_unary(&[UnaryOperatorDefinition::new(
+                operands.right(),
+                result,
+                strict,
+            )])
+        };
+        Some((identity, operator))
     }
 
     #[cfg(test)]
-    pub(crate) const fn from_definition(definition: OperatorDefinition) -> Self {
-        Self { definition }
+    pub(crate) fn from_definition(definition: OperatorDefinition) -> Self {
+        let entries = match definition {
+            OperatorDefinition::Binary(entries) => OperatorEntries::Binary(entries),
+            OperatorDefinition::LeftUnary(entries) => OperatorEntries::LeftUnary(entries),
+            OperatorDefinition::RightUnary(entries) => OperatorEntries::RightUnary(entries),
+        };
+        Self { entries }
     }
 
     /// Operand placement shared by these overloads.
     #[must_use]
     pub const fn kind(&self) -> OperatorKind {
-        self.definition.kind()
+        match &self.entries {
+            OperatorEntries::Binary(_) => OperatorKind::Binary,
+            OperatorEntries::LeftUnary(_) => OperatorKind::LeftUnary,
+            OperatorEntries::RightUnary(_) => OperatorKind::RightUnary,
+        }
     }
 
     pub(crate) fn visit_operands(
         &self,
-        visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),
+        mut visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),
     ) {
-        self.definition.visit_operands(visit)
+        match &self.entries {
+            OperatorEntries::Binary(entries) => {
+                for entry in entries {
+                    visit(Some(entry.left_arg_type()), Some(entry.right_arg_type()));
+                }
+            }
+            OperatorEntries::LeftUnary(entries) => {
+                for entry in entries {
+                    visit(Some(entry.arg_type()), None);
+                }
+            }
+            OperatorEntries::RightUnary(entries) => {
+                for entry in entries {
+                    visit(None, Some(entry.arg_type()));
+                }
+            }
+        }
     }
 
     pub(crate) fn visit_declarations(
@@ -49,8 +99,8 @@ impl Operator {
             Option<&OperatorLinks>,
         ),
     ) {
-        match &self.definition {
-            OperatorDefinition::Binary(entries) => {
+        match &self.entries {
+            OperatorEntries::Binary(entries) => {
                 for entry in entries {
                     visit(
                         Some(entry.left_arg_type()),
@@ -60,7 +110,7 @@ impl Operator {
                     );
                 }
             }
-            OperatorDefinition::LeftUnary(entries) => {
+            OperatorEntries::LeftUnary(entries) => {
                 for entry in entries {
                     visit(
                         Some(entry.arg_type()),
@@ -70,7 +120,7 @@ impl Operator {
                     );
                 }
             }
-            OperatorDefinition::RightUnary(entries) => {
+            OperatorEntries::RightUnary(entries) => {
                 for entry in entries {
                     visit(
                         None,
@@ -84,7 +134,12 @@ impl Operator {
     }
 
     pub(crate) const fn is_empty(&self) -> bool {
-        self.definition.is_empty()
+        match &self.entries {
+            OperatorEntries::Binary(entries) => entries.is_empty(),
+            OperatorEntries::LeftUnary(entries) | OperatorEntries::RightUnary(entries) => {
+                entries.is_empty()
+            }
+        }
     }
 
     pub(crate) fn has_operands(
@@ -92,56 +147,80 @@ impl Operator {
         left: Option<&TypeReference>,
         right: Option<&TypeReference>,
     ) -> bool {
-        self.definition.has_operands(left, right)
+        match (&self.entries, left, right) {
+            (OperatorEntries::Binary(entries), Some(left), Some(right)) => entries
+                .iter()
+                .any(|entry| entry.left_arg_type() == left && entry.right_arg_type() == right),
+            (OperatorEntries::LeftUnary(entries), Some(arg), None)
+            | (OperatorEntries::RightUnary(entries), None, Some(arg)) => {
+                entries.iter().any(|entry| entry.arg_type() == arg)
+            }
+            _ => false,
+        }
     }
 
     /// Install binary overloads.
     #[must_use]
     pub fn binary(entries: &[BinaryOperatorDefinition]) -> Self {
         Self {
-            definition: OperatorDefinition::binary(entries),
+            entries: OperatorEntries::Binary(entries.to_vec()),
         }
     }
 
     /// Borrow the binary overloads if present.
     #[must_use]
     pub const fn as_binary(&self) -> Option<&[BinaryOperatorDefinition]> {
-        self.definition.as_binary()
+        match &self.entries {
+            OperatorEntries::Binary(entries) => Some(entries.as_slice()),
+            _ => None,
+        }
     }
 
     pub(crate) const fn as_binary_mut(&mut self) -> Option<&mut Vec<BinaryOperatorDefinition>> {
-        self.definition.as_binary_mut()
+        match &mut self.entries {
+            OperatorEntries::Binary(entries) => Some(entries),
+            _ => None,
+        }
     }
 
     /// Install left unary overloads.
     #[must_use]
     pub fn left_unary(entries: &[UnaryOperatorDefinition]) -> Self {
         Self {
-            definition: OperatorDefinition::left_unary(entries),
+            entries: OperatorEntries::LeftUnary(entries.to_vec()),
         }
     }
 
     /// Borrow the left unary overloads if present.
     #[must_use]
     pub const fn as_left_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
-        self.definition.as_left_unary()
+        match &self.entries {
+            OperatorEntries::LeftUnary(entries) => Some(entries.as_slice()),
+            _ => None,
+        }
     }
 
     /// Install right unary overloads.
     #[must_use]
     pub fn right_unary(entries: &[UnaryOperatorDefinition]) -> Self {
         Self {
-            definition: OperatorDefinition::right_unary(entries),
+            entries: OperatorEntries::RightUnary(entries.to_vec()),
         }
     }
 
     /// Borrow the right unary overloads if present.
     #[must_use]
     pub const fn as_right_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
-        self.definition.as_right_unary()
+        match &self.entries {
+            OperatorEntries::RightUnary(entries) => Some(entries.as_slice()),
+            _ => None,
+        }
     }
 
     pub(crate) const fn as_right_unary_mut(&mut self) -> Option<&mut Vec<UnaryOperatorDefinition>> {
-        self.definition.as_right_unary_mut()
+        match &mut self.entries {
+            OperatorEntries::RightUnary(entries) => Some(entries),
+            _ => None,
+        }
     }
 }

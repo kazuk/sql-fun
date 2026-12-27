@@ -10,9 +10,9 @@ use crate::{
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, DropExtension,
         DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView, ForeignTableId,
-        IndexId, LanguageDefinition, OperatorClassDefinition, OperatorClassId, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity,
-        SequenceId, SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
+        IndexId, LanguageDefinition, OperatorClassId, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
+        SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
         TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
         ViewId,
     },
@@ -118,7 +118,7 @@ pub enum DependencyIdentity {
     ForeignServer(ForeignServerId),
     /// A mapping identified by server and local principal.
     UserMapping(UserMappingIdentity),
-    /// A PostgreSQL operator class qualified by name and index access method.
+    /// An immutable master operator class qualified by name and index access method.
     OperatorClass(FullName, String),
     /// One SQL-defined operator class creation.
     BoundOperatorClass(OperatorClassId),
@@ -462,9 +462,9 @@ impl DependencyIdentity {
             Self::Collation(name) => context
                 .collation_definition(name)
                 .is_some_and(|definition| definition.is_system_required(context)),
-            Self::OperatorClass(name, method) => context
-                .operator_class_definition(name, method)
-                .is_some_and(OperatorClassDefinition::is_system_required),
+            Self::OperatorClass(name, method) => {
+                context.master_operator_class(name, method).is_some()
+            }
             Self::OperatorFamily(key) => context
                 .operator_family(key)
                 .is_some_and(OperatorFamily::is_system_required),
@@ -472,6 +472,15 @@ impl DependencyIdentity {
                 .access_method(name)
                 .is_some_and(AccessMethod::is_builtin),
             _ => false,
+        }
+    }
+
+    /// Bind a class name at the SQL boundary.
+    pub fn operator_class(context: &dyn BaseParseContext, name: &FullName, method: &str) -> Self {
+        if let Some(id) = context.operator_class_id(name, method) {
+            Self::BoundOperatorClass(id)
+        } else {
+            Self::OperatorClass(name.clone(), method.to_owned())
         }
     }
 

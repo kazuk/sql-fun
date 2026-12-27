@@ -1713,15 +1713,17 @@ mod type_dependency_tests {
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
 
         let parent = parent.freeze();
-        let class = DependencyIdentity::OperatorClass(
-            FullName::with_schema("public", "mood_ops"),
-            "btree".to_owned(),
+        let class = DependencyIdentity::operator_class(
+            &parent,
+            &FullName::with_schema("public", "mood_ops"),
+            "btree",
         );
         let target = named_type("mood", true);
         assert_edge(&parent, &class, &target, DependencyKind::Normal);
-        let storage_class = DependencyIdentity::OperatorClass(
-            FullName::with_schema("public", "storage_ops"),
-            "gist".to_owned(),
+        let storage_class = DependencyIdentity::operator_class(
+            &parent,
+            &FullName::with_schema("public", "storage_ops"),
+            "gist",
         );
         assert_edge(&parent, &storage_class, &target, DependencyKind::Normal);
 
@@ -3995,10 +3997,7 @@ mod test_access_method_removal {
             "index_method",
         );
         let class = FullName::with_schema("public", "method_class");
-        let selected = parent.bind_type_dependency(&DependencyIdentity::OperatorClass(
-            class.clone(),
-            "index_method".into(),
-        ));
+        let selected = DependencyIdentity::operator_class(&parent, &class, "index_method");
         let index_id = DependencyIdentity::Index(parent.get_index_impl(&index).unwrap().id());
         assert!(parent.dependency_targets(&index_id).contains(&selected));
         let member = OwnershipIdentity::named(
@@ -4405,8 +4404,6 @@ mod test_operator_family_removal {
             OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, &name, "btree");
         let family = DependencyIdentity::OperatorFamily(key.clone());
         let extension = DependencyIdentity::Extension("family_probe".into());
-        let removed_class = DependencyIdentity::OperatorClass(name.clone(), "btree".into());
-        let preserved_class = DependencyIdentity::OperatorClass(class_name.clone(), "gist".into());
         let sort_members = [&loose_consumer, &class_consumer].map(|consumer| {
             DependencyIdentity::OperatorFamilySortMembers(Arc::new(
                 OperatorFamilySortIdentity::new(consumer, &key),
@@ -4432,6 +4429,8 @@ mod test_operator_family_removal {
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         assert_eq!(parent.extension_membership(&member), Some("family_probe"));
         let parent = parent.freeze();
+        let removed_class = DependencyIdentity::operator_class(&parent, &name, "btree");
+        let preserved_class = DependencyIdentity::operator_class(&parent, &class_name, "gist");
         let removed_identities = [&family, &extension, &removed_class]
             .into_iter()
             .chain(&sort_members);
@@ -4467,6 +4466,13 @@ mod test_operator_family_removal {
             .assert_deleted(&key, parent.operator_family(&key).unwrap(), &source);
         assert!(child.operator_family(&key).is_none());
         assert!(child.operator_class_definition(&name, "btree").is_none());
+        test_helpers::schema_creation_child(child.clone())
+            .catalog()
+            .operator_classes
+            .assert_deleted(
+                parent.operator_class_definition(&name, "btree").unwrap(),
+                &source,
+            );
         assert!(child.operator_family(&other_method).is_some());
         assert!(child.operator_family(&other_schema).is_some());
         assert_eq!(
@@ -4605,24 +4611,17 @@ impl DependentOperatorClass {
         context: &impl ParseContext,
     ) -> DependencyRegistration {
         Self::registration(
-            context.bind_type_dependency(&DependencyIdentity::OperatorClass(
-                name.clone(),
-                method.to_owned(),
-            )),
+            DependencyIdentity::operator_class(context, name, method),
             DependencyKind::Normal,
         )
     }
 
     pub(super) fn extension_registration(
         member: &OwnershipIdentityLegacy,
-        context: &impl ParseContext,
     ) -> Option<DependencyRegistration> {
         let method = member.access_method()?;
         Some(Self::registration(
-            context.bind_type_dependency(&DependencyIdentity::OperatorClass(
-                member.name().clone(),
-                method.to_owned(),
-            )),
+            DependencyIdentity::OperatorClass(member.name().clone(), method.to_owned()),
             DependencyKind::ExtensionMember,
         ))
     }
@@ -5293,8 +5292,11 @@ mod test_index_operator_classes {
             CREATE OPERATOR FAMILY f USING {method};
             CREATE OPERATOR CLASS c DEFAULT FOR TYPE integer USING {method} FAMILY f AS STORAGE integer;"))?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let class =
-            DependencyIdentity::OperatorClass(FullName::with_schema("public", "c"), method.into());
+        let class = DependencyIdentity::operator_class(
+            &context,
+            &FullName::with_schema("public", "c"),
+            method,
+        );
         let syntax = StatementNode::try_from_with_tokens(
             &SynBuilder::new().parse(create),
             &Default::default(),
@@ -5400,10 +5402,12 @@ mod test_index_operator_classes {
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let name = FullName::with_schema("public", "adopted");
         let table = FullName::with_schema("public", "t");
-        let class =
-            DependencyIdentity::OperatorClass(FullName::with_schema("public", "c"), "btree".into());
+        let class = DependencyIdentity::operator_class(
+            &context,
+            &FullName::with_schema("public", "c"),
+            "btree",
+        );
         let index = DependencyIdentity::Index(context.get_index_impl(&name).unwrap().id());
-        let class = context.bind_type_dependency(&class);
         assert!(context.dependency_targets(&index).contains(&class));
         assert_eq!(context.registered_dependents(&class)[0].dependent(), &index);
         assert!(

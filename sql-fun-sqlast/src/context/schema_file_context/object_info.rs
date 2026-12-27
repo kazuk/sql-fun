@@ -490,9 +490,7 @@ impl SchemaFileContext {
             ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
             ObjectKind::EVENT_TRIGGER => self.event_trigger_member(name),
             ObjectKind::ACCESS_METHOD => self.access_method_member(name),
-            ObjectKind::OPERATOR_CLASS => {
-                DependentOperatorClass::extension_registration(member, self)
-            }
+            ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
             ObjectKind::TEXT_SEARCH_PARSER => self.text_search_parser_member(name),
             ObjectKind::CONVERSION => self.conversion_member(name),

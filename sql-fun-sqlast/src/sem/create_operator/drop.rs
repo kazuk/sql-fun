@@ -2,7 +2,7 @@ use crate::{
     AstAndContextPair, ast,
     ast::DropBehavior,
     context::{
-        DependentOperator, ParseContext, SchemaFileContext,
+        BaseParseContext, DependentOperator, ParseContext, SchemaFileContext,
         dependency::{
             DependencyIdentity, DependencyRegistration, DependencyRemovalPlan,
             DependencyRemovalSource,
@@ -51,7 +51,11 @@ pub trait CascadeRemoval: std::fmt::Debug + Send + Sync {
     fn target(&self) -> CascadeTarget;
 
     /// Dependency diagnostic for RESTRICT, or absence for automatic removal.
-    fn restrict_problem(&self, name: Option<&FullName>) -> Option<String>;
+    fn restrict_problem(
+        &self,
+        name: Option<&FullName>,
+        context: &dyn BaseParseContext,
+    ) -> Option<String>;
 
     /// Class identities removed by a family action.
     fn operator_class_dependencies(&self) -> &[DependencyIdentity] {

@@ -376,6 +376,27 @@ mod test_schema_file_context {
     }
 }
 
+#[cfg(test)]
+impl SchemaFileContext {
+    pub(crate) fn assert_operator_class_deleted(
+        &self,
+        original: &OperatorClassDefinition,
+        source: &SourcePathWithSpan,
+    ) {
+        self.inner
+            .catalog
+            .operator_classes
+            .assert_deleted(original, source);
+    }
+
+    pub(crate) fn has_operator_class_tombstone(&self, name: &FullName, method: &str) -> bool {
+        self.inner
+            .catalog
+            .operator_classes
+            .has_tombstone(name, method)
+    }
+}
+
 impl SchemaFileContext {
     /// Recoverable problems collected by this layer, in reporting order.
     ///
@@ -1022,6 +1043,14 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
         entries
     }
 
+    fn master_operator_class(
+        &self,
+        name: &FullName,
+        method: &str,
+    ) -> Option<&OperatorClassDefinition> {
+        self.base.master_operator_class(name, method)
+    }
+
     fn operator_class_id(&self, name: &FullName, method: &str) -> Option<OperatorClassId> {
         self.operator_classes.id(name, method)
     }
@@ -1108,7 +1137,7 @@ impl SchemaCatalog {
         match identity {
             DependencyIdentity::BoundOperatorClass(id) => self.operator_classes.by_id(*id),
             DependencyIdentity::OperatorClass(name, method) => {
-                self.operator_class_definition(name, method)
+                self.base.master_operator_class(name, method)
             }
             _ => None,
         }
@@ -1467,12 +1496,8 @@ mod generated_inventory {
         let base = test_helpers::heavy::exclusion_operator_catalog()?;
         let name = test_helpers::name("ex");
         let index = DependencyIdentity::Index(base.get_index_impl(&name).unwrap().id());
-        let class = base
-            .catalog()
-            .bind_type_dependency(&DependencyIdentity::OperatorClass(
-                test_helpers::name("custom_ops"),
-                "btree".into(),
-            ));
+        let class =
+            DependencyIdentity::operator_class(&base, &test_helpers::name("custom_ops"), "btree");
         assert!(base.catalog().dependency_targets(&index).contains(&class));
         let base = base.freeze();
         let removed = test_helpers::apply(
@@ -2047,7 +2072,7 @@ impl BaseParseContext for SchemaCatalog {
             return &[];
         }
         if let DependencyIdentity::OperatorClass(name, method) = dependent
-            && self.operator_classes.get(name, method).is_none()
+            && self.base.master_operator_class(name, method).is_none()
         {
             return &[];
         }
@@ -2070,7 +2095,7 @@ impl BaseParseContext for SchemaCatalog {
             return &[];
         }
         if let DependencyIdentity::OperatorClass(name, method) = target
-            && self.operator_classes.get(name, method).is_none()
+            && self.base.master_operator_class(name, method).is_none()
         {
             return &[];
         }

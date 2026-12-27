@@ -58,7 +58,11 @@ impl CascadeRemoval for DependentView {
         CascadeTarget::View(self.0)
     }
 
-    fn restrict_problem(&self, name: Option<&FullName>) -> Option<String> {
+    fn restrict_problem(
+        &self,
+        name: Option<&FullName>,
+        _context: &dyn BaseParseContext,
+    ) -> Option<String> {
         let name = name?;
         Some(format!("view {name} depends on the operator"))
     }

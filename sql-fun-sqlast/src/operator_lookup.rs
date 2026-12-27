@@ -765,7 +765,7 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
             let definition = match class {
                 DependencyIdentity::BoundOperatorClass(id) => self.0.operator_class_by_id(*id),
                 DependencyIdentity::OperatorClass(name, method) => {
-                    self.0.operator_class_definition(name, method)
+                    self.0.master_operator_class(name, method)
                 }
                 _ => None,
             }?;

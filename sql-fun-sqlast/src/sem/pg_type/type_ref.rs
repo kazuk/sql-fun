@@ -1277,8 +1277,20 @@ mod canonical_type_tests {
 impl TypeReference {
     // This candidate set includes the pseudo-types accepted by the binary coercibility predicate.
     pub(crate) fn binary_coercion_targets(&self, context: &impl ParseContext) -> HashSet<Self> {
-        let mut targets = context.get_implicit_castable(self);
-        targets.extend(self.domain_base_type(context));
+        let mut targets = HashSet::new();
+        if let Some(source) = self.domain_base_type(context) {
+            // Binary coercibility checks exact declarations from the bound base
+            // type. Collect the matching source bucket in each layer and let
+            // that same predicate check masking and implicit eligibility.
+            let bound_source = source.bind_if_known(context);
+            let layers = std::iter::successors(Some(context.cast_declaration_layer()), |layer| {
+                layer.parent()
+            });
+            for layer in layers {
+                targets.extend(layer.local_cast_targets(&bound_source));
+            }
+            targets.insert(source);
+        }
         for name in [
             "any",
             "anyelement",

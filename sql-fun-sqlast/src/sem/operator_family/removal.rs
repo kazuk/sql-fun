@@ -2,7 +2,9 @@ use crate::sem::{OperatorClassId, SourcePathWithSpan};
 use std::collections::HashMap;
 
 use crate::{
-    context::{OperatorFamilyInfoRead, SchemaFileContext, dependency::DependencyIdentity},
+    context::{
+        BaseParseContext, OperatorFamilyInfoRead, SchemaFileContext, dependency::DependencyIdentity,
+    },
     names::FullName,
     sem::{
         AnalysisError, CascadeRemoval, CascadeTarget, OperatorIdentity,
@@ -25,12 +27,23 @@ impl CascadeRemoval for FamilyRemoval {
         CascadeTarget::OperatorFamily(self.family.clone(), Box::new(self.operator.clone()))
     }
 
-    fn restrict_problem(&self, _name: Option<&FullName>) -> Option<String> {
+    fn restrict_problem(
+        &self,
+        _name: Option<&FullName>,
+        context: &dyn BaseParseContext,
+    ) -> Option<String> {
         self.classes.first().map(|class| match class {
             DependencyIdentity::OperatorClass(name, _) => {
                 format!("operator class {name} depends on the operator")
             }
-            _ => "an operator class depends on the operator".to_owned(),
+            DependencyIdentity::BoundOperatorClass(id) => match context.operator_class_by_id(*id) {
+                Some(class) => format!(
+                    "operator class {} depends on the operator",
+                    class.qualified_name()
+                ),
+                None => "an operator class depends on the operator".to_owned(),
+            },
+            _ => unreachable!("family removal only records operator class identities"),
         })
     }
 

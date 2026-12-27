@@ -943,10 +943,11 @@ mod test_operator_family_move {
             Some("probe")
         );
         let mut replacement = schema_creation_child(parent.clone());
-        replacement
-            .inner
-            .catalog
-            .store_operator_family(&OperatorFamily::new(key.clone()));
+        let family = crate::catalog_objects::OperatorFamily::from_definition(
+            &OperatorFamily::new(key.clone()),
+            &replacement,
+        );
+        replacement.inner.catalog.store_operator_family(&family);
         assert_eq!(replacement.catalog().operator_families.checked_id(&key), id);
         assert!(replacement.operator_registrations(&operator).is_empty());
         assert_eq!(parent.operator_families().unwrap().checked_id(&key), id);

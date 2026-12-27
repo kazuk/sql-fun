@@ -9,6 +9,7 @@ use std::{
 };
 
 use crate::{
+    catalog_objects::OperatorFamily as InstalledFamily,
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, OperatorFamilyKey, TypeReference,
@@ -139,7 +140,7 @@ impl SeedFamily {
 pub(crate) fn load(
     path: &Path,
     bind: impl Fn(TypeReference) -> TypeReference,
-) -> Result<HashMap<OperatorFamilyKey, OperatorFamily>, AnalysisError> {
+) -> Result<HashMap<OperatorFamilyKey, InstalledFamily>, AnalysisError> {
     let invalid_seed = |error: &dyn std::fmt::Display| {
         AnalysisError::unexpected_input_error(&format!("{}: {error}", path.display()))
     };
@@ -152,7 +153,8 @@ pub(crate) fn load(
         let family = row
             .into_family(&mut types, &bind)
             .map_err(|error| invalid_seed(&error))?;
-        if families.insert(family.key.clone(), family).is_some() {
+        let family = InstalledFamily::from_seed(family);
+        if families.insert(family.key().clone(), family).is_some() {
             return Err(invalid_seed(&"duplicate operator family"));
         }
     }

@@ -12,11 +12,11 @@ use ::sql_fun_server_api::payloads::{
     DescribeOperatorFamilyMember, DescribeReference,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::OperatorFamily,
     context::{
         BaseParseContext,
         dependency::{DependencyEdge, DependencyIdentity},
     },
-    sem::OperatorFamily,
 };
 
 pub(super) struct OperatorFamilyTarget<'a> {

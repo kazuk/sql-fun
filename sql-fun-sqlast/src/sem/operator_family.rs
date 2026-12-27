@@ -7,7 +7,9 @@ mod removal;
 mod seed;
 
 pub use self::{alter::AlterOperatorFamily, drop::DropOperatorFamily};
-pub(crate) use self::{member::resolve_family_member, seed::load as load_operator_families};
+pub(crate) use self::{
+    member::resolve_family_member, removal::FamilyRemoval, seed::load as load_operator_families,
+};
 use crate::sem::OperatorClassId;
 
 use std::{collections::HashMap, sync::Arc};
@@ -91,6 +93,12 @@ impl OperatorFamily {
             if matches!(&member.owner, MemberOwner::Class(owner) if owner.as_ref() == name) {
                 member.owner = MemberOwner::BoundClass(id);
             }
+        }
+    }
+
+    pub(crate) fn remove_slots(&mut self, slots: &[FamilySlot]) {
+        for slot in slots {
+            self.members.remove(slot);
         }
     }
 
@@ -182,6 +190,11 @@ impl OperatorFamily {
 
     pub(crate) fn publish_validated_member(&mut self, slot: FamilySlot, member: FamilyMember) {
         self.members.insert(slot, member);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_slot(&self, slot: &FamilySlot) -> bool {
+        self.members.contains_key(slot)
     }
 
     #[cfg(test)]

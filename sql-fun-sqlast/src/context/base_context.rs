@@ -20,8 +20,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, Function, Index, Operator, OperatorClass, Schema, Sequence, Table, Trigger, Type,
-        View,
+        Cast, Function, Index, Operator, OperatorClass, OperatorFamily, Schema, Sequence, Table,
+        Trigger, Type, View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
@@ -35,8 +35,8 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
+        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamilyKey,
+        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
         PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
         TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
         ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,

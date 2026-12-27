@@ -2,6 +2,7 @@
 
 use crate::{
     ast::{CreateOperatorClass as Syntax, OperatorClassMember, TypeName},
+    catalog_objects::OperatorFamily as InstalledFamily,
     context::ParseContext,
     names::FullName,
     sem::{
@@ -222,13 +223,15 @@ impl CreateOperatorClass {
                 )?;
                 return Ok(None);
             };
-            return Ok(context.operator_family(&key).cloned());
+            return Ok(context
+                .operator_family(&key)
+                .map(InstalledFamily::snapshot_for_ddl));
         }
         let key = OperatorFamilyKey::new(name.clone(), method);
         Ok(Some(
             context
                 .operator_family(&key)
-                .cloned()
+                .map(InstalledFamily::snapshot_for_ddl)
                 .unwrap_or_else(|| OperatorFamily::new(key)),
         ))
     }

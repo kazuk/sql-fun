@@ -1,10 +1,10 @@
 use crate::{
-    catalog_objects::OperatorClass,
+    catalog_objects::{OperatorClass, OperatorFamily},
     context::type_info::TypeMap,
     names::FullName,
     sem::{
-        OperatorClassDefinition, OperatorClassId, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, TypeReference,
+        OperatorClassDefinition, OperatorClassId, OperatorFamily as FamilyDefinition,
+        OperatorFamilyKey, OperatorIdentity, TypeReference,
     },
 };
 
@@ -179,9 +179,9 @@ pub trait OperatorFamilyInfoWrite: Sized {
     fn publish_operator_class(
         self,
         class: &OperatorClassDefinition,
-        family: &OperatorFamily,
+        family: &FamilyDefinition,
     ) -> Self;
 
     /// Publish a validated complete family snapshot.
-    fn publish_operator_family(self, family: &OperatorFamily) -> Self;
+    fn publish_operator_family(self, family: &FamilyDefinition) -> Self;
 }

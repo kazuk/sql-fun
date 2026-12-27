@@ -366,7 +366,7 @@ mod test_search_registrations {
             "../../tests/operator-registration/families.json"
         ))?;
         let key = OperatorFamilyKey::new(FullName::with_schema("z", "grades"), "btree");
-        let original = base.operator_family(&key).unwrap().clone();
+        let original = base.operator_family(&key).unwrap().snapshot_for_ddl();
         let grade = TypeReference::from_full_name(FullName::with_schema("z", "grade"));
         let name = OperatorName::from_parts(Some("z"), "===");
         let named = OperatorIdentity::bound(&name, Some(&grade), &grade);

@@ -9,8 +9,8 @@ use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{
         AccessMethod, Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language,
-        OperatorClass, Rule, Schema, Sequence, Table, TextSearchDictionary, TextSearchTemplate,
-        Trigger, Type, View,
+        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchDictionary,
+        TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
@@ -18,9 +18,8 @@ use ::sql_fun_sqlast::{
     },
     names::{FullName, OperatorName},
     sem::{
-        BinaryOperatorDefinition, Kind as RelationKind, OperatorFamily, OperatorFamilyKey,
-        OperatorKind, OverloadVariant, RuleIdentity, TriggerIdentity, TypeReference,
-        UnaryOperatorDefinition,
+        BinaryOperatorDefinition, Kind as RelationKind, OperatorFamilyKey, OperatorKind,
+        OverloadVariant, RuleIdentity, TriggerIdentity, TypeReference, UnaryOperatorDefinition,
     },
 };
 

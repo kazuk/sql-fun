@@ -65,9 +65,7 @@ impl CascadeRemoval for FamilyRemoval {
                 "dependent operator family missing from catalog",
             );
         };
-        for slot in &self.slots {
-            family.members.remove(slot);
-        }
+        family.remove_slots(&self.slots);
         context.apply_operator_family_removal(&family, &self.classes, source);
         Ok(())
     }

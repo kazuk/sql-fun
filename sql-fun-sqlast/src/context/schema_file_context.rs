@@ -65,8 +65,9 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        AccessMethod, Cast, ForeignTable, Function, Index, Language, Operator, OperatorClass, Rule,
-        Schema, Sequence, Table, TextSearchParser, TextSearchTemplate, Trigger, View,
+        AccessMethod, Cast, ForeignTable, Function, Index, Language, Operator, OperatorClass,
+        OperatorFamily, Rule, Schema, Sequence, Table, TextSearchParser, TextSearchTemplate,
+        Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -94,13 +95,13 @@ use crate::{
         CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension, DropIndex,
         DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema, ExtensionMembershipChange,
         ImplicitChange, IndexId, InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange,
-        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorKind,
-        OperatorLinks, OverloadVariant as SemOverloadVariant, OwnedObjectDefinition,
-        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
-        RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
-        TriggerIdentity, TypeReference, TypeReferences, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, infer_from_catalog,
-        lookup_collation as conflict_masters_lookup_collation,
+        OperatorClassDefinition, OperatorFamily as FamilyDefinition, OperatorFamilyKey,
+        OperatorIdentity, OperatorKind, OperatorLinks, OverloadVariant as SemOverloadVariant,
+        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, RenameSchema, Role,
+        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
+        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, TypeReferences, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
+        infer_from_catalog, lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class,
         problem::{CreationProblem, TriggerProblem},
     },
@@ -1188,7 +1189,7 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
     fn publish_operator_class(
         mut self,
         class: &OperatorClassDefinition,
-        family: &OperatorFamily,
+        family: &FamilyDefinition,
     ) -> Self {
         let installed = OperatorClass::from_definition(class, &self);
         let id = self.inner.catalog.operator_classes.insert(installed);
@@ -1214,10 +1215,11 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         self.publish_operator_family(&family)
     }
 
-    fn publish_operator_family(mut self, family: &OperatorFamily) -> Self {
+    fn publish_operator_family(mut self, family: &FamilyDefinition) -> Self {
         let key = family.key();
         let creating = self.operator_family(key).is_none();
-        self.inner.catalog.store_operator_family(family);
+        let installed = OperatorFamily::from_definition(family, &self);
+        self.inner.catalog.store_operator_family(&installed);
         if creating {
             self.register_dependency(
                 DependencyIdentity::AccessMethod(key.method().to_owned()),

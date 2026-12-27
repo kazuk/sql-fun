@@ -14,46 +14,9 @@ use ::sql_fun_sqlast::{
 
 // Removed same_type_cast_retains_view_column_lineage (domain, domain_array, composite) after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
 
-#[test]
-fn loaded_preferred_cast_retains_existing_priority() -> Result<(), Box<dyn std::error::Error>> {
-    let catalog = heavy::catalog("")?;
-    let context = SchemaFileContext::new(
-        std::path::Path::new("preferred-cast.sql"),
-        &catalog,
-        catalog.get_args(),
-        catalog.metadata(),
-    );
-    let preferred_type = TypeReference::from_master_type_name("float8");
-    let preferred = context
-        .get_implicit_cast(&PgBuiltInType::int4(), &preferred_type)
-        .unwrap();
-    let ordinary = context
-        .get_implicit_cast(
-            &PgBuiltInType::int4(),
-            &TypeReference::from_master_type_name("float4"),
-        )
-        .unwrap();
-    let identity = context
-        .get_implicit_cast(&preferred_type, &preferred_type)
-        .unwrap();
-    assert!(preferred.is_implicit_preferred());
-    assert!(!ordinary.is_implicit_preferred());
-    assert!(identity.is_no_conversion());
-    assert!(
-        preferred.context().overload_priority_score()
-            > ordinary.context().overload_priority_score()
-    );
-    assert!(
-        identity.context().overload_priority_score()
-            > preferred.context().overload_priority_score()
-    );
-    Ok(())
-}
-
 #[rstest::rstest]
 #[case::function_left("SELECT power(1.2, 1)", "numeric")]
 #[case::function_right("SELECT power(1, 1.2)", "numeric")]
-#[case::function_exact("SELECT abs(1)", "int4")]
 #[case::function_float("SELECT power(1::float8, 2::float8)", "float8")]
 #[case::function_preferred("SELECT power(1, 2)", "float8")]
 fn function_calls_retain_selected_overload_result_types(

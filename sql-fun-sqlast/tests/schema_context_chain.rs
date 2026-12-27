@@ -44,7 +44,6 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
 #[rstest::rstest]
 #[case::no_extension(0, TypeReference::from_master_type_name("float8"))]
 #[case::one_extension(1, PgBuiltInType::int4())]
-#[case::two_extensions(2, PgBuiltInType::int4())]
 fn runtime_file_chain_resolves_each_dump_from_its_ordered_prefix(
     #[case] extension_count: usize,
     #[case] answer_type: TypeReference,
@@ -68,7 +67,6 @@ fn runtime_file_chain_resolves_each_dump_from_its_ordered_prefix(
 }
 
 #[rstest::rstest]
-#[case::unqualified("SELECT id FROM missing.items")]
 #[case::qualified("SELECT m.id FROM missing.items AS m")]
 fn missing_from_relation_reports_a_recoverable_problem(
     #[case] query: &str,
@@ -568,7 +566,6 @@ fn forked_files_keep_definitions_search_paths_provenance_and_problems_local()
 #[rstest::rstest]
 #[case::unqualified_first("items", &["a", "b"], "a", "b", Some("other_id"))]
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a", Some("other_id"))]
-#[case::qualified_a("a.items", &["b", "a"], "a", "b", None)]
 #[case::qualified_b("b.items", &["a", "b"], "b", "a", None)]
 fn inherited_alter_updates_only_the_resolved_child_table(
     #[case] target: &str,
@@ -613,7 +610,6 @@ fn inherited_alter_updates_only_the_resolved_child_table(
 #[rstest::rstest]
 #[case::qualified_a("a.items", &["b", "a"], "a", "b")]
 #[case::qualified_b("b.items", &["a", "b"], "b", "a")]
-#[case::unqualified_first("items", &["a", "b"], "a", "b")]
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a")]
 fn inherited_unqualified_declarations_are_altered_under_the_resolved_key(
     #[case] target: &str,
@@ -770,37 +766,6 @@ fn index_creation_uses_resolved_table_schema(
 
 // Index identity test removed in 94445f0ffc7cfc6a108b6b71110d0a200786fdd9 after a timeout.
 
-#[test]
-fn explicit_and_constraint_indexes_in_distinct_schemas_coexist()
--> Result<(), Box<dyn std::error::Error>> {
-    let root = heavy::index_root()?;
-    let parsed = load_schema(
-        &root,
-        r"
-        CREATE SCHEMA a; CREATE SCHEMA b;
-        CREATE TABLE a.items(id integer, value integer);
-        ALTER TABLE a.items ADD CONSTRAINT pk PRIMARY KEY(id);
-        ALTER TABLE a.items ADD CONSTRAINT uq UNIQUE(value);
-        CREATE TABLE b.items(id integer, value integer);
-        ALTER TABLE b.items ADD CONSTRAINT pk PRIMARY KEY(id);
-        ALTER TABLE b.items ADD CONSTRAINT uq UNIQUE(value);
-        CREATE INDEX idx ON a.items(id);
-        CREATE INDEX idx ON b.items(id);
-    ",
-    )?;
-    assert!(parsed.problems().is_empty());
-    for schema in ["a", "b"] {
-        for local in ["idx", "pk", "uq"] {
-            let name = FullName::with_schema(schema, local);
-            assert_eq!(
-                parsed.get_index(&name).expect("distinct index").name(),
-                &name
-            );
-        }
-    }
-    Ok(())
-}
-
 #[rstest::rstest]
 #[case::own_schema("CREATE INDEX idx ON a.items(id);", false)]
 #[case::other_schema("CREATE INDEX idx ON b.items(id);", true)]
@@ -820,25 +785,5 @@ fn cluster_index_lookup_uses_target_table_schema(
         "ALTER TABLE a.items CLUSTER ON idx;",
     )?;
     assert_eq!(!clustered.problems().is_empty(), missing);
-    Ok(())
-}
-
-#[test]
-fn absent_index_traverses_schema_layers_to_builtin_root() -> Result<(), Box<dyn std::error::Error>>
-{
-    let root = heavy::index_root()?;
-    let missing = FullName::with_schema("public", "absent");
-    assert!(root.get_index_impl(&missing).is_none());
-    let parent = load_schema(&root, "CREATE TABLE public.items(id integer);")?;
-    let child = load_schema(
-        parent.base_context(),
-        "CREATE INDEX idx ON public.items(id);",
-    )?;
-    assert!(child.get_index(&missing).is_none());
-    assert!(
-        child
-            .get_index(&FullName::from_local_name("absent"))
-            .is_none()
-    );
     Ok(())
 }

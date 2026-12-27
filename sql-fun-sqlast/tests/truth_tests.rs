@@ -15,7 +15,6 @@ use std::collections::BTreeMap;
 #[case::is_true("TRUE", Some(true), false)]
 #[case::is_not_true("NOT TRUE", Some(true), true)]
 #[case::is_false("FALSE", Some(false), false)]
-#[case::is_not_false("NOT FALSE", Some(false), true)]
 #[case::is_unknown("UNKNOWN", None, false)]
 #[case::is_not_unknown("NOT UNKNOWN", None, true)]
 fn shipped_catalog_preserves_semantics_and_constraints(

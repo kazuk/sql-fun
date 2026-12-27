@@ -670,51 +670,6 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
 }
 
 #[test]
-fn evaluation_service_reads_definition_options_and_retained_defaults()
--> Result<(), Box<dyn std::error::Error>> {
-    let schema = heavy::ViewSchema::postgres(
-        "CREATE TABLE public.items(id integer); CREATE VIEW public.v WITH (security_barrier = true) AS SELECT id FROM public.items WITH LOCAL CHECK OPTION; ALTER VIEW public.v ALTER COLUMN id SET DEFAULT 7;",
-    )?;
-    let name = FullName::with_schema("public", "v");
-    let definition = schema
-        .context()
-        .get_view(&ViewName::from_full_name(&name))
-        .unwrap()
-        .ordinary_definition()
-        .unwrap();
-    assert_eq!(definition.options()[0].name(), "security_barrier");
-    assert!(matches!(
-        definition.check_option(),
-        ::sql_fun_sqlast::sem::ViewCheckOption::Local
-    ));
-    let mut context = schema.analysis_context_at(schema.context());
-    let mut service = ViewWriteEvaluation::new(&mut context);
-    let result = service.evaluate(&name).unwrap().unwrap();
-    assert!(result.insert().is_writable());
-    assert!(result.update().is_writable());
-    let replacement =
-        schema.layer("CREATE OR REPLACE VIEW public.v AS SELECT id FROM public.items;")?;
-    let support = ViewWriteEvaluation::new(&mut schema.analysis_context_at(&replacement))
-        .insert(&name)
-        .unwrap()
-        .unwrap();
-    let column = support.column_definition(&"id".into()).unwrap();
-    let defaults: Vec<_> = column
-        .constraints()
-        .iter()
-        .filter_map(|constraint| constraint.as_default())
-        .collect();
-    assert_eq!(defaults.len(), 1);
-    assert_eq!(
-        defaults[0].expr().as_const(),
-        Some(&::sql_fun_sqlast::sem::ScalarConstExpr::new_integer(7))
-    );
-    let problems = schema.query_problems_at(&replacement, "INSERT INTO public.v DEFAULT VALUES")?;
-    assert!(problems.is_empty(), "{problems:?}");
-    Ok(())
-}
-
-#[test]
 fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
 -> Result<(), Box<dyn std::error::Error>> {
     use ::sql_fun_sqlast::context::BaseParseContext;

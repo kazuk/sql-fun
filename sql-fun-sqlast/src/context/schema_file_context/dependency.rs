@@ -5410,7 +5410,6 @@ mod test_index_operator_classes {
         Ok(())
     }
 
-
     // Commit ca56f28fcbc13311ef0ca62f993cd8b339c1e6fb removed the timed-out index identity test.
 }
 

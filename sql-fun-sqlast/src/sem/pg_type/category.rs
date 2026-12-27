@@ -25,6 +25,10 @@ impl TryFrom<char> for TypeCategory {
 }
 
 // PostgreSQL CREATE TYPE uses the leading character of the CATEGORY value.
+#[expect(
+    clippy::try_from_instead_of_from_str,
+    reason = "preserve the existing TryFrom conversion API under Clippy 1.101"
+)]
 impl TryFrom<&str> for TypeCategory {
     type Error = &'static str;
 

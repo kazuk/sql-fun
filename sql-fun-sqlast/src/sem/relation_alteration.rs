@@ -237,7 +237,12 @@ mod scheduled_table_tests {
         #[case] version: &str,
         #[case] change: &str,
     ) -> testresult::TestResult {
-        let context = test_helpers::seed("CREATE TABLE t(a integer)", version)?;
+        let context = test_helpers::seed(
+            "CREATE TABLESPACE one LOCATION '/catalog-fixture';
+             CREATE TABLESPACE two LOCATION '/catalog-fixture';
+             CREATE TABLE t(a integer)",
+            version,
+        )?;
         let result = test_helpers::checks_apply(
             context,
             &format!("ALTER TABLE t SET (custom=2), {change}"),
@@ -330,7 +335,10 @@ mod scheduled_table_tests {
 
     #[test]
     fn physical_settings() -> testresult::TestResult {
-        let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
+        let context = test_helpers::seed(
+            "CREATE TABLESPACE data LOCATION '/catalog-fixture'; CREATE TABLE t(a integer)",
+            "17",
+        )?;
         let result = test_helpers::checks_apply(
             context,
             "ALTER TABLE t SET UNLOGGED, SET TABLESPACE data, SET WITHOUT CLUSTER, SET WITHOUT OIDS, SET (custom=1, toast.custom=2), SET (custom=3), RESET (toast.custom)",
@@ -541,6 +549,33 @@ impl RelationAlteration {
     ) -> Result<SemAst, AnalysisError> {
         let requested = FullName::from_ast_name(ast.name())?;
         let tablespace = requested.name().as_str();
+        let Some(source_tablespace) = context.tablespace(tablespace).cloned() else {
+            context.report_analysis_problem(AnalysisProblem::Tablespace(format!(
+                "tablespace {tablespace:?} does not exist"
+            )))?;
+            return Ok(SemAst::alter_view(
+                &AlterView::move_all(Vec::new(), destination, source).rejected(
+                    ast,
+                    ViewAlterRejection::MissingTablespace(tablespace.to_owned()),
+                ),
+            ));
+        };
+        let Some(destination_id) = context.resolve_tablespace(Some(destination), false, None)?
+        else {
+            return Ok(SemAst::alter_view(
+                &AlterView::move_all(Vec::new(), destination, source).rejected(
+                    ast,
+                    ViewAlterRejection::MissingTablespace(destination.to_owned()),
+                ),
+            ));
+        };
+        if destination_id == source_tablespace.id() {
+            return Ok(SemAst::alter_view(&AlterView::move_all(
+                Vec::new(),
+                destination,
+                source,
+            )));
+        }
         let mut owners = Vec::new();
         for role in roles {
             let owner = OwnerSpecification::from_ast(role, context)?;
@@ -552,44 +587,32 @@ impl RelationAlteration {
             owners.push(owner);
         }
         let mut targets = Vec::new();
-        for name in context.tablespace_candidates(tablespace) {
-            let Some(view) = context.get_view_impl(&name) else {
-                continue;
+        let mut indeterminate = None;
+        source_tablespace.visit_members(context, &mut |member| {
+            let crate::catalog_objects::TablespaceMember::MaterializedView(view) = member else {
+                return;
             };
-            let Some(definition) = view.materialized_definition() else {
-                continue;
-            };
-            let in_space = definition.tablespace().map(|space| space == tablespace);
-            let owned = if owners.is_empty() {
-                Some(true)
-            } else if let Some(owner) = definition.owner()
-                && let Some(role) = owner.name()
-            {
-                if owners.iter().any(|owner| owner.name() == Some(role)) {
-                    Some(true)
-                } else if owners.iter().all(|owner| owner.name().is_some()) {
-                    Some(false)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            match (in_space, owned) {
-                (Some(false), _) | (_, Some(false)) => (),
-                (Some(true), Some(true)) => targets.push(view.id()),
-                _ => {
-                    context.report_analysis_problem(AnalysisProblem::query_analysis(
-                        sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
-                        &format!(
-                            "cannot determine tablespace or owner for materialized view {name}"
-                        ),
-                    ))?;
-                    let change = AlterView::move_all(targets, destination, source)
-                        .rejected(ast, ViewAlterRejection::Indeterminate(name));
-                    return Ok(SemAst::alter_view(&change));
-                }
+            if owners.is_empty() {
+                targets.push(view.id());
+                return;
             }
+            let owner = view.owner().and_then(OwnerSpecification::name);
+            if owner.is_some_and(|role| owners.iter().any(|owner| owner.name() == Some(role))) {
+                targets.push(view.id());
+            } else if owner.is_none() || owners.iter().any(|owner| owner.name().is_none()) {
+                indeterminate = context
+                    .get_view_by_id(view.id())
+                    .map(|(name, _)| name.clone());
+            }
+        });
+        if let Some(name) = indeterminate {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
+                &format!("cannot determine owner for materialized view {name}"),
+            ))?;
+            let change = AlterView::move_all(targets, destination, source)
+                .rejected(ast, ViewAlterRejection::Indeterminate(name));
+            return Ok(SemAst::alter_view(&change));
         }
         Ok(SemAst::alter_view(&AlterView::move_all(
             targets,
@@ -751,6 +774,17 @@ impl RelationAlteration {
                             .rejected(ast, ViewAlterRejection::InvalidAction(actions.len()));
                         return Ok(Some(SemAst::alter_view(&change)));
                     };
+                    if let AlterObjSubCommand::SetTablespace(destination) = &action
+                        && context
+                            .resolve_tablespace(Some(destination), false, None)?
+                            .is_none()
+                    {
+                        let change = AlterView::new(Some(id), None, &actions, source).rejected(
+                            ast,
+                            ViewAlterRejection::MissingTablespace(destination.clone()),
+                        );
+                        return Ok(Some(SemAst::alter_view(&change)));
+                    }
                     actions.push(action);
                 }
                 AlterView::new(Some(id), None, &actions, source)

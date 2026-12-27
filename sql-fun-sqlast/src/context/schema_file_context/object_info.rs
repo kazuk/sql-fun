@@ -65,23 +65,6 @@ impl ObjectInfoRead for SchemaCatalog {
         targets
     }
 
-    fn tablespace_candidates(&self, space: &str) -> Vec<FullName> {
-        let mut targets = self.base.tablespace_candidates(space);
-        targets.retain(|key| {
-            !self.renamed_relations.contains(key)
-                && !self.objects.contains(&key.to_string())
-                && !self.materialized_spaces.contains_key(key)
-        });
-        for (name, current) in &self.materialized_spaces {
-            if current.as_deref().is_none_or(|current| current == space)
-                && self.object_kind(name) == Some(Kind::materialized_view())
-            {
-                targets.push(name.clone());
-            }
-        }
-        targets
-    }
-
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
         let name = self.relation_identity(name);
         if self.renamed_relations.contains(&name) {

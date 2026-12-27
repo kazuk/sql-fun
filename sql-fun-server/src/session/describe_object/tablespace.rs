@@ -2,32 +2,49 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{DescribeTarget, retained_location, retained_locations},
+    session::describe_object::{
+        DescribeTarget, related_references, retained_location, retained_locations,
+    },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeTablespaceAttributes,
 };
-use ::sql_fun_sqlast::catalog_objects::Tablespace;
+use ::sql_fun_sqlast::{
+    catalog_objects::Tablespace,
+    context::{
+        BaseParseContext,
+        dependency::{DependencyEdge, DependencyIdentity},
+    },
+};
 
-pub(super) struct TablespaceTarget<'a>(pub(super) &'a Tablespace);
+pub(super) struct TablespaceTarget<'a> {
+    catalog: &'a dyn BaseParseContext,
+    space: &'a Tablespace,
+}
+
+impl<'a> TablespaceTarget<'a> {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, space: &'a Tablespace) -> Self {
+        Self { catalog, space }
+    }
+}
 
 impl DescribeTarget for TablespaceTarget<'_> {
     type Attributes = DescribeTablespaceAttributes;
     type Children = ();
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        self.0
+        self.space
             .creation()
             .and_then(retained_location)
             .map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-        retained_locations(self.0.alterations(), retained_location)
+        retained_locations(self.space.alterations(), retained_location)
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
-        let space = self.0;
+        let space = self.space;
         let owner = space
             .owner()
             .and_then(|owner| owner.name().or_else(|| owner.session_keyword()))
@@ -51,7 +68,15 @@ impl DescribeTarget for TablespaceTarget<'_> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        DescribeMetadata::NotRetained
+        let identity = DependencyIdentity::Tablespace(self.space.id());
+        related_references(
+            self.catalog,
+            &identity,
+            self.catalog
+                .direct_dependents(&identity)
+                .iter()
+                .map(DependencyEdge::dependent),
+        )
     }
 }
 
@@ -92,5 +117,49 @@ mod tests {
         assert_eq!(attrs["location"], "/catalog-fixture");
         assert_eq!(attrs["options"]["random_page_cost"], "2");
         assert!(describe(catalog, "tablespace:fast").is_err());
+    }
+
+    #[tokio::test]
+    async fn shows_the_current_placement_in_both_reference_directions() {
+        let project = SchemaProject::new();
+        let schema = project
+            .initialized_schema_with_sql(
+                &project.service(),
+                "CREATE TABLESPACE archive LOCATION '/catalog-fixture';
+             CREATE TABLESPACE destination LOCATION '/catalog-fixture';
+             CREATE TABLE item (id int4) TABLESPACE archive;
+             CREATE INDEX idx ON item (id) TABLESPACE archive;
+             ALTER TABLESPACE archive RENAME TO storage;
+             ALTER TABLE item SET TABLESPACE destination;",
+            )
+            .await;
+        let catalog = schema.base_context();
+        let object = |id| {
+            ::serde_json::to_value(describe(catalog, id).ok().expect("described object")).unwrap()
+        };
+        let references = |object: &::serde_json::Value, direction: &str| {
+            object[direction]["value"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| entry["resource_id"].as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            references(&object("table:public.item"), "dependencies")
+                .contains(&"tablespace:destination".to_owned())
+        );
+        assert_eq!(
+            references(&object("tablespace:destination"), "dependents"),
+            ["table:public.item"]
+        );
+        assert_eq!(
+            references(&object("tablespace:storage"), "dependents"),
+            ["index:public.idx"]
+        );
+        assert!(
+            references(&object("index:public.idx"), "dependencies")
+                .contains(&"tablespace:storage".to_owned())
+        );
     }
 }

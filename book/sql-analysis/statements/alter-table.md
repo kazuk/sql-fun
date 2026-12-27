@@ -125,8 +125,9 @@ ALTER TABLE items RESET (fillfactor);
 ```
 
 The table remains unlogged in `archive` with the TOAST setting intact.
-`SET LOGGED` restores logging. Tablespace names are recorded as written
-without checking the server's tablespace catalog. `SET WITHOUT OIDS` is
+`SET LOGGED` restores logging. `SET TABLESPACE` requires a tablespace in
+the analysis catalog. See [tablespace placement](tablespaces.md#placement).
+`SET WITHOUT OIDS` is
 accepted for compatibility and leaves the columns unchanged.
 
 `SET ACCESS METHOD` requires a known table access method, including those

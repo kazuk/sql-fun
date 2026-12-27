@@ -72,13 +72,13 @@ SQLite CREATE INDEX semantic analysis remains unimplemented
 parsing such a statement is not equivalent support. PostgreSQL's supported
 storage initialization is B-tree-specific. Sort USING expressions and other
 missing index-analysis paths can fail before a retained index is produced.
-Syntax options such as concurrency, tablespace and null-distinctness must not be
-treated as executed or fully validated merely because they are retained in
-syntax.
+An explicit tablespace must exist in the analysis catalog. See
+[tablespace placement](tablespaces.md#placement) for how sql-fun resolves
+index placement.
 
 Index-element collations and operator-class compatibility with key types
-are still incompletely validated. Concurrency, NULLS NOT DISTINCT and
-tablespace properties also do not have complete analyzed application
+are still incompletely validated. Concurrency and NULLS NOT DISTINCT
+also do not have complete analyzed application
 ([#547](https://github.com/kazuk/sql-fun/issues/547)). Expression-key scope,
 partial predicates and supported B-tree storage settings are already analyzed;
 the remaining modifier gap does not mean those implemented parts are absent.

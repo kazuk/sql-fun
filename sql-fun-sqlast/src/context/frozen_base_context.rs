@@ -3,7 +3,7 @@ use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
         AccessMethod, EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence,
-        Table, Tablespace, TablespaceId, TextSearchDictionary, Trigger, Type,
+        Table, Tablespace, TextSearchDictionary, Trigger, Type,
     },
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
@@ -246,12 +246,6 @@ impl FrozenBaseContext {
         }
     }
 
-    /// Resolve an identity in the effective catalog layer.
-    #[must_use]
-    pub fn tablespace_by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
-        self.tablespaces()?.by_id(id)
-    }
-
     pub(super) fn configurations(&self) -> Option<&ConfigurationCatalog> {
         self.0.configurations()
     }
@@ -358,9 +352,7 @@ macro_rules! forward_catalog_reads {
             fn schema_privilege_targets(&self, schema: &str) -> Vec<crate::names::FullName> {
                 self.$catalog().schema_privilege_targets(schema)
             }
-            fn tablespace_candidates(&self, space: &str) -> Vec<crate::names::FullName> {
-                self.$catalog().tablespace_candidates(space)
-            }
+
             fn object_kind(&self, name: &crate::names::FullName) -> Option<crate::sem::Kind> {
                 self.$catalog().object_kind(name)
             }
@@ -1054,6 +1046,13 @@ macro_rules! forward_catalog_reads {
         impl crate::context::BaseParseContext for $context {
             fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
                 self.$catalog().tablespace(name)
+            }
+
+            fn tablespace_by_id(
+                &self,
+                id: crate::catalog_objects::TablespaceId,
+            ) -> Option<&crate::catalog_objects::Tablespace> {
+                self.$catalog().tablespace_by_id(id)
             }
 
             fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {

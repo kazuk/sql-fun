@@ -1,7 +1,7 @@
 //! Direct, target-side catalog dependency registrations.
 
 use crate::{
-    catalog_objects::{AccessMethod, OperatorFamily, Table},
+    catalog_objects::{AccessMethod, OperatorFamily, Table, TablespaceId},
     context::{
         BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext, SchemaFileContext,
     },
@@ -98,6 +98,8 @@ pub enum DependencyIdentity {
     Collation(FullName),
     /// A database-wide PostgreSQL access method.
     AccessMethod(String),
+    /// A PostgreSQL tablespace, independent of its current name.
+    Tablespace(TablespaceId),
     /// A database-wide PostgreSQL procedural language.
     Language(FullName),
     /// A database-wide PostgreSQL event trigger.
@@ -601,6 +603,7 @@ impl DependencyIdentity {
             | Self::Extension(_)
             | Self::Opaque(_)
             | Self::AccessMethod(_)
+            | Self::Tablespace(_)
             | Self::EventTrigger(_)
             | Self::ForeignDataWrapper(_)
             | Self::ForeignServer(_)
@@ -654,6 +657,8 @@ pub enum DependencyKind {
     ExtensionOwner,
     /// The dependent object blocks RESTRICT and is removed by CASCADE.
     Normal,
+    /// A storage placement relationship that blocks removal of the tablespace.
+    Placement,
 }
 
 impl DependencyKind {

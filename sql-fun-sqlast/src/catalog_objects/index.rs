@@ -14,6 +14,12 @@ use crate::{
 pub struct Index(CreateIndex);
 
 impl Index {
+    /// Explicitly declared tablespace, if supplied by the creating SQL.
+    #[must_use]
+    pub fn tablespace(&self) -> Option<&str> {
+        self.0.tablespace()
+    }
+
     pub(crate) const fn from_create_index(dto: CreateIndex, _context: &impl ParseContext) -> Self {
         Self(dto)
     }

@@ -739,6 +739,37 @@ where
                 return Ok(self);
             }
         }
+        let placement = if self.dialect() == Dialect::postgres() {
+            let inherited = create_table
+                .partition_parent()
+                .and_then(|parent| self.relation_tablespace(parent));
+            let Some(placement) = self.resolve_creation_tablespace(
+                create_table.tablespace(),
+                create_table.temporary(),
+                inherited,
+                create_table.is_partitioned(),
+            )?
+            else {
+                return Ok(self);
+            };
+            for index in &indexes {
+                if index.tablespace().is_some()
+                    && self
+                        .resolve_creation_tablespace(
+                            index.tablespace(),
+                            create_table.temporary(),
+                            None,
+                            index.target().is_partitioned(),
+                        )?
+                        .is_none()
+                {
+                    return Ok(self);
+                }
+            }
+            Some(placement)
+        } else {
+            None
+        };
         for sequence in create_table.staged_generated_sequences() {
             self = self.apply_create_sequence(sequence)?;
         }
@@ -746,6 +777,12 @@ where
         // when create table, define composite type as table
         if self.dialect() == Dialect::postgres() {
             self.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
+            if let Some(placement) = placement {
+                self.place_relation(
+                    crate::context::dependency::DependencyIdentity::Table(create_table.id()),
+                    placement,
+                );
+            }
         }
         for index in indexes {
             self = self.apply_create_index(&index)?;
@@ -781,6 +818,76 @@ where
         }
         let name = self.apply_default_schema(create_function.name())?;
         self.apply_create_function_impl(&name, create_function, preserves_rows)
+    }
+
+    /// Explicit default placement configured by the current schema input.
+    fn configured_tablespace(
+        &self,
+        _temporary: bool,
+    ) -> Option<crate::catalog_objects::TablespaceId> {
+        None
+    }
+
+    /// Resolve a placement clause or apply the current relation default.
+    fn resolve_tablespace(
+        &mut self,
+        declared: Option<&str>,
+        temporary: bool,
+        inherited: Option<crate::catalog_objects::TablespaceId>,
+    ) -> Result<Option<crate::catalog_objects::TablespaceId>, AnalysisError> {
+        use crate::catalog_objects::TablespaceId;
+        let id = if let Some(name) = declared {
+            let Some(tablespace) = self.tablespace(name) else {
+                self.report_analysis_problem(AnalysisProblem::Tablespace(format!(
+                    "tablespace {name:?} does not exist"
+                )))?;
+                return Ok(None);
+            };
+            tablespace.id()
+        } else {
+            inherited
+                .filter(|id| *id != TablespaceId::DATABASE_DEFAULT)
+                .or_else(|| self.configured_tablespace(temporary))
+                .unwrap_or(TablespaceId::DATABASE_DEFAULT)
+        };
+        if id == TablespaceId::GLOBAL {
+            self.report_analysis_problem(AnalysisProblem::Tablespace(
+                "only shared relations can be placed in pg_global".to_owned(),
+            ))?;
+            return Ok(None);
+        }
+        Ok(Some(id))
+    }
+
+    /// Resolve creation placement and reject the database default when
+    /// a partitioned relation explicitly selects it.
+    fn resolve_creation_tablespace(
+        &mut self,
+        declared: Option<&str>,
+        temporary: bool,
+        inherited: Option<crate::catalog_objects::TablespaceId>,
+        partitioned: bool,
+    ) -> Result<Option<crate::catalog_objects::TablespaceId>, AnalysisError> {
+        use crate::catalog_objects::TablespaceId;
+        let placement = self.resolve_tablespace(declared, temporary, inherited)?;
+        if partitioned
+            && placement == Some(TablespaceId::DATABASE_DEFAULT)
+            && (declared.is_some() || self.configured_tablespace(temporary).is_some())
+        {
+            self.report_analysis_problem(AnalysisProblem::Tablespace(
+                "cannot specify default tablespace for partitioned relations".to_owned(),
+            ))?;
+            return Ok(None);
+        }
+        Ok(placement)
+    }
+
+    /// Place a published relation in its effective tablespace.
+    fn place_relation(
+        &mut self,
+        _member: crate::context::dependency::DependencyIdentity,
+        _tablespace: crate::catalog_objects::TablespaceId,
+    ) {
     }
 
     /// Apply a validated PostgreSQL tablespace statement.

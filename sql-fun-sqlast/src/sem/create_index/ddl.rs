@@ -24,6 +24,7 @@ pub(crate) struct ConstraintIndex {
     temporal: bool,
     partition_parent: Option<IndexId>,
     classes: Vec<Option<Box<IndexOperatorClass>>>,
+    tablespace: Option<String>,
 }
 
 impl Default for ConstraintIndex {
@@ -33,11 +34,16 @@ impl Default for ConstraintIndex {
             temporal: false,
             partition_parent: None,
             classes: Vec::new(),
+            tablespace: None,
         }
     }
 }
 
 impl ConstraintIndex {
+    pub(crate) fn retain_tablespace(&mut self, name: Option<&str>) {
+        self.tablespace = name.map(str::to_owned);
+    }
+
     pub(crate) const fn bind_partition(&mut self, id: IndexId, parent: Option<IndexId>) {
         self.id = id;
         self.partition_parent = parent;
@@ -83,6 +89,7 @@ impl ConstraintIndex {
 
     pub(crate) fn apply(&self, index: &mut CreateIndex) {
         index.set_access_method(self.method());
+        index.tablespace.clone_from(&self.tablespace);
         if let Some(parent) = self.partition_parent {
             index.attach_to_index(parent);
         }
@@ -326,6 +333,7 @@ impl CreateIndex {
         index.set_predicate(predicate);
         index.nulls_not_distinct = ast.nulls_not_distinct();
         index.set_access_method(ast.access_method());
+        index.tablespace = ast.tablespace().map(str::to_owned);
         if context.dialect() == Dialect::postgres() {
             index.bind_key_modifiers(ast, context)?;
         }

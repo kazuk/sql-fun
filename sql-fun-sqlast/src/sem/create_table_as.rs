@@ -332,6 +332,9 @@ impl CreateTableAs {
             context.apply_create_table_as(&table_as)?
         } else {
             table.retain_access_method(table_as.access_method.clone());
+            if let Some(name) = table_as.tablespace() {
+                table.set_tablespace(name);
+            }
             context.apply_create_table(&table)?
         };
         Ok(AstAndContextPair::new(

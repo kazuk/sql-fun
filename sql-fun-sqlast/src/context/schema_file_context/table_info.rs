@@ -1670,6 +1670,16 @@ impl SchemaFileContext {
             return Err(AlterTableApplicationError::Rejected);
         };
 
+        let mut placement = None;
+        for command in alter_table.commands() {
+            if let AlterObjSubCommand::SetTablespace(destination) = command {
+                placement = self.resolve_tablespace(Some(destination), table.temporary(), None)?;
+                if placement.is_none() {
+                    return Err(AlterTableApplicationError::Rejected);
+                }
+            }
+        }
+
         if alter_table
             .commands()
             .iter()
@@ -1725,6 +1735,20 @@ impl SchemaFileContext {
             table.retain_primary_key_not_null_names(self, &key)?;
         }
         let indexes = self.alter_indexes(alter_table, &key)?;
+        for index in &indexes {
+            if index.tablespace().is_some()
+                && self
+                    .resolve_creation_tablespace(
+                        index.tablespace(),
+                        table.temporary(),
+                        None,
+                        index.target().is_partitioned(),
+                    )?
+                    .is_none()
+            {
+                return Err(AlterTableApplicationError::Rejected);
+            }
+        }
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
@@ -1741,6 +1765,9 @@ impl SchemaFileContext {
             .catalog
             .sync_table_expression_dependencies(&mut table, &previous_table)?;
         self.inner.catalog.store_table(&key, &table);
+        if let Some(placement) = placement {
+            self.place_relation(DependencyIdentity::Table(table.id()), placement);
+        }
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
         }

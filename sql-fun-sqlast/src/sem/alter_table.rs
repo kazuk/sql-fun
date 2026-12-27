@@ -789,7 +789,9 @@ pub enum ViewAlterRejection {
     Occupied(FullName),
     /// The owner filter did not resolve.
     InvalidOwner(OwnerSpecification),
-    /// The owner or tablespace of a possible match is unknown.
+    /// A requested tablespace was absent.
+    MissingTablespace(String),
+    /// The owner of a possible match is unknown.
     Indeterminate(FullName),
     /// The command at this zero-based position failed validation.
     InvalidAction(usize),

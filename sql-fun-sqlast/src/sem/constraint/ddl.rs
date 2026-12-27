@@ -143,6 +143,7 @@ impl Constraint {
                     &keys,
                 )?;
                 result.retain_key_deferrability(ast.extras().deferrable());
+                result.retain_key_tablespace(ast.extras().tablespace().as_deref());
                 if ast.extras().without_overlaps() {
                     valid &=
                         Self::validate_temporal_key(context, pending.declared_columns(), &keys)?;
@@ -208,6 +209,7 @@ impl Constraint {
             &keys,
         )?;
         constraint.retain_key_deferrability(ast.extras().deferrable());
+        constraint.retain_key_tablespace(ast.extras().tablespace().as_deref());
         if ast.extras().without_overlaps() {
             let valid =
                 Self::validate_temporal_key(context, table.declared_columns(), &keys)? && valid;
@@ -265,6 +267,7 @@ impl Constraint {
         let mut constraint =
             Self::from_ast_column_table(ast.constraint(), context, table, name, &keys)?;
         constraint.retain_key_deferrability(ast.extras().deferrable());
+        constraint.retain_key_tablespace(ast.extras().tablespace().as_deref());
         if ast.extras().without_overlaps() {
             let definition = context.get_table(table).cloned();
             let valid = if let Some(definition) = &definition {

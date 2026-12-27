@@ -3,7 +3,7 @@
 use crate::{
     ast::{Expr, Literal, SyntaxOption, SyntaxValue, TablespaceAction, TablespaceStatement},
     catalog_objects::Tablespace,
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     sem::{
         AnalysisError, AnalysisProblem, OwnerSpecification,
         create_index::{integer_setting, real_setting},
@@ -129,6 +129,12 @@ impl TablespaceChange {
             TablespaceAction::Drop { .. } => {
                 if space.is_builtin() {
                     return Ok(Err(format!("cannot drop builtin tablespace {name:?}")));
+                }
+                if !context
+                    .registered_dependents(&DependencyIdentity::Tablespace(space.id()))
+                    .is_empty()
+                {
+                    return Ok(Err(format!("tablespace {name:?} is not empty")));
                 }
                 TablespaceUpdate::Drop
             }

@@ -1,6 +1,9 @@
 //! Installed PostgreSQL tablespace definitions.
 
-use crate::sem::{OwnerSpecification, SourcePathWithSpan};
+use crate::{
+    context::{BaseParseContext, dependency::DependencyIdentity},
+    sem::{OwnerSpecification, SourcePathWithSpan},
+};
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicU64, Ordering},
@@ -9,6 +12,21 @@ use std::{
 /// The identity of a tablespace across catalog layers and renames.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct TablespaceId(u64);
+
+impl TablespaceId {
+    pub(crate) const DATABASE_DEFAULT: Self = Self(1663);
+    pub(crate) const GLOBAL: Self = Self(1664);
+}
+
+/// An effective catalog object using a tablespace.
+pub enum TablespaceMember<'a> {
+    /// A table, including a partitioned table with a placement clause.
+    Table(&'a super::Table),
+    /// A materialized view.
+    MaterializedView(&'a super::View),
+    /// A standalone or constraint-backed index.
+    Index(&'a super::Index),
+}
 
 /// A PostgreSQL tablespace visible in the analysis catalog.
 #[derive(Clone, Debug)]
@@ -24,9 +42,9 @@ pub struct Tablespace {
 }
 
 impl Tablespace {
-    pub(crate) fn builtin(id: u64, name: &str) -> Self {
+    pub(crate) fn builtin(id: TablespaceId, name: &str) -> Self {
         Self {
-            id: TablespaceId(id),
+            id,
             name: name.to_owned(),
             builtin: true,
             owner: None,
@@ -111,6 +129,31 @@ impl Tablespace {
 
     pub(crate) fn reset_option(&mut self, name: &str) {
         self.options.remove(name);
+    }
+
+    /// Visit resolved members of this tablespace in the effective catalog.
+    pub fn visit_members(
+        &self,
+        catalog: &dyn BaseParseContext,
+        visit: &mut dyn FnMut(TablespaceMember<'_>),
+    ) {
+        for edge in catalog.registered_dependents(&DependencyIdentity::Tablespace(self.id())) {
+            let member = match edge.dependent() {
+                DependencyIdentity::Table(id) => catalog
+                    .get_table_by_id(*id)
+                    .map(|(_, table)| TablespaceMember::Table(table)),
+                DependencyIdentity::View(id) => catalog
+                    .get_view_by_id(*id)
+                    .map(|(_, view)| TablespaceMember::MaterializedView(view)),
+                DependencyIdentity::Index(id) => {
+                    catalog.get_index_by_id(*id).map(TablespaceMember::Index)
+                }
+                _ => None,
+            };
+            if let Some(member) = member {
+                visit(member);
+            }
+        }
     }
 
     /// The identity of this definition.

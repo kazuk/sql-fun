@@ -87,6 +87,7 @@ impl<'a> DeclaredKey<'a> {
             &[ColumnName::from(column)],
         )?;
         key.mark_inline_key();
+        key.retain_key_tablespace(self.syntax.extras().tablespace().as_deref());
         key.bind_index(table.declared_columns(), context);
         key.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
             self.syntax,

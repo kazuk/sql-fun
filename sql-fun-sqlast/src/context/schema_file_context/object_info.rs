@@ -5,11 +5,10 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Sequence, Table, Type, View},
     context::{
-        AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
-        ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        AccessMethodInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionDefinition,
+        ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
+        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
+        TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -464,6 +463,10 @@ impl SchemaFileContext {
                     DependencyKind::ExtensionMember,
                 ))
             }
+            OwnershipIdentity::Conversion(id) => Some(DependentConversion::registration(
+                *id,
+                DependencyKind::ExtensionMember,
+            )),
             OwnershipIdentity::TextSearchDictionary(id) => Some(
                 DependentTextSearchDictionary::registration(*id, DependencyKind::ExtensionMember),
             ),
@@ -499,7 +502,6 @@ impl SchemaFileContext {
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
             ObjectKind::TEXT_SEARCH_PARSER => self.text_search_parser_member(name),
-            ObjectKind::CONVERSION => self.conversion_member(name),
             ObjectKind::TEXT_SEARCH_TEMPLATE => self.text_search_template_member(name),
             ObjectKind::TEXT_SEARCH_DICTIONARY => self.text_search_dictionary_member(name),
             ObjectKind::LANGUAGE => Some(DependentLanguage::registration(
@@ -525,12 +527,6 @@ impl SchemaFileContext {
     fn text_search_template_member(&self, name: &FullName) -> Option<DependencyRegistration> {
         Some(DependentTextSearchTemplate::registration(
             self.text_search_template(name)?.name(),
-            DependencyKind::ExtensionMember,
-        ))
-    }
-    fn conversion_member(&self, name: &FullName) -> Option<DependencyRegistration> {
-        Some(DependentConversion::registration(
-            self.conversion(name)?.name(),
             DependencyKind::ExtensionMember,
         ))
     }

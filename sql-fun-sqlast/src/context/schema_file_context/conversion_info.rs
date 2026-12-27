@@ -1,7 +1,6 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use crate::{
-    ast::ObjectKind,
     catalog_objects::Conversion,
     context::{
         ConversionInfoRead, ConversionInfoWrite, ExtensionInfoRead,
@@ -13,66 +12,22 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, ConversionDefinition, DefaultConversionKey, ExtensionMembershipChange,
-        OwnershipIdentity,
+        AnalysisError, ConversionDefinition, ConversionId, DefaultConversionKey,
+        ExtensionMembershipChange, OwnershipIdentity,
     },
 };
 
-#[derive(Clone, Debug, Default)]
-pub(super) struct ConversionLayer {
-    definitions: HashMap<FullName, Option<Conversion>>,
-    defaults: HashMap<DefaultConversionKey, Option<FullName>>,
-}
-
-impl ConversionLayer {
-    pub(super) fn names(&self) -> impl Iterator<Item = &FullName> {
-        self.definitions.keys()
-    }
-
-    pub(super) fn move_binding(&mut self, old: &FullName, new: &FullName, definition: Conversion) {
-        if let Some(key) = definition.default_key()
-            && let (Some(source), Some(destination)) = (old.schema(), new.schema())
-        {
-            self.defaults
-                .insert(DefaultConversionKey::new(source, key.encodings()), None);
-            self.defaults.insert(
-                DefaultConversionKey::new(destination, key.encodings()),
-                Some(new.clone()),
-            );
-        }
-        self.definitions.insert(old.clone(), None);
-        self.definitions.insert(new.clone(), Some(definition));
-    }
-
-    fn insert(&mut self, definition: &Conversion) {
-        if let Some(key) = definition.default_key() {
-            self.defaults.insert(key, Some(definition.name().clone()));
-        }
-        self.definitions
-            .insert(definition.name().clone(), Some(definition.clone()));
-    }
-
-    fn remove(&mut self, definition: &Conversion) {
-        if let Some(key) = definition.default_key() {
-            self.defaults.insert(key, None);
-        }
-        self.definitions.insert(definition.name().clone(), None);
-    }
-}
-
 impl ConversionInfoRead for SchemaCatalog {
     fn conversion(&self, name: &FullName) -> Option<&Conversion> {
-        match self.conversions.definitions.get(name) {
-            Some(local) => local.as_ref(),
-            None => self.base.conversion(name),
-        }
+        self.conversions.get(name)
+    }
+
+    fn conversion_by_id(&self, id: ConversionId) -> Option<&Conversion> {
+        self.conversions.by_id(id)
     }
 
     fn default_conversion(&self, key: &DefaultConversionKey) -> Option<&FullName> {
-        match self.conversions.defaults.get(key) {
-            Some(local) => local.as_ref(),
-            None => self.base.default_conversion(key),
-        }
+        self.conversions.default_name(key)
     }
 }
 
@@ -81,27 +36,23 @@ impl ConversionInfoWrite for SchemaFileContext {
         let definition = Conversion::from_definition(definition, &self);
         let name = definition.name();
         self.inner.catalog.conversions.insert(&definition);
-        let action = DependentConversion::registration(name, DependencyKind::Normal);
+        let action = DependentConversion::registration(definition.id(), DependencyKind::Normal);
         self.register_dependency(
             DependencyIdentity::opaque(definition.callback()),
             action.clone(),
         );
         self.inner.catalog.register_namespace(name, action);
-        self.record_named_extension_member(ObjectKind::CONVERSION, name);
+        self.record_extension_member(&OwnershipIdentity::Conversion(definition.id()));
         self
     }
 }
 
 #[derive(Debug)]
-pub(super) struct DependentConversion(FullName);
+pub(super) struct DependentConversion(ConversionId);
 
 impl DependentConversion {
-    pub(super) fn registration(name: &FullName, kind: DependencyKind) -> DependencyRegistration {
-        DependencyRegistration::new(
-            DependencyIdentity::Conversion(name.clone()),
-            kind,
-            Arc::new(Self(name.clone())),
-        )
+    pub(super) fn registration(id: ConversionId, kind: DependencyKind) -> DependencyRegistration {
+        DependencyRegistration::new(DependencyIdentity::Conversion(id), kind, Arc::new(Self(id)))
     }
 }
 
@@ -115,16 +66,20 @@ impl CatalogDependent for DependentConversion {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some(definition) = context.conversion(&self.0).cloned() else {
+        let Some(definition) = context.conversion_by_id(self.0).cloned() else {
             return Ok(());
         };
-        let member = OwnershipIdentity::named(ObjectKind::CONVERSION, &self.0);
+        let member = OwnershipIdentity::Conversion(self.0);
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        context.inner.catalog.conversions.remove(&definition);
+        context
+            .inner
+            .catalog
+            .conversions
+            .remove(definition, source.source_span());
         Ok(())
     }
 }
@@ -132,7 +87,6 @@ impl CatalogDependent for DependentConversion {
 #[cfg(test)]
 mod tests {
     use crate::{
-        ast::ObjectKind,
         catalog_objects::Conversion,
         context::{
             BaseParseContext, ConversionInfoRead, ExtensionInfoRead, FrozenBaseContext,
@@ -143,6 +97,87 @@ mod tests {
         sem::{AnalysisError, AnalysisProblem, OwnershipIdentity},
         test_helpers,
     };
+
+    #[rstest::rstest]
+    #[case::extension("DROP EXTENSION conversion_probe")]
+    #[case::schema("DROP SCHEMA dst CASCADE")]
+    fn renamed_conversion_is_removed_by_id(#[case] drop: &str) -> testresult::TestResult {
+        let parent = test_helpers::apply(
+            test_helpers::conversion_context(),
+            r#"CREATE SCHEMA src;
+             CREATE EXTENSION conversion_probe;
+             CREATE DEFAULT CONVERSION src."m.em" FOR 'KOI8R' TO 'WIN1251' FROM public.callback;
+             ALTER EXTENSION conversion_probe ADD CONVERSION src."m.em";"#,
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let old_name = FullName::with_schema("src", "m.em");
+        let new_name = FullName::with_schema("dst", "m.em");
+        let original = parent.conversion(&old_name).unwrap();
+        let id = original.id();
+        let member = OwnershipIdentity::Conversion(id);
+        let dependency = DependencyIdentity::Conversion(id);
+        let renamed = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "ALTER SCHEMA src RENAME TO dst;",
+        )?;
+        assert!(renamed.problems().is_empty(), "{:?}", renamed.problems());
+        let moved = renamed.conversion_by_id(id).unwrap();
+        let new_default = moved.default_key().unwrap();
+        assert_eq!(moved.name(), &new_name);
+        assert_eq!(moved.encodings(), original.encodings());
+        assert_eq!(moved.callback(), original.callback());
+        assert!(renamed.conversion(&old_name).is_none());
+        assert!(
+            renamed
+                .default_conversion(&original.default_key().unwrap())
+                .is_none()
+        );
+        assert_eq!(renamed.default_conversion(&new_default), Some(&new_name));
+        assert_eq!(
+            renamed.extension_membership(&member),
+            Some("conversion_probe")
+        );
+        assert!(
+            renamed
+                .dependency_targets(&dependency)
+                .contains(&DependencyIdentity::Schema("dst".into()))
+        );
+        assert!(
+            !renamed
+                .dependency_targets(&dependency)
+                .contains(&DependencyIdentity::Schema("src".into()))
+        );
+
+        let removed =
+            test_helpers::apply(test_helpers::schema_creation_child(renamed.freeze()), drop)?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.conversion_by_id(id).is_none());
+        assert!(removed.conversion(&new_name).is_none());
+        assert!(removed.default_conversion(&new_default).is_none());
+        let descendant = test_helpers::schema_creation_child(removed.freeze());
+        let tombstone = descendant
+            .inner
+            .catalog
+            .conversions
+            .deleted(&new_name)
+            .unwrap();
+        assert_eq!(tombstone.id(), id);
+        assert_eq!(tombstone.callback(), original.callback());
+        assert_eq!(descendant.extension_membership(&member), None);
+        assert!(descendant.dependency_targets(&dependency).is_empty());
+        assert_eq!(parent.conversion_by_id(id).unwrap().name(), &old_name);
+        assert_eq!(
+            parent.default_conversion(&original.default_key().unwrap()),
+            Some(&old_name)
+        );
+        assert_eq!(
+            parent.extension_membership(&member),
+            Some("conversion_probe")
+        );
+        assert!(parent.conversion(&new_name).is_none());
+        Ok(())
+    }
 
     #[test]
     fn cascade_masks_inherited_conversion_and_releases_default_slot() -> testresult::TestResult {
@@ -159,12 +194,12 @@ mod tests {
         )?
         .freeze();
         let member = FullName::with_schema("public", "member");
-        let identity = OwnershipIdentity::named(ObjectKind::CONVERSION, &member);
         let other = FullName::with_schema("other", "member");
         let parent_definition = parent.conversion(&member).expect("conversion in parent");
+        let identity = OwnershipIdentity::Conversion(parent_definition.id());
         let default_key = parent_definition.default_key().unwrap();
         let routine = DependencyIdentity::opaque(parent_definition.callback());
-        let conversion = DependencyIdentity::Conversion(member.clone());
+        let conversion = DependencyIdentity::Conversion(parent_definition.id());
         let extension = DependencyIdentity::Extension("conversion_probe".into());
         let expected_sources = parent.direct_dependencies(&conversion);
         let expected_dependents = parent.direct_dependents(&conversion);
@@ -210,28 +245,35 @@ mod tests {
         )?;
         let recreated = child.conversion(&member).expect("recreated conversion");
         assert_eq!(recreated.callback(), &["public", "Mixed.name"]);
+        let recreated_identity = DependencyIdentity::Conversion(recreated.id());
+        assert_ne!(recreated_identity, conversion);
+        assert!(child.conversion_by_id(parent_definition.id()).is_none());
+        assert!(child.inner.catalog.conversions.deleted(&member).is_none());
         let replacement = DependencyIdentity::opaque(recreated.callback());
         assert_ne!(replacement, routine);
         assert_eq!(child.default_conversion(&default_key), Some(&member));
         assert_eq!(
-            child.dependency_targets(&conversion),
+            child.dependency_targets(&recreated_identity),
             &[
                 replacement.clone(),
                 DependencyIdentity::Schema("public".into())
             ]
         );
         assert_eq!(
-            child.direct_dependencies(&conversion)[..1],
+            child.direct_dependencies(&recreated_identity)[..1],
             child.direct_dependents(&replacement)
         );
-        assert!(child.direct_dependents(&conversion).is_empty());
+        assert!(child.direct_dependents(&recreated_identity).is_empty());
         assert!(
             child
                 .direct_dependents(&routine)
                 .iter()
                 .all(|edge| edge.dependent() != &conversion)
         );
-        assert_eq!(child.extension_membership(&identity), None);
+        assert_eq!(
+            child.extension_membership(&OwnershipIdentity::Conversion(recreated.id())),
+            None
+        );
 
         assert!(parent.conversion(&member).is_some());
         assert_eq!(parent.default_conversion(&default_key), Some(&member));
@@ -251,9 +293,8 @@ mod tests {
         extension: &DependencyIdentity,
     ) -> Result<SchemaFileContext, AnalysisError> {
         let default_key = member.default_key().unwrap();
-        let conversion = DependencyIdentity::Conversion(member.name().clone());
+        let conversion = DependencyIdentity::Conversion(member.id());
         let reuse = FullName::with_schema("public", "reuse");
-        let rejected_conversion = DependencyIdentity::Conversion(reuse.clone());
         let child = test_helpers::apply(
             test_helpers::schema_creation_child(parent.clone()),
             "CREATE DEFAULT CONVERSION public.reuse
@@ -284,9 +325,6 @@ mod tests {
             child.direct_dependents(extension),
             parent.direct_dependents(extension)
         );
-        assert!(child.dependency_targets(&rejected_conversion).is_empty());
-
-        assert!(child.direct_dependents(&rejected_conversion).is_empty());
         Ok(child)
     }
 
@@ -305,9 +343,10 @@ mod tests {
         .freeze();
         let name = FullName::with_schema("public", "member");
         assert!(parent.extension_exists("callback_probe"));
-        let key = parent.conversion(&name).unwrap().default_key().unwrap();
+        let definition = parent.conversion(&name).unwrap();
+        let key = definition.default_key().unwrap();
         let target = DependencyIdentity::opaque(&["public".into(), "callback".into()]);
-        let conversion = DependencyIdentity::Conversion(name.clone());
+        let conversion = DependencyIdentity::Conversion(definition.id());
         let child = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), sql)?;
         assert!(child.problems().is_empty());
         assert!(!child.extension_exists("callback_probe"));
@@ -330,15 +369,15 @@ mod tests {
         )?
         .freeze();
         let name = FullName::with_schema("public", "member");
-        let identity = OwnershipIdentity::named(ObjectKind::CONVERSION, &name);
+        let definition = installed.conversion(&name).unwrap();
+        let identity = OwnershipIdentity::Conversion(definition.id());
         assert_eq!(
             installed.extension_membership(&identity),
             Some("conversion_probe")
         );
-        let definition = installed.conversion(&name).unwrap();
         assert_eq!(definition.callback(), &["callback"]);
         let key = definition.default_key().unwrap();
-        let conversion = DependencyIdentity::Conversion(name.clone());
+        let conversion = DependencyIdentity::Conversion(definition.id());
         let routine = DependencyIdentity::opaque(definition.callback());
         let extension = DependencyIdentity::Extension("conversion_probe".into());
         let child = test_helpers::apply(

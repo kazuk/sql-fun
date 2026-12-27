@@ -182,7 +182,7 @@ pub use self::{
         RejectedBaseType,
     },
     create_comp_type::{CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType},
-    create_conversion::{ConversionDefinition, ConversionFailure, CreateConversion},
+    create_conversion::{ConversionDefinition, ConversionFailure, ConversionId, CreateConversion},
     create_domain::CreateDomain,
     create_enum_type::{CreateEnum, EnumLabelAlteration},
     create_event_trigger::{

@@ -13,9 +13,31 @@ use crate::{
     },
 };
 
+/// Stable identity of a single encoding conversion creation.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ConversionId(u64);
+
+impl ConversionId {
+    fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("conversion identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return Self(previous),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Catalog definition of a PostgreSQL encoding conversion.
 #[derive(Clone, Debug)]
 pub struct ConversionDefinition {
+    id: ConversionId,
     name: FullName,
     encodings: EncodingPair,
     callback: Vec<String>,
@@ -23,6 +45,14 @@ pub struct ConversionDefinition {
 }
 
 impl ConversionDefinition {
+    pub(crate) const fn id(&self) -> ConversionId {
+        self.id
+    }
+
+    pub(crate) fn set_catalog_name(&mut self, name: FullName) {
+        self.name = name;
+    }
+
     /// Qualified conversion name.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -127,6 +157,7 @@ impl CreateConversion {
             .and_then(|(name, encodings)| {
                 check_duplicate(&name, encodings, syntax.is_default(), context)?;
                 Ok(ConversionDefinition {
+                    id: ConversionId::allocate(),
                     name,
                     encodings,
                     callback: syntax.function().parts().to_vec(),

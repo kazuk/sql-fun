@@ -1,6 +1,7 @@
 mod access_method;
 mod collation;
 mod configuration;
+pub(in crate::context) mod conversion;
 pub(in crate::context) mod dictionary;
 mod event_trigger;
 mod extension;

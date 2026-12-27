@@ -8,7 +8,7 @@ use crate::{
     identifier::CanonicalIdentifier,
     names::{ColumnName, ConstraintName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, DropExtension,
+        AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, ConversionId, DropExtension,
         DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView, ForeignTableId,
         IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyKey, OperatorIdentity,
         OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId, SourcePathWithSpan, TableId,
@@ -101,8 +101,8 @@ pub enum DependencyIdentity {
     Language(FullName),
     /// A database-wide PostgreSQL event trigger.
     EventTrigger(String),
-    /// A PostgreSQL encoding conversion by qualified name.
-    Conversion(FullName),
+    /// One PostgreSQL encoding conversion creation.
+    Conversion(ConversionId),
     /// A PostgreSQL text search configuration.
     TextSearchConfiguration(TextSearchConfigurationId),
     /// A PostgreSQL text search dictionary.
@@ -544,6 +544,7 @@ impl DependencyIdentity {
                 }
             }
             Self::Routine(identity) => identity.legacy_name(),
+            Self::Conversion(id) => Some(context.conversion_by_id(*id)?.name()),
             Self::TextSearchDictionary(id) => {
                 Some(context.text_search_dictionary_by_id(*id)?.name())
             }
@@ -555,7 +556,6 @@ impl DependencyIdentity {
             }
             Self::OperatorClass(name, _)
             | Self::Collation(name)
-            | Self::Conversion(name)
             | Self::TextSearchTemplate(name)
             | Self::TextSearchParser(name) => Some(name),
             Self::OperatorFamily(key) => Some(key.name()),

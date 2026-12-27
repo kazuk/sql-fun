@@ -217,41 +217,38 @@ impl ExtensionMembershipChange {
                 return Ok(LanguageDefinition::resolve(&name, context));
             }
             ObjectKind::CONVERSION => {
-                return Ok(Self::resolve_catalog_name(ast, context, |name| {
-                    context.conversion(name).map(|item| item.name())
+                return Ok(Self::resolve_catalog_member(ast, context, |name| {
+                    context
+                        .conversion(name)
+                        .map(|item| OwnershipIdentity::Conversion(item.id()))
                 }));
             }
             ObjectKind::TEXT_SEARCH_TEMPLATE => {
-                return Ok(Self::resolve_catalog_name(ast, context, |name| {
-                    context.text_search_template(name).map(|item| item.name())
+                return Ok(Self::resolve_catalog_member(ast, context, |name| {
+                    context
+                        .text_search_template(name)
+                        .map(|item| OwnershipIdentity::named(kind, item.name()))
                 }));
             }
-            ObjectKind::TEXT_SEARCH_CONFIGURATION | ObjectKind::TEXT_SEARCH_DICTIONARY => {
-                let target = ast.object_target().expect("text search target");
-                let name = postgres_local_name(target.name(), context);
-                if let Ok(name) = &name
-                    && let Some(member) = expand_search_path_inst(context, name, |key| {
-                        if ast.kind() == ObjectKind::TEXT_SEARCH_CONFIGURATION {
-                            context.text_search_configuration(key).map(|definition| {
-                                OwnershipIdentity::TextSearchConfiguration(definition.id())
-                            })
-                        } else {
-                            context.text_search_dictionary(key).map(|definition| {
-                                OwnershipIdentity::TextSearchDictionary(definition.id())
-                            })
-                        }
-                    })
-                {
-                    return Ok(OwnershipLookup::resolved(&member));
-                }
-                return Ok(OwnershipLookup::not_found(&OwnershipIdentity::named(
-                    ast.kind(),
-                    &name.unwrap_or_else(|_| FullName::from_local_name(&target.name().join("."))),
-                )));
+            ObjectKind::TEXT_SEARCH_CONFIGURATION => {
+                return Ok(Self::resolve_catalog_member(ast, context, |name| {
+                    context
+                        .text_search_configuration(name)
+                        .map(|item| OwnershipIdentity::TextSearchConfiguration(item.id()))
+                }));
+            }
+            ObjectKind::TEXT_SEARCH_DICTIONARY => {
+                return Ok(Self::resolve_catalog_member(ast, context, |name| {
+                    context
+                        .text_search_dictionary(name)
+                        .map(|item| OwnershipIdentity::TextSearchDictionary(item.id()))
+                }));
             }
             ObjectKind::TEXT_SEARCH_PARSER => {
-                return Ok(Self::resolve_catalog_name(ast, context, |name| {
-                    context.text_search_parser(name).map(|item| item.name())
+                return Ok(Self::resolve_catalog_member(ast, context, |name| {
+                    context
+                        .text_search_parser(name)
+                        .map(|item| OwnershipIdentity::named(kind, item.name()))
                 }));
             }
             ObjectKind::COLLATION => {
@@ -286,10 +283,10 @@ impl ExtensionMembershipChange {
         })
     }
 
-    fn resolve_catalog_name<'a>(
+    fn resolve_catalog_member(
         ast: &AstMembership,
         context: &impl ParseContext,
-        lookup: impl Fn(&FullName) -> Option<&'a FullName>,
+        lookup: impl Fn(&FullName) -> Option<OwnershipIdentity>,
     ) -> OwnershipLookup {
         let target = ast.object_target().expect("named catalog target");
         let kind = ast.kind();
@@ -300,7 +297,7 @@ impl ExtensionMembershipChange {
             ));
         };
         match expand_search_path_inst(context, &name, lookup) {
-            Some(resolved) => OwnershipLookup::resolved(&OwnershipIdentity::named(kind, resolved)),
+            Some(resolved) => OwnershipLookup::resolved(&resolved),
             None => OwnershipLookup::not_found(&OwnershipIdentity::named(kind, &name)),
         }
     }

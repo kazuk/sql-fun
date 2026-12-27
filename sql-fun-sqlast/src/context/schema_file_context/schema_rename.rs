@@ -2,10 +2,10 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
-        IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        BaseParseContext, ConflictInfoRead, ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead,
+        OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead, SequenceInfoRead,
+        TableInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeInfoRead,
+        ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
@@ -85,6 +85,7 @@ impl SchemaFileContext {
             }
         }
         catalog.move_schema_dictionaries(dictionaries, &namespace)?;
+        catalog.move_schema_conversions(&source, &namespace)?;
         catalog.move_schema_configurations(&source, &namespace)?;
         catalog.move_schema_dependencies(&source, &target, new);
         catalog.rename_extension_member(ObjectKind::SCHEMA, &original, &destination);
@@ -616,6 +617,25 @@ impl SchemaCatalog {
         Ok(())
     }
 
+    fn move_schema_conversions(
+        &mut self,
+        source: &DependencyIdentity,
+        namespace: &SchemaName,
+    ) -> Result<(), RekeyError> {
+        let ids: Vec<_> = self
+            .registered_dependents(source)
+            .iter()
+            .filter_map(|edge| match edge.dependent() {
+                DependencyIdentity::Conversion(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for id in ids {
+            self.conversions.rename(id, namespace)?;
+        }
+        Ok(())
+    }
+
     fn move_schema_dictionaries(
         &mut self,
         dictionaries: Vec<TextSearchDictionaryId>,
@@ -957,10 +977,6 @@ mod test_operator_family_move {
 
 impl SchemaCatalog {
     fn move_named_bindings(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
-        if let Some(definition) = self.conversion(old).cloned() {
-            self.conversions.move_binding(old, new, definition);
-            self.rename_extension_member(ObjectKind::CONVERSION, old, new);
-        }
         self.move_operator_bindings(old, new)?;
         if self.collations.rename_for_schema(old, new)? {
             self.rename_extension_member(ObjectKind::COLLATION, old, new);

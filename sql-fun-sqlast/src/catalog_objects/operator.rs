@@ -28,7 +28,13 @@ impl Operator {
         statement: &'a CreateOperator,
         _context: &impl ParseContext,
     ) -> Option<(&'a OperatorIdentity, Self)> {
-        let (identity, result, strict) = statement.catalog_inputs()?;
+        if !statement.applicable() {
+            return None;
+        }
+        let identity = statement.identity()?;
+        let implementation = statement.implementation()?.overload();
+        let result = implementation.ret_type().as_ref()?;
+        let strict = implementation.is_strict();
         let operands = identity.operands();
         let operator = if let Some(left) = operands.left() {
             Self::binary(&[BinaryOperatorDefinition::new(
@@ -48,11 +54,11 @@ impl Operator {
     }
 
     #[cfg(test)]
-    pub(crate) fn from_definition(definition: OperatorDefinition) -> Self {
+    pub(crate) fn from_definition(definition: &OperatorDefinition) -> Self {
         let entries = match definition {
-            OperatorDefinition::Binary(entries) => OperatorEntries::Binary(entries),
-            OperatorDefinition::LeftUnary(entries) => OperatorEntries::LeftUnary(entries),
-            OperatorDefinition::RightUnary(entries) => OperatorEntries::RightUnary(entries),
+            OperatorDefinition::Binary(entries) => OperatorEntries::Binary(entries.clone()),
+            OperatorDefinition::LeftUnary(entries) => OperatorEntries::LeftUnary(entries.clone()),
+            OperatorDefinition::RightUnary(entries) => OperatorEntries::RightUnary(entries.clone()),
         };
         Self { entries }
     }

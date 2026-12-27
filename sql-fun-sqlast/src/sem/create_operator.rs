@@ -479,17 +479,12 @@ impl CreateOperator {
         self.applicable
     }
 
-    pub(crate) fn catalog_inputs(&self) -> Option<(&OperatorIdentity, &TypeReference, bool)> {
-        if !self.applicable {
-            return None;
-        }
-        let identity = self.identity.as_ref()?;
-        let implementation = self.implementation.as_ref()?.overload();
-        Some((
-            identity,
-            implementation.ret_type().as_ref()?,
-            implementation.is_strict(),
-        ))
+    pub(crate) const fn identity(&self) -> Option<&OperatorIdentity> {
+        self.identity.as_ref()
+    }
+
+    pub(crate) const fn implementation(&self) -> Option<&ExactFunction> {
+        self.implementation.as_ref()
     }
 
     pub(crate) fn declared_type_references(&self) -> impl Iterator<Item = &TypeReference> {

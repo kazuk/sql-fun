@@ -10,7 +10,7 @@ use crate::{
     names::FullName,
     sem::{
         ConversionId, ObjectPrivilegeDeclaration, OperatorClassId, RoleMembershipDeclaration,
-        TextSearchConfigurationId, TextSearchDictionaryId, TypeReference,
+        TextSearchConfigurationId, TextSearchDictionaryId, TextSearchParserId, TypeReference,
     },
 };
 
@@ -192,6 +192,8 @@ pub enum OwnershipIdentity {
     TextSearchConfiguration(TextSearchConfigurationId),
     /// One text search dictionary creation.
     TextSearchDictionary(TextSearchDictionaryId),
+    /// One text search parser creation.
+    TextSearchParser(TextSearchParserId),
     /// One encoding conversion creation.
     Conversion(ConversionId),
     /// One SQL-defined operator class creation.
@@ -202,6 +204,10 @@ pub enum OwnershipIdentity {
 }
 
 impl OwnershipIdentity {
+    pub(crate) const fn text_search_parser(id: TextSearchParserId) -> Self {
+        Self::TextSearchParser(id)
+    }
+
     /// Ownership key for one registered foreign server.
     pub const fn foreign_server(id: ForeignServerId) -> Self {
         Self::ForeignServer(id)
@@ -238,6 +244,7 @@ impl OwnershipIdentity {
             Self::TextSearchConfiguration(_) => ObjectKind::TEXT_SEARCH_CONFIGURATION,
             Self::Conversion(_) => ObjectKind::CONVERSION,
             Self::TextSearchDictionary(_) => ObjectKind::TEXT_SEARCH_DICTIONARY,
+            Self::TextSearchParser(_) => ObjectKind::TEXT_SEARCH_PARSER,
             Self::OperatorClass(_) => ObjectKind::OPERATOR_CLASS,
             Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
         }
@@ -251,6 +258,7 @@ impl OwnershipIdentity {
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
             | Self::Conversion(_)
+            | Self::TextSearchParser(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -269,6 +277,9 @@ impl OwnershipIdentity {
             Self::Conversion(id) => Some(catalog.conversion_by_id(*id)?.name().clone()),
             Self::TextSearchDictionary(id) => {
                 Some(catalog.text_search_dictionary_by_id(*id)?.name().clone())
+            }
+            Self::TextSearchParser(id) => {
+                Some(catalog.text_search_parser_by_id(*id)?.name().clone())
             }
             Self::ForeignDataWrapper(id) => id.catalog_name(catalog),
         }
@@ -297,6 +308,9 @@ impl OwnershipIdentity {
             Self::TextSearchDictionary(_) => {
                 Some(format!("text search dictionary {}", self.name(context)?))
             }
+            Self::TextSearchParser(_) => {
+                Some(format!("text search parser {}", self.name(context)?))
+            }
             Self::ForeignDataWrapper(id) => id.display_ownership(context),
         }
     }
@@ -309,6 +323,7 @@ impl OwnershipIdentity {
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
             | Self::Conversion(_)
+            | Self::TextSearchParser(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -321,6 +336,7 @@ impl OwnershipIdentity {
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
             | Self::Conversion(_)
+            | Self::TextSearchParser(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -335,6 +351,7 @@ impl OwnershipIdentity {
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
             | Self::Conversion(_)
+            | Self::TextSearchParser(_)
             | Self::TextSearchDictionary(_) => self.clone(),
         }
     }

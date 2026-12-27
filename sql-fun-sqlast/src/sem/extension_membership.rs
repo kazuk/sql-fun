@@ -257,7 +257,7 @@ impl ExtensionMembershipChange {
                 return Ok(Self::resolve_catalog_member(ast, context, |name| {
                     context
                         .text_search_parser(name)
-                        .map(|item| OwnershipIdentity::named(kind, item.name()))
+                        .map(|item| OwnershipIdentity::text_search_parser(item.id()))
                 }));
             }
             ObjectKind::COLLATION => {

@@ -16,6 +16,27 @@ use crate::{
     },
 };
 
+/// Stable identity of a single text search parser creation.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TextSearchParserId(u64);
+
+impl TextSearchParserId {
+    pub(crate) fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("parser identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return Self(previous),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Catalog identity and resolved routines for a PostgreSQL text search parser.
 #[derive(Clone, Debug)]
 pub struct TextSearchParserDefinition {

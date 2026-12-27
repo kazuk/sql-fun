@@ -21,7 +21,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{
         Cast, Collation, Conversion, Function, Index, Operator, OperatorClass, OperatorFamily,
-        Schema, Sequence, Table, Trigger, Type, View,
+        Schema, Sequence, Table, TextSearchParser, Trigger, Type, View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
@@ -37,7 +37,7 @@ use crate::{
         AnalysisError, CatalogNameLookup, ConflictArbiterInference, ConversionId,
         DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamilyKey,
         OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
-        PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
+        PhysicalTypeLayout, Role, SourcePathWithSpan, TextSearchParserId, TriggerIdentity,
         TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
         ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
         infer_from_catalog, load_operator_families,
@@ -785,7 +785,15 @@ impl crate::context::ConversionInfoRead for BaseContext {
 }
 
 impl crate::context::TextSearchTemplateInfoRead for BaseContext {}
-impl crate::context::TextSearchParserInfoRead for BaseContext {}
+impl crate::context::TextSearchParserInfoRead for BaseContext {
+    fn text_search_parser(&self, _name: &FullName) -> Option<&TextSearchParser> {
+        None
+    }
+
+    fn text_search_parser_by_id(&self, _id: TextSearchParserId) -> Option<&TextSearchParser> {
+        None
+    }
+}
 impl crate::context::TextSearchConfigurationInfoRead for BaseContext {}
 impl crate::context::TextSearchDictionaryInfoRead for BaseContext {}
 impl crate::context::OperatorFamilyInfoRead for BaseContext {

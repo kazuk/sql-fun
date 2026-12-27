@@ -229,7 +229,7 @@ pub use self::{
     },
     create_text_search_parser::{
         CreateTextSearchParser, TextSearchParserDefinition, TextSearchParserFailure,
-        TextSearchParserOption,
+        TextSearchParserId, TextSearchParserOption,
     },
     create_text_search_template::{
         CreateTextSearchTemplate, TextSearchTemplateDefinition, TextSearchTemplateFailure,

@@ -170,6 +170,89 @@ mod test_named_summaries {
     }
 
     #[test]
+    fn parser_listing_uses_current_live_local_bindings() {
+        let project = SchemaProject::new();
+        std::fs::write(
+            project.home().join("postgres/17/pg_type.json"),
+            r#"[
+                {"schema":"pg_catalog","name":"int4","collatable":false},
+                {"schema":"pg_catalog","name":"int8","collatable":false},
+                {"schema":"pg_catalog","name":"internal","collatable":false},
+                {"schema":"pg_catalog","name":"tsquery","collatable":false},
+                {"schema":"pg_catalog","name":"void","collatable":false}
+            ]"#,
+        )
+        .unwrap();
+        let (args, metadata) = project.schema_environment();
+        let base = BaseContext::new(&args, &metadata).unwrap().into();
+        let fixture = include_str!("../../../tests/sqlast-regressions/text-search-parsers.sql");
+        let options = "(START = public.parser_start, GETTOKEN = public.parser_token, \
+                        END = public.parser_end, LEXTYPES = public.parser_types)";
+        let parent = project.schema(
+            "parsers.sql",
+            &format!(
+                "{fixture}
+                 CREATE SCHEMA src;
+                 CREATE SCHEMA discarded;
+                 CREATE TEXT SEARCH PARSER src.tokens {options};
+                 CREATE TEXT SEARCH PARSER discarded.removed {options};
+                 CREATE TEXT SEARCH PARSER discarded.tokens {options};
+                 CREATE EXTENSION inventory;
+                 ALTER EXTENSION inventory ADD TEXT SEARCH PARSER discarded.removed;
+                 ALTER EXTENSION inventory ADD TEXT SEARCH PARSER discarded.tokens;",
+            ),
+        );
+        let parent =
+            PostgresDialect::parse_schema_file(&parent, &base, &mut None, &args, &metadata)
+                .unwrap();
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let child = project.schema(
+            "child.sql",
+            &format!(
+                "ALTER SCHEMA src RENAME TO dst;
+                 DROP EXTENSION inventory;
+                 CREATE TEXT SEARCH PARSER discarded.tokens {options};",
+            ),
+        );
+        let child = PostgresDialect::parse_schema_file(
+            &child,
+            parent.base_context(),
+            &mut None,
+            &args,
+            &metadata,
+        )
+        .unwrap();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+
+        let filter = ListObjectArgs::new(
+            String::from("fixture").into(),
+            vec![ListObjectKind::TextSearchParser],
+            None,
+            None,
+            None,
+        );
+        let mut listed = Vec::new();
+        named_summaries(
+            child.base_context(),
+            &filter,
+            Dialect::postgres(),
+            &mut listed,
+        );
+        let mut ids: Vec<_> = listed
+            .iter()
+            .map(|(_, summary)| summary.resource_id())
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(
+            ids,
+            [
+                "text-search-parser:discarded.tokens",
+                "text-search-parser:dst.tokens",
+            ]
+        );
+    }
+
+    #[test]
     fn type_listing_uses_current_local_bindings_before_pagination() {
         let project = SchemaProject::new();
         let (args, metadata) = project.schema_environment();

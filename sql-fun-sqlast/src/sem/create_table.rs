@@ -1898,17 +1898,17 @@ impl CreateTable {
 
     pub(crate) fn bind_pending_sqlite_inline_foreign_key(
         &mut self,
-        name: Option<&str>,
-        slot: Option<usize>,
+        slot: usize,
         parent: &FullName,
         id: TableId,
     ) -> bool {
-        self.columns
-            .0
-            .iter_mut()
-            .flat_map(ColumnDefinition::inline_foreign_keys_mut)
-            .find(|key| key.name() == name && (name.is_some() || key.catalog_slot() == slot))
-            .is_some_and(|key| key.bind_pending_sqlite(parent, id))
+        let Some(&(column, constraint)) = self.inline_slots.get(&slot) else {
+            return false;
+        };
+        match self.columns.0[column].constraint_mut(constraint) {
+            ColumnConstraint::ForeignKey(key) => key.bind_pending_sqlite(parent, id),
+            _ => false,
+        }
     }
 
     pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {
@@ -1945,7 +1945,10 @@ impl CreateTable {
             .flat_map(ColumnDefinition::constraints)
             .find(|entry| {
                 entry.as_foreign_key().is_some_and(|key| {
-                    key.name() == name && (name.is_some() || key.catalog_slot() == slot)
+                    slot.map_or_else(
+                        || key.name() == name,
+                        |slot| key.catalog_slot() == Some(slot),
+                    )
                 })
             })
             .cloned();

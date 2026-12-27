@@ -12,7 +12,8 @@ use crate::{
             PendingSqliteForeignKeys,
             layered_map::{
                 CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
-                OperatorFamilyCatalog, dictionary::DictionaryCatalog, routine_catalog::RoutineCatalog,
+                OperatorFamilyCatalog, dictionary::DictionaryCatalog,
+                routine_catalog::RoutineCatalog,
             },
         },
     },

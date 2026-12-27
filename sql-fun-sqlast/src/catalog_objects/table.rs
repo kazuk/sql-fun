@@ -405,13 +405,12 @@ impl Table {
 
     pub(crate) fn bind_pending_sqlite_inline_foreign_key(
         &mut self,
-        name: Option<&str>,
-        slot: Option<usize>,
+        slot: usize,
         parent: &FullName,
         id: TableId,
     ) -> bool {
         self.0
-            .bind_pending_sqlite_inline_foreign_key(name, slot, parent, id)
+            .bind_pending_sqlite_inline_foreign_key(slot, parent, id)
     }
 
     pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {

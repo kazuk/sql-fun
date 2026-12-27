@@ -15,8 +15,9 @@ use crate::{
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
-            dependency::{ForeignKeyIdentity, PendingSqliteForeignKeys},
+            dependency::PendingSqliteForeignKeys,
             layered_map::{Definition, LayeredCatalogMap, RekeyError},
+            pending_sqlite_foreign_keys::PendingSqliteForeignKeyIndex,
         },
     },
     names::{ColumnName, ConstraintName, FullName, LocalName, TableName},
@@ -278,13 +279,6 @@ impl TableDefinitionCollection {
         self.pending_sqlite_foreign_keys.get(name)
     }
 
-    pub(super) fn take_pending_sqlite_foreign_keys(
-        &mut self,
-        name: &FullName,
-    ) -> PendingSqliteForeignKeys {
-        self.pending_sqlite_foreign_keys.take(name)
-    }
-
     pub(super) fn rekey(&mut self, old: &FullName, new: &FullName) -> Result<(), RekeyError> {
         self.definitions.rekey(old, new)?;
         let table = self.definitions.get(new).expect("moved table");
@@ -298,56 +292,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-
-/// Local buckets shadow inherited pending references, including empty buckets.
-#[derive(Clone, Debug)]
-struct PendingSqliteForeignKeyIndex {
-    base: FrozenBaseContext,
-    buckets: HashMap<FullName, PendingSqliteForeignKeys>,
-}
-
-impl PendingSqliteForeignKeyIndex {
-    fn new(base: &FrozenBaseContext) -> Self {
-        Self {
-            base: base.clone(),
-            buckets: HashMap::new(),
-        }
-    }
-
-    fn get(&self, name: &FullName) -> Option<&PendingSqliteForeignKeys> {
-        match self.buckets.get(name) {
-            Some(entries) => Some(entries),
-            None => self.base.pending_sqlite_foreign_keys(name),
-        }
-    }
-
-    fn take(&mut self, name: &FullName) -> PendingSqliteForeignKeys {
-        if let Some(entries) = self.buckets.get_mut(name) {
-            return std::mem::take(entries);
-        }
-        let Some(entries) = self.base.pending_sqlite_foreign_keys(name) else {
-            return HashMap::new();
-        };
-        self.buckets.insert(name.clone(), HashMap::new());
-        entries.clone()
-    }
-
-    fn update(&mut self, table: &Table, add: bool) {
-        for (name, identity) in ForeignKeyIdentity::pending_sqlite(table) {
-            let bucket = self.buckets.entry(name.clone()).or_insert_with(|| {
-                self.base
-                    .pending_sqlite_foreign_keys(name)
-                    .cloned()
-                    .unwrap_or_default()
-            });
-            if add {
-                bucket.entry(table.id()).or_default().insert(identity);
-            } else {
-                bucket.remove(&table.id());
-            }
-        }
-    }
-}
 
 /// Copy only the affected name's owner set on first write in a layer.
 /// An empty set masks every inherited owner of that name.
@@ -2086,7 +2030,7 @@ impl TableInfoWrite for SchemaFileContext {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
         if self.dialect() == Dialect::sqlite() {
-            self.resolve_pending_sqlite_foreign_keys(name, table.id());
+            self.resolve_pending_sqlite_foreign_keys(name, table.id())?;
         }
         if self.dialect() == Dialect::postgres() {
             self.sync_associations(table, None);

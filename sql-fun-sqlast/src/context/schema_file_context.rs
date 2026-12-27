@@ -21,6 +21,7 @@ pub(super) mod layered_map;
 mod name_identity_tests;
 mod object_info;
 mod ownership;
+mod pending_sqlite_foreign_keys;
 #[cfg(test)]
 mod replica_identity_tests;
 #[cfg(test)]
@@ -39,8 +40,9 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
-pub(crate) use self::dependency::PendingSqliteForeignKeys;
-pub(crate) use self::layered_map::dictionary::DictionaryCatalog;
+pub(crate) use self::{
+    dependency::PendingSqliteForeignKeys, layered_map::dictionary::DictionaryCatalog,
+};
 
 pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{

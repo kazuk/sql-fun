@@ -128,7 +128,7 @@ pub enum DependencyIdentity {
     Rule(Arc<RuleIdentity>),
     /// A trigger in its bound relation namespace.
     Trigger(Arc<TriggerIdentity>),
-    /// An unnamed inline foreign key and its retained declaration slot.
+    /// An inline foreign key identified by its retained declaration slot.
     InlineForeignKey(TableId, usize),
 }
 

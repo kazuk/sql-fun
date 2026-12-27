@@ -135,28 +135,6 @@ fn later_operands_are_resolved_even_after_non_null_literal()
 }
 
 #[test]
-fn an_explicit_parameter_cast_sets_the_result_type() -> Result<(), Box<dyn std::error::Error>> {
-    let analyzed = heavy::analyze("17", "select least($1::bigint,1) as result", &[])?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    let expression = query
-        .result_columns()
-        .get_column_at(0)
-        .unwrap()
-        .expression()
-        .unwrap();
-    // The CLI reports parameter_type_unresolved at the query boundary when the
-    // input domain is not a single type; this semantic context remains valid.
-    // The CLI regression asserts the explicit cast's public result type.
-    assert_eq!(expression.as_min_max().unwrap().arguments().len(), 2);
-    Ok(())
-}
-
-#[test]
 fn nullable_operands_do_not_prove_non_null() -> Result<(), Box<dyn std::error::Error>> {
     let analyzed = heavy::analyze(
         "17",

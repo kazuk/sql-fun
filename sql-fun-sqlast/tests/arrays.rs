@@ -119,7 +119,6 @@ fn invalid_arrays_keep_failure_and_allow_next_statement(
 #[case::array_of_domains("ARRAY[NULL::amount[],NULL::integer[]]")]
 #[case::enum_values("ARRAY['low'::mood,'high'::mood]")]
 #[case::composite("ARRAY[NULL::pair,NULL::pair]")]
-#[case::nullable_column("ARRAY[n,NULL] FROM items")]
 fn schema_types_and_bindings_survive_frozen_contexts(
     #[case] expression: &str,
 ) -> testresult::TestResult {

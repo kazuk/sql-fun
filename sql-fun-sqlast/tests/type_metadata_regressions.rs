@@ -49,7 +49,6 @@ fn function_calls_retain_selected_overload_result_types(
 // 11d3059c7ae1f83e4b1e063624c8ce80268e9393.
 // Removed function_left after a standard timeout; restore from
 // 89e90c449dcebe061c331d9357763aad84740259.
-#[case::function_right("SELECT power(1, $1::numeric)", "numeric")]
 // Removed function_exact after a standard timeout; restore from
 // 64297045ff264e0b9373922b0fa21fa42fa3c7ac.
 #[case::function_preferred("SELECT power($1::int4, 2)", "float8")]

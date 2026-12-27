@@ -57,14 +57,15 @@ impl CreateTableAs {
         self.tablespace.as_deref()
     }
 
-    pub(crate) fn catalog_tablespace(
-        &self,
+    pub(crate) fn analyze_tablespace(
+        &mut self,
         context: &mut impl ParseContext,
     ) -> Result<Option<TablespaceId>, AnalysisError> {
-        if let Some(reference) = &self.resolved_tablespace {
-            return Ok(reference.id());
-        }
-        Ok(TablespaceReference::for_creation(self.tablespace(), false, None, false, context)?.id())
+        let reference =
+            TablespaceReference::for_creation(self.tablespace(), false, None, false, context)?;
+        let id = reference.id();
+        self.resolved_tablespace = Some(reference);
+        Ok(id)
     }
 
     /// Index selected for clustering, if any.
@@ -344,21 +345,18 @@ impl CreateTableAs {
         table_as.access_method = method;
         table_as.tablespace.clone_from(ast.into().tablespace());
         let context = if ast.materialized() {
-            table_as.resolved_tablespace = Some(TablespaceReference::for_creation(
-                table_as.tablespace(),
-                false,
-                None,
-                false,
-                &mut context,
-            )?);
-            context.apply_create_table_as(&table_as)?
+            if let Some(tablespace) = table_as.analyze_tablespace(&mut context)? {
+                context.apply_create_table_as(&table_as, tablespace)?
+            } else {
+                context
+            }
         } else {
             table.retain_access_method(table_as.access_method.clone());
             if let Some(name) = table_as.tablespace() {
                 table.set_tablespace(name);
             }
             table.bind_tablespace(&mut context)?;
-            context.apply_create_table(&table)?
+            table.analyze_and_publish(context)?
         };
         Ok(AstAndContextPair::new(
             SemAst::create_table_as(&table_as),

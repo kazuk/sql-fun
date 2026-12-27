@@ -16,13 +16,16 @@ pub(crate) use self::{
     generated_sequences::GeneratedSequences,
     relation::{InheritanceSource, InheritedDeclarations, Relation, Strategy},
 };
-use crate::{names::ConstraintName, sem::TablespaceReference};
+use crate::{
+    names::ConstraintName,
+    sem::{PartitionIndexPlan, TablespaceReference},
+};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
     ast::{CreateTableMode, Dialect},
-    catalog_objects::{Index, TablespaceId},
+    catalog_objects::{Index, Table, TablespaceId},
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -595,6 +598,40 @@ mod test_create_table_clone {
     }
 }
 
+struct PreparedTableCreation {
+    name: FullName,
+    table: Table,
+    indexes: Vec<CreateIndex>,
+    partition_indexes: PartitionIndexPlan,
+    tablespace: ValidatedTableTablespace,
+}
+
+impl PreparedTableCreation {
+    fn publish<C: ParseContext>(self, mut context: C) -> Result<C, AnalysisError> {
+        let Self {
+            name,
+            table: create_table,
+            indexes,
+            partition_indexes,
+            tablespace,
+        } = self;
+        for sequence in create_table.staged_generated_sequences() {
+            context = context.apply_create_sequence(sequence)?;
+        }
+        context.insert_create_table(&name, &create_table);
+        // when create table, define composite type as table
+        if context.dialect() == Dialect::postgres() {
+            context.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
+        }
+        tablespace.register(create_table.id(), &mut context);
+        for index in indexes {
+            context = context.apply_create_index(&index)?;
+        }
+        context.register_created_table_dependencies(&name, &create_table, &partition_indexes)?;
+        Ok(context)
+    }
+}
+
 pub(crate) enum ValidatedTableTablespace {
     NotApplicable,
     Resolved(TablespaceId),
@@ -1047,6 +1084,86 @@ impl CreateTable {
             self.is_partitioned(),
             context,
         )
+    }
+
+    pub(crate) fn analyze_and_publish<C: ParseContext>(
+        &self,
+        mut context: C,
+    ) -> Result<C, AnalysisError> {
+        let Some(plan) = self.prepare_publication(&mut context)? else {
+            return Ok(context);
+        };
+        plan.publish(context)
+    }
+
+    fn prepare_publication(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<PreparedTableCreation>, AnalysisError> {
+        let mut create_table = Table::from_create_table(self, context);
+        if context.dialect() == Dialect::postgres() && !create_table.declarations_can_apply() {
+            return Ok(None);
+        }
+        let name =
+            context.creation_name(create_table.name().full_name(), create_table.temporary())?;
+        if !context.permits_relation_creation(
+            &name,
+            Kind::table(),
+            create_table.mode().if_not_exists(),
+            false,
+        )? {
+            return Ok(None);
+        }
+        let mut indexes = if context.dialect() == Dialect::postgres() {
+            create_table.declared_indexes(&name)?
+        } else {
+            Vec::new()
+        };
+        for index in &indexes {
+            if index.name() == &name {
+                let span = *GetSourcePathWithSpan::get_source_path_with_span(&create_table).span();
+                context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
+                    &name,
+                    Kind::index(),
+                    Kind::table(),
+                    &span,
+                )))?;
+                return Ok(None);
+            }
+            if !context.permits_relation_creation(index.name(), Kind::index(), false, false)? {
+                return Ok(None);
+            }
+        }
+        let Some(tablespace) = create_table
+            .definition()
+            .validate_tablespaces(&mut indexes, context)?
+        else {
+            return Ok(None);
+        };
+        let partition_indexes = if let Some(DependencyIdentity::Table(parent)) =
+            create_table.partition_parent()
+            && let Some((_, parent)) = context.get_table_by_id(*parent)
+        {
+            let parent = parent.clone();
+            let Some(plan) =
+                PartitionIndexPlan::analyze(&parent, &name, &create_table, &indexes, context)?
+            else {
+                return Ok(None);
+            };
+            plan
+        } else {
+            PartitionIndexPlan::default()
+        };
+        if let Some(id) = tablespace.id() {
+            create_table.set_resolved_tablespace(id);
+        }
+        Ok(Some(PreparedTableCreation {
+            name,
+            table: create_table,
+            indexes,
+            partition_indexes,
+            tablespace,
+        }))
     }
 
     pub(crate) fn validate_tablespaces(

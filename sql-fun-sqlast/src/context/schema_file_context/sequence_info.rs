@@ -948,7 +948,7 @@ mod sequence_dependency_lifecycle_tests {
         assert!(context.get_sequence_impl(&serial).is_none());
 
         context.inner.problems.clear();
-        let context = context.apply_create_table(&table)?;
+        let context = table.analyze_and_publish(context)?;
         assert!(context.problems().is_empty());
         assert!(context.get_table_impl(&name).is_none());
         assert!(context.get_sequence_impl(&serial).is_none());
@@ -1090,7 +1090,7 @@ mod sequence_dependency_lifecycle_tests {
         assert!(!rejected.can_apply());
         assert!(rejected.owning_table_id().is_none());
         assert!(context.problems().is_empty());
-        let context = context.apply_create_table(&table)?;
+        let context = table.analyze_and_publish(context)?;
         let name = FullName::with_schema("public", "items");
         assert!(context.get_table_impl(&name).is_none());
         assert!(context.get_sequence_impl(&remote).is_none());

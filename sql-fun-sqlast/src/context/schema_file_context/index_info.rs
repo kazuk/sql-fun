@@ -156,11 +156,8 @@ mod test_index_removal {
             ),
         ];
         for (name, keys, _) in &cases {
-            parent = parent.apply_create_index(&CreateIndex::new(
-                name,
-                &TableName::from(table.clone()),
-                keys,
-            ))?;
+            parent = CreateIndex::new(name, &TableName::from(table.clone()), keys)
+                .analyze_generated_and_apply(parent)?;
         }
         let owned = parent.indexes_for_table_id(id);
         assert_eq!(owned.len(), cases.len());
@@ -250,18 +247,16 @@ mod test_index_removal {
 
 impl SchemaFileContext {
     pub(super) fn store_created_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
-        let mut index = index.clone();
         if self.dialect() == Dialect::sqlite() {
-            self.register_sqlite_index_ownership(&index)?;
+            self.register_sqlite_index_ownership(index)?;
         } else if self.dialect() == Dialect::postgres() {
-            let Some(tablespace) = index.catalog_tablespace(self)? else {
-                return Ok(());
+            let Some(tablespace) = index.resolved_tablespace() else {
+                return AnalysisError::raise_unexpected_none("validated index tablespace");
             };
-            index.set_resolved_tablespace(tablespace);
-            self.register_index_dependencies(&index)?;
+            self.register_index_dependencies(index)?;
             self.register_relation_tablespace(DependencyIdentity::Index(index.id()), tablespace);
         }
-        self.inner.catalog.store_index(&index);
+        self.inner.catalog.store_index(index);
         Ok(())
     }
 

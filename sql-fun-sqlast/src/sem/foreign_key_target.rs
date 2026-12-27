@@ -614,7 +614,7 @@ mod test_foreign_key_bindings {
             context.discard_diagnostics()
         };
         let context = if let Some(table) = analyzed.as_create_table() {
-            context.apply_create_table(table)?
+            table.analyze_and_publish(context)?
         } else {
             assert!(matches!(
                 context.apply_alter_table(analyzed.alter_table_statement().unwrap()),

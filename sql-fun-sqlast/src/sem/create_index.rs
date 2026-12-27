@@ -8,6 +8,7 @@ pub(crate) use self::target::IndexTargetBehavior;
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
 
 use crate::{
+    ast::Dialect,
     catalog_objects::OperatorClass,
     context::dependency::DependencyIdentity,
     sem::{OperatorClassId, TablespaceReference},
@@ -428,6 +429,26 @@ impl CreateIndex {
         self.tablespace.as_deref()
     }
 
+    pub(crate) fn analyze_generated_and_apply<C: ParseContext>(
+        &self,
+        mut context: C,
+    ) -> Result<C, AnalysisError> {
+        let mut index = self.clone();
+        if context.dialect() == Dialect::postgres() {
+            if !index.bind_pending_table(&context) {
+                return AnalysisError::raise_unexpected_none("generated index target table");
+            }
+            let temporary = index
+                .target()
+                .temporary_for_tablespace(&context)
+                .unwrap_or(false);
+            if !index.bind_tablespace(temporary, &mut context)? {
+                return Ok(context);
+            }
+        }
+        context.apply_create_index(&index)
+    }
+
     pub(crate) fn bind_tablespace(
         &mut self,
         temporary: bool,
@@ -469,18 +490,12 @@ impl CreateIndex {
         )
     }
 
-    pub(crate) fn catalog_tablespace(
-        &self,
-        context: &mut impl ParseContext,
-    ) -> Result<Option<TablespaceId>, AnalysisError> {
+    pub(crate) const fn resolved_tablespace_id(&self) -> Option<TablespaceId> {
         if let Some(reference) = &self.resolved_tablespace {
-            return Ok(reference.id());
+            reference.id()
+        } else {
+            None
         }
-        let temporary = self
-            .target()
-            .temporary_for_tablespace(context)
-            .unwrap_or(false);
-        Ok(self.resolve_tablespace(temporary, context)?.id())
     }
 
     pub(crate) fn foreign_key_candidate(

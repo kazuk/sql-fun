@@ -61,7 +61,7 @@ pub(crate) fn apply_index(
         let table = Table::from_create_table(&table, &context);
         context.insert_create_table(&target, &table);
     }
-    context.apply_create_index(index)
+    index.analyze_generated_and_apply(context)
 }
 
 pub(crate) fn aliased_index_keys() -> Result<Vec<IndexExpression>, AnalysisError> {

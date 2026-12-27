@@ -258,7 +258,7 @@ impl CreateTable {
         table.retain_access_method(method);
         table.name_explicit_not_null_constraints(&context, &name);
         table.retain_primary_key_not_null_names(&context, &name)?;
-        let context = context.apply_create_table(&table)?;
+        let context = table.analyze_and_publish(context)?;
         Ok(AstAndContextPair::new(
             SemAst::create_table(&table),
             context,

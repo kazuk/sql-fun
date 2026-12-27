@@ -1,6 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::View,
+    catalog_objects::{TablespaceId, View},
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, ParseContext,
         SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents,
@@ -716,6 +716,7 @@ impl ViewInfoWrite for SchemaFileContext {
     fn apply_create_table_as(
         mut self,
         create_table_as: &CreateTableAs,
+        tablespace: TablespaceId,
     ) -> Result<Self, AnalysisError> {
         if !create_table_as.set_operations_valid()? {
             return Ok(self);
@@ -731,9 +732,6 @@ impl ViewInfoWrite for SchemaFileContext {
                 )? {
                     return Ok(self);
                 }
-                let Some(tablespace) = create_table_as.catalog_tablespace(&mut self)? else {
-                    return Ok(self);
-                };
                 let mut view = View::from_create_table_as(create_table_as, &self);
                 view.set_resolved_tablespace(tablespace);
                 self.inner.catalog.store_view(&name, &view)?;

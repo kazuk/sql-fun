@@ -2,7 +2,10 @@ use crate::{
     catalog_objects::Table,
     context::dependency::DependencyIdentity,
     names::FullName,
-    sem::{AlterTable, AnalysisError, DropTable, SemAst, TableAlterRequest, TableId},
+    sem::{
+        AlterTable, AnalysisError, DropTable, PartitionIndexPlan, SemAst, TableAlterRequest,
+        TableId,
+    },
 };
 
 /// get table definition
@@ -87,6 +90,7 @@ where
         &mut self,
         _name: &FullName,
         _table: &Table,
+        _partition_indexes: &PartitionIndexPlan,
     ) -> Result<(), AnalysisError> {
         Ok(())
     }

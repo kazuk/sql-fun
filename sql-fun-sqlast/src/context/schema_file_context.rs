@@ -41,7 +41,7 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
-use self::layered_map::ConversionCatalog;
+use self::layered_map::{ConversionCatalog, TemplateCatalog};
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
     layered_map::{
@@ -73,8 +73,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{
         AccessMethod, Cast, Collation, Extension, ForeignTable, Function, Index, Language,
-        Operator, OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchTemplate,
-        Trigger, View,
+        Operator, OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -204,7 +203,7 @@ pub(super) struct SchemaCatalog {
     tablespaces: TablespaceCatalog,
     conversions: ConversionCatalog,
     text_search_parsers: ParserCatalog,
-    text_search_templates: std::collections::HashMap<FullName, Option<TextSearchTemplate>>,
+    text_search_templates: TemplateCatalog,
     text_search_configurations: ConfigurationCatalog,
     text_search_dictionaries: DictionaryCatalog,
     operator_classes: OperatorClassCatalog,
@@ -329,7 +328,7 @@ impl SchemaCatalog {
             access_methods: AccessMethodCatalog::new(base),
             tablespaces: TablespaceCatalog::new(base),
             conversions: ConversionCatalog::new(base),
-            text_search_templates: Default::default(),
+            text_search_templates: TemplateCatalog::new(base),
             text_search_parsers: ParserCatalog::new(base),
             text_search_configurations: ConfigurationCatalog::new(base),
             text_search_dictionaries: DictionaryCatalog::new(base),
@@ -1956,15 +1955,6 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
     }
 }
 
-fn defined_keys<K, V>(
-    entries: &std::collections::HashMap<K, Option<V>>,
-) -> impl Iterator<Item = &K> {
-    entries
-        .iter()
-        .filter(|(_, value)| value.is_some())
-        .map(|(key, _)| key)
-}
-
 impl SchemaCatalog {
     fn visit_local_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (key, schema) in self.schemas.iter() {
@@ -1976,9 +1966,6 @@ impl SchemaCatalog {
         self.visit_relation_names(visit);
         self.extensions.list(visit);
         self.foreign_servers.list(visit);
-        for name in defined_keys(&self.text_search_templates) {
-            visit(NamedCatalogKind::TextSearchTemplate, name);
-        }
         self.rules.visit_local(|identity| {
             if let Some(name) = identity.current_target(self) {
                 visit(NamedCatalogKind::Rule(name), identity.name());
@@ -2045,6 +2032,9 @@ impl BaseParseContext for SchemaCatalog {
     #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);
+        self.text_search_templates.visit_local(&mut |template| {
+            visit(NamedCatalogKind::TextSearchTemplate, template.name())
+        });
         self.text_search_parsers
             .visit_local(&mut |parser| visit(NamedCatalogKind::TextSearchParser, parser.name()));
         self.text_search_configurations

@@ -1,10 +1,12 @@
+//! Publish and remove template definitions in layered schema catalogs.
+
 use std::sync::Arc;
 
 use crate::{
-    ast::ObjectKind,
     catalog_objects::TextSearchTemplate,
     context::{
-        ExtensionInfoRead, TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite,
+        ExtensionInfoRead, TextSearchTemplateDeletion, TextSearchTemplateInfoRead,
+        TextSearchTemplateInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -14,30 +16,37 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, ExtensionMembershipChange, OwnershipIdentity, TextSearchTemplateDefinition,
+        TextSearchTemplateId,
     },
 };
 
 impl TextSearchTemplateInfoRead for SchemaCatalog {
     fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplate> {
-        match self.text_search_templates.get(name) {
-            Some(local) => local.as_ref(),
-            None => self.base.text_search_template(name),
-        }
+        self.text_search_templates.get(name)
+    }
+
+    fn text_search_template_by_id(&self, id: TextSearchTemplateId) -> Option<&TextSearchTemplate> {
+        self.text_search_templates.by_id(id)
+    }
+
+    fn deleted_text_search_template(
+        &self,
+        name: &FullName,
+    ) -> Option<TextSearchTemplateDeletion<'_>> {
+        self.text_search_templates.deleted(name)
     }
 }
 
 impl TextSearchTemplateInfoWrite for SchemaFileContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
-        let template = TextSearchTemplate::from_definition(definition, &self);
+        let template = TextSearchTemplate::from_definition(definition);
         let name = template.name();
-        self.inner
-            .catalog
-            .text_search_templates
-            .insert(name.clone(), Some(template.clone()));
+        self.inner.catalog.text_search_templates.insert(&template);
         // Keep exact routine bindings in the analysis graph. PostgreSQL omits
-        // dependency rows for pinned objects, but routine identities here carry
+        // physical rows for pinned objects, but routine identities here carry
         // no pinning metadata. Removing a template never follows its prerequisites.
-        let action = DependentTextSearchTemplate::registration(name, DependencyKind::Normal);
+        let action =
+            DependentTextSearchTemplate::registration(template.id(), DependencyKind::Normal);
         for callback in template.callbacks() {
             self.register_dependency(
                 DependencyIdentity::Routine(Arc::new(callback.clone())),
@@ -45,20 +54,23 @@ impl TextSearchTemplateInfoWrite for SchemaFileContext {
             );
         }
         self.inner.catalog.register_namespace(name, action);
-        self.record_named_extension_member(ObjectKind::TEXT_SEARCH_TEMPLATE, name);
+        self.record_extension_member(&OwnershipIdentity::text_search_template(template.id()));
         self
     }
 }
 
 #[derive(Debug)]
-pub(super) struct DependentTextSearchTemplate(FullName);
+pub(super) struct DependentTextSearchTemplate(TextSearchTemplateId);
 
 impl DependentTextSearchTemplate {
-    pub(super) fn registration(name: &FullName, kind: DependencyKind) -> DependencyRegistration {
+    pub(super) fn registration(
+        id: TextSearchTemplateId,
+        kind: DependencyKind,
+    ) -> DependencyRegistration {
         DependencyRegistration::new(
-            DependencyIdentity::TextSearchTemplate(name.clone()),
+            DependencyIdentity::text_search_template(id),
             kind,
-            Arc::new(Self(name.clone())),
+            Arc::new(Self(id)),
         )
     }
 }
@@ -73,17 +85,17 @@ impl CatalogDependent for DependentTextSearchTemplate {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, &self.0);
+        context
+            .inner
+            .catalog
+            .text_search_templates
+            .remove(self.0, source.source_span())?;
+        let member = OwnershipIdentity::text_search_template(self.0);
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        context
-            .inner
-            .catalog
-            .text_search_templates
-            .insert(self.0.clone(), None);
         Ok(())
     }
 }
@@ -91,12 +103,14 @@ impl CatalogDependent for DependentTextSearchTemplate {
 #[cfg(test)]
 mod tests {
     use crate::{
-        ast::ObjectKind,
         catalog_objects::Function,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, OwnershipInfoRead,
             ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
-            dependency::{DependencyIdentity, DependencyKind},
+            dependency::{
+                CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
+            },
+            schema_file_context::text_search_template_info::DependentTextSearchTemplate,
         },
         names::FullName,
         sem::{
@@ -141,11 +155,14 @@ mod tests {
         let other = FullName::with_schema("other", "shared");
         let dict_name = FullName::with_schema("public", "dep");
         let other_dictionary = FullName::with_schema("other", "dep");
-        let template = DependencyIdentity::TextSearchTemplate(name.clone());
+        let template_id = parent.text_search_template(&name).unwrap().id();
+        let template = DependencyIdentity::TextSearchTemplate(template_id);
         let dictionary = DependencyIdentity::TextSearchDictionary(
             parent.text_search_dictionary(&dict_name).unwrap().id(),
         );
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, &name);
+        let member = OwnershipIdentity::text_search_template(
+            parent.text_search_template(&name).unwrap().id(),
+        );
         let dict_member = OwnershipIdentity::TextSearchDictionary(
             parent.text_search_dictionary(&dict_name).unwrap().id(),
         );
@@ -199,7 +216,7 @@ mod tests {
         }
         assert_visible(&removed, &[&other], &[&other_dictionary]);
 
-        let recreated = test_helpers::apply(
+        let mut recreated = test_helpers::apply(
             removed,
             "CREATE TEXT SEARCH TEMPLATE public.shared (LEXIZE = public.replacement);",
         )?;
@@ -208,12 +225,32 @@ mod tests {
             "{:?}",
             recreated.problems()
         );
+        let replacement_id = recreated.text_search_template(&name).unwrap().id();
+        assert_ne!(replacement_id, template_id);
+        let stale = DependentTextSearchTemplate(template_id);
+        assert!(
+            stale
+                .remove(
+                    &mut recreated,
+                    DependencyRemovalSource::from_type_drop(None)
+                )
+                .is_err()
+        );
         let replacement = recreated.text_search_template(&name).unwrap();
+        assert_eq!(replacement.id(), replacement_id);
+        assert!(recreated.text_search_template_by_id(template_id).is_none());
+        assert!(recreated.direct_dependencies(&template).is_empty());
+        let recreated_identity = DependencyIdentity::TextSearchTemplate(replacement.id());
+        assert_eq!(
+            recreated
+                .extension_membership(&OwnershipIdentity::text_search_template(replacement.id())),
+            None
+        );
         let replacement =
             DependencyIdentity::Routine(replacement.callbacks().next().unwrap().clone().into());
-        assert_normal_edge(&recreated, &template, &replacement);
+        assert_normal_edge(&recreated, &recreated_identity, &replacement);
         assert_eq!(
-            recreated.dependency_targets(&template),
+            recreated.dependency_targets(&recreated_identity),
             &[replacement, DependencyIdentity::Schema("public".into())]
         );
         for callback in &callbacks {
@@ -243,6 +280,62 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn schema_rename_preserves_dictionary_binding_and_removal() -> testresult::TestResult {
+        let parent = fixture()?;
+        let old = FullName::with_schema("other", "shared");
+        let new = FullName::with_schema("renamed", "shared");
+        let old_dictionary = FullName::with_schema("other", "dep");
+        let new_dictionary = FullName::with_schema("renamed", "dep");
+        let original = parent.text_search_template(&old).unwrap();
+        let id = original.id();
+        let member = OwnershipIdentity::text_search_template(id);
+        let identity = DependencyIdentity::TextSearchTemplate(id);
+        let dictionary = DependencyIdentity::TextSearchDictionary(
+            parent.text_search_dictionary(&old_dictionary).unwrap().id(),
+        );
+        let moved = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "ALTER EXTENSION template_owner ADD TEXT SEARCH TEMPLATE other.shared;
+             ALTER SCHEMA other RENAME TO renamed;",
+        )?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        let moved = test_helpers::schema_creation_child(moved.freeze());
+        assert!(moved.text_search_template(&old).is_none());
+        let template = moved.text_search_template_by_id(id).unwrap();
+        assert_eq!(template.name(), &new);
+        assert!(template.callbacks().eq(original.callbacks()));
+        assert_eq!(
+            moved
+                .text_search_dictionary(&new_dictionary)
+                .unwrap()
+                .template_id(),
+            id
+        );
+        assert_eq!(moved.extension_membership(&member), Some("template_owner"));
+        assert_normal_edge(&moved, &dictionary, &identity);
+        assert_normal_edge(
+            &moved,
+            &identity,
+            &DependencyIdentity::Schema("renamed".into()),
+        );
+
+        let drop_sql = "DROP EXTENSION template_owner CASCADE;";
+        let removed = test_helpers::apply_located_ownership_sql(moved, drop_sql, drop_sql)?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        let removed = test_helpers::schema_creation_child(removed.freeze());
+        assert!(removed.text_search_template_by_id(id).is_none());
+        assert!(removed.text_search_dictionary(&new_dictionary).is_none());
+        let deletion = removed.deleted_text_search_template(&new).unwrap();
+        assert_eq!(deletion.definition().id(), id);
+        assert!(deletion.source().is_some());
+        assert_eq!(parent.text_search_template_by_id(id).unwrap().name(), &old);
+        assert!(parent.text_search_template(&new).is_none());
+        assert_eq!(parent.extension_membership(&member), None);
+        assert_normal_edge(&parent, &dictionary, &identity);
+        Ok(())
+    }
+
     #[rstest::rstest]
     #[case::restrict("DROP EXTENSION template_owner RESTRICT;")]
     #[case::duplicate_add("ALTER EXTENSION template_owner ADD TEXT SEARCH TEMPLATE shared;")]
@@ -264,7 +357,9 @@ mod tests {
             DependencyIdentity::Extension("dictionary_owner".into()),
         ];
         for name in &template_names {
-            identities.push(DependencyIdentity::TextSearchTemplate(name.clone()));
+            identities.push(DependencyIdentity::TextSearchTemplate(
+                parent.text_search_template(name).unwrap().id(),
+            ));
             identities.extend(
                 parent
                     .text_search_template(name)
@@ -283,7 +378,9 @@ mod tests {
             let definitions = template_names
                 .iter()
                 .map(|name| {
-                    let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, name);
+                    let member = OwnershipIdentity::text_search_template(
+                        catalog.text_search_template(name).unwrap().id(),
+                    );
                     let callbacks = catalog
                         .text_search_template(name)
                         .unwrap()
@@ -367,8 +464,8 @@ mod tests {
         )?;
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
         let name = FullName::with_schema("public", "probe");
-        let template = DependencyIdentity::TextSearchTemplate(name.clone());
         let definition = catalog.text_search_template(&name).unwrap();
+        let template = DependencyIdentity::TextSearchTemplate(definition.id());
         assert_eq!(catalog.direct_dependencies(&template).len(), 3);
         for (callback, (expected, arity)) in definition.callbacks().zip([(init, 1), (lexize, 4)]) {
             assert_eq!(
@@ -406,7 +503,9 @@ mod tests {
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let name = FullName::with_schema("public", "member");
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, &name);
+        let member = OwnershipIdentity::text_search_template(
+            parent.text_search_template(&name).unwrap().id(),
+        );
         assert_eq!(parent.extension_membership(&member), Some("template_owner"));
         let removed = test_helpers::apply(
             test_helpers::schema_creation_child(parent.freeze()),

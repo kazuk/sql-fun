@@ -19,9 +19,9 @@ use crate::{
         OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext, ParserCatalog,
         RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog,
         SourceAccessService, TableInfoRead, TableInfoWrite, TextSearchParserDeletion,
-        TransformCatalog, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
-        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
-        WrapperCatalog, dependency::DependencyIdentity,
+        TextSearchTemplateDeletion, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
+        ViewInfoWrite, WrapperCatalog, dependency::DependencyIdentity,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -42,10 +42,10 @@ use crate::{
         TableAlterRequest, TableId, TablespaceChange, TextSearchConfigurationDefinition,
         TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchDictionaryId,
         TextSearchParserDefinition, TextSearchParserId, TextSearchTemplateDefinition,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
-        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
-        model_definitions, problem::TriggerProblem, search_schemas,
+        TextSearchTemplateId, TransformDefinition, TransformIdentity, TriggerIdentity,
+        TypeDefinition, TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, WithClause,
+        expand_search_path_inst, model_definitions, problem::TriggerProblem, search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -686,6 +686,19 @@ impl<Constraints> crate::context::TextSearchTemplateInfoRead for TestContext<Con
     fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplate> {
         self.text_search_templates.get(name)
     }
+
+    fn text_search_template_by_id(&self, id: TextSearchTemplateId) -> Option<&TextSearchTemplate> {
+        self.text_search_templates
+            .values()
+            .find(|template| template.id() == id)
+    }
+
+    fn deleted_text_search_template(
+        &self,
+        _name: &FullName,
+    ) -> Option<TextSearchTemplateDeletion<'_>> {
+        None
+    }
 }
 
 impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Constraints> {
@@ -737,7 +750,7 @@ impl crate::context::AccessMethodInfoWrite for TestParseContext {
 
 impl crate::context::TextSearchTemplateInfoWrite for TestParseContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
-        let template = TextSearchTemplate::from_definition(definition, &self);
+        let template = TextSearchTemplate::from_definition(definition);
         self.text_search_templates
             .insert(template.name().clone(), template);
         self

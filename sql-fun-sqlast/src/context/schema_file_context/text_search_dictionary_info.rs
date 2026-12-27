@@ -44,7 +44,7 @@ impl TextSearchDictionaryInfoWrite for SchemaFileContext {
         let action =
             DependentTextSearchDictionary::registration(dictionary.id(), DependencyKind::Normal);
         self.register_dependency(
-            DependencyIdentity::TextSearchTemplate(dictionary.template().clone()),
+            DependencyIdentity::TextSearchTemplate(dictionary.template_id()),
             action.clone(),
         );
         self.inner.catalog.register_namespace(name, action);
@@ -146,7 +146,9 @@ mod tests {
         let old_id = parent.text_search_dictionary(&name).unwrap().id();
         let other_id = parent.text_search_dictionary(&other).unwrap().id();
         let dictionary = DependencyIdentity::TextSearchDictionary(old_id);
-        let template = DependencyIdentity::TextSearchTemplate(shared.clone());
+        let template = DependencyIdentity::TextSearchTemplate(
+            parent.text_search_template(&shared).unwrap().id(),
+        );
         let member = OwnershipIdentity::TextSearchDictionary(old_id);
         let extension = DependencyIdentity::Extension("dictionary_probe".into());
         let before = parent.direct_dependencies(&dictionary);
@@ -202,7 +204,9 @@ mod tests {
             recreated.text_search_dictionary(&name).unwrap().template(),
             &replacement
         );
-        let replacement = DependencyIdentity::TextSearchTemplate(replacement);
+        let replacement = DependencyIdentity::TextSearchTemplate(
+            recreated.text_search_template(&replacement).unwrap().id(),
+        );
         let new_id = recreated.text_search_dictionary(&name).unwrap().id();
         assert_ne!(new_id, old_id);
         assert!(
@@ -265,7 +269,9 @@ mod tests {
             parent.text_search_dictionary(&name).unwrap().id(),
         );
         let shared = FullName::with_schema("public", "shared");
-        let template = DependencyIdentity::TextSearchTemplate(shared.clone());
+        let template = DependencyIdentity::TextSearchTemplate(
+            parent.text_search_template(&shared).unwrap().id(),
+        );
         let extension = DependencyIdentity::Extension("dictionary_probe".into());
 
         let detached = test_helpers::apply(
@@ -359,7 +365,12 @@ mod tests {
             for identity in [
                 DependencyIdentity::Extension("dictionary_probe".into()),
                 DependencyIdentity::Extension("another_extension".into()),
-                DependencyIdentity::TextSearchTemplate(FullName::with_schema("public", "shared")),
+                DependencyIdentity::TextSearchTemplate(
+                    parent
+                        .text_search_template(&FullName::with_schema("public", "shared"))
+                        .unwrap()
+                        .id(),
+                ),
             ] {
                 assert_same_edges(catalog, &baseline, &identity);
             }

@@ -7,8 +7,7 @@ use crate::{
     context::{
         AccessMethodInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionDefinition,
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
-        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -456,6 +455,9 @@ impl SchemaFileContext {
             OwnershipIdentity::TextSearchParser(id) => Some(
                 DependentTextSearchParser::registration(*id, DependencyKind::ExtensionMember),
             ),
+            OwnershipIdentity::TextSearchTemplate(id) => Some(
+                DependentTextSearchTemplate::registration(*id, DependencyKind::ExtensionMember),
+            ),
             OwnershipIdentity::ForeignServer(id) => Some(DependentForeignData::server_member(*id)),
             OwnershipIdentity::ForeignDataWrapper(id) => {
                 Some(DependentForeignData::wrapper_member(*id))
@@ -487,7 +489,6 @@ impl SchemaFileContext {
             ObjectKind::ACCESS_METHOD => self.access_method_member(name),
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
-            ObjectKind::TEXT_SEARCH_TEMPLATE => self.text_search_template_member(name),
             ObjectKind::TEXT_SEARCH_DICTIONARY => self.text_search_dictionary_member(name),
             ObjectKind::LANGUAGE => Some(DependentLanguage::registration(
                 name,
@@ -506,12 +507,6 @@ impl SchemaFileContext {
     fn text_search_dictionary_member(&self, name: &FullName) -> Option<DependencyRegistration> {
         Some(DependentTextSearchDictionary::registration(
             self.text_search_dictionary(name)?.id(),
-            DependencyKind::ExtensionMember,
-        ))
-    }
-    fn text_search_template_member(&self, name: &FullName) -> Option<DependencyRegistration> {
-        Some(DependentTextSearchTemplate::registration(
-            self.text_search_template(name)?.name(),
             DependencyKind::ExtensionMember,
         ))
     }

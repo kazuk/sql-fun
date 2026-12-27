@@ -690,9 +690,10 @@ fn reference(
                 &global_name,
             )
         }
-        DependencyIdentity::TextSearchTemplate(name) => {
-            (ListObjectKind::TextSearchTemplate.resource_token(), name)
-        }
+        DependencyIdentity::TextSearchTemplate(id) => (
+            ListObjectKind::TextSearchTemplate.resource_token(),
+            catalog.text_search_template_by_id(*id)?.name(),
+        ),
         DependencyIdentity::TextSearchDictionary(id) => (
             ListObjectKind::TextSearchDictionary.resource_token(),
             catalog.text_search_dictionary_by_id(*id)?.name(),

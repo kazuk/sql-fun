@@ -46,6 +46,7 @@ pub(crate) fn text_search_template_request() -> (SchemaProject, ::serde_json::Va
         CREATE SCHEMA other;
         CREATE TEXT SEARCH TEMPLATE other."A.B" (LEXIZE = public."lex.ize");
         CREATE TEXT SEARCH DICTIONARY other."My.Words" (TEMPLATE = other."A.B");
+        ALTER SCHEMA other RENAME TO renamed;
         DROP FUNCTION public.setup(internal) CASCADE;
     "#,
     );

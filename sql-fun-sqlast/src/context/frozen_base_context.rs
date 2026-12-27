@@ -926,9 +926,23 @@ macro_rules! forward_catalog_reads {
         impl crate::context::TextSearchTemplateInfoRead for $context {
             fn text_search_template(
                 &self,
-                name: &crate::names::FullName,
-            ) -> Option<&crate::catalog_objects::TextSearchTemplate> {
+                name: &$crate::names::FullName,
+            ) -> Option<&$crate::catalog_objects::TextSearchTemplate> {
                 self.$catalog().text_search_template(name)
+            }
+
+            fn text_search_template_by_id(
+                &self,
+                id: $crate::sem::TextSearchTemplateId,
+            ) -> Option<&$crate::catalog_objects::TextSearchTemplate> {
+                self.$catalog().text_search_template_by_id(id)
+            }
+
+            fn deleted_text_search_template(
+                &self,
+                name: &$crate::names::FullName,
+            ) -> Option<$crate::context::TextSearchTemplateDeletion<'_>> {
+                self.$catalog().deleted_text_search_template(name)
             }
         }
 

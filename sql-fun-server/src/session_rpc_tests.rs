@@ -1282,7 +1282,7 @@ async fn describe_text_search_template_by_listed_id() {
     request["schema_level"] = ::serde_json::json!("default");
     let parent = connection.rpc("initialize_schema_context", &request).await;
     let base = &parent["result"]["context_handle"];
-    for (handle, schema) in [(base, "public"), (context, "other")] {
+    for (handle, schema) in [(base, "public"), (context, "renamed")] {
         let listed = connection
             .rpc(
                 "list_object",
@@ -1356,10 +1356,11 @@ async fn describe_text_search_template_by_listed_id() {
             assert_eq!(edges.len(), 1);
         }
     }
-    // The dropped template and a different catalog identity must both miss.
+    // The dropped template and old schema name are hidden in the child.
     for id in [
         "text-search-template:public.A%2EB",
-        "text-search-template:fixture.other.A%2EB",
+        "text-search-template:other.A%2EB",
+        "text-search-template:fixture.renamed.A%2EB",
     ] {
         let missing = connection
             .rpc(
@@ -2046,7 +2047,7 @@ async fn describe_text_search_dictionary_by_listed_id() {
             "inherited",
             "inherited",
         ),
-        (context, context, "My%2EWords", "other", "A.B", "A%2EB"),
+        (context, context, "My%2EWords", "renamed", "A.B", "A%2EB"),
     ] {
         let listed = connection
             .rpc(

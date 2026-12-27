@@ -7,7 +7,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, SemAst,
+        AnalysisError, AnalysisProblem, SemAst, TextSearchTemplateId,
         problem::CreationProblem,
         search_path::{
             DatabaseNameError, expand_search_path_inst, postgres_creation_schema,
@@ -43,6 +43,7 @@ pub struct TextSearchDictionaryDefinition {
     id: TextSearchDictionaryId,
     name: FullName,
     template: FullName,
+    template_id: TextSearchTemplateId,
 }
 
 impl TextSearchDictionaryDefinition {
@@ -58,6 +59,11 @@ impl TextSearchDictionaryDefinition {
     /// Qualified dictionary name.
     pub const fn name(&self) -> &FullName {
         &self.name
+    }
+
+    /// Identity of the resolved template creation.
+    pub const fn template_id(&self) -> TextSearchTemplateId {
+        self.template_id
     }
 
     /// Qualified template name captured when the declaration was analyzed.
@@ -313,6 +319,7 @@ fn resolve_definition(
         id: TextSearchDictionaryId::allocate(),
         name,
         template: template.name().clone(),
+        template_id: template.id(),
     })
 }
 

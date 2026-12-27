@@ -25,13 +25,13 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{
         Cast, Collation, Conversion, Function, Index, Operator, OperatorClass, OperatorFamily,
-        Schema, Sequence, Table, TextSearchParser, Trigger, Type, View,
+        Schema, Sequence, Table, TextSearchParser, TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor,
-        SearchPathRead, SequenceInfoRead, TableInfoRead, TextSearchParserDeletion, TypeId,
-        TypeInfoRead, ViewInfoRead,
+        SearchPathRead, SequenceInfoRead, TableInfoRead, TextSearchParserDeletion,
+        TextSearchTemplateDeletion, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
         operator_family_info::RegistrationIndex,
         ownership::ConfiguredRoles,
@@ -42,9 +42,9 @@ use crate::{
         AnalysisError, CatalogNameLookup, ConflictArbiterInference, ConversionId,
         DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamilyKey,
         OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
-        PhysicalTypeLayout, Role, SourcePathWithSpan, TextSearchParserId, TriggerIdentity,
-        TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
-        ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
+        PhysicalTypeLayout, Role, SourcePathWithSpan, TextSearchParserId, TextSearchTemplateId,
+        TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition, TypeReference,
+        TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
         infer_from_catalog, load_operator_families,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
@@ -795,7 +795,22 @@ impl crate::context::ConversionInfoRead for BaseContext {
     }
 }
 
-impl crate::context::TextSearchTemplateInfoRead for BaseContext {}
+impl crate::context::TextSearchTemplateInfoRead for BaseContext {
+    fn text_search_template(&self, _name: &FullName) -> Option<&TextSearchTemplate> {
+        None
+    }
+
+    fn text_search_template_by_id(&self, _id: TextSearchTemplateId) -> Option<&TextSearchTemplate> {
+        None
+    }
+
+    fn deleted_text_search_template(
+        &self,
+        _name: &FullName,
+    ) -> Option<TextSearchTemplateDeletion<'_>> {
+        None
+    }
+}
 impl crate::context::TextSearchParserInfoRead for BaseContext {
     fn text_search_parser(&self, _name: &FullName) -> Option<&TextSearchParser> {
         None

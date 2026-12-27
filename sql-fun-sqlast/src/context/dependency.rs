@@ -8,12 +8,13 @@ use crate::{
     identifier::CanonicalIdentifier,
     names::{ColumnName, ConstraintName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, ConversionId, DropExtension,
-        DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView, ForeignTableId,
-        IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyKey, OperatorIdentity,
-        OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId, SourcePathWithSpan, TableId,
-        TextSearchConfigurationId, TextSearchDictionaryId, TransformIdentity, TriggerIdentity,
-        TypeReference, UserMappingIdentity, ViewDropCause, ViewId,
+        AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, ConversionId,
+        DropExtension, DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView,
+        ForeignTableId, IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyKey,
+        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
+        SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
+        TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
+        ViewId,
     },
 };
 use std::{

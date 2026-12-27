@@ -134,6 +134,8 @@ fn later_operands_are_resolved_even_after_non_null_literal()
     Ok(())
 }
 
+// The timed-out explicit parameter cast test was removed in a6b0cc1922af52b92b72d6a2b714fab11ba75490.
+
 #[test]
 fn nullable_operands_do_not_prove_non_null() -> Result<(), Box<dyn std::error::Error>> {
     let analyzed = heavy::analyze(

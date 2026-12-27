@@ -301,6 +301,7 @@ fn late_constraints_reach_array_results(
 )]
 #[case::integers("SELECT ARRAY[1] = ARRAY[1]", &[], "_int4")]
 #[case::empty("SELECT ARRAY[]::oid[] = ARRAY[]::oid[]", &[], "_oid")]
+// Timed-out test case null_array was removed in 01ae6bbec159.
 fn ordinary_array_equality_retains_binding_and_types(
     #[case] sql: &str,
     #[case] definitions: &[&str],

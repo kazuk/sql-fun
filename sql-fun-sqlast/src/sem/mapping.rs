@@ -2,6 +2,7 @@
 use crate::{
     AstAndContextPair,
     ast::{Action, Mapping},
+    catalog_objects::TextSearchConfiguration,
     context::ParseContext,
     names::FullName,
     sem::{
@@ -192,7 +193,7 @@ impl MappingFailure {
 fn resolve_target<'a>(
     parts: &[String],
     context: &'a impl ParseContext,
-) -> Result<&'a TextSearchConfigurationDefinition, MappingFailure> {
+) -> Result<&'a TextSearchConfiguration, MappingFailure> {
     let name = postgres_local_name(parts, context)
         .map_err(|error| MappingFailure::configuration(error.to_string()))?;
     expand_search_path_inst(context, &name, |key| context.text_search_configuration(key))

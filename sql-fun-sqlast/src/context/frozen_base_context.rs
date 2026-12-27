@@ -903,14 +903,14 @@ macro_rules! forward_catalog_reads {
             fn text_search_configuration_binding(
                 &self,
                 id: crate::sem::TextSearchConfigurationId,
-            ) -> Option<(&FullName, &crate::sem::TextSearchConfigurationDefinition)> {
+            ) -> Option<(&FullName, &crate::catalog_objects::TextSearchConfiguration)> {
                 self.$catalog().text_search_configuration_binding(id)
             }
 
             fn text_search_configuration(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::TextSearchConfigurationDefinition> {
+            ) -> Option<&crate::catalog_objects::TextSearchConfiguration> {
                 self.$catalog().text_search_configuration(name)
             }
         }

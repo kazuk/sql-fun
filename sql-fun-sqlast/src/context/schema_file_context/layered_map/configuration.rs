@@ -1,15 +1,16 @@
 //! Store configuration identities independently of their current qualified names.
 
 use crate::{
+    catalog_objects::TextSearchConfiguration,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
     },
     names::FullName,
-    sem::{SourcePathWithSpan, TextSearchConfigurationDefinition, TextSearchConfigurationId},
+    sem::{SourcePathWithSpan, TextSearchConfigurationId},
 };
 
-impl Definition<FullName> for TextSearchConfigurationDefinition {
+impl Definition<FullName> for TextSearchConfiguration {
     type Id = TextSearchConfigurationId;
     type Deletion = Option<SourcePathWithSpan>;
 
@@ -34,31 +35,25 @@ impl Definition<FullName> for TextSearchConfigurationDefinition {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ConfigurationCatalog(
-    LayeredCatalogMap<FullName, TextSearchConfigurationDefinition>,
-);
+pub(crate) struct ConfigurationCatalog(LayeredCatalogMap<FullName, TextSearchConfiguration>);
 
 impl ConfigurationCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
 
-    pub(crate) fn get(&self, name: &FullName) -> Option<&TextSearchConfigurationDefinition> {
+    pub(crate) fn get(&self, name: &FullName) -> Option<&TextSearchConfiguration> {
         self.0.get(name)
     }
 
     pub(crate) fn by_id(
         &self,
         id: TextSearchConfigurationId,
-    ) -> Option<(&FullName, &TextSearchConfigurationDefinition)> {
+    ) -> Option<(&FullName, &TextSearchConfiguration)> {
         self.0.by_id(id)
     }
 
-    pub(crate) fn insert(
-        &mut self,
-        name: &FullName,
-        definition: TextSearchConfigurationDefinition,
-    ) {
+    pub(crate) fn insert(&mut self, name: &FullName, definition: TextSearchConfiguration) {
         self.0.insert(name, definition);
     }
 
@@ -92,10 +87,7 @@ impl ConfigurationCatalog {
     pub(in crate::context) fn deleted(
         &self,
         name: &FullName,
-    ) -> Option<(
-        &TextSearchConfigurationDefinition,
-        &Option<SourcePathWithSpan>,
-    )> {
+    ) -> Option<(&TextSearchConfiguration, &Option<SourcePathWithSpan>)> {
         self.0.deleted(name)
     }
 }

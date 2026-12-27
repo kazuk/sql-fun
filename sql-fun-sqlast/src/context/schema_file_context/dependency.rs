@@ -3859,7 +3859,7 @@ impl CatalogDependent for DependentAccessMethod {
             .inner
             .catalog
             .access_methods
-            .insert(self.0.clone(), None);
+            .remove(&self.0, source.source_span());
         Ok(())
     }
 }
@@ -3975,36 +3975,93 @@ mod test_access_method_removal {
             1
         );
 
-        let recreated = apply(
-            child(removed.freeze()),
-            "CREATE ACCESS METHOD \"Table Method\" TYPE INDEX HANDLER bthandler;",
-        )?;
-        assert!(
-            recreated.problems().is_empty(),
-            "{:?}",
-            recreated.problems()
-        );
-        assert_eq!(
-            recreated.access_method("Table Method").unwrap().kind(),
-            AccessMethodKind::Index
-        );
-        assert_eq!(recreated.extension_membership(&member), None);
-        assert_eq!(
-            recreated.dependency_targets(&method),
-            &[DependencyIdentity::opaque(&["bthandler".into()])]
-        );
-        assert!(recreated.direct_dependents(&method).is_empty());
-        assert_eq!(recreated.access_method_can_exclude("Table Method"), None);
-        let wrong_kind = apply(
-            recreated,
-            r#"CREATE TABLE public.wrong_kind (id integer) USING "Table Method";"#,
-        )?;
-        assert_eq!(wrong_kind.problems()[0].code(), "query_analysis");
-        assert!(
-            wrong_kind
-                .get_table_impl(&FullName::with_schema("public", "wrong_kind"))
-                .is_none()
-        );
+        let old_handler = DependencyIdentity::opaque(&["heap_tableam_handler".into()]);
+        let new_handler = DependencyIdentity::opaque(&["bthandler".into()]);
+        let removed = removed.freeze();
+        let inherited_removal = child(removed);
+        assert!(inherited_removal.access_method("Table Method").is_none());
+        let (dropped, deletion) = inherited_removal
+            .inner
+            .catalog
+            .access_methods
+            .deleted("Table Method")
+            .expect("inherited removal retains its tombstone");
+        assert_eq!(dropped.kind(), AccessMethodKind::Table);
+        assert_eq!(dropped.handler(), &["heap_tableam_handler"]);
+        assert!(deletion.is_some());
+
+        for recreated in [
+            apply(
+                inherited_removal,
+                r#"CREATE ACCESS METHOD "Table Method" TYPE INDEX HANDLER bthandler;"#,
+            )?,
+            apply(
+                child(parent.clone()),
+                r#"DROP EXTENSION method_probe CASCADE;
+                   CREATE ACCESS METHOD "Table Method" TYPE INDEX HANDLER bthandler;"#,
+            )?,
+        ] {
+            assert!(
+                recreated.problems().is_empty(),
+                "{:?}",
+                recreated.problems()
+            );
+            let definition = recreated.access_method("Table Method").unwrap();
+            assert_eq!(definition.kind(), AccessMethodKind::Index);
+            assert_eq!(definition.handler(), &["bthandler"]);
+            assert!(
+                recreated
+                    .inner
+                    .catalog
+                    .access_methods
+                    .deleted("Table Method")
+                    .is_none()
+            );
+
+            let history = recreated.extension_membership_history(&member);
+            assert_eq!(history.len(), 2);
+            assert!(history[0].is_add());
+            assert!(!history[1].is_add());
+            for change in history {
+                assert_eq!(change.extension(), "method_probe");
+            }
+            assert_eq!(recreated.extension_membership(&member), None);
+            assert_eq!(
+                recreated.dependency_targets(&method),
+                std::slice::from_ref(&new_handler)
+            );
+            assert!(recreated.registered_dependents(&extension).is_empty());
+            assert!(recreated.registered_dependents(&old_handler).is_empty());
+            assert!(recreated.direct_dependents(&method).is_empty());
+            assert_eq!(recreated.access_method_can_exclude("Table Method"), None);
+
+            let wrong_kind = apply(
+                recreated,
+                r#"CREATE TABLE public.wrong_kind (id integer) USING "Table Method";"#,
+            )?;
+            assert_eq!(wrong_kind.problems()[0].code(), "query_analysis");
+            assert!(
+                wrong_kind
+                    .get_table_impl(&FullName::with_schema("public", "wrong_kind"))
+                    .is_none()
+            );
+        }
+
+        let sibling = child(parent.clone()).freeze();
+        for unchanged in [&parent, &sibling] {
+            assert_eq!(
+                unchanged.access_method("Table Method").unwrap().handler(),
+                &["heap_tableam_handler"]
+            );
+            assert_eq!(
+                unchanged.extension_membership(&member),
+                Some("method_probe")
+            );
+            assert_eq!(unchanged.extension_membership_history(&member).len(), 1);
+            assert!(unchanged.dependency_targets(&method).contains(&old_handler));
+            assert!(unchanged.dependency_targets(&method).contains(&extension));
+            assert_eq!(unchanged.direct_dependents(&method).len(), 2);
+        }
         Ok(())
     }
 

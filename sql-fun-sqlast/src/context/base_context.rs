@@ -734,7 +734,27 @@ mod test_access_method_capabilities {
         let base = FrozenBaseContext::from(base);
         assert_eq!(base.access_method_can_exclude("method_probe"), Some(true));
 
+        let mut snapshot = test_helpers::schema_creation_child(base.clone());
+        snapshot.enter_builtin_snapshot();
+        let snapshot = test_helpers::apply(
+            snapshot,
+            "CREATE ACCESS METHOD method_probe TYPE INDEX HANDLER hashhandler;",
+        )?
+        .freeze();
+        assert_eq!(
+            snapshot.access_method_can_exclude("method_probe"),
+            Some(true)
+        );
+        assert_eq!(
+            test_helpers::schema_creation_child(snapshot).access_method_can_exclude("method_probe"),
+            Some(true)
+        );
+
         let mut install = test_helpers::schema_creation_child(base);
+        assert_eq!(
+            install.access_method_can_exclude("method_probe"),
+            Some(true)
+        );
         install.enter_extension_script("ext_probe", Some("public"));
         let installed = test_helpers::apply(
             install,
@@ -742,10 +762,15 @@ mod test_access_method_capabilities {
         )?
         .freeze();
         assert_eq!(installed.access_method_can_exclude("method_probe"), None);
-        let child = test_helpers::apply(
+        let removed = test_helpers::apply(
             test_helpers::schema_creation_child(installed.clone()),
-            "DROP EXTENSION ext_probe CASCADE;
-             CREATE ACCESS METHOD method_probe TYPE TABLE HANDLER heap_tableam_handler;",
+            "DROP EXTENSION ext_probe CASCADE;",
+        )?;
+        assert!(removed.access_method("method_probe").is_none());
+        assert_eq!(removed.access_method_can_exclude("method_probe"), None);
+        let child = test_helpers::apply(
+            test_helpers::schema_creation_child(removed.freeze()),
+            "CREATE ACCESS METHOD method_probe TYPE TABLE HANDLER heap_tableam_handler;",
         )?
         .freeze();
         assert_eq!(child.access_method_can_exclude("method_probe"), None);

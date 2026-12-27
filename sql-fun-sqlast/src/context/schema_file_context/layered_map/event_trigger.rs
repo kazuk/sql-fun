@@ -3,7 +3,9 @@ use crate::{
     catalog_objects::EventTrigger,
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
+        },
     },
     sem::{AnalysisError, OwnerSpecification, SourcePathWithSpan},
 };
@@ -35,22 +37,25 @@ impl EventTriggerId {
 }
 
 impl Definition<String> for EventTriggerBinding {
-    type Id = EventTriggerId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.event_triggers()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.event_triggers()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.event_triggers()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for EventTriggerBinding {
+    type Id = EventTriggerId;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.event_triggers()?.0.by_id(id)?.0)
     }
 }
 

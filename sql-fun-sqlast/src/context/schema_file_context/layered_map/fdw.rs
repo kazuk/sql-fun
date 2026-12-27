@@ -2,7 +2,7 @@ use crate::{
     catalog_objects::ForeignDataWrapper,
     context::{
         ForeignDataWrapperId, FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+        schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     sem::SourcePathWithSpan,
 };
@@ -16,22 +16,25 @@ struct Entry {
 }
 
 impl Definition<String> for Entry {
-    type Id = ForeignDataWrapperId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.wrappers()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.wrappers()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.wrappers()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for Entry {
+    type Id = ForeignDataWrapperId;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.wrappers()?.0.by_id(id)?.0)
     }
 }
 

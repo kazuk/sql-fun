@@ -3,7 +3,7 @@ use crate::{
     catalog_objects::Language,
     context::{
         FrozenBaseContext, NamedCatalogKind,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap},
+        schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     names::FullName,
     sem::SourcePathWithSpan,
@@ -33,22 +33,25 @@ impl LanguageBinding {
 }
 
 impl Definition<FullName> for LanguageBinding {
-    type Id = u64;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.languages()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.languages()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.languages()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<FullName> for LanguageBinding {
+    type Id = u64;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
+        Some(base.languages()?.0.by_id(id)?.0)
     }
 }
 

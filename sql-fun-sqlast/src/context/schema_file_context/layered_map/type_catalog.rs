@@ -7,7 +7,7 @@ use crate::{
         FrozenBaseContext, TypeId, TypeInfoRead,
         schema_file_context::{
             TypeDeletion,
-            layered_map::{Definition, LayeredCatalogMap, Slot},
+            layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap, Slot},
         },
     },
     names::{FullName, TableName},
@@ -16,13 +16,16 @@ use crate::{
 pub(in crate::context) type TypeMap = LayeredCatalogMap<FullName, Type>;
 
 impl Definition<FullName> for Type {
-    type Id = TypeId;
     type Deletion = TypeDeletion;
-    fn identity(&self) -> TypeId {
-        self.id()
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.type_entry(key)
+    }
+}
+
+impl IdentifiedDefinition<FullName> for Type {
+    type Id = TypeId;
+    fn identity(&self) -> TypeId {
+        self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: TypeId) -> Option<&FullName> {
         base.type_name_impl(id)

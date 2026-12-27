@@ -4,7 +4,9 @@ use crate::{
     context::{
         FrozenBaseContext, OwnershipInfoRead,
         dependency::DependencyRemovalSource,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, Slot},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
+        },
     },
     names::FullName,
     sem::{AnalysisError, OwnershipIdentity, RemovalCause, SourcePathWithSpan, TypeReference},
@@ -129,22 +131,25 @@ impl fmt::Debug for RoutineDeletion {
     }
 }
 impl Definition<RoutineKey> for RoutineEntry {
-    type Id = RoutineId;
     type Deletion = RoutineDeletion;
-    fn identity(&self) -> RoutineId {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &RoutineKey) -> Option<&'a Self> {
         base.routines()?.map.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: RoutineId) -> Option<&RoutineKey> {
-        Some(base.routines()?.map.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &RoutineKey,
     ) -> Option<(&'a Self, &'a RoutineDeletion)> {
         base.routines()?.map.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<RoutineKey> for RoutineEntry {
+    type Id = RoutineId;
+    fn identity(&self) -> RoutineId {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: RoutineId) -> Option<&RoutineKey> {
+        Some(base.routines()?.map.by_id(id)?.0)
     }
 }
 
@@ -185,7 +190,7 @@ impl RoutineCatalog {
             let id = self
                 .map
                 .get(&key)
-                .map_or_else(RoutineId::allocate, Definition::identity);
+                .map_or_else(RoutineId::allocate, IdentifiedDefinition::identity);
             self.map.insert(&key, RoutineEntry { id, definition });
             self.add(&key, id);
         }

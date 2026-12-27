@@ -16,7 +16,7 @@ use crate::{
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             dependency::{OwnedIndex, PendingSqliteForeignKeys},
-            layered_map::{Definition, LayeredCatalogMap, RekeyError},
+            layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError},
             pending_sqlite_foreign_keys::PendingSqliteForeignKeyIndex,
         },
     },
@@ -214,13 +214,16 @@ impl CatalogDependent for NamedCheck {
 }
 
 impl Definition<FullName> for Table {
-    type Id = TableId;
     type Deletion = SourcePathWithSpan;
-    fn identity(&self) -> TableId {
-        self.id()
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.get_table_impl(key)
+    }
+}
+
+impl IdentifiedDefinition<FullName> for Table {
+    type Id = TableId;
+    fn identity(&self) -> TableId {
+        self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: TableId) -> Option<&FullName> {
         Some(base.get_table_by_id(id)?.0)

@@ -10,7 +10,9 @@ use crate::{
             DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::{
-            SchemaCatalog, SchemaFileContext, layered_map::Definition, table_rename::RenameUpdates,
+            SchemaCatalog, SchemaFileContext,
+            layered_map::{Definition, IdentifiedDefinition},
+            table_rename::RenameUpdates,
         },
     },
     names::{ColumnName, FullName, TableName},
@@ -24,17 +26,18 @@ use crate::{
 use std::sync::Arc;
 
 impl Definition<FullName> for View {
-    type Id = ViewId;
     type Deletion = ViewDropCause;
-
-    fn identity(&self) -> ViewId {
-        self.id()
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.get_view_impl(key)
     }
+}
 
+impl IdentifiedDefinition<FullName> for View {
+    type Id = ViewId;
+    fn identity(&self) -> ViewId {
+        self.id()
+    }
     fn inherited_key(base: &FrozenBaseContext, id: ViewId) -> Option<&FullName> {
         Some(base.get_view_by_id(id)?.0)
     }

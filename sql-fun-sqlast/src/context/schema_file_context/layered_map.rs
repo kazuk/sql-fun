@@ -1,3 +1,4 @@
+mod access_method;
 mod collation;
 mod configuration;
 pub(in crate::context) mod dictionary;
@@ -17,18 +18,18 @@ mod trigger;
 pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
+pub(crate) use self::{
+    access_method::AccessMethodCatalog, configuration::ConfigurationCatalog,
+    event_trigger::EventTriggerCatalog, large_object::LargeObjectCatalog, rule::RuleCatalog,
+    transform::TransformCatalog, trigger::TriggerCatalog,
+};
 pub(in crate::context) use self::{
     collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,
     operator::OperatorCatalog, operator_class::OperatorClassCatalog,
     operator_family::OperatorFamilyCatalog, rule::RuleUpdates, trigger::TriggerUpdates,
 };
-pub(crate) use self::{
-    configuration::ConfigurationCatalog, event_trigger::EventTriggerCatalog,
-    large_object::LargeObjectCatalog, rule::RuleCatalog, transform::TransformCatalog,
-    trigger::TriggerCatalog,
-};
 use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
-use std::{collections::HashMap, fmt::Write, hash::Hash};
+use std::{collections::HashMap, fmt::Write, hash::Hash, marker::PhantomData};
 
 // Compound keys follow identifier equality independently of SQL display quoting.
 fn field(key: &mut String, text: &str) {
@@ -52,15 +53,18 @@ fn full_name(key: &mut String, name: &FullName) {
 
 pub(in crate::context) trait Definition<K>: Clone {
     type Deletion: Clone + std::fmt::Debug;
-    type Id: Copy + Eq + Hash;
     fn inherited_deletion<'a>(
         _base: &'a FrozenBaseContext,
         _key: &K,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         None
     }
-    fn identity(&self) -> Self::Id;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &K) -> Option<&'a Self>;
+}
+
+pub(in crate::context) trait IdentifiedDefinition<K>: Definition<K> {
+    type Id: Copy + Eq + Hash;
+    fn identity(&self) -> Self::Id;
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&K>;
 }
 
@@ -95,31 +99,40 @@ impl From<RekeyError> for AnalysisError {
     }
 }
 
+type IdIndex<K, V> = HashMap<<V as IdentifiedDefinition<K>>::Id, K>;
+
+#[derive(Clone, Debug, Default)]
+struct KeyOnly;
+
 /// Only local bindings are mutable. A parent ID is a candidate until its
 /// effective key resolves back to the requested identity.
 #[derive(Clone, Debug)]
-pub(in crate::context) struct LayeredCatalogMap<K, V: Definition<K>> {
+pub(in crate::context) struct LayeredCatalogMap<K, V: Definition<K>, I = IdIndex<K, V>> {
     base: Option<FrozenBaseContext>,
     slots: TrieMap<Slot<V, V::Deletion>>,
-    keys: HashMap<V::Id, K>,
+    keys: I,
+    key_type: PhantomData<fn() -> K>,
 }
 
-impl<K, V: Definition<K>> Default for LayeredCatalogMap<K, V> {
+impl<K, V: Definition<K>, I: Default> Default for LayeredCatalogMap<K, V, I> {
     fn default() -> Self {
         Self {
             base: None,
             slots: Default::default(),
-            keys: Default::default(),
+            keys: I::default(),
+            key_type: PhantomData,
         }
     }
 }
 
-impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
-    pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
+impl<K: ToString, V: Definition<K>, I> LayeredCatalogMap<K, V, I> {
+    pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self
+    where
+        I: Default,
+    {
         Self {
             base: Some(base.clone()),
-            slots: TrieMap::new(),
-            keys: HashMap::new(),
+            ..Self::default()
         }
     }
 
@@ -155,53 +168,12 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
         }
     }
 
-    pub(in crate::context) fn by_id(&self, id: V::Id) -> Option<(&K, &V)> {
-        let key = match self.keys.get(&id) {
-            Some(key) => key,
-            None => V::inherited_key(self.base.as_ref()?, id)?,
-        };
-        let value = self.get(key)?;
-        if value.identity() == id {
-            Some((key, value))
-        } else {
-            None
-        }
-    }
-
-    fn replace(&mut self, key: &K, slot: Slot<V, V::Deletion>) {
-        if let Some(old) = self.slots.insert(&key.to_string(), slot)
-            && let Some(value) = old.live()
-        {
-            self.keys.remove(&value.identity());
-        }
-    }
-
-    pub(in crate::context) fn insert(&mut self, key: &K, value: V) {
-        let id = value.identity();
-        assert!(
-            self.by_id(id).is_none_or(|(current, _)| current == key),
-            "use rekey to move a definition"
-        );
-        self.replace(key, Slot::Live(value));
-        self.keys.insert(id, key.clone());
-    }
-
-    pub(in crate::context) fn remove(
+    fn replace_slot(
         &mut self,
         key: &K,
-        definition: V,
-        deletion: V::Deletion,
-    ) -> Option<(&V, &V::Deletion)> {
-        if self.get(key)?.identity() != definition.identity() {
-            return None;
-        }
-        // The retained definition owns the object's semantic history.
-        self.replace(key, Slot::Dropped(Box::new(definition), deletion));
-        self.deleted(key)
-    }
-
-    fn mask(&mut self, key: &K) {
-        self.replace(key, Slot::Masked);
+        slot: Slot<V, V::Deletion>,
+    ) -> Option<Slot<V, V::Deletion>> {
+        self.slots.insert(&key.to_string(), slot)
     }
 
     pub(in crate::context) fn is_locally_masked(&self, key: &K) -> bool {
@@ -218,6 +190,70 @@ impl<K: Eq + Clone + ToString, V: Definition<K>> LayeredCatalogMap<K, V> {
             None => V::inherited_deletion(self.base.as_ref()?, key),
         }
     }
+}
+
+impl<K: ToString, V: Definition<K>> LayeredCatalogMap<K, V, KeyOnly> {
+    fn insert_keyed(&mut self, key: &K, value: V) {
+        self.replace_slot(key, Slot::Live(value));
+    }
+
+    fn remove_keyed(&mut self, key: &K, deletion: V::Deletion) {
+        if let Some(value) = self.get(key).cloned() {
+            self.replace_slot(key, Slot::Dropped(Box::new(value), deletion));
+        }
+    }
+}
+
+impl<K: Eq + Clone + ToString, V: IdentifiedDefinition<K>> LayeredCatalogMap<K, V> {
+    pub(in crate::context) fn by_id(&self, id: V::Id) -> Option<(&K, &V)> {
+        let key = match self.keys.get(&id) {
+            Some(key) => key,
+            None => V::inherited_key(self.base.as_ref()?, id)?,
+        };
+        let value = self.get(key)?;
+        if value.identity() == id {
+            Some((key, value))
+        } else {
+            None
+        }
+    }
+
+    fn replace_indexed(&mut self, key: &K, slot: Slot<V, V::Deletion>) {
+        if let Some(old) = self.replace_slot(key, slot)
+            && let Some(value) = old.live()
+        {
+            self.keys.remove(&value.identity());
+        }
+    }
+
+    pub(in crate::context) fn insert(&mut self, key: &K, value: V) {
+        let id = value.identity();
+        assert!(
+            self.by_id(id).is_none_or(|(current, _)| current == key),
+            "use rekey to move a definition"
+        );
+        self.replace_indexed(key, Slot::Live(value));
+        self.keys.insert(id, key.clone());
+    }
+
+    pub(in crate::context) fn remove(
+        &mut self,
+        key: &K,
+        definition: V,
+        deletion: V::Deletion,
+    ) -> Option<(&V, &V::Deletion)> {
+        if self.get(key)?.identity() != definition.identity() {
+            return None;
+        }
+        // The retained definition owns the object's semantic history.
+        self.replace_indexed(key, Slot::Dropped(Box::new(definition), deletion));
+        self.deleted(key)
+    }
+
+    fn mask(&mut self, key: &K) {
+        self.replace_indexed(key, Slot::Masked);
+    }
+
     pub(in crate::context) fn rekey(&mut self, old: &K, new: &K) -> Result<(), RekeyError> {
         let Some(value) = self.get(old) else {
             return Err(RekeyError::MissingSource);

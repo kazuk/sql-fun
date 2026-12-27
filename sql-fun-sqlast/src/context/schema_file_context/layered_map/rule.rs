@@ -4,7 +4,7 @@ use crate::{
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{
-            Definition, LayeredCatalogMap, RekeyError, field, full_name,
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, field, full_name,
         },
     },
     sem::{AnalysisError, RuleIdentity, SourcePathWithSpan},
@@ -97,22 +97,25 @@ mod key_tests {
 }
 
 impl Definition<String> for RuleBinding {
-    type Id = RuleId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.rules()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.rules()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.rules()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for RuleBinding {
+    type Id = RuleId;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.rules()?.0.by_id(id)?.0)
     }
 }
 

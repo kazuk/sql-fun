@@ -2,7 +2,9 @@
 use crate::{
     context::{
         ExtensionDefinition, FrozenBaseContext, NamedCatalogKind,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, Slot},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
+        },
     },
     names::FullName,
     sem::{CreateExtension, SourcePathWithSpan},
@@ -36,22 +38,25 @@ struct ExtensionBinding {
 }
 
 impl Definition<String> for ExtensionBinding {
-    type Id = ExtensionId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.extensions()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.extensions()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.extensions()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for ExtensionBinding {
+    type Id = ExtensionId;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.extensions()?.0.by_id(id)?.0)
     }
 }
 
@@ -84,7 +89,7 @@ impl ExtensionCatalog {
         let id = self
             .0
             .get(&key)
-            .map_or_else(ExtensionId::allocate, Definition::identity);
+            .map_or_else(ExtensionId::allocate, IdentifiedDefinition::identity);
         // Only a live declaration in this script's layer belongs to this installation.
         let declaration = match self.0.slots.get(name) {
             Some(Slot::Live(binding)) => binding.declaration.clone(),

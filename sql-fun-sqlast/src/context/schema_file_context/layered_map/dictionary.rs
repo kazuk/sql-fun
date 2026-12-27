@@ -2,26 +2,19 @@ use crate::{
     catalog_objects::TextSearchDictionary,
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
+        },
     },
     names::FullName,
     sem::{SourcePathWithSpan, TextSearchDictionaryId},
 };
 
 impl Definition<FullName> for TextSearchDictionary {
-    type Id = TextSearchDictionaryId;
     type Deletion = Option<SourcePathWithSpan>;
-
-    fn identity(&self) -> Self::Id {
-        self.id()
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.dictionaries()?.get(key)
-    }
-
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.dictionaries()?.0.by_id(id)?.0)
     }
 
     fn inherited_deletion<'a>(
@@ -29,6 +22,16 @@ impl Definition<FullName> for TextSearchDictionary {
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.dictionaries()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<FullName> for TextSearchDictionary {
+    type Id = TextSearchDictionaryId;
+    fn identity(&self) -> Self::Id {
+        self.id()
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
+        Some(base.dictionaries()?.0.by_id(id)?.0)
     }
 }
 

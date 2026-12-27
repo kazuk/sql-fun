@@ -12,8 +12,8 @@ use crate::{
             DictionaryCatalog, PendingSqliteForeignKeys, SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
             layered_map::{
-                CollationCatalog, ConfigurationCatalog, ExtensionCatalog, LanguageCatalog,
-                OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
+                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ExtensionCatalog,
+                LanguageCatalog, OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
                 routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
@@ -130,7 +130,9 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod test_type_deletion {
     use crate::{
-        context::{ParseContext, TypeInfoRead, schema_file_context::layered_map::Definition},
+        context::{
+            ParseContext, TypeInfoRead, schema_file_context::layered_map::IdentifiedDefinition,
+        },
         names::FullName,
         sem::RemovalCause,
         test_helpers::{
@@ -319,6 +321,10 @@ impl FrozenCatalog for SchemaCatalog {
     }
     fn configurations(&self) -> Option<&ConfigurationCatalog> {
         Some(&self.text_search_configurations)
+    }
+
+    fn access_methods(&self) -> Option<&AccessMethodCatalog> {
+        Some(&self.access_methods)
     }
 
     fn dictionaries(&self) -> Option<&DictionaryCatalog> {

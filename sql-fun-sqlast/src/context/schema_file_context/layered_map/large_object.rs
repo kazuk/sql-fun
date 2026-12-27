@@ -2,7 +2,9 @@
 use crate::{
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, Slot},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
+        },
     },
     sem::ObjectPrivilegeDeclaration,
 };
@@ -14,17 +16,18 @@ struct LargeObjectDeclarations {
 }
 
 impl Definition<u32> for LargeObjectDeclarations {
-    type Id = u32;
     type Deletion = ();
-
-    fn identity(&self) -> u32 {
-        self.oid
-    }
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &u32) -> Option<&'a Self> {
         base.large_objects()?.0.get(key)
     }
+}
 
+impl IdentifiedDefinition<u32> for LargeObjectDeclarations {
+    type Id = u32;
+    fn identity(&self) -> u32 {
+        self.oid
+    }
     fn inherited_key(base: &FrozenBaseContext, id: u32) -> Option<&u32> {
         Some(base.large_objects()?.0.by_id(id)?.0)
     }

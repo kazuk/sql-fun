@@ -2,7 +2,9 @@
 use crate::{
     context::{
         ConflictInfoRead, FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
+        },
     },
     names::FullName,
     sem::{CollationDefinition, SourcePathWithSpan},
@@ -34,22 +36,25 @@ impl CollationId {
     }
 }
 impl Definition<FullName> for CollationBinding {
-    type Id = CollationId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.collations()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.collations()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.collations()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<FullName> for CollationBinding {
+    type Id = CollationId;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
+        Some(base.collations()?.0.by_id(id)?.0)
     }
 }
 

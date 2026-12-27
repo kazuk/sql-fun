@@ -2,7 +2,9 @@
 use crate::{
     context::{
         FrozenBaseContext,
-        schema_file_context::layered_map::{Definition, LayeredCatalogMap, full_name},
+        schema_file_context::layered_map::{
+            Definition, IdentifiedDefinition, LayeredCatalogMap, full_name,
+        },
     },
     sem::{SourcePathWithSpan, TransformDefinition, TransformIdentity, TypeReference},
 };
@@ -33,22 +35,25 @@ impl TransformId {
     }
 }
 impl Definition<String> for TransformBinding {
-    type Id = TransformId;
     type Deletion = Option<SourcePathWithSpan>;
-    fn identity(&self) -> Self::Id {
-        self.id
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.transforms()?.0.get(key)
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.transforms()?.0.by_id(id)?.0)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
         base.transforms()?.0.deleted(key)
+    }
+}
+
+impl IdentifiedDefinition<String> for TransformBinding {
+    type Id = TransformId;
+    fn identity(&self) -> Self::Id {
+        self.id
+    }
+    fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
+        Some(base.transforms()?.0.by_id(id)?.0)
     }
 }
 

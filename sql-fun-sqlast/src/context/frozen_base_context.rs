@@ -2,8 +2,8 @@
 use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
-        EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence, Table,
-        TextSearchDictionary, Trigger, Type,
+        AccessMethod, EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence,
+        Table, TextSearchDictionary, Trigger, Type,
     },
     context::{
         BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
@@ -11,8 +11,8 @@ use crate::{
         schema_file_context::{
             PendingSqliteForeignKeys,
             layered_map::{
-                CollationCatalog, ConfigurationCatalog, ExtensionCatalog, LanguageCatalog,
-                OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
+                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ExtensionCatalog,
+                LanguageCatalog, OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
                 dictionary::DictionaryCatalog, routine_catalog::RoutineCatalog,
             },
         },
@@ -67,6 +67,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn configurations(&self) -> Option<&ConfigurationCatalog> {
+        None
+    }
+    fn access_methods(&self) -> Option<&AccessMethodCatalog> {
         None
     }
     fn dictionaries(&self) -> Option<&DictionaryCatalog> {
@@ -190,6 +193,23 @@ impl FrozenBaseContext {
     pub(super) fn extensions(&self) -> Option<&ExtensionCatalog> {
         self.0.extensions()
     }
+    pub(super) fn access_methods(&self) -> Option<&AccessMethodCatalog> {
+        self.0.access_methods()
+    }
+
+    /// Visit live local access methods for external object listing.
+    ///
+    /// This scans the access-method slots in the local layer. Internal
+    /// analysis should use keyed lookup or dependency edges.
+    pub fn visit_local_access_methods(&self, _visit: &mut dyn FnMut(&AccessMethod)) {
+        #[cfg(test)]
+        panic!("This is an external-facing API. Internal use is prohibited.");
+        #[cfg(not(test))]
+        if let Some(methods) = self.access_methods() {
+            methods.visit_local(_visit);
+        }
+    }
+
     /// Visit live local dictionaries for external object listing.
     ///
     /// This scans every dictionary slot in the local layer. Internal analysis

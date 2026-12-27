@@ -108,9 +108,9 @@ use crate::{
 
 use self::{
     layered_map::{
-        CollationCatalog, EventTriggerCatalog, ExtensionCatalog, LanguageCatalog,
-        LargeObjectCatalog, LayeredCatalogMap, OperatorCatalog, OperatorClassCatalog,
-        OperatorFamilyCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
+        AccessMethodCatalog, CollationCatalog, EventTriggerCatalog, ExtensionCatalog,
+        LanguageCatalog, LargeObjectCatalog, LayeredCatalogMap, OperatorCatalog,
+        OperatorClassCatalog, OperatorFamilyCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
         routine_catalog::RoutineCatalog,
     },
     table_info::TableDefinitionCollection,
@@ -192,7 +192,7 @@ pub(super) struct SchemaCatalog {
     user_mappings: MappingCatalog,
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
-    access_methods: std::collections::HashMap<String, Option<AccessMethod>>,
+    access_methods: AccessMethodCatalog,
     conversions: conversion_info::ConversionLayer,
     text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParser>>,
     text_search_templates: std::collections::HashMap<FullName, Option<TextSearchTemplate>>,
@@ -318,7 +318,7 @@ impl SchemaCatalog {
             user_mappings: MappingCatalog::new(base),
             configured_roles: metadata.into(),
             base: base.clone(),
-            access_methods: Default::default(),
+            access_methods: AccessMethodCatalog::new(base),
             conversions: conversion_info::ConversionLayer::default(),
             text_search_templates: Default::default(),
             text_search_parsers: Default::default(),
@@ -1239,19 +1239,11 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
 
 impl crate::context::AccessMethodInfoRead for SchemaCatalog {
     fn access_method_can_exclude(&self, name: &str) -> Option<bool> {
-        match self.access_methods.get(name) {
-            None => self.base.access_method_can_exclude(name),
-            Some(Some(method)) if method.is_builtin() => self.base.access_method_can_exclude(name),
-            Some(_) => None,
-        }
+        self.access_methods.can_exclude(name)
     }
 
     fn access_method(&self, name: &str) -> Option<&AccessMethod> {
-        if let Some(definition) = self.access_methods.get(name) {
-            definition.as_ref()
-        } else {
-            self.base.access_method(name)
-        }
+        self.access_methods.get(name)
     }
 }
 
@@ -1267,10 +1259,7 @@ impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
     fn register_access_method(mut self, definition: &AccessMethodDefinition) -> Self {
         let method = AccessMethod::from_definition(definition, &self)
             .with_builtin_snapshot(self.inner.builtin_snapshot);
-        self.inner
-            .catalog
-            .access_methods
-            .insert(definition.name().to_owned(), Some(method));
+        self.inner.catalog.access_methods.insert(method);
         self.register_dependency(
             DependencyIdentity::opaque(definition.handler()),
             DependentAccessMethod::registration(definition.name(), DependencyKind::Normal),
@@ -1976,12 +1965,6 @@ impl SchemaCatalog {
         self.visit_relation_names(visit);
         self.extensions.list(visit);
         self.foreign_servers.list(visit);
-        for name in defined_keys(&self.access_methods) {
-            visit(
-                NamedCatalogKind::AccessMethod,
-                &FullName::from_local_name(name),
-            );
-        }
         for name in defined_keys(&self.text_search_parsers) {
             visit(NamedCatalogKind::TextSearchParser, name);
         }

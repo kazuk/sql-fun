@@ -40,6 +40,7 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
+use self::layered_map::conversion::ConversionCatalog;
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
     layered_map::{ConfigurationCatalog, dictionary::DictionaryCatalog},
@@ -194,7 +195,7 @@ pub(super) struct SchemaCatalog {
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
     access_methods: AccessMethodCatalog,
-    conversions: conversion_info::ConversionLayer,
+    conversions: ConversionCatalog,
     text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParser>>,
     text_search_templates: std::collections::HashMap<FullName, Option<TextSearchTemplate>>,
     text_search_configurations: ConfigurationCatalog,
@@ -320,7 +321,7 @@ impl SchemaCatalog {
             configured_roles: metadata.into(),
             base: base.clone(),
             access_methods: AccessMethodCatalog::new(base),
-            conversions: conversion_info::ConversionLayer::default(),
+            conversions: ConversionCatalog::new(base),
             text_search_templates: Default::default(),
             text_search_parsers: Default::default(),
             text_search_configurations: ConfigurationCatalog::new(base),
@@ -2013,9 +2014,6 @@ impl BaseParseContext for SchemaCatalog {
         self.local_operators(&mut |name, _, _| visit(name, None));
         self.operators.visit_shell_names(visit);
         self.collations.visit_schema_keys(visit);
-        for name in self.conversions.names() {
-            visit(name, None);
-        }
     }
 
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {

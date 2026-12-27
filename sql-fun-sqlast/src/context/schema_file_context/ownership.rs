@@ -406,6 +406,7 @@ impl SchemaFileContext {
             | OwnershipIdentity::ForeignServer(_)
             | OwnershipIdentity::OperatorClass(_)
             | OwnershipIdentity::TextSearchConfiguration(_)
+            | OwnershipIdentity::Conversion(_)
             | OwnershipIdentity::TextSearchDictionary(_) => {
                 self.change_id_backed_owner(identity, owner)
             }
@@ -692,6 +693,7 @@ impl SchemaFileContext {
                 | OwnershipIdentity::ForeignServer(_)
                 | OwnershipIdentity::OperatorClass(_)
                 | OwnershipIdentity::TextSearchConfiguration(_)
+                | OwnershipIdentity::Conversion(_)
                 | OwnershipIdentity::TextSearchDictionary(_) => {
                     self.append_id_backed_privilege(identity, declaration)
                 }

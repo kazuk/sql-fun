@@ -13,7 +13,8 @@ use crate::{
             layered_map::{
                 AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ExtensionCatalog,
                 LanguageCatalog, OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
-                dictionary::DictionaryCatalog, routine_catalog::RoutineCatalog,
+                conversion::ConversionCatalog, dictionary::DictionaryCatalog,
+                routine_catalog::RoutineCatalog,
             },
         },
     },
@@ -70,6 +71,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn access_methods(&self) -> Option<&AccessMethodCatalog> {
+        None
+    }
+    fn conversions(&self) -> Option<&ConversionCatalog> {
         None
     }
     fn dictionaries(&self) -> Option<&DictionaryCatalog> {
@@ -228,6 +232,9 @@ impl FrozenBaseContext {
 
     pub(super) fn configurations(&self) -> Option<&ConfigurationCatalog> {
         self.0.configurations()
+    }
+    pub(super) fn conversions(&self) -> Option<&ConversionCatalog> {
+        self.0.conversions()
     }
     pub(super) fn dictionaries(&self) -> Option<&DictionaryCatalog> {
         self.0.dictionaries()
@@ -891,6 +898,13 @@ macro_rules! forward_catalog_reads {
                 name: &crate::names::FullName,
             ) -> Option<&crate::catalog_objects::Conversion> {
                 self.$catalog().conversion(name)
+            }
+
+            fn conversion_by_id(
+                &self,
+                id: crate::sem::ConversionId,
+            ) -> Option<&crate::catalog_objects::Conversion> {
+                self.$catalog().conversion_by_id(id)
             }
 
             fn default_conversion(

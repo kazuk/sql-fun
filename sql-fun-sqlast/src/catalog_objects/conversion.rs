@@ -3,7 +3,7 @@
 use crate::{
     context::ParseContext,
     names::FullName,
-    sem::{ConversionDefinition, DefaultConversionKey, EncodingPair},
+    sem::{ConversionDefinition, ConversionId, DefaultConversionKey, EncodingPair},
 };
 
 /// An installed PostgreSQL encoding conversion.
@@ -16,6 +16,16 @@ impl Conversion {
         _context: &impl ParseContext,
     ) -> Self {
         Self(definition.clone())
+    }
+
+    /// Stable identity of this conversion.
+    #[must_use]
+    pub const fn id(&self) -> ConversionId {
+        self.0.id()
+    }
+
+    pub(crate) fn set_catalog_name(&mut self, name: FullName) {
+        self.0.set_catalog_name(name);
     }
 
     /// Qualified conversion name.

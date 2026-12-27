@@ -9,7 +9,7 @@ use crate::{
     identifier::CanonicalIdentifier,
     names::FullName,
     sem::{
-        ObjectPrivilegeDeclaration, OperatorClassId, RoleMembershipDeclaration,
+        ConversionId, ObjectPrivilegeDeclaration, OperatorClassId, RoleMembershipDeclaration,
         TextSearchConfigurationId, TextSearchDictionaryId, TypeReference,
     },
 };
@@ -192,6 +192,8 @@ pub enum OwnershipIdentity {
     TextSearchConfiguration(TextSearchConfigurationId),
     /// One text search dictionary creation.
     TextSearchDictionary(TextSearchDictionaryId),
+    /// One encoding conversion creation.
+    Conversion(ConversionId),
     /// One SQL-defined operator class creation.
     OperatorClass(OperatorClassId),
     /// Existing name and signature based representation.
@@ -234,6 +236,7 @@ impl OwnershipIdentity {
             Self::Legacy(value) => value.kind(),
             Self::ForeignServer(_) => ObjectKind::FOREIGN_SERVER,
             Self::TextSearchConfiguration(_) => ObjectKind::TEXT_SEARCH_CONFIGURATION,
+            Self::Conversion(_) => ObjectKind::CONVERSION,
             Self::TextSearchDictionary(_) => ObjectKind::TEXT_SEARCH_DICTIONARY,
             Self::OperatorClass(_) => ObjectKind::OPERATOR_CLASS,
             Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
@@ -247,6 +250,7 @@ impl OwnershipIdentity {
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
+            | Self::Conversion(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -262,6 +266,7 @@ impl OwnershipIdentity {
             Self::TextSearchConfiguration(id) => {
                 Some(catalog.text_search_configuration_binding(*id)?.0.clone())
             }
+            Self::Conversion(id) => Some(catalog.conversion_by_id(*id)?.name().clone()),
             Self::TextSearchDictionary(id) => {
                 Some(catalog.text_search_dictionary_by_id(*id)?.name().clone())
             }
@@ -288,6 +293,7 @@ impl OwnershipIdentity {
             Self::TextSearchConfiguration(_) => {
                 Some(format!("text search configuration {}", self.name(context)?))
             }
+            Self::Conversion(_) => Some(format!("conversion {}", self.name(context)?)),
             Self::TextSearchDictionary(_) => {
                 Some(format!("text search dictionary {}", self.name(context)?))
             }
@@ -302,6 +308,7 @@ impl OwnershipIdentity {
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
+            | Self::Conversion(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -313,6 +320,7 @@ impl OwnershipIdentity {
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
+            | Self::Conversion(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -326,6 +334,7 @@ impl OwnershipIdentity {
             | Self::ForeignDataWrapper(_)
             | Self::OperatorClass(_)
             | Self::TextSearchConfiguration(_)
+            | Self::Conversion(_)
             | Self::TextSearchDictionary(_) => self.clone(),
         }
     }

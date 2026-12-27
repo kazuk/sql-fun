@@ -14,7 +14,7 @@ use crate::{
             layered_map::{
                 AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ExtensionCatalog,
                 LanguageCatalog, OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
-                routine_catalog::RoutineCatalog,
+                conversion::ConversionCatalog, routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
         },
@@ -325,6 +325,10 @@ impl FrozenCatalog for SchemaCatalog {
 
     fn access_methods(&self) -> Option<&AccessMethodCatalog> {
         Some(&self.access_methods)
+    }
+
+    fn conversions(&self) -> Option<&ConversionCatalog> {
+        Some(&self.conversions)
     }
 
     fn dictionaries(&self) -> Option<&DictionaryCatalog> {

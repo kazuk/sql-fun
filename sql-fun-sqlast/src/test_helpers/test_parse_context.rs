@@ -528,7 +528,7 @@ impl TestParseContext {
         result: Option<&OperatorDefinition>,
     ) {
         let kind = OperatorKind::from_operands(has_left, has_right).unwrap();
-        let result = result.cloned().map(Operator::from_definition);
+        let result = result.map(Operator::from_definition);
         // Test catalogs model builtin declarations in pg_catalog. Keep the supplied
         // key as well for exact-read mocks and SQLite's local operator namespace.
         if let Some(name) = operator_name.full_name() {

@@ -375,7 +375,7 @@ pub(crate) use self::{
         InsertValueCollection,
     },
     merge_statement::{MergeDestination, MergeWhenCollection},
-    operator_family::{OperatorFamilyStrategy, load_operator_families},
+    operator_family::{FamilyRemoval, FamilySlot, OperatorFamilyStrategy, load_operator_families},
     overload_rank::OverloadRank,
     ownership::model_definitions,
     parameter_constraints::{

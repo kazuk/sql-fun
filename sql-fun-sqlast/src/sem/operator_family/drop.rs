@@ -139,7 +139,7 @@ mod tests {
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler; CREATE EXTENSION probe;",
         )?;
         for family in families.values() {
-            context = context.publish_operator_family(family);
+            context = context.publish_operator_family(&family.snapshot_for_ddl());
         }
         let custom = OperatorFamilyKey::new(FullName::with_schema("public", "custom"), "btree");
         let protected =

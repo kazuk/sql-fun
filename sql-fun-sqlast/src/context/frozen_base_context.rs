@@ -871,7 +871,7 @@ macro_rules! forward_catalog_reads {
             fn operator_family(
                 &self,
                 key: &crate::sem::OperatorFamilyKey,
-            ) -> Option<&crate::sem::OperatorFamily> {
+            ) -> Option<&crate::catalog_objects::OperatorFamily> {
                 self.$catalog().operator_family(key)
             }
         }

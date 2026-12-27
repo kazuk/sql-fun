@@ -8,6 +8,7 @@ use crate::{
         AlterOperatorFamily as Syntax, AlterOperatorFamilyAction, OperatorClassMember,
         OperatorFamilyDropMember, OperatorFamilyMemberKind,
     },
+    catalog_objects::OperatorFamily as InstalledFamily,
     context::ParseContext,
     names::FullName,
     sem::{AnalysisError, SemAst},
@@ -50,7 +51,9 @@ impl AlterOperatorFamily {
             return Ok(statement);
         }
         let family = match OperatorFamilyKey::resolve(syntax.name(), method, context)? {
-            Some(key) => context.operator_family(&key).cloned(),
+            Some(key) => context
+                .operator_family(&key)
+                .map(InstalledFamily::snapshot_for_ddl),
             None => None,
         };
         let Some(mut family) = family else {
@@ -253,32 +256,20 @@ mod test_operator_family_layers {
             layer.problems()[0].code(),
             "invalid_operator_family_declaration"
         );
-        assert_eq!(layer.operator_family(&key).unwrap().members.len(), 1);
+        assert_eq!(layer.operator_family(&key).unwrap().member_count(), 1);
 
         let layer = apply(
             layer,
             "ALTER OPERATOR FAMILY ops USING btree DROP OPERATOR 3 (integer), OPERATOR 4 (integer)",
         )?;
-        assert!(
-            layer
-                .operator_family(&key)
-                .unwrap()
-                .members
-                .contains_key(&slot)
-        );
+        assert!(layer.operator_family(&key).unwrap().has_slot(&slot));
 
         let layer = apply(
             layer,
             "ALTER OPERATOR FAMILY ops USING btree DROP OPERATOR 3 (integer)",
         )?;
-        assert!(layer.operator_family(&key).unwrap().members.is_empty());
-        assert!(
-            parent
-                .operator_family(&key)
-                .unwrap()
-                .members
-                .contains_key(&slot)
-        );
+        assert!(layer.operator_family(&key).unwrap().member_count() == 0);
+        assert!(parent.operator_family(&key).unwrap().has_slot(&slot));
 
         let layer = apply(
             layer,
@@ -286,10 +277,10 @@ mod test_operator_family_layers {
              OPERATOR 1 < (integer, integer), OPERATOR 3 = (integer, integer)",
         )?
         .freeze();
-        let members = &layer.operator_family(&key).unwrap().members;
-        assert_eq!(members.len(), 2);
-        assert!(members.contains_key(&slot));
-        assert_eq!(parent.operator_family(&key).unwrap().members.len(), 1);
+        let family = layer.operator_family(&key).unwrap();
+        assert_eq!(family.member_count(), 2);
+        assert!(family.has_slot(&slot));
+        assert_eq!(parent.operator_family(&key).unwrap().member_count(), 1);
         Ok(())
     }
 }

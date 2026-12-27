@@ -1,11 +1,12 @@
 use crate::{
+    catalog_objects::OperatorFamily,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
     },
-    sem::{OperatorFamily, OperatorFamilyKey, SourcePathWithSpan},
+    sem::{OperatorFamilyKey, SourcePathWithSpan},
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 

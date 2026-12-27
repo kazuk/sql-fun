@@ -1,7 +1,7 @@
 //! Direct, target-side catalog dependency registrations.
 
 use crate::{
-    catalog_objects::{AccessMethod, Table},
+    catalog_objects::{AccessMethod, OperatorFamily, Table},
     context::{
         BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext, SchemaFileContext,
     },
@@ -10,11 +10,10 @@ use crate::{
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, DropExtension,
         DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView, ForeignTableId,
-        IndexId, LanguageDefinition, OperatorClassId, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
-        SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
-        TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
-        ViewId,
+        IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyKey, OperatorIdentity,
+        OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId, SourcePathWithSpan, TableId,
+        TextSearchConfigurationId, TextSearchDictionaryId, TransformIdentity, TriggerIdentity,
+        TypeReference, UserMappingIdentity, ViewDropCause, ViewId,
     },
 };
 use std::{

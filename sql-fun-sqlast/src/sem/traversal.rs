@@ -5,11 +5,11 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
-        ColumnDefinition, ColumnRename, ForeignTableId, IndexId, InsertTarget, MembershipExpr,
-        OperatorIdentity, OverloadVariant, OwnershipIdentity, QueryName, QueryOrder, QueryWindow,
-        ResolvedOperator, ResultColumnCollection, SemScalarExpr, SequenceId, SetOperationQuery,
-        TableId, TableSampleSource, TextSearchConfigurationId, TypeReference, ViewId, XmlOperand,
-        data_source::JoinExprDataSource,
+        ColumnDefinition, ColumnReferenceExpr, ColumnRename, ForeignTableId, IndexId, InsertTarget,
+        MembershipExpr, OperatorIdentity, OverloadVariant, OwnershipIdentity, QueryName,
+        QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SemScalarExpr,
+        SequenceId, SetOperationQuery, TableId, TableSampleSource, TextSearchConfigurationId,
+        TypeReference, ViewId, XmlOperand, data_source::JoinExprDataSource,
     },
 };
 
@@ -110,6 +110,11 @@ pub(crate) trait SemanticVisitor {
 
     /// Canonical relation binding in the shared table/view namespace.
     fn schema_relation_identity(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    /// Observe column references even when their catalog binding is incomplete.
+    fn column_reference(&mut self, _reference: &ColumnReferenceExpr) -> Result<(), AnalysisError> {
         Ok(())
     }
 

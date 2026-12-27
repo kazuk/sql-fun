@@ -2,7 +2,7 @@
 
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::Index,
+    catalog_objects::{Index, Table},
     context::{
         BaseParseContext, FrozenBaseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead,
         ParseContext, SchemaFileContext, TableInfoRead,
@@ -13,9 +13,9 @@ use crate::{
     },
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, CastResolution, IndexElement, IndexId, MembershipExpr, OperatorIdentity,
-        OwnershipIdentity, RemovalCause, SemScalarExpr, SemanticVisitor, SequenceId,
-        SourcePathWithSpan, TableId, TypeCastExpr, TypeReference, ViewId,
+        AnalysisError, CastResolution, ColumnReferenceExpr, IndexElement, IndexId, MembershipExpr,
+        OperatorIdentity, OwnershipIdentity, RemovalCause, SemScalarExpr, SemanticVisitor,
+        SequenceId, SourcePathWithSpan, TableId, TypeCastExpr, TypeReference, ViewId,
     },
 };
 use std::{collections::HashSet, sync::Arc};
@@ -246,35 +246,28 @@ mod test_index_removal {
 
 impl SchemaFileContext {
     pub(super) fn store_created_index(&mut self, index: &Index) -> Result<(), AnalysisError> {
-        if self.dialect() == Dialect::postgres() || self.dialect() == Dialect::sqlite() {
+        if self.dialect() == Dialect::sqlite() {
+            self.register_sqlite_index_ownership(index)?;
+        } else if self.dialect() == Dialect::postgres() {
             self.register_index_dependencies(index)?;
         }
         self.inner.catalog.store_index(index);
         Ok(())
     }
 
-    fn register_sqlite_index_ownership(&mut self, index: &Index, columns: Vec<DependencyIdentity>) {
+    fn register_sqlite_index_ownership(&mut self, index: &Index) -> Result<(), AnalysisError> {
         let Some(id) = index.target().table_id() else {
-            return;
+            return AnalysisError::raise_unexpected_none("SQLite index target table ID");
         };
         let Some((_, table)) = self.get_table_by_id(id) else {
-            return;
+            return AnalysisError::raise_unexpected_none("SQLite index target table");
         };
-        let mut seen = HashSet::new();
-        let mut targets: Vec<_> = columns
-            .into_iter()
-            .filter_map(|target| {
-                let DependencyIdentity::TableColumn(owner, column) = target else {
-                    return None;
-                };
-                if owner != id {
-                    return None;
-                }
-                let name = table.find_column(&column, true)?.name().as_ref()?;
-                Some(DependencyIdentity::TableColumn(id, name.clone()))
-            })
-            .filter(|target| seen.insert(target.clone()))
-            .collect();
+        let mut references = SqliteIndexReferences {
+            table,
+            targets: Vec::new(),
+        };
+        index.visit_references(&mut references)?;
+        let mut targets = references.targets;
         if targets.is_empty() {
             targets.push(DependencyIdentity::Table(id));
         }
@@ -289,8 +282,109 @@ impl SchemaFileContext {
                 ),
             );
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "sqlite")]
+mod test_sqlite_index_registration {
+    use crate::{
+        catalog_objects::Index,
+        context::{BaseParseContext, IndexInfoRead, TableInfoRead, dependency::DependencyIdentity},
+        names::{AliasName, ColumnName, FullName, TableName},
+        sem::{
+            ColumnReferenceExpr, CreateIndex, IndexElement, IndexElementCollection,
+            IndexElementWithOrder, SemScalarExpr, SortOrder, TableId,
+        },
+        test_helpers,
+    };
+
+    #[derive(Clone, Copy)]
+    enum InvalidBinding {
+        UnboundTarget,
+        StaleTarget,
+        MissingColumn,
+        UnresolvedExpression,
+        WrongOwner,
     }
 
+    #[rstest::rstest]
+    #[case::unbound_target(InvalidBinding::UnboundTarget, "SQLite index target table ID")]
+    #[case::stale_target(InvalidBinding::StaleTarget, "SQLite index target table")]
+    #[case::missing_column(
+        InvalidBinding::MissingColumn,
+        "SQLite index target table has no column named missing"
+    )]
+    #[case::unresolved_expression(
+        InvalidBinding::UnresolvedExpression,
+        "SQLite index requires a bound table column"
+    )]
+    #[case::wrong_owner(
+        InvalidBinding::WrongOwner,
+        "SQLite index column belongs to a different table"
+    )]
+    fn invalid_bindings_leave_no_index_or_edges(
+        #[case] binding: InvalidBinding,
+        #[case] error_message: &str,
+    ) -> testresult::TestResult {
+        let mut context =
+            test_helpers::sqlite_schema(&["CREATE TABLE t(a,b)", "CREATE TABLE other(a,b)"])?;
+        let table_name = FullName::with_schema("main", "t");
+        let index_name = FullName::with_schema("main", "ix");
+        let table = context.get_table_impl(&table_name).unwrap().id();
+        let a = ColumnName::from("a");
+        let missing = ColumnName::from("missing");
+        let extra = match binding {
+            InvalidBinding::UnresolvedExpression => IndexElement::from(
+                &SemScalarExpr::column_reference(ColumnReferenceExpr::UndefinedColumn(missing)),
+            ),
+            InvalidBinding::WrongOwner => {
+                let other = context
+                    .get_table_impl(&FullName::with_schema("main", "other"))
+                    .unwrap();
+                let reference = ColumnReferenceExpr::table_column(
+                    &AliasName::from("other"),
+                    &a,
+                    other.id(),
+                    other.get_column_def(&a),
+                    false,
+                );
+                IndexElement::from(&SemScalarExpr::column_reference(reference))
+            }
+            _ => IndexElement::from(&missing),
+        };
+        let mut keys = IndexElementCollection::from_column_names(&vec![a.clone()].into());
+        keys.push(IndexElementWithOrder::new(&extra, SortOrder::Asc, &None));
+        let declaration = CreateIndex::new(&index_name, &TableName::from(table_name), &keys);
+        let declaration = match binding {
+            InvalidBinding::UnboundTarget => declaration,
+            InvalidBinding::StaleTarget => {
+                declaration.with_bound_table(TableId::for_test(u64::MAX))
+            }
+            _ => declaration.with_bound_table(table),
+        };
+        let index = Index::from_create_index(declaration, &context);
+        let error = context.store_created_index(&index).unwrap_err();
+        assert!(error.to_string().ends_with(error_message), "{error}");
+        assert!(context.get_index_impl(&index_name).is_none());
+        assert!(context.get_index_by_id(index.id()).is_none());
+        assert!(
+            context
+                .dependency_targets(&DependencyIdentity::Index(index.id()))
+                .is_empty()
+        );
+        for target in [
+            DependencyIdentity::Table(table),
+            DependencyIdentity::TableColumn(table, a),
+        ] {
+            assert!(context.registered_dependents(&target).is_empty());
+        }
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     pub(super) fn register_partition_index(&mut self, index: &Index) {
         if let Some(parent) = index.partition_parent() {
             self.register_dependency(
@@ -311,10 +405,6 @@ impl SchemaFileContext {
             types: Vec::new(),
         };
         index.visit_references(&mut references)?;
-        if self.dialect() == Dialect::sqlite() {
-            self.register_sqlite_index_ownership(index, references.columns);
-            return Ok(());
-        }
         let owner = match (index.target().table_id(), index.owning_constraint()) {
             (Some(id), Some(name)) => Some(DependencyIdentity::Constraint(id, name.into())),
             _ => None,
@@ -432,6 +522,48 @@ fn is_simple_index_column(expression: &SemScalarExpr, context: &SchemaFileContex
                 && is_simple_index_column(argument, context)
         }
         _ => false,
+    }
+}
+
+struct SqliteIndexReferences<'a> {
+    table: &'a Table,
+    targets: Vec<DependencyIdentity>,
+}
+
+impl SemanticVisitor for SqliteIndexReferences<'_> {
+    fn column_reference(&mut self, reference: &ColumnReferenceExpr) -> Result<(), AnalysisError> {
+        if let Some(binding) = reference.table_column_reference()
+            && binding.bound_column().is_some()
+        {
+            return Ok(());
+        }
+        Err(AnalysisError::unexpected_input_error(
+            "SQLite index requires a bound table column",
+        ))
+    }
+
+    fn schema_table_column(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        if id != self.table.id() {
+            return Err(AnalysisError::unexpected_input_error(
+                "SQLite index column belongs to a different table",
+            ));
+        }
+        if let Some(definition) = self.table.find_column(column, true)
+            && let Some(name) = definition.name()
+        {
+            let target = DependencyIdentity::TableColumn(id, name.clone());
+            if !self.targets.contains(&target) {
+                self.targets.push(target);
+            }
+            return Ok(());
+        }
+        Err(AnalysisError::unexpected_input_error(&format!(
+            "SQLite index target table has no column named {column}"
+        )))
     }
 }
 

@@ -4,12 +4,13 @@ use crate::{
     context::dependency::DependencyIdentity,
     names::{ColumnName, ConstraintName, FullName as NamesFullName, TableName},
     sem::{
-        AlterColumnType, AnalysisError, CatalogNameLookup, CollateColumnConstraint,
-        ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint,
-        ConstraintAction, ConstraintNames, DeclarationCollation, DefaultColumnConstraint,
-        DropDependencyKind, ForeignKeyColumnConstraint, GeneratedColumnConstraint,
-        IdentityColumnConstraint, ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
-        TableExpression, TableId, TypeReference, WithTypmod, traversal::ColumnRenamer,
+        AlterColumnType, AnalysisError, CatalogNameLookup, CheckConstraint,
+        CollateColumnConstraint, ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint,
+        ColumnRename, Constraint, ConstraintAction, ConstraintNames, DeclarationCollation,
+        DefaultColumnConstraint, DropDependencyKind, ForeignKeyColumnConstraint,
+        GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, TableExpression, TableId, TypeReference, WithTypmod,
+        traversal::ColumnRenamer,
     },
 };
 
@@ -87,6 +88,20 @@ impl ColumnAttributes {
 }
 
 impl ColumnDefinition {
+    pub(crate) fn explicit_not_null(&self) -> Option<&ColumnNullabilityConstraint> {
+        self.constraints
+            .iter()
+            .filter_map(ColumnConstraint::as_nullability)
+            .find(|constraint| constraint.is_not_null())
+    }
+
+    pub(super) fn inline_checks(&self) -> impl Iterator<Item = CheckConstraint> {
+        self.constraints
+            .iter()
+            .filter_map(ColumnConstraint::as_check)
+            .map(CheckConstraint::from_foreign_inline)
+    }
+
     pub(super) fn index_inline_constraints(
         &self,
         column: usize,

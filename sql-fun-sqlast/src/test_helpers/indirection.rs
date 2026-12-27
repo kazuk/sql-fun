@@ -1,14 +1,13 @@
 use crate::{
     StringSpan,
     ast::Dialect,
+    catalog_objects::Cast,
     context::{
         BaseParseContext as _, MutSourcePathWithSpan as _, ParseContext as _, SchemaFileContext,
     },
     names::SchemaName,
     parse_statements,
-    sem::{
-        CastContext, CastDefinition, InputTypeConstraint, PgBuiltInType, SemAst, SourcePathWithSpan,
-    },
+    sem::{CastContext, InputTypeConstraint, PgBuiltInType, SemAst, SourcePathWithSpan},
     test_helpers::{TestParseContext, create_cache_context, scalar_catalog::schema_from_base},
 };
 
@@ -28,7 +27,7 @@ pub(crate) fn context() -> SchemaFileContext {
     base.set_get_implicit_cast_result(
         &PgBuiltInType::numeric(),
         &PgBuiltInType::int4(),
-        Some(CastDefinition::new(CastContext::assignment())),
+        Some(Cast::new(CastContext::assignment())),
     );
     base.setup_binary("+", "int4", "int4", "int4", true);
     schema_from_base(base, std::path::Path::new("query.sql"))

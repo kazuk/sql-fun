@@ -1,9 +1,10 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::Cast,
     names::FullName,
     sem::{
-        CastContext, CastDefinition, CreateDomain, InputTypeConstraint, PgBuiltInType,
-        TypeCategory, TypeDefinition, TypeReference,
+        CastContext, CreateDomain, InputTypeConstraint, PgBuiltInType, TypeCategory,
+        TypeDefinition, TypeReference,
     },
     test_helpers::TestParseContext,
 };
@@ -33,7 +34,7 @@ pub(crate) fn context() -> TestParseContext {
     context.set_get_implicit_cast_result(
         &PgBuiltInType::int4(),
         &PgBuiltInType::int8(),
-        Some(CastDefinition::new(CastContext::implicit())),
+        Some(Cast::new(CastContext::implicit())),
     );
     context.add_implicit_castable(&PgBuiltInType::int4(), &PgBuiltInType::int8());
     context

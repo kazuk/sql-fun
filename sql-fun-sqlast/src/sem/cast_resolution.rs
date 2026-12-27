@@ -1008,7 +1008,8 @@ mod test_cast_layers {
 #[cfg(test)]
 mod test_domain_casts {
     use crate::{
-        sem::{CastContext, CastDefinition},
+        catalog_objects::Cast,
+        sem::CastContext,
         test_helpers::{TestParseContext, schema_layer},
     };
 
@@ -1033,7 +1034,7 @@ mod test_domain_casts {
         base.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &PgBuiltInType::int8(),
-            Some(CastDefinition::new(CastContext::implicit_preferred())),
+            Some(Cast::new(CastContext::implicit_preferred())),
         );
         let mut context = schema_layer(std::path::Path::new("domains.sql"), &base.freeze());
         let source = if source_domain {

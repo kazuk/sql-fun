@@ -27,15 +27,15 @@ use crate::{
     sem::{
         AccessMethodDefinition, AlterIndex, AlterOwner, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, AnalysisState, BinaryOperatorDefinition, CastContext,
-        CastDefinition, CatalogNameLookup, CollationDefinition, ColumnDefinition, Comment,
-        ConversionId, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
-        CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateSchema, CreateSequence,
-        CreateTable, CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource,
-        DropCollation, DropExtension, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema,
-        DropSequence, DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
-        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
-        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        CatalogNameLookup, CollationDefinition, ColumnDefinition, Comment, ConversionId,
+        CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
+        CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
+        CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation, DropExtension, DropIndex,
+        DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropType,
+        DropView, EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
+        ForeignActions, ForeignServerDefinition, ForeignTableDefinition, ForeignTableId,
+        FromClause, FunctionOverloadCollection, FunctionParam, IndexId, InsertArbiter,
+        InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
         SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId, SourcePathWithSpan,
@@ -293,7 +293,7 @@ impl TestParseContext {
         let type_definition = TypeDefinition::builtin(type_name, None);
         self.set_get_type_impl_result(type_name, &type_definition);
 
-        let cast_definition = Some(CastDefinition::new(CastContext::NoConversion));
+        let cast_definition = Some(Cast::new(CastContext::NoConversion));
         self.set_get_implicit_cast_result(&type_ref, &type_ref, cast_definition);
     }
 }

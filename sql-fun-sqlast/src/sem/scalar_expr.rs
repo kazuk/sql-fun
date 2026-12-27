@@ -150,9 +150,10 @@ impl RowExpr {
 #[cfg(test)]
 mod row_cast_tests {
     use crate::{
+        catalog_objects::Cast,
         sem::{
-            CastContext, CastDefinition, ColumnCollection, ColumnDefinition, PgBuiltInType,
-            TypeDefinition, TypeReference,
+            CastContext, ColumnCollection, ColumnDefinition, PgBuiltInType, TypeDefinition,
+            TypeReference,
             scalar_expr::{ScalarConstExpr, SemScalarExpr},
         },
         test_helpers::TestParseContext,
@@ -164,7 +165,7 @@ mod row_cast_tests {
         context.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &PgBuiltInType::int8(),
-            Some(CastDefinition::new(CastContext::explicit())),
+            Some(Cast::new(CastContext::explicit())),
         );
         let target = TypeReference::dynamic(&TypeDefinition::implicit_composite(
             &ColumnCollection::new(vec![
@@ -1261,9 +1262,10 @@ impl SemScalarExpr {
 #[cfg(test)]
 mod test_get_column_def_and_name {
     use crate::{
+        catalog_objects::Cast,
         names::{AliasName, ColumnName, FullName},
         sem::{
-            CastContext, CastDefinition, PgBuiltInType, TableId,
+            CastContext, PgBuiltInType, TableId,
             create_table::ColumnDefinition,
             scalar_expr::{
                 ColumnReferenceExpr, SemScalarExpr, SqlValueExpr, TableColumnRef, TypeReference,
@@ -1304,7 +1306,7 @@ mod test_get_column_def_and_name {
         let timestamptz =
             TypeReference::concrete_type_ref(&FullName::from_local_name("timestamptz"), false);
         let mut context = TestParseContext::default();
-        let implicit = Some(CastDefinition::new(CastContext::Implicit));
+        let implicit = Some(Cast::new(CastContext::Implicit));
         context.set_get_implicit_cast_result(
             &date.get_type().unwrap(),
             &timestamp,
@@ -1428,8 +1430,9 @@ impl SemScalarExpr {
 #[cfg(test)]
 mod test_implicit_cast_if_require {
     use crate::{
+        catalog_objects::Cast,
         sem::{
-            CastContext, CastDefinition, PgBuiltInType,
+            CastContext, PgBuiltInType,
             scalar_expr::{ScalarConstExpr, SemScalarExpr},
         },
         test_helpers::TestParseContext,
@@ -1456,7 +1459,7 @@ mod test_implicit_cast_if_require {
         context.set_get_implicit_cast_result(
             &source_type,
             &target_type,
-            Some(CastDefinition::new(CastContext::Implicit)),
+            Some(Cast::new(CastContext::Implicit)),
         );
 
         let mut expr = SemScalarExpr::Const(ScalarConstExpr::new_integer(3));
@@ -1584,8 +1587,9 @@ impl SemScalarExpr {
 #[cfg(test)]
 mod test_fits_array_index {
     use crate::{
+        catalog_objects::Cast,
         sem::{
-            CastContext, CastDefinition, PgBuiltInType,
+            CastContext, PgBuiltInType,
             scalar_expr::{ScalarConstExpr, SemScalarExpr},
         },
         test_helpers::TestParseContext,
@@ -1608,7 +1612,7 @@ mod test_fits_array_index {
         context.set_get_implicit_cast_result(
             &int4,
             &int4,
-            Some(CastDefinition::new(CastContext::NoConversion)),
+            Some(Cast::new(CastContext::NoConversion)),
         );
         let expr = SemScalarExpr::Const(ScalarConstExpr::new_integer(7));
 

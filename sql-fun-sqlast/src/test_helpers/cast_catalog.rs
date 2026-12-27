@@ -1,10 +1,11 @@
 use crate::{
     ast::{Dialect, ObjectKind},
+    catalog_objects::Cast,
     names::FullName,
     parse_statements,
     sem::{
-        CastContext, CastDefinition, CastFunction, CastResolution, OwnershipIdentity,
-        PgBuiltInType, SemAst, TypeReference,
+        CastContext, CastFunction, CastResolution, OwnershipIdentity, PgBuiltInType, SemAst,
+        TypeReference,
     },
     test_helpers::{
         create_cache_context,
@@ -52,13 +53,13 @@ pub(crate) fn analyze_with_nullable_assignment(sql: &str) -> SemAst {
 }
 
 /// A schema function with no established non-NULL return guarantee.
-pub(crate) fn function_cast(source: &TypeReference, context: CastContext) -> CastDefinition {
+pub(crate) fn function_cast(source: &TypeReference, context: CastContext) -> Cast {
     let identity = OwnershipIdentity::with_arguments(
         ObjectKind::FUNCTION,
         &FullName::with_schema("public", "cast_value"),
         &[Some(source.clone())],
     );
-    CastDefinition::function(context, CastFunction::Schema(identity.into()))
+    Cast::function(context, CastFunction::Schema(identity.into()))
 }
 
 #[cfg(test)]

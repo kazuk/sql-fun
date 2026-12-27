@@ -1,3 +1,4 @@
+use crate::catalog_objects::Cast;
 pub(crate) use crate::test_helpers::collate::query;
 
 use crate::{
@@ -6,9 +7,9 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName},
     sem::{
-        AnalysisError, CastContext, CastDefinition, ColumnDefinition, CreateTableAs, CreateView,
-        OverloadVariant, OwnershipIdentity, PgBuiltInType, SamplingMethod, SamplingMethodLookup,
-        SelectStatement, SemAst, TableSampleSource, TypeReference,
+        AnalysisError, CastContext, ColumnDefinition, CreateTableAs, CreateView, OverloadVariant,
+        OwnershipIdentity, PgBuiltInType, SamplingMethod, SamplingMethodLookup, SelectStatement,
+        SemAst, TableSampleSource, TypeReference,
     },
     test_helpers::{TestParseContext, schema_layer, source_span},
 };
@@ -41,7 +42,7 @@ pub(crate) fn context() -> TestParseContext {
         context.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &target,
-            Some(CastDefinition::new(CastContext::Implicit)),
+            Some(Cast::new(CastContext::Implicit)),
         );
         context.add_implicit_castable(&PgBuiltInType::int4(), &target);
     }

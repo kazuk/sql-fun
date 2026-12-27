@@ -67,10 +67,11 @@ impl ArithExpr {
 #[cfg(test)]
 mod test_arith_expr_build_op {
     use crate::{
+        catalog_objects::Cast,
         names::{OperatorName, ValidOperatorName},
         sem::{
-            BinaryOperatorDefinition, CastContext, CastDefinition, OperatorDefinition,
-            SemScalarExpr, TypeReference, UnaryOperatorDefinition,
+            BinaryOperatorDefinition, CastContext, OperatorDefinition, SemScalarExpr,
+            TypeReference, UnaryOperatorDefinition,
             scalar_expr::{arith_expr::ArithExpr, const_expr::ScalarConstExpr},
         },
         test_helpers::{TestParseContext, test_context},
@@ -92,7 +93,7 @@ mod test_arith_expr_build_op {
         test_context.set_get_implicit_cast_result(
             &ty_ref,
             &ty_ref,
-            Some(CastDefinition::new(CastContext::NoConversion)),
+            Some(Cast::new(CastContext::NoConversion)),
         );
 
         let op_def = match (left, right) {

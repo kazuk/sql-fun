@@ -1,3 +1,5 @@
+#[cfg(feature = "sqlite")]
+use crate::catalog_objects::Cast;
 use crate::{
     PostgresDialect,
     ast::{Expr, Query, TryFromWithTokens},
@@ -7,9 +9,7 @@ use crate::{
     test_helpers::{SynBuilder, TestParseContext, merge_views::column_definition, source_span},
 };
 #[cfg(feature = "sqlite")]
-use crate::{
-    sem::CastContext, sem::CastDefinition, syn::sqlite::Stmt, test_helpers::SqliteSynBuilder,
-};
+use crate::{sem::CastContext, syn::sqlite::Stmt, test_helpers::SqliteSynBuilder};
 
 use ::sql_fun_core::IVec;
 
@@ -78,7 +78,7 @@ impl AnalysisFixture {
         catalog.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &PgBuiltInType::text(),
-            Some(CastDefinition::new(CastContext::implicit())),
+            Some(Cast::new(CastContext::implicit())),
         );
         catalog
     }

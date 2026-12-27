@@ -27,10 +27,11 @@ impl super::ArithExpr {
 #[cfg(test)]
 mod test_arith_expr_build_binary_op {
     use crate::{
+        catalog_objects::Cast,
         names::{OperatorName, ValidOperatorName},
         sem::{
-            BinaryOperatorDefinition, CastContext, CastDefinition, OperatorDefinition,
-            SemScalarExpr, TypeReference,
+            BinaryOperatorDefinition, CastContext, OperatorDefinition, SemScalarExpr,
+            TypeReference,
             scalar_expr::{arith_expr::ArithExpr, const_expr::ScalarConstExpr},
         },
         test_helpers::{TestParseContext, test_context},
@@ -45,7 +46,7 @@ mod test_arith_expr_build_binary_op {
         test_context.set_get_implicit_cast_result(
             &type_ref,
             &type_ref,
-            Some(CastDefinition::new(CastContext::NoConversion)),
+            Some(Cast::new(CastContext::NoConversion)),
         );
         let expr = SemScalarExpr::new_const(ScalarConstExpr::new_integer(10));
         let operator_def = BinaryOperatorDefinition::new(&type_ref, &type_ref, &type_ref, true);

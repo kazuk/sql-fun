@@ -1,12 +1,12 @@
 use crate::{
     AstAndContextPair,
     ast::{Dialect, StatementNode},
-    catalog_objects::View,
+    catalog_objects::{Cast, View},
     context::{MutSourcePathWithSpan as _, ParseContext as _, TableInfoRead},
     names::{ColumnName, FullName, OperatorName, SchemaName, TableName},
     parse_statements,
     sem::{
-        AnalysisError, BinaryOperatorDefinition, CastContext, CastDefinition, CatalogNameLookup,
+        AnalysisError, BinaryOperatorDefinition, CastContext, CatalogNameLookup,
         CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType, CreateView,
         DocumentScalarExpr, FunctionParam, OperatorDefinition, OverloadVariant, PgBuiltInType,
         SelectStatement, SemAst, SemScalarExpr, TypeCategory, TypeDefinition, TypeReference,
@@ -35,18 +35,18 @@ pub(crate) fn catalog() -> TestParseContext {
         context.set_get_implicit_cast_result(
             &ty,
             &ty,
-            Some(CastDefinition::new(CastContext::no_conversion())),
+            Some(Cast::new(CastContext::no_conversion())),
         );
     }
     context.set_get_implicit_cast_result(
         &PgBuiltInType::int4(),
         &PgBuiltInType::int8(),
-        Some(CastDefinition::new(CastContext::implicit())),
+        Some(Cast::new(CastContext::implicit())),
     );
     context.set_get_implicit_cast_result(
         &PgBuiltInType::int2(),
         &PgBuiltInType::int4(),
-        Some(CastDefinition::new(CastContext::implicit())),
+        Some(Cast::new(CastContext::implicit())),
     );
     let int = PgBuiltInType::int4();
     let add = OperatorDefinition::binary(&[BinaryOperatorDefinition::new(&int, &int, &int, true)]);

@@ -1,10 +1,10 @@
-use crate::{context::ParseContext as _, test_helpers::schema_layer};
+use crate::{catalog_objects::Cast, context::ParseContext as _, test_helpers::schema_layer};
 
 use crate::{
     ast::ObjectKind,
     context::SchemaFileContext,
     names::FullName,
-    sem::{CastContext, CastDefinition, CastFunction, OwnershipIdentity, TypeReference},
+    sem::{CastContext, CastFunction, OwnershipIdentity, TypeReference},
     test_helpers::TestParseContext,
 };
 use std::path::Path;
@@ -36,7 +36,7 @@ pub(crate) fn register(
     target: &TypeReference,
     cast_context: CastContext,
 ) {
-    context.set_test_cast(source, target, CastDefinition::new(cast_context));
+    context.set_test_cast(source, target, Cast::new(cast_context));
 }
 
 pub(crate) fn register_function(
@@ -54,7 +54,7 @@ pub(crate) fn register_function(
     context.set_test_cast(
         source,
         target,
-        CastDefinition::function(cast_context, CastFunction::Schema(identity.clone().into())),
+        Cast::function(cast_context, CastFunction::Schema(identity.clone().into())),
     );
     identity
 }

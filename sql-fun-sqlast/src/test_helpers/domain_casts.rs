@@ -1,11 +1,12 @@
 //! Lightweight domain catalog and operator fixtures; no builtin loading.
 
 use crate::{
+    catalog_objects::Cast,
     context::{ParseContext, SchemaFileContext, TypeInfoWrite},
     names::FullName,
     sem::{
-        BinaryOperatorDefinition as SemBinaryOperatorDefinition, CastContext, CastDefinition,
-        CreateDomain, PgBuiltInType, TypeReference,
+        BinaryOperatorDefinition as SemBinaryOperatorDefinition, CastContext, CreateDomain,
+        PgBuiltInType, TypeReference,
     },
     test_helpers::{TestParseContext, schema_layer},
 };
@@ -28,17 +29,17 @@ pub(crate) fn context() -> SchemaFileContext {
     base.set_get_implicit_cast_result(
         &PgBuiltInType::numeric(),
         &PgBuiltInType::int4(),
-        Some(CastDefinition::new(CastContext::explicit())),
+        Some(Cast::new(CastContext::explicit())),
     );
     base.set_get_implicit_cast_result(
         &PgBuiltInType::int4(),
         &PgBuiltInType::int8(),
-        Some(CastDefinition::new(CastContext::implicit())),
+        Some(Cast::new(CastContext::implicit())),
     );
     base.set_get_implicit_cast_result(
         &PgBuiltInType::int8(),
         &PgBuiltInType::int4(),
-        Some(CastDefinition::new(CastContext::assignment())),
+        Some(Cast::new(CastContext::assignment())),
     );
     base.set_get_implicit_castable_result(
         &PgBuiltInType::int4(),

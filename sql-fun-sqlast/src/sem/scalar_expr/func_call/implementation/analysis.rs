@@ -616,10 +616,11 @@ impl FuncCallExpr {
 #[cfg(test)]
 mod test_func_call_expr_cast_operand_expression {
     use crate::{
+        catalog_objects::Cast,
         names::FullName,
         sem::{
-            CastContext, CastDefinition, FunctionParam, OverloadVariant, PgBuiltInType,
-            ScalarConstExpr, SemScalarExpr, scalar_expr::func_call::FuncCallExpr,
+            CastContext, FunctionParam, OverloadVariant, PgBuiltInType, ScalarConstExpr,
+            SemScalarExpr, scalar_expr::func_call::FuncCallExpr,
         },
         test_helpers::{TestParseContext, test_context},
     };
@@ -638,7 +639,7 @@ mod test_func_call_expr_cast_operand_expression {
         test_context.set_get_implicit_cast_result(
             &int4,
             &text,
-            Some(CastDefinition::new(CastContext::Implicit)),
+            Some(Cast::new(CastContext::Implicit)),
         );
 
         let func_name = FullName::with_schema("public", "test_func");

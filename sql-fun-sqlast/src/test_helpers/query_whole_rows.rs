@@ -1,12 +1,13 @@
 use crate::{
     StringSpan,
     ast::{Dialect, StatementNode},
+    catalog_objects::Cast,
     context::{MutSourcePathWithSpan, ParseContext as _, SchemaFileContext},
     names::FullName,
     parse_statements,
     sem::{
-        AnalysisError, CastContext, CastDefinition, FunctionParam, OverloadVariant, PgBuiltInType,
-        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
+        AnalysisError, CastContext, FunctionParam, OverloadVariant, PgBuiltInType, SelectStatement,
+        SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
     },
     test_helpers::{TestParseContext, create_cache_context, query::catalog},
 };
@@ -71,7 +72,7 @@ fn schema_query(ddl: &str, sql: &str) -> (SelectStatement, SchemaFileContext) {
     base.set_get_implicit_cast_result(
         &nominal,
         &nominal,
-        Some(CastDefinition::new(CastContext::no_conversion())),
+        Some(Cast::new(CastContext::no_conversion())),
     );
     base.setup_function(
         "identity_v",

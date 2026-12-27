@@ -228,6 +228,7 @@ impl DistinctExpr {
 
 #[cfg(test)]
 mod test_resolve {
+    use crate::catalog_objects::Cast;
     #[cfg(feature = "sqlite")]
     use crate::test_helpers;
 
@@ -235,7 +236,7 @@ mod test_resolve {
     use crate::ast::Dialect;
 
     use crate::{
-        sem::{CastContext, CastDefinition, ScalarConstExpr, scalar_expr::distinct::DistinctExpr},
+        sem::{CastContext, ScalarConstExpr, scalar_expr::distinct::DistinctExpr},
         test_helpers::TestParseContext,
     };
 
@@ -461,7 +462,7 @@ mod test_resolve {
         context.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &PgBuiltInType::int8(),
-            Some(CastDefinition::new(CastContext::implicit())),
+            Some(Cast::new(CastContext::implicit())),
         );
         context.setup_binary("=", "int8", "int8", "bool", true);
         let value = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));

@@ -355,13 +355,14 @@ impl BindingSelections {
 
 #[cfg(test)]
 mod test_application_bindings {
+    use crate::catalog_objects::Cast;
     // These analysis-boundary contracts check that local binding decisions,
     // statement-wide admissibility and finalized operator diagnostics agree.
     use crate::{
         ast::Dialect,
         context::{ParameterTypeHintWrite, ParseContext},
         sem::{
-            CastContext, CastDefinition, InputTypeConstraint, PgBuiltInType, SemAst, TypeReference,
+            CastContext, InputTypeConstraint, PgBuiltInType, SemAst, TypeReference,
             parameter_resolution::bindings::BindingSelections, scalar_expr::ParamRef,
         },
         test_helpers::{
@@ -407,7 +408,7 @@ mod test_application_bindings {
         context.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &bytea,
-            Some(CastDefinition::new(CastContext::explicit())),
+            Some(Cast::new(CastContext::explicit())),
         );
         if sql == "SELECT $1::bytea" {
             // The unique-conversion fixture has one declared source and no string type.
@@ -416,12 +417,12 @@ mod test_application_bindings {
             context.set_get_implicit_cast_result(
                 &PgBuiltInType::int4(),
                 &PgBuiltInType::text(),
-                Some(CastDefinition::new(CastContext::explicit())),
+                Some(Cast::new(CastContext::explicit())),
             );
             context.set_get_implicit_cast_result(
                 &PgBuiltInType::text(),
                 &PgBuiltInType::int4(),
-                Some(CastDefinition::new(CastContext::explicit())),
+                Some(Cast::new(CastContext::explicit())),
             );
         }
         context.setup_typehinting(&[hint]).unwrap();
@@ -503,7 +504,7 @@ mod test_application_bindings {
         context.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &PgBuiltInType::text(),
-            Some(CastDefinition::new(CastContext::explicit())),
+            Some(Cast::new(CastContext::explicit())),
         );
         let result = SemAst::from_ast(
             &statement("SELECT $1::text, $1 + 1", Dialect::postgres()),
@@ -542,7 +543,7 @@ mod test_application_bindings {
         base.set_get_implicit_cast_result(
             &PgBuiltInType::int4(),
             &PgBuiltInType::text(),
-            Some(CastDefinition::new(CastContext::explicit())),
+            Some(Cast::new(CastContext::explicit())),
         );
         let result = composite_query_with_catalog(
             "SELECT $2::text, ARRAY(SELECT ($1).*), take_singleton($1)",

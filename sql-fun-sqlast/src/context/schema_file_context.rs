@@ -66,8 +66,6 @@ use self::{
     cast_info::DependentCast,
     dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
-#[cfg(test)]
-use crate::sem::CastDefinition;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
@@ -3581,13 +3579,9 @@ impl SchemaFileContext {
         &mut self,
         source: &TypeReference,
         target: &TypeReference,
-        cast: CastDefinition,
+        cast: Cast,
     ) {
-        self.insert_cast(
-            source.bind_if_known(self),
-            target.bind_if_known(self),
-            cast.into(),
-        );
+        self.insert_cast(source.bind_if_known(self), target.bind_if_known(self), cast);
     }
 
     pub(crate) fn set_test_operator(&mut self, name: &str, operator: Operator) {

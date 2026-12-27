@@ -335,12 +335,12 @@ impl BinaryCastCandidate {
 
 #[cfg(test)]
 mod tests {
-    use crate::names::OperatorName;
+    use crate::{catalog_objects::Cast, names::OperatorName};
 
     use crate::{
         sem::{
-            BinaryOperatorDefinition, CastContext, CastDefinition, OperatorDefinition,
-            PgBuiltInType, TypeReference, operators::BinaryCastCandidate,
+            BinaryOperatorDefinition, CastContext, OperatorDefinition, PgBuiltInType,
+            TypeReference, operators::BinaryCastCandidate,
         },
         test_helpers,
         test_helpers::TestParseContext,
@@ -387,7 +387,7 @@ mod tests {
         context.set_get_implicit_cast_result(
             &array,
             &array,
-            Some(CastDefinition::new(CastContext::no_conversion())),
+            Some(Cast::new(CastContext::no_conversion())),
         );
         let placeholder = TypeReference::from_master_type_name("anyarray");
         let generic =
@@ -414,7 +414,7 @@ mod tests {
         context.set_get_implicit_cast_result(
             &array,
             &array,
-            Some(CastDefinition::new(CastContext::no_conversion())),
+            Some(Cast::new(CastContext::no_conversion())),
         );
         let placeholder = TypeReference::from_master_type_name("anyarray");
         let first =

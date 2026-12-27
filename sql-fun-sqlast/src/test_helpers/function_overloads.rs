@@ -1,10 +1,11 @@
 use crate::{
     AstAndContextPair,
     ast::Dialect,
+    catalog_objects::Cast,
     context::SchemaFileContext,
     names::{FullName, SchemaName},
     parse_statements,
-    sem::{CastContext, CastDefinition, SemAst, TypeCategory, TypeDefinition, TypeReference},
+    sem::{CastContext, SemAst, TypeCategory, TypeDefinition, TypeReference},
     test_helpers::{TestParseContext, create_cache_context, scalar_catalog::schema_from_base},
 };
 
@@ -62,12 +63,12 @@ fn context() -> SchemaFileContext {
         base.set_get_implicit_cast_result(
             &array,
             &array,
-            Some(CastDefinition::new(CastContext::no_conversion())),
+            Some(Cast::new(CastContext::no_conversion())),
         );
         base.set_get_implicit_cast_result(
             &vector,
             &element.array_type(),
-            Some(CastDefinition::new(CastContext::implicit())),
+            Some(Cast::new(CastContext::implicit())),
         );
     }
     for (source, target) in [("int2", "int4"), ("int2", "int8"), ("int4", "int8")] {
@@ -78,7 +79,7 @@ fn context() -> SchemaFileContext {
         base.set_get_implicit_cast_result(
             &TypeReference::from_master_type_name(source),
             &TypeReference::from_master_type_name(target),
-            Some(CastDefinition::new(CastContext::implicit())),
+            Some(Cast::new(CastContext::implicit())),
         );
     }
     for ty in [
@@ -88,26 +89,22 @@ fn context() -> SchemaFileContext {
         TypeReference::from_full_name(FullName::with_schema("public", "control")),
         TypeReference::from_full_name(FullName::with_schema("public", "control")).array_type(),
     ] {
-        base.set_get_implicit_cast_result(
-            &ty,
-            &ty,
-            Some(CastDefinition::new(CastContext::no_conversion())),
-        );
+        base.set_get_implicit_cast_result(&ty, &ty, Some(Cast::new(CastContext::no_conversion())));
     }
     base.set_get_implicit_cast_result(
         &TypeReference::from_master_type_name("int4").array_type(),
         &TypeReference::from_master_type_name("int8").array_type(),
-        Some(CastDefinition::new(CastContext::implicit())),
+        Some(Cast::new(CastContext::implicit())),
     );
     base.set_get_implicit_cast_result(
         &TypeReference::from_master_type_name("int4"),
         &TypeReference::from_master_type_name("int2"),
-        Some(CastDefinition::new(CastContext::assignment())),
+        Some(Cast::new(CastContext::assignment())),
     );
     base.set_get_implicit_cast_result(
         &TypeReference::from_master_type_name("int4"),
         &TypeReference::from_master_type_name("float8"),
-        Some(CastDefinition::new(CastContext::implicit_preferred())),
+        Some(Cast::new(CastContext::implicit_preferred())),
     );
     schema_from_base(base, std::path::Path::new("query.sql"))
 }

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
+    catalog_objects::TextSearchConfiguration,
     context::{
         ExtensionInfoRead, TextSearchConfigurationInfoRead, TextSearchConfigurationInfoWrite,
         dependency::{
@@ -20,14 +21,11 @@ impl TextSearchConfigurationInfoRead for SchemaCatalog {
     fn text_search_configuration_binding(
         &self,
         id: TextSearchConfigurationId,
-    ) -> Option<(&FullName, &TextSearchConfigurationDefinition)> {
+    ) -> Option<(&FullName, &TextSearchConfiguration)> {
         self.text_search_configurations.by_id(id)
     }
 
-    fn text_search_configuration(
-        &self,
-        name: &FullName,
-    ) -> Option<&TextSearchConfigurationDefinition> {
+    fn text_search_configuration(&self, name: &FullName) -> Option<&TextSearchConfiguration> {
         self.text_search_configurations.get(name)
     }
 }
@@ -37,17 +35,17 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
         mut self,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
-        let catalog = &mut self.inner.catalog;
+        let catalog = &self.inner.catalog;
         let Some((name, previous)) = catalog.text_search_configuration_binding(definition.id())
         else {
             return self;
         };
         let name = name.clone();
         let previous = previous.mappings().dictionaries();
-        catalog.update_configuration_dependencies(definition, &previous);
-        catalog
-            .text_search_configurations
-            .insert(&name, definition.clone());
+        let definition = TextSearchConfiguration::from_definition(definition, &self);
+        let catalog = &mut self.inner.catalog;
+        catalog.update_configuration_dependencies(&definition, &previous);
+        catalog.text_search_configurations.insert(&name, definition);
         self
     }
 
@@ -57,6 +55,7 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
         let definition = definition.for_snapshot(name, self.inner.builtin_snapshot);
+        let definition = TextSearchConfiguration::from_definition(&definition, &self);
         let catalog = &mut self.inner.catalog;
         catalog.update_configuration_dependencies(&definition, &Default::default());
         let member = OwnershipIdentity::TextSearchConfiguration(definition.id());
@@ -73,7 +72,7 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
 impl SchemaCatalog {
     fn update_configuration_dependencies(
         &mut self,
-        definition: &TextSearchConfigurationDefinition,
+        definition: &TextSearchConfiguration,
         previous: &DictionaryReferences,
     ) {
         let current = definition.mappings().dictionaries();
@@ -100,7 +99,7 @@ pub(super) struct DependentTextSearchConfiguration {
 
 impl DependentTextSearchConfiguration {
     pub(super) fn registration(
-        definition: &TextSearchConfigurationDefinition,
+        definition: &TextSearchConfiguration,
         kind: DependencyKind,
     ) -> DependencyRegistration {
         DependencyRegistration::new(

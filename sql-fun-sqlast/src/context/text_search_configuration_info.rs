@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::TextSearchConfiguration,
     names::FullName,
     sem::{TextSearchConfigurationDefinition, TextSearchConfigurationId},
 };
@@ -9,7 +10,7 @@ pub trait TextSearchConfigurationInfoRead {
     fn text_search_configuration_by_id(
         &self,
         id: TextSearchConfigurationId,
-    ) -> Option<&TextSearchConfigurationDefinition> {
+    ) -> Option<&TextSearchConfiguration> {
         Some(self.text_search_configuration_binding(id)?.1)
     }
 
@@ -17,15 +18,12 @@ pub trait TextSearchConfigurationInfoRead {
     fn text_search_configuration_binding(
         &self,
         _id: TextSearchConfigurationId,
-    ) -> Option<(&FullName, &TextSearchConfigurationDefinition)> {
+    ) -> Option<(&FullName, &TextSearchConfiguration)> {
         None
     }
 
     /// Look up a text search configuration by its qualified name.
-    fn text_search_configuration(
-        &self,
-        _name: &FullName,
-    ) -> Option<&TextSearchConfigurationDefinition> {
+    fn text_search_configuration(&self, _name: &FullName) -> Option<&TextSearchConfiguration> {
         None
     }
 }

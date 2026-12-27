@@ -3,6 +3,7 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{DeclarationOption, DeclarationOptionValue, Literal, OptionDeclaration},
+    catalog_objects::TextSearchConfiguration,
     context::ParseContext,
     names::FullName,
     sem::{
@@ -20,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TextSearchConfigurationId(u64);
 
-/// Catalog entry for a PostgreSQL text search configuration.
+/// Analyzed definition used to publish or update a PostgreSQL text search configuration.
 #[derive(Clone, Debug)]
 pub struct TextSearchConfigurationDefinition {
     id: TextSearchConfigurationId,
@@ -44,7 +45,7 @@ impl TextSearchConfigurationDefinition {
         &self.mappings
     }
 
-    pub(super) const fn with_mappings(&self, mappings: MappingState) -> Self {
+    pub(crate) const fn with_mappings(&self, mappings: MappingState) -> Self {
         Self {
             id: self.id,
             protected: self.protected,
@@ -425,7 +426,7 @@ fn resolve_copy<'a>(
     parts: &[String],
     location: Option<StringSpan>,
     context: &'a impl ParseContext,
-) -> Result<&'a TextSearchConfigurationDefinition, Rejection> {
+) -> Result<&'a TextSearchConfiguration, Rejection> {
     let name = postgres_local_name(parts, context).map_err(|error| {
         TextSearchConfigurationFailure::from_name_error(
             &error,

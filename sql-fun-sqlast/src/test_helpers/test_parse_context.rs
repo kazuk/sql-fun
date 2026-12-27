@@ -6,8 +6,8 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Function, Index, Operator, Rule, Sequence, Table, TextSearchDictionary, TextSearchParser,
-        TextSearchTemplate, Trigger, Type, View,
+        Function, Index, Operator, Rule, Sequence, Table, TextSearchConfiguration,
+        TextSearchDictionary, TextSearchParser, TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
@@ -694,14 +694,11 @@ impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContex
     fn text_search_configuration_binding(
         &self,
         id: TextSearchConfigurationId,
-    ) -> Option<(&FullName, &TextSearchConfigurationDefinition)> {
+    ) -> Option<(&FullName, &TextSearchConfiguration)> {
         self.text_search_configurations.by_id(id)
     }
 
-    fn text_search_configuration(
-        &self,
-        name: &FullName,
-    ) -> Option<&TextSearchConfigurationDefinition> {
+    fn text_search_configuration(&self, name: &FullName) -> Option<&TextSearchConfiguration> {
         self.text_search_configurations.get(name)
     }
 }
@@ -750,8 +747,9 @@ impl crate::context::TextSearchConfigurationInfoWrite for TestParseContext {
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
         if let Some((name, _)) = self.text_search_configurations.by_id(definition.id()) {
-            self.text_search_configurations
-                .insert(&name.clone(), definition.clone());
+            let name = name.clone();
+            let configuration = TextSearchConfiguration::from_definition(definition, &self);
+            self.text_search_configurations.insert(&name, configuration);
         }
         self
     }
@@ -760,8 +758,8 @@ impl crate::context::TextSearchConfigurationInfoWrite for TestParseContext {
         name: &FullName,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
-        self.text_search_configurations
-            .insert(name, definition.clone());
+        let configuration = TextSearchConfiguration::from_definition(definition, &self);
+        self.text_search_configurations.insert(name, configuration);
         self
     }
 }

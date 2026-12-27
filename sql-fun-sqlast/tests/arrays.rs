@@ -114,6 +114,7 @@ fn invalid_arrays_keep_failure_and_allow_next_statement(
 #[rstest::rstest]
 #[case::domain("ARRAY[NULL::amount,NULL::amount]")]
 #[case::domain_base("ARRAY[NULL::amount,1]")]
+// Removed the domain with unknown array element case after a timeout in 0b65a9b282dc5d675c0ab4a83ba4e37252291b31.
 #[case::array_domain("ARRAY[NULL::amount_array,NULL::integer[]]")]
 #[case::array_of_domains("ARRAY[NULL::amount[],NULL::integer[]]")]
 #[case::enum_values("ARRAY['low'::mood,'high'::mood]")]

@@ -11,10 +11,11 @@ use crate::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
         ColumnCollection, ColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
         ColumnNullabilityConstraint, ColumnReferenceExpr, ColumnRename, CommonType, Constraint,
-        CreateTable, DeclarationCollation, DistinctExpr, ForeignTableDefinition, ForeignTableId,
-        IndexStorageChange, IndexStorageParameter, OperatorClassId, ScalarAnalysisContext,
-        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TableExpression,
-        TableId, TriggerGranularity, TriggerIdentity, TypeReference, WithTypmod,
+        ConstraintNames, CreateTable, DeclarationCollation, DistinctExpr, ForeignTableDefinition,
+        ForeignTableId, IndexId, IndexStorageChange, IndexStorageParameter, OperatorClassId,
+        ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        SourcePathWithSpan, TableExpression, TableId, TriggerGranularity, TriggerIdentity,
+        TypeReference, WithTypmod,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -898,17 +899,8 @@ impl InheritedRow {
                 child.push_constraint(ColumnConstraint::identity(identity.clone()));
             }
         }
-        for constraint in parent.partition_constraints() {
-            if matches!(
-                constraint,
-                Constraint::PrimaryKey(_) | Constraint::Unique(_) | Constraint::Foreign(_)
-            ) {
-                let mut child = constraint.clone();
-                // The child has its own index name.
-                child.rename_index_backed_constraint("");
-                self.constraints.push(child);
-            }
-        }
+        self.constraints
+            .extend(parent.foreign_keys().map(Constraint::foreign));
     }
 }
 impl CreateTable {
@@ -1610,8 +1602,38 @@ impl CreateTable {
     pub(crate) fn partition_strategy_kind(&self) -> Option<Strategy> {
         self.relation.as_ref()?.strategy
     }
-    pub(crate) fn partition_constraints(&self) -> impl Iterator<Item = &Constraint> {
-        self.constraints.values()
+    pub(super) fn inherit_partition_keys(
+        &mut self,
+        context: &impl ParseContext,
+        names: &mut ConstraintNames,
+    ) -> Result<(), AnalysisError> {
+        let Some(DependencyIdentity::Table(parent)) = self.partition_parent() else {
+            return Ok(());
+        };
+        let Some((_, table)) = context.get_table_by_id(*parent) else {
+            return AnalysisError::raise_unexpected_none("partition parent table");
+        };
+        let destination = context.creation_name(self.name().full_name(), self.temporary())?;
+        let mut indexes = context.indexes_for_table_id(*parent);
+        indexes.sort_unstable_by_key(|index| index.id());
+        for index in indexes {
+            let Some(mut constraint) = index
+                .owning_constraint()
+                .and_then(|owner| table.catalog_constraint(owner))
+                .filter(|key| matches!(key, Constraint::PrimaryKey(_) | Constraint::Unique(_)))
+                .cloned()
+            else {
+                continue;
+            };
+            let name = index.partition_name(&destination, Some(&constraint), context, |name| {
+                self.catalog_constraint(name.name().as_str()).is_some()
+            });
+            let name = name.name().as_str();
+            constraint.bind_partition_index(name, IndexId::next(), index.id());
+            names.reserve(name);
+            self.record_declared_constraint(&constraint)?;
+        }
+        Ok(())
     }
     pub(crate) fn validate_attachment(
         &self,

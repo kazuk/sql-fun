@@ -195,9 +195,8 @@ paths; grammar acceptance is not full constraint validation.
 
 ### PostgreSQL inherited, typed and partitioned tables
 
-After `CREATE TABLE ... PARTITION OF`, sql-fun can report
-`foreign_key_target_not_unique` for a foreign key that references the
-parent's primary key ([#1913](https://github.com/kazuk/sql-fun/issues/1913)).
+After `CREATE TABLE ... PARTITION OF`, subsequent foreign keys can reference
+the parent table's primary key or an eligible unique key.
 
 `INHERITS` contributes parent columns in declaration order before new local
 columns. Compatible same-name columns share a position. Incompatible types

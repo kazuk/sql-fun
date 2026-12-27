@@ -610,9 +610,6 @@ impl Table {
     pub(crate) fn partition_strategy_kind(&self) -> Option<PartitionStrategy> {
         self.0.partition_strategy_kind()
     }
-    pub(crate) fn partition_constraints(&self) -> impl Iterator<Item = &Constraint> {
-        self.0.partition_constraints()
-    }
     pub(crate) fn validate_parent(
         &self,
         id: &DependencyIdentity,

@@ -2,8 +2,8 @@ use crate::{
     ast::{Expr, Literal, VariableSet as AstVariableSet, VariableSetKind},
     context::ParseContext,
     sem::{
-        AnalysisError, AstAndContextPair, ScalarAnalysisContext, ScalarConstExpr, SemAst,
-        SemScalarExpr,
+        AnalysisError, AstAndContextPair, ScalarAnalysisContext, SemAst, SemScalarExpr,
+        TablespaceReference,
     },
 };
 
@@ -107,31 +107,14 @@ impl VariableSet {
             let statement = SemAst::set_search_path(ast.is_local(), value);
             return Ok(AstAndContextPair::new(statement, context));
         }
-        let resets_tablespace = matches!(
-            ast.name().as_str(),
-            "default_tablespace" | "temp_tablespaces"
-        ) && matches!(
-            ast.kind(),
-            VariableSetKind::Default | VariableSetKind::Reset
-        );
-        let multiple_temporary_tablespaces = ast.name() == "temp_tablespaces"
-            && matches!(ast.kind(), VariableSetKind::Value)
-            && ast.arguments().len() > 1;
-        if resets_tablespace || multiple_temporary_tablespaces {
-            let value = SemScalarExpr::Const(ScalarConstExpr::string(""));
-            let variable_set = Self::new(ast.name(), &value);
-            let context = context.apply_variable_set(&variable_set)?;
-            return Ok(AstAndContextPair::new(
-                SemAst::from_variable_set(&variable_set),
-                context,
-            ));
-        }
-        let [argument] = ast.arguments().as_slice() else {
-            return AnalysisError::raise_unexpected_input("VariableSetStmt.args len!=1");
+        let value = if let Some(value) = TablespaceReference::setting_override(ast) {
+            value
+        } else {
+            let [argument] = ast.arguments().as_slice() else {
+                return AnalysisError::raise_unexpected_input("VariableSetStmt.args len!=1");
+            };
+            SemScalarExpr::from_ast(argument, &mut context, &ScalarAnalysisContext::default())?
         };
-        let outcome =
-            SemScalarExpr::from_ast(argument, &mut context, &ScalarAnalysisContext::default());
-        let value = outcome?;
         let variable_set = Self::new(ast.name(), &value);
         let context = context.apply_variable_set(&variable_set)?;
         Ok(AstAndContextPair::new(

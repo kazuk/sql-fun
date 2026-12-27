@@ -41,7 +41,6 @@ mod view_info;
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
-pub use self::tablespace_info::{TablespaceInfoRead, TablespaceInfoWrite};
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};
@@ -82,6 +81,7 @@ pub use self::{
     table_info::{
         AlterTableApplication, AlterTableApplicationError, TableInfoRead, TableInfoWrite,
     },
+    tablespace_info::{TablespaceInfoRead, TablespaceInfoWrite},
     text_search_configuration_info::{
         TextSearchConfigurationInfoRead, TextSearchConfigurationInfoWrite,
     },
@@ -709,7 +709,7 @@ where
 
     /// apply `create table` statement to current schema
     fn apply_create_table(mut self, create_table: &CreateTable) -> Result<Self, AnalysisError> {
-        let create_table = &Table::from_create_table(create_table, &self);
+        let mut create_table = Table::from_create_table(create_table, &self);
         if self.dialect() == Dialect::postgres() && !create_table.declarations_can_apply() {
             return Ok(self);
         }
@@ -729,7 +729,7 @@ where
         };
         for index in &indexes {
             if index.name() == &name {
-                let span = *GetSourcePathWithSpan::get_source_path_with_span(create_table).span();
+                let span = *GetSourcePathWithSpan::get_source_path_with_span(&create_table).span();
                 self.report_problem(AnalysisProblem::creation(CreationProblem::relation(
                     &name,
                     Kind::index(),
@@ -751,7 +751,10 @@ where
         for sequence in create_table.staged_generated_sequences() {
             self = self.apply_create_sequence(sequence)?;
         }
-        self.insert_create_table(&name, create_table);
+        if let Some(id) = tablespace.id() {
+            create_table.set_resolved_tablespace(id);
+        }
+        self.insert_create_table(&name, &create_table);
         // when create table, define composite type as table
         if self.dialect() == Dialect::postgres() {
             self.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
@@ -760,7 +763,7 @@ where
         for index in indexes {
             self = self.apply_create_index(&index)?;
         }
-        self.register_created_table_dependencies(&name, create_table)?;
+        self.register_created_table_dependencies(&name, &create_table)?;
         Ok(self)
     }
 
@@ -792,6 +795,9 @@ where
         let name = self.apply_default_schema(create_function.name())?;
         self.apply_create_function_impl(&name, create_function, preserves_rows)
     }
+
+    /// Read a configuration value replayed from schema statements.
+    fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr>;
 
     /// apply `set` statement to current schema
     fn apply_variable_set(self, variable_set: &VariableSet) -> Result<Self, AnalysisError>;

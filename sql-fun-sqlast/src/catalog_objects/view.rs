@@ -1,13 +1,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
+    catalog_objects::TablespaceId,
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterView, AnalysisError, ColumnDefinition, ColumnRename, CreateTableAs, CreateView,
-        ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity, ResultColumnCollection,
-        RuleIdentity, RuleReferences, SelectStatement, SemanticVisitorMut, SourcePathWithSpan,
-        TriggerReferences,
+        AlterObjSubCommand, AlterView, AnalysisError, ColumnDefinition, ColumnRename,
+        CreateTableAs, CreateView, ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity,
+        ResultColumnCollection, RuleIdentity, RuleReferences, SelectStatement, SemanticVisitorMut,
+        SourcePathWithSpan, TriggerReferences,
     },
 };
 
@@ -44,6 +45,7 @@ impl ViewId {
 pub struct View {
     id: ViewId,
     definition: ViewDefinition,
+    resolved_tablespace: Option<TablespaceId>,
 }
 
 #[derive(Debug, Clone)]
@@ -52,7 +54,45 @@ enum ViewDefinition {
     MaterializedView(Box<CreateTableAs>),
 }
 
+pub(crate) enum ViewOwnerMatch {
+    Matches,
+    DoesNotMatch,
+    Indeterminate,
+}
+
 impl View {
+    /// Effective tablespace for an installed materialized view.
+    #[must_use]
+    pub const fn resolved_tablespace(&self) -> Option<TablespaceId> {
+        self.resolved_tablespace
+    }
+
+    pub(crate) const fn set_resolved_tablespace(&mut self, tablespace: TablespaceId) {
+        self.resolved_tablespace = Some(tablespace);
+    }
+
+    pub(crate) fn matches_owners(&self, owners: &[OwnerSpecification]) -> ViewOwnerMatch {
+        if owners.is_empty() {
+            return ViewOwnerMatch::Matches;
+        }
+        let Some(specification) = self.owner() else {
+            return ViewOwnerMatch::Indeterminate;
+        };
+        let Some(owner) = specification.name() else {
+            return ViewOwnerMatch::Indeterminate;
+        };
+        if owners
+            .iter()
+            .any(|candidate| candidate.name() == Some(owner))
+        {
+            ViewOwnerMatch::Matches
+        } else if owners.iter().any(|candidate| candidate.name().is_none()) {
+            ViewOwnerMatch::Indeterminate
+        } else {
+            ViewOwnerMatch::DoesNotMatch
+        }
+    }
+
     pub(crate) fn from_create_view(dto: &CreateView, _context: &impl ParseContext) -> Self {
         Self::from(dto)
     }
@@ -70,6 +110,7 @@ impl View {
     pub(crate) fn updated_materialized(&self, definition: &CreateTableAs) -> Self {
         Self {
             id: self.id,
+            resolved_tablespace: self.resolved_tablespace,
             definition: ViewDefinition::MaterializedView(Box::new(definition.clone())),
         }
     }
@@ -88,6 +129,7 @@ impl View {
         }
         Self {
             id: previous.id,
+            resolved_tablespace: previous.resolved_tablespace,
             definition: ViewDefinition::View(Box::new(view)),
         }
     }
@@ -289,7 +331,16 @@ impl View {
         match &mut self.definition {
             ViewDefinition::View(create_view) => create_view.apply_alter(context, alter_view),
             ViewDefinition::MaterializedView(create_table_as) => {
-                create_table_as.apply_alter(alter_view).map(|()| true)
+                create_table_as.apply_alter(alter_view)?;
+                if let Some(tablespace) = alter_view
+                    .commands()
+                    .iter()
+                    .rev()
+                    .find_map(AlterObjSubCommand::resolved_tablespace)
+                {
+                    self.set_resolved_tablespace(tablespace);
+                }
+                Ok(true)
             }
         }
     }
@@ -325,6 +376,7 @@ impl From<&CreateView> for View {
     fn from(value: &CreateView) -> Self {
         Self {
             id: ViewId::allocate(),
+            resolved_tablespace: None,
             definition: ViewDefinition::View(Box::new(value.clone())),
         }
     }
@@ -334,6 +386,7 @@ impl From<&CreateTableAs> for View {
     fn from(value: &CreateTableAs) -> Self {
         Self {
             id: ViewId::allocate(),
+            resolved_tablespace: None,
             definition: ViewDefinition::MaterializedView(Box::new(value.clone())),
         }
     }

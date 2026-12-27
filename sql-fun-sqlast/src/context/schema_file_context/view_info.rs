@@ -453,7 +453,7 @@ mod test_query_type_dependencies {
     use crate::{
         catalog_objects::TablespaceId,
         context::{
-            BaseParseContext, ParseContext, TablespaceInfoRead, ViewInfoRead,
+            BaseParseContext, ParseContext, ViewInfoRead,
             dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
         },
         names::FullName,
@@ -522,7 +522,9 @@ mod test_query_type_dependencies {
         assert_edge(&base, &ordinary, &scalar);
         assert_edge(&base, &materialized, &array);
         assert_eq!(
-            base.relation_tablespace(&materialized),
+            base.get_view_impl(&FullName::with_schema("public", "m"))
+                .unwrap()
+                .resolved_tablespace(),
             Some(TablespaceId::PG_DEFAULT)
         );
 
@@ -656,6 +658,7 @@ impl ViewInfoWrite for SchemaFileContext {
         };
         let key = key.clone();
         let mut view = view.clone();
+        let previous_tablespace = view.resolved_tablespace();
         let previous_owner = view.owner().cloned();
         if !view.apply_alter(&mut self, alter_view)? {
             return Ok(self);
@@ -697,9 +700,11 @@ impl ViewInfoWrite for SchemaFileContext {
             }
         }
         self.inner.catalog.store_view(&key, &view)?;
-        for command in alter_view.commands() {
-            command.apply_relation_tablespace(DependencyIdentity::View(id), &mut self)?;
-        }
+        self.inner.catalog.sync_relation_tablespace(
+            DependencyIdentity::View(id),
+            previous_tablespace,
+            view.resolved_tablespace(),
+        );
         if let Some(owner) = view.owner()
             && Some(owner) != previous_owner.as_ref()
         {
@@ -729,7 +734,8 @@ impl ViewInfoWrite for SchemaFileContext {
                 let Some(tablespace) = create_table_as.catalog_tablespace(&mut self)? else {
                     return Ok(self);
                 };
-                let view = View::from_create_table_as(create_table_as, &self);
+                let mut view = View::from_create_table_as(create_table_as, &self);
+                view.set_resolved_tablespace(tablespace);
                 self.inner.catalog.store_view(&name, &view)?;
                 self.inner
                     .catalog

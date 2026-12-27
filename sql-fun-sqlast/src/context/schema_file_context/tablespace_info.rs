@@ -1,16 +1,18 @@
 //! Track relation tablespaces in the dependency graph.
 
 use crate::{
-    catalog_objects::{Tablespace, TablespaceId},
+    ast::ObjectKind,
+    catalog_objects::TablespaceId,
     context::{
-        BaseParseContext, TablespaceInfoRead,
+        TablespaceInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    sem::{AnalysisError, OwnerSpecification, SemScalarExpr},
+    names::FullName,
+    sem::{AnalysisError, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity},
 };
 use std::sync::Arc;
 
@@ -39,40 +41,23 @@ impl SchemaFileContext {
             .tablespaces
             .change_owner(name, owner, source);
     }
-
-    pub(super) fn replayed_tablespace(&self, temporary: bool) -> Option<TablespaceId> {
-        let setting = if temporary {
-            "temp_tablespaces"
-        } else {
-            "default_tablespace"
-        };
-        match self.inner.catalog.variables.get(setting) {
-            Some(SemScalarExpr::Const(value)) => {
-                let name = value.as_string()?;
-                self.tablespace(name).map(Tablespace::id)
-            }
-            _ => None,
-        }
-    }
 }
 
 impl SchemaCatalog {
+    pub(super) fn tablespace_ownership(&self, name: &FullName) -> Vec<OwnedObjectDefinition> {
+        let Some(space) = self.tablespace(name.name().as_str()) else {
+            return Vec::new();
+        };
+        let identity = OwnershipIdentity::named(ObjectKind::TABLESPACE, name);
+        vec![OwnedObjectDefinition::new(&identity, space.owner())]
+    }
+
     pub(super) fn register_relation_tablespace(
         &mut self,
         member: DependencyIdentity,
         tablespace: TablespaceId,
     ) {
         let destination = DependencyIdentity::Tablespace(tablespace);
-        let previous = self
-            .dependency_targets(&member)
-            .iter()
-            .find(|target| matches!(target, DependencyIdentity::Tablespace(_)));
-        if let Some(previous) = previous {
-            if previous == &destination {
-                return;
-            }
-            self.unregister_dependency(&previous.clone(), &member);
-        }
         self.register_dependency(
             destination,
             DependencyRegistration::new(
@@ -81,6 +66,22 @@ impl SchemaCatalog {
                 Arc::new(TablespaceDropBlocker),
             ),
         );
+    }
+    pub(super) fn sync_relation_tablespace(
+        &mut self,
+        member: DependencyIdentity,
+        previous: Option<TablespaceId>,
+        current: Option<TablespaceId>,
+    ) {
+        if previous == current {
+            return;
+        }
+        if let Some(previous) = previous {
+            self.unregister_dependency(&DependencyIdentity::Tablespace(previous), &member);
+        }
+        if let Some(current) = current {
+            self.register_relation_tablespace(member, current);
+        }
     }
 }
 
@@ -114,10 +115,7 @@ mod tests {
         let table = initial
             .get_table_impl(&FullName::with_schema("public", "t"))
             .expect("table");
-        assert_eq!(
-            initial.relation_tablespace(&DependencyIdentity::Table(table.id())),
-            Some(archive)
-        );
+        assert_eq!(table.resolved_tablespace(), Some(archive));
         assert_eq!(
             initial
                 .direct_dependents(&DependencyIdentity::Tablespace(archive))
@@ -134,7 +132,11 @@ mod tests {
         .freeze();
         assert!(moved.tablespace("archive").is_none());
         assert_eq!(
-            moved.relation_tablespace(&DependencyIdentity::Table(table.id())),
+            moved
+                .get_table_by_id(table.id())
+                .unwrap()
+                .1
+                .resolved_tablespace(),
             Some(second)
         );
         assert_eq!(
@@ -157,9 +159,7 @@ mod tests {
 mod tablespace_tests {
     use crate::{
         catalog_objects::TablespaceId,
-        context::{
-            ParseContext, TableInfoRead, TablespaceInfoRead, dependency::DependencyIdentity,
-        },
+        context::{ParseContext, TableInfoRead, TablespaceInfoRead},
         test_helpers::{apply, heavy::postgres_root, name, postgres, schema_creation_child},
     };
 
@@ -187,13 +187,8 @@ mod tablespace_tests {
             ("middle", archive),
             ("late", TablespaceId::PG_DEFAULT),
         ] {
-            let member =
-                DependencyIdentity::Table(context.get_table_impl(&name(table)).unwrap().id());
-            assert_eq!(
-                context.relation_tablespace(&member),
-                Some(expected),
-                "{table}"
-            );
+            let definition = context.get_table_impl(&name(table)).unwrap();
+            assert_eq!(definition.resolved_tablespace(), Some(expected), "{table}");
         }
         Ok(())
     }
@@ -208,6 +203,28 @@ mod tablespace_tests {
         )?;
         assert!(context.get_table_impl(&name("allowed")).is_some());
         assert!(context.get_table_impl(&name("rejected")).is_none());
+        assert!(
+            context
+                .problems()
+                .iter()
+                .any(|problem| problem.code() == "tablespace")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn alter_validates_implicit_index_tablespace_before_publication() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+
+        let context = apply(
+            schema_creation_child(postgres_root("18")?),
+            "CREATE TABLE t (id integer);
+             SET default_tablespace = 'pg_global';
+             ALTER TABLE t ADD CONSTRAINT bad_key UNIQUE (id);",
+        )?;
+        assert!(context.get_index_impl(&name("bad_key")).is_none());
+        let table = context.get_table_impl(&name("t")).unwrap();
+        assert!(table.alter_statements().is_empty());
         assert!(
             context
                 .problems()
@@ -235,13 +252,8 @@ mod tablespace_tests {
             ("renamed_explicit", archive),
             ("renamed_implicit", TablespaceId::PG_DEFAULT),
         ] {
-            let member =
-                DependencyIdentity::Index(context.get_index_impl(&name(index)).unwrap().id());
-            assert_eq!(
-                context.relation_tablespace(&member),
-                Some(expected),
-                "{index}"
-            );
+            let definition = context.get_index_impl(&name(index)).unwrap();
+            assert_eq!(definition.resolved_tablespace(), Some(expected), "{index}");
         }
         assert!(context.problems().is_empty());
         Ok(())

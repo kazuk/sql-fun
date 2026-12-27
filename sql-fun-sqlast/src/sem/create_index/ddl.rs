@@ -314,16 +314,6 @@ impl CreateIndex {
         if index.access_method() == "btree" {
             index.retain_ast_storage(ast, context)?;
         }
-        if context.dialect() == Dialect::postgres() {
-            let temporary = index.target().table_id().is_some_and(|id| {
-                context
-                    .get_table_by_id(id)
-                    .is_some_and(|(_, table)| table.temporary())
-            });
-            if !index.bind_tablespace(temporary, context)? {
-                index.applicable = false;
-            }
-        }
         Ok(index)
     }
 
@@ -353,6 +343,11 @@ impl CreateIndex {
                     .get_type()
                     .is_some_and(|ty| ty.same_catalog_type(&PgBuiltInType::bool(), context))
             });
+        if context.dialect() == Dialect::postgres()
+            && let Some(temporary) = target.temporary_for_tablespace(context)
+        {
+            index.bind_tablespace(temporary, context)?;
+        }
         Ok(index)
     }
 

@@ -1042,13 +1042,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().visit_tablespaces(visit);
             }
 
-            fn relation_tablespace(
-                &self,
-                relation: &crate::context::dependency::DependencyIdentity,
-            ) -> Option<crate::catalog_objects::TablespaceId> {
-                self.$catalog().relation_tablespace(relation)
-            }
-
             fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
                 self.$catalog().tablespace(name)
             }

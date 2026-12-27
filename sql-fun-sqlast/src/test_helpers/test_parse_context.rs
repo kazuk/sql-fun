@@ -38,14 +38,14 @@ use crate::{
         InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
-        SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
-        TablespaceChange, TextSearchConfigurationDefinition, TextSearchConfigurationId,
-        TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
-        TextSearchParserId, TextSearchTemplateDefinition, TransformDefinition, TransformIdentity,
-        TriggerIdentity, TypeDefinition, TypeReference, UserMappingIdentity, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
-        WithClause, expand_search_path_inst, model_definitions, problem::TriggerProblem,
-        search_schemas,
+        SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId, SourcePathWithSpan,
+        TableAlterRequest, TableId, TablespaceChange, TextSearchConfigurationDefinition,
+        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchDictionaryId,
+        TextSearchParserDefinition, TextSearchParserId, TextSearchTemplateDefinition,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
+        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
+        model_definitions, problem::TriggerProblem, search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -1183,19 +1183,12 @@ impl<Constraints: std::fmt::Debug> crate::context::TablespaceInfoRead for TestCo
     fn tablespace_by_id(&self, _: TablespaceId) -> Option<&Tablespace> {
         None
     }
-    fn relation_tablespace(&self, relation: &DependencyIdentity) -> Option<TablespaceId> {
-        self.relation_tablespaces.get(relation).copied()
-    }
     fn visit_tablespaces(&self, _: &mut dyn FnMut(&Tablespace)) {
         panic!("This is an external-facing API. Internal use is prohibited.");
     }
 }
 
 impl crate::context::TablespaceInfoWrite for TestParseContext {
-    fn configured_tablespace(&self, _: bool) -> Option<TablespaceId> {
-        None
-    }
-
     fn register_relation_tablespace(
         &mut self,
         relation: DependencyIdentity,
@@ -1457,6 +1450,10 @@ impl ParseContext for TestParseContext {
         _create_extension: &CreateExtension,
     ) -> Result<Self, AnalysisError> {
         todo!()
+    }
+
+    fn replayed_setting(&self, _: &str) -> Option<&SemScalarExpr> {
+        None
     }
 
     fn apply_variable_set(self, _variable_set: &VariableSet) -> Result<Self, AnalysisError> {

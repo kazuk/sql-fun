@@ -4,13 +4,13 @@ use ::sql_fun_core::analysis_problem::{InvalidTablespaceOptionValue, TablespaceP
 use crate::{
     ast::{
         CreateTablespace, Expr, SyntaxOption, SyntaxValue, TablespaceAction, TablespaceOptions,
-        TablespaceStatement,
+        TablespaceStatement, VariableSet, VariableSetKind,
     },
     catalog_objects::{Tablespace, TablespaceId},
     context::{ParseContext, dependency::DependencyIdentity},
     sem::{
-        AnalysisError, AnalysisProblem, AstAndContextPair, OwnerSpecification, SemAst,
-        storage_setting::StorageSetting,
+        AnalysisError, AnalysisProblem, AstAndContextPair, OwnerSpecification, ScalarConstExpr,
+        SemAst, SemScalarExpr, storage_setting::StorageSetting,
     },
 };
 
@@ -43,13 +43,7 @@ impl TablespaceChange {
         ast: &TablespaceStatement,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let update = match Self::resolve(ast, context)? {
-            Ok(update) => update,
-            Err(problem) => {
-                context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
-                None
-            }
-        };
+        let update = Self::resolve(ast, context)?;
         Ok(Self {
             name: ast.name().to_owned(),
             update,
@@ -68,15 +62,13 @@ impl TablespaceChange {
     fn resolve(
         ast: &TablespaceStatement,
         context: &mut impl ParseContext,
-    ) -> Result<Result<Option<TablespaceUpdate>, TablespaceProblem>, AnalysisError> {
+    ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
         let name = ast.name();
         match ast.action() {
             TablespaceAction::Create(create) => Self::create(name, create, context),
-            TablespaceAction::Rename(rename) => {
-                Ok(Self::rename(name, rename.destination(), context))
-            }
-            TablespaceAction::Options(options) => Ok(Self::alter_options(name, options, context)),
-            TablespaceAction::Drop(drop) => Ok(Self::drop(name, drop.if_exists(), context)),
+            TablespaceAction::Rename(rename) => Self::rename(name, rename.destination(), context),
+            TablespaceAction::Options(options) => Self::alter_options(name, options, context),
+            TablespaceAction::Drop(drop) => Self::drop(name, drop.if_exists(), context),
         }
     }
 
@@ -84,75 +76,81 @@ impl TablespaceChange {
         name: &str,
         create: &CreateTablespace,
         context: &mut impl ParseContext,
-    ) -> Result<Result<Option<TablespaceUpdate>, TablespaceProblem>, AnalysisError> {
+    ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
         if let Err(problem) = Self::validate_new_name(name, context.tablespace(name).is_some()) {
-            return Ok(Err(problem));
+            context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
+            return Ok(None);
         }
         let owner = match create.owner() {
             Some(owner) => OwnerSpecification::from_ast(owner, context)?,
             None => OwnerSpecification::current_user(),
         };
         if !owner.can_apply() {
-            return Ok(Ok(None));
+            return Ok(None);
         }
         let mut space = Tablespace::new(name, owner, create.location());
-        Ok(Self::set_options(&mut space, create.options())
-            .map(|()| Some(TablespaceUpdate::Store(space))))
+        if let Err(problem) = Self::set_options(&mut space, create.options()) {
+            context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
+            return Ok(None);
+        }
+        Ok(Some(TablespaceUpdate::Store(space)))
     }
 
     fn alter_options(
         name: &str,
         options: &TablespaceOptions,
-        context: &impl ParseContext,
-    ) -> Result<Option<TablespaceUpdate>, TablespaceProblem> {
-        if options.reset() {
-            Self::clear_options(name, options.options(), context)
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
+        let Some(mut space) = Self::existing(name, context)? else {
+            return Ok(None);
+        };
+        let result = if options.reset() {
+            Self::reset_options(&mut space, options.options())
         } else {
-            Self::change_options(name, options.options(), context)
+            Self::set_options(&mut space, options.options())
+        };
+        if let Err(problem) = result {
+            context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
+            return Ok(None);
         }
-    }
-
-    fn change_options(
-        name: &str,
-        options: &[SyntaxOption],
-        context: &impl ParseContext,
-    ) -> Result<Option<TablespaceUpdate>, TablespaceProblem> {
-        let mut space = Self::existing(name, context)?;
-        Self::set_options(&mut space, options)?;
         Ok(Some(TablespaceUpdate::Store(space)))
     }
 
-    fn clear_options(
+    fn existing(
         name: &str,
-        options: &[SyntaxOption],
-        context: &impl ParseContext,
-    ) -> Result<Option<TablespaceUpdate>, TablespaceProblem> {
-        let space = Self::existing(name, context)?;
-        Self::reset_options(space, options).map(Some)
-    }
-
-    fn existing(name: &str, context: &impl ParseContext) -> Result<Tablespace, TablespaceProblem> {
-        context
-            .tablespace(name)
-            .cloned()
-            .ok_or_else(|| TablespaceProblem::Missing(name.to_owned()))
+        context: &mut impl ParseContext,
+    ) -> Result<Option<Tablespace>, AnalysisError> {
+        let space = context.tablespace(name).cloned();
+        if space.is_none() {
+            context.report_analysis_problem(AnalysisProblem::Tablespace(
+                TablespaceProblem::Missing(name.to_owned()),
+            ))?;
+        }
+        Ok(space)
     }
 
     fn rename(
         name: &str,
         destination: &str,
-        context: &impl ParseContext,
-    ) -> Result<Option<TablespaceUpdate>, TablespaceProblem> {
-        let mut space = Self::existing(name, context)?;
-        Self::validate_new_name(destination, context.tablespace(destination).is_some())?;
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
+        let Some(mut space) = Self::existing(name, context)? else {
+            return Ok(None);
+        };
+        if let Err(problem) =
+            Self::validate_new_name(destination, context.tablespace(destination).is_some())
+        {
+            context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
+            return Ok(None);
+        }
         space.rename(destination);
         Ok(Some(TablespaceUpdate::Rename(space)))
     }
 
     fn reset_options(
-        mut space: Tablespace,
+        space: &mut Tablespace,
         options: &[SyntaxOption],
-    ) -> Result<TablespaceUpdate, TablespaceProblem> {
+    ) -> Result<(), TablespaceProblem> {
         for option in options {
             if option.value().is_some() {
                 return Err(TablespaceProblem::ResetWithValue(option.name().to_owned()));
@@ -161,27 +159,36 @@ impl TablespaceChange {
                 space.reset_option(option.name());
             }
         }
-        Ok(TablespaceUpdate::Store(space))
+        Ok(())
     }
 
     fn drop(
         name: &str,
         if_exists: bool,
-        context: &impl ParseContext,
-    ) -> Result<Option<TablespaceUpdate>, TablespaceProblem> {
-        let space = match Self::existing(name, context) {
-            Ok(space) => space,
-            Err(_) if if_exists => return Ok(None),
-            Err(problem) => return Err(problem),
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
+        let Some(space) = context.tablespace(name) else {
+            if !if_exists {
+                context.report_analysis_problem(AnalysisProblem::Tablespace(
+                    TablespaceProblem::Missing(name.to_owned()),
+                ))?;
+            }
+            return Ok(None);
         };
         if space.is_builtin() {
-            return Err(TablespaceProblem::BuiltinDrop(name.to_owned()));
+            context.report_analysis_problem(AnalysisProblem::Tablespace(
+                TablespaceProblem::BuiltinDrop(name.to_owned()),
+            ))?;
+            return Ok(None);
         }
         if !context
             .registered_dependents(&DependencyIdentity::Tablespace(space.id()))
             .is_empty()
         {
-            return Err(TablespaceProblem::NotEmpty(name.to_owned()));
+            context.report_analysis_problem(AnalysisProblem::Tablespace(
+                TablespaceProblem::NotEmpty(name.to_owned()),
+            ))?;
+            return Ok(None);
         }
         Ok(Some(TablespaceUpdate::Drop))
     }
@@ -257,6 +264,54 @@ impl TablespaceReference {
         self.id
     }
 
+    pub(crate) fn setting_override(ast: &VariableSet) -> Option<SemScalarExpr> {
+        let resets_tablespace = matches!(
+            ast.name().as_str(),
+            "default_tablespace" | "temp_tablespaces"
+        ) && matches!(
+            ast.kind(),
+            VariableSetKind::Default | VariableSetKind::Reset
+        );
+        let multiple_temporary_tablespaces = ast.name() == "temp_tablespaces"
+            && matches!(ast.kind(), VariableSetKind::Value)
+            && ast.arguments().len() > 1;
+        if resets_tablespace || multiple_temporary_tablespaces {
+            Some(SemScalarExpr::Const(ScalarConstExpr::string("")))
+        } else {
+            None
+        }
+    }
+
+    fn configured(temporary: bool, context: &impl ParseContext) -> Option<TablespaceId> {
+        let setting = if temporary {
+            "temp_tablespaces"
+        } else {
+            "default_tablespace"
+        };
+        let Some(SemScalarExpr::Const(value)) = context.replayed_setting(setting) else {
+            return None;
+        };
+        context.tablespace(value.as_string()?).map(Tablespace::id)
+    }
+
+    fn creation_default(
+        configured: Option<TablespaceId>,
+        inherited: Option<TablespaceId>,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceId>, AnalysisError> {
+        let id = inherited
+            .filter(|id| *id != TablespaceId::PG_DEFAULT)
+            .or(configured)
+            .unwrap_or(TablespaceId::PG_DEFAULT);
+        if id == TablespaceId::GLOBAL {
+            context.report_analysis_problem(AnalysisProblem::Tablespace(
+                TablespaceProblem::SharedOnly,
+            ))?;
+            return Ok(None);
+        }
+        Ok(Some(id))
+    }
+
     pub(crate) fn for_creation(
         declared: Option<&str>,
         temporary: bool,
@@ -264,10 +319,15 @@ impl TablespaceReference {
         partitioned: bool,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let mut id = context.resolve_tablespace(declared, temporary, inherited)?;
+        let configured = Self::configured(temporary, context);
+        let mut id = if let Some(name) = declared {
+            Self::destination(name, context)?.id()
+        } else {
+            Self::creation_default(configured, inherited, context)?
+        };
         if partitioned
             && id == Some(TablespaceId::PG_DEFAULT)
-            && (declared.is_some() || context.configured_tablespace(temporary).is_some())
+            && (declared.is_some() || configured.is_some())
         {
             context.report_analysis_problem(AnalysisProblem::Tablespace(
                 TablespaceProblem::PartitionedDefault,

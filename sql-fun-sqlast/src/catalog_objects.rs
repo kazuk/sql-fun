@@ -29,6 +29,7 @@ mod transform;
 mod trigger;
 mod user_mapping;
 mod view;
+pub(crate) use self::view::ViewOwnerMatch;
 
 pub use self::{
     access_method::AccessMethod,

@@ -92,7 +92,6 @@ pub struct TestContext<Constraints> {
     ordered_types: HashSet<FullName>,
     array_elements: HashMap<TypeReference, TypeReference>,
     table_definitions: HashMap<FullName, Option<Table>>,
-    relation_tablespaces: HashMap<DependencyIdentity, TablespaceId>,
     view_definitions: HashMap<FullName, Option<View>>,
     view_delete_support: HashMap<FullName, ViewDeleteSupport>,
     view_update_support: HashMap<FullName, ViewUpdateSupport>,
@@ -370,6 +369,7 @@ impl ViewInfoWrite for TestParseContext {
     fn apply_create_table_as(
         self,
         _create_table_as: &CreateTableAs,
+        _tablespace: TablespaceId,
     ) -> Result<Self, AnalysisError> {
         todo!()
     }
@@ -1194,7 +1194,11 @@ impl crate::context::TablespaceInfoWrite for TestParseContext {
         relation: DependencyIdentity,
         tablespace: TablespaceId,
     ) {
-        self.relation_tablespaces.insert(relation, tablespace);
+        let DependencyIdentity::Table(id) = relation else {
+            panic!("test context only registers table tablespaces");
+        };
+        let (_, table) = self.get_table_by_id(id).expect("published fixture table");
+        assert_eq!(table.resolved_tablespace(), Some(tablespace));
     }
 
     fn apply_tablespace(self, _: &TablespaceChange) -> Result<Self, AnalysisError> {
@@ -1387,7 +1391,6 @@ impl ParseContext for TestParseContext {
             ordered_types: self.ordered_types,
             array_elements: self.array_elements,
             table_definitions: self.table_definitions,
-            relation_tablespaces: self.relation_tablespaces,
             view_definitions: self.view_definitions,
             view_delete_support: self.view_delete_support,
             view_update_support: self.view_update_support,

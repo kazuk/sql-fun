@@ -126,13 +126,12 @@ use crate::{catalog_objects::Type, sem::TypeReference};
 use crate::{
     AstAndContextPair, CacheContext, StringSpan,
     ast::Dialect,
-    catalog_objects::Table,
-    names::{FullName, SchemaName, TableName},
+    names::{FullName, SchemaName},
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
         Comment, CreateCast, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
-        CreateFunction, CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo,
-        DropCast, DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
+        CreateFunction, CreateIndex, CreateOperator, CreateSchema, CursorInfo, DropCast,
+        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
         DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
         LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
         ParameterResolution, RenameSchema, Role, RoleMembershipDeclaration, SamplingMethodLookup,
@@ -704,66 +703,6 @@ where
             .clone()
             .with_creation_location(self.get_source_path_with_span());
         self.insert_create_enum(&name, &definition);
-        Ok(self)
-    }
-
-    /// apply `create table` statement to current schema
-    fn apply_create_table(mut self, create_table: &CreateTable) -> Result<Self, AnalysisError> {
-        let mut create_table = Table::from_create_table(create_table, &self);
-        if self.dialect() == Dialect::postgres() && !create_table.declarations_can_apply() {
-            return Ok(self);
-        }
-        let name = self.creation_name(create_table.name().full_name(), create_table.temporary())?;
-        if !self.permits_relation_creation(
-            &name,
-            Kind::table(),
-            create_table.mode().if_not_exists(),
-            false,
-        )? {
-            return Ok(self);
-        }
-        let mut indexes = if self.dialect() == Dialect::postgres() {
-            create_table.declared_indexes(&name)?
-        } else {
-            Vec::new()
-        };
-        for index in &indexes {
-            if index.name() == &name {
-                let span = *GetSourcePathWithSpan::get_source_path_with_span(&create_table).span();
-                self.report_problem(AnalysisProblem::creation(CreationProblem::relation(
-                    &name,
-                    Kind::index(),
-                    Kind::table(),
-                    &span,
-                )))?;
-                return Ok(self);
-            }
-            if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
-                return Ok(self);
-            }
-        }
-        let Some(tablespace) = create_table
-            .definition()
-            .validate_tablespaces(&mut indexes, &mut self)?
-        else {
-            return Ok(self);
-        };
-        for sequence in create_table.staged_generated_sequences() {
-            self = self.apply_create_sequence(sequence)?;
-        }
-        if let Some(id) = tablespace.id() {
-            create_table.set_resolved_tablespace(id);
-        }
-        self.insert_create_table(&name, &create_table);
-        // when create table, define composite type as table
-        if self.dialect() == Dialect::postgres() {
-            self.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
-        }
-        tablespace.register(create_table.id(), &mut self);
-        for index in indexes {
-            self = self.apply_create_index(&index)?;
-        }
-        self.register_created_table_dependencies(&name, &create_table)?;
         Ok(self)
     }
 

@@ -1,7 +1,7 @@
 #[cfg(test)]
 use crate::sem::ViewDropCause;
 use crate::{
-    catalog_objects::View,
+    catalog_objects::{TablespaceId, View},
     context::dependency::{DependencyIdentity, DependencyRegistration},
     names::FullName,
     sem::{
@@ -95,7 +95,11 @@ where
     fn apply_create_view(self, create_view: &CreateView) -> Result<Self, AnalysisError>;
 
     /// apply `create table as` statement to current schema
-    fn apply_create_table_as(self, create_table_as: &CreateTableAs) -> Result<Self, AnalysisError>;
+    fn apply_create_table_as(
+        self,
+        create_table_as: &CreateTableAs,
+        tablespace: TablespaceId,
+    ) -> Result<Self, AnalysisError>;
 }
 
 /// Catalog service for view destinations. The name is already bound and

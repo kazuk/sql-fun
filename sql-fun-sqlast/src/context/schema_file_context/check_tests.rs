@@ -114,7 +114,7 @@ fn rejected_create_retains_expression_and_does_not_publish(
         context.problems()
     );
     context.inner.problems.clear();
-    let context = context.apply_create_table(&rejected)?;
+    let context = rejected.analyze_and_publish(context)?;
     assert!(
         context
             .get_table_impl(&FullName::with_schema("public", "bounds"))

@@ -23,11 +23,12 @@ use crate::{
     names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
         ActivationOutcome, AlterForeignTable, AlterObjSubCommand, AlterTable, AnalysisError,
-        AnalysisProblem, ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome,
-        CreateIndex, DescendantChange, DropTable, ExtensionMembershipChange, ForeignTableId,
-        InheritedDeclarations, Kind, OwnershipIdentity, PartitionChange, PartitionChild, SemAst,
-        SourcePathWithSpan, TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
-        expand_relation_search_path, problem::CreationProblem,
+        AnalysisProblem, ColumnDropOutcome, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
+        DescendantChange, DropTable, ExtensionMembershipChange, ForeignTableId,
+        InheritedDeclarations, Kind, OwnershipIdentity, PartitionChange, PartitionChild,
+        PartitionIndexAction, PartitionIndexPlan, SemAst, SourcePathWithSpan, TableAlterRequest,
+        TableId, TriggerGranularity, TriggerIdentity, expand_relation_search_path,
+        problem::CreationProblem,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -702,6 +703,7 @@ impl SchemaFileContext {
                     table,
                     &mut child,
                     change.attach(),
+                    change.indexes(),
                     Some(alter_table.get_source_path_with_span()),
                 )?;
                 child.apply_partition(change);
@@ -967,21 +969,25 @@ impl SchemaFileContext {
         parent: &Table,
         child: &mut Table,
         attach: bool,
+        plan: &PartitionIndexPlan,
         location: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
+        if attach {
+            self.apply_partition_indexes(child, plan)?;
+        } else {
+            self.detach_partition_indexes(parent, child);
+        }
+        self.partition_triggers(parent, &mut PartitionTarget::table(child), attach, location)
+    }
+
+    fn detach_partition_indexes(&mut self, parent: &Table, child: &mut Table) {
         let indexes = self
             .indexes_for_table_id(parent.id())
             .into_iter()
             .cloned()
             .collect::<Vec<_>>();
         for index in indexes {
-            if attach {
-                let constraint = match index.owning_constraint() {
-                    Some(name) => parent.catalog_constraint(name),
-                    None => None,
-                };
-                self.attach_partition_index(&index, child, constraint)?;
-            } else if let Some(mut copy) = self
+            if let Some(mut copy) = self
                 .indexes_for_table_id(child.id())
                 .into_iter()
                 .find(|i| i.partition_parent() == Some(&index.id()))
@@ -996,7 +1002,6 @@ impl SchemaFileContext {
                 self.inner.catalog.store_index(&copy);
             }
         }
-        self.partition_triggers(parent, &mut PartitionTarget::table(child), attach, location)
     }
     fn partition_triggers(
         &mut self,
@@ -1176,97 +1181,47 @@ mod foreign_partition_trigger_tests {
 }
 
 impl SchemaFileContext {
-    fn attach_partition_index(
+    fn apply_partition_indexes(
         &mut self,
-        index: &Index,
         child: &mut Table,
-        constraint: Option<&Constraint>,
+        plan: &PartitionIndexPlan,
     ) -> Result<(), AnalysisError> {
-        let attached = if let Some(existing) = self
-            .indexes_for_table_id(child.id())
-            .into_iter()
-            .find(|i| i.partition_parent() == Some(&index.id()))
-        {
-            existing.clone()
-        } else {
-            self.ensure_partition_index(index, child, constraint)?
-        };
-        // A detached subtree retains its internal index links.
-        for id in self
-            .partition_children(&DependencyIdentity::Table(child.id()))
-            .to_vec()
-        {
-            if let DependencyIdentity::Table(id) = id
-                && let Some((key, next)) = self.get_table_by_id(id)
-            {
-                let key = key.clone();
-                let mut next = next.clone();
-                self.attach_partition_index(&attached, &mut next, constraint)?;
-                self.inner.catalog.store_table(&key, &next);
+        for change in plan.changes() {
+            if change.child() == child.id() {
+                self.publish_partition_index(child, change.index(), change.action())?;
+            } else {
+                let Some((name, definition)) = self.get_table_by_id(change.child()) else {
+                    return AnalysisError::raise_unexpected_none("validated partition descendant");
+                };
+                let name = name.clone();
+                let mut descendant = definition.clone();
+                self.publish_partition_index(&mut descendant, change.index(), change.action())?;
+                self.inner.catalog.store_table(&name, &descendant);
             }
         }
         Ok(())
     }
 
-    fn ensure_partition_index(
+    fn publish_partition_index(
         &mut self,
-        index: &Index,
         child: &mut Table,
-        constraint: Option<&Constraint>,
-    ) -> Result<Index, AnalysisError> {
-        let (table, _) = self
-            .get_table_by_id(child.id())
-            .expect("registered partition");
-        let name = index.partition_name(table, constraint, self, |name| {
-            child.catalog_constraint(name.name().as_str()).is_some()
-        });
-        let copy = index.for_partition(child, &name, self)?;
-        if let Some(mut existing) = self
-            .indexes_for_table_id(child.id())
-            .into_iter()
-            .find(|candidate| {
-                candidate.matches_partition_index(&copy)
-                    && Self::matches_partition_constraint(child, candidate, constraint)
-            })
-            .cloned()
-        {
-            existing.attach_to_index(index.id());
-            child.set_partition_key_index(&existing);
-            self.register_partition_index(&existing);
-            self.inner.catalog.store_index(&existing);
-            return Ok(existing);
-        }
-        if let Some(mut key) = constraint.cloned() {
-            if !key.bind_partition_index(name.name().as_str(), copy.id(), index.id()) {
-                key.rename_index_backed_constraint(name.name().as_str());
+        index: &Index,
+        action: &PartitionIndexAction,
+    ) -> Result<(), AnalysisError> {
+        match action {
+            PartitionIndexAction::Attach => {
+                child.set_partition_key_index(index);
+                self.register_partition_index(index);
+                self.inner.catalog.store_index(index);
             }
-            child.record_declared_constraint(&key)?;
+            PartitionIndexAction::Create(constraint) => {
+                if let Some(key) = constraint {
+                    child.record_declared_constraint(key)?;
+                }
+                self.store_created_index(index)?;
+            }
         }
-        self.store_created_index(&copy)?;
-        Ok(copy)
-    }
-
-    fn matches_partition_constraint(
-        child: &Table,
-        candidate: &Index,
-        parent: Option<&Constraint>,
-    ) -> bool {
-        if !matches!(
-            parent,
-            Some(Constraint::PrimaryKey(_) | Constraint::Unique(_))
-        ) {
-            return true;
-        }
-        let Some(owner) = candidate.owning_constraint() else {
-            return false;
-        };
-        matches!(
-            (parent, child.catalog_constraint(owner)),
-            (
-                Some(Constraint::PrimaryKey(_)),
-                Some(Constraint::PrimaryKey(_))
-            ) | (Some(Constraint::Unique(_)), Some(Constraint::Unique(_)))
-        )
+        Ok(())
     }
 }
 
@@ -2261,6 +2216,7 @@ impl TableInfoWrite for SchemaFileContext {
         &mut self,
         name: &FullName,
         table: &Table,
+        partition_indexes: &PartitionIndexPlan,
     ) -> Result<(), AnalysisError> {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
@@ -2277,7 +2233,7 @@ impl TableInfoWrite for SchemaFileContext {
                     .get_table_impl(name)
                     .expect("created partition")
                     .clone();
-                self.partition_objects(&parent, &mut child, true, None)?;
+                self.partition_objects(&parent, &mut child, true, partition_indexes, None)?;
                 self.inner.catalog.store_table(name, &child);
             }
             self.sync_table_method(table, None);

@@ -13,9 +13,9 @@ use crate::{
         ColumnNullabilityConstraint, ColumnReferenceExpr, ColumnRename, CommonType, Constraint,
         ConstraintNames, CreateTable, DeclarationCollation, DistinctExpr, ForeignTableDefinition,
         ForeignTableId, IndexId, IndexStorageChange, IndexStorageParameter, OperatorClassId,
-        ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
-        SourcePathWithSpan, TableExpression, TableId, TriggerGranularity, TriggerIdentity,
-        TypeReference, WithTypmod,
+        PartitionIndexPlan, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
+        SemanticVisitorMut, SourcePathWithSpan, TableExpression, TableId, TriggerGranularity,
+        TriggerIdentity, TypeReference, WithTypmod,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -1371,8 +1371,36 @@ pub struct PartitionChange {
     finalize: bool,
     relation: Relation,
     applicable: bool,
+    indexes: PartitionIndexPlan,
 }
 impl PartitionChange {
+    pub(crate) const fn indexes(&self) -> &PartitionIndexPlan {
+        &self.indexes
+    }
+
+    fn analyze_indexes(
+        &mut self,
+        parent: &CatalogTable,
+        context: &mut impl ParseContext,
+    ) -> Result<bool, AnalysisError> {
+        if !self.attach() || self.finalize {
+            return Ok(true);
+        }
+        let Some(PartitionChild::Table(child)) = self.child else {
+            return Ok(true);
+        };
+        let Some((name, table)) = context.get_table_by_id(child) else {
+            return AnalysisError::raise_unexpected_none("validated partition");
+        };
+        let name = name.clone();
+        let table = table.clone();
+        let Some(plan) = PartitionIndexPlan::analyze(parent, &name, &table, &[], context)? else {
+            return Ok(false);
+        };
+        self.indexes = plan;
+        Ok(true)
+    }
+
     /// Requested child before lookup.
     pub const fn requested(&self) -> &FullName {
         &self.requested
@@ -2228,6 +2256,7 @@ impl AlterObjSubCommand {
                     ..Relation::default()
                 },
                 applicable: false,
+                indexes: PartitionIndexPlan::default(),
             };
             let failure = match (table, child) {
                 (Some(parent), Some(child)) => change.validate(parent, child, context)?,
@@ -2236,7 +2265,11 @@ impl AlterObjSubCommand {
                     change.requested
                 )),
             };
-            change.applicable = failure.is_none();
+            if failure.is_none()
+                && let Some(parent) = table
+            {
+                change.applicable = change.analyze_indexes(parent, context)?;
+            }
             return Ok((Self::Partition(Box::new(change)), failure));
         }
         if let AlterDefinition::Relation(name) = command.definition() {

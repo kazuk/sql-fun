@@ -459,7 +459,9 @@ impl SchemaFileContext {
         implicit_change: ImplicitChange,
     ) -> Result<Self, AnalysisError> {
         match implicit_change {
-            ImplicitChange::CreateIndex(create_index) => self.apply_create_index(&create_index),
+            ImplicitChange::CreateIndex(create_index) => {
+                create_index.analyze_generated_and_apply(self)
+            }
         }
     }
 }
@@ -746,7 +748,7 @@ mod test_index_lookup {
         let table = TableName::from(FullName::with_schema("a.b", "parent_table"));
         assert_eq!(child.indexes_for_table(&table).len(), 1);
         let replacement = index("a.b", "replacement_table", "c");
-        let frozen = child.apply_create_index(&replacement)?.freeze();
+        let frozen = apply_index(child, &replacement)?.freeze();
         assert_eq!(frozen.indexes_for_table(&table).len(), 1);
         assert_eq!(
             frozen
@@ -3089,6 +3091,11 @@ impl ParseContext for SchemaFileContext {
             if original != replacement.name() {
                 self.apply_index_rename(original, &replacement)?;
             } else {
+                if let Some(previous) = self.get_index_impl(original)
+                    && let Some(tablespace) = previous.resolved_tablespace()
+                {
+                    replacement.set_resolved_tablespace(tablespace);
+                }
                 self.inner.catalog.store_index(&replacement);
             }
         }
@@ -3310,7 +3317,7 @@ mod test_freeze {
         let statement_span = StringSpan::new(12, 24);
         context.set_statement_span(statement_span);
         let table = test_helpers::table_with_id();
-        context = context.apply_create_table(&table)?;
+        context = table.analyze_and_publish(context)?;
         let source_lifetime = test_helpers::attach_local_source(&mut context);
 
         let frozen = context.freeze();
@@ -3364,8 +3371,8 @@ mod test_freeze {
     fn child_alteration_leaves_shared_parent_and_sibling_unchanged() -> testresult::TestResult {
         let base = test_helpers::empty_base();
         let table = test_helpers::table_with_key_candidates();
-        let parent = schema_layer(Path::new("parent.sql"), &base)
-            .apply_create_table(&table)?
+        let parent = table
+            .analyze_and_publish(schema_layer(Path::new("parent.sql"), &base))?
             .freeze();
         let mut left = schema_layer(Path::new("left.sql"), &parent);
         let right = schema_layer(Path::new("right.sql"), &parent);

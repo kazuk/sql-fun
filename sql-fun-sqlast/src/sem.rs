@@ -88,6 +88,7 @@ mod overload_rank;
 mod ownership;
 mod parameter_constraints;
 mod parameter_resolution;
+mod partition_indexes;
 mod pg_type;
 mod privileges;
 pub mod problem;
@@ -293,6 +294,7 @@ pub use self::{
         OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy, Role,
     },
     parameter_constraints::{InputTypeConstraint, ParameterConstraint, ParameterConstraints},
+    partition_indexes::PartitionIndexPlan,
     pg_type::{
         ArrayTypeDefinition, BaseTypeOptions, BoundTypeReference, BuiltinTypeDefinition,
         PgBuiltInType, PhysicalTypeLayout, ShellTypeDefinition, TypeCategory, TypeDefinition,
@@ -386,6 +388,7 @@ pub(crate) use self::{
         ConstraintGraph, ConstraintMemo, SignatureAlternative, array_cast_ranks,
     },
     parameter_resolution::{ParameterResolution, Signature},
+    partition_indexes::PartitionIndexAction,
     pg_type::deserialize_collatable,
     relation_alteration::{DescendantChange, RelationAlteration},
     resolution::ResolutionFailure,

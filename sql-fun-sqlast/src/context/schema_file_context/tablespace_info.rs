@@ -235,6 +235,75 @@ mod tablespace_tests {
     }
 
     #[test]
+    fn invalid_generated_partition_index_tablespace_rejects_creation_and_attachment()
+    -> testresult::TestResult {
+        use crate::context::{IndexInfoRead, dependency::DependencyIdentity};
+
+        let context = apply(
+            schema_creation_child(postgres_root("18")?),
+            "CREATE TABLE parent (id integer) PARTITION BY RANGE (id);
+             CREATE INDEX parent_idx ON parent (id);
+             CREATE TABLE standalone (id integer);
+             SET default_tablespace = 'pg_global';
+             CREATE TABLE failed PARTITION OF parent FOR VALUES FROM (0) TO (10)
+               TABLESPACE pg_default;
+             ALTER TABLE parent ATTACH PARTITION standalone FOR VALUES FROM (0) TO (10);",
+        )?;
+        let parent = context.get_table_impl(&name("parent")).unwrap();
+        let standalone = context.get_table_impl(&name("standalone")).unwrap();
+        let parent_id = DependencyIdentity::Table(parent.id());
+        let child_id = standalone.id();
+        assert_eq!(
+            context
+                .problems()
+                .iter()
+                .filter(|problem| problem.code() == "tablespace")
+                .count(),
+            2
+        );
+        assert!(context.get_table_impl(&name("failed")).is_none());
+        assert!(context.partition_children(&parent_id).is_empty());
+        assert!(context.indexes_for_table_id(child_id).is_empty());
+
+        let attached = apply(
+            context,
+            "RESET default_tablespace;
+             ALTER TABLE parent ATTACH PARTITION standalone FOR VALUES FROM (0) TO (10);",
+        )?;
+        assert_eq!(
+            attached.partition_children(&parent_id),
+            &[DependencyIdentity::Table(child_id)]
+        );
+        let indexes = attached.indexes_for_table_id(child_id);
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(
+            indexes[0].resolved_tablespace(),
+            Some(TablespaceId::PG_DEFAULT)
+        );
+        let nested = apply(
+            attached,
+            "CREATE TABLE middle (id integer) PARTITION BY RANGE (id);
+             CREATE TABLE leaf PARTITION OF middle FOR VALUES FROM (10) TO (20);
+             ALTER TABLE parent ATTACH PARTITION middle FOR VALUES FROM (10) TO (20);",
+        )?;
+        let middle = nested.get_table_impl(&name("middle")).unwrap();
+        let leaf = nested.get_table_impl(&name("leaf")).unwrap();
+        let middle_indexes = nested.indexes_for_table_id(middle.id());
+        let leaf_indexes = nested.indexes_for_table_id(leaf.id());
+        assert_eq!(middle_indexes.len(), 1);
+        assert_eq!(leaf_indexes.len(), 1);
+        assert_eq!(
+            leaf_indexes[0].partition_parent(),
+            Some(&middle_indexes[0].id())
+        );
+        assert_eq!(
+            leaf_indexes[0].resolved_tablespace(),
+            Some(TablespaceId::PG_DEFAULT)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn index_rename_keeps_explicit_and_implicit_tablespaces() -> testresult::TestResult {
         use crate::context::IndexInfoRead;
         let context = postgres(

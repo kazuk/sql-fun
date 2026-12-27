@@ -38,7 +38,7 @@ impl SemAst {
         context: SchemaFileContext,
     ) -> Result<SchemaFileContext, AnalysisError> {
         match self {
-            Self::CreateTable(table) => context.apply_create_table(table),
+            Self::CreateTable(table) => table.analyze_and_publish(context),
             Self::CreateCompType(composite) => context.apply_create_comp_type(composite),
             Self::CreateDomain(domain) => context.apply_create_domain(domain),
             _ => panic!("expected a declaration"),

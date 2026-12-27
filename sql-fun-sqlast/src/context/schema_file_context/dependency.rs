@@ -447,12 +447,10 @@ mod test_routine_reference_registration {
         let snapshot = FullName::with_schema("public", "snapshot");
         let mut catalog = test_helpers::postgres("CREATE TABLE public.sampled(id integer);
              CREATE FUNCTION public.custom_sample(x integer, y text) RETURNS integer LANGUAGE sql AS 'SELECT x';")?
-            .apply_create_view(&CreateView::new(&view, &first, &[], &None, false))?
-            .apply_create_table_as(&CreateTableAs::new(
-                &snapshot,
-                &SemAst::select(&first),
-                true,
-            ))?;
+            .apply_create_view(&CreateView::new(&view, &first, &[], &None, false))?;
+        let mut definition = CreateTableAs::new(&snapshot, &SemAst::select(&first), true);
+        let tablespace = definition.analyze_tablespace(&mut catalog)?.unwrap();
+        catalog = catalog.apply_create_table_as(&definition, tablespace)?;
         let sibling = catalog.routine_definitions(&name).pop().unwrap();
         let sibling = DependencyIdentity::Routine(sibling.ownership_identity(&name).into());
         assert!(catalog.direct_dependents(&sibling).is_empty());
@@ -5291,7 +5289,7 @@ mod test_index_operator_classes {
                 Some(&FullName::with_schema("public", "c"))
             );
         }
-        let context = context.apply_create_table(&analyzed)?;
+        let context = analyzed.analyze_and_publish(context)?;
         let context = apply(
             context,
             &format!("{alter} CREATE INDEX unrelated ON t(label) INCLUDE (i);"),
@@ -6569,7 +6567,7 @@ mod tests {
             );
         }
         assert_eq!(context.problems().len(), 1);
-        let context = context.apply_create_table(&analyzed)?;
+        let context = analyzed.analyze_and_publish(context)?;
         assert_eq!(
             context
                 .problems()

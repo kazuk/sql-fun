@@ -1,4 +1,3 @@
-use crate::context::schema_file_context::layered_map::TablespaceCatalog;
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Type,
@@ -15,7 +14,7 @@ use crate::{
             layered_map::{
                 AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
                 ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
-                OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
+                OperatorFamilyCatalog, TablespaceCatalog, routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
         },

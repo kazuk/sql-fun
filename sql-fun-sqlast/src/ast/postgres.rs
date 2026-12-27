@@ -1,15 +1,14 @@
 mod ddl;
 mod query;
 
-use crate::ast::{CreateTablespace, TablespaceAction, TablespaceStatement};
 use crate::{
     StringSpan,
     ast::{
         Access, AlterCommand, AlterEnum, AlterFunction, AlterOwner, AlterProcedure, AlterRelation,
         AlterRelationKind, AlterSequence, AlterTypeSettings, BooleanExpr, BooleanOperator, Call,
         CallKind, Case, CaseArm, Cast, CastTarget, Change as EventTriggerChange, Collate, Comment,
-        CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
-        DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropCollation,
+        CompositeType, CreateOperator, CreateRule, CreateTablespace, CreateTrigger, CreateType,
+        CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropCollation,
         DropExtension, DropFunction, DropIndex, DropMaterializedView, DropProcedure, DropRule,
         DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType,
         EventTrigger, Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer,
@@ -17,9 +16,10 @@ use crate::{
         ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind,
         Order, Parameter, ProcedureChange, Query, RenameSchema, Role, RoleMembership, Sequence,
         Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
-        TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
-        TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
-        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
+        TableConstraint, TablespaceAction, TablespaceStatement, TransformTarget, TruthTest,
+        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
+        UserMapping, VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption,
+        Window,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
         create_language::CreateLanguage,

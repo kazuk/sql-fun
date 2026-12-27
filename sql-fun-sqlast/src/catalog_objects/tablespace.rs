@@ -1,7 +1,7 @@
 //! Installed PostgreSQL tablespace definitions.
 
-use crate::catalog_objects::{Index, Table, View};
 use crate::{
+    catalog_objects::{Index, Table, View},
     context::{BaseParseContext, dependency::DependencyIdentity},
     sem::{OwnerSpecification, SourcePathWithSpan},
 };

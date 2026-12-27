@@ -73,8 +73,7 @@ fn summaries(
 
 #[cfg(test)]
 mod test_tablespaces {
-    use crate::schema_cache::SchemaProject;
-    use crate::session::list_object::summaries;
+    use crate::{schema_cache::SchemaProject, session::list_object::summaries};
     use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind, ObjectSummary};
     use ::sql_fun_sqlast::ast::Dialect;
 

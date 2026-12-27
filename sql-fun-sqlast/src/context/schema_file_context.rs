@@ -46,10 +46,10 @@ pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
     layered_map::{ConfigurationCatalog, ParserCatalog, dictionary::DictionaryCatalog},
 };
-use crate::catalog_objects::Tablespace;
-use crate::catalog_objects::TablespaceId;
-use crate::sem::OperatorClassId;
-use crate::sem::TablespaceChange;
+use crate::{
+    catalog_objects::{Tablespace, TablespaceId},
+    sem::{OperatorClassId, TablespaceChange},
+};
 
 pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{

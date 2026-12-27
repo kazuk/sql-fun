@@ -13,21 +13,8 @@ pub(super) struct StorageSetting;
 
 impl StorageSetting {
     pub(in crate::sem) fn integer(value: &str) -> Option<i32> {
-        let ((negative, number), _) = numeric_setting(integer_input()).parse(value).ok()?;
-        match number {
-            IntegerInput::Radix(digits, radix) => {
-                let magnitude = i64::from_str_radix(digits, radix).ok()?;
-                i32::try_from(if negative { -magnitude } else { magnitude }).ok()
-            }
-            IntegerInput::Real(input) => {
-                let number = Self::convert_real(negative, input)?.round_ties_even();
-                if (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&number) {
-                    Some(number as i32)
-                } else {
-                    None
-                }
-            }
-        }
+        let ((negative, number), _) = numeric_setting(IntegerInput::parser()).parse(value).ok()?;
+        number.into_value(negative)
     }
 }
 
@@ -54,8 +41,8 @@ mod integer_tests {
 
 impl StorageSetting {
     pub(in crate::sem) fn real(value: &str) -> Option<f64> {
-        let ((negative, input), _) = numeric_setting(real_input()).parse(value).ok()?;
-        Self::convert_real(negative, input)
+        let ((negative, input), _) = numeric_setting(RealInput::parser()).parse(value).ok()?;
+        input.into_value(negative)
     }
 }
 
@@ -113,10 +100,75 @@ impl StorageSetting {
         .map(|(result, _)| result)
         .ok()
     }
+}
 
-    fn convert_real(negative: bool, input: RealInput<'_>) -> Option<f64> {
-        let number = match input {
-            RealInput::Decimal(text, (whole, fraction)) => {
+enum IntegerInput<'a> {
+    Radix(&'a str, u32),
+    Real(RealInput<'a>),
+}
+
+impl<'a> IntegerInput<'a> {
+    fn parser() -> impl Parser<&'a str, Output = Self> {
+        // PostgreSQL retries as a real only when radix-specific scanning stops
+        // at a decimal point or decimal exponent marker.
+        let real_marker = integer_radix()
+            .then(|radix| take_while(move |digit: char| digit.is_digit(radix)))
+            .with(satisfy(|marker| matches!(marker, '.' | 'e' | 'E')));
+        choice((
+            attempt(look_ahead(real_marker))
+                .with(RealInput::parser())
+                .map(Self::Real),
+            integer_radix().then(|radix| {
+                take_while1(move |digit: char| digit.is_digit(radix))
+                    .map(move |digits| Self::Radix(digits, radix))
+            }),
+        ))
+    }
+
+    fn into_value(self, negative: bool) -> Option<i32> {
+        match self {
+            Self::Radix(digits, radix) => {
+                let magnitude = i64::from_str_radix(digits, radix).ok()?;
+                i32::try_from(if negative { -magnitude } else { magnitude }).ok()
+            }
+            Self::Real(input) => {
+                let number = input.into_value(negative)?.round_ties_even();
+                if (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&number) {
+                    Some(number as i32)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
+
+type Mantissa<'a> = (&'a str, &'a str);
+
+enum RealInput<'a> {
+    Decimal(&'a str, Mantissa<'a>),
+    Hexadecimal(Mantissa<'a>, Option<&'a str>),
+}
+
+impl<'a> RealInput<'a> {
+    fn parser() -> impl Parser<&'a str, Output = Self> {
+        choice((
+            radix_prefix('x')
+                .with((
+                    mantissa(|digit| digit.is_ascii_hexdigit()),
+                    optional(exponent('p')),
+                ))
+                .map(|(mantissa, exponent)| Self::Hexadecimal(mantissa, exponent)),
+            recognize_with_value(
+                mantissa(|digit| digit.is_ascii_digit()).skip(optional(exponent('e'))),
+            )
+            .map(|(text, mantissa)| Self::Decimal(text, mantissa)),
+        ))
+    }
+
+    fn into_value(self, negative: bool) -> Option<f64> {
+        let number = match self {
+            Self::Decimal(text, (whole, fraction)) => {
                 let number = text.parse::<f64>().ok()?;
                 // PostgreSQL rejects strtod range errors, including nonzero underflow.
                 if !number.is_finite()
@@ -131,9 +183,7 @@ impl StorageSetting {
                 }
                 number
             }
-            RealInput::Hexadecimal(mantissa, exponent) => {
-                Self::hexadecimal_setting(mantissa, exponent)?
-            }
+            Self::Hexadecimal(mantissa, exponent) => Self::hexadecimal_setting(mantissa, exponent)?,
         };
         Some(if negative { -number } else { number })
     }
@@ -179,18 +229,6 @@ impl StorageSetting {
     }
 }
 
-enum IntegerInput<'a> {
-    Radix(&'a str, u32),
-    Real(RealInput<'a>),
-}
-
-type Mantissa<'a> = (&'a str, &'a str);
-
-enum RealInput<'a> {
-    Decimal(&'a str, Mantissa<'a>),
-    Hexadecimal(Mantissa<'a>, Option<&'a str>),
-}
-
 fn sign<'a>() -> impl Parser<&'a str, Output = Option<char>> {
     optional(satisfy(|character| matches!(character, '+' | '-')))
 }
@@ -222,23 +260,6 @@ fn integer_radix<'a>() -> impl Parser<&'a str, Output = u32> {
     ))
 }
 
-fn integer_input<'a>() -> impl Parser<&'a str, Output = IntegerInput<'a>> {
-    // PostgreSQL retries as a real only when radix-specific scanning stops
-    // at a decimal point or decimal exponent marker.
-    let real_marker = integer_radix()
-        .then(|radix| take_while(move |digit: char| digit.is_digit(radix)))
-        .with(satisfy(|marker| matches!(marker, '.' | 'e' | 'E')));
-    choice((
-        attempt(look_ahead(real_marker))
-            .with(real_input())
-            .map(IntegerInput::Real),
-        integer_radix().then(|radix| {
-            take_while1(move |digit: char| digit.is_digit(radix))
-                .map(move |digits| IntegerInput::Radix(digits, radix))
-        }),
-    ))
-}
-
 fn mantissa<'a>(is_digit: fn(char) -> bool) -> impl Parser<&'a str, Output = Mantissa<'a>> {
     choice((
         (
@@ -257,21 +278,6 @@ fn exponent<'a>(marker: char) -> impl Parser<&'a str, Output = &'a str> {
         sign(),
         take_while1(|digit: char| digit.is_ascii_digit()),
     )))
-}
-
-fn real_input<'a>() -> impl Parser<&'a str, Output = RealInput<'a>> {
-    choice((
-        radix_prefix('x')
-            .with((
-                mantissa(|digit| digit.is_ascii_hexdigit()),
-                optional(exponent('p')),
-            ))
-            .map(|(mantissa, exponent)| RealInput::Hexadecimal(mantissa, exponent)),
-        recognize_with_value(
-            mantissa(|digit| digit.is_ascii_digit()).skip(optional(exponent('e'))),
-        )
-        .map(|(text, mantissa)| RealInput::Decimal(text, mantissa)),
-    ))
 }
 
 pub(super) fn setting_word<'a>(word: &'static str) -> impl Parser<&'a str, Output = &'static str> {

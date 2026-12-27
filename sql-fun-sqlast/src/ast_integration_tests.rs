@@ -1534,7 +1534,6 @@ mod test_ownership_lifecycle {
     #[case::publication(31, "PUBLICATION pub1", "pub1", false, None)]
     #[case::statistics(40, "STATISTICS public.stats", "stats", false, None)]
     #[case::subscription(39, "SUBSCRIPTION sub1", "sub1", false, None)]
-    #[case::tablespace(43, "TABLESPACE space1", "space1", false, None)]
     #[case::text_configuration(46, "TEXT SEARCH CONFIGURATION public.cfg", "cfg", false, None)]
     #[case::text_dictionary(47, "TEXT SEARCH DICTIONARY public.dict", "dict", false, None)]
     fn resolves_and_applies_catalog_object_classes(
@@ -1589,6 +1588,38 @@ mod test_ownership_lifecycle {
         let frozen = result.into_context().freeze();
         let next = schema_layer(std::path::Path::new("next.sql"), &frozen);
         assert_eq!(next.ownership_definitions(kind, &name), definitions);
+        Ok(())
+    }
+
+    #[test]
+    fn changes_tablespace_owner_in_the_effective_catalog() -> testresult::TestResult {
+        let parent = apply_ownership_sql(
+            ownership_context(),
+            "CREATE TABLESPACE space1 LOCATION '/catalog-fixture'",
+        )?
+        .into_context()
+        .freeze();
+        let inherited = schema_layer(std::path::Path::new("next.sql"), &parent);
+        let altered = apply_ownership_sql(inherited, "ALTER TABLESPACE space1 OWNER TO alice")?
+            .into_context()
+            .freeze();
+        let previous = parent.tablespace("space1").expect("parent tablespace");
+        let current = altered.tablespace("space1").expect("altered tablespace");
+
+        assert_eq!(previous.id(), current.id());
+        assert_eq!(
+            previous
+                .owner()
+                .and_then(OwnerSpecification::session_keyword),
+            Some("CURRENT_USER"),
+        );
+        assert_eq!(
+            current
+                .owner()
+                .and_then(OwnerSpecification::resolved_role)
+                .map(Role::name),
+            Some("alice"),
+        );
         Ok(())
     }
 

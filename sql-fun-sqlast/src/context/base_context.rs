@@ -12,7 +12,10 @@ pub use self::{
 #[cfg(not(test))]
 use crate::context::NamedCatalogKind;
 use crate::{
-    context::{FrozenCatalog, schema_file_context::layered_map::OperatorFamilyCatalog},
+    context::{
+        FrozenCatalog,
+        schema_file_context::layered_map::{OperatorFamilyCatalog, TablespaceCatalog},
+    },
     sem::{OperatorKind, OwnershipIdentity},
 };
 
@@ -70,6 +73,7 @@ pub struct BaseContext {
     registration_index: RegistrationIndex,
     operator_families: OperatorFamilyCatalog,
     catalog_metadata: CatalogMetadata,
+    tablespaces: TablespaceCatalog,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -356,6 +360,11 @@ impl BaseContext {
             .collect();
         Ok(Self {
             bootstrap_schemas: catalog_metadata.bootstrap_schemas(Dialect::from(metadata)),
+            tablespaces: if Dialect::from(metadata) == Dialect::postgres() {
+                TablespaceCatalog::postgres_builtins()
+            } else {
+                TablespaceCatalog::default()
+            },
             configured_roles: metadata.into(),
             context_args: context_args.clone(),
             metadata: metadata.clone(),
@@ -506,6 +515,10 @@ impl BaseContext {
 }
 
 impl FrozenCatalog for BaseContext {
+    fn tablespaces(&self) -> Option<&TablespaceCatalog> {
+        Some(&self.tablespaces)
+    }
+
     fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
         Some(&self.operator_families)
     }
@@ -856,6 +869,10 @@ impl crate::context::TriggerInfoRead for BaseContext {
 impl crate::context::TransformationInfoRead for BaseContext {}
 
 impl BaseParseContext for BaseContext {
+    fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
+        self.tablespaces.get(name)
+    }
+
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         for map in [
             &self.binary_operators,

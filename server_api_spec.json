@@ -1738,6 +1738,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An invalid PostgreSQL tablespace declaration or alteration.",
+                  "type": "object",
+                  "properties": {
+                    "Tablespace": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Tablespace"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Invalid PostgreSQL operator family or class declaration.",
                   "type": "object",
                   "properties": {
@@ -7217,6 +7230,11 @@
                     "const": "AccessMethod"
                   },
                   {
+                    "description": "PostgreSQL tablespace.",
+                    "type": "string",
+                    "const": "Tablespace"
+                  },
+                  {
                     "description": "A text search template definition.",
                     "type": "string",
                     "const": "TextSearchTemplate"
@@ -7406,11 +7424,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata38"
+              "$ref": "#/$defs/DescribeMetadata39"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata38"
+              "$ref": "#/$defs/DescribeMetadata39"
             }
           },
           "required": [
@@ -7808,6 +7826,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeAccessMethodDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "PostgreSQL tablespace definition.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Tablespace"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeTablespaceDefinition",
                   "required": [
                     "kind"
                   ]
@@ -12946,6 +12978,122 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeTablespaceAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTablespaceAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTablespaceAttributes": {
+              "description": "PostgreSQL tablespace attributes available to static analysis.",
+              "type": "object",
+              "properties": {
+                "builtin": {
+                  "description": "Whether the tablespace is supplied by the PostgreSQL builtin catalog.",
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "The owner name or SQL session role keyword, if retained.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "location": {
+                  "description": "The server-side location supplied by CREATE TABLESPACE, if retained.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "options": {
+                  "description": "Explicitly declared storage options.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "builtin",
+                "options"
+              ]
+            },
+            "DescribeTablespaceDefinition": {
+              "description": "Typed definition of a PostgreSQL tablespace.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "$ref": "#/$defs/DescribeMetadata30"
+                },
+                "children": {
+                  "$ref": "#/$defs/DescribeMetadata6"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata31": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeExtensionAttributes"
                     }
                   },
@@ -13049,7 +13197,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata30"
+                  "$ref": "#/$defs/DescribeMetadata31"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -13061,7 +13209,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata31": {
+            "DescribeMetadata32": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13227,7 +13375,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata31"
+                  "$ref": "#/$defs/DescribeMetadata32"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -13239,7 +13387,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata32": {
+            "DescribeMetadata33": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13323,7 +13471,7 @@
               "properties": {
                 "attributes": {
                   "description": "Always partial because the catalog retains only the wrapper binding.",
-                  "$ref": "#/$defs/DescribeMetadata32"
+                  "$ref": "#/$defs/DescribeMetadata33"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -13335,7 +13483,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata33": {
+            "DescribeMetadata34": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13434,7 +13582,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata33"
+                  "$ref": "#/$defs/DescribeMetadata34"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -13446,7 +13594,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata34": {
+            "DescribeMetadata35": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13670,7 +13818,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata35": {
+            "DescribeMetadata36": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13762,10 +13910,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata34"
+                  "$ref": "#/$defs/DescribeMetadata35"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata35"
+                  "$ref": "#/$defs/DescribeMetadata36"
                 }
               },
               "required": [
@@ -13773,7 +13921,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata36": {
+            "DescribeMetadata37": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14220,7 +14368,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata37": {
+            "DescribeMetadata38": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14399,10 +14547,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata36"
+                  "$ref": "#/$defs/DescribeMetadata37"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata37"
+                  "$ref": "#/$defs/DescribeMetadata38"
                 }
               },
               "required": [
@@ -14410,7 +14558,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata38": {
+            "DescribeMetadata39": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -16498,6 +16646,19 @@
                   },
                   "required": [
                     "DuplicateAccessMethod"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An invalid PostgreSQL tablespace declaration or alteration.",
+                  "type": "object",
+                  "properties": {
+                    "Tablespace": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Tablespace"
                   ],
                   "additionalProperties": false
                 },
@@ -23746,6 +23907,19 @@
                   },
                   "required": [
                     "DuplicateAccessMethod"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An invalid PostgreSQL tablespace declaration or alteration.",
+                  "type": "object",
+                  "properties": {
+                    "Tablespace": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Tablespace"
                   ],
                   "additionalProperties": false
                 },

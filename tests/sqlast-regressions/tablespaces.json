@@ -1,0 +1,22 @@
+[
+  {
+    "name": "create-with-location-and-storage-option",
+    "sql": "CREATE TABLESPACE example LOCATION '/catalog-fixture' WITH (random_page_cost = 2)",
+    "expected": { "diagnostics": [], "columns": [] }
+  },
+  {
+    "name": "missing-alter-target",
+    "sql": "ALTER TABLESPACE missing_space SET (random_page_cost = 2)",
+    "expected": { "diagnostics": ["tablespace"], "columns": [] }
+  },
+  {
+    "name": "missing-drop-target",
+    "sql": "DROP TABLESPACE missing_space",
+    "expected": { "diagnostics": ["tablespace"], "columns": [] }
+  },
+  {
+    "name": "if-exists-permits-a-missing-target",
+    "sql": "DROP TABLESPACE IF EXISTS missing_space",
+    "expected": { "diagnostics": [], "columns": [] }
+  }
+]

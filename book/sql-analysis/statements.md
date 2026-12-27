@@ -24,6 +24,7 @@ SQL parser can be analyzed or executed.
   [CREATE FUNCTION](statements/create-function.md),
   [CREATE OPERATOR](statements/create-operator.md),
   [CREATE ACCESS METHOD](statements/create-access-method.md),
+  [CREATE, ALTER and DROP TABLESPACE](statements/tablespaces.md),
   [CREATE OPERATOR CLASS](statements/create-operator-class.md), and
   [ALTER FUNCTION](statements/create-function.md#alter-function).
 - Other schema statements: [sequences](statements/sequences.md),

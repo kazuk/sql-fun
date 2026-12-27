@@ -928,6 +928,47 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 let conversion = statement_payload(value.as_create_conversion_stmt())?;
                 Ok(Self::create_conversion((&conversion).try_into()?))
             }
+            syn::NodeKind::CreateTableSpaceStmt => {
+                let create = statement_payload(value.as_create_table_space_stmt())?;
+                Ok(Self::Tablespace(Box::new(super::TablespaceStatement {
+                    name: create.get_tablespacename(),
+                    action: super::TablespaceAction::Create {
+                        owner: create
+                            .get_owner()
+                            .as_inner()
+                            .as_ref()
+                            .map(Role::try_from)
+                            .transpose()?,
+                        location: create.get_location(),
+                        options: SyntaxOption::try_collect_from_with_tokens(
+                            create.get_options(),
+                            tokens,
+                        )?,
+                    },
+                })))
+            }
+            syn::NodeKind::AlterTableSpaceOptionsStmt => {
+                let alter = statement_payload(value.as_alter_table_space_options_stmt())?;
+                let options =
+                    SyntaxOption::try_collect_from_with_tokens(alter.get_options(), tokens)?;
+                Ok(Self::Tablespace(Box::new(super::TablespaceStatement {
+                    name: alter.get_tablespacename(),
+                    action: if alter.get_is_reset() {
+                        super::TablespaceAction::ResetOptions(options)
+                    } else {
+                        super::TablespaceAction::SetOptions(options)
+                    },
+                })))
+            }
+            syn::NodeKind::DropTableSpaceStmt => {
+                let drop = statement_payload(value.as_drop_table_space_stmt())?;
+                Ok(Self::Tablespace(Box::new(super::TablespaceStatement {
+                    name: drop.get_tablespacename(),
+                    action: super::TablespaceAction::Drop {
+                        if_exists: drop.get_missing_ok(),
+                    },
+                })))
+            }
             syn::NodeKind::CreateAmStmt => {
                 let method = statement_payload(value.as_create_am_stmt())?;
                 Ok(Self::create_access_method(
@@ -1038,6 +1079,19 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             syn::NodeKind::AlterOwnerStmt => {
                 let alter_owner = statement_payload(value.as_alter_owner_stmt())?;
+                if matches!(
+                    alter_owner.get_object_type().as_inner(),
+                    Some(syn::ObjectType::ObjectTablespace)
+                ) {
+                    let name = required(alter_owner.get_object().as_inner(), "tablespace name")?;
+                    let name = required(name.as_string().as_inner(), "tablespace identifier")?;
+                    let owner =
+                        required(alter_owner.get_newowner().as_inner(), "tablespace owner")?;
+                    return Ok(Self::Tablespace(Box::new(super::TablespaceStatement {
+                        name: name.get_sval(),
+                        action: super::TablespaceAction::Owner(Role::try_from(&owner)?),
+                    })));
+                }
                 Ok(Self::alter_owner(AlterOwner::try_from_with_tokens(
                     &alter_owner,
                     tokens,
@@ -1080,6 +1134,15 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             syn::NodeKind::RenameStmt => {
                 let rename = statement_payload(value.as_rename_stmt())?;
+                if matches!(
+                    rename.get_rename_type().as_inner(),
+                    Some(syn::ObjectType::ObjectTablespace)
+                ) {
+                    return Ok(Self::Tablespace(Box::new(super::TablespaceStatement {
+                        name: rename.get_subname(),
+                        action: super::TablespaceAction::Rename(rename.get_newname()),
+                    })));
+                }
                 Self::from_rename_stmt(&rename, tokens)
             }
             syn::NodeKind::AlterTableMoveAllStmt => {

@@ -3,8 +3,8 @@
 use crate::session::{
     facade::Session,
     resource_id::{
-        cast_id, name_order, named_resource_id, operator_id, operator_name, resource_type,
-        routine_id,
+        cast_id, name_order, named_resource_id, operator_id, operator_name, resource_name,
+        resource_type, routine_id,
     },
 };
 use ::sql_fun_server_api::{
@@ -50,6 +50,15 @@ fn summaries(
 ) -> Vec<ObjectSummary> {
     let mut summaries = Vec::new();
     named_summaries(catalog, args, dialect, &mut summaries);
+    catalog.visit_effective_tablespaces(&mut |space| {
+        let kind = ListObjectKind::Tablespace;
+        let name = FullName::from_local_name(space.name());
+        if selected(args, kind, &name) {
+            let display = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
+            let id = format!("{}:{}", kind.resource_token(), resource_name(&name));
+            summaries.push((name, ObjectSummary::new(display, String::new(), id)));
+        }
+    });
     routine_summaries(catalog, args, dialect, &mut summaries);
     operator_summaries(catalog, args, &mut summaries);
     cast_summaries(catalog, args, &mut summaries);
@@ -60,6 +69,48 @@ fn summaries(
     });
     summaries.dedup_by(|(_, left), (_, right)| left.resource_id() == right.resource_id());
     summaries.into_iter().map(|(_, summary)| summary).collect()
+}
+
+#[cfg(test)]
+mod test_tablespaces {
+    use super::summaries;
+    use crate::schema_cache::SchemaProject;
+    use ::sql_fun_server_api::payloads::{ListObjectArgs, ListObjectKind};
+    use ::sql_fun_sqlast::ast::Dialect;
+
+    #[tokio::test]
+    async fn lists_effective_tablespaces_across_layers() {
+        let project = SchemaProject::new();
+        let schema = project
+            .initialized_schema_with_sql(
+                &project.service(),
+                "CREATE TABLESPACE relocated LOCATION '/catalog-fixture';
+             ALTER TABLESPACE relocated RENAME TO storage;
+             CREATE TABLESPACE discarded LOCATION '/catalog-fixture';
+             DROP TABLESPACE discarded;",
+            )
+            .await;
+        let args = ListObjectArgs::new(
+            "fixture".to_owned().into(),
+            vec![ListObjectKind::Tablespace],
+            None,
+            None,
+            None,
+        );
+        let entries = summaries(schema.base_context(), &args, Dialect::postgres());
+        let ids = entries
+            .iter()
+            .map(|item| item.resource_id())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            [
+                "tablespace:pg_default",
+                "tablespace:pg_global",
+                "tablespace:storage"
+            ]
+        );
+    }
 }
 
 fn named_summaries(

@@ -266,6 +266,10 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn tablespaces(&self) -> Option<&super::layered_map::TablespaceCatalog> {
+        Some(&self.tablespaces)
+    }
+
     fn pending_sqlite_foreign_keys(&self, name: &FullName) -> Option<&PendingSqliteForeignKeys> {
         self.tables.pending_sqlite_foreign_keys(name)
     }

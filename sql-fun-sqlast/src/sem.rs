@@ -109,6 +109,8 @@ mod sem_ast_analysis;
 mod source_flag;
 mod sqlite_maintenance;
 mod table_expression;
+mod tablespace;
+
 mod top_level_statement;
 mod transform;
 mod traversal;
@@ -332,6 +334,7 @@ pub use self::{
         AnalyzeTarget, OptimizeIndexSelection, OptimizeIndexTarget, ReindexSelection,
         ReindexTarget, RejectedMaintenance, SqliteMaintenance, VacuumOperation,
     },
+    tablespace::TablespaceChange,
     transform::{CreateTransform, TransformDefinition, TransformIdentity, TransformRoutine},
     type_system::{
         ExactFunction, FunctionOverloadCollection, FunctionParam, OverloadVariant,
@@ -394,6 +397,7 @@ pub(crate) use self::{
     },
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::TableExpression,
+    tablespace::TablespaceUpdate,
     traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, TypeReferences},
     type_system::ArgumentBindingCollection,
     update_statement::{UpdateAssignmentCollection, UpdateDestination, UpdatePredicate},
@@ -521,6 +525,8 @@ pub enum SemAst {
     CreateTrigger(Box<CreateTrigger>),
     /// Analyzed PostgreSQL access-method declaration.
     CreateAccessMethod(Box<CreateAccessMethod>),
+    /// A PostgreSQL tablespace declaration, alteration, or removal.
+    Tablespace(Box<TablespaceChange>),
     /// PostgreSQL text search template declaration.
     CreateTextSearchTemplate(Box<CreateTextSearchTemplate>),
     /// PostgreSQL text search parser declaration.

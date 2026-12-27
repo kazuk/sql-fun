@@ -746,6 +746,8 @@ pub enum AnalysisProblem {
 
     /// An access-method name already exists in the database catalog.
     DuplicateAccessMethod(String),
+    /// An invalid PostgreSQL tablespace declaration or alteration.
+    Tablespace(String),
     /// Invalid PostgreSQL operator family or class declaration.
     InvalidOperatorFamilyDeclaration(String),
 
@@ -1287,6 +1289,7 @@ impl AnalysisProblem {
             Self::ArgumentTypeMismatch(..) => "argument_type_mismatch",
             Self::InvalidOperatorFamilyDeclaration(_) => "invalid_operator_family_declaration",
             Self::DuplicateAccessMethod(_) => "duplicate_access_method",
+            Self::Tablespace(_) => "tablespace",
             Self::DuplicateDefElemKey(..) => "duplicate_def_elem_key",
             Self::ExplicitCastNotDefined(..) => "explicit_cast_not_defined",
             Self::CoalesceExprTypeUnknown(..) => "coalesce_expr_type_unknown",
@@ -1591,7 +1594,8 @@ Self::InvalidUserMapping(problem) => problem.diagnostic_message(),
             | Self::InvalidLanguageDeclaration(message, _)
             | Self::InvalidCastDeclaration(message, _)
             | Self::IgnoredDomainCast(message, _)
-            | Self::InvalidOperatorFamilyDeclaration(message) => message.clone(),
+            | Self::InvalidOperatorFamilyDeclaration(message)
+            | Self::Tablespace(message) => message.clone(),
             Self::UnverifiedBinaryCastCompatibility(_) => "sql-fun has not verified ABI or binary representation compatibility for this cast. Successful analysis does not guarantee runtime compatibility.".to_owned(),
             Self::ProcedureCall(failure, _) => failure.message(),
             Self::OpaqueDoBody(_) => "The DO body is opaque. sql-fun does not analyze or execute it. Subsequent analysis does not reflect its catalog effects.".to_owned(),

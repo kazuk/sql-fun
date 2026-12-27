@@ -1176,6 +1176,10 @@ impl TransformationInfoWrite for TestParseContext {
 }
 
 impl ParseContext for TestParseContext {
+    fn apply_tablespace(self, _: &crate::sem::TablespaceChange) -> Result<Self, AnalysisError> {
+        unimplemented!()
+    }
+
     fn install_collation(self, _: &CollationDefinition) -> Self {
         unimplemented!()
     }

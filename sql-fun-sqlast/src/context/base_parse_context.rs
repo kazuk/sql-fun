@@ -115,6 +115,11 @@ pub trait BaseParseContext:
     + GetSourcePathWithSpanOpt
     + std::fmt::Debug
 {
+    /// Look up a PostgreSQL tablespace by its canonical name.
+    fn tablespace(&self, _name: &str) -> Option<&crate::catalog_objects::Tablespace> {
+        None
+    }
+
     /// Enumerate operator signatures supplied by this layer.
     fn local_operators(&self, _visit: &mut OperatorSignatureVisitor<'_>) {}
 

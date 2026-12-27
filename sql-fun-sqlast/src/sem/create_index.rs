@@ -4,8 +4,10 @@ mod settings;
 mod target;
 
 pub(super) use self::ddl::ConstraintIndex;
+pub(super) use self::settings::{integer_setting, real_setting};
 pub(crate) use self::target::IndexTargetBehavior;
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
+
 use crate::{
     catalog_objects::OperatorClass, context::dependency::DependencyIdentity, sem::OperatorClassId,
 };

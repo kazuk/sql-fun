@@ -17,6 +17,7 @@ mod rule;
 mod schema;
 mod sequence;
 mod table;
+mod tablespace;
 mod text_search_dictionary;
 mod text_search_template;
 mod trigger;
@@ -82,6 +83,7 @@ pub use self::{
         DescribeTableDefinition, DescribeTableLinks, DescribeTablePartitioning,
         DescribeTableRowSecurity, DescribeTableStorage,
     },
+    tablespace::{DescribeTablespaceAttributes, DescribeTablespaceDefinition},
     text_search_dictionary::{
         DescribeTextSearchDictionaryAttributes, DescribeTextSearchDictionaryDefinition,
     },
@@ -437,6 +439,8 @@ pub enum DescribeDefinition {
     Schema(DescribeSchemaDefinition),
     /// A database-wide access method.
     AccessMethod(DescribeAccessMethodDefinition),
+    /// PostgreSQL tablespace definition.
+    Tablespace(DescribeTablespaceDefinition),
     /// A database-wide extension.
     Extension(DescribeExtensionDefinition),
     /// A database-wide foreign data wrapper.

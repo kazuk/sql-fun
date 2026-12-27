@@ -1,0 +1,13 @@
+# Tablespace
+
+Use the resource ID returned by `sql-fun list-object --kind tablespace`
+with `sql-fun describe-object`.
+
+A tablespace description shows whether it is builtin and reports the owner,
+server-side location and storage options retained during schema analysis.
+Owners expressed with SQL session keywords are shown as written. The owner
+or location can be absent when that attribute is unavailable in the catalog
+input.
+
+For the supported SQL statements, see
+[CREATE, ALTER and DROP TABLESPACE](../../sql-analysis/statements/tablespaces.md).

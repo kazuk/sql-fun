@@ -3,7 +3,7 @@ use crate::{
         AlterEnum, AlterTypeSettings, BaseTypeOption, CreateTableMode, DropBehavior, DropView,
         EnumChange, EnumPosition, EnumValueAddition, EnumValueRename, Expr, Literal, Name,
         PartitionBound, PartitionDatum, PartitionSpec, StatementNode, SyntaxOption, SyntaxValue,
-        Table, TableExtras, Vacuum,
+        Table, TableExtras, TablespaceAction, TablespaceStatement, Vacuum,
         create_operator::{
             AlterOperator, CreateOperator, DropOperator, OperatorOption, OperatorOptionValue,
             OperatorSignature, valid_operator_token,
@@ -81,6 +81,7 @@ impl SqlEmit for StatementNode {
             Self::CreateCast(cast) => cast.emit(writer),
             Self::CreateLanguage(_) => writer.unsupported("CREATE LANGUAGE"),
             Self::CreateAccessMethod(_) => writer.unsupported("CREATE ACCESS METHOD"),
+            Self::Tablespace(value) => value.emit(writer),
             Self::CreateOperatorClass(_) => writer.unsupported("CREATE OPERATOR CLASS"),
             Self::CreateOperatorFamily(family) => family.emit(writer),
             Self::AlterOperatorFamily(_) => writer.unsupported("ALTER OPERATOR FAMILY"),
@@ -668,6 +669,68 @@ impl SyntaxOption {
             "without_rowid" => w.sql("WITHOUT ROWID"),
             _ => return w.invalid("SQLite table option", "unknown option"),
         };
+        Ok(())
+    }
+}
+
+impl SqlEmit for TablespaceStatement {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("tablespace statement")?;
+        match &self.action {
+            TablespaceAction::Create {
+                owner,
+                location,
+                options,
+            } => {
+                writer.sql("CREATE TABLESPACE ");
+                writer.ident(&self.name)?;
+                if let Some(owner) = owner {
+                    writer.sql(" OWNER ");
+                    owner.emit(writer)?;
+                }
+                writer.sql(" LOCATION ");
+                writer.string(location)?;
+                if !options.is_empty() {
+                    writer.sql(" WITH (");
+                    writer.list(options, ", ")?;
+                    writer.sql(")");
+                }
+            }
+            TablespaceAction::Drop { if_exists } => {
+                writer.sql("DROP TABLESPACE ");
+                if *if_exists {
+                    writer.sql("IF EXISTS ");
+                }
+                writer.ident(&self.name)?;
+            }
+            action => {
+                writer.sql("ALTER TABLESPACE ");
+                writer.ident(&self.name)?;
+                match action {
+                    TablespaceAction::Rename(new_name) => {
+                        writer.sql(" RENAME TO ");
+                        writer.ident(new_name)?;
+                    }
+                    TablespaceAction::Owner(owner) => {
+                        writer.sql(" OWNER TO ");
+                        owner.emit(writer)?;
+                    }
+                    TablespaceAction::SetOptions(options) => {
+                        writer.sql(" SET (");
+                        writer.list(options, ", ")?;
+                        writer.sql(")");
+                    }
+                    TablespaceAction::ResetOptions(options) => {
+                        writer.sql(" RESET (");
+                        writer.list(options, ", ")?;
+                        writer.sql(")");
+                    }
+                    TablespaceAction::Create { .. } | TablespaceAction::Drop { .. } => {
+                        unreachable!("handled by the outer match")
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }

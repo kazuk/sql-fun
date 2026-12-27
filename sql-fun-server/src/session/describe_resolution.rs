@@ -9,7 +9,7 @@ use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{
         AccessMethod, Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language,
-        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, TextSearchDictionary,
+        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, Tablespace, TextSearchDictionary,
         TextSearchTemplate, Trigger, Type, View,
     },
     context::{
@@ -41,6 +41,7 @@ pub(super) enum ResolvedTarget<'a> {
     ForeignDataWrapper(ForeignDataWrapperId, &'a ForeignDataWrapper),
     ForeignServer(&'a ForeignServerBinding),
     AccessMethod(&'a AccessMethod),
+    Tablespace(&'a Tablespace),
     TextSearchTemplate(&'a TextSearchTemplate),
     TextSearchDictionary(&'a TextSearchDictionary),
     Routine(RoutineKind, &'a FullName, ResolvedRoutine),
@@ -87,6 +88,7 @@ impl ResolvedTarget<'_> {
             Self::ForeignDataWrapper(..) => Kind::ForeignDataWrapper,
             Self::ForeignServer(_) => Kind::ForeignServer,
             Self::AccessMethod(_) => Kind::AccessMethod,
+            Self::Tablespace(_) => Kind::Tablespace,
             Self::TextSearchTemplate(_) => Kind::TextSearchTemplate,
             Self::TextSearchDictionary(_) => Kind::TextSearchDictionary,
             Self::Routine(RoutineKind::Function, ..) => Kind::Function,
@@ -129,6 +131,9 @@ fn lookup<'a>(
         Key::ForeignDataWrapper(name) => wrapper(catalog, name),
         Key::ForeignServer(name) => {
             global_entry(name, |name| catalog.foreign_server(name)).map(Target::ForeignServer)
+        }
+        Key::Tablespace(name) => {
+            global_entry(name, |name| catalog.tablespace(name)).map(Target::Tablespace)
         }
         Key::AccessMethod(name) => {
             global_entry(name, |name| catalog.access_method(name)).map(Target::AccessMethod)

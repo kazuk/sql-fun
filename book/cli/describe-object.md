@@ -74,6 +74,7 @@ and optional `grantor` for the granting role. Role `kind` is `public`,
 Some listed kinds lack a description provider. See
 [API errors](../api/server-api.md#inspection-errors).
 
+- [Tablespace](describe-object/tablespace.md)
 - [AccessMethod](describe-object/access-method.md)
 - [Aggregate](describe-object/aggregate.md)
 - [Cast](describe-object/cast.md)

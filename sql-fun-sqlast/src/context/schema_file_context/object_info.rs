@@ -111,6 +111,22 @@ impl ExtensionInfoRead for SchemaCatalog {
         &self,
         member: &OwnershipIdentity,
     ) -> &[ExtensionMembershipChange] {
+        let bound;
+        let member = if let OwnershipIdentity::Legacy(key) = member
+            && key.kind() == ObjectKind::OPERATOR_CLASS
+            && let Some(method) = key.access_method()
+        {
+            if let Some(id) = self.operator_classes.id(key.name(), method) {
+                bound = OwnershipIdentity::OperatorClass(id);
+                &bound
+            } else if self.operator_classes.get(key.name(), method).is_none() {
+                return &[];
+            } else {
+                member
+            }
+        } else {
+            member
+        };
         if let Some(history) = self.extension_memberships.get(member) {
             history
         } else {
@@ -438,6 +454,10 @@ impl SchemaFileContext {
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
         match member {
+            OwnershipIdentity::OperatorClass(id) => Some(DependentOperatorClass::registration(
+                DependencyIdentity::BoundOperatorClass(*id),
+                DependencyKind::ExtensionMember,
+            )),
             OwnershipIdentity::TextSearchDictionary(id) => Some(
                 DependentTextSearchDictionary::registration(*id, DependencyKind::ExtensionMember),
             ),
@@ -470,7 +490,9 @@ impl SchemaFileContext {
             ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
             ObjectKind::EVENT_TRIGGER => self.event_trigger_member(name),
             ObjectKind::ACCESS_METHOD => self.access_method_member(name),
-            ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
+            ObjectKind::OPERATOR_CLASS => {
+                DependentOperatorClass::extension_registration(member, self)
+            }
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
             ObjectKind::TEXT_SEARCH_PARSER => self.text_search_parser_member(name),
             ObjectKind::CONVERSION => self.conversion_member(name),

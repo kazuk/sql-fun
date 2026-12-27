@@ -308,9 +308,32 @@ impl DatabaseCollation {
     }
 }
 
+/// Identity of one SQL-defined operator class creation.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OperatorClassId(u64);
+
+impl OperatorClassId {
+    pub(crate) fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("operator class identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(id) => return Self(id),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Extracted operator class and its family/type/default relationships.
 #[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize)]
 pub struct OperatorClassDefinition {
+    #[serde(skip)]
+    id: Option<OperatorClassId>,
     schema: String,
     name: String,
     access_method: String,
@@ -325,6 +348,14 @@ pub struct OperatorClassDefinition {
 }
 
 impl OperatorClassDefinition {
+    pub(crate) const fn id(&self) -> Option<OperatorClassId> {
+        self.id
+    }
+
+    pub(crate) const fn bind(&mut self, id: OperatorClassId) {
+        self.id = Some(id);
+    }
+
     pub(crate) const fn is_system_required(&self) -> bool {
         // Deserialization skips declared_input. Only SQL declarations supply it.
         // Every class loaded from a master is fixed, even outside pg_catalog.
@@ -340,6 +371,7 @@ impl OperatorClassDefinition {
         context: &impl ParseContext,
     ) -> Self {
         Self {
+            id: None,
             schema: name
                 .schema()
                 .expect("class is qualified")
@@ -366,6 +398,25 @@ impl OperatorClassDefinition {
         }
     }
 
+    pub(crate) fn rename(&mut self, name: &FullName) {
+        self.schema = name
+            .schema()
+            .expect("qualified operator class")
+            .as_str()
+            .to_owned();
+        self.name = name.name().as_str().to_owned();
+    }
+
+    pub(crate) fn set_family(&mut self, family: &OperatorFamilyKey) {
+        self.family.schema = family
+            .name()
+            .schema()
+            .expect("qualified operator family")
+            .as_str()
+            .to_owned();
+        self.family.name = family.name().name().as_str().to_owned();
+    }
+
     pub(crate) fn belongs_to(&self, key: &OperatorFamilyKey) -> bool {
         self.family.access_method() == key.method() && self.family.qualified_name() == *key.name()
     }
@@ -378,14 +429,6 @@ impl OperatorClassDefinition {
 
     pub(crate) fn declared_type_references(&self) -> impl Iterator<Item = &TypeReference> {
         self.declared_input.iter().chain(&self.declared_storage)
-    }
-
-    pub(crate) fn matches_name(&self, name: &FullName) -> bool {
-        name.catalog().is_none()
-            && name
-                .schema()
-                .is_some_and(|schema| schema.as_str() == self.schema)
-            && name.name().as_str() == self.name
     }
 
     /// Retained `schema` catalog property.
@@ -423,7 +466,7 @@ impl OperatorClassDefinition {
 }
 
 /// Default-class selection over the visible catalog declarations.
-pub(crate) struct OperatorClasses<'a>(Vec<&'a OperatorClassDefinition>);
+pub(crate) struct OperatorClasses;
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum OperatorClassRank {
@@ -432,22 +475,39 @@ enum OperatorClassRank {
     Exact,
 }
 
-impl<'a> OperatorClasses<'a> {
-    pub(crate) const fn new(classes: Vec<&'a OperatorClassDefinition>) -> Self {
-        Self(classes)
-    }
-
-    pub(crate) fn default_for(
-        &self,
-        context: &impl ParseContext,
+impl OperatorClasses {
+    pub(crate) fn default_for<'a>(
+        context: &'a impl ParseContext,
         ty: &TypeReference,
         method: &str,
-    ) -> Option<(&OperatorClassDefinition, TypeReference)> {
+    ) -> Option<(&'a OperatorClassDefinition, TypeReference)> {
         let mut best = None;
         let mut best_rank = None;
         let mut tied = false;
-        for &class in &self.0 {
-            if !class.default() || class.access_method() != method {
+        let exact = context.operator_class_defaults(method, ty);
+        let mut exact = exact.into_iter().filter_map(|class| {
+            let input = class.input_reference();
+            let input = context.resolve_bound_type(&input).unwrap_or(input);
+            if context.same_catalog_type(ty, &input) {
+                Some((class, input))
+            } else {
+                None
+            }
+        });
+        if let Some(class) = exact.next() {
+            return if exact.next().is_none() {
+                Some(class)
+            } else {
+                None
+            };
+        }
+        let targets = ty.binary_coercion_targets(context);
+        let mut seen = std::collections::HashSet::new();
+        for class in targets
+            .iter()
+            .flat_map(|input| context.operator_class_defaults(method, input))
+        {
+            if !seen.insert(class.qualified_name()) {
                 continue;
             }
             let input = class.input_reference();

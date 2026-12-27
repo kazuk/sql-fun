@@ -11,8 +11,8 @@ use crate::{
     },
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, IndexId, Kind, OperatorFamilyKey, OperatorIdentity, OperatorKind,
-        OwnershipIdentity, RenameSchema, TextSearchDictionaryId, TypeReference,
+        AnalysisError, IndexId, Kind, OperatorClassId, OperatorFamilyKey, OperatorIdentity,
+        OperatorKind, OwnershipIdentity, RenameSchema, TextSearchDictionaryId, TypeReference,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -48,6 +48,7 @@ impl SchemaFileContext {
                 _ => None,
             })
             .collect();
+        let classes = catalog.schema_operator_class_moves(&source, old, &namespace)?;
         let mut keys = HashSet::new();
         catalog.visit_schema_keys(&mut |name, method| {
             if name.schema().is_some_and(|schema| schema.as_str() == old) {
@@ -71,10 +72,13 @@ impl SchemaFileContext {
                 identity.with_name(&identity.routine_name().replace_schema(&namespace));
             catalog.move_schema_routine(identity, destination)?;
         }
+        for (id, replacement) in classes {
+            catalog.operator_classes.rekey(id, &replacement)?;
+        }
         for (name, method) in keys {
             let replacement = name.replace_schema(&namespace);
             if let Some(method) = method {
-                catalog.move_access_method_keys(&name, &replacement, &method)?;
+                catalog.move_operator_family_key(&name, &replacement, &method)?;
             } else {
                 catalog.move_schema_entry(&name, &replacement)?;
                 catalog.move_named_bindings(&name, &replacement)?;
@@ -646,7 +650,38 @@ impl SchemaCatalog {
         self.rekey_dependency_target(source, target);
     }
 
-    fn move_access_method_keys(
+    fn schema_operator_class_moves(
+        &self,
+        source: &DependencyIdentity,
+        schema: &str,
+        namespace: &SchemaName,
+    ) -> Result<Vec<(OperatorClassId, FullName)>, RekeyError> {
+        self.registered_dependents(source)
+            .iter()
+            .filter(|edge| edge.kind() == DependencyKind::Normal)
+            .filter_map(|edge| self.class_dependency_definition(edge.dependent()))
+            .filter_map(|class| {
+                let name = class.qualified_name();
+                if name.schema().is_none_or(|part| part.as_str() != schema) {
+                    return None;
+                }
+                let destination = name.replace_schema(namespace);
+                let method = class.access_method();
+                Some(
+                    if self
+                        .operator_class_definition(&destination, method)
+                        .is_some()
+                    {
+                        Err(RekeyError::OccupiedDestination)
+                    } else {
+                        Ok((class.id()?, destination))
+                    },
+                )
+            })
+            .collect()
+    }
+
+    fn move_operator_family_key(
         &mut self,
         old: &FullName,
         new: &FullName,
@@ -654,36 +689,48 @@ impl SchemaCatalog {
     ) -> Result<(), RekeyError> {
         let key = OperatorFamilyKey::new(old.clone(), method);
         let destination = OperatorFamilyKey::new(new.clone(), method);
-        let class = self.operator_class_definition(old, method).cloned();
-        let has_family = self.operator_family(&key).is_some();
-        if (has_family && self.operator_family(&destination).is_some())
-            || (class.is_some() && self.operator_class_definition(new, method).is_some())
-        {
+        if self.operator_family(&key).is_none() {
+            return Ok(());
+        }
+        if self.operator_family(&destination).is_some() {
             return Err(RekeyError::OccupiedDestination);
         }
-        if has_family {
-            self.clear_operator_family_registrations(&key);
-            self.operator_families.rekey(&key, destination.clone())?;
-            let family = self
-                .operator_family(&destination)
-                .expect("moved family")
-                .clone();
-            self.register_operator_family(&family);
-            let member =
-                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
-            self.move_extension_member(member.clone(), member.with_name(new));
+        self.clear_operator_family_registrations(&key);
+        self.operator_families.rekey(&key, destination.clone())?;
+        let target = DependencyIdentity::OperatorFamily(key);
+        let replacement = DependencyIdentity::OperatorFamily(destination.clone());
+        let edges = self.registered_dependents(&target).to_vec();
+        for edge in &edges {
+            if let DependencyIdentity::BoundOperatorClass(id) = edge.dependent() {
+                self.operator_classes.move_family(*id, &destination);
+            }
         }
-        if let Some(class) = class {
-            self.operator_classes
-                .retain(|(name, item)| name != old || item.access_method() != method);
-            self.removed_operator_classes
-                .insert((old.clone(), method.to_owned()));
-            self.removed_operator_classes
-                .remove(&(new.clone(), method.to_owned()));
-            self.operator_classes.push((new.clone(), class));
-            let member =
-                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, old, method);
-            self.move_extension_member(member.clone(), member.with_name(new));
+        self.rekey_dependency_target(&target, &replacement);
+        let family = self
+            .operator_family(&destination)
+            .expect("moved family")
+            .clone();
+        self.register_operator_family(&family);
+        let member =
+            OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
+        self.move_extension_member(member.clone(), member.with_name(new));
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn move_access_method_keys(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        method: &str,
+    ) -> Result<(), RekeyError> {
+        let class = self.operator_classes.id(old, method);
+        if class.is_some() && self.operator_class_definition(new, method).is_some() {
+            return Err(RekeyError::OccupiedDestination);
+        }
+        self.move_operator_family_key(old, new, method)?;
+        if let Some(id) = class {
+            self.operator_classes.rekey(id, new)?;
         }
         Ok(())
     }
@@ -774,6 +821,9 @@ mod test_operator_family_move {
         let other = OperatorFamilyKey::new(occupied.clone(), "btree");
         let moved = OperatorFamilyKey::new(new.clone(), "btree");
         let id = parent.operator_families().unwrap().checked_id(&key);
+        let class_id = parent.operator_class_id(&old, "btree").unwrap();
+        let class_owner = OwnershipIdentity::OperatorClass(class_id);
+        assert_eq!(parent.extension_membership(&class_owner), Some("probe"));
         let operator = parent
             .operator_family(&key)
             .unwrap()
@@ -828,6 +878,18 @@ mod test_operator_family_move {
         catalog.move_access_method_keys(&old, &new, "btree")?;
         assert!(catalog.operator_family(&key).is_none());
         assert_eq!(catalog.operator_families.checked_id(&moved), id);
+        let class = catalog.operator_class_by_id(class_id).unwrap();
+        assert_eq!(class.qualified_name(), new);
+        assert_eq!(class.family().qualified_name(), new);
+        assert_eq!(catalog.operator_class_id(&new, "btree"), Some(class_id));
+        assert_eq!(catalog.extension_membership(&class_owner), Some("probe"));
+        assert_eq!(
+            parent
+                .operator_class_by_id(class_id)
+                .unwrap()
+                .qualified_name(),
+            old
+        );
         assert_eq!(
             catalog.operator_registrations(&operator)[0].family(),
             &moved

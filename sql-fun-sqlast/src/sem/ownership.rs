@@ -9,8 +9,8 @@ use crate::{
     identifier::CanonicalIdentifier,
     names::FullName,
     sem::{
-        ObjectPrivilegeDeclaration, RoleMembershipDeclaration, TextSearchDictionaryId,
-        TypeReference,
+        ObjectPrivilegeDeclaration, OperatorClassId, RoleMembershipDeclaration,
+        TextSearchDictionaryId, TypeReference,
     },
 };
 
@@ -190,6 +190,8 @@ pub enum OwnershipIdentity {
     ForeignDataWrapper(ForeignDataWrapperId),
     /// One text search dictionary creation.
     TextSearchDictionary(TextSearchDictionaryId),
+    /// One SQL-defined operator class creation.
+    OperatorClass(OperatorClassId),
     /// Existing name and signature based representation.
     #[serde(untagged)]
     Legacy(OwnershipIdentityLegacy),
@@ -230,6 +232,7 @@ impl OwnershipIdentity {
             Self::Legacy(value) => value.kind(),
             Self::ForeignServer(_) => ObjectKind::FOREIGN_SERVER,
             Self::TextSearchDictionary(_) => ObjectKind::TEXT_SEARCH_DICTIONARY,
+            Self::OperatorClass(_) => ObjectKind::OPERATOR_CLASS,
             Self::ForeignDataWrapper(_) => ObjectKind::FOREIGN_DATA_WRAPPER,
         }
     }
@@ -239,6 +242,7 @@ impl OwnershipIdentity {
             Self::Legacy(value) => Some(value.name()),
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
+            | Self::OperatorClass(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -250,6 +254,7 @@ impl OwnershipIdentity {
         match self {
             Self::Legacy(value) => Some(value.name().clone()),
             Self::ForeignServer(id) => id.catalog_name(catalog),
+            Self::OperatorClass(id) => Some(catalog.operator_class_by_id(*id)?.qualified_name()),
             Self::TextSearchDictionary(id) => {
                 Some(catalog.text_search_dictionary_by_id(*id)?.name().clone())
             }
@@ -265,6 +270,14 @@ impl OwnershipIdentity {
         match self {
             Self::Legacy(value) => Some(value.to_string()),
             Self::ForeignServer(id) => id.display_ownership(context),
+            Self::OperatorClass(id) => {
+                let class = context.operator_class_by_id(*id)?;
+                Some(format!(
+                    "operator class {} USING {}",
+                    class.qualified_name(),
+                    class.access_method()
+                ))
+            }
             Self::TextSearchDictionary(_) => {
                 Some(format!("text search dictionary {}", self.name(context)?))
             }
@@ -277,6 +290,7 @@ impl OwnershipIdentity {
             Self::Legacy(value) => value.arguments(),
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
+            | Self::OperatorClass(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -286,6 +300,7 @@ impl OwnershipIdentity {
             Self::Legacy(value) => value.access_method(),
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
+            | Self::OperatorClass(_)
             | Self::TextSearchDictionary(_) => None,
         }
     }
@@ -297,6 +312,7 @@ impl OwnershipIdentity {
             Self::Legacy(value) => Self::Legacy(value.with_name(name)),
             Self::ForeignServer(_)
             | Self::ForeignDataWrapper(_)
+            | Self::OperatorClass(_)
             | Self::TextSearchDictionary(_) => self.clone(),
         }
     }

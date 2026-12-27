@@ -181,7 +181,10 @@ impl ExtensionMembershipChange {
                 let name = FullName::from_ast_name(name)?;
                 let lookup = context.lookup_operator_class(&name, method);
                 return Ok(Self::from_name_lookup(&lookup, |name| {
-                    OwnershipIdentity::with_access_method(kind, name, method)
+                    context.operator_class_id(name, method).map_or_else(
+                        || OwnershipIdentity::with_access_method(kind, name, method),
+                        OwnershipIdentity::OperatorClass,
+                    )
                 }));
             }
             ObjectKind::EVENT_TRIGGER => {

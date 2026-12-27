@@ -159,6 +159,7 @@ impl OperatorFamily {
                 self.members.remove(slot);
                 Ok(())
             }
+            MemberOwner::BoundClass(_) => Err("an operator class requires this member".to_owned()),
             MemberOwner::Class(class) => {
                 Err(format!("operator class {class} requires this member"))
             }

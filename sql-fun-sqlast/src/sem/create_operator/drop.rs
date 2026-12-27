@@ -3,7 +3,10 @@ use crate::{
     ast::DropBehavior,
     context::{
         DependentOperator, ParseContext, SchemaFileContext,
-        dependency::{DependencyRegistration, DependencyRemovalPlan, DependencyRemovalSource},
+        dependency::{
+            DependencyIdentity, DependencyRegistration, DependencyRemovalPlan,
+            DependencyRemovalSource,
+        },
     },
     names::{FullName, OperatorName},
     sem::{
@@ -50,8 +53,8 @@ pub trait CascadeRemoval: std::fmt::Debug + Send + Sync {
     /// Dependency diagnostic for RESTRICT, or absence for automatic removal.
     fn restrict_problem(&self, name: Option<&FullName>) -> Option<String>;
 
-    /// Operator classes removed by this action, when it represents family changes.
-    fn operator_classes(&self) -> &[FullName] {
+    /// Class identities removed by a family action.
+    fn operator_class_dependencies(&self) -> &[DependencyIdentity] {
         &[]
     }
 
@@ -67,7 +70,11 @@ pub trait CascadeRemoval: std::fmt::Debug + Send + Sync {
     ///
     /// # Errors
     /// Returns an error if the catalog cannot apply the registered removal.
-    fn remove(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError>;
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<(), AnalysisError>;
 }
 
 impl Clone for Box<dyn CascadeRemoval> {

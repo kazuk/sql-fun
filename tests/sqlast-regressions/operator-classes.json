@@ -299,6 +299,24 @@
     }
   },
   {
+    "name": "renamed-class-retains-index-dependency",
+    "sql": "DROP OPERATOR CLASS class_destination.renamed_ops USING btree RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-renamed-class-cascades-through-original-index",
+    "sql": "DROP OPERATOR CLASS class_destination.renamed_ops USING btree CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
     "name": "drop-class-constraint-restrict",
     "sql": "DROP OPERATOR CLASS mood_ops USING btree RESTRICT",
     "expected": {

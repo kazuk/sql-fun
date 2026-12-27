@@ -15,3 +15,9 @@ CREATE OPERATOR FAMILY implicit_family USING btree;
 CREATE OPERATOR CLASS mood_ops DEFAULT FOR TYPE mood USING btree FAMILY implicit_family AS
     FUNCTION 1 cmp(mood, mood);
 CREATE TABLE implicit_t (i mood CONSTRAINT implicit_pk PRIMARY KEY, j mood CONSTRAINT implicit_uq UNIQUE);
+CREATE SCHEMA class_source;
+CREATE OPERATOR CLASS class_source.renamed_ops FOR TYPE integer USING btree AS
+    OPERATOR 3 = (integer, integer),
+    FUNCTION 1 pg_catalog.btint4cmp(integer, integer);
+CREATE INDEX renamed_class_ix ON indexed_items (id class_source.renamed_ops);
+ALTER SCHEMA class_source RENAME TO class_destination;

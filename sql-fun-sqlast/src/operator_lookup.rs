@@ -1,3 +1,4 @@
+use crate::context::dependency::DependencyIdentity;
 use std::collections::HashMap;
 
 use crate::{
@@ -286,12 +287,11 @@ mod test_search_registrations {
 
     #[test]
     fn selected_class_filters_search_members_by_method_and_purpose() -> testresult::TestResult {
-        use crate::{context::OperatorFamilyInfoRead, sem::OperatorClasses};
+        use crate::sem::OperatorClasses;
         let context = test_helpers::schema_creation_child(heavy::selected_root()?);
         let service = OperatorLookupService::new(&context);
-        let classes = OperatorClasses::new(context.operator_classes());
         let integer = PgBuiltInType::int4().bind_if_known(&context);
-        let (class, _) = classes.default_for(&context, &integer, "btree").unwrap();
+        let (class, _) = OperatorClasses::default_for(&context, &integer, "btree").unwrap();
         let equals = OperatorName::from_parts(Some("pg_catalog"), "=");
         let (operator, _) = service.exact(&equals, Some(&integer), &integer).unwrap();
         assert_eq!(
@@ -740,21 +740,12 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
     /// family. Ordinary overload resolution can select a different operator.
     pub(crate) fn type_equality_negator(&self, ty: &TypeReference) -> Option<OperatorIdentity> {
         let base = CommonType::base_type(self.0, ty);
-        let classes = OperatorClasses::new(self.0.operator_classes());
-        let equality = if let Some(equality) = self.family_equality(
-            &classes,
-            &base,
-            "btree",
-            OperatorFamilyStrategy::BTREE_EQUALITY,
-        ) {
+        let equality = if let Some(equality) =
+            self.family_equality(&base, "btree", OperatorFamilyStrategy::BTREE_EQUALITY)
+        {
             equality
         } else {
-            self.family_equality(
-                &classes,
-                &base,
-                "hash",
-                OperatorFamilyStrategy::HASH_EQUALITY,
-            )?
+            self.family_equality(&base, "hash", OperatorFamilyStrategy::HASH_EQUALITY)?
         };
         self.0.operator_links(&equality)?.target(false).cloned()
     }
@@ -763,33 +754,37 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         &self,
         ty: &TypeReference,
         method: &str,
-        class: Option<&FullName>,
+        class: Option<&DependencyIdentity>,
     ) -> Option<OperatorIdentity> {
         let strategy = if method == "hash" {
             OperatorFamilyStrategy::HASH_EQUALITY
         } else {
             OperatorFamilyStrategy::BTREE_EQUALITY
         };
-        if let Some(name) = class {
-            let definition = self.0.operator_class_definition(name, method)?;
+        if let Some(class) = class {
+            let definition = match class {
+                DependencyIdentity::BoundOperatorClass(id) => self.0.operator_class_by_id(*id),
+                DependencyIdentity::OperatorClass(name, method) => {
+                    self.0.operator_class_definition(name, method)
+                }
+                _ => None,
+            }?;
             let key = OperatorFamilyKey::new(definition.family().qualified_name(), method);
             let input = definition.input_reference();
             let input = self.0.resolve_bound_type(&input).unwrap_or(input);
             return self.0.operator_family(&key)?.operator_at(strategy, &input);
         }
         let base = CommonType::base_type(self.0, ty);
-        let classes = OperatorClasses::new(self.0.operator_classes());
-        self.family_equality(&classes, &base, method, strategy)
+        self.family_equality(&base, method, strategy)
     }
 
     fn family_equality(
         &self,
-        classes: &OperatorClasses<'_>,
         ty: &TypeReference,
         method: &str,
         strategy: OperatorFamilyStrategy,
     ) -> Option<OperatorIdentity> {
-        let (class, input) = classes.default_for(self.0, ty, method)?;
+        let (class, input) = OperatorClasses::default_for(self.0, ty, method)?;
         let key = OperatorFamilyKey::new(class.family().qualified_name(), method);
         self.0.operator_family(&key)?.operator_at(strategy, &input)
     }

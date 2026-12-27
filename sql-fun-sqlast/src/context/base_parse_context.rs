@@ -166,6 +166,11 @@ pub trait BaseParseContext:
                 reference.is_array() == Some(true),
             ));
         }
+        if let DependencyIdentity::OperatorClass(name, method) = identity
+            && let Some(id) = self.operator_class_id(name, method)
+        {
+            return DependencyIdentity::BoundOperatorClass(id);
+        }
         identity.clone()
     }
 

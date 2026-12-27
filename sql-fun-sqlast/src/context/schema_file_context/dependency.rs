@@ -3188,7 +3188,7 @@ impl CatalogDependent for DependentOperator {
         // remaining family registrations for operators added directly to a family.
         for action in DropOperator::direct_dependent_removals(context, &self.0) {
             if matches!(action.target(), CascadeTarget::OperatorFamily(..)) {
-                action.remove(context)?;
+                action.remove(context, source.source_span())?;
             }
         }
         context.remove_operator(&self.0, source.source_span())
@@ -3995,7 +3995,10 @@ mod test_access_method_removal {
             "index_method",
         );
         let class = FullName::with_schema("public", "method_class");
-        let selected = DependencyIdentity::OperatorClass(class.clone(), "index_method".into());
+        let selected = parent.bind_type_dependency(&DependencyIdentity::OperatorClass(
+            class.clone(),
+            "index_method".into(),
+        ));
         let index_id = DependencyIdentity::Index(parent.get_index_impl(&index).unwrap().id());
         assert!(parent.dependency_targets(&index_id).contains(&selected));
         let member = OwnershipIdentity::named(
@@ -4593,35 +4596,46 @@ impl CatalogDependent for DependentOperatorFamilySortMembers {
 }
 
 #[derive(Debug)]
-pub(crate) struct DependentOperatorClass(FullName, String);
+pub(crate) struct DependentOperatorClass(DependencyIdentity);
 
 impl DependentOperatorClass {
-    pub(crate) fn drop_registration(name: &FullName, method: &str) -> DependencyRegistration {
-        Self::registration(name, method, DependencyKind::Normal)
+    pub(crate) fn drop_registration(
+        name: &FullName,
+        method: &str,
+        context: &impl ParseContext,
+    ) -> DependencyRegistration {
+        Self::registration(
+            context.bind_type_dependency(&DependencyIdentity::OperatorClass(
+                name.clone(),
+                method.to_owned(),
+            )),
+            DependencyKind::Normal,
+        )
     }
 
     pub(super) fn extension_registration(
         member: &OwnershipIdentityLegacy,
+        context: &impl ParseContext,
     ) -> Option<DependencyRegistration> {
-        let name = member.name();
         let method = member.access_method()?;
         Some(Self::registration(
-            name,
-            method,
+            context.bind_type_dependency(&DependencyIdentity::OperatorClass(
+                member.name().clone(),
+                method.to_owned(),
+            )),
             DependencyKind::ExtensionMember,
         ))
     }
 
-    fn registration(name: &FullName, method: &str, kind: DependencyKind) -> DependencyRegistration {
-        DependencyRegistration::new(
-            DependencyIdentity::OperatorClass(name.clone(), method.to_owned()),
-            kind,
-            Arc::new(Self(name.clone(), method.to_owned())),
-        )
+    pub(super) fn registration(
+        identity: DependencyIdentity,
+        kind: DependencyKind,
+    ) -> DependencyRegistration {
+        DependencyRegistration::new(identity.clone(), kind, Arc::new(Self(identity)))
     }
 
-    pub(super) const fn new(name: FullName, method: String) -> Self {
-        Self(name, method)
+    pub(super) const fn new(identity: DependencyIdentity) -> Self {
+        Self(identity)
     }
 }
 
@@ -4635,10 +4649,13 @@ impl CatalogDependent for DependentOperatorClass {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some(class) = context.operator_class_definition(&self.0, &self.1) else {
+        let Some(class) = context.inner.catalog.class_dependency_definition(&self.0) else {
             return AnalysisError::raise_unexpected_input("dependent operator class is missing");
         };
-        let key = OperatorFamilyKey::new(class.family().qualified_name(), &self.1);
+        let id = class.id();
+        let name = class.qualified_name();
+        let method = class.access_method().to_owned();
+        let key = OperatorFamilyKey::new(class.family().qualified_name(), &method);
         // A family dropped by this plan must retain its complete pre-drop membership.
         if !source.removes_operator_family(&key) {
             let Some(mut family) = context.operator_family(&key).cloned() else {
@@ -4646,20 +4663,12 @@ impl CatalogDependent for DependentOperatorClass {
                     "dependent operator family is missing",
                 );
             };
-            family.remove_class_members(&self.0);
+            family.remove_class_members(&name, id);
             context.inner.catalog.store_operator_family(&family);
         }
-        let identity =
-            OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, &self.0, &self.1);
-        if let Some(extension) = context.extension_membership(&identity) {
-            let change =
-                ExtensionMembershipChange::removed(extension, &identity, source.source_span());
-            context.inner.catalog.apply_extension_membership(&change);
+        if let Some(id) = id {
+            context.remove_operator_class_binding(id, source.source_span());
         }
-        context
-            .inner
-            .catalog
-            .remove_operator_class(&self.0, &self.1);
         Ok(())
     }
 }
@@ -4677,15 +4686,10 @@ impl SchemaFileContext {
                     DependencyKind::Normal,
                     Arc::new(DependentView::new(id)),
                 )),
-                CascadeTarget::OperatorFamily(key, _) => {
-                    for class in action.operator_classes() {
-                        let method = key.method().to_owned();
-                        edges.push(DependencyRegistration::new(
-                            DependencyIdentity::OperatorClass(class.clone(), method.clone()),
-                            DependencyKind::Normal,
-                            Arc::new(DependentOperatorClass(class.clone(), method)),
-                        ));
-                    }
+                CascadeTarget::OperatorFamily(..) => {
+                    edges.extend(action.operator_class_dependencies().iter().cloned().map(
+                        |class| DependentOperatorClass::registration(class, DependencyKind::Normal),
+                    ));
                 }
             }
         }
@@ -5119,11 +5123,8 @@ impl SchemaFileContext {
         for dependency in self.exclusion_dependencies(index) {
             self.register_dependency(dependency, normal.clone());
         }
-        for name in index.operator_classes() {
-            self.register_dependency(
-                DependencyIdentity::OperatorClass(name.clone(), index.access_method().to_owned()),
-                normal.clone(),
-            );
+        for dependency in index.operator_class_dependencies() {
+            self.register_dependency(dependency, normal.clone());
         }
         if let Some(method) = self.access_method(index.access_method())
             && method.kind() == AccessMethodKind::Index
@@ -5402,6 +5403,7 @@ mod test_index_operator_classes {
         let class =
             DependencyIdentity::OperatorClass(FullName::with_schema("public", "c"), "btree".into());
         let index = DependencyIdentity::Index(context.get_index_impl(&name).unwrap().id());
+        let class = context.bind_type_dependency(&class);
         assert!(context.dependency_targets(&index).contains(&class));
         assert_eq!(context.registered_dependents(&class)[0].dependent(), &index);
         assert!(

@@ -12,7 +12,7 @@ use crate::{
             PendingSqliteForeignKeys,
             layered_map::{
                 CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
-                OperatorFamilyCatalog, dictionary::DictionaryCatalog,
+                OperatorClassCatalog, OperatorFamilyCatalog, dictionary::DictionaryCatalog,
                 routine_catalog::RoutineCatalog,
             },
         },
@@ -49,6 +49,9 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn operators(&self) -> Option<&OperatorCatalog> {
+        None
+    }
+    fn operator_class_catalog(&self) -> Option<&OperatorClassCatalog> {
         None
     }
     fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
@@ -168,6 +171,9 @@ impl FrozenBaseContext {
     }
     pub(super) fn operators(&self) -> Option<&OperatorCatalog> {
         self.0.operators()
+    }
+    pub(super) fn operator_class_catalog(&self) -> Option<&OperatorClassCatalog> {
+        self.0.operator_class_catalog()
     }
     pub(super) fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
         self.0.operator_families()
@@ -396,25 +402,25 @@ macro_rules! forward_catalog_reads {
 
             fn local_declared_cast(
                 &self,
-                source: &TypeReference,
-                target: &TypeReference,
+                source: &crate::sem::TypeReference,
+                target: &crate::sem::TypeReference,
             ) -> Option<&crate::catalog_objects::Cast> {
                 self.$catalog().local_declared_cast(source, target)
             }
 
             fn local_cast_is_removed(
                 &self,
-                source: &TypeReference,
-                target: &TypeReference,
+                source: &crate::sem::TypeReference,
+                target: &crate::sem::TypeReference,
             ) -> bool {
                 self.$catalog().local_cast_is_removed(source, target)
             }
 
-            fn local_cast_sources(&self) -> Vec<TypeReference> {
+            fn local_cast_sources(&self) -> Vec<crate::sem::TypeReference> {
                 self.$catalog().local_cast_sources()
             }
 
-            fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
+            fn local_cast_targets(&self, source: &crate::sem::TypeReference) -> Vec<crate::sem::TypeReference> {
                 self.$catalog().local_cast_targets(source)
             }
         }
@@ -792,8 +798,27 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().operator_registrations(operator)
             }
 
-            fn operator_classes(&self) -> Vec<&crate::sem::OperatorClassDefinition> {
-                self.$catalog().operator_classes()
+            fn operator_class_id(&self, name: &crate::names::FullName, method: &str) -> Option<crate::sem::OperatorClassId> {
+                self.$catalog().operator_class_id(name, method)
+            }
+
+            fn operator_class_by_id(&self, id: crate::sem::OperatorClassId) -> Option<&crate::sem::OperatorClassDefinition> {
+                self.$catalog().operator_class_by_id(id)
+            }
+
+            fn operator_class_defaults(
+                &self,
+                method: &str,
+                input: &crate::sem::TypeReference,
+            ) -> Vec<&crate::sem::OperatorClassDefinition> {
+                self.$catalog().operator_class_defaults(method, input)
+            }
+
+            fn operator_family_classes(
+                &self,
+                key: &crate::sem::OperatorFamilyKey,
+            ) -> Vec<&crate::sem::OperatorClassDefinition> {
+                self.$catalog().operator_family_classes(key)
             }
 
             fn operator_class_for_family_type(

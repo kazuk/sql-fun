@@ -8,9 +8,10 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateIndex,
         FromClause, IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId,
-        IndexStorageChange, IndexStorageParameter, IndexTargetBinding, PgBuiltInType,
-        ScalarAnalysisContext, SemAst, SemScalarExpr, SemanticVisitor, SortOrder, TypeReference,
-        WithClause, conflict_masters::OperatorClasses, create_index::IndexOperatorClass,
+        IndexStorageChange, IndexStorageParameter, IndexTargetBinding, OperatorClassDefinition,
+        PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr, SemanticVisitor, SortOrder,
+        TypeReference, WithClause, conflict_masters::OperatorClasses,
+        create_index::IndexOperatorClass,
     },
 };
 
@@ -21,7 +22,7 @@ use ::sql_fun_core::analysis_problem::{IndexProblem, IndexProblemKind};
 pub(crate) struct ConstraintIndex {
     id: IndexId,
     temporal: bool,
-    classes: Vec<Option<FullName>>,
+    classes: Vec<Option<Box<IndexOperatorClass>>>,
 }
 
 impl Default for ConstraintIndex {
@@ -63,12 +64,12 @@ impl ConstraintIndex {
         table: &ColumnCollection,
         context: &impl ParseContext,
     ) {
-        let classes = OperatorClasses::new(context.operator_classes());
         self.classes = keys
             .iter()
             .map(|name| {
                 let ty = table.get_column_def(name)?.get_type()?;
-                IndexElementWithOrder::default_for_type(ty, &classes, self.method(), context)
+                IndexElementWithOrder::default_for_type(ty, self.method(), context)
+                    .map(IndexOperatorClass::default_class)
             })
             .collect();
     }
@@ -76,20 +77,19 @@ impl ConstraintIndex {
     pub(crate) fn apply(&self, index: &mut CreateIndex) {
         index.set_access_method(self.method());
         for (key, class) in index.key_columns.0.iter_mut().zip(&self.classes) {
-            key.operator_class = class.clone().map(IndexOperatorClass::default_class);
+            key.operator_class.clone_from(class);
         }
     }
 }
 
 impl IndexElementWithOrder {
-    fn default_class(
+    fn default_class<'a>(
         &self,
-        classes: &OperatorClasses<'_>,
         method: &str,
-        context: &impl ParseContext,
-    ) -> Option<FullName> {
+        context: &'a impl ParseContext,
+    ) -> Option<&'a OperatorClassDefinition> {
         let ty = self.input_type()?;
-        Self::default_for_type(&ty, classes, method, context)
+        Self::default_for_type(&ty, method, context)
     }
 
     pub(crate) fn input_type(&self) -> Option<TypeReference> {
@@ -100,50 +100,46 @@ impl IndexElementWithOrder {
         }
     }
 
-    fn default_for_type(
+    fn default_for_type<'a>(
         ty: &TypeReference,
-        classes: &OperatorClasses<'_>,
         method: &str,
-        context: &impl ParseContext,
-    ) -> Option<FullName> {
+        context: &'a impl ParseContext,
+    ) -> Option<&'a OperatorClassDefinition> {
         let ty = ty.domain_base_type(context)?;
-        classes
-            .default_for(context, &ty, method)
-            .map(|(class, _)| class.qualified_name())
+        OperatorClasses::default_for(context, &ty, method).map(|(class, _)| class)
     }
 
     fn bind_operator_class(
         &mut self,
         syntax: &AstIndexExpression,
-        classes: &OperatorClasses<'_>,
         method: &str,
         context: &impl ParseContext,
     ) {
         self.operator_class = if syntax.operator_class().is_empty() {
-            self.default_class(classes, method, context)
+            self.default_class(method, context)
                 .map(IndexOperatorClass::default_class)
         } else {
             FullName::from_ast_name(syntax.operator_class())
                 .ok()
                 .map(|name| {
-                    IndexOperatorClass::explicit(context.lookup_operator_class(&name, method))
+                    IndexOperatorClass::explicit(
+                        context.lookup_operator_class(&name, method),
+                        method,
+                        context,
+                    )
                 })
         };
     }
 
-    fn has_default_class(
-        &self,
-        classes: &OperatorClasses<'_>,
-        method: &str,
-        context: &impl ParseContext,
-    ) -> bool {
+    fn has_default_class(&self, method: &str, context: &impl ParseContext) -> bool {
         let Some(binding) = &self.operator_class else {
             return false;
         };
         let Some(class) = binding.resolved_name() else {
             return false;
         };
-        self.default_class(classes, method, context).as_ref() == Some(class)
+        self.default_class(method, context)
+            .is_some_and(|default| default.qualified_name() == *class)
     }
 }
 
@@ -341,7 +337,6 @@ impl CreateIndex {
             Some(id) if ast.unique() => context.get_table_by_id(id),
             _ => None,
         };
-        let classes = OperatorClasses::new(context.operator_classes());
         for (syntax, key) in ast.keys().iter().zip(&mut self.key_columns.0) {
             key.nulls_first = syntax.nulls_first();
             key.options = IndexStorageParameter::from_ast_list(syntax.options())?.into();
@@ -350,7 +345,7 @@ impl CreateIndex {
             {
                 key.collation = Some(Box::new(context.lookup_collation(&name)));
             }
-            key.bind_operator_class(syntax, &classes, &self.access_method, context);
+            key.bind_operator_class(syntax, &self.access_method, context);
             if let Some((_, table)) = unique_table {
                 let column = match key.element.column_name() {
                     Some(name) => table.get_column_def(name),
@@ -359,7 +354,7 @@ impl CreateIndex {
                 self.nondefault_key_modifiers |=
                     Self::nondefault_key_modifiers(syntax, column, context)
                         || (!syntax.operator_class().is_empty()
-                            && !key.has_default_class(&classes, &self.access_method, context));
+                            && !key.has_default_class(&self.access_method, context));
             }
         }
         Ok(())

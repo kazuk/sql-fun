@@ -43,6 +43,7 @@ mod view_info;
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys, layered_map::dictionary::DictionaryCatalog,
 };
+use crate::sem::OperatorClassId;
 
 pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{
@@ -108,8 +109,9 @@ use crate::{
 use self::{
     layered_map::{
         CollationCatalog, EventTriggerCatalog, ExtensionCatalog, LanguageCatalog,
-        LargeObjectCatalog, LayeredCatalogMap, OperatorCatalog, OperatorFamilyCatalog, RuleCatalog,
-        TransformCatalog, TriggerCatalog, routine_catalog::RoutineCatalog,
+        LargeObjectCatalog, LayeredCatalogMap, OperatorCatalog, OperatorClassCatalog,
+        OperatorFamilyCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
+        routine_catalog::RoutineCatalog,
     },
     table_info::TableDefinitionCollection,
 };
@@ -198,8 +200,7 @@ pub(super) struct SchemaCatalog {
     text_search_configurations:
         std::collections::HashMap<FullName, Option<TextSearchConfigurationDefinition>>,
     text_search_dictionaries: DictionaryCatalog,
-    operator_classes: Vec<(FullName, OperatorClassDefinition)>,
-    removed_operator_classes: std::collections::HashSet<(FullName, String)>,
+    operator_classes: OperatorClassCatalog,
     registration_index: RegistrationIndex,
     operator_families: OperatorFamilyCatalog,
     internal_modes: std::collections::HashMap<InternalTriggerIdentity, ActivationMode>,
@@ -325,8 +326,7 @@ impl SchemaCatalog {
             text_search_parsers: Default::default(),
             text_search_configurations: Default::default(),
             text_search_dictionaries: DictionaryCatalog::new(base),
-            operator_classes: Default::default(),
-            removed_operator_classes: Default::default(),
+            operator_classes: OperatorClassCatalog::new(base),
             registration_index: Default::default(),
             operator_families: OperatorFamilyCatalog::new(base),
             internal_modes: Default::default(),
@@ -736,14 +736,31 @@ impl SchemaFileContext {
     pub(crate) fn apply_operator_family_removal(
         &mut self,
         family: &OperatorFamily,
-        classes: &[FullName],
+        classes: &[DependencyIdentity],
+        source: Option<&SourcePathWithSpan>,
     ) {
-        for name in classes {
-            self.inner
-                .catalog
-                .remove_operator_class(name, family.key().method());
+        for class in classes {
+            if let DependencyIdentity::BoundOperatorClass(id) = class {
+                self.remove_operator_class_binding(*id, source);
+            }
         }
         self.inner.catalog.store_operator_family(family);
+    }
+
+    fn remove_operator_class_binding(
+        &mut self,
+        id: OperatorClassId,
+        source: Option<&SourcePathWithSpan>,
+    ) {
+        let member = OwnershipIdentity::OperatorClass(id);
+        if let Some(extension) = self.extension_membership(&member) {
+            let change = ExtensionMembershipChange::removed(extension, &member, source);
+            self.inner.catalog.apply_extension_membership(&change);
+        }
+        self.inner
+            .catalog
+            .clear_dependencies(&DependencyIdentity::BoundOperatorClass(id));
+        self.inner.catalog.operator_classes.remove(id, source);
     }
 
     pub(crate) fn remove_operator(
@@ -1005,15 +1022,59 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
         entries
     }
 
-    fn operator_classes(&self) -> Vec<&OperatorClassDefinition> {
+    fn operator_class_id(&self, name: &FullName, method: &str) -> Option<OperatorClassId> {
+        self.operator_classes.id(name, method)
+    }
+
+    fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClassDefinition> {
+        self.operator_classes.by_id(id)
+    }
+
+    fn operator_class_defaults(
+        &self,
+        method: &str,
+        input: &TypeReference,
+    ) -> Vec<&OperatorClassDefinition> {
+        let bound = if let TypeReference::Unresolved(_) = input
+            && let Some(name) = input.full_name()
+            && let Some(id) = self.type_id_impl(name)
+            && let Some(array) = input.is_array()
+        {
+            TypeReference::bound(id, array)
+        } else {
+            input.clone()
+        };
+        let nominal = self.parent_operand(&bound);
+        let unresolved = if bound != *input { Some(input) } else { None };
         self.operator_classes
+            .defaults(method, &bound)
+            .chain(
+                unresolved
+                    .into_iter()
+                    .flat_map(|input| self.operator_classes.defaults(method, input)),
+            )
+            .chain(
+                self.base
+                    .operator_class_defaults(method, &nominal)
+                    .into_iter()
+                    .filter(|class| !self.operator_classes.shadows(class)),
+            )
+            .collect()
+    }
+
+    fn operator_family_classes(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClassDefinition> {
+        self.registered_dependents(&DependencyIdentity::OperatorFamily(key.clone()))
             .iter()
-            .map(|(_, class)| class)
-            .chain(self.base.operator_classes().into_iter().filter(|class| {
-                !self
-                    .removed_operator_classes
-                    .contains(&(class.qualified_name(), class.access_method().to_owned()))
-            }))
+            .filter_map(|edge| self.class_dependency_definition(edge.dependent()))
+            .filter(|class| class.belongs_to(key))
+            .chain(
+                self.base
+                    .operator_family_classes(key)
+                    .into_iter()
+                    .filter(|class| {
+                        class.is_system_required() && !self.operator_classes.shadows(class)
+                    }),
+            )
             .collect()
     }
 
@@ -1022,20 +1083,16 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
         key: &OperatorFamilyKey,
         typ: &TypeReference,
     ) -> Option<&OperatorClassDefinition> {
-        self.operator_classes()
+        self.operator_family_classes(key)
             .into_iter()
-            .filter(|class| {
-                class.belongs_to(key) && self.same_catalog_type(&class.input_reference(), typ)
-            })
+            .filter(|class| self.same_catalog_type(&class.input_reference(), typ))
             .min_by(|left, right| (left.name(), left.schema()).cmp(&(right.name(), right.schema())))
     }
 
     fn has_default_operator_class(&self, method: &str, typ: &TypeReference) -> bool {
-        self.operator_classes().into_iter().any(|class| {
-            class.default()
-                && class.access_method() == method
-                && self.same_catalog_type(&class.input_reference(), typ)
-        })
+        self.operator_class_defaults(method, typ)
+            .into_iter()
+            .any(|class| self.same_catalog_type(&class.input_reference(), typ))
     }
 
     fn operator_family(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
@@ -1044,15 +1101,17 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
 }
 
 impl SchemaCatalog {
-    fn remove_operator_class(&mut self, name: &FullName, method: &str) {
-        self.operator_classes
-            .retain(|(key, class)| class.access_method() != method || key != name);
-        self.removed_operator_classes
-            .insert((name.clone(), method.to_owned()));
-        self.clear_dependency_sources(&DependencyIdentity::OperatorClass(
-            name.clone(),
-            method.to_owned(),
-        ));
+    fn class_dependency_definition(
+        &self,
+        identity: &DependencyIdentity,
+    ) -> Option<&OperatorClassDefinition> {
+        match identity {
+            DependencyIdentity::BoundOperatorClass(id) => self.operator_classes.by_id(*id),
+            DependencyIdentity::OperatorClass(name, method) => {
+                self.operator_class_definition(name, method)
+            }
+            _ => None,
+        }
     }
 
     fn clear_operator_family_registrations(&mut self, key: &OperatorFamilyKey) {
@@ -1115,14 +1174,9 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         class: &OperatorClassDefinition,
         family: &OperatorFamily,
     ) -> Self {
-        let dependent = DependencyIdentity::OperatorClass(
-            FullName::with_schema(class.schema(), class.name()),
-            class.access_method().to_owned(),
-        );
-        let action = Arc::new(DependentOperatorClass::new(
-            class.qualified_name(),
-            class.access_method().to_owned(),
-        ));
+        let id = self.inner.catalog.operator_classes.insert(class.clone());
+        let dependent = DependencyIdentity::BoundOperatorClass(id);
+        let action = Arc::new(DependentOperatorClass::new(dependent.clone()));
         let edge =
             DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action.clone());
         for reference in class.declared_type_references() {
@@ -1137,16 +1191,10 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
             DependencyIdentity::OperatorFamily(family.key().clone()),
             DependencyRegistration::new(dependent, DependencyKind::Owned, action),
         );
-        self.record_extension_member(&OwnershipIdentity::with_access_method(
-            ObjectKind::OPERATOR_CLASS,
-            &class.qualified_name(),
-            class.access_method(),
-        ));
-        self.inner
-            .catalog
-            .operator_classes
-            .push((class.qualified_name(), class.clone()));
-        self.publish_operator_family(family)
+        self.record_extension_member(&OwnershipIdentity::OperatorClass(id));
+        let mut family = family.clone();
+        family.bind_class_members(&class.qualified_name(), id);
+        self.publish_operator_family(&family)
     }
 
     fn publish_operator_family(mut self, family: &OperatorFamily) -> Self {
@@ -1419,8 +1467,12 @@ mod generated_inventory {
         let base = test_helpers::heavy::exclusion_operator_catalog()?;
         let name = test_helpers::name("ex");
         let index = DependencyIdentity::Index(base.get_index_impl(&name).unwrap().id());
-        let class =
-            DependencyIdentity::OperatorClass(test_helpers::name("custom_ops"), "btree".into());
+        let class = base
+            .catalog()
+            .bind_type_dependency(&DependencyIdentity::OperatorClass(
+                test_helpers::name("custom_ops"),
+                "btree".into(),
+            ));
         assert!(base.catalog().dependency_targets(&index).contains(&class));
         let base = base.freeze();
         let removed = test_helpers::apply(
@@ -1937,9 +1989,6 @@ impl SchemaCatalog {
                 identity.name(),
             );
         });
-        for (name, class) in &self.operator_classes {
-            visit(NamedCatalogKind::OperatorClass(class.access_method()), name);
-        }
         self.operator_families
             .visit_local(|key| visit(NamedCatalogKind::OperatorFamily(key.method()), key.name()));
     }
@@ -1985,6 +2034,7 @@ impl BaseParseContext for SchemaCatalog {
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);
         self.foreign_data_wrappers.list(visit);
+        self.operator_classes.list(visit);
         self.types.visit_listed_types(visit);
     }
 
@@ -1993,6 +2043,11 @@ impl BaseParseContext for SchemaCatalog {
             && reference
                 .full_name()
                 .is_some_and(|name| self.type_name_is_masked(name))
+        {
+            return &[];
+        }
+        if let DependencyIdentity::OperatorClass(name, method) = dependent
+            && self.operator_classes.get(name, method).is_none()
         {
             return &[];
         }
@@ -2011,6 +2066,11 @@ impl BaseParseContext for SchemaCatalog {
             && reference
                 .full_name()
                 .is_some_and(|name| self.type_name_is_masked(name))
+        {
+            return &[];
+        }
+        if let DependencyIdentity::OperatorClass(name, method) = target
+            && self.operator_classes.get(name, method).is_none()
         {
             return &[];
         }
@@ -3423,22 +3483,7 @@ impl ConflictInfoRead for SchemaCatalog {
         name: &FullName,
         method: &str,
     ) -> Option<&OperatorClassDefinition> {
-        if let Some((_, class)) = self
-            .operator_classes
-            .iter()
-            .find(|(key, class)| key == name && class.access_method() == method)
-        {
-            Some(class)
-        } else {
-            if self
-                .removed_operator_classes
-                .contains(&(name.clone(), method.to_owned()))
-            {
-                None
-            } else {
-                self.base.operator_class_definition(name, method)
-            }
-        }
+        self.operator_classes.get(name, method)
     }
     fn lookup_sqlite_collation(&self, name: &FullName) -> CatalogNameLookup {
         self.base.lookup_sqlite_collation(name)

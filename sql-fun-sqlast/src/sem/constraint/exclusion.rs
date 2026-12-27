@@ -1,7 +1,7 @@
 use crate::{
     ast::{ColumnConstraint, Index as AstIndex, Name, TableConstraint},
     catalog_objects::{Index, Table},
-    context::IndexInfoRead,
+    context::{IndexInfoRead, dependency::DependencyIdentity},
     names::{ColumnName, ConstraintName, FullName, LocalName, OperatorName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnRename, Constraint, CreateIndex,
@@ -81,7 +81,7 @@ impl<'a> PartitionComparison<'a> {
         partition: &'a SemScalarExpr,
         method: &str,
         collation: Option<&'a FullName>,
-        class: Option<&FullName>,
+        class: Option<DependencyIdentity>,
     ) -> Option<Self> {
         let column = partition.index_column_name()?;
         let definition = table.find_column(column, false)?;
@@ -89,7 +89,7 @@ impl<'a> PartitionComparison<'a> {
         let equality = OperatorLookupService::new(context).partition_equality(
             &partition.get_type()?,
             method,
-            class,
+            class.as_ref(),
         )?;
         Some(Self {
             column,
@@ -184,8 +184,10 @@ impl ExclusionConstraint {
         let Some(strategy) = table.partition_strategy_kind() else {
             return true;
         };
-        for (partition, (collation, class)) in
-            table.partition_keys().zip(table.partition_key_modifiers())
+        for ((partition, (collation, _)), class) in table
+            .partition_keys()
+            .zip(table.partition_key_modifiers())
+            .zip(table.partition_class_dependencies())
         {
             let Some(required) = PartitionComparison::resolve(
                 context,

@@ -32,6 +32,20 @@ pub(super) fn class_id(name: &FullName, method: &str) -> String {
     )
 }
 
+pub(super) fn reference_id(
+    catalog: &dyn BaseParseContext,
+    identity: &DependencyIdentity,
+) -> Option<String> {
+    match identity {
+        DependencyIdentity::BoundOperatorClass(id) => {
+            let class = catalog.operator_class_by_id(*id)?;
+            Some(class_id(&class.qualified_name(), class.access_method()))
+        }
+        DependencyIdentity::OperatorClass(name, method) => Some(class_id(name, method)),
+        _ => None,
+    }
+}
+
 pub(super) struct OperatorClassTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,

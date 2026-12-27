@@ -13,7 +13,7 @@ use crate::{
             dependency::DependentNamedType,
             layered_map::{
                 CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
-                OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
+                OperatorClassCatalog, OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
         },
@@ -269,6 +269,9 @@ impl FrozenCatalog for SchemaCatalog {
 
     fn operators(&self) -> Option<&OperatorCatalog> {
         Some(&self.operators)
+    }
+    fn operator_class_catalog(&self) -> Option<&OperatorClassCatalog> {
+        Some(&self.operator_classes)
     }
     fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
         Some(&self.operator_families)

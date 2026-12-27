@@ -6,6 +6,7 @@ pub(in crate::context) mod fdw;
 mod language;
 mod large_object;
 mod operator;
+mod operator_class;
 mod operator_family;
 pub(in crate::context) mod routine_catalog;
 mod rule;
@@ -17,8 +18,8 @@ pub(in crate::context) mod user_mapping;
 
 pub(in crate::context) use self::{
     collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,
-    operator::OperatorCatalog, operator_family::OperatorFamilyCatalog, rule::RuleUpdates,
-    trigger::TriggerUpdates,
+    operator::OperatorCatalog, operator_class::OperatorClassCatalog,
+    operator_family::OperatorFamilyCatalog, rule::RuleUpdates, trigger::TriggerUpdates,
 };
 pub(crate) use self::{
     event_trigger::EventTriggerCatalog, large_object::LargeObjectCatalog, rule::RuleCatalog,

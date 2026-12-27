@@ -431,6 +431,10 @@ directly:
 
 ## Review Guidelines
 
+- For every changed file, compare its module/file name and intended
+  responsibility against the added or modified code. Treat implementation
+  details belonging to another module or type as responsibility violations and
+  report them as review findings.
 - When reviewing scripts under this repository, assume the contributor
   environment described in `CONTRIBUTING.md#Getting-Started` is already active.
   Do not report missing setup for environment values or tools established by

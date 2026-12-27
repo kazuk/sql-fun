@@ -5,7 +5,8 @@ use std::sync::Arc;
 use crate::{
     catalog_objects::TextSearchParser,
     context::{
-        ExtensionInfoRead, TextSearchParserInfoRead, TextSearchParserInfoWrite,
+        ExtensionInfoRead, TextSearchParserDeletion, TextSearchParserInfoRead,
+        TextSearchParserInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -14,8 +15,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, SourcePathWithSpan,
-        TextSearchParserDefinition, TextSearchParserId,
+        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, TextSearchParserDefinition,
+        TextSearchParserId,
     },
 };
 
@@ -28,10 +29,7 @@ impl TextSearchParserInfoRead for SchemaCatalog {
         self.text_search_parsers.by_id(id)
     }
 
-    fn deleted_text_search_parser(
-        &self,
-        name: &FullName,
-    ) -> Option<(&TextSearchParser, &Option<SourcePathWithSpan>)> {
+    fn deleted_text_search_parser(&self, name: &FullName) -> Option<TextSearchParserDeletion<'_>> {
         self.text_search_parsers.deleted(name)
     }
 }
@@ -83,17 +81,17 @@ impl CatalogDependent for DependentTextSearchParser {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
+        context
+            .inner
+            .catalog
+            .text_search_parsers
+            .remove(self.0, source.source_span())?;
         let member = OwnershipIdentity::text_search_parser(self.0);
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        context
-            .inner
-            .catalog
-            .text_search_parsers
-            .remove(self.0, source.source_span());
         Ok(())
     }
 }
@@ -108,7 +106,10 @@ mod tests {
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
-        sem::{OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure, TypeReference},
+        sem::{
+            AnalysisError, OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure,
+            TypeReference,
+        },
         test_helpers,
         test_helpers::{TestParseContext, apply_ownership_sql},
     };
@@ -346,9 +347,9 @@ mod tests {
         assert_clean(&removed);
         assert!(removed.text_search_parser(&moved).is_none());
         assert!(removed.text_search_parser_by_id(id).is_none());
-        let (deleted, source) = removed.deleted_text_search_parser(&moved).unwrap();
-        assert_eq!(deleted.id(), id);
-        assert!(source.is_some());
+        let deletion = removed.deleted_text_search_parser(&moved).unwrap();
+        assert_eq!(deletion.definition().id(), id);
+        assert!(deletion.source().is_some());
         assert_eq!(removed.extension_membership(&member), None);
         assert!(removed.direct_dependencies(&parser).is_empty());
         assert!(removed.direct_dependents(&parser).is_empty());
@@ -364,10 +365,14 @@ mod tests {
         let removed = removed.freeze();
         let recreated = test_helpers::schema_creation_child(removed);
         assert_eq!(
-            recreated.deleted_text_search_parser(&moved).unwrap().0.id(),
+            recreated
+                .deleted_text_search_parser(&moved)
+                .unwrap()
+                .definition()
+                .id(),
             id
         );
-        let recreated = test_helpers::apply(
+        let mut recreated = test_helpers::apply(
             recreated,
             &format!("CREATE TEXT SEARCH PARSER moved.tokens ({OPTIONS});"),
         )?;
@@ -381,6 +386,14 @@ mod tests {
         assert!(recreated.text_search_parser_by_id(id).is_none());
         assert!(recreated.deleted_text_search_parser(&moved).is_none());
         assert!(recreated.direct_dependencies(&parser).is_empty());
+        assert!(matches!(
+            recreated.inner.catalog.text_search_parsers.remove(id, None),
+            Err(AnalysisError::UnexpectedInput(_))
+        ));
+        assert_eq!(
+            recreated.text_search_parser(&moved).unwrap().id(),
+            replacement
+        );
 
         assert_eq!(
             parent.text_search_parser_by_id(id).unwrap().name(),

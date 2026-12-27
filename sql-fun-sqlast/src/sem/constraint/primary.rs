@@ -6,7 +6,9 @@ use ::sql_fun_core::IVec;
 
 use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
-    sem::{AnalysisError, CreateIndex, ImplicitChange, create_index::IndexElementCollection},
+    sem::{
+        AnalysisError, CreateIndex, ImplicitChange, IndexId, create_index::IndexElementCollection,
+    },
 };
 
 /// analyzed primary key constraint
@@ -23,6 +25,11 @@ pub struct PrimaryKeyConstraint {
 impl PrimaryKeyConstraint {
     pub(super) fn bind_index(&mut self, table: &ColumnCollection, context: &impl ParseContext) {
         self.index.bind(&self.keys, table, context);
+    }
+
+    pub(super) fn bind_partition_index(&mut self, name: &str, id: IndexId, parent: IndexId) {
+        self.rename(name);
+        self.index.bind_partition(id, parent);
     }
 
     pub(super) fn rename(&mut self, name: &str) {

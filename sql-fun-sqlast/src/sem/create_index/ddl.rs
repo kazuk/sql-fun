@@ -22,6 +22,7 @@ use ::sql_fun_core::analysis_problem::{IndexProblem, IndexProblemKind};
 pub(crate) struct ConstraintIndex {
     id: IndexId,
     temporal: bool,
+    partition_parent: Option<IndexId>,
     classes: Vec<Option<Box<IndexOperatorClass>>>,
 }
 
@@ -30,12 +31,18 @@ impl Default for ConstraintIndex {
         Self {
             id: IndexId::next(),
             temporal: false,
+            partition_parent: None,
             classes: Vec::new(),
         }
     }
 }
 
 impl ConstraintIndex {
+    pub(crate) const fn bind_partition(&mut self, id: IndexId, parent: IndexId) {
+        self.id = id;
+        self.partition_parent = Some(parent);
+    }
+
     pub(crate) const fn id(&self) -> IndexId {
         self.id
     }
@@ -76,6 +83,9 @@ impl ConstraintIndex {
 
     pub(crate) fn apply(&self, index: &mut CreateIndex) {
         index.set_access_method(self.method());
+        if let Some(parent) = self.partition_parent {
+            index.attach_to_index(parent);
+        }
         for (key, class) in index.key_columns.0.iter_mut().zip(&self.classes) {
             key.operator_class.clone_from(class);
         }

@@ -20,7 +20,7 @@ use crate::{
             pending_sqlite_foreign_keys::PendingSqliteForeignKeyIndex,
         },
     },
-    names::{ColumnName, ConstraintName, FullName, LocalName, TableName},
+    names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
         ActivationOutcome, AlterForeignTable, AlterObjSubCommand, AlterTable, AnalysisError,
         AnalysisProblem, ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome,
@@ -977,7 +977,7 @@ impl SchemaFileContext {
         for index in indexes {
             if attach {
                 let constraint = match index.owning_constraint() {
-                    Some(name) => parent.constraint(name),
+                    Some(name) => parent.catalog_constraint(name),
                     None => None,
                 };
                 self.attach_partition_index(&index, child, constraint)?;
@@ -1216,39 +1216,9 @@ impl SchemaFileContext {
         let (table, _) = self
             .get_table_by_id(child.id())
             .expect("registered partition");
-        let keys = index
-            .key_column_names()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("_");
-        let stem = match constraint {
-            Some(Constraint::PrimaryKey(_)) => format!("{}_pkey", table.local_name()),
-            Some(Constraint::Unique(_)) => format!("{}_{}_key", table.local_name(), keys),
-            _ => format!(
-                "{}_{}_idx",
-                table.local_name(),
-                if keys.is_empty() { "expr" } else { &keys }
-            ),
-        };
-        let mut suffix = 0;
-        let name = loop {
-            let local = if suffix == 0 {
-                stem.clone()
-            } else {
-                format!("{stem}{suffix}")
-            };
-            let candidate = FullName::new(
-                &table.catalog().cloned(),
-                &table.schema().cloned(),
-                &LocalName::from(local.as_str()),
-            );
-            if self.get_index_impl(&candidate).is_none()
-                && self.resolve_relation_name(&candidate).is_none()
-            {
-                break candidate;
-            }
-            suffix += 1;
-        };
+        let name = index.partition_name(table, constraint, self, |name| {
+            child.catalog_constraint(name.name().as_str()).is_some()
+        });
         let copy = index.for_partition(child, &name, self)?;
         if let Some(mut existing) = self
             .indexes_for_table_id(child.id())
@@ -1262,12 +1232,114 @@ impl SchemaFileContext {
             return Ok(existing);
         }
         if let Some(mut key) = constraint.cloned() {
-            key.rename_index_backed_constraint(name.name().as_str());
+            if !key.bind_partition_index(name.name().as_str(), copy.id(), index.id()) {
+                key.rename_index_backed_constraint(name.name().as_str());
+            }
             child.record_declared_constraint(&key)?;
         }
         self.store_created_index(&copy)?;
         Ok(copy)
     }
+}
+
+#[cfg(test)]
+mod test_partition_key_indexes {
+    use crate::{
+        context::{
+            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
+            dependency::DependencyIdentity,
+        },
+        test_helpers::{self, apply_ownership_sql},
+    };
+
+    #[rstest::rstest]
+    #[case::primary(
+        "PRIMARY KEY (id)",
+        "REFERENCES p",
+        "c_pkey",
+        "ALTER TABLE p RENAME CONSTRAINT parent_key TO renamed_key"
+    )]
+    #[case::unique(
+        "UNIQUE (id)",
+        "REFERENCES p(id)",
+        "c_id_key",
+        "ALTER INDEX parent_key RENAME TO renamed_key"
+    )]
+    fn keeps_parent_and_partition_key_identities(
+        #[case] key: &str,
+        #[case] reference: &str,
+        #[case] child_name: &str,
+        #[case] rename: &str,
+    ) -> testresult::TestResult {
+        let parent_name = test_helpers::name("parent_key");
+        let child_name = test_helpers::name(child_name);
+        let renamed = test_helpers::name("renamed_key");
+        let p = test_helpers::name("p");
+        let c = test_helpers::name("c");
+        let base = test_helpers::schema(&[&format!(
+            "CREATE TABLE p(id integer, CONSTRAINT parent_key {key}) PARTITION BY RANGE(id)"
+        )])?
+        .freeze();
+        let parent_id = base.get_index_impl(&parent_name).unwrap().id();
+        let partition = apply_ownership_sql(
+            test_helpers::child(&base),
+            "CREATE TABLE c PARTITION OF p DEFAULT",
+        )?
+        .into_context()
+        .freeze();
+        let fk = format!("CREATE TABLE r(id integer, CONSTRAINT fk FOREIGN KEY (id) {reference})");
+        let context = apply_ownership_sql(test_helpers::child(&partition), &fk)?.into_context();
+        let referencing = context.get_table_impl(&test_helpers::name("r")).unwrap();
+        let fk = referencing.foreign_keys().next().unwrap();
+        assert_eq!(fk.supporting_index_id(), Some(parent_id));
+        let fk_identity = DependencyIdentity::Constraint(referencing.id(), "fk".into());
+        let child_id = partition.get_index_impl(&child_name).unwrap().id();
+        assert_ne!(parent_id, child_id);
+
+        let after = apply_ownership_sql(context, rename)?
+            .into_context()
+            .freeze();
+        for (layer, owner) in [(&partition, &parent_name), (&after, &renamed)] {
+            let parent = layer.get_index_by_id(parent_id).unwrap();
+            let child = layer.get_index_by_id(child_id).unwrap();
+            assert_eq!(layer.get_index_impl(owner).unwrap().id(), parent_id);
+            assert_eq!(layer.get_index_impl(&child_name).unwrap().id(), child_id);
+            assert_eq!(parent.owning_constraint(), Some(owner.name().as_str()));
+            assert_eq!(child.owning_constraint(), Some(child_name.name().as_str()));
+            assert_eq!(child.partition_parent(), Some(&parent_id));
+            let table = layer.get_table_impl(&c).unwrap();
+            assert_eq!(layer.indexes_for_table_id(table.id()).len(), 1);
+            for (index, table, name) in [(parent_id, &p, owner), (child_id, &c, &child_name)] {
+                let table = layer.get_table_impl(table).unwrap();
+                let declared = table.declared_indexes(table.name().full_name())?;
+                assert_eq!(declared.len(), 1);
+                assert_eq!(declared[0].id(), index);
+                let constraint =
+                    DependencyIdentity::Constraint(table.id(), name.name().as_str().into());
+                assert!(
+                    layer
+                        .dependency_targets(&DependencyIdentity::Index(index))
+                        .contains(&constraint)
+                );
+            }
+            assert!(
+                layer
+                    .dependency_targets(&DependencyIdentity::Index(child_id))
+                    .contains(&DependencyIdentity::Index(parent_id))
+            );
+        }
+        assert!(base.get_index_by_id(child_id).is_none());
+        assert!(after.get_index_impl(&parent_name).is_none());
+        assert!(
+            after
+                .dependency_targets(&fk_identity)
+                .contains(&DependencyIdentity::Index(parent_id))
+        );
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     fn sync_associations(&mut self, table: &Table, previous: Option<&Table>) {
         let child = DependencyIdentity::Table(table.id());
         let old = previous.map_or(&[][..], Table::parents);

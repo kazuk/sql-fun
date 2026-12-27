@@ -1,9 +1,9 @@
 use crate::{
     catalog_objects::Table,
     context::{ParseContext, dependency::DependencyIdentity},
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, ColumnRename, CreateIndex, ForeignKeyCandidate,
+        AnalysisError, ColumnDrop, ColumnRename, Constraint, CreateIndex, ForeignKeyCandidate,
         IndexAdoptionRejection, IndexElementWithOrder, IndexId, IndexStorageValue,
         IndexTargetBinding, InsertConflict, SemScalarExpr, SemanticVisitor, SourcePathWithSpan,
     },
@@ -38,6 +38,49 @@ impl Index {
     pub(crate) fn matches_partition_index(&self, other: &Self) -> bool {
         self.0.matches_partition_index(&other.0)
     }
+    pub(crate) fn partition_name(
+        &self,
+        table: &FullName,
+        constraint: Option<&Constraint>,
+        context: &impl ParseContext,
+        occupied: impl Fn(&FullName) -> bool,
+    ) -> FullName {
+        let keys = self
+            .key_column_names()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("_");
+        let stem = match constraint {
+            Some(Constraint::PrimaryKey(_)) => format!("{}_pkey", table.local_name()),
+            Some(Constraint::Unique(_)) => format!("{}_{}_key", table.local_name(), keys),
+            _ => format!(
+                "{}_{}_idx",
+                table.local_name(),
+                if keys.is_empty() { "expr" } else { &keys }
+            ),
+        };
+        for suffix in 0.. {
+            let local = if suffix == 0 {
+                stem.clone()
+            } else {
+                format!("{stem}{suffix}")
+            };
+            let candidate = FullName::new(
+                &table.catalog().cloned(),
+                &table.schema().cloned(),
+                &LocalName::from(local.as_str()),
+            );
+            if &candidate != table
+                && !occupied(&candidate)
+                && context.get_index_impl(&candidate).is_none()
+                && context.resolve_relation_name(&candidate).is_none()
+            {
+                return candidate;
+            }
+        }
+        unreachable!()
+    }
+
     pub(crate) fn for_partition(
         &self,
         child: &Table,

@@ -636,6 +636,7 @@ impl CreateTable {
             names.reserve(check.name());
         }
         table.resolve_declared_keys(ast, context)?;
+        table.inherit_partition_keys(context, names)?;
         Self::resolve_ast_foreign_keys(ast, context, &mut table)?;
         if context.dialect() == AstDialect::postgres() {
             table.resolve_postgres_foreign_key_indexes(ast, context)?;

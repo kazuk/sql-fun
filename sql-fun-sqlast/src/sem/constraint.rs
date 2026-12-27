@@ -19,7 +19,7 @@ use crate::{
     sem::{
         AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ImplicitChange,
-        ParseContext, SemanticVisitor, SemanticVisitorMut, TableExpression,
+        IndexId, ParseContext, SemanticVisitor, SemanticVisitorMut, TableExpression,
     },
 };
 use std::collections::HashMap;
@@ -286,6 +286,20 @@ impl Constraint {
             _ => return AnalysisError::raise_unexpected_input("index-backed constraint rename"),
         }
         Ok(())
+    }
+
+    pub(crate) fn bind_partition_index(
+        &mut self,
+        name: &str,
+        id: IndexId,
+        parent: IndexId,
+    ) -> bool {
+        match self {
+            Self::PrimaryKey(key) => key.bind_partition_index(name, id, parent),
+            Self::Unique(key) => key.bind_partition_index(name, id, parent),
+            _ => return false,
+        }
+        true
     }
 
     pub(crate) fn rename_index_backed_constraint(&mut self, name: &str) -> bool {

@@ -64,7 +64,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{
         AccessMethod, Cast, ForeignTable, Function, Index, Language, Operator, Rule, Schema,
-        Sequence, Table, Trigger, View,
+        Sequence, Table, TextSearchParser, Trigger, View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
@@ -96,10 +96,10 @@ use crate::{
         OperatorLinks, OverloadVariant as SemOverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
         RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
-        TextSearchConfigurationDefinition, TextSearchParserDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, TypeReferences, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
-        infer_from_catalog, lookup_collation as conflict_masters_lookup_collation,
+        TextSearchConfigurationDefinition, TextSearchTemplateDefinition, TriggerIdentity,
+        TypeReference, TypeReferences, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewMergeSupport, ViewUpdateSupport, infer_from_catalog,
+        lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class,
         problem::{CreationProblem, TriggerProblem},
     },
@@ -192,7 +192,7 @@ pub(super) struct SchemaCatalog {
     base: FrozenBaseContext,
     access_methods: std::collections::HashMap<String, Option<AccessMethod>>,
     conversions: conversion_info::ConversionLayer,
-    text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParserDefinition>>,
+    text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParser>>,
     text_search_templates:
         std::collections::HashMap<FullName, Option<TextSearchTemplateDefinition>>,
     text_search_configurations:

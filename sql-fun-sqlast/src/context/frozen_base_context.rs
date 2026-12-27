@@ -858,7 +858,7 @@ macro_rules! forward_catalog_reads {
             fn text_search_parser(
                 &self,
                 name: &crate::names::FullName,
-            ) -> Option<&crate::sem::TextSearchParserDefinition> {
+            ) -> Option<&crate::catalog_objects::TextSearchParser> {
                 self.$catalog().text_search_parser(name)
             }
         }

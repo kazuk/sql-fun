@@ -1,9 +1,9 @@
-use crate::{names::FullName, sem::TextSearchParserDefinition};
+use crate::{catalog_objects::TextSearchParser, names::FullName, sem::TextSearchParserDefinition};
 
 /// Reads from the effective text search parser catalog.
 pub trait TextSearchParserInfoRead {
-    /// Look up an text search parser by its qualified name.
-    fn text_search_parser(&self, _name: &FullName) -> Option<&TextSearchParserDefinition> {
+    /// Look up a text search parser by its qualified name.
+    fn text_search_parser(&self, _name: &FullName) -> Option<&TextSearchParser> {
         None
     }
 }

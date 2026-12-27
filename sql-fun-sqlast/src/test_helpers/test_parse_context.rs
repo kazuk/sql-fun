@@ -6,7 +6,7 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Function, Index, Operator, Rule, Sequence, Table, Trigger, Type, View,
+        Function, Index, Operator, Rule, Sequence, Table, TextSearchParser, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -60,7 +60,7 @@ pub struct TestContext<Constraints> {
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     access_methods: HashMap<String, AccessMethod>,
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
-    text_search_parsers: HashMap<FullName, TextSearchParserDefinition>,
+    text_search_parsers: HashMap<FullName, TextSearchParser>,
     text_search_configurations: HashMap<FullName, TextSearchConfigurationDefinition>,
     text_search_dictionaries: DictionaryCatalog,
     event_triggers: EventTriggerCatalog,
@@ -676,7 +676,7 @@ impl<Constraints> crate::context::TextSearchTemplateInfoRead for TestContext<Con
 }
 
 impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Constraints> {
-    fn text_search_parser(&self, name: &FullName) -> Option<&TextSearchParserDefinition> {
+    fn text_search_parser(&self, name: &FullName) -> Option<&TextSearchParser> {
         self.text_search_parsers.get(name)
     }
 }
@@ -729,8 +729,9 @@ impl crate::context::TextSearchTemplateInfoWrite for TestParseContext {
 
 impl crate::context::TextSearchParserInfoWrite for TestParseContext {
     fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
+        let parser = TextSearchParser::from_definition(definition, &self);
         self.text_search_parsers
-            .insert(definition.name().to_owned(), definition.clone());
+            .insert(parser.name().clone(), parser);
         self
     }
 }

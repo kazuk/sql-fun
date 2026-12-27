@@ -394,6 +394,26 @@ impl Table {
     ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {
         self.0.catalog_foreign_keys()
     }
+    pub(crate) fn bind_pending_sqlite_foreign_key(
+        &mut self,
+        identity: &str,
+        parent: &FullName,
+        id: TableId,
+    ) -> bool {
+        self.0.bind_pending_sqlite_foreign_key(identity, parent, id)
+    }
+
+    pub(crate) fn bind_pending_sqlite_inline_foreign_key(
+        &mut self,
+        name: Option<&str>,
+        slot: Option<usize>,
+        parent: &FullName,
+        id: TableId,
+    ) -> bool {
+        self.0
+            .bind_pending_sqlite_inline_foreign_key(name, slot, parent, id)
+    }
+
     pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {
         self.0.remove_catalog_foreign_key(identity)
     }

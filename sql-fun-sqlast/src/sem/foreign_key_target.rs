@@ -128,6 +128,7 @@ impl<'a> ForeignKeyIndexScope<'a> {
 pub(crate) enum ForeignKeyTarget {
     #[default]
     Unresolved,
+    PendingSqlite(Box<NamesFullName>),
     Bound(TableId),
 }
 
@@ -139,8 +140,41 @@ impl ForeignKeyTarget {
     pub(crate) const fn id(&self) -> Option<TableId> {
         match self {
             Self::Bound(id) => Some(*id),
-            Self::Unresolved => None,
+            Self::Unresolved | Self::PendingSqlite(_) => None,
         }
+    }
+
+    pub(crate) fn pending_sqlite_name(&self) -> Option<&NamesFullName> {
+        match self {
+            Self::PendingSqlite(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn bind_pending_sqlite(&mut self, name: &NamesFullName, id: TableId) -> bool {
+        if self.pending_sqlite_name() != Some(name) {
+            return false;
+        }
+        *self = Self::Bound(id);
+        true
+    }
+
+    fn sqlite_lookup(
+        owner: &NamesFullName,
+        requested: &TableName,
+    ) -> Result<NamesFullName, AnalysisError> {
+        let Some(schema) = owner.schema() else {
+            AnalysisError::raise_unexpected_none("SQLite creation schema")?;
+            AnalysisError::never();
+        };
+        Ok(requested.full_name().replace_schema(schema))
+    }
+
+    fn from_sqlite_lookup(id: Option<TableId>, lookup: &NamesFullName) -> Self {
+        id.map_or_else(
+            || Self::PendingSqlite(Box::new(lookup.sqlite_identity())),
+            Self::Bound,
+        )
     }
 
     pub(crate) fn relation(&self, context: &impl ParseContext) -> Option<TableName> {
@@ -180,11 +214,7 @@ impl ForeignKeyTarget {
     ) -> Result<(Self, Option<Vec<ColumnName>>, bool), AnalysisError> {
         let identity = context.creation_name(pending.name().full_name(), pending.temporary())?;
         let lookup = if context.dialect() == Dialect::sqlite() {
-            let Some(schema) = identity.schema() else {
-                AnalysisError::raise_unexpected_none("SQLite creation schema")?;
-                AnalysisError::never();
-            };
-            requested.full_name().replace_schema(schema)
+            Self::sqlite_lookup(&identity, requested)?
         } else {
             requested.full_name().clone()
         };
@@ -200,7 +230,11 @@ impl ForeignKeyTarget {
                 Self::resolve(context, &TableName::from(key.clone())).id()
             }
         });
-        let target = Self::new(id);
+        let target = if context.dialect() == Dialect::sqlite() {
+            Self::from_sqlite_lookup(id, &lookup)
+        } else {
+            Self::new(id)
+        };
         if target.id().is_none() && context.dialect() == Dialect::postgres() {
             let problem = if inline {
                 AnalysisProblem::table_not_found(requested)
@@ -221,12 +255,22 @@ impl ForeignKeyTarget {
 
     pub(crate) fn resolve_column(
         context: &mut impl ParseContext,
+        owner: &TableName,
         requested: &TableName,
         column: &ColumnName,
     ) -> Result<(Self, Option<TypeReference>), AnalysisError> {
-        let target = Self::resolve(context, requested);
+        let target = if context.dialect() == Dialect::sqlite() {
+            let owner = context.creation_name(owner.full_name(), false)?;
+            let lookup = Self::sqlite_lookup(&owner, requested)?;
+            let id = Self::resolve(context, &TableName::from(lookup.clone())).id();
+            Self::from_sqlite_lookup(id, &lookup)
+        } else {
+            Self::resolve(context, requested)
+        };
         let Some(id) = target.id() else {
-            context.report_analysis_problem(AnalysisProblem::table_not_found(requested))?;
+            if context.dialect() != Dialect::sqlite() {
+                context.report_analysis_problem(AnalysisProblem::table_not_found(requested))?;
+            }
             return Ok((target, None));
         };
         let definition = context.get_table_by_id(id).map(|(_, table)| table);

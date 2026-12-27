@@ -9,7 +9,7 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
         },
         schema_file_context::{
-            DictionaryCatalog, SchemaCatalog, SchemaFileContext,
+            DictionaryCatalog, PendingSqliteForeignKeys, SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
             layered_map::{
                 CollationCatalog, ExtensionCatalog, LanguageCatalog, OperatorCatalog,
@@ -263,6 +263,10 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
+    fn pending_sqlite_foreign_keys(&self, name: &FullName) -> Option<&PendingSqliteForeignKeys> {
+        self.tables.pending_sqlite_foreign_keys(name)
+    }
+
     fn operators(&self) -> Option<&OperatorCatalog> {
         Some(&self.operators)
     }

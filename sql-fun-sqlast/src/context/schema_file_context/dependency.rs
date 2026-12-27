@@ -33,7 +33,10 @@ use crate::{
         TableId, TextSearchConfigurationId, TypeReference, ViewId,
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 #[derive(Debug)]
 struct GeneratedTableType(TableId, TypeId);
@@ -4888,14 +4891,43 @@ impl CatalogDependent for OwnedIndex {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum ForeignKeyIdentity {
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum ForeignKeyIdentity {
     Table(ConstraintName),
     Inline(ConstraintName),
     UnnamedInline(usize),
 }
 
+pub(crate) type PendingSqliteForeignKeys = HashMap<TableId, HashSet<ForeignKeyIdentity>>;
+
 impl ForeignKeyIdentity {
+    pub(super) fn pending_sqlite(table: &Table) -> impl Iterator<Item = (&FullName, Self)> {
+        let table_keys = table.catalog_foreign_keys().filter_map(|(identity, key)| {
+            Some((key.pending_sqlite_name()?, Self::Table(identity.into())))
+        });
+        let inline_keys = table
+            .catalog_inline_foreign_keys()
+            .filter_map(|key| Some((key.pending_sqlite_name()?, Self::inline(key)?)));
+        table_keys.chain(inline_keys)
+    }
+
+    fn bind_pending_sqlite(&self, child: &mut Table, name: &FullName, parent: TableId) -> bool {
+        match self {
+            Self::Table(identity) => {
+                child.bind_pending_sqlite_foreign_key(identity.as_str(), name, parent)
+            }
+            Self::Inline(identity) => child.bind_pending_sqlite_inline_foreign_key(
+                Some(identity.as_str()),
+                None,
+                name,
+                parent,
+            ),
+            Self::UnnamedInline(slot) => {
+                child.bind_pending_sqlite_inline_foreign_key(None, Some(*slot), name, parent)
+            }
+        }
+    }
+
     fn inline(key: &ForeignKeyColumnConstraint) -> Option<Self> {
         match key.name() {
             Some(name) => Some(Self::Inline(name.into())),
@@ -5453,6 +5485,32 @@ impl SchemaFileContext {
         }
     }
 
+    pub(super) fn resolve_pending_sqlite_foreign_keys(&mut self, name: &FullName, parent: TableId) {
+        let name = name.sqlite_identity();
+        let pending = self
+            .inner
+            .catalog
+            .tables
+            .take_pending_sqlite_foreign_keys(&name);
+        for (id, identities) in pending {
+            let Some((child_name, child)) = self.get_table_by_id(id) else {
+                continue;
+            };
+            let child_name = child_name.clone();
+            let mut child = child.clone();
+            let mut bound = false;
+            for identity in identities {
+                if identity.bind_pending_sqlite(&mut child, &name, parent) {
+                    bound = true;
+                    self.register_foreign_key(None, Some(parent), id, identity);
+                }
+            }
+            if bound {
+                self.inner.catalog.store_table(&child_name, &child);
+            }
+        }
+    }
+
     fn register_foreign_key(
         &mut self,
         index: Option<IndexId>,
@@ -5483,11 +5541,203 @@ impl SchemaFileContext {
 mod sqlite_fk_registration {
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
+        context::{BaseParseContext, ParseContext, TableInfoRead, dependency::DependencyIdentity},
         names::{ColumnName, FullName},
         sem::ColumnConstraintTrait,
         test_helpers,
     };
+
+    #[test]
+    fn pending_references_bind_in_their_database_and_catalog_layer() -> testresult::TestResult {
+        let declaration = "CREATE TEMP TABLE child(x integer REFERENCES PaReNt(id),
+            y integer, FOREIGN KEY(y) REFERENCES parent(id))";
+        let other = "CREATE TABLE main.parent(id integer PRIMARY KEY)";
+        let parent = "CREATE TEMP TABLE PARENT(id integer PRIMARY KEY)";
+        let rename = "ALTER TABLE temp.parent RENAME COLUMN id TO new_id";
+        let context = test_helpers::checks_context(Dialect::sqlite());
+        let context = test_helpers::checks_apply(context, declaration)?.into_context();
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+
+        let child_name = FullName::with_schema("temp", "child");
+        let parent_name = FullName::with_schema("temp", "parent");
+        let frozen = context.freeze();
+        for layer_name in ["first.sql", "sibling.sql"] {
+            let layer = test_helpers::statements_layer(&frozen, std::path::Path::new(layer_name));
+            let layer = test_helpers::checks_apply(layer, other)?.into_context();
+            let child = layer.get_table_impl(&child_name).unwrap();
+            assert!(
+                child
+                    .foreign_keys()
+                    .next()
+                    .unwrap()
+                    .target_table_id()
+                    .is_none()
+            );
+            assert!(
+                child
+                    .catalog_inline_foreign_keys()
+                    .next()
+                    .unwrap()
+                    .primary_key_table_id()
+                    .is_none()
+            );
+            assert_eq!(
+                layer
+                    .inner
+                    .catalog
+                    .tables
+                    .pending_sqlite_foreign_keys(&parent_name)
+                    .unwrap()[&child.id()]
+                    .len(),
+                2,
+            );
+
+            let layer = test_helpers::checks_apply(layer, parent)?.into_context();
+            let id = layer.get_table_impl(&parent_name).unwrap().id();
+            assert!(
+                layer
+                    .inner
+                    .catalog
+                    .tables
+                    .pending_sqlite_foreign_keys(&parent_name)
+                    .unwrap()
+                    .is_empty()
+            );
+            let child = layer.get_table_impl(&child_name).unwrap();
+            let (name, key) = child.catalog_foreign_keys().next().unwrap();
+            assert_eq!(key.target_table_id(), Some(id));
+            let inline = child.catalog_inline_foreign_keys().next().unwrap();
+            assert_eq!(inline.primary_key_table_id(), Some(id));
+            let edges = layer.registered_dependents(&DependencyIdentity::Table(id));
+            for identity in [
+                DependencyIdentity::Constraint(child.id(), name.into()),
+                inline.dependency_identity(child.id()).unwrap(),
+            ] {
+                assert!(edges.iter().any(|edge| edge.dependent() == &identity));
+            }
+
+            let layer = test_helpers::checks_apply(layer, rename)?.into_context();
+            assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+            let child = layer.get_table_impl(&child_name).unwrap();
+            let inline = child.catalog_inline_foreign_keys().next().unwrap();
+            let key = child.foreign_keys().next().unwrap();
+            let new_id = ColumnName::from("new_id");
+            assert_eq!(inline.column_name(), &ColumnName::from("x"));
+            assert_eq!(inline.primary_key_column(), Some(&new_id));
+            assert_eq!(key.source_columns(), &[ColumnName::from("y")]);
+            assert_eq!(key.target_columns(), Some([new_id].as_slice()));
+            assert!(frozen.get_table_impl(&parent_name).is_none());
+            let original = frozen.get_table_impl(&child_name).unwrap();
+            assert!(
+                original
+                    .foreign_keys()
+                    .next()
+                    .unwrap()
+                    .target_table_id()
+                    .is_none()
+            );
+            assert!(
+                original
+                    .catalog_inline_foreign_keys()
+                    .next()
+                    .unwrap()
+                    .primary_key_table_id()
+                    .is_none()
+            );
+        }
+
+        let oracle = ::rusqlite::Connection::open_in_memory()?;
+        oracle.execute_batch("PRAGMA foreign_keys = ON;")?;
+        for sql in [declaration, other, parent, rename] {
+            oracle.execute_batch(sql)?;
+        }
+        let references: Vec<(String, String)> = oracle
+            .prepare(r#"SELECT "from", "to" FROM pragma_foreign_key_list('child', 'temp') ORDER BY "from""#)?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        assert_eq!(
+            references,
+            [("x".into(), "new_id".into()), ("y".into(), "new_id".into())]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pending_references_follow_child_removal_and_replacement() -> testresult::TestResult {
+        let parent = FullName::with_schema("public", "parent");
+        let child = FullName::with_schema("public", "child");
+        let context = test_helpers::checks_context(Dialect::sqlite());
+        let context = test_helpers::checks_apply(
+            context,
+            "CREATE TABLE child(a integer REFERENCES parent(id),
+                b integer, CONSTRAINT fk FOREIGN KEY(b) REFERENCES parent(id))",
+        )?
+        .into_context();
+        let original = context.get_table_impl(&child).unwrap().id();
+        let frozen = context.freeze();
+        let layer =
+            test_helpers::statements_layer(&frozen, std::path::Path::new("replacement.sql"));
+        let mut layer = test_helpers::checks_apply(layer, "DROP TABLE child")?.into_context();
+        assert!(layer.get_table_impl(&child).is_none());
+        assert!(
+            layer
+                .inner
+                .catalog
+                .tables
+                .pending_sqlite_foreign_keys(&parent)
+                .unwrap()
+                .is_empty()
+        );
+        layer = test_helpers::checks_apply(
+            layer,
+            "CREATE TABLE child(a integer REFERENCES parent(id),
+                c integer, CONSTRAINT fk FOREIGN KEY(c) REFERENCES parent(id))",
+        )?
+        .into_context();
+        let mut replacement = layer.get_table_impl(&child).unwrap().clone();
+        assert_ne!(replacement.id(), original);
+        // SQLite cannot drop a named foreign key with ALTER TABLE. Exercise
+        // the catalog replacement boundary directly with a changed definition.
+        assert!(replacement.remove_catalog_foreign_key("fk"));
+        layer.inner.catalog.store_table(&child, &replacement);
+        let pending = layer
+            .inner
+            .catalog
+            .tables
+            .pending_sqlite_foreign_keys(&parent)
+            .unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[&replacement.id()].len(), 1);
+        assert_eq!(
+            frozen.pending_sqlite_foreign_keys(&parent).unwrap()[&original].len(),
+            2
+        );
+
+        let layer =
+            test_helpers::checks_apply(layer, "CREATE TABLE parent(id integer PRIMARY KEY)")?
+                .into_context();
+        let id = layer.get_table_impl(&parent).unwrap().id();
+        let table = layer.get_table_impl(&child).unwrap();
+        let inline = table.catalog_inline_foreign_keys().next().unwrap();
+        assert_eq!(inline.primary_key_table_id(), Some(id));
+        assert!(table.foreign_keys().next().is_none());
+        let edges = layer.registered_dependents(&DependencyIdentity::Table(id));
+        assert_eq!(edges.len(), 1);
+        assert_eq!(
+            edges[0].dependent(),
+            &inline.dependency_identity(table.id()).unwrap()
+        );
+        assert!(
+            layer
+                .inner
+                .catalog
+                .tables
+                .pending_sqlite_foreign_keys(&parent)
+                .unwrap()
+                .is_empty()
+        );
+        Ok(())
+    }
 
     #[test]
     fn unnamed_references_survive_successive_parent_column_renames() -> testresult::TestResult {

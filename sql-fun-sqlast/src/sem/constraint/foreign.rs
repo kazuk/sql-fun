@@ -32,6 +32,14 @@ impl ForeignKeyConstraint {
         self.name = name.clone();
     }
 
+    pub(crate) fn pending_sqlite_name(&self) -> Option<&FullName> {
+        self.target_table.pending_sqlite_name()
+    }
+
+    pub(crate) fn bind_pending_sqlite(&mut self, name: &FullName, id: TableId) -> bool {
+        self.target_table.bind_pending_sqlite(name, id)
+    }
+
     pub(crate) fn set_deferrability(&mut self, value: &Deferrability) {
         self.deferrability = Some(value.clone());
     }
@@ -287,13 +295,13 @@ impl ForeignKeyConstraint {
 
     pub(crate) fn new(
         name: &str,
-        target_table: Option<TableId>,
+        target_table: ForeignKeyTarget,
         source_columns: &[ColumnName],
         target_columns: &Option<Vec<ColumnName>>,
     ) -> Self {
         Self {
             name: name.into(),
-            target_table: ForeignKeyTarget::new(target_table),
+            target_table,
             source_columns: source_columns.to_vec(),
             target_columns: target_columns.clone(),
             match_type: None,

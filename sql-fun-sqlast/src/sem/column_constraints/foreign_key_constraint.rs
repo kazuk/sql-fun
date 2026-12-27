@@ -32,6 +32,18 @@ pub struct ForeignKeyColumnConstraint {
 }
 
 impl ForeignKeyColumnConstraint {
+    pub(super) fn retain_target(&mut self, target: ForeignKeyTarget) {
+        self.primary_key_table = target;
+    }
+
+    pub(crate) fn pending_sqlite_name(&self) -> Option<&FullName> {
+        self.primary_key_table.pending_sqlite_name()
+    }
+
+    pub(crate) fn bind_pending_sqlite(&mut self, name: &FullName, id: TableId) -> bool {
+        self.primary_key_table.bind_pending_sqlite(name, id)
+    }
+
     pub(crate) fn set_deferrability(&mut self, value: &Deferrability) {
         self.deferrablity = Some(value.clone());
     }

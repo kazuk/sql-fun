@@ -302,7 +302,7 @@ pub(super) fn write_report(
     preconditions: &std::collections::BTreeMap<String, Case>,
     snapshots: &[Case],
 ) -> Result<(), ::anyhow::Error> {
-    let mut writer = Writer::new_with_indent(Vec::new(), b' ', 2);
+    let mut writer = Writer::new_with_indent(Vec::new(), ' ', 2);
     writer.write_event(Event::Start(BytesStart::new("testsuites")))?;
     write_case_suite(&mut writer, "sql-fun test", cases.iter())?;
     if !preconditions.is_empty() {

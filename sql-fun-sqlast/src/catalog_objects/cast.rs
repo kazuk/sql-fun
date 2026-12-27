@@ -17,11 +17,10 @@ pub struct Cast {
 impl Cast {
     pub(crate) fn from_create_cast(statement: &CreateCast, _context: &impl ParseContext) -> Self {
         let (_, _, definition) = statement.entry();
-        let (cast_context, method, function) = definition.catalog_fields();
         Self {
-            cast_context,
-            method,
-            function: function.cloned(),
+            cast_context: definition.context(),
+            method: definition.method(),
+            function: definition.conversion_function().cloned(),
         }
     }
 
@@ -42,9 +41,9 @@ impl Cast {
         }
     }
 
-    pub(crate) fn function(cast_context: CastContext, function: CastFunction) -> Self {
+    pub(crate) fn function(cast_context: CastContext, function: &CastFunction) -> Self {
         Self {
-            function: Some(function),
+            function: Some(function.clone()),
             ..Self::declared(cast_context, CastMethod::Function)
         }
     }

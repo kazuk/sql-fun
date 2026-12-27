@@ -8,8 +8,8 @@ use crate::{
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateFunction,
-        FunctionOverloadCollection, FunctionParam, FunctionVolatility, LanguageDefinition,
-        OverloadVariant, ParallelSafety, ProcedureAttribute, SemAst, TypeDefinition, TypeReference,
+        FunctionOverloadCollection, FunctionParam, LanguageDefinition, OverloadVariant,
+        ParallelSafety, ProcedureAttribute, SemAst, TypeDefinition, TypeReference,
         create_function::{FunctionDeclarationOutcome, ImplicitShell},
         problem::CreationProblem,
     },
@@ -128,7 +128,7 @@ impl CreateFunction {
                     self.parallel_safety = Some(ParallelSafety::try_from(option)?);
                 }
                 AstFunctionOption::Volatility(value) => {
-                    self.volatility = Some(FunctionVolatility::try_from(value.as_str())?);
+                    self.volatility = Some(value.parse()?);
                 }
                 _ => {}
             }

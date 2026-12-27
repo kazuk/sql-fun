@@ -358,7 +358,7 @@ module_pathname='update'"#,
         let file_path = tmp_dir.path().join("ext--1.0.sql");
         std::fs::File::create(&file_path)?;
 
-        let version = Some(ExtensionVersion::try_from("1.0")?);
+        let version = Some("1.0".parse::<ExtensionVersion>()?);
         let mut pair = ExtensionNameVersionPair::try_new("ext", &version)?;
         let resolved = pair.resolve_version(tmp_dir.path())?;
 
@@ -369,7 +369,7 @@ module_pathname='update'"#,
     #[test]
     fn test_resolve_version_missing_file() -> ::testresult::TestResult {
         let tmp_dir = tempfile::tempdir()?;
-        let version = Some(ExtensionVersion::try_from("1.0")?);
+        let version = Some("1.0".parse::<ExtensionVersion>()?);
         let mut pair = ExtensionNameVersionPair::try_new("ext", &version)?;
 
         let result = pair.resolve_version(tmp_dir.path());
@@ -457,9 +457,7 @@ impl ExtensionNameVersionPair {
             combine::optional(char('@').with(Self::version_parser())),
         )
             .map(|(name, ver)| {
-                let version = ver
-                    .map(|v| ExtensionVersion::try_from(v.as_str()))
-                    .transpose()?;
+                let version = ver.map(|v| v.parse::<ExtensionVersion>()).transpose()?;
                 Self::try_new(&name, &version)
             })
     }

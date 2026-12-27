@@ -597,7 +597,7 @@ impl BaseTypeOption {
     }
 
     fn category(&self) -> Result<TypeCategory, InvalidDefinition> {
-        TypeCategory::try_from(self.text()?.as_str()).map_err(invalid)
+        self.text()?.parse().map_err(invalid)
     }
 
     fn text(&self) -> Result<String, InvalidDefinition> {

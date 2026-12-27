@@ -42,7 +42,7 @@ impl ExtensionVersion {
         {
             return ExtensionConfigError::invalid_extension_version(version);
         }
-        Self::try_from(version)
+        version.parse()
     }
 }
 
@@ -69,18 +69,10 @@ mod test_installation_version {
     }
 }
 
-#[allow(
-    unknown_lints,
-    reason = "older Clippy versions do not recognize the Rust 1.101 lint below"
-)]
-#[expect(
-    clippy::try_from_instead_of_from_str,
-    reason = "preserve the existing TryFrom conversion API under Clippy 1.101"
-)]
-impl TryFrom<&str> for ExtensionVersion {
-    type Error = ExtensionConfigError;
+impl std::str::FromStr for ExtensionVersion {
+    type Err = ExtensionConfigError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value == "." || value == ".." || value.contains([':', '/', '\\']) {
             ExtensionConfigError::invalid_extension_version(value)?;
         }

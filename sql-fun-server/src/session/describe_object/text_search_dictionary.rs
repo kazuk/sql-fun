@@ -8,23 +8,24 @@ use crate::{
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeTextSearchDictionaryAttributes,
 };
-use ::sql_fun_sqlast::context::{
-    BaseParseContext,
-    dependency::{DependencyEdge, DependencyIdentity},
+use ::sql_fun_sqlast::{
+    catalog_objects::TextSearchDictionary,
+    context::{
+        BaseParseContext,
+        dependency::{DependencyEdge, DependencyIdentity},
+    },
 };
-
-use ::sql_fun_sqlast::sem::TextSearchDictionaryDefinition;
 
 pub(super) struct TextSearchDictionaryTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,
-    dictionary: &'a TextSearchDictionaryDefinition,
+    dictionary: &'a TextSearchDictionary,
 }
 
 impl<'a> TextSearchDictionaryTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
-        dictionary: &'a TextSearchDictionaryDefinition,
+        dictionary: &'a TextSearchDictionary,
     ) -> Self {
         Self {
             catalog,

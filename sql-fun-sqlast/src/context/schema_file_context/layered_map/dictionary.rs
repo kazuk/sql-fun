@@ -1,13 +1,14 @@
 use crate::{
+    catalog_objects::TextSearchDictionary,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{Definition, LayeredCatalogMap, RekeyError},
     },
     names::FullName,
-    sem::{SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchDictionaryId},
+    sem::{SourcePathWithSpan, TextSearchDictionaryId},
 };
 
-impl Definition<FullName> for TextSearchDictionaryDefinition {
+impl Definition<FullName> for TextSearchDictionary {
     type Id = TextSearchDictionaryId;
     type Deletion = Option<SourcePathWithSpan>;
 
@@ -32,25 +33,22 @@ impl Definition<FullName> for TextSearchDictionaryDefinition {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct DictionaryCatalog(LayeredCatalogMap<FullName, TextSearchDictionaryDefinition>);
+pub(crate) struct DictionaryCatalog(LayeredCatalogMap<FullName, TextSearchDictionary>);
 
 impl DictionaryCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
 
-    pub(crate) fn get(&self, name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
+    pub(crate) fn get(&self, name: &FullName) -> Option<&TextSearchDictionary> {
         self.0.get(name)
     }
 
-    pub(crate) fn by_id(
-        &self,
-        id: TextSearchDictionaryId,
-    ) -> Option<&TextSearchDictionaryDefinition> {
+    pub(crate) fn by_id(&self, id: TextSearchDictionaryId) -> Option<&TextSearchDictionary> {
         Some(self.0.by_id(id)?.1)
     }
 
-    pub(crate) fn insert(&mut self, definition: &TextSearchDictionaryDefinition) {
+    pub(crate) fn insert(&mut self, definition: &TextSearchDictionary) {
         self.0.insert(definition.name(), definition.clone());
     }
 
@@ -81,15 +79,12 @@ impl DictionaryCatalog {
     pub(in crate::context) fn deleted(
         &self,
         name: &FullName,
-    ) -> Option<(&TextSearchDictionaryDefinition, &Option<SourcePathWithSpan>)> {
+    ) -> Option<(&TextSearchDictionary, &Option<SourcePathWithSpan>)> {
         self.0.deleted(name)
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(
-        &self,
-        visit: &mut dyn FnMut(&TextSearchDictionaryDefinition),
-    ) {
+    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchDictionary)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(definition) = slot.live() {
                 visit(definition);

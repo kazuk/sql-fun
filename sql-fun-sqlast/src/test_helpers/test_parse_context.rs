@@ -6,8 +6,8 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Function, Index, Operator, Rule, Sequence, Table, TextSearchParser, TextSearchTemplate,
-        Trigger, Type, View,
+        Function, Index, Operator, Rule, Sequence, Table, TextSearchDictionary, TextSearchParser,
+        TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -711,10 +711,10 @@ impl<Constraints> crate::context::TextSearchDictionaryInfoRead for TestContext<C
     fn text_search_dictionary_by_id(
         &self,
         id: TextSearchDictionaryId,
-    ) -> Option<&TextSearchDictionaryDefinition> {
+    ) -> Option<&TextSearchDictionary> {
         self.text_search_dictionaries.by_id(id)
     }
-    fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
+    fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionary> {
         self.text_search_dictionaries.get(name)
     }
 }
@@ -767,7 +767,8 @@ impl crate::context::TextSearchDictionaryInfoWrite for TestParseContext {
         mut self,
         definition: &TextSearchDictionaryDefinition,
     ) -> Self {
-        self.text_search_dictionaries.insert(definition);
+        let dictionary = TextSearchDictionary::from_definition(definition, &self);
+        self.text_search_dictionaries.insert(&dictionary);
         self
     }
 }

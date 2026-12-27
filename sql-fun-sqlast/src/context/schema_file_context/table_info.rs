@@ -15,7 +15,7 @@ use crate::{
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
-            dependency::PendingSqliteForeignKeys,
+            dependency::{OwnedIndex, PendingSqliteForeignKeys},
             layered_map::{Definition, LayeredCatalogMap, RekeyError},
             pending_sqlite_foreign_keys::PendingSqliteForeignKeyIndex,
         },
@@ -416,6 +416,22 @@ impl TableInfoRead for SchemaCatalog {
 }
 
 impl SchemaFileContext {
+    fn remove_sqlite_table_indexes(
+        &mut self,
+        table: TableId,
+        source: &SourcePathWithSpan,
+    ) -> Result<(), AnalysisError> {
+        let removals: Vec<_> = self
+            .indexes_for_table_id(table)
+            .into_iter()
+            .map(|index| OwnedIndex::drop_registration(index.id()))
+            .collect();
+        self.apply_dependency_removals(
+            &removals,
+            DependencyRemovalSource::from_sqlite_table_drop(source),
+        )
+    }
+
     fn apply_postgres_table_drop(&mut self, statement: &DropTable) -> Result<(), AnalysisError> {
         let Some(plan) = statement.postgres_plan() else {
             return Ok(());
@@ -2016,6 +2032,9 @@ impl TableInfoWrite for SchemaFileContext {
             let Some(deletion) = self.inner.catalog.source.clone() else {
                 return AnalysisError::raise_unexpected_none("table deletion source");
             };
+            if self.dialect() == Dialect::sqlite() {
+                self.remove_sqlite_table_indexes(table.id(), &deletion)?;
+            }
             self.inner.catalog.tables.remove(&key, table, deletion);
             self.inner.catalog.renamed_relations.insert(key);
         }

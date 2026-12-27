@@ -362,24 +362,54 @@ fn unbound_generation_expression_is_an_explicit_knowledge_gap() -> testresult::T
 
 #[cfg(feature = "sqlite")]
 #[test]
-#[ignore = "Re-enable when SQLite index ownership dependencies are registered in #1858"]
 fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
+    use crate::{
+        context::{
+            AlterTableApplicationError, TableInfoRead, TableInfoWrite,
+            dependency::DependencyIdentity,
+        },
+        names::FullName,
+    };
+
     let oracle = ::rusqlite::Connection::open_in_memory()?;
     oracle.execute_batch("CREATE TABLE t(a,b); CREATE INDEX ix ON t(a)")?;
     assert!(oracle.execute_batch("ALTER TABLE t DROP a").is_err());
     let context = test_helpers::sqlite_drop_index_context()?;
+    let table_name = FullName::with_schema("main", "t");
+    let index_name = FullName::with_schema("main", "ix");
+    let table = context.get_table_impl(&table_name).unwrap().id();
+    let index = context.get_index_impl(&index_name).unwrap().id();
+    let identity = DependencyIdentity::Index(index);
+    let target = DependencyIdentity::TableColumn(table, ColumnName::from("a"));
     let statement =
         test_helpers::public_analysis_statement("ALTER TABLE t DROP a", Dialect::sqlite());
-    let result = AlterTable::analyze(&statement, context)?;
-    let change = result.ast().alter_table_statement().unwrap().commands()[0]
-        .column_drop()
-        .unwrap();
+    let (ast, mut context) = AlterTable::analyze(&statement, context)?.into_parts();
+    let alter = ast.alter_table_statement().unwrap();
+    let change = alter.commands()[0].column_drop().unwrap();
     assert_eq!(change.outcome(), ColumnDropOutcome::Rejected);
+    assert!(change.dependencies().iter().any(|dep| {
+        dep.kind() == DropDependencyKind::Index && dep.object() == Some(&index_name)
+    }));
+    assert!(matches!(
+        context.apply_alter_table(alter),
+        Err(AlterTableApplicationError::Rejected)
+    ));
     assert!(
-        change
-            .dependencies()
+        context
+            .get_table_impl(&table_name)
+            .unwrap()
+            .has_column(&ColumnName::from("a"))
+    );
+    assert_eq!(context.get_index_impl(&index_name).unwrap().id(), index);
+    assert_eq!(
+        context.dependency_targets(&identity),
+        std::slice::from_ref(&target)
+    );
+    assert!(
+        context
+            .registered_dependents(&target)
             .iter()
-            .any(|dep| dep.kind() == DropDependencyKind::Index)
+            .any(|edge| edge.dependent() == &identity)
     );
     Ok(())
 }

@@ -6,9 +6,9 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, CreateTableMode, Dialect,
         TableConstraint as AstTableConstraint,
     },
-    catalog_objects::{Index, TablespaceId},
+    catalog_objects::{Index, Sequence, TablespaceId},
     context::{
-        GetSourcePathWithSpan, ParseContext,
+        GetSourcePathWithSpan, ParseContext, SequenceInfoRead,
         dependency::{DependencyIdentity, DependencyTargets},
     },
     names::{ColumnName, FullName, TableName},
@@ -326,10 +326,10 @@ impl Table {
         self.generated_sequences.apply_staged(context)
     }
 
-    pub(crate) fn serial_sequences<'a, C: crate::context::SequenceInfoRead + ?Sized>(
+    pub(crate) fn serial_sequences<'a, C: SequenceInfoRead + ?Sized>(
         &self,
         context: &'a C,
-    ) -> Vec<&'a crate::catalog_objects::Sequence> {
+    ) -> Vec<&'a Sequence> {
         self.generated_sequences.serial_sequences(context)
     }
 

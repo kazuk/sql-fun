@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::TextSearchTemplate,
     context::{
         ExtensionInfoRead, TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite,
         dependency::{
@@ -17,7 +18,7 @@ use crate::{
 };
 
 impl TextSearchTemplateInfoRead for SchemaCatalog {
-    fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplateDefinition> {
+    fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplate> {
         match self.text_search_templates.get(name) {
             Some(local) => local.as_ref(),
             None => self.base.text_search_template(name),
@@ -27,16 +28,17 @@ impl TextSearchTemplateInfoRead for SchemaCatalog {
 
 impl TextSearchTemplateInfoWrite for SchemaFileContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
-        let name = definition.name();
+        let template = TextSearchTemplate::from_definition(definition, &self);
+        let name = template.name();
         self.inner
             .catalog
             .text_search_templates
-            .insert(name.clone(), Some(definition.clone()));
+            .insert(name.clone(), Some(template.clone()));
         // Keep exact routine bindings in the analysis graph. PostgreSQL omits
         // dependency rows for pinned objects, but routine identities here carry
         // no pinning metadata. Removing a template never follows its prerequisites.
         let action = DependentTextSearchTemplate::registration(name, DependencyKind::Normal);
-        for callback in definition.callbacks() {
+        for callback in template.callbacks() {
             self.register_dependency(
                 DependencyIdentity::Routine(Arc::new(callback.clone())),
                 action.clone(),

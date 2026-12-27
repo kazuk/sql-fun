@@ -9,7 +9,7 @@ use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{
         AccessMethod, Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language, Rule,
-        Schema, Sequence, Table, Trigger, Type, View,
+        Schema, Sequence, Table, TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
@@ -19,8 +19,7 @@ use ::sql_fun_sqlast::{
     sem::{
         BinaryOperatorDefinition, Kind as RelationKind, OperatorClassDefinition, OperatorFamily,
         OperatorFamilyKey, OperatorKind, OverloadVariant, RuleIdentity,
-        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
-        TypeReference, UnaryOperatorDefinition,
+        TextSearchDictionaryDefinition, TriggerIdentity, TypeReference, UnaryOperatorDefinition,
     },
 };
 
@@ -42,7 +41,7 @@ pub(super) enum ResolvedTarget<'a> {
     ForeignDataWrapper(ForeignDataWrapperId, &'a ForeignDataWrapper),
     ForeignServer(&'a ForeignServerBinding),
     AccessMethod(&'a AccessMethod),
-    TextSearchTemplate(&'a TextSearchTemplateDefinition),
+    TextSearchTemplate(&'a TextSearchTemplate),
     TextSearchDictionary(&'a TextSearchDictionaryDefinition),
     Routine(RoutineKind, &'a FullName, ResolvedRoutine),
     BinaryOperator(&'a FullName, &'a BinaryOperatorDefinition),

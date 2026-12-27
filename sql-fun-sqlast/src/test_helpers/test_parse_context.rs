@@ -6,7 +6,8 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Function, Index, Operator, Rule, Sequence, Table, TextSearchParser, Trigger, Type, View,
+        Function, Index, Operator, Rule, Sequence, Table, TextSearchParser, TextSearchTemplate,
+        Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
@@ -59,7 +60,7 @@ pub struct TestContext<Constraints> {
     transforms: TransformCatalog,
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     access_methods: HashMap<String, AccessMethod>,
-    text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
+    text_search_templates: HashMap<FullName, TextSearchTemplate>,
     text_search_parsers: HashMap<FullName, TextSearchParser>,
     text_search_configurations: HashMap<FullName, TextSearchConfigurationDefinition>,
     text_search_dictionaries: DictionaryCatalog,
@@ -678,7 +679,7 @@ impl<Constraints> crate::context::ConversionInfoRead for TestContext<Constraints
 impl<Constraints> crate::context::ConversionInfoWrite for TestContext<Constraints> {}
 
 impl<Constraints> crate::context::TextSearchTemplateInfoRead for TestContext<Constraints> {
-    fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplateDefinition> {
+    fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplate> {
         self.text_search_templates.get(name)
     }
 }
@@ -729,8 +730,9 @@ impl crate::context::AccessMethodInfoWrite for TestParseContext {
 
 impl crate::context::TextSearchTemplateInfoWrite for TestParseContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
+        let template = TextSearchTemplate::from_definition(definition, &self);
         self.text_search_templates
-            .insert(definition.name().to_owned(), definition.clone());
+            .insert(template.name().clone(), template);
         self
     }
 }

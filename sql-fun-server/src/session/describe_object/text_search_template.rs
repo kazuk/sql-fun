@@ -13,19 +13,16 @@ use ::sql_fun_sqlast::context::{
     dependency::{DependencyEdge, DependencyIdentity},
 };
 
-use ::sql_fun_sqlast::sem::TextSearchTemplateDefinition;
+use ::sql_fun_sqlast::catalog_objects::TextSearchTemplate;
 
 pub(super) struct TextSearchTemplateTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     identity: DependencyIdentity,
-    template: &'a TextSearchTemplateDefinition,
+    template: &'a TextSearchTemplate,
 }
 
 impl<'a> TextSearchTemplateTarget<'a> {
-    pub(super) fn new(
-        catalog: &'a dyn BaseParseContext,
-        template: &'a TextSearchTemplateDefinition,
-    ) -> Self {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, template: &'a TextSearchTemplate) -> Self {
         Self {
             catalog,
             identity: DependencyIdentity::TextSearchTemplate(template.name().clone()),

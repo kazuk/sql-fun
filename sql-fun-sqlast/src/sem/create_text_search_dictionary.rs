@@ -3,10 +3,11 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{DeclarationOption, DeclarationOptionValue, Literal, OptionDeclaration},
+    catalog_objects::TextSearchTemplate,
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, SemAst, TextSearchTemplateDefinition,
+        AnalysisError, AnalysisProblem, SemAst,
         problem::CreationProblem,
         search_path::{
             DatabaseNameError, expand_search_path_inst, postgres_creation_schema,
@@ -319,7 +320,7 @@ fn select_template<'a>(
     syntax: &OptionDeclaration,
     context: &'a impl ParseContext,
     resolved_template: &mut Option<FullName>,
-) -> Result<&'a TextSearchTemplateDefinition, Rejection> {
+) -> Result<&'a TextSearchTemplate, Rejection> {
     let mut template = None;
     let mut first_setting = None;
     for option in syntax.options() {
@@ -352,7 +353,7 @@ fn select_template<'a>(
 fn resolve_template<'a>(
     option: &DeclarationOption,
     context: &'a impl ParseContext,
-) -> Result<&'a TextSearchTemplateDefinition, Rejection> {
+) -> Result<&'a TextSearchTemplate, Rejection> {
     let name = match option.value() {
         Some(DeclarationOptionValue::Name(name)) => postgres_local_name(name.parts(), context),
         Some(DeclarationOptionValue::Literal(Literal::String(name))) => {

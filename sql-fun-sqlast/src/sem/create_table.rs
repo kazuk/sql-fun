@@ -755,7 +755,7 @@ impl CreateTable {
     ) -> Result<(), AnalysisError> {
         if context.dialect() == Dialect::postgres() {
             self.resolved_tablespace =
-                Some(TableDeclaration::Create(self).resolve_tablespace(context)?);
+                Some(TableDeclaration::from_create_table(self).resolve_tablespace(context)?);
         }
         Ok(())
     }
@@ -841,7 +841,7 @@ impl CreateTable {
         if context.dialect() != Dialect::postgres() {
             return Ok(Some(ValidatedTableTablespace::NotApplicable));
         }
-        let tablespace = TableDeclaration::Alter(table)
+        let tablespace = TableDeclaration::from_catalog_table(table)
             .resolve_tablespace(context)?
             .id();
         let mut indexes_valid = true;
@@ -1029,7 +1029,7 @@ impl CreateTable {
     /// get primary key column names
     #[must_use]
     pub fn primary_key_columns(&self) -> Vec<&ColumnName> {
-        TableDeclaration::Create(self).primary_key_columns()
+        TableDeclaration::from_create_table(self).primary_key_columns()
     }
 }
 
@@ -1179,7 +1179,7 @@ impl CreateTable {
         &self,
         name: &FullName,
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
-        TableDeclaration::Create(self).declared_indexes(name)
+        TableDeclaration::from_create_table(self).declared_indexes(name)
     }
 
     pub(crate) fn name_explicit_not_null_constraints(
@@ -1244,11 +1244,12 @@ impl CreateTable {
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        TableDeclaration::Create(self).permits_generated_sequence_creation(context, indexes)
+        TableDeclaration::from_create_table(self)
+            .permits_generated_sequence_creation(context, indexes)
     }
 
     pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
-        TableDeclaration::Create(self).retained_primary_key_identity()
+        TableDeclaration::from_create_table(self).retained_primary_key_identity()
     }
 
     pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {

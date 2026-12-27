@@ -477,7 +477,7 @@ impl Table {
         &self,
         name: &FullName,
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
-        TableDeclaration::Alter(self).declared_indexes(name)
+        TableDeclaration::from_catalog_table(self).declared_indexes(name)
     }
 
     /// Current table name.
@@ -1021,7 +1021,7 @@ impl Table {
 
     /// Column names in primary key order.
     pub fn primary_key_columns(&self) -> Vec<&ColumnName> {
-        TableDeclaration::Alter(self).primary_key_columns()
+        TableDeclaration::from_catalog_table(self).primary_key_columns()
     }
 }
 
@@ -1683,10 +1683,10 @@ impl Table {
         columns: &[ColumnName],
         primary_only: bool,
     ) -> Option<&str> {
-        TableDeclaration::Alter(self).matching_temporal_key(columns, primary_only)
+        TableDeclaration::from_catalog_table(self).matching_temporal_key(columns, primary_only)
     }
     pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
-        TableDeclaration::Alter(self).retained_primary_key_identity()
+        TableDeclaration::from_catalog_table(self).retained_primary_key_identity()
     }
     pub(crate) fn reserve_constraint_names(&self, names: &mut ConstraintNames) {
         for constraint in self.constraints.values() {
@@ -1711,7 +1711,8 @@ impl Table {
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        TableDeclaration::Alter(self).permits_generated_sequence_creation(context, indexes)
+        TableDeclaration::from_catalog_table(self)
+            .permits_generated_sequence_creation(context, indexes)
     }
     pub(crate) fn has_constraint_name(&self, name: &str) -> bool {
         self.constraint(name).is_some()
@@ -1754,7 +1755,11 @@ impl Table {
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
     ) -> Result<Option<Constraint>, AnalysisError> {
-        Constraint::from_ast_declared_foreign_key(ast, context, TableDeclaration::Alter(self))
+        Constraint::from_ast_declared_foreign_key(
+            ast,
+            context,
+            TableDeclaration::from_catalog_table(self),
+        )
     }
     pub(crate) fn column_foreign_key(
         &self,
@@ -1766,7 +1771,7 @@ impl Table {
         Constraint::from_ast_column_foreign_key(
             ast,
             context,
-            TableDeclaration::Alter(self),
+            TableDeclaration::from_catalog_table(self),
             name,
             keys,
         )

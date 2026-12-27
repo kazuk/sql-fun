@@ -1,7 +1,7 @@
 mod access_method;
 mod collation;
 mod configuration;
-pub(in crate::context) mod conversion;
+mod conversion;
 pub(in crate::context) mod dictionary;
 mod event_trigger;
 mod extension;
@@ -21,8 +21,9 @@ pub(in crate::context) mod user_mapping;
 
 pub(crate) use self::{
     access_method::AccessMethodCatalog, configuration::ConfigurationCatalog,
-    event_trigger::EventTriggerCatalog, large_object::LargeObjectCatalog, rule::RuleCatalog,
-    transform::TransformCatalog, trigger::TriggerCatalog,
+    conversion::ConversionCatalog, event_trigger::EventTriggerCatalog,
+    large_object::LargeObjectCatalog, rule::RuleCatalog, transform::TransformCatalog,
+    trigger::TriggerCatalog,
 };
 pub(in crate::context) use self::{
     collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,

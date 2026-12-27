@@ -20,8 +20,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, Function, Index, Operator, OperatorClass, OperatorFamily, Schema, Sequence, Table,
-        Trigger, Type, View,
+        Cast, Conversion, Function, Index, Operator, OperatorClass, OperatorFamily, Schema,
+        Sequence, Table, Trigger, Type, View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
@@ -35,8 +35,8 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollationDefinition, ConflictArbiterInference,
-        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamilyKey,
-        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
+        ConversionId, DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
+        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
         PhysicalTypeLayout, Role, SourcePathWithSpan, TriggerIdentity,
         TypeCategory as SemTypeCategory, TypeDefinition, TypeReference, TypeStorage,
         ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
@@ -778,7 +778,11 @@ mod test_access_method_capabilities {
         Ok(())
     }
 }
-impl crate::context::ConversionInfoRead for BaseContext {}
+impl crate::context::ConversionInfoRead for BaseContext {
+    fn conversion_by_id(&self, _id: ConversionId) -> Option<&Conversion> {
+        None
+    }
+}
 
 impl crate::context::TextSearchTemplateInfoRead for BaseContext {}
 impl crate::context::TextSearchParserInfoRead for BaseContext {}

@@ -7,9 +7,9 @@ mod test_helpers;
 use self::test_helpers::heavy;
 
 use crate::test_helpers::{
-    EXTENSION_A, EXTENSION_B, assert_missing_domain_base, assert_missing_relation,
-    assert_primary_key, assert_query_type, assert_table_exists, assert_type_exists, dependent_dump,
-    extension_sources, load_layer, load_schema, query,
+    EXTENSION_A, assert_missing_domain_base, assert_missing_relation, assert_primary_key,
+    assert_query_type, assert_table_exists, assert_type_exists, dependent_dump, extension_sources,
+    load_layer, load_schema, query,
 };
 
 use ::sql_fun_sqlast::{
@@ -126,6 +126,9 @@ fn dependent_file_reports_named_missing_domain_base_before_its_provider()
 
 // Removed standalone whole_row_catalog.rs and the pg_class assertion here;
 // restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
+
+// The inherited catalog and merged overloads test timed out and was removed in
+// 5c11981ac79fd69640254d02b9021a1126cc1ccd.
 
 // Query analysis, catalog publication and inherited public metadata reads must agree.
 #[test]

@@ -1,4 +1,4 @@
-//! Apply effective relation placement to the target-side dependency graph.
+//! Track relation tablespaces in the dependency graph.
 
 use crate::{
     catalog_objects::{Tablespace, TablespaceId},
@@ -10,20 +10,20 @@ use crate::{
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    sem::{AnalysisError, SemScalarExpr},
+    sem::{AnalysisError, OwnerSpecification, SemScalarExpr},
 };
 use std::sync::Arc;
 
 #[derive(Debug)]
-struct PlacementBlocker;
+struct TablespaceDropBlocker;
 
-impl CatalogDependent for PlacementBlocker {
+impl CatalogDependent for TablespaceDropBlocker {
     fn remove(
         &self,
         _context: &mut SchemaFileContext,
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        AnalysisError::raise_unexpected_input("a tablespace placement cannot remove its member")
+        AnalysisError::raise_unexpected_input("a tablespace dependency cannot remove its member")
     }
 
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -32,6 +32,14 @@ impl CatalogDependent for PlacementBlocker {
 }
 
 impl SchemaFileContext {
+    pub(super) fn change_tablespace_owner(&mut self, name: &str, owner: &OwnerSpecification) {
+        let source = self.inner.catalog.source.clone();
+        self.inner
+            .catalog
+            .tablespaces
+            .change_owner(name, owner, source);
+    }
+
     pub(super) fn replayed_tablespace(&self, temporary: bool) -> Option<TablespaceId> {
         let setting = if temporary {
             "temp_tablespaces"
@@ -49,7 +57,11 @@ impl SchemaFileContext {
 }
 
 impl SchemaCatalog {
-    pub(super) fn place_relation(&mut self, member: DependencyIdentity, tablespace: TablespaceId) {
+    pub(super) fn register_relation_tablespace(
+        &mut self,
+        member: DependencyIdentity,
+        tablespace: TablespaceId,
+    ) {
         let destination = DependencyIdentity::Tablespace(tablespace);
         let previous = self
             .dependency_targets(&member)
@@ -65,8 +77,8 @@ impl SchemaCatalog {
             destination,
             DependencyRegistration::new(
                 member,
-                DependencyKind::Placement,
-                Arc::new(PlacementBlocker),
+                DependencyKind::Tablespace,
+                Arc::new(TablespaceDropBlocker),
             ),
         );
     }
@@ -142,7 +154,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod partition_placement_tests {
+mod tablespace_tests {
     use crate::{
         catalog_objects::TablespaceId,
         context::{
@@ -187,7 +199,7 @@ mod partition_placement_tests {
     }
 
     #[test]
-    fn invalid_implicit_index_placement_rejects_entire_table() -> testresult::TestResult {
+    fn invalid_implicit_index_tablespace_rejects_entire_table() -> testresult::TestResult {
         let context = apply(
             schema_creation_child(postgres_root("18")?),
             "SET default_tablespace = 'pg_global';
@@ -206,7 +218,7 @@ mod partition_placement_tests {
     }
 
     #[test]
-    fn index_rename_keeps_explicit_and_implicit_placement() -> testresult::TestResult {
+    fn index_rename_keeps_explicit_and_implicit_tablespaces() -> testresult::TestResult {
         use crate::context::IndexInfoRead;
         let context = postgres(
             "CREATE TABLESPACE archive LOCATION '/analysis/archive';

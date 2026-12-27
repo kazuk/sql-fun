@@ -16,7 +16,7 @@ mod rule;
 mod schema;
 mod sequence;
 mod table;
-mod tablespace;
+pub(super) mod tablespace;
 mod text_search_dictionary;
 mod text_search_template;
 mod trigger;
@@ -31,7 +31,8 @@ use self::{
 use self::{
     extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget,
     foreign_server::ForeignServerTarget, index::IndexTarget, sequence::SequenceTarget,
-    table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
+    table::TableTarget, tablespace::TablespaceTarget, type_definition::TypeTarget,
+    view::ViewTarget,
 };
 use crate::{
     json_rpc::JsonRpcError,
@@ -187,7 +188,9 @@ fn describe(
         (ResourceKey::TextSearchTemplate(_), ResolvedTarget::TextSearchTemplate(template)) => Some(
             assemble(wire, &TextSearchTemplateTarget::new(catalog, template)),
         ),
-        (_, ResolvedTarget::Tablespace(space)) => Some(tablespace::describe(catalog, wire, space)),
+        (_, ResolvedTarget::Tablespace(space)) => {
+            Some(TablespaceTarget::describe(catalog, wire, space))
+        }
         (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
             Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
         }
@@ -693,7 +696,7 @@ fn reference(
             ListObjectKind::TextSearchDictionary.resource_token(),
             catalog.text_search_dictionary_by_id(*id)?.name(),
         ),
-        DependencyIdentity::Tablespace(id) => return tablespace::reference(catalog, *id),
+        DependencyIdentity::Tablespace(id) => return TablespaceTarget::reference(catalog, *id),
         DependencyIdentity::AccessMethod(name) => {
             global_name = FullName::from_local_name(name);
             (ListObjectKind::AccessMethod.resource_token(), &global_name)

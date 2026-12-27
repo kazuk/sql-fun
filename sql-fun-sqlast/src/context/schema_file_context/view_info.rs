@@ -3,8 +3,8 @@ use crate::{
     catalog_objects::View,
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TablespaceInfoWrite, TriggerInfoWrite, TypeInfoRead,
-        ViewDependents, ViewInfoRead, ViewInfoWrite,
+        SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents,
+        ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -479,7 +479,7 @@ mod test_query_type_dependencies {
     ) {
         let mut outgoing = context.direct_dependencies(view);
         outgoing.retain(|edge| {
-            edge.kind() != DependencyKind::Placement
+            edge.kind() != DependencyKind::Tablespace
                 && !matches!(edge.target(), DependencyIdentity::Schema(_))
         });
         let incoming = dependent_views(context, target);
@@ -656,15 +656,6 @@ impl ViewInfoWrite for SchemaFileContext {
         };
         let key = key.clone();
         let mut view = view.clone();
-        let mut placement = None;
-        for command in alter_view.commands() {
-            if let AlterObjSubCommand::SetTablespace(name) = command {
-                placement = name.id();
-                if placement.is_none() {
-                    return Ok(self);
-                }
-            }
-        }
         let previous_owner = view.owner().cloned();
         if !view.apply_alter(&mut self, alter_view)? {
             return Ok(self);
@@ -706,10 +697,8 @@ impl ViewInfoWrite for SchemaFileContext {
             }
         }
         self.inner.catalog.store_view(&key, &view)?;
-        if let Some(placement) = placement {
-            self.inner
-                .catalog
-                .place_relation(DependencyIdentity::View(id), placement);
+        for command in alter_view.commands() {
+            command.apply_relation_tablespace(DependencyIdentity::View(id), &mut self)?;
         }
         if let Some(owner) = view.owner()
             && Some(owner) != previous_owner.as_ref()
@@ -737,23 +726,14 @@ impl ViewInfoWrite for SchemaFileContext {
                 )? {
                     return Ok(self);
                 }
-                let placement = match create_table_as.placement() {
-                    Some(reference) => reference.id(),
-                    None => self.resolve_creation_tablespace(
-                        create_table_as.tablespace(),
-                        false,
-                        None,
-                        false,
-                    )?,
-                };
-                let Some(placement) = placement else {
+                let Some(tablespace) = create_table_as.catalog_tablespace(&mut self)? else {
                     return Ok(self);
                 };
                 let view = View::from_create_table_as(create_table_as, &self);
                 self.inner.catalog.store_view(&name, &view)?;
                 self.inner
                     .catalog
-                    .place_relation(DependencyIdentity::View(view.id()), placement);
+                    .register_relation_tablespace(DependencyIdentity::View(view.id()), tablespace);
                 self.record_named_extension_member(ObjectKind::MATERIALIZED_VIEW, &name);
                 Ok(self)
             }
@@ -1244,6 +1224,45 @@ mod registered_view_drop_tests {
             context
                 .get_view_impl(&test_helpers::name("detached"))
                 .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_tablespace_retains_later_view_actions_without_publication() -> testresult::TestResult
+    {
+        use crate::sem::{AlterObjSubCommand, AnalysisProblem, SemAst};
+        use ::sql_fun_core::analysis_problem::TablespaceProblem;
+
+        let context = test_helpers::postgres("CREATE MATERIALIZED VIEW v AS SELECT 1 AS id")?;
+        let (statement, context) = test_helpers::apply_ownership_sql(
+            context,
+            "ALTER MATERIALIZED VIEW v SET TABLESPACE absent, SET (fillfactor = 60)",
+        )?
+        .into_parts();
+        let SemAst::AlterView(statement) = statement else {
+            panic!("expected ALTER VIEW");
+        };
+        let [
+            AlterObjSubCommand::SetTablespace(reference),
+            AlterObjSubCommand::Storage(_),
+        ] = statement.commands().as_slice()
+        else {
+            panic!("both ALTER VIEW actions must be retained");
+        };
+        assert_eq!(reference.name(), "absent");
+        assert_eq!(reference.id(), None);
+        assert!(!statement.can_apply());
+        assert!(matches!(
+            context.problems(),
+            [AnalysisProblem::Tablespace(TablespaceProblem::Missing(name))] if name == "absent"
+        ));
+        let view = context.get_view_impl(&test_helpers::name("v")).unwrap();
+        assert!(
+            view.materialized_definition()
+                .unwrap()
+                .alter_statements()
+                .is_empty()
         );
         Ok(())
     }

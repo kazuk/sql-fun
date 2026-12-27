@@ -14,7 +14,7 @@ use crate::{
             layered_map::{
                 AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
                 ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
-                OperatorFamilyCatalog, TablespaceCatalog, routine_catalog::RoutineCatalog,
+                OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
         },
@@ -266,10 +266,6 @@ impl SchemaCatalog {
 }
 
 impl FrozenCatalog for SchemaCatalog {
-    fn tablespaces(&self) -> Option<&TablespaceCatalog> {
-        Some(&self.tablespaces)
-    }
-
     fn pending_sqlite_foreign_keys(&self, name: &FullName) -> Option<&PendingSqliteForeignKeys> {
         self.tables.pending_sqlite_foreign_keys(name)
     }

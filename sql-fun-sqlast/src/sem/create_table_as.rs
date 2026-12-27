@@ -1,6 +1,7 @@
 use crate::{
     CacheContext,
     ast::{CreateTableMode, TableAs},
+    catalog_objects::TablespaceId,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AccessMethodDefinition, AlterView, AnalysisError, AnalysisProblem, AstAndContextPair,
@@ -25,7 +26,7 @@ pub struct CreateTableAs {
     obj_type: Kind,
     access_method: Option<String>,
     tablespace: Option<String>,
-    placement: Option<TablespaceReference>,
+    resolved_tablespace: Option<TablespaceReference>,
     clustered_on: Option<String>,
     creation_location: Option<SourcePathWithSpan>,
     owner: Option<OwnerSpecification>,
@@ -56,8 +57,14 @@ impl CreateTableAs {
         self.tablespace.as_deref()
     }
 
-    pub(crate) const fn placement(&self) -> Option<&TablespaceReference> {
-        self.placement.as_ref()
+    pub(crate) fn catalog_tablespace(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceId>, AnalysisError> {
+        if let Some(reference) = &self.resolved_tablespace {
+            return Ok(reference.id());
+        }
+        Ok(TablespaceReference::for_creation(self.tablespace(), false, None, false, context)?.id())
     }
 
     /// Index selected for clustering, if any.
@@ -160,7 +167,7 @@ impl CreateTableAs {
             },
             access_method: None,
             tablespace: None,
-            placement: None,
+            resolved_tablespace: None,
             clustered_on: None,
             creation_location: None,
             owner: None,
@@ -337,7 +344,7 @@ impl CreateTableAs {
         table_as.access_method = method;
         table_as.tablespace.clone_from(ast.into().tablespace());
         let context = if ast.materialized() {
-            table_as.placement = Some(TablespaceReference::for_creation(
+            table_as.resolved_tablespace = Some(TablespaceReference::for_creation(
                 table_as.tablespace(),
                 false,
                 None,
@@ -350,7 +357,7 @@ impl CreateTableAs {
             if let Some(name) = table_as.tablespace() {
                 table.set_tablespace(name);
             }
-            table.bind_placement(&mut context)?;
+            table.bind_tablespace(&mut context)?;
             context.apply_create_table(&table)?
         };
         Ok(AstAndContextPair::new(

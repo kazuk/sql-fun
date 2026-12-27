@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
     ast::{CreateTableMode, Dialect},
-    catalog_objects::Index,
+    catalog_objects::{Index, TablespaceId},
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -545,7 +545,7 @@ pub struct CreateTable {
     cluster_on: Option<String>,
     access_method: Option<String>,
     relation: Option<Box<relation::Relation>>,
-    placement: Option<TablespaceReference>,
+    resolved_tablespace: Option<TablespaceReference>,
     partitioned: bool,
     partition: bool,
     row_security_enabled: bool,
@@ -592,6 +592,19 @@ mod test_create_table_clone {
         let inserted = context.get_table(cloned.name()).expect("inserted table");
         assert_eq!(inserted.primary_key_columns(), vec![&id]);
         Ok(())
+    }
+}
+
+pub(crate) enum ValidatedTableTablespace {
+    NotApplicable,
+    Resolved(TablespaceId),
+}
+
+impl ValidatedTableTablespace {
+    pub(crate) fn register(self, id: TableId, context: &mut impl ParseContext) {
+        if let Self::Resolved(tablespace) = self {
+            context.register_relation_tablespace(DependencyIdentity::Table(id), tablespace);
+        }
     }
 }
 
@@ -976,7 +989,7 @@ impl CreateTable {
             cluster_on: Default::default(),
             access_method: None,
             relation: None,
-            placement: None,
+            resolved_tablespace: None,
             partitioned: false,
             partition: false,
             row_security_enabled: false,
@@ -992,22 +1005,22 @@ impl CreateTable {
         }
     }
 
-    pub(crate) fn bind_placement(
+    pub(crate) fn bind_tablespace(
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         if context.dialect() == Dialect::postgres() {
-            self.placement = Some(self.resolve_placement(context)?);
+            self.resolved_tablespace = Some(self.resolve_tablespace(context)?);
         }
         Ok(())
     }
 
-    pub(crate) fn resolve_placement(
+    pub(crate) fn resolve_tablespace(
         &self,
         context: &mut impl ParseContext,
     ) -> Result<TablespaceReference, AnalysisError> {
-        if let Some(placement) = &self.placement {
-            return Ok(placement.clone());
+        if let Some(resolved_tablespace) = &self.resolved_tablespace {
+            return Ok(resolved_tablespace.clone());
         }
         let inherited = match self.partition_parent() {
             Some(parent) => context.relation_tablespace(parent),
@@ -1020,6 +1033,26 @@ impl CreateTable {
             self.is_partitioned(),
             context,
         )
+    }
+
+    pub(crate) fn validate_tablespaces(
+        &self,
+        indexes: &mut [CreateIndex],
+        context: &mut impl ParseContext,
+    ) -> Result<Option<ValidatedTableTablespace>, AnalysisError> {
+        if context.dialect() != Dialect::postgres() {
+            return Ok(Some(ValidatedTableTablespace::NotApplicable));
+        }
+        let tablespace = self.resolve_tablespace(context)?.id();
+        let mut indexes_valid = true;
+        for index in indexes {
+            indexes_valid &= index.bind_tablespace(self.temporary(), context)?;
+        }
+        if indexes_valid {
+            Ok(tablespace.map(ValidatedTableTablespace::Resolved))
+        } else {
+            Ok(None)
+        }
     }
 
     pub(crate) fn declared_indexes(

@@ -768,15 +768,6 @@ impl RelationAlteration {
                             .rejected(ast, ViewAlterRejection::InvalidAction(actions.len()));
                         return Ok(Some(SemAst::alter_view(&change)));
                     };
-                    if let AlterObjSubCommand::SetTablespace(destination) = &action
-                        && destination.id().is_none()
-                    {
-                        let change = AlterView::new(Some(id), None, &actions, source).rejected(
-                            ast,
-                            ViewAlterRejection::MissingTablespace(destination.name().to_owned()),
-                        );
-                        return Ok(Some(SemAst::alter_view(&change)));
-                    }
                     actions.push(action);
                 }
                 AlterView::new(Some(id), None, &actions, source)

@@ -6,9 +6,9 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, Conversion, EventTrigger, ForeignDataWrapper, ForeignServer,
-        ForeignTable, Function, Index, Operator, OperatorClass, Rule, Sequence, Table,
-        TextSearchConfiguration, TextSearchDictionary, TextSearchParser, TextSearchTemplate,
-        Transform, Trigger, Type, View,
+        ForeignTable, Function, Index, Operator, OperatorClass, Rule, Sequence, Table, Tablespace,
+        TablespaceId, TextSearchConfiguration, TextSearchDictionary, TextSearchParser,
+        TextSearchTemplate, Transform, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
@@ -21,7 +21,7 @@ use crate::{
         SourceAccessService, TableInfoRead, TableInfoWrite, TextSearchParserDeletion,
         TransformCatalog, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
         TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
-        WrapperCatalog,
+        WrapperCatalog, dependency::DependencyIdentity,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -92,6 +92,7 @@ pub struct TestContext<Constraints> {
     ordered_types: HashSet<FullName>,
     array_elements: HashMap<TypeReference, TypeReference>,
     table_definitions: HashMap<FullName, Option<Table>>,
+    relation_tablespaces: HashMap<DependencyIdentity, TablespaceId>,
     view_definitions: HashMap<FullName, Option<View>>,
     view_delete_support: HashMap<FullName, ViewDeleteSupport>,
     view_update_support: HashMap<FullName, ViewUpdateSupport>,
@@ -1175,9 +1176,34 @@ impl TransformationInfoWrite for TestParseContext {
     }
 }
 
-impl<Constraints: std::fmt::Debug> crate::context::TablespaceInfoRead for TestContext<Constraints> {}
+impl<Constraints: std::fmt::Debug> crate::context::TablespaceInfoRead for TestContext<Constraints> {
+    fn tablespace(&self, _: &str) -> Option<&Tablespace> {
+        None
+    }
+    fn tablespace_by_id(&self, _: TablespaceId) -> Option<&Tablespace> {
+        None
+    }
+    fn relation_tablespace(&self, relation: &DependencyIdentity) -> Option<TablespaceId> {
+        self.relation_tablespaces.get(relation).copied()
+    }
+    fn visit_tablespaces(&self, _: &mut dyn FnMut(&Tablespace)) {
+        panic!("This is an external-facing API. Internal use is prohibited.");
+    }
+}
 
 impl crate::context::TablespaceInfoWrite for TestParseContext {
+    fn configured_tablespace(&self, _: bool) -> Option<TablespaceId> {
+        None
+    }
+
+    fn register_relation_tablespace(
+        &mut self,
+        relation: DependencyIdentity,
+        tablespace: TablespaceId,
+    ) {
+        self.relation_tablespaces.insert(relation, tablespace);
+    }
+
     fn apply_tablespace(self, _: &TablespaceChange) -> Result<Self, AnalysisError> {
         unimplemented!()
     }
@@ -1368,6 +1394,7 @@ impl ParseContext for TestParseContext {
             ordered_types: self.ordered_types,
             array_elements: self.array_elements,
             table_definitions: self.table_definitions,
+            relation_tablespaces: self.relation_tablespaces,
             view_definitions: self.view_definitions,
             view_delete_support: self.view_delete_support,
             view_update_support: self.view_update_support,

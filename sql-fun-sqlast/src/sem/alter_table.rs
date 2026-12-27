@@ -817,7 +817,12 @@ pub struct AlterView {
 impl AlterView {
     /// Whether this statement can update the catalog, independent of diagnostics.
     pub fn can_apply(&self) -> bool {
-        self.rejected.is_none() && self.replica_identity_applicability() != Some(false)
+        self.rejected.is_none()
+            && self.replica_identity_applicability() != Some(false)
+            && self
+                .commands
+                .iter()
+                .all(AlterObjSubCommand::declaration_can_apply)
     }
 
     /// Recorded failure or IF EXISTS skip for view-specific operations.
@@ -1017,6 +1022,20 @@ pub enum AlterObjSubCommand {
 }
 
 impl AlterObjSubCommand {
+    pub(crate) fn apply_relation_tablespace(
+        &self,
+        relation: DependencyIdentity,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if let Self::SetTablespace(reference) = self {
+            let Some(id) = reference.id() else {
+                return AnalysisError::raise_unexpected_none("validated tablespace reference");
+            };
+            context.register_relation_tablespace(relation, id);
+        }
+        Ok(())
+    }
+
     pub(crate) const fn activation(change: ActivationChange) -> Self {
         Self::Activation(change)
     }

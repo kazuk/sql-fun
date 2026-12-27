@@ -23,8 +23,11 @@ impl Index {
     pub(crate) const fn from_create_index(dto: CreateIndex, _context: &impl ParseContext) -> Self {
         Self(dto)
     }
-    pub(crate) fn placement(&self) -> Option<TablespaceId> {
-        self.0.placement()
+    pub(crate) fn catalog_tablespace(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceId>, AnalysisError> {
+        self.0.catalog_tablespace(context)
     }
     pub(crate) fn for_alter_analysis(&self) -> CreateIndex {
         self.0.clone()

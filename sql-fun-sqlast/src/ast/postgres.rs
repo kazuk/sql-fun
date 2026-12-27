@@ -1050,12 +1050,6 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             syn::NodeKind::AlterOwnerStmt => {
                 let alter_owner = statement_payload(value.as_alter_owner_stmt())?;
-                if matches!(
-                    alter_owner.get_object_type().as_inner(),
-                    Some(syn::ObjectType::ObjectTablespace)
-                ) {
-                    return TablespaceStatement::from_owner(&alter_owner).map(Self::tablespace);
-                }
                 Ok(Self::alter_owner(AlterOwner::try_from_with_tokens(
                     &alter_owner,
                     tokens,
@@ -1098,12 +1092,6 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             syn::NodeKind::RenameStmt => {
                 let rename = statement_payload(value.as_rename_stmt())?;
-                if matches!(
-                    rename.get_rename_type().as_inner(),
-                    Some(syn::ObjectType::ObjectTablespace)
-                ) {
-                    return Ok(Self::tablespace(TablespaceStatement::from_rename(&rename)));
-                }
                 Self::from_rename_stmt(&rename, tokens)
             }
             syn::NodeKind::AlterTableMoveAllStmt => {
@@ -1324,6 +1312,9 @@ impl StatementNode {
         match rename.get_rename_type().as_inner() {
             Some(syn::ObjectType::ObjectFunction) => {
                 AlterFunction::try_from_with_tokens(rename, tokens).map(Self::alter_function)
+            }
+            Some(syn::ObjectType::ObjectTablespace) => {
+                Ok(Self::tablespace(TablespaceStatement::from_rename(rename)))
             }
             Some(syn::ObjectType::ObjectSchema) => {
                 Ok(Self::rename_schema(RenameSchema::from(rename)))

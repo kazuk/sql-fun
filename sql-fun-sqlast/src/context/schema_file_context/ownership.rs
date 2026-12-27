@@ -3,7 +3,7 @@ use crate::{
     catalog_objects::{Function, Schema},
     context::{
         FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead,
-        TableInfoRead, TypeInfoRead, ViewInfoRead,
+        TableInfoRead, TablespaceInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -112,6 +112,15 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         let local_name = name.name().as_str();
+        if kind == ObjectKind::TABLESPACE {
+            return self
+                .tablespace(local_name)
+                .map(|space| {
+                    OwnedObjectDefinition::new(&OwnershipIdentity::named(kind, name), space.owner())
+                })
+                .into_iter()
+                .collect();
+        }
         if kind == ObjectKind::FOREIGN_DATA_WRAPPER {
             let Some(id) = self.foreign_data_wrappers.id(local_name) else {
                 return Vec::new();
@@ -433,6 +442,9 @@ impl SchemaFileContext {
     ) -> Result<(), AnalysisError> {
         match identity.kind() {
             ObjectKind::EVENT_TRIGGER => self.change_event_trigger_owner(identity, owner),
+            ObjectKind::TABLESPACE => {
+                self.change_tablespace_owner(identity.name().name().as_str(), owner)
+            }
             ObjectKind::TABLE => self.change_table_owner(identity, owner),
             ObjectKind::SEQUENCE => self.change_sequence_owner(identity, owner)?,
             ObjectKind::MATERIALIZED_VIEW | ObjectKind::VIEW => {

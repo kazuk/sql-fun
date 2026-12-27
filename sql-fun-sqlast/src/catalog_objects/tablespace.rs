@@ -22,7 +22,7 @@ impl TablespaceId {
 
 /// An effective catalog object using a tablespace.
 pub enum TablespaceMember<'a> {
-    /// A table, including a partitioned table with a placement clause.
+    /// A table, including a partitioned table with a TABLESPACE clause.
     Table(&'a Table),
     /// A materialized view.
     MaterializedView(&'a FullName, &'a View),
@@ -126,6 +126,10 @@ impl Tablespace {
         if let Some(source) = source {
             self.alterations.push(source);
         }
+    }
+
+    pub(crate) const fn name_key(&self) -> &String {
+        &self.name
     }
 
     pub(crate) fn rename(&mut self, name: &str) {

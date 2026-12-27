@@ -8,8 +8,7 @@ use crate::{
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
-        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TablespaceInfoWrite,
-        TriggerInfoRead,
+        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -1668,16 +1667,6 @@ impl SchemaFileContext {
             return Err(AlterTableApplicationError::Rejected);
         };
 
-        let mut placement = None;
-        for command in alter_table.commands() {
-            if let AlterObjSubCommand::SetTablespace(destination) = command {
-                placement = destination.id();
-                if placement.is_none() {
-                    return Err(AlterTableApplicationError::Rejected);
-                }
-            }
-        }
-
         if alter_table
             .commands()
             .iter()
@@ -1734,7 +1723,7 @@ impl SchemaFileContext {
         }
         let mut indexes = self.alter_indexes(alter_table, &key)?;
         for index in &mut indexes {
-            if !index.bind_placement(table.temporary(), self)? {
+            if !index.bind_tablespace(table.temporary(), self)? {
                 return Err(AlterTableApplicationError::Rejected);
             }
         }
@@ -1754,8 +1743,8 @@ impl SchemaFileContext {
             .catalog
             .sync_table_expression_dependencies(&mut table, &previous_table)?;
         self.inner.catalog.store_table(&key, &table);
-        if let Some(placement) = placement {
-            self.place_relation(DependencyIdentity::Table(table.id()), placement);
+        for command in alter_table.commands() {
+            command.apply_relation_tablespace(DependencyIdentity::Table(table.id()), self)?;
         }
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);

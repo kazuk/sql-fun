@@ -42,7 +42,6 @@ mod view_info;
 #[cfg(test)]
 pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
 pub use self::tablespace_info::{TablespaceInfoRead, TablespaceInfoWrite};
-use crate::context::dependency::DependencyIdentity;
 
 #[cfg(test)]
 pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};
@@ -743,18 +742,11 @@ where
                 return Ok(self);
             }
         }
-        let placement = if self.dialect() == Dialect::postgres() {
-            let placement = create_table.definition().resolve_placement(&mut self)?.id();
-            let mut indexes_valid = true;
-            for index in &mut indexes {
-                indexes_valid &= index.bind_placement(create_table.temporary(), &mut self)?;
-            }
-            let Some(placement) = placement.filter(|_| indexes_valid) else {
-                return Ok(self);
-            };
-            Some(placement)
-        } else {
-            None
+        let Some(tablespace) = create_table
+            .definition()
+            .validate_tablespaces(&mut indexes, &mut self)?
+        else {
+            return Ok(self);
         };
         for sequence in create_table.staged_generated_sequences() {
             self = self.apply_create_sequence(sequence)?;
@@ -763,10 +755,8 @@ where
         // when create table, define composite type as table
         if self.dialect() == Dialect::postgres() {
             self.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
-            if let Some(placement) = placement {
-                self.place_relation(DependencyIdentity::Table(create_table.id()), placement);
-            }
         }
+        tablespace.register(create_table.id(), &mut self);
         for index in indexes {
             self = self.apply_create_index(&index)?;
         }

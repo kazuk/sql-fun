@@ -657,8 +657,8 @@ pub enum DependencyKind {
     ExtensionOwner,
     /// The dependent object blocks RESTRICT and is removed by CASCADE.
     Normal,
-    /// A storage placement relationship that blocks removal of the tablespace.
-    Placement,
+    /// A relation tablespace dependency that blocks removal of the tablespace.
+    Tablespace,
 }
 
 impl DependencyKind {

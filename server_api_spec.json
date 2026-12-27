@@ -1742,7 +1742,7 @@
                   "type": "object",
                   "properties": {
                     "Tablespace": {
-                      "type": "string"
+                      "$ref": "#/$defs/TablespaceProblem"
                     }
                   },
                   "required": [
@@ -6888,6 +6888,167 @@
                   "type": "string",
                   "const": "DependentObjects"
                 }
+              ]
+            },
+            "TablespaceProblem": {
+              "description": "A rejected tablespace declaration, reference, or alteration.",
+              "oneOf": [
+                {
+                  "description": "The referenced tablespace does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The destination name already exists.",
+                  "type": "object",
+                  "properties": {
+                    "Duplicate": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Duplicate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The name uses the reserved PostgreSQL prefix.",
+                  "type": "object",
+                  "properties": {
+                    "ReservedName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ReservedName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A builtin tablespace cannot be dropped.",
+                  "type": "object",
+                  "properties": {
+                    "BuiltinDrop": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "BuiltinDrop"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The tablespace still contains catalog objects.",
+                  "type": "object",
+                  "properties": {
+                    "NotEmpty": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "NotEmpty"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The setting name is not recognized.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The same option was specified more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "RESET must specify a name without a value.",
+                  "type": "object",
+                  "properties": {
+                    "ResetWithValue": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ResetWithValue"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The option did not have a supported scalar value.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The option value is outside its supported domain.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidValue": {
+                      "$ref": "#/$defs/InvalidTablespaceOptionValue"
+                    }
+                  },
+                  "required": [
+                    "InvalidValue"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A nonshared relation requested the global tablespace.",
+                  "type": "string",
+                  "const": "SharedOnly"
+                },
+                {
+                  "description": "A new partitioned relation requested the database default explicitly.",
+                  "type": "string",
+                  "const": "PartitionedDefault"
+                }
+              ]
+            },
+            "InvalidTablespaceOptionValue": {
+              "description": "A scalar value outside a tablespace option's domain.",
+              "type": "object",
+              "properties": {
+                "option": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "option",
+                "value"
               ]
             },
             "DefElemKey": {
@@ -16654,7 +16815,7 @@
                   "type": "object",
                   "properties": {
                     "Tablespace": {
-                      "type": "string"
+                      "$ref": "#/$defs/TablespaceProblem"
                     }
                   },
                   "required": [
@@ -21800,6 +21961,167 @@
                   "type": "string",
                   "const": "DependentObjects"
                 }
+              ]
+            },
+            "TablespaceProblem": {
+              "description": "A rejected tablespace declaration, reference, or alteration.",
+              "oneOf": [
+                {
+                  "description": "The referenced tablespace does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The destination name already exists.",
+                  "type": "object",
+                  "properties": {
+                    "Duplicate": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Duplicate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The name uses the reserved PostgreSQL prefix.",
+                  "type": "object",
+                  "properties": {
+                    "ReservedName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ReservedName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A builtin tablespace cannot be dropped.",
+                  "type": "object",
+                  "properties": {
+                    "BuiltinDrop": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "BuiltinDrop"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The tablespace still contains catalog objects.",
+                  "type": "object",
+                  "properties": {
+                    "NotEmpty": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "NotEmpty"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The setting name is not recognized.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The same option was specified more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "RESET must specify a name without a value.",
+                  "type": "object",
+                  "properties": {
+                    "ResetWithValue": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ResetWithValue"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The option did not have a supported scalar value.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The option value is outside its supported domain.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidValue": {
+                      "$ref": "#/$defs/InvalidTablespaceOptionValue"
+                    }
+                  },
+                  "required": [
+                    "InvalidValue"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A nonshared relation requested the global tablespace.",
+                  "type": "string",
+                  "const": "SharedOnly"
+                },
+                {
+                  "description": "A new partitioned relation requested the database default explicitly.",
+                  "type": "string",
+                  "const": "PartitionedDefault"
+                }
+              ]
+            },
+            "InvalidTablespaceOptionValue": {
+              "description": "A scalar value outside a tablespace option's domain.",
+              "type": "object",
+              "properties": {
+                "option": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "option",
+                "value"
               ]
             },
             "DefElemKey": {
@@ -23915,7 +24237,7 @@
                   "type": "object",
                   "properties": {
                     "Tablespace": {
-                      "type": "string"
+                      "$ref": "#/$defs/TablespaceProblem"
                     }
                   },
                   "required": [
@@ -29061,6 +29383,167 @@
                   "type": "string",
                   "const": "DependentObjects"
                 }
+              ]
+            },
+            "TablespaceProblem": {
+              "description": "A rejected tablespace declaration, reference, or alteration.",
+              "oneOf": [
+                {
+                  "description": "The referenced tablespace does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The destination name already exists.",
+                  "type": "object",
+                  "properties": {
+                    "Duplicate": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Duplicate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The name uses the reserved PostgreSQL prefix.",
+                  "type": "object",
+                  "properties": {
+                    "ReservedName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ReservedName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A builtin tablespace cannot be dropped.",
+                  "type": "object",
+                  "properties": {
+                    "BuiltinDrop": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "BuiltinDrop"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The tablespace still contains catalog objects.",
+                  "type": "object",
+                  "properties": {
+                    "NotEmpty": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "NotEmpty"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The setting name is not recognized.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The same option was specified more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "RESET must specify a name without a value.",
+                  "type": "object",
+                  "properties": {
+                    "ResetWithValue": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ResetWithValue"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The option did not have a supported scalar value.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The option value is outside its supported domain.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidValue": {
+                      "$ref": "#/$defs/InvalidTablespaceOptionValue"
+                    }
+                  },
+                  "required": [
+                    "InvalidValue"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A nonshared relation requested the global tablespace.",
+                  "type": "string",
+                  "const": "SharedOnly"
+                },
+                {
+                  "description": "A new partitioned relation requested the database default explicitly.",
+                  "type": "string",
+                  "const": "PartitionedDefault"
+                }
+              ]
+            },
+            "InvalidTablespaceOptionValue": {
+              "description": "A scalar value outside a tablespace option's domain.",
+              "type": "object",
+              "properties": {
+                "option": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "option",
+                "value"
               ]
             },
             "DefElemKey": {

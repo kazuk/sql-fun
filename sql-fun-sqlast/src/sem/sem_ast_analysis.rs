@@ -124,8 +124,9 @@ impl SemAst {
             AstStatementNode::CreateOperator(ast) => Ok(Self::CreateOperator(Box::new(
                 CreateOperator::analyze(ast, context)?,
             ))),
-            AstStatementNode::Tablespace(ast) => TablespaceChange::analyze(ast, context)
-                .map(|change| Self::Tablespace(Box::new(change))),
+            AstStatementNode::Tablespace(ast) => {
+                TablespaceChange::analyze(ast, context).map(Self::tablespace)
+            }
             AstStatementNode::CreateAccessMethod(ast) => CreateAccessMethod::analyze(ast, context)
                 .map(|statement| Self::CreateAccessMethod(Box::new(statement))),
             AstStatementNode::CreateOperatorFamily(ast) => {
@@ -465,14 +466,7 @@ impl SemAst {
             AstStatementNode::CreateTextSearchDictionary(ast) => {
                 CreateTextSearchDictionary::analyze_and_apply(ast, context)
             }
-            AstStatementNode::Tablespace(ast) => {
-                let change = TablespaceChange::analyze(ast, &mut context)?;
-                let context = context.apply_tablespace(&change)?;
-                Ok(AstAndContextPair::new(
-                    Self::Tablespace(Box::new(change)),
-                    context,
-                ))
-            }
+            AstStatementNode::Tablespace(ast) => TablespaceChange::analyze_and_apply(ast, context),
             AstStatementNode::CreateAccessMethod(ast) => {
                 CreateAccessMethod::analyze_and_apply(ast, context)
             }

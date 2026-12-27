@@ -13,7 +13,7 @@ use crate::{
             layered_map::{
                 AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
                 ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
-                OperatorFamilyCatalog, TablespaceCatalog, dictionary::DictionaryCatalog,
+                OperatorFamilyCatalog, dictionary::DictionaryCatalog,
                 routine_catalog::RoutineCatalog,
             },
         },
@@ -65,9 +65,6 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
         None
     }
     fn extensions(&self) -> Option<&ExtensionCatalog> {
-        None
-    }
-    fn tablespaces(&self) -> Option<&TablespaceCatalog> {
         None
     }
     fn configurations(&self) -> Option<&ConfigurationCatalog> {
@@ -233,17 +230,14 @@ impl FrozenBaseContext {
         }
     }
 
-    pub(super) fn tablespaces(&self) -> Option<&TablespaceCatalog> {
-        self.0.tablespaces()
-    }
-
     /// Visit the effective PostgreSQL tablespace inventory for server object listing.
     ///
-    /// Analysis should use keyed lookup and placement dependencies.
-    pub fn visit_effective_tablespaces(&self, visit: &mut dyn FnMut(&Tablespace)) {
-        if let Some(tablespaces) = self.tablespaces() {
-            tablespaces.visit_effective(visit);
-        }
+    /// Analysis should use keyed lookup and tablespace dependencies.
+    pub fn visit_effective_tablespaces(&self, _visit: &mut dyn FnMut(&Tablespace)) {
+        #[cfg(test)]
+        panic!("This is an external-facing API. Internal use is prohibited.");
+        #[cfg(not(test))]
+        self.0.visit_tablespaces(_visit);
     }
 
     pub(super) fn configurations(&self) -> Option<&ConfigurationCatalog> {
@@ -1044,6 +1038,10 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TablespaceInfoRead for $context {
+            fn visit_tablespaces(&self, visit: &mut dyn FnMut(&crate::catalog_objects::Tablespace)) {
+                self.$catalog().visit_tablespaces(visit);
+            }
+
             fn relation_tablespace(
                 &self,
                 relation: &crate::context::dependency::DependencyIdentity,

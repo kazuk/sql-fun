@@ -3,11 +3,8 @@ mod ddl;
 mod settings;
 mod target;
 
+pub(super) use self::ddl::ConstraintIndex;
 pub(crate) use self::target::IndexTargetBehavior;
-pub(super) use self::{
-    ddl::ConstraintIndex,
-    settings::{integer_setting, real_setting},
-};
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
 
 use crate::{
@@ -385,7 +382,7 @@ pub struct CreateIndex {
     if_not_exists: bool,
     access_method: String,
     tablespace: Option<String>,
-    placement: Option<TablespaceReference>,
+    resolved_tablespace: Option<TablespaceReference>,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
     statistics: std::collections::BTreeMap<i32, i32>,
 
@@ -431,37 +428,56 @@ impl CreateIndex {
         self.tablespace.as_deref()
     }
 
-    pub(crate) fn placement(&self) -> Option<TablespaceId> {
-        self.placement.as_ref()?.id()
-    }
-
-    pub(crate) fn bind_placement(
+    pub(crate) fn bind_tablespace(
         &mut self,
         temporary: bool,
         context: &mut impl ParseContext,
     ) -> Result<bool, AnalysisError> {
-        if let Some(placement) = &self.placement {
-            return Ok(placement.id().is_some());
+        let tablespace = self.resolve_tablespace(temporary, context)?;
+        let valid = tablespace.id().is_some();
+        self.resolved_tablespace = Some(tablespace);
+        Ok(valid)
+    }
+
+    pub(crate) fn resolve_tablespace(
+        &self,
+        temporary: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<TablespaceReference, AnalysisError> {
+        if let Some(tablespace) = &self.resolved_tablespace {
+            return Ok(tablespace.clone());
         }
-        let inherited = match self.partition_parent() {
-            Some(parent) => context.relation_tablespace(&DependencyIdentity::Index(*parent)),
-            None => None,
+        let inherited = if let Some(parent) = self.partition_parent() {
+            context.relation_tablespace(&DependencyIdentity::Index(*parent))
+        } else {
+            None
         };
         let declared = if inherited.is_some() {
             None
         } else {
             self.tablespace()
         };
-        let placement = TablespaceReference::for_creation(
+        TablespaceReference::for_creation(
             declared,
             temporary,
             inherited,
             self.target().is_partitioned(),
             context,
-        )?;
-        let valid = placement.id().is_some();
-        self.placement = Some(placement);
-        Ok(valid)
+        )
+    }
+
+    pub(crate) fn catalog_tablespace(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceId>, AnalysisError> {
+        let temporary = if let Some(id) = self.target().table_id() {
+            context
+                .get_table_by_id(id)
+                .is_some_and(|(_, table)| table.temporary())
+        } else {
+            false
+        };
+        Ok(self.resolve_tablespace(temporary, context)?.id())
     }
 
     pub(crate) fn foreign_key_candidate(
@@ -513,7 +529,7 @@ impl CreateIndex {
         copy.target.bind_table(child.id());
         copy.id = IndexId::next();
         copy.partition_parent = Some(self.id);
-        copy.placement = None;
+        copy.resolved_tablespace = None;
         copy.tablespace = None;
         copy.applied_alter_locations.clear();
         for entry in copy
@@ -983,7 +999,7 @@ impl CreateIndex {
             id: IndexId::next(),
             access_method: "btree".to_owned(),
             tablespace: None,
-            placement: None,
+            resolved_tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
@@ -1020,7 +1036,7 @@ impl CreateIndex {
             id,
             access_method: "btree".to_owned(),
             tablespace: None,
-            placement: None,
+            resolved_tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
@@ -1083,7 +1099,7 @@ impl CreateIndex {
             id: IndexId::next(),
             access_method: "btree".to_owned(),
             tablespace: None,
-            placement: None,
+            resolved_tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),

@@ -67,7 +67,10 @@ impl FamilyMember {
                 context
                     .operator_class_for_family_type(family, &slot.left)
                     .map_or(MemberOwner::Loose, |class| {
-                        MemberOwner::Class(Box::new(class.qualified_name()))
+                        class.id().map_or_else(
+                            || MemberOwner::Class(Box::new(class.qualified_name())),
+                            MemberOwner::BoundClass,
+                        )
                     })
             }
             "btree" | "hash" => MemberOwner::Loose,

@@ -6,6 +6,10 @@ mod target;
 pub(super) use self::ddl::ConstraintIndex;
 pub(crate) use self::target::IndexTargetBehavior;
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
+use crate::{
+    context::dependency::DependencyIdentity,
+    sem::{OperatorClassDefinition, OperatorClassId},
+};
 
 use crate::sem::{CatalogNameLookup, IndexStorageParameter, TableId};
 
@@ -115,23 +119,44 @@ impl From<&SemScalarExpr> for IndexElement {
 
 #[derive(Debug, Clone)]
 enum IndexOperatorClass {
-    Explicit(CatalogNameLookup),
-    Default(FullName),
+    Explicit(CatalogNameLookup, Option<OperatorClassId>),
+    Default(FullName, Option<OperatorClassId>),
 }
 
 impl IndexOperatorClass {
-    fn explicit(binding: CatalogNameLookup) -> Box<Self> {
-        Box::new(Self::Explicit(binding))
+    fn explicit(
+        binding: CatalogNameLookup,
+        method: &str,
+        context: &impl ParseContext,
+    ) -> Box<Self> {
+        let id = if let Some(name) = binding.resolved_name() {
+            context.operator_class_id(name, method)
+        } else {
+            None
+        };
+        Box::new(Self::Explicit(binding, id))
     }
 
-    fn default_class(name: FullName) -> Box<Self> {
-        Box::new(Self::Default(name))
+    fn default_class(class: &OperatorClassDefinition) -> Box<Self> {
+        Box::new(Self::Default(class.qualified_name(), class.id()))
+    }
+
+    fn dependency(&self, method: &str) -> Option<DependencyIdentity> {
+        match self {
+            Self::Explicit(_, Some(id)) | Self::Default(_, Some(id)) => {
+                Some(DependencyIdentity::BoundOperatorClass(*id))
+            }
+            _ => Some(DependencyIdentity::OperatorClass(
+                self.resolved_name()?.clone(),
+                method.to_owned(),
+            )),
+        }
     }
 
     const fn resolved_name(&self) -> Option<&FullName> {
         match self {
-            Self::Explicit(binding) => binding.resolved_name(),
-            Self::Default(name) => Some(name),
+            Self::Explicit(binding, _) => binding.resolved_name(),
+            Self::Default(name, _) => Some(name),
         }
     }
 }
@@ -592,6 +617,16 @@ impl CreateIndex {
         optional(&mut self.predicate, &mut visitor)
     }
 
+    pub(crate) fn operator_class_dependencies(
+        &self,
+    ) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        self.key_columns
+            .0
+            .iter()
+            .filter_map(|key| key.operator_class.as_ref()?.dependency(&self.access_method))
+    }
+
+    #[cfg(test)]
     pub(crate) fn operator_classes(&self) -> impl Iterator<Item = &FullName> {
         self.key_columns
             .0

@@ -10,7 +10,12 @@ use crate::{
         OperatorClassDefinition, OperatorFamilyKey, TypeReference,
     },
 };
-use std::{collections::HashSet, fs::File, io::BufReader, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::BufReader,
+    path::Path,
+};
 
 #[derive(Debug, serde::Deserialize)]
 struct CollationPayload {
@@ -25,16 +30,22 @@ pub(crate) struct ConflictMasters {
     collations: Vec<CollationDefinition>,
     operator_classes: Vec<OperatorClassDefinition>,
     sqlite_collations: Vec<String>,
+    class_keys: HashMap<FullName, HashMap<String, usize>>,
+    family_classes: HashMap<OperatorFamilyKey, Vec<usize>>,
+    class_defaults: HashMap<String, HashMap<TypeReference, Vec<usize>>>,
 }
 
 impl ConflictMasters {
     /// Construct a file-free SQLite namespace.
-    pub const fn sqlite() -> Self {
+    pub fn sqlite() -> Self {
         Self {
             sqlite_collations: Vec::new(),
             database: None,
             collations: Vec::new(),
             operator_classes: Vec::new(),
+            class_keys: HashMap::new(),
+            family_classes: HashMap::new(),
+            class_defaults: HashMap::new(),
         }
     }
 
@@ -46,11 +57,11 @@ impl ConflictMasters {
     pub fn load(collations: &Path, classes: &Path) -> Result<Self, AnalysisError> {
         let payload: CollationPayload = Self::read(collations)?;
         let operator_classes = Self::read(classes)?;
-        let result = Self {
+        let mut result = Self {
             database: Some(payload.database),
             collations: payload.collations,
             operator_classes,
-            sqlite_collations: Vec::new(),
+            ..Self::sqlite()
         };
         result.validate().map_err(|error| {
             AnalysisError::unexpected_input_error(&format!(
@@ -59,6 +70,7 @@ impl ConflictMasters {
                 classes.display()
             ))
         })?;
+        result.index_classes();
         Ok(result)
     }
 }
@@ -255,8 +267,55 @@ mod test_qualified_collation {
 }
 
 impl ConflictMasters {
+    #[cfg(not(test))]
     pub(super) fn operator_classes(&self) -> &[OperatorClassDefinition] {
         &self.operator_classes
+    }
+
+    fn index_classes(&mut self) {
+        for (index, class) in self.operator_classes.iter().enumerate() {
+            let method = class.access_method();
+            self.class_keys
+                .entry(class.qualified_name())
+                .or_default()
+                .insert(method.to_owned(), index);
+            let family = OperatorFamilyKey::new(class.family().qualified_name(), method);
+            self.family_classes.entry(family).or_default().push(index);
+            if class.default() {
+                self.class_defaults
+                    .entry(method.to_owned())
+                    .or_default()
+                    .entry(class.input_reference())
+                    .or_default()
+                    .push(index);
+            }
+        }
+    }
+
+    pub(super) fn classes_in_family(
+        &self,
+        key: &OperatorFamilyKey,
+    ) -> Vec<&OperatorClassDefinition> {
+        self.family_classes
+            .get(key)
+            .into_iter()
+            .flatten()
+            .map(|index| &self.operator_classes[*index])
+            .collect()
+    }
+
+    pub(super) fn class_defaults(
+        &self,
+        method: &str,
+        input: &TypeReference,
+    ) -> Vec<&OperatorClassDefinition> {
+        self.class_defaults
+            .get(method)
+            .into_iter()
+            .filter_map(|types| types.get(input))
+            .flatten()
+            .map(|index| &self.operator_classes[*index])
+            .collect()
     }
 
     pub(super) fn operator_class_for_family_type(
@@ -265,23 +324,10 @@ impl ConflictMasters {
         typ: &TypeReference,
         same_type: impl Fn(&TypeReference, &TypeReference) -> bool,
     ) -> Option<&OperatorClassDefinition> {
-        self.operator_classes
-            .iter()
-            .filter(|class| class.belongs_to(key) && same_type(&class.input_reference(), typ))
+        self.classes_in_family(key)
+            .into_iter()
+            .filter(|class| same_type(&class.input_reference(), typ))
             .min_by(|left, right| (left.name(), left.schema()).cmp(&(right.name(), right.schema())))
-    }
-
-    pub(super) fn has_default_operator_class(
-        &self,
-        method: &str,
-        typ: &TypeReference,
-        same_type: impl Fn(&TypeReference, &TypeReference) -> bool,
-    ) -> bool {
-        self.operator_classes.iter().any(|class| {
-            class.default()
-                && class.access_method() == method
-                && same_type(&class.input_reference(), typ)
-        })
     }
 
     /// Read an exact operator-class identity without selecting a default class.
@@ -290,9 +336,7 @@ impl ConflictMasters {
         name: &FullName,
         access_method: &str,
     ) -> Option<&OperatorClassDefinition> {
-        self.operator_classes
-            .iter()
-            .find(|value| value.matches_name(name) && value.access_method() == access_method)
+        Some(&self.operator_classes[*self.class_keys.get(name)?.get(access_method)?])
     }
 
     /// Declare an explicitly supplied connection-local name, including an empty name.

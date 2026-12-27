@@ -15,6 +15,10 @@ SELECT id FROM columnar_internal.items;
 Creating another schema named `columnar` starts an empty schema.
 The table remains in `columnar_internal`.
 
+Use the new qualified name in `DROP OPERATOR CLASS` after renaming its schema.
+Existing indexes keep their operator-class dependencies, so `RESTRICT` still
+blocks the drop while a dependent index exists.
+
 ## Diagnostics
 
 If the original schema is missing, analysis reports
@@ -29,7 +33,7 @@ After a rename, listings of sequences and foreign tables can omit
 objects or show their original names. See
 [#1796](https://github.com/kazuk/sql-fun/issues/1796).
 
-Dependency checks for routines, operators, operator classes and families,
+Dependency checks for routines, operators, operator families,
 collations, conversions and text search objects can still use the original
 qualified name. See [#1721](https://github.com/kazuk/sql-fun/issues/1721)
 and [#1800](https://github.com/kazuk/sql-fun/issues/1800).

@@ -10,9 +10,9 @@ use crate::{
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, DropExtension,
         DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView, ForeignTableId,
-        IndexId, LanguageDefinition, OperatorClassDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
-        SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
+        IndexId, LanguageDefinition, OperatorClassDefinition, OperatorClassId, OperatorFamily,
+        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity,
+        SequenceId, SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
         TransformIdentity, TriggerIdentity, TypeReference, UserMappingIdentity, ViewDropCause,
         ViewId,
     },
@@ -120,6 +120,8 @@ pub enum DependencyIdentity {
     UserMapping(UserMappingIdentity),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
+    /// One SQL-defined operator class creation.
+    BoundOperatorClass(OperatorClassId),
     /// A PostgreSQL operator family qualified by name and index access method.
     OperatorFamily(OperatorFamilyKey),
     /// Ordering members grouped by their containing family and sort family.
@@ -540,6 +542,9 @@ impl DependencyIdentity {
             Self::TextSearchConfiguration(id) => {
                 Some(context.text_search_configuration_by_id(*id)?.name())
             }
+            Self::BoundOperatorClass(id) => {
+                return Some((&context.operator_class_by_id(*id)?.qualified_name()).into());
+            }
             Self::OperatorClass(name, _)
             | Self::Collation(name)
             | Self::Conversion(name)
@@ -596,6 +601,7 @@ impl DependencyIdentity {
             | Self::TextSearchDictionary(_)
             | Self::TextSearchTemplate(_)
             | Self::TextSearchParser(_)
+            | Self::BoundOperatorClass(_)
             | Self::OperatorClass(..)
             | Self::OperatorFamily(_)
             | Self::OperatorFamilySortMembers(_)

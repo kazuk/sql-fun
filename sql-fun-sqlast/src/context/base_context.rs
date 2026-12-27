@@ -763,8 +763,25 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
         self.registration_index.get(&self.types, operator)
     }
 
-    fn operator_classes(&self) -> Vec<&OperatorClassDefinition> {
-        self.masters.operator_classes().iter().collect()
+    fn operator_class_defaults(
+        &self,
+        method: &str,
+        input: &TypeReference,
+    ) -> Vec<&OperatorClassDefinition> {
+        let nominal = match input {
+            TypeReference::Bound(bound) => {
+                let Some(name) = self.type_name_impl(bound.id()) else {
+                    return Vec::new();
+                };
+                TypeReference::concrete_type_ref(name, bound.is_array())
+            }
+            _ => input.clone(),
+        };
+        self.masters.class_defaults(method, &nominal)
+    }
+
+    fn operator_family_classes(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClassDefinition> {
+        self.masters.classes_in_family(key)
     }
 
     fn operator_family(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
@@ -783,10 +800,7 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
     }
 
     fn has_default_operator_class(&self, method: &str, typ: &TypeReference) -> bool {
-        self.masters
-            .has_default_operator_class(method, typ, |left, right| {
-                self.same_catalog_type(left, right)
-            })
+        !self.operator_class_defaults(method, typ).is_empty()
     }
 }
 

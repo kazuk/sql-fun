@@ -17,7 +17,8 @@ use crate::{
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, CascadeRemoval,
         CascadeTarget, CreateTableAs, CreateView, DropView, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, TypeReference, ViewDropCause, ViewId, problem::CreationProblem,
+        OwnershipIdentity, SourcePathWithSpan, TypeReference, ViewDropCause, ViewId,
+        problem::CreationProblem,
     },
 };
 use std::sync::Arc;
@@ -78,7 +79,11 @@ impl CascadeRemoval for DependentView {
             .collect()
     }
 
-    fn remove(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError> {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: Option<&SourcePathWithSpan>,
+    ) -> Result<(), AnalysisError> {
         let Some((name, _)) = context.get_view_by_id(self.0) else {
             return Ok(());
         };

@@ -635,8 +635,10 @@ fn reference(
                 DescribeInlineForeignKeyReference::new(&table_resource_id(catalog, *owner)?, *slot),
             ));
         }
-        DependencyIdentity::OperatorClass(name, method) => {
-            return Some(object_reference(&operator_class::class_id(name, method)));
+        DependencyIdentity::BoundOperatorClass(_) | DependencyIdentity::OperatorClass(..) => {
+            return Some(object_reference(&operator_class::reference_id(
+                catalog, identity,
+            )?));
         }
         DependencyIdentity::OperatorFamily(key) => {
             return Some(object_reference(&operator_family_member::family_id(key)));

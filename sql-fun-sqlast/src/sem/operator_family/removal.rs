@@ -1,7 +1,8 @@
+use crate::sem::{OperatorClassId, SourcePathWithSpan};
 use std::collections::HashMap;
 
 use crate::{
-    context::{OperatorFamilyInfoRead, SchemaFileContext},
+    context::{OperatorFamilyInfoRead, SchemaFileContext, dependency::DependencyIdentity},
     names::FullName,
     sem::{
         AnalysisError, CascadeRemoval, CascadeTarget, OperatorIdentity,
@@ -16,7 +17,7 @@ pub(crate) struct FamilyRemoval {
     family: OperatorFamilyKey,
     operator: OperatorIdentity,
     slots: Vec<FamilySlot>,
-    classes: Vec<FullName>,
+    classes: Vec<DependencyIdentity>,
 }
 
 impl CascadeRemoval for FamilyRemoval {
@@ -25,12 +26,15 @@ impl CascadeRemoval for FamilyRemoval {
     }
 
     fn restrict_problem(&self, _name: Option<&FullName>) -> Option<String> {
-        self.classes
-            .first()
-            .map(|class| format!("operator class {class} depends on the operator"))
+        self.classes.first().map(|class| match class {
+            DependencyIdentity::OperatorClass(name, _) => {
+                format!("operator class {name} depends on the operator")
+            }
+            _ => "an operator class depends on the operator".to_owned(),
+        })
     }
 
-    fn operator_classes(&self) -> &[FullName] {
+    fn operator_class_dependencies(&self) -> &[DependencyIdentity] {
         &self.classes
     }
 
@@ -38,7 +42,11 @@ impl CascadeRemoval for FamilyRemoval {
         Box::new(self.clone())
     }
 
-    fn remove(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError> {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<(), AnalysisError> {
         let Some(mut family) = context.operator_family(&self.family).cloned() else {
             return AnalysisError::raise_unexpected_input(
                 "dependent operator family missing from catalog",
@@ -47,7 +55,7 @@ impl CascadeRemoval for FamilyRemoval {
         for slot in &self.slots {
             family.members.remove(slot);
         }
-        context.apply_operator_family_removal(&family, &self.classes);
+        context.apply_operator_family_removal(&family, &self.classes, source);
         Ok(())
     }
 }
@@ -59,9 +67,11 @@ impl FamilyRemoval {
 }
 
 impl OperatorFamily {
-    pub(crate) fn remove_class_members(&mut self, class: &FullName) {
-        self.members.retain(|_, member| {
-            !matches!(&member.owner, MemberOwner::Class(owner) if owner.as_ref() == class)
+    pub(crate) fn remove_class_members(&mut self, class: &FullName, id: Option<OperatorClassId>) {
+        self.members.retain(|_, member| match &member.owner {
+            MemberOwner::Class(owner) => id.is_some() || owner.as_ref() != class,
+            MemberOwner::BoundClass(owner) => id != Some(*owner),
+            _ => true,
         });
     }
 
@@ -78,10 +88,18 @@ impl OperatorFamily {
 
     pub(crate) fn removal_registrations(&self) -> Vec<FamilyRemoval> {
         let mut by_operator = HashMap::new();
-        let mut by_class: HashMap<&FullName, Vec<&FamilySlot>> = HashMap::new();
+        let mut by_class: HashMap<DependencyIdentity, Vec<&FamilySlot>> = HashMap::new();
         for (slot, member) in &self.members {
-            if let MemberOwner::Class(class) = &member.owner {
-                by_class.entry(class.as_ref()).or_default().push(slot);
+            let class = match &member.owner {
+                MemberOwner::Class(name) => Some(DependencyIdentity::OperatorClass(
+                    name.as_ref().clone(),
+                    self.key.method().to_owned(),
+                )),
+                MemberOwner::BoundClass(id) => Some(DependencyIdentity::BoundOperatorClass(*id)),
+                _ => None,
+            };
+            if let Some(class) = &class {
+                by_class.entry(class.clone()).or_default().push(slot);
             }
             let MemberObject::Operator(name) = &member.object else {
                 continue;
@@ -96,15 +114,15 @@ impl OperatorFamily {
                         slots: Vec::new(),
                         classes: Vec::new(),
                     });
-            if let MemberOwner::Class(class) = &member.owner {
-                registration.classes.push(class.as_ref().clone());
+            if let Some(class) = class {
+                if !registration.classes.contains(&class) {
+                    registration.classes.push(class);
+                }
             } else {
                 registration.slots.push(slot.clone());
             }
         }
         for removal in by_operator.values_mut() {
-            removal.classes.sort_by_cached_key(FullName::to_string);
-            removal.classes.dedup();
             for class in &removal.classes {
                 if let Some(slots) = by_class.get(class) {
                     removal

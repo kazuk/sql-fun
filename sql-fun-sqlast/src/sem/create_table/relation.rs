@@ -12,9 +12,9 @@ use crate::{
         ColumnCollection, ColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
         ColumnNullabilityConstraint, ColumnReferenceExpr, ColumnRename, CommonType, Constraint,
         CreateTable, DeclarationCollation, DistinctExpr, ForeignTableDefinition, ForeignTableId,
-        IndexStorageChange, IndexStorageParameter, ScalarAnalysisContext, SemScalarExpr,
-        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TableExpression, TableId,
-        TriggerGranularity, TriggerIdentity, TypeReference, WithTypmod,
+        IndexStorageChange, IndexStorageParameter, OperatorClassId, ScalarAnalysisContext,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TableExpression,
+        TableId, TriggerGranularity, TriggerIdentity, TypeReference, WithTypmod,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -473,6 +473,7 @@ pub(crate) struct Relation {
 struct KeyModifiers {
     collation: Option<FullName>,
     operator_class: Option<FullName>,
+    operator_class_id: Option<OperatorClassId>,
 }
 
 impl KeyModifiers {
@@ -485,6 +486,7 @@ impl KeyModifiers {
         let mut result = Self {
             collation: None,
             operator_class: None,
+            operator_class_id: None,
         };
         if !key.collation().is_empty() {
             let name = FullName::from_ast_name(key.collation())?;
@@ -499,6 +501,9 @@ impl KeyModifiers {
                 .lookup_operator_class(&name, strategy.method())
                 .resolved_name()
                 .cloned();
+            if let Some(name) = &result.operator_class {
+                result.operator_class_id = context.operator_class_id(name, strategy.method());
+            }
             if result.operator_class.is_none() {
                 failures.push(format!("unknown partition operator class {name}"));
             }
@@ -957,24 +962,33 @@ impl CreateTable {
                 .map(|key| (key.collation.as_ref(), key.operator_class.as_ref()))
         })
     }
+    pub(crate) fn partition_class_dependencies(
+        &self,
+    ) -> impl Iterator<Item = Option<DependencyIdentity>> + '_ {
+        self.relation.iter().flat_map(|relation| {
+            relation.modifiers.iter().map(|modifier| {
+                if let Some(id) = modifier.operator_class_id {
+                    Some(DependencyIdentity::BoundOperatorClass(id))
+                } else {
+                    Some(DependencyIdentity::OperatorClass(
+                        modifier.operator_class.clone()?,
+                        relation.strategy?.method().into(),
+                    ))
+                }
+            })
+        })
+    }
+
     pub(crate) fn partition_modifier_dependencies(&self) -> Vec<DependencyIdentity> {
         let mut targets = Vec::new();
-        let Some(relation) = &self.relation else {
-            return targets;
-        };
-        let Some(strategy) = relation.strategy else {
-            return targets;
-        };
-        for (collation, class) in self.partition_key_modifiers() {
+        for ((collation, _), class) in self
+            .partition_key_modifiers()
+            .zip(self.partition_class_dependencies())
+        {
             if let Some(name) = collation {
                 targets.push(DependencyIdentity::collation(name));
             }
-            if let Some(name) = class {
-                targets.push(DependencyIdentity::OperatorClass(
-                    name.clone(),
-                    strategy.method().into(),
-                ));
-            }
+            targets.extend(class);
         }
         targets
     }

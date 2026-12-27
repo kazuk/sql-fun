@@ -8,6 +8,7 @@ mod seed;
 
 pub use self::{alter::AlterOperatorFamily, drop::DropOperatorFamily};
 pub(crate) use self::{member::resolve_family_member, seed::load as load_operator_families};
+use crate::sem::OperatorClassId;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -85,6 +86,14 @@ impl OperatorFamily {
         &self.key
     }
 
+    pub(crate) fn bind_class_members(&mut self, name: &FullName, id: OperatorClassId) {
+        for member in self.members.values_mut() {
+            if matches!(&member.owner, MemberOwner::Class(owner) if owner.as_ref() == name) {
+                member.owner = MemberOwner::BoundClass(id);
+            }
+        }
+    }
+
     pub(crate) fn rekey(&mut self, key: OperatorFamilyKey) {
         self.key = key;
     }
@@ -115,7 +124,11 @@ impl OperatorFamily {
         let matches_family = class.belongs_to(&self.key);
         self.members.iter().filter_map(move |(slot, member)| {
             if matches_family
-                && matches!(&member.owner, MemberOwner::Class(owner) if **owner == name)
+                && match &member.owner {
+                    MemberOwner::Class(owner) => **owner == name && class.id().is_none(),
+                    MemberOwner::BoundClass(id) => class.id() == Some(*id),
+                    _ => false,
+                }
             {
                 Some(OperatorFamilyMember { slot, member })
             } else {
@@ -268,12 +281,13 @@ pub(crate) enum MemberObject {
     Function(FullName),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum MemberOwner {
     Builtin,
     Family,
     Loose,
     Class(Box<FullName>),
+    BoundClass(OperatorClassId),
 }
 
 pub(crate) fn report_family_problem(

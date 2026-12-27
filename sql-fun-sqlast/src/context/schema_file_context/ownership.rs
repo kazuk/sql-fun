@@ -404,6 +404,7 @@ impl SchemaFileContext {
             OwnershipIdentity::Legacy(key) => self.change_legacy_owner(key, owner)?,
             OwnershipIdentity::ForeignDataWrapper(_)
             | OwnershipIdentity::ForeignServer(_)
+            | OwnershipIdentity::OperatorClass(_)
             | OwnershipIdentity::TextSearchDictionary(_) => {
                 self.change_id_backed_owner(identity, owner)
             }
@@ -688,6 +689,7 @@ impl SchemaFileContext {
                 OwnershipIdentity::Legacy(key) => self.append_legacy_privilege(key, declaration),
                 OwnershipIdentity::ForeignDataWrapper(_)
                 | OwnershipIdentity::ForeignServer(_)
+                | OwnershipIdentity::OperatorClass(_)
                 | OwnershipIdentity::TextSearchDictionary(_) => {
                     self.append_id_backed_privilege(identity, declaration)
                 }

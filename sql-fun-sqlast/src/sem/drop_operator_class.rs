@@ -82,7 +82,7 @@ impl DropOperatorClass {
         source: Option<&SourcePathWithSpan>,
         context: &mut impl ParseContext,
     ) -> Result<Option<DependencyRemovalPlan>, AnalysisError> {
-        let root = DependentOperatorClass::drop_registration(key, method);
+        let root = DependentOperatorClass::drop_registration(key, method, context);
         let cascade = DropDependencyBehavior::from_ast(behavior).is_cascade();
         DependencyRemovalPlan::analyze_roots(
             context,
@@ -157,6 +157,7 @@ mod tests {
         let table = FullName::with_schema("public", "t");
         let pk = FullName::with_schema("public", "pk");
         let parent = context.freeze();
+        let original = parent.operator_class_id(&class, "btree").unwrap();
         let blocked = apply(
             child(parent.clone()),
             "DROP OPERATOR CLASS public.c USING btree RESTRICT;",
@@ -173,11 +174,12 @@ mod tests {
                 .is_some()
         );
         assert_eq!(blocked.operator_family(&family).unwrap().member_count(), 3);
-        let mut context = child(parent);
+        let mut context = child(parent.clone());
         context.set_search_path(&[SchemaName::from("public")]);
         let removed = apply(context, "DROP OPERATOR CLASS c USING btree CASCADE;")?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert!(removed.operator_class_definition(&class, "btree").is_none());
+        assert!(removed.operator_class_by_id(original).is_none());
         assert!(removed.operator_class_definition(&class, "gist").is_some());
         assert!(removed.get_index_impl(&index).is_none());
         assert!(removed.get_index_impl(&pk).is_none());
@@ -203,6 +205,10 @@ mod tests {
             recreated.problems()
         );
         assert!(recreated.get_index_impl(&index).is_some());
+        let replacement = recreated.operator_class_id(&class, "btree").unwrap();
+        assert_ne!(replacement, original);
+        assert!(recreated.operator_class_by_id(original).is_none());
+        assert!(parent.operator_class_by_id(original).is_some());
         Ok(())
     }
 

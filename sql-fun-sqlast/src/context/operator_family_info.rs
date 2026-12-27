@@ -1,7 +1,9 @@
 use crate::{
     context::type_info::TypeMap,
+    names::FullName,
     sem::{
-        OperatorClassDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, TypeReference,
+        OperatorClassDefinition, OperatorClassId, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, TypeReference,
     },
 };
 
@@ -121,8 +123,27 @@ pub trait OperatorFamilyInfoRead {
     /// All registrations for one declaration, including ordering-only members.
     fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>>;
 
-    /// Definitions of operator classes in the effective catalog.
-    fn operator_classes(&self) -> Vec<&OperatorClassDefinition> {
+    /// Resolve a SQL-defined class to the identity of its creation.
+    fn operator_class_id(&self, _name: &FullName, _method: &str) -> Option<OperatorClassId> {
+        None
+    }
+
+    /// Read the effective definition of one SQL-defined class.
+    fn operator_class_by_id(&self, _id: OperatorClassId) -> Option<&OperatorClassDefinition> {
+        None
+    }
+
+    /// Default class candidates for one method and input type.
+    fn operator_class_defaults(
+        &self,
+        _method: &str,
+        _input: &TypeReference,
+    ) -> Vec<&OperatorClassDefinition> {
+        Vec::new()
+    }
+
+    /// Class candidates belonging to one method-qualified family.
+    fn operator_family_classes(&self, _key: &OperatorFamilyKey) -> Vec<&OperatorClassDefinition> {
         Vec::new()
     }
 

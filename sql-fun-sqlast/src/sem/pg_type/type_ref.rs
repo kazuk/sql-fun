@@ -1275,6 +1275,31 @@ mod canonical_type_tests {
 }
 
 impl TypeReference {
+    // This candidate set includes the pseudo-types accepted by the binary coercibility predicate.
+    pub(crate) fn binary_coercion_targets(&self, context: &impl ParseContext) -> HashSet<Self> {
+        let mut targets = context.get_implicit_castable(self);
+        targets.extend(self.domain_base_type(context));
+        for name in [
+            "any",
+            "anyelement",
+            "anycompatible",
+            "anyarray",
+            "anycompatiblearray",
+            "anynonarray",
+            "anycompatiblenonarray",
+            "anyenum",
+            "anyrange",
+            "anycompatiblerange",
+            "anymultirange",
+            "anycompatiblemultirange",
+            "record",
+        ] {
+            targets.insert(Self::from_master_type_name(name));
+        }
+        targets.insert(Self::from_master_type_name("record").array_type());
+        targets
+    }
+
     /// Directional PostgreSQL binary coercion used by declaration binding.
     pub(crate) fn is_binary_coercible_to(
         &self,

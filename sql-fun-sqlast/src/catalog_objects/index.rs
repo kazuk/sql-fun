@@ -1,6 +1,6 @@
 use crate::{
     catalog_objects::Table,
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, ColumnRename, CreateIndex, ForeignKeyCandidate,
@@ -84,9 +84,12 @@ impl Index {
     ) -> Result<(), AnalysisError> {
         self.0.rename_relation(old, new)
     }
-    pub(crate) fn operator_classes(&self) -> impl Iterator<Item = &FullName> {
-        self.0.operator_classes()
+    pub(crate) fn operator_class_dependencies(
+        &self,
+    ) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        self.0.operator_class_dependencies()
     }
+
     /// Index access method retained from CREATE INDEX.
     pub fn access_method(&self) -> &str {
         self.0.access_method()

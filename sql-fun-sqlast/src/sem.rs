@@ -168,7 +168,7 @@ pub use self::{
     conflict_info::{CatalogNameLookup, ConflictArbiterInference},
     conflict_masters::{
         CatalogTypeIdentity, CollationDefinition, CollationIdentity, DatabaseCollation,
-        OperatorClassDefinition, OperatorFamilyIdentity,
+        OperatorClassDefinition, OperatorClassId, OperatorFamilyIdentity,
     },
     constraint::{
         CheckConstraint, Constraint, ExclusionConstraint, ExclusionOperator, PrimaryKeyConstraint,

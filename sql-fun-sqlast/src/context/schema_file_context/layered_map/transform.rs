@@ -1,19 +1,20 @@
 //! Transform storage keeps creation identity separate from SQL ownership.
 use crate::{
+    catalog_objects::Transform,
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, full_name,
         },
     },
-    sem::{SourcePathWithSpan, TransformDefinition, TransformIdentity, TypeReference},
+    sem::{SourcePathWithSpan, TransformIdentity, TypeReference},
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 struct TransformBinding {
     id: TransformId,
-    definition: TransformDefinition,
+    definition: Transform,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -65,11 +66,11 @@ impl TransformCatalog {
         Self(LayeredCatalogMap::new(base))
     }
 
-    pub(crate) fn get(&self, identity: &TransformIdentity) -> Option<&TransformDefinition> {
+    pub(crate) fn get(&self, identity: &TransformIdentity) -> Option<&Transform> {
         Some(&self.0.get(&storage_key(identity)?)?.definition)
     }
 
-    pub(crate) fn store(&mut self, definition: &TransformDefinition) {
+    pub(crate) fn store(&mut self, definition: &Transform) {
         let key = storage_key(definition.identity()).expect("validated transform type");
         let id = self
             .0
@@ -105,9 +106,10 @@ mod layer_tests {
             MutSourcePathWithSpan, ParseContext, TransformationInfoRead, TransformationInfoWrite,
             schema_file_context::layered_map::transform::storage_key,
         },
-        sem::SourcePathWithSpan,
+        sem::{SemAst, SourcePathWithSpan},
         test_helpers::{
-            TestParseContext, apply, installed_transform, schema_creation_child as child,
+            TestParseContext, apply, apply_ownership_sql, installed_transform,
+            schema_creation_child as child,
         },
     };
 
@@ -116,12 +118,22 @@ mod layer_tests {
         let (catalog, definition) = installed_transform()?;
         let identity = definition.identity();
         let key = storage_key(identity).unwrap();
-        let changed = apply(
+        let changed = apply_ownership_sql(
             child(catalog),
             "CREATE OR REPLACE TRANSFORM FOR integer LANGUAGE sql (TO SQL WITH FUNCTION public.to_int(internal))",
         )?;
-        let replacement = changed.transformation(identity).unwrap();
-        assert!(replacement.from_sql().is_none());
+        let SemAst::CreateTransform(statement) = changed.ast() else {
+            panic!("replacement lost its semantic statement");
+        };
+        let replacement = statement.definition().unwrap();
+        assert!(
+            changed
+                .context()
+                .transformation(identity)
+                .unwrap()
+                .from_sql()
+                .is_none()
+        );
         let parent = TestParseContext::default()
             .register_transformation(&definition)
             .freeze();

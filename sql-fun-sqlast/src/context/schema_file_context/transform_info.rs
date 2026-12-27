@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::Transform,
     context::{
         ExtensionInfoRead, SchemaFileContext, TransformationInfoRead, TransformationInfoWrite,
         dependency::{
@@ -15,14 +16,15 @@ use crate::{
 use std::sync::Arc;
 
 impl TransformationInfoRead for SchemaCatalog {
-    fn transformation(&self, identity: &TransformIdentity) -> Option<&TransformDefinition> {
+    fn transformation(&self, identity: &TransformIdentity) -> Option<&Transform> {
         self.transforms.get(identity)
     }
 }
 
 impl TransformationInfoWrite for SchemaFileContext {
     fn register_transformation(mut self, definition: &TransformDefinition) -> Self {
-        let identity = definition.identity();
+        let transform = Transform::from_definition(definition, &self);
+        let identity = transform.identity();
         let catalog = &mut self.inner.catalog;
         let registration = DependentTransform::registration(identity, DependencyKind::Normal);
         catalog.clear_dependency_sources_matching(registration.dependent(), |kind| {
@@ -36,7 +38,7 @@ impl TransformationInfoWrite for SchemaFileContext {
             DependencyIdentity::Language(identity.language().clone()),
             registration.clone(),
         );
-        catalog.transforms.store(definition);
+        catalog.transforms.store(&transform);
         self.record_extension_member(&identity.member());
         self
     }

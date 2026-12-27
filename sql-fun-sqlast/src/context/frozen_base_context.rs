@@ -1024,7 +1024,7 @@ macro_rules! forward_catalog_reads {
             fn transformation(
                 &self,
                 identity: &crate::sem::TransformIdentity,
-            ) -> Option<&crate::sem::TransformDefinition> {
+            ) -> Option<&crate::catalog_objects::Transform> {
                 self.$catalog().transformation(identity)
             }
         }

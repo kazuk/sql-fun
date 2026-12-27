@@ -24,6 +24,7 @@ mod text_search_configuration;
 mod text_search_dictionary;
 mod text_search_parser;
 mod text_search_template;
+mod transform;
 mod trigger;
 mod user_mapping;
 mod view;
@@ -53,6 +54,7 @@ pub use self::{
     text_search_dictionary::TextSearchDictionary,
     text_search_parser::TextSearchParser,
     text_search_template::TextSearchTemplate,
+    transform::Transform,
     trigger::Trigger,
     user_mapping::UserMapping,
     view::{View, ViewId},

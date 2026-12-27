@@ -204,7 +204,6 @@ pub(crate) struct ConstraintExtras {
     #[getter(skip)]
     options: Vec<SyntaxOption>,
     index_name: Option<String>,
-    #[getter(skip)]
     tablespace: Option<String>,
     #[getter(skip)]
     access_method: Option<String>,

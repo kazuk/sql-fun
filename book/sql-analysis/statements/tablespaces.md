@@ -8,8 +8,27 @@ The PostgreSQL catalog includes `pg_default` and `pg_global`.
 `ALTER TABLESPACE` supports `RENAME TO`, `OWNER TO`, `SET` and `RESET`.
 A rename preserves the tablespace's identity and releases its previous name.
 
-`DROP TABLESPACE` removes the definition from the analysis catalog.
-`IF EXISTS` allows the target to be absent. Placement and the resulting
-membership checks for `DROP TABLESPACE` are tracked in
-[#1821](https://github.com/kazuk/sql-fun/issues/1821).
-PostgreSQL performs checks involving live storage and other databases at execution.
+## Placement
+
+A table, materialized view, or index with an explicit `TABLESPACE` clause
+must reference a tablespace in the input catalog. Declare user-defined
+tablespaces in the schema input before referencing them. The catalog keeps
+the placement when the tablespace or its member is renamed.
+
+Without a clause, sql-fun uses a placement inherited from a partitioned
+parent where applicable, or the default set by the schema input. A
+`default_tablespace` setting that names an existing tablespace applies
+to subsequent permanent relations. For temporary relations, a single
+tablespace named by `temp_tablespaces` is used. PostgreSQL can also select
+from a list of temporary tablespaces at execution. Static analysis uses
+the database default for that case ([#1821](https://github.com/kazuk/sql-fun/issues/1821)).
+
+The analysis uses `pg_default` as the database default. This can differ
+from a database whose default tablespace was configured on the server
+outside the schema input.
+
+## DROP TABLESPACE
+
+`DROP TABLESPACE` rejects a tablespace with registered members.
+`IF EXISTS` allows the target to be absent. PostgreSQL checks live storage
+and objects in other databases at execution.

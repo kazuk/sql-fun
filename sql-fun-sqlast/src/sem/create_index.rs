@@ -380,6 +380,7 @@ pub struct CreateIndex {
     id: IndexId,
     if_not_exists: bool,
     access_method: String,
+    tablespace: Option<String>,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
     statistics: std::collections::BTreeMap<i32, i32>,
 
@@ -419,6 +420,12 @@ impl ForeignKeyCandidate<'_> {
 }
 
 impl CreateIndex {
+    /// The tablespace explicitly selected for this index.
+    #[must_use]
+    pub fn tablespace(&self) -> Option<&str> {
+        self.tablespace.as_deref()
+    }
+
     pub(crate) fn foreign_key_candidate(
         &self,
         columns: &[ColumnName],
@@ -935,6 +942,7 @@ impl CreateIndex {
             partition_parent: None,
             id: IndexId::next(),
             access_method: "btree".to_owned(),
+            tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
@@ -970,6 +978,7 @@ impl CreateIndex {
             partition_parent: None,
             id,
             access_method: "btree".to_owned(),
+            tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
@@ -1031,6 +1040,7 @@ impl CreateIndex {
             partition_parent: None,
             id: IndexId::next(),
             access_method: "btree".to_owned(),
+            tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),

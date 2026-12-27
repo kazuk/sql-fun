@@ -11,10 +11,7 @@ pub trait ObjectInfoRead {
     fn schema_privilege_targets(&self, _schema: &str) -> Vec<FullName> {
         Vec::new()
     }
-    /// Materialized views requiring owner checks for a tablespace move.
-    fn tablespace_candidates(&self, _space: &str) -> Vec<FullName> {
-        Vec::new()
-    }
+
     /// Relation kind, including inherited definitions.
     fn object_kind(&self, name: &FullName) -> Option<Kind>;
 }

@@ -51,7 +51,7 @@ pub use self::{
     sequence::Sequence,
     sql_type::Type,
     table::Table,
-    tablespace::{Tablespace, TablespaceId},
+    tablespace::{Tablespace, TablespaceId, TablespaceMember},
     text_search_configuration::TextSearchConfiguration,
     text_search_dictionary::TextSearchDictionary,
     text_search_parser::TextSearchParser,

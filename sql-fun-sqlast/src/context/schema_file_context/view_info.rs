@@ -139,10 +139,6 @@ impl CatalogDependent for DependentViewColumnDefault {
 
 impl SchemaCatalog {
     pub(super) fn insert_view(&mut self, key: &FullName, view: &View) {
-        if let Some(definition) = view.materialized_definition() {
-            let space = definition.tablespace().map(str::to_owned);
-            self.materialized_spaces.insert(key.clone(), space);
-        }
         self.views.insert(key, view.clone());
     }
 
@@ -151,15 +147,7 @@ impl SchemaCatalog {
         old: &FullName,
         new: &FullName,
     ) -> Result<(), AnalysisError> {
-        self.views.rekey(old, new)?;
-        self.materialized_spaces.shift_remove(old);
-        if let Some(binding) = self.views.get(new)
-            && let Some(view) = binding.materialized_definition()
-        {
-            self.materialized_spaces
-                .insert(new.clone(), view.tablespace().map(str::to_owned));
-        }
-        Ok(())
+        Ok(self.views.rekey(old, new)?)
     }
 }
 
@@ -401,7 +389,6 @@ impl SchemaCatalog {
         if self.views.remove(&name, view, cause).is_none() {
             return AnalysisError::raise_unexpected_input("missing view during removal");
         }
-        self.materialized_spaces.shift_remove(&name);
         self.renamed_relations.insert(name);
         Ok(())
     }
@@ -661,6 +648,15 @@ impl ViewInfoWrite for SchemaFileContext {
         };
         let key = key.clone();
         let mut view = view.clone();
+        let mut placement = None;
+        for command in alter_view.commands() {
+            if let AlterObjSubCommand::SetTablespace(name) = command {
+                placement = self.resolve_tablespace(Some(name), false, None)?;
+                if placement.is_none() {
+                    return Ok(self);
+                }
+            }
+        }
         let previous_owner = view.owner().cloned();
         if !view.apply_alter(&mut self, alter_view)? {
             return Ok(self);
@@ -702,6 +698,11 @@ impl ViewInfoWrite for SchemaFileContext {
             }
         }
         self.inner.catalog.store_view(&key, &view)?;
+        if let Some(placement) = placement {
+            self.inner
+                .catalog
+                .place_relation(DependencyIdentity::View(id), placement);
+        }
         if let Some(owner) = view.owner()
             && Some(owner) != previous_owner.as_ref()
         {
@@ -728,8 +729,16 @@ impl ViewInfoWrite for SchemaFileContext {
                 )? {
                     return Ok(self);
                 }
+                let Some(placement) =
+                    self.resolve_tablespace(create_table_as.tablespace(), false, None)?
+                else {
+                    return Ok(self);
+                };
                 let view = View::from_create_table_as(create_table_as, &self);
                 self.inner.catalog.store_view(&name, &view)?;
+                self.inner
+                    .catalog
+                    .place_relation(DependencyIdentity::View(view.id()), placement);
                 self.record_named_extension_member(ObjectKind::MATERIALIZED_VIEW, &name);
                 Ok(self)
             }
@@ -1254,6 +1263,9 @@ mod registered_view_drop_tests {
     fn materialized_view_changes_follow_identity() -> testresult::TestResult {
         let mut context = test_helpers::serial_context();
         for statement in [
+            "CREATE TABLESPACE archive LOCATION '/catalog-fixture'",
+            "CREATE TABLESPACE cold LOCATION '/catalog-fixture'",
+            "CREATE TABLESPACE final_space LOCATION '/catalog-fixture'",
             "CREATE MATERIALIZED VIEW public.summary AS SELECT 1 AS id",
             "ALTER MATERIALIZED VIEW public.summary RENAME TO report",
             "ALTER MATERIALIZED VIEW public.report RENAME id TO key",
@@ -1279,7 +1291,7 @@ mod registered_view_drop_tests {
         assert_eq!(definition.alter_statements().len(), 7);
         let mut context = apply_ownership_sql(
             context,
-            "CREATE MATERIALIZED VIEW public.unknown AS SELECT 1 AS id",
+            "CREATE MATERIALIZED VIEW public.default_placement AS SELECT 1 AS id",
         )?
         .into_context();
         context.begin_parameter_type_analysis();

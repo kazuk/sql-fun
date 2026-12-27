@@ -219,6 +219,14 @@ impl Constraint {
         }
     }
 
+    pub(crate) fn retain_key_tablespace(&mut self, name: Option<&str>) {
+        match self {
+            Self::PrimaryKey(key) => key.retain_tablespace(name),
+            Self::Unique(key) => key.retain_tablespace(name),
+            _ => {}
+        }
+    }
+
     pub(crate) const fn retain_key_deferrability(&mut self, deferrable: bool) {
         match self {
             Self::PrimaryKey(key) => key.retain_deferrability(deferrable),

@@ -1,0 +1,17 @@
+[
+  {
+    "name": "placement-blocks-drop",
+    "sql": "DROP TABLESPACE IF EXISTS archive",
+    "expected": { "diagnostics": ["tablespace"], "columns": [] }
+  },
+  {
+    "name": "missing-explicit-placement",
+    "sql": "CREATE TABLE misplaced (id integer) TABLESPACE absent",
+    "expected": { "diagnostics": ["tablespace"], "columns": [] }
+  },
+  {
+    "name": "default-tablespace-bulk-move",
+    "sql": "ALTER MATERIALIZED VIEW ALL IN TABLESPACE pg_default SET TABLESPACE destination",
+    "expected": { "diagnostics": [], "columns": [] }
+  }
+]

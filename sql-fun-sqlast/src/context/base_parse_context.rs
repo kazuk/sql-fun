@@ -120,6 +120,28 @@ pub trait BaseParseContext:
         None
     }
 
+    /// Resolve a PostgreSQL tablespace identity in the effective catalog.
+    fn tablespace_by_id(
+        &self,
+        _id: crate::catalog_objects::TablespaceId,
+    ) -> Option<&crate::catalog_objects::Tablespace> {
+        None
+    }
+
+    /// Look up the placement recorded for a relation.
+    fn relation_tablespace(
+        &self,
+        relation: &DependencyIdentity,
+    ) -> Option<crate::catalog_objects::TablespaceId> {
+        self.dependency_targets(relation).iter().find_map(|target| {
+            if let DependencyIdentity::Tablespace(id) = target {
+                Some(*id)
+            } else {
+                None
+            }
+        })
+    }
+
     /// Enumerate operator signatures supplied by this layer.
     fn local_operators(&self, _visit: &mut OperatorSignatureVisitor<'_>) {}
 

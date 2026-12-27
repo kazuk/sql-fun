@@ -76,6 +76,10 @@ impl PrimaryKeyConstraint {
         self.index.catalog_identity(&self.name)
     }
 
+    pub(super) fn retain_tablespace(&mut self, name: Option<&str>) {
+        self.index.retain_tablespace(name);
+    }
+
     pub(super) const fn retain_deferrability(&mut self, deferrable: bool) {
         self.deferrable = deferrable;
     }

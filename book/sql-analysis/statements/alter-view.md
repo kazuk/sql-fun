@@ -99,8 +99,8 @@ unsupported ([#1382](https://github.com/kazuk/sql-fun/issues/1382)).
 
 `ALTER MATERIALIZED VIEW ALL IN TABLESPACE` selects materialized views by
 their current tablespace and optional `OWNED BY` filter. A previous move
-changes the set selected by the next statement. If a possible match lacks
-the tablespace or owner information needed to decide, analysis reports a
-diagnostic and leaves the entire statement unapplied. Specify the tablespace
-and, for owner filters, the owner in the schema to make selection explicit.
+changes the set selected by the next statement. Both source and destination
+must exist in the catalog. When an `OWNED BY` filter cannot be evaluated
+for a member, analysis reports a diagnostic and leaves the statement unapplied.
+See [tablespace placement](tablespaces.md#placement) for omitted clauses.
 `NOWAIT` does not acquire locks during offline analysis.

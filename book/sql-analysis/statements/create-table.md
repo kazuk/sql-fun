@@ -228,7 +228,8 @@ decides value equality, duplicate values, ordering, range validity and overlap
 between partitions. A successful analysis makes no guarantee about these
 properties.
 
-Schema analysis retains UNLOGGED, ON COMMIT, tablespace and storage options.
+Schema analysis retains UNLOGGED, ON COMMIT and storage options. See
+[tablespace placement](tablespaces.md#placement) for the TABLESPACE clause.
 ON COMMIT requires a temporary table. Partitioned parents accept an explicit
 table access method with `USING` starting in PostgreSQL 17. Storage option
 values such as `fillfactor` are left to the access method.

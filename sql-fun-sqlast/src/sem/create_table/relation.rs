@@ -908,7 +908,7 @@ impl CreateTable {
         self.relation.get_or_insert_with(Box::default).unlogged = value;
     }
 
-    pub(super) fn set_tablespace(&mut self, name: &str) {
+    pub(in crate::sem) fn set_tablespace(&mut self, name: &str) {
         self.relation.get_or_insert_with(Box::default).tablespace = Some(name.to_owned());
     }
 
@@ -2699,6 +2699,7 @@ mod tests {
     #[test]
     fn inherited_check_uses_child_identity_in_derived_catalog() -> testresult::TestResult {
         let frozen = test_helpers::schema(&[
+            "CREATE TABLESPACE data LOCATION '/catalog-fixture'",
             "CREATE TABLE p(i integer CHECK (i IS NOT NULL), CHECK (i IS NULL) NO INHERIT)",
         ])?
         .freeze();

@@ -873,6 +873,13 @@ impl BaseParseContext for BaseContext {
         self.tablespaces.get(name)
     }
 
+    fn tablespace_by_id(
+        &self,
+        id: crate::catalog_objects::TablespaceId,
+    ) -> Option<&crate::catalog_objects::Tablespace> {
+        self.tablespaces.by_id(id)
+    }
+
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         for map in [
             &self.binary_operators,

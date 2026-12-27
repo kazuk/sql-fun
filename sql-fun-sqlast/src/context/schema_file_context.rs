@@ -32,6 +32,7 @@ mod table_info;
 mod table_rename;
 #[cfg(test)]
 mod table_rename_tests;
+mod tablespace_info;
 mod text_search_configuration_info;
 mod text_search_dictionary_info;
 mod text_search_parser_info;
@@ -226,7 +227,6 @@ pub(super) struct SchemaCatalog {
     schema_comments: TrieMap<Option<String>>,
     comments: TrieMap<(ObjectKind, String)>,
     views: LayeredCatalogMap<FullName, View>,
-    materialized_spaces: indexmap::IndexMap<FullName, Option<String>>,
     transforms: TransformCatalog,
     casts: std::collections::HashMap<
         TypeReference,
@@ -352,7 +352,6 @@ impl SchemaCatalog {
             schema_comments: TrieMap::default(),
             comments: TrieMap::default(),
             views: LayeredCatalogMap::new(base),
-            materialized_spaces: Default::default(),
             transforms: TransformCatalog::new(base),
             casts: Default::default(),
             operators: OperatorCatalog::new(base),
@@ -2002,6 +2001,13 @@ impl SchemaCatalog {
 }
 
 impl BaseParseContext for SchemaCatalog {
+    fn tablespace_by_id(
+        &self,
+        id: crate::catalog_objects::TablespaceId,
+    ) -> Option<&crate::catalog_objects::Tablespace> {
+        self.tablespaces.by_id(id)
+    }
+
     fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
         self.tablespaces.get(name)
     }
@@ -2609,6 +2615,21 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn configured_tablespace(
+        &self,
+        temporary: bool,
+    ) -> Option<crate::catalog_objects::TablespaceId> {
+        self.replayed_tablespace(temporary)
+    }
+
+    fn place_relation(
+        &mut self,
+        member: DependencyIdentity,
+        tablespace: crate::catalog_objects::TablespaceId,
+    ) {
+        self.inner.catalog.place_relation(member, tablespace);
+    }
+
     fn apply_tablespace(
         mut self,
         statement: &crate::sem::TablespaceChange,

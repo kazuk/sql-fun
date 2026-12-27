@@ -35,7 +35,10 @@ pub(crate) struct TablespaceCatalog(LayeredCatalogMap<String, Tablespace>);
 impl TablespaceCatalog {
     pub(crate) fn postgres_builtins() -> Self {
         let mut catalog = Self::default();
-        for (id, name) in [(1663, "pg_default"), (1664, "pg_global")] {
+        for (id, name) in [
+            (TablespaceId::DATABASE_DEFAULT, "pg_default"),
+            (TablespaceId::GLOBAL, "pg_global"),
+        ] {
             let definition = Tablespace::builtin(id, name);
             catalog.0.insert(&name.to_owned(), definition);
         }

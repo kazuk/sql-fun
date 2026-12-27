@@ -253,7 +253,29 @@ impl SchemaFileContext {
         if self.dialect() == Dialect::sqlite() {
             self.register_sqlite_index_ownership(index)?;
         } else if self.dialect() == Dialect::postgres() {
+            let temporary = index.target().table_id().is_some_and(|id| {
+                self.get_table_by_id(id)
+                    .is_some_and(|(_, table)| table.temporary())
+            });
+            let inherited = index
+                .partition_parent()
+                .and_then(|parent| self.relation_tablespace(&DependencyIdentity::Index(*parent)));
+            let declared = if inherited.is_some() {
+                None
+            } else {
+                index.tablespace()
+            };
+            let Some(placement) = self.resolve_creation_tablespace(
+                declared,
+                temporary,
+                inherited,
+                index.target().is_partitioned(),
+            )?
+            else {
+                return Ok(());
+            };
             self.register_index_dependencies(index)?;
+            self.place_relation(DependencyIdentity::Index(index.id()), placement);
         }
         self.inner.catalog.store_index(index);
         Ok(())

@@ -222,3 +222,4 @@ procedure-call	project	procedure-call.sql	19	17,18,19
 table-relations	project	table-relations.sql	23	17,18,19
 alter-partition	project	alter-partition.sql	29	17,18,19
 tablespaces	builtin	-	4	17,18,19
+tablespace-placement	project	tablespace-placement.sql	3	17,18,19

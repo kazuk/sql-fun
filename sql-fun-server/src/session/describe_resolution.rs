@@ -9,8 +9,8 @@ use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{
         AccessMethod, Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language,
-        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, Tablespace, TextSearchDictionary,
-        TextSearchTemplate, Trigger, Type, View,
+        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, Tablespace,
+        TextSearchDictionary, TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,

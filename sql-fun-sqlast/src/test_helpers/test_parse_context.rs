@@ -1175,11 +1175,15 @@ impl TransformationInfoWrite for TestParseContext {
     }
 }
 
-impl ParseContext for TestParseContext {
+impl<Constraints: std::fmt::Debug> crate::context::TablespaceInfoRead for TestContext<Constraints> {}
+
+impl crate::context::TablespaceInfoWrite for TestParseContext {
     fn apply_tablespace(self, _: &TablespaceChange) -> Result<Self, AnalysisError> {
         unimplemented!()
     }
+}
 
+impl ParseContext for TestParseContext {
     fn install_collation(self, _: &CollationDefinition) -> Self {
         unimplemented!()
     }

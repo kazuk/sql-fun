@@ -3,6 +3,7 @@
 use crate::{
     catalog_objects::{Index, Table, View},
     context::{BaseParseContext, dependency::DependencyIdentity},
+    names::FullName,
     sem::{OwnerSpecification, SourcePathWithSpan},
 };
 use std::{
@@ -15,8 +16,8 @@ use std::{
 pub struct TablespaceId(u64);
 
 impl TablespaceId {
-    pub(crate) const DATABASE_DEFAULT: Self = Self(1663);
-    pub(crate) const GLOBAL: Self = Self(1664);
+    pub(crate) const PG_DEFAULT: Self = Self(0);
+    pub(crate) const GLOBAL: Self = Self(1);
 }
 
 /// An effective catalog object using a tablespace.
@@ -24,7 +25,7 @@ pub enum TablespaceMember<'a> {
     /// A table, including a partitioned table with a placement clause.
     Table(&'a Table),
     /// A materialized view.
-    MaterializedView(&'a View),
+    MaterializedView(&'a FullName, &'a View),
     /// A standalone or constraint-backed index.
     Index(&'a Index),
 }
@@ -57,9 +58,20 @@ impl Tablespace {
     }
 
     pub(crate) fn new(name: &str, owner: OwnerSpecification, location: &str) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(16_384);
+        // Reserve 0 and 1 for builtin identities. Refuse to wrap into them.
+        static NEXT: AtomicU64 = AtomicU64::new(2);
+        let mut id = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = id
+                .checked_add(1)
+                .expect("tablespace identity space exhausted");
+            match NEXT.compare_exchange_weak(id, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(current) => id = current,
+            }
+        }
         Self {
-            id: TablespaceId(NEXT.fetch_add(1, Ordering::Relaxed)),
+            id: TablespaceId(id),
             name: name.to_owned(),
             builtin: false,
             owner: Some(owner),
@@ -145,7 +157,7 @@ impl Tablespace {
                     .map(|(_, table)| TablespaceMember::Table(table)),
                 DependencyIdentity::View(id) => catalog
                     .get_view_by_id(*id)
-                    .map(|(_, view)| TablespaceMember::MaterializedView(view)),
+                    .map(|(name, view)| TablespaceMember::MaterializedView(name, view)),
                 DependencyIdentity::Index(id) => {
                     catalog.get_index_by_id(*id).map(TablespaceMember::Index)
                 }

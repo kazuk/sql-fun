@@ -314,6 +314,16 @@ impl CreateIndex {
         if index.access_method() == "btree" {
             index.retain_ast_storage(ast, context)?;
         }
+        if context.dialect() == Dialect::postgres() {
+            let temporary = index.target().table_id().is_some_and(|id| {
+                context
+                    .get_table_by_id(id)
+                    .is_some_and(|(_, table)| table.temporary())
+            });
+            if !index.bind_placement(temporary, context)? {
+                index.applicable = false;
+            }
+        }
         Ok(index)
     }
 

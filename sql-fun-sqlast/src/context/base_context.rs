@@ -869,7 +869,7 @@ impl crate::context::TriggerInfoRead for BaseContext {
 
 impl crate::context::TransformationInfoRead for BaseContext {}
 
-impl BaseParseContext for BaseContext {
+impl crate::context::TablespaceInfoRead for BaseContext {
     fn tablespace(&self, name: &str) -> Option<&Tablespace> {
         self.tablespaces.get(name)
     }
@@ -877,7 +877,9 @@ impl BaseParseContext for BaseContext {
     fn tablespace_by_id(&self, id: TablespaceId) -> Option<&Tablespace> {
         self.tablespaces.by_id(id)
     }
+}
 
+impl BaseParseContext for BaseContext {
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         for map in [
             &self.binary_operators,

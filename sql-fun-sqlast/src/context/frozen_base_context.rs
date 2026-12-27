@@ -1043,7 +1043,14 @@ macro_rules! forward_catalog_reads {
             }
         }
 
-        impl crate::context::BaseParseContext for $context {
+        impl crate::context::TablespaceInfoRead for $context {
+            fn relation_tablespace(
+                &self,
+                relation: &crate::context::dependency::DependencyIdentity,
+            ) -> Option<crate::catalog_objects::TablespaceId> {
+                self.$catalog().relation_tablespace(relation)
+            }
+
             fn tablespace(&self, name: &str) -> Option<&crate::catalog_objects::Tablespace> {
                 self.$catalog().tablespace(name)
             }
@@ -1054,6 +1061,10 @@ macro_rules! forward_catalog_reads {
             ) -> Option<&crate::catalog_objects::Tablespace> {
                 self.$catalog().tablespace_by_id(id)
             }
+
+        }
+
+        impl crate::context::BaseParseContext for $context {
 
             fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {
                 self.$catalog().visit_schema_keys(visit);

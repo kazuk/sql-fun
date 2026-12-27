@@ -11,13 +11,15 @@ pub(super) use self::{
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
 
 use crate::{
-    catalog_objects::OperatorClass, context::dependency::DependencyIdentity, sem::OperatorClassId,
+    catalog_objects::OperatorClass,
+    context::dependency::DependencyIdentity,
+    sem::{OperatorClassId, TablespaceReference},
 };
 
 use crate::sem::{CatalogNameLookup, IndexStorageParameter, TableId};
 
 use crate::{
-    catalog_objects::Table,
+    catalog_objects::{Table, TablespaceId},
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
@@ -383,6 +385,7 @@ pub struct CreateIndex {
     if_not_exists: bool,
     access_method: String,
     tablespace: Option<String>,
+    placement: Option<TablespaceReference>,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
     statistics: std::collections::BTreeMap<i32, i32>,
 
@@ -426,6 +429,39 @@ impl CreateIndex {
     #[must_use]
     pub fn tablespace(&self) -> Option<&str> {
         self.tablespace.as_deref()
+    }
+
+    pub(crate) fn placement(&self) -> Option<TablespaceId> {
+        self.placement.as_ref()?.id()
+    }
+
+    pub(crate) fn bind_placement(
+        &mut self,
+        temporary: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<bool, AnalysisError> {
+        if let Some(placement) = &self.placement {
+            return Ok(placement.id().is_some());
+        }
+        let inherited = match self.partition_parent() {
+            Some(parent) => context.relation_tablespace(&DependencyIdentity::Index(*parent)),
+            None => None,
+        };
+        let declared = if inherited.is_some() {
+            None
+        } else {
+            self.tablespace()
+        };
+        let placement = TablespaceReference::for_creation(
+            declared,
+            temporary,
+            inherited,
+            self.target().is_partitioned(),
+            context,
+        )?;
+        let valid = placement.id().is_some();
+        self.placement = Some(placement);
+        Ok(valid)
     }
 
     pub(crate) fn foreign_key_candidate(
@@ -477,6 +513,8 @@ impl CreateIndex {
         copy.target.bind_table(child.id());
         copy.id = IndexId::next();
         copy.partition_parent = Some(self.id);
+        copy.placement = None;
+        copy.tablespace = None;
         copy.applied_alter_locations.clear();
         for entry in copy
             .key_columns
@@ -945,6 +983,7 @@ impl CreateIndex {
             id: IndexId::next(),
             access_method: "btree".to_owned(),
             tablespace: None,
+            placement: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
@@ -981,6 +1020,7 @@ impl CreateIndex {
             id,
             access_method: "btree".to_owned(),
             tablespace: None,
+            placement: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
@@ -1043,6 +1083,7 @@ impl CreateIndex {
             id: IndexId::next(),
             access_method: "btree".to_owned(),
             tablespace: None,
+            placement: None,
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),

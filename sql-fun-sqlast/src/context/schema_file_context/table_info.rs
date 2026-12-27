@@ -8,7 +8,8 @@ use crate::{
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
-        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
+        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TablespaceInfoWrite,
+        TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -558,10 +559,7 @@ impl SchemaFileContext {
                 continue;
             };
             if original == index.name() {
-                self.inner
-                    .catalog
-                    .clear_dependency_sources(&DependencyIdentity::Index(index.id()));
-                self.store_created_index(&Index::from_create_index(index.clone(), self))?;
+                self.store_updated_index(&Index::from_create_index(index.clone(), self))?;
             } else {
                 if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
                     return Err(AlterTableApplicationError::Rejected);
@@ -1673,7 +1671,7 @@ impl SchemaFileContext {
         let mut placement = None;
         for command in alter_table.commands() {
             if let AlterObjSubCommand::SetTablespace(destination) = command {
-                placement = self.resolve_tablespace(Some(destination), table.temporary(), None)?;
+                placement = destination.id();
                 if placement.is_none() {
                     return Err(AlterTableApplicationError::Rejected);
                 }
@@ -1734,18 +1732,9 @@ impl SchemaFileContext {
         if alter_table.adds_primary_key() {
             table.retain_primary_key_not_null_names(self, &key)?;
         }
-        let indexes = self.alter_indexes(alter_table, &key)?;
-        for index in &indexes {
-            if index.tablespace().is_some()
-                && self
-                    .resolve_creation_tablespace(
-                        index.tablespace(),
-                        table.temporary(),
-                        None,
-                        index.target().is_partitioned(),
-                    )?
-                    .is_none()
-            {
+        let mut indexes = self.alter_indexes(alter_table, &key)?;
+        for index in &mut indexes {
+            if !index.bind_placement(table.temporary(), self)? {
                 return Err(AlterTableApplicationError::Rejected);
             }
         }

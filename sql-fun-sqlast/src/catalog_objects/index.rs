@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::Table,
+    catalog_objects::{Table, TablespaceId},
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
@@ -22,6 +22,9 @@ impl Index {
 
     pub(crate) const fn from_create_index(dto: CreateIndex, _context: &impl ParseContext) -> Self {
         Self(dto)
+    }
+    pub(crate) fn placement(&self) -> Option<TablespaceId> {
+        self.0.placement()
     }
     pub(crate) fn for_alter_analysis(&self) -> CreateIndex {
         self.0.clone()

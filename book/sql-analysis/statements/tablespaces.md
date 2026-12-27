@@ -27,6 +27,12 @@ The analysis uses `pg_default` as the database default. This can differ
 from a database whose default tablespace was configured on the server
 outside the schema input.
 
+For partitioned tables, `ALTER TABLE ... SET TABLESPACE` changes the placement
+used for future partitions. Existing partitions retain their placement.
+Moving the parent to `pg_default` restores the database-default behavior for
+future partitions. Partitioned index moves are tracked in
+[#659](https://github.com/kazuk/sql-fun/issues/659).
+
 ## DROP TABLESPACE
 
 `DROP TABLESPACE` rejects a tablespace with registered members.

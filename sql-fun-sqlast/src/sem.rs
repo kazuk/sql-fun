@@ -334,7 +334,7 @@ pub use self::{
         AnalyzeTarget, OptimizeIndexSelection, OptimizeIndexTarget, ReindexSelection,
         ReindexTarget, RejectedMaintenance, SqliteMaintenance, VacuumOperation,
     },
-    tablespace::TablespaceChange,
+    tablespace::{TablespaceChange, TablespaceReference},
     transform::{CreateTransform, TransformDefinition, TransformIdentity, TransformRoutine},
     type_system::{
         ExactFunction, FunctionOverloadCollection, FunctionParam, OverloadVariant,

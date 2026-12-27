@@ -6,7 +6,7 @@ use crate::{
         AccessMethodDefinition, AlterView, AnalysisError, AnalysisProblem, AstAndContextPair,
         ColumnRename, CreateTable, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
         ParseContext, ReplicaIdentity, ResultColumnCollection, SelectStatement, SemAst,
-        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan,
+        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TablespaceReference,
         alter_table::AlterObjSubCommand,
         create_table::ColumnDefinition,
         problem::CreationProblem,
@@ -25,6 +25,7 @@ pub struct CreateTableAs {
     obj_type: Kind,
     access_method: Option<String>,
     tablespace: Option<String>,
+    placement: Option<TablespaceReference>,
     clustered_on: Option<String>,
     creation_location: Option<SourcePathWithSpan>,
     owner: Option<OwnerSpecification>,
@@ -53,6 +54,10 @@ impl CreateTableAs {
     /// Last explicitly selected tablespace.
     pub fn tablespace(&self) -> Option<&str> {
         self.tablespace.as_deref()
+    }
+
+    pub(crate) const fn placement(&self) -> Option<&TablespaceReference> {
+        self.placement.as_ref()
     }
 
     /// Index selected for clustering, if any.
@@ -155,6 +160,7 @@ impl CreateTableAs {
             },
             access_method: None,
             tablespace: None,
+            placement: None,
             clustered_on: None,
             creation_location: None,
             owner: None,
@@ -198,7 +204,9 @@ impl CreateTableAs {
                     query.rename_view_output(rename);
                     *self.query = SemAst::select(&query);
                 }
-                AlterObjSubCommand::SetTablespace(name) => self.tablespace = Some(name.clone()),
+                AlterObjSubCommand::SetTablespace(name) => {
+                    self.tablespace = Some(name.name().to_owned())
+                }
                 AlterObjSubCommand::SetAccessMethod(Ok(method)) => {
                     self.access_method.clone_from(method)
                 }
@@ -329,12 +337,20 @@ impl CreateTableAs {
         table_as.access_method = method;
         table_as.tablespace.clone_from(ast.into().tablespace());
         let context = if ast.materialized() {
+            table_as.placement = Some(TablespaceReference::for_creation(
+                table_as.tablespace(),
+                false,
+                None,
+                false,
+                &mut context,
+            )?);
             context.apply_create_table_as(&table_as)?
         } else {
             table.retain_access_method(table_as.access_method.clone());
             if let Some(name) = table_as.tablespace() {
                 table.set_tablespace(name);
             }
+            table.bind_placement(&mut context)?;
             context.apply_create_table(&table)?
         };
         Ok(AstAndContextPair::new(

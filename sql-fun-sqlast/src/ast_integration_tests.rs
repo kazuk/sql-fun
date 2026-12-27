@@ -1497,7 +1497,7 @@ mod test_ownership_lifecycle {
         ast::ObjectKind,
         context::{
             BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, OwnershipInfoRead,
-            ParseContext, TableInfoRead, TypeInfoRead,
+            ParseContext, TableInfoRead, TablespaceInfoRead, TypeInfoRead,
         },
         names::{FullName, TableName},
         sem::{

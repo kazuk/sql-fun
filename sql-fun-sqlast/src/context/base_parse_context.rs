@@ -1,11 +1,9 @@
 use crate::{
-    catalog_objects::{
-        Function, Index, Language, Operator, Sequence, Table, Tablespace, TablespaceId, Type,
-    },
+    catalog_objects::{Function, Index, Language, Operator, Sequence, Table, Type},
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
-        ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
-        schema_file_context::table_dependency_targets,
+        TablespaceInfoRead, ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead,
+        ViewUpdateInfoRead, schema_file_context::table_dependency_targets,
     },
     sem::{OperatorKind, TableId},
 };
@@ -82,7 +80,8 @@ pub type OperatorSignatureVisitor<'a> =
 /// [`crate::context::ParseContext`] presents mutate functions.
 ///
 pub trait BaseParseContext:
-    RoleInfoRead
+    TablespaceInfoRead
+    + RoleInfoRead
     + OwnershipInfoRead
     + CastInfoRead
     + ConflictInfoRead
@@ -117,27 +116,6 @@ pub trait BaseParseContext:
     + GetSourcePathWithSpanOpt
     + std::fmt::Debug
 {
-    /// Look up a PostgreSQL tablespace by its canonical name.
-    fn tablespace(&self, _name: &str) -> Option<&Tablespace> {
-        None
-    }
-
-    /// Resolve a PostgreSQL tablespace identity in the effective catalog.
-    fn tablespace_by_id(&self, _id: TablespaceId) -> Option<&Tablespace> {
-        None
-    }
-
-    /// Look up the placement recorded for a relation.
-    fn relation_tablespace(&self, relation: &DependencyIdentity) -> Option<TablespaceId> {
-        self.dependency_targets(relation).iter().find_map(|target| {
-            if let DependencyIdentity::Tablespace(id) = target {
-                Some(*id)
-            } else {
-                None
-            }
-        })
-    }
-
     /// Enumerate operator signatures supplied by this layer.
     fn local_operators(&self, _visit: &mut OperatorSignatureVisitor<'_>) {}
 

@@ -3,8 +3,8 @@ use crate::{
     catalog_objects::View,
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents,
-        ViewInfoRead, ViewInfoWrite,
+        SequenceInfoRead, TableInfoRead, TablespaceInfoWrite, TriggerInfoWrite, TypeInfoRead,
+        ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -453,7 +453,7 @@ mod test_query_type_dependencies {
     use crate::{
         catalog_objects::TablespaceId,
         context::{
-            BaseParseContext, ParseContext, ViewInfoRead,
+            BaseParseContext, ParseContext, TablespaceInfoRead, ViewInfoRead,
             dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
         },
         names::FullName,
@@ -523,7 +523,7 @@ mod test_query_type_dependencies {
         assert_edge(&base, &materialized, &array);
         assert_eq!(
             base.relation_tablespace(&materialized),
-            Some(TablespaceId::DATABASE_DEFAULT)
+            Some(TablespaceId::PG_DEFAULT)
         );
 
         let child = test_helpers::apply(
@@ -659,7 +659,7 @@ impl ViewInfoWrite for SchemaFileContext {
         let mut placement = None;
         for command in alter_view.commands() {
             if let AlterObjSubCommand::SetTablespace(name) = command {
-                placement = self.resolve_tablespace(Some(name), false, None)?;
+                placement = name.id();
                 if placement.is_none() {
                     return Ok(self);
                 }
@@ -737,9 +737,16 @@ impl ViewInfoWrite for SchemaFileContext {
                 )? {
                     return Ok(self);
                 }
-                let Some(placement) =
-                    self.resolve_tablespace(create_table_as.tablespace(), false, None)?
-                else {
+                let placement = match create_table_as.placement() {
+                    Some(reference) => reference.id(),
+                    None => self.resolve_creation_tablespace(
+                        create_table_as.tablespace(),
+                        false,
+                        None,
+                        false,
+                    )?,
+                };
+                let Some(placement) = placement else {
                     return Ok(self);
                 };
                 let view = View::from_create_table_as(create_table_as, &self);
@@ -1604,7 +1611,7 @@ mod registered_view_drop_tests {
             catalog.dependency_targets(&index_id),
             &[
                 index_column.clone(),
-                DependencyIdentity::Tablespace(TablespaceId::DATABASE_DEFAULT),
+                DependencyIdentity::Tablespace(TablespaceId::PG_DEFAULT),
             ]
         );
 

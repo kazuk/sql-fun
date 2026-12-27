@@ -16,7 +16,7 @@ pub(crate) use self::{
     generated_sequences::GeneratedSequences,
     relation::{
         ChildRow, InheritanceRow, InheritanceSource, InheritedDeclarations, PartitionRow, Relation,
-        Strategy, inline_checks,
+        Strategy,
     },
 };
 use crate::{
@@ -33,20 +33,166 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnConstraint, ColumnConstraintTrait,
-        ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames,
-        CreateIndex, CreateSequence, ForeignKeyColumnConstraint, ForeignKeyConstraint,
-        IndirectionExpr, Kind, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId,
-        SourcePathWithSpan, TableDeclaration, TableExpression, TypeReference,
-        problem::CreationProblem,
+        ColumnDrop, ColumnRename, Constraint, ConstraintNames, CreateIndex, CreateSequence,
+        ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr, Kind, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, SequenceId, SourcePathWithSpan, SystemColumnRef,
+        TableDeclaration, TableExpression, TypeReference, problem::CreationProblem,
     },
 };
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
+
+/// Accumulated effective constraints for a partition.
+pub(crate) struct PartitionConstraints(Vec<Constraint>);
+
+impl PartitionConstraints {
+    pub(crate) const fn new(constraints: Vec<Constraint>) -> Self {
+        Self(constraints)
+    }
+
+    fn inherit_not_null(&mut self, name: &ColumnName, parent: &Table, child: &Table) {
+        if child.inheritable_not_null(name).is_none()
+            && !self
+                .0
+                .iter()
+                .any(|c| matches!(c, Constraint::NotNull(n, true) if n.column_name() == name))
+            && let Some(n) = parent.inheritable_not_null(name)
+        {
+            self.0
+                .push(Constraint::NotNull(n.for_partition(child.name()), true));
+        }
+    }
+
+    pub(crate) fn merge_check(
+        &mut self,
+        row: &mut PartitionRow,
+        check: CheckConstraint,
+        local: &[CheckConstraint],
+    ) -> Result<(), AnalysisError> {
+        let mut check = row.bind(check)?;
+        for existing in self.0.iter().filter_map(Constraint::as_check).chain(local) {
+            if existing.same_inherited_check(&check)
+                && !existing.no_inherit()
+                && (!check.validated() || existing.validated())
+            {
+                return Ok(());
+            }
+            if !check.name().is_empty() && existing.name() == check.name() {
+                check.disallow();
+            }
+        }
+        self.0.push(Constraint::Check(check));
+        Ok(())
+    }
+
+    pub(crate) fn into_constraints(self) -> Vec<Constraint> {
+        self.0
+    }
+
+    pub(crate) fn sort(&mut self) {
+        self.0.sort_by(|a, b| a.name().cmp(b.name()));
+    }
+
+    pub(crate) fn check_conflict(&self) -> Option<String> {
+        self.0.iter().find_map(|constraint| {
+            let check = constraint.as_check()?;
+            if check.can_apply() {
+                None
+            } else {
+                Some(format!("incompatible partition CHECK {}", check.name()))
+            }
+        })
+    }
+
+    pub(crate) fn materialize(self, table: &mut Table) -> Result<(), AnalysisError> {
+        for constraint in self.0 {
+            match &constraint {
+                Constraint::Check(check) if !table.has_matching_inherited_check(check) => {
+                    table.record_declared_constraint(&constraint)?;
+                }
+                Constraint::NotNull(n, true)
+                    if table.inheritable_not_null(n.column_name()).is_none() =>
+                {
+                    table.apply_not_null_constraint(&constraint);
+                    table.record_declared_constraint(&constraint)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
 
 /// columns in table
 #[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ColumnCollection(Vec<ColumnDefinition>);
 
 impl ColumnCollection {
+    pub(crate) fn inherit_partition_not_null(
+        &self,
+        parent: &Table,
+        child: &Table,
+        constraints: &mut PartitionConstraints,
+    ) {
+        for (name, _) in self.named_columns() {
+            constraints.inherit_not_null(name, parent, child);
+        }
+    }
+
+    pub(super) fn inline_checks(&self) -> impl Iterator<Item = CheckConstraint> {
+        self.0.iter().flat_map(ColumnDefinition::inline_checks)
+    }
+
+    pub(crate) fn bound_partition_checks(
+        &self,
+        row: &mut PartitionRow,
+    ) -> Result<Vec<CheckConstraint>, AnalysisError> {
+        self.inline_checks().map(|check| row.bind(check)).collect()
+    }
+
+    pub(crate) fn merge_inherited_checks(
+        &self,
+        row: &mut PartitionRow,
+        local: &[CheckConstraint],
+        constraints: &mut PartitionConstraints,
+    ) -> Result<(), AnalysisError> {
+        for check in self.inline_checks().filter(|check| !check.no_inherit()) {
+            constraints.merge_check(row, check, local)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn inherit_validated_not_null(&self, parent: &Table, columns: &mut Cow<'_, Self>) {
+        for (name, _) in self.named_columns() {
+            if parent
+                .inheritable_not_null(name)
+                .is_some_and(|n| n.is_validated())
+                && let Some(column) = columns.to_mut().get_column_mut(name)
+            {
+                column.set_not_null(Some(true));
+            }
+        }
+    }
+
+    pub(crate) fn dependency_column_names(&self) -> impl Iterator<Item = ColumnName> {
+        self.names().into_iter().chain(
+            SystemColumnRef::ATTRIBUTES
+                .into_iter()
+                .map(ColumnName::from),
+        )
+    }
+
+    pub(crate) fn has_check_name(&self, name: &str) -> bool {
+        self.0.iter().any(|column| column.has_check_name(name))
+    }
+
+    pub(crate) fn has_columns_absent_from(&self, other: &Self) -> bool {
+        self.named_columns()
+            .any(|(name, _)| other.get_column_def(name).is_none())
+    }
+
     pub(crate) fn has_non_generated_column_after_drop(
         &self,
         context: &impl ParseContext,
@@ -111,6 +257,10 @@ impl ColumnCollection {
         self.0
             .iter()
             .flat_map(ColumnDefinition::inline_constraint_names)
+    }
+
+    pub(crate) fn stored_inline_constraint_names(&self) -> impl Iterator<Item = &str> {
+        self.inline_constraint_names().map(|(name, _)| name)
     }
 
     pub(crate) fn named_inline_constraints<'a>(
@@ -776,12 +926,7 @@ impl CreateTable {
     }
 
     pub(crate) fn has_constraint_name(&self, name: &str) -> bool {
-        self.constraint(name).is_some()
-            || self
-                .columns
-                .0
-                .iter()
-                .any(|column| column.has_check_name(name))
+        self.constraint(name).is_some() || self.columns.has_check_name(name)
     }
 
     pub(crate) fn replace_declared_column(&mut self, column: &ColumnDefinition) {
@@ -1312,38 +1457,15 @@ impl CreateTable {
         {
             return Ok(());
         }
-        let keys: Vec<_> = self.primary_key_columns().into_iter().cloned().collect();
-        for column in keys {
-            if self.named_not_null(&column).is_some() {
-                continue;
-            }
-            let name = self.choose_column_constraint_name(context, identity, &column, "not_null");
-            let mut value = ColumnNullabilityConstraint::new(&self.name, &column, true, None, None);
-            value.retain_declaration(Some(&name), false);
-            let constraint = Constraint::NotNull(value, true);
-            self.apply_not_null_constraint(&constraint);
-            self.record_declared_constraint(&constraint)?;
-        }
-        Ok(())
-    }
-
-    fn choose_column_constraint_name(
-        &self,
-        context: &impl ParseContext,
-        identity: &FullName,
-        column: &ColumnName,
-        base: &str,
-    ) -> String {
-        ConstraintNames::available_column_constraint_name(context, identity, column, base, |name| {
-            self.has_stored_constraint_name(name)
-        })
-    }
-
-    pub(crate) fn named_not_null(
-        &self,
-        column: &ColumnName,
-    ) -> Option<&ColumnNullabilityConstraint> {
-        ConstraintNames::named_not_null(&self.columns, &self.constraints, column)
+        let keys = TableDeclaration::from_create_table(self).primary_key_column_names();
+        ConstraintNames::retain_primary_key_not_null_names(
+            context,
+            identity,
+            &self.name,
+            &mut self.columns,
+            &mut self.constraints,
+            &keys,
+        )
     }
 
     pub(crate) fn permits_generated_sequence_creation(

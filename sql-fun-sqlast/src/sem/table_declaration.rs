@@ -105,6 +105,10 @@ impl<'a> TableDeclaration<'a> {
         }
     }
 
+    pub(crate) fn primary_key_column_names(self) -> Vec<ColumnName> {
+        self.primary_key_columns().into_iter().cloned().collect()
+    }
+
     pub(crate) fn matching_temporal_key(
         self,
         columns: &[ColumnName],

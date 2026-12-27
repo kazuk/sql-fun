@@ -627,6 +627,34 @@ impl ConstraintNames {
 }
 
 impl ConstraintNames {
+    pub(crate) fn retain_primary_key_not_null_names(
+        context: &impl ParseContext,
+        identity: &FullName,
+        table: &TableName,
+        columns: &mut ColumnCollection,
+        constraints: &mut HashMap<ConstraintName, Constraint>,
+        keys: &[ColumnName],
+    ) -> Result<(), AnalysisError> {
+        for column in keys {
+            if Self::named_not_null(columns, constraints, column).is_some() {
+                continue;
+            }
+            let name = Self::available_column_constraint_name(
+                context,
+                identity,
+                column,
+                "not_null",
+                |name| Self::has_stored_name(columns, constraints, name),
+            );
+            let mut value = ColumnNullabilityConstraint::new(table, column, true, None, None);
+            value.retain_declaration(Some(&name), false);
+            let constraint = Constraint::NotNull(value, true);
+            columns.apply_not_null_constraint(&constraint);
+            Constraint::record_declaration(constraints, &constraint)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn name_explicit_not_null_constraints(
         context: &impl ParseContext,
         identity: &FullName,

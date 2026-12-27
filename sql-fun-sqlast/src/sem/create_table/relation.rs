@@ -10,7 +10,7 @@ use crate::{
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
         ColumnCollection, ColumnConstraint, ColumnDefinition, ColumnReferenceExpr, ColumnRename,
-        CommonType, Constraint, ConstraintNames, CreateTable, DeclarationCollation,
+        CommonType, Constraint, ConstraintNames, CreateTable, DeclarationCollation, DistinctExpr,
         ForeignTableDefinition, ForeignTableId, IndexId, IndexStorageChange, IndexStorageParameter,
         OperatorClassId, PartitionIndexPlan, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
         SemanticVisitorMut, SourcePathWithSpan, TableExpression, TableId, TriggerGranularity,
@@ -539,6 +539,76 @@ impl Relation {
         self.modifiers
             .iter()
             .map(|key| (key.collation.as_ref(), key.operator_class.as_ref()))
+    }
+
+    pub(crate) fn detach_check(
+        &self,
+        bound: Option<TablePartitionBound<'_>>,
+        scope: &ScalarAnalysisContext<'_>,
+        id: Option<TableId>,
+        table: &FullName,
+        context: &mut impl ParseContext,
+        occupied: impl Fn(&str) -> bool,
+    ) -> Result<Option<CheckConstraint>, AnalysisError> {
+        let mut keys = self.partition_keys().cloned().collect::<Vec<_>>();
+        for key in &mut keys {
+            key.walk(&mut ChildRow::new(scope, context))?;
+        }
+        let Some(key) = keys.first() else {
+            return Ok(None);
+        };
+        let predicate = match bound {
+            Some(TablePartitionBound::List(values)) => {
+                let mut terms = Vec::new();
+                for value in values {
+                    let equality =
+                        DistinctExpr::resolve(context, key.clone(), value.clone(), true)?;
+                    terms.push(SemScalarExpr::distinct(equality));
+                }
+                SemScalarExpr::logical_or(&terms)
+            }
+            Some(TablePartitionBound::Range(lower, upper)) => {
+                let mut terms = keys
+                    .iter()
+                    .map(|key| SemScalarExpr::null_test(key, true))
+                    .collect::<Vec<_>>();
+                for (tuple, is_lower) in [(&lower, true), (&upper, false)] {
+                    if let Some(predicate) =
+                        RangeComponent::endpoint(&keys, tuple, is_lower, context)?
+                    {
+                        terms.push(predicate);
+                    }
+                }
+                SemScalarExpr::logical_and(&terms)
+            }
+            _ => return Ok(None),
+        };
+        let name = if let [SemScalarExpr::ColumnRef(column)] = keys.as_slice() {
+            ConstraintNames::available_column_constraint_name(
+                context,
+                table,
+                column.get_column_name(),
+                "check",
+                occupied,
+            )
+        } else {
+            format!("{}_check", table.local_name())
+        };
+        CheckConstraint::analyze(context, id, &name, &predicate).map(Some)
+    }
+
+    pub(crate) fn partition_modifier_dependencies(&self) -> Vec<DependencyIdentity> {
+        let mut targets = Vec::new();
+        for ((collation, _), class) in self
+            .key_modifiers()
+            .zip(self.partition_class_dependencies())
+        {
+            if let Some(name) = collation {
+                targets.push(DependencyIdentity::collation(name));
+            }
+            targets.extend(class);
+        }
+        targets
     }
 
     pub(crate) fn partition_class_dependencies(
@@ -1310,11 +1380,7 @@ impl<C: ParseContext> SemanticVisitorMut for ChildRow<'_, C> {
 }
 
 pub(crate) fn inline_checks(columns: &ColumnCollection) -> impl Iterator<Item = CheckConstraint> {
-    columns
-        .columns()
-        .flat_map(|column| column.constraints())
-        .filter_map(ColumnConstraint::as_check)
-        .map(CheckConstraint::from_foreign_inline)
+    columns.inline_checks()
 }
 
 impl InheritanceSource<'_> {
@@ -1358,28 +1424,6 @@ impl PartitionRow {
             columns: table.declared_columns().check_scope_columns(),
         }
     }
-    pub(crate) fn merge_check(
-        &mut self,
-        check: CheckConstraint,
-        local: &[CheckConstraint],
-        result: &mut Vec<Constraint>,
-    ) -> Result<(), AnalysisError> {
-        let mut check = self.bind(check)?;
-        for existing in result.iter().filter_map(Constraint::as_check).chain(local) {
-            if existing.same_inherited_check(&check)
-                && !existing.no_inherit()
-                && (!check.validated() || existing.validated())
-            {
-                return Ok(());
-            }
-            if !check.name().is_empty() && existing.name() == check.name() {
-                check.disallow();
-            }
-        }
-        result.push(Constraint::Check(check));
-        Ok(())
-    }
-
     pub(crate) fn bind(
         &mut self,
         mut check: CheckConstraint,

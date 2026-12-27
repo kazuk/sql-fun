@@ -368,8 +368,8 @@ pub(crate) use self::{
         ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection, IndexTargetBehavior,
     },
     create_table::{
-        ChildRow, GeneratedSequence, InheritanceRow, InheritedDeclarations, PartitionRow, Relation,
-        Strategy as PartitionStrategy, inline_checks,
+        ChildRow, GeneratedSequence, InheritanceRow, InheritedDeclarations, PartitionConstraints,
+        PartitionRow, Relation, Strategy as PartitionStrategy,
     },
     create_trigger::TriggerRelation,
     data_source::{

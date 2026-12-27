@@ -263,6 +263,20 @@ impl TriggerReferences {
     pub fn names(&self) -> &[FullName] {
         &self.0
     }
+    pub(crate) fn inheritance_conflict(
+        &self,
+        relation: &FullName,
+        context: &impl ParseContext,
+    ) -> Option<&FullName> {
+        self.0.iter().find(|name| {
+            let identity = TriggerIdentity::postgres(relation, name);
+            context.trigger(&identity).is_some_and(|trigger| {
+                trigger.granularity() == TriggerGranularity::Row
+                    && !trigger.transitions().is_empty()
+            })
+        })
+    }
+
     pub(crate) fn associate(&mut self, name: &FullName) {
         if !self.0.contains(name) {
             self.0.push(name.clone());

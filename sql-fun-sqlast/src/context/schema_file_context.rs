@@ -40,7 +40,7 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
-use self::layered_map::conversion::ConversionCatalog;
+use self::layered_map::ConversionCatalog;
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
     layered_map::{ConfigurationCatalog, dictionary::DictionaryCatalog},

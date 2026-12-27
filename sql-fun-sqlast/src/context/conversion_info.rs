@@ -12,9 +12,7 @@ pub trait ConversionInfoRead {
     }
 
     /// Look up the effective conversion for a stable identity.
-    fn conversion_by_id(&self, _id: ConversionId) -> Option<&Conversion> {
-        None
-    }
+    fn conversion_by_id(&self, id: ConversionId) -> Option<&Conversion>;
 
     /// Find the default conversion for a canonical encoding pair in one schema.
     fn default_conversion(&self, _key: &DefaultConversionKey) -> Option<&FullName> {

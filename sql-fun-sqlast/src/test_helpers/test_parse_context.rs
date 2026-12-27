@@ -5,9 +5,10 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
-        AccessMethod, Cast, EventTrigger, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Function, Index, Operator, OperatorClass, Rule, Sequence, Table, TextSearchConfiguration,
-        TextSearchDictionary, TextSearchParser, TextSearchTemplate, Trigger, Type, View,
+        AccessMethod, Cast, Conversion, EventTrigger, ForeignDataWrapper, ForeignServer,
+        ForeignTable, Function, Index, Operator, OperatorClass, Rule, Sequence, Table,
+        TextSearchConfiguration, TextSearchDictionary, TextSearchParser, TextSearchTemplate,
+        Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
@@ -26,14 +27,14 @@ use crate::{
         AccessMethodDefinition, AlterIndex, AlterOwner, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, AnalysisState, BinaryOperatorDefinition, CastContext,
         CastDefinition, CatalogNameLookup, CollationDefinition, ColumnDefinition, Comment,
-        CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
-        CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation, DropExtension, DropIndex,
-        DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropType,
-        DropView, EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
-        ForeignActions, ForeignServerDefinition, ForeignTableDefinition, ForeignTableId,
-        FromClause, FunctionOverloadCollection, FunctionParam, IndexId, InsertArbiter,
-        InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        ConversionId, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
+        CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateSchema, CreateSequence,
+        CreateTable, CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource,
+        DropCollation, DropExtension, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema,
+        DropSequence, DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
+        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
+        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
+        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
         SamplingMethodLookup, SemAst, SequenceId, SourcePathWithSpan, TableAlterRequest, TableId,
@@ -671,7 +672,11 @@ impl<Constraints> crate::context::AccessMethodInfoRead for TestContext<Constrain
     }
 }
 
-impl<Constraints> crate::context::ConversionInfoRead for TestContext<Constraints> {}
+impl<Constraints> crate::context::ConversionInfoRead for TestContext<Constraints> {
+    fn conversion_by_id(&self, _id: ConversionId) -> Option<&Conversion> {
+        None
+    }
+}
 impl<Constraints> crate::context::ConversionInfoWrite for TestContext<Constraints> {}
 
 impl<Constraints> crate::context::TextSearchTemplateInfoRead for TestContext<Constraints> {

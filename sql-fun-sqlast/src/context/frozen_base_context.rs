@@ -11,9 +11,9 @@ use crate::{
         schema_file_context::{
             PendingSqliteForeignKeys,
             layered_map::{
-                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ExtensionCatalog,
-                LanguageCatalog, OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
-                conversion::ConversionCatalog, dictionary::DictionaryCatalog,
+                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
+                ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
+                OperatorFamilyCatalog, dictionary::DictionaryCatalog,
                 routine_catalog::RoutineCatalog,
             },
         },

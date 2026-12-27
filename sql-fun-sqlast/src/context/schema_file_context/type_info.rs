@@ -12,9 +12,9 @@ use crate::{
             DictionaryCatalog, PendingSqliteForeignKeys, SchemaCatalog, SchemaFileContext,
             dependency::DependentNamedType,
             layered_map::{
-                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ExtensionCatalog,
-                LanguageCatalog, OperatorCatalog, OperatorClassCatalog, OperatorFamilyCatalog,
-                conversion::ConversionCatalog, routine_catalog::RoutineCatalog,
+                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
+                ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
+                OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
             },
             table_rename::RenameUpdates,
         },

@@ -94,7 +94,10 @@ impl CatalogDependent for DependentTextSearchDictionary {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use crate::{
+        StringSpan,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
             SchemaFileContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
@@ -148,11 +151,28 @@ mod tests {
         let before_dependents = parent.direct_dependents(&dictionary);
         let before_template = parent.direct_dependents(&template);
 
-        let removed = test_helpers::apply(
+        let prefix = "-- remove inherited dictionary\n";
+        let removed = test_helpers::apply_located_ownership_sql(
             test_helpers::schema_creation_child(parent.clone()),
+            &format!("{prefix}{drop_sql}"),
             drop_sql,
         )?;
         assert_clean(&removed);
+        let (deleted, source) = removed
+            .inner
+            .catalog
+            .text_search_dictionaries
+            .deleted(&name)
+            .unwrap();
+        assert_eq!(deleted.id(), old_id);
+        assert_eq!(deleted.name(), &name);
+        assert_eq!(deleted.template(), &shared);
+        let source = source.as_ref().unwrap();
+        assert_eq!(source.source_path(), Path::new("creation.sql"));
+        assert_eq!(
+            source.span(),
+            &StringSpan::new(prefix.len(), drop_sql.len())
+        );
         assert!(removed.text_search_dictionary(&name).is_none());
         assert!(removed.text_search_template(&shared).is_some());
         assert_eq!(
@@ -183,6 +203,14 @@ mod tests {
         let replacement = DependencyIdentity::TextSearchTemplate(replacement);
         let new_id = recreated.text_search_dictionary(&name).unwrap().id();
         assert_ne!(new_id, old_id);
+        assert!(
+            recreated
+                .inner
+                .catalog
+                .text_search_dictionaries
+                .deleted(&name)
+                .is_none()
+        );
         assert!(recreated.text_search_dictionary_by_id(old_id).is_none());
         assert!(recreated.dependency_targets(&dictionary).is_empty());
         assert_normal_dependency(

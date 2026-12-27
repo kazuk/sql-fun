@@ -176,13 +176,19 @@ impl FrozenBaseContext {
     pub(super) fn extensions(&self) -> Option<&ExtensionCatalog> {
         self.0.extensions()
     }
-    /// Visit live dictionary definitions registered in this catalog layer for object listing.
+    /// Visit live local dictionaries for external object listing.
+    ///
+    /// This scans every dictionary slot in the local layer. Internal analysis
+    /// should use keyed lookup or dependency edges.
     pub fn visit_local_text_search_dictionaries(
         &self,
-        visit: &mut dyn FnMut(&TextSearchDictionaryDefinition),
+        _visit: &mut dyn FnMut(&TextSearchDictionaryDefinition),
     ) {
+        #[cfg(test)]
+        panic!("This is an external-facing API. Internal use is prohibited.");
+        #[cfg(not(test))]
         if let Some(dictionaries) = self.dictionaries() {
-            dictionaries.visit_local(visit);
+            dictionaries.visit_local(_visit);
         }
     }
 

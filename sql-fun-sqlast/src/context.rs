@@ -126,7 +126,8 @@ use crate::{catalog_objects::Type, sem::TypeReference};
 use crate::{
     AstAndContextPair, CacheContext, StringSpan,
     ast::Dialect,
-    names::{FullName, SchemaName},
+    context::dependency::DependencyIdentity,
+    names::{FullName, SchemaName, TableName},
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
         Comment, CreateCast, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
@@ -134,8 +135,9 @@ use crate::{
         DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
         DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
         LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
-        ParameterResolution, RenameSchema, Role, RoleMembershipDeclaration, SamplingMethodLookup,
-        SelectStatement, SemScalarExpr, VariableSet, problem::CreationProblem,
+        ParameterResolution, PreparedTableCreation, RenameSchema, Role, RoleMembershipDeclaration,
+        SamplingMethodLookup, SelectStatement, SemScalarExpr, VariableSet,
+        problem::CreationProblem,
     },
 };
 
@@ -703,6 +705,33 @@ where
             .clone()
             .with_creation_location(self.get_source_path_with_span());
         self.insert_create_enum(&name, &definition);
+        Ok(self)
+    }
+
+    /// Install a validated table, its generated objects, and their dependencies.
+    ///
+    /// # Errors
+    /// Returns any error encountered while updating the catalog.
+    fn apply_create_table(
+        mut self,
+        creation: &PreparedTableCreation,
+    ) -> Result<Self, AnalysisError> {
+        let table = creation.table();
+        let name = creation.name();
+        for sequence in table.staged_generated_sequences() {
+            self = self.apply_create_sequence(sequence)?;
+        }
+        self.insert_create_table(name, table);
+        if self.dialect() == Dialect::postgres() {
+            self.insert_table_ref_type(&TableName::from(name.clone()), table.id());
+        }
+        if let Some(tablespace) = table.resolved_tablespace() {
+            self.register_relation_tablespace(DependencyIdentity::Table(table.id()), tablespace);
+        }
+        for index in creation.indexes() {
+            self = self.apply_create_index(index)?;
+        }
+        self.register_created_table_dependencies(name, table, creation.partition_indexes())?;
         Ok(self)
     }
 

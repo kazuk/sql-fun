@@ -3317,7 +3317,10 @@ mod test_freeze {
         let statement_span = StringSpan::new(12, 24);
         context.set_statement_span(statement_span);
         let table = test_helpers::table_with_id();
-        context = table.analyze_and_publish(context)?;
+        let creation = table
+            .prepare_creation(&mut context)?
+            .expect("valid fixture table");
+        context = context.apply_create_table(&creation)?;
         let source_lifetime = test_helpers::attach_local_source(&mut context);
 
         let frozen = context.freeze();
@@ -3371,9 +3374,11 @@ mod test_freeze {
     fn child_alteration_leaves_shared_parent_and_sibling_unchanged() -> testresult::TestResult {
         let base = test_helpers::empty_base();
         let table = test_helpers::table_with_key_candidates();
-        let parent = table
-            .analyze_and_publish(schema_layer(Path::new("parent.sql"), &base))?
-            .freeze();
+        let mut context = schema_layer(Path::new("parent.sql"), &base);
+        let creation = table
+            .prepare_creation(&mut context)?
+            .expect("valid fixture table");
+        let parent = context.apply_create_table(&creation)?.freeze();
         let mut left = schema_layer(Path::new("left.sql"), &parent);
         let right = schema_layer(Path::new("right.sql"), &parent);
         left.set_search_path(&[SchemaName::from("left")]);

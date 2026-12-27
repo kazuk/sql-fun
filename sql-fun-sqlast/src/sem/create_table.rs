@@ -598,41 +598,16 @@ mod test_create_table_clone {
     }
 }
 
-struct PreparedTableCreation {
+/// Validated definitions for a CREATE TABLE catalog update.
+#[derive(Debug, derive_getters::Getters)]
+pub struct PreparedTableCreation {
     name: FullName,
     table: Table,
     indexes: Vec<CreateIndex>,
     partition_indexes: PartitionIndexPlan,
-    tablespace: ValidatedTableTablespace,
 }
 
-impl PreparedTableCreation {
-    fn publish<C: ParseContext>(self, mut context: C) -> Result<C, AnalysisError> {
-        let Self {
-            name,
-            table: create_table,
-            indexes,
-            partition_indexes,
-            tablespace,
-        } = self;
-        for sequence in create_table.staged_generated_sequences() {
-            context = context.apply_create_sequence(sequence)?;
-        }
-        context.insert_create_table(&name, &create_table);
-        // when create table, define composite type as table
-        if context.dialect() == Dialect::postgres() {
-            context.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
-        }
-        tablespace.register(create_table.id(), &mut context);
-        for index in indexes {
-            context = context.apply_create_index(&index)?;
-        }
-        context.register_created_table_dependencies(&name, &create_table, &partition_indexes)?;
-        Ok(context)
-    }
-}
-
-pub(crate) enum ValidatedTableTablespace {
+enum ValidatedTableTablespace {
     NotApplicable,
     Resolved(TablespaceId),
 }
@@ -643,12 +618,6 @@ impl ValidatedTableTablespace {
             Some(*id)
         } else {
             None
-        }
-    }
-
-    pub(crate) fn register(self, id: TableId, context: &mut impl ParseContext) {
-        if let Self::Resolved(tablespace) = self {
-            context.register_relation_tablespace(DependencyIdentity::Table(id), tablespace);
         }
     }
 }
@@ -1086,17 +1055,13 @@ impl CreateTable {
         )
     }
 
-    pub(crate) fn analyze_and_publish<C: ParseContext>(
-        &self,
-        mut context: C,
-    ) -> Result<C, AnalysisError> {
-        let Some(plan) = self.prepare_publication(&mut context)? else {
-            return Ok(context);
-        };
-        plan.publish(context)
-    }
-
-    fn prepare_publication(
+    /// Analyze the table and its generated objects before catalog application.
+    ///
+    /// A rejected declaration or a legal skip produces no creation plan.
+    ///
+    /// # Errors
+    /// Returns an error if analysis or diagnostic delivery fails.
+    pub fn prepare_creation(
         &self,
         context: &mut impl ParseContext,
     ) -> Result<Option<PreparedTableCreation>, AnalysisError> {
@@ -1162,11 +1127,10 @@ impl CreateTable {
             table: create_table,
             indexes,
             partition_indexes,
-            tablespace,
         }))
     }
 
-    pub(crate) fn validate_tablespaces(
+    fn validate_tablespaces(
         &self,
         indexes: &mut [CreateIndex],
         context: &mut impl ParseContext,

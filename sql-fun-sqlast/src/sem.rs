@@ -218,8 +218,8 @@ pub use self::{
     create_seq::{CreateSequence, SequenceId},
     create_table::{
         ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable,
-        InheritanceChange, InheritanceProblem, PartitionChange, PartitionChild, RangeComponent,
-        TableId, TablePartitionBound, TypedTableChange,
+        InheritanceChange, InheritanceProblem, PartitionChange, PartitionChild,
+        PreparedTableCreation, RangeComponent, TableId, TablePartitionBound, TypedTableChange,
     },
     create_table_as::CreateTableAs,
     create_text_search_configuration::{

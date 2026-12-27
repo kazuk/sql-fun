@@ -109,13 +109,14 @@ pub(crate) fn generation_dependency_context(
     let g = ColumnName::from("g");
     let original =
         ColumnDefinition::new(&Some(a.clone()), Some(&SemPgBuiltInType::int4()), None, &[]);
-    let mut table = CreateTable::new(
+    let definition = CreateTable::new(
         &name,
         vec![original.clone()],
         CreateTableMode::from_if_not_exists(false),
         false,
         &source_span(),
     );
+    let mut table = Table::from_create_table(&definition, &context);
     let expression = if known {
         SemScalarExpr::column_reference(ColumnReferenceExpr::table_column(
             &AliasName::from("t"),
@@ -145,7 +146,6 @@ pub(crate) fn generation_dependency_context(
         None,
         &[],
     ));
-    let table = Table::from_create_table(&table, &context);
     context.insert_create_table(name.full_name(), &table);
     Ok(context)
 }

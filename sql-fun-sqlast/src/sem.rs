@@ -110,6 +110,7 @@ mod sem_ast_analysis;
 mod source_flag;
 mod sqlite_maintenance;
 mod storage_setting;
+mod table_declaration;
 mod table_expression;
 mod tablespace;
 
@@ -366,7 +367,10 @@ pub(crate) use self::{
     create_index::{
         ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection, IndexTargetBehavior,
     },
-    create_table::{InheritedDeclarations, Strategy as PartitionStrategy},
+    create_table::{
+        ChildRow, GeneratedSequence, InheritanceRow, InheritedDeclarations, PartitionRow, Relation,
+        Strategy as PartitionStrategy, inline_checks,
+    },
     create_trigger::TriggerRelation,
     data_source::{
         DeclaredOutput, JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput,
@@ -400,9 +404,12 @@ pub(crate) use self::{
         expand_type_search_path, operator_search_keys,
     },
     select_statement::{ResultColumn, SelectStatementNode},
+    table_declaration::TableDeclaration,
     table_expression::TableExpression,
     tablespace::TablespaceUpdate,
-    traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, TypeReferences},
+    traversal::{
+        ColumnReferenceKind, RelationRenamer, SemanticVisitor, SemanticVisitorMut, TypeReferences,
+    },
     type_system::ArgumentBindingCollection,
     update_statement::{UpdateAssignmentCollection, UpdateDestination, UpdatePredicate},
     wildcard_expansion::{

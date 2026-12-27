@@ -14,7 +14,10 @@ pub use self::{
 };
 pub(crate) use self::{
     generated_sequences::GeneratedSequences,
-    relation::{InheritanceSource, InheritedDeclarations, Relation, Strategy},
+    relation::{
+        ChildRow, InheritanceRow, InheritanceSource, InheritedDeclarations, PartitionRow, Relation,
+        Strategy, inline_checks,
+    },
 };
 use crate::{
     names::ConstraintName,
@@ -25,22 +28,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
     ast::{CreateTableMode, Dialect},
-    catalog_objects::{Index, Table, TablespaceId},
+    catalog_objects::{Table, TablespaceId},
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, CheckConstraint,
-        ColumnAttributeAction, ColumnConstraint, ColumnConstraintTrait, ColumnDrop,
-        ColumnDropOutcome, ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
-        ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
-        DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr,
-        InsertArbiter, Kind, ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification,
-        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SemanticVisitor,
-        SemanticVisitorMut, SequenceId, SourcePathWithSpan, SystemColumnRef, TableExpression,
-        TriggerReferences, TypeReference,
-        alter_table::AlterObjSubCommand,
-        problem::{AlterColumnProblem, CreationProblem},
-        traversal::RelationRenamer,
+        AnalysisError, AnalysisProblem, CheckConstraint, ColumnConstraint, ColumnConstraintTrait,
+        ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames, CreateIndex,
+        CreateSequence, ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr, Kind,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId, SourcePathWithSpan,
+        TableDeclaration, TableExpression, TypeReference, problem::CreationProblem,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -50,7 +46,7 @@ use std::collections::{HashMap, HashSet};
 pub struct ColumnCollection(Vec<ColumnDefinition>);
 
 impl ColumnCollection {
-    fn set_column_default(&mut self, name: &ColumnName, expression: &SemScalarExpr) {
+    pub(crate) fn set_column_default(&mut self, name: &ColumnName, expression: &SemScalarExpr) {
         if let Some(column) = self.get_column_mut(name) {
             column.set_default(expression);
         }
@@ -62,6 +58,28 @@ impl ColumnCollection {
     /// Retained columns in declaration order, including unnamed outputs.
     pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
         self.0.iter()
+    }
+
+    pub(crate) fn inline_foreign_keys(&self) -> impl Iterator<Item = &ForeignKeyColumnConstraint> {
+        self.columns()
+            .flat_map(ColumnDefinition::constraints)
+            .filter_map(ColumnConstraint::as_foreign_key)
+    }
+
+    pub(crate) fn columns_mut(&mut self) -> impl Iterator<Item = &mut ColumnDefinition> {
+        self.0.iter_mut()
+    }
+
+    pub(crate) fn constraint_at(&self, column: usize, constraint: usize) -> &ColumnConstraint {
+        &self.0[column].constraints()[constraint]
+    }
+
+    pub(crate) fn constraint_at_mut(
+        &mut self,
+        column: usize,
+        constraint: usize,
+    ) -> &mut ColumnConstraint {
+        self.0[column].constraint_mut(constraint)
     }
 
     pub(crate) fn visit_references<V: SemanticVisitor>(
@@ -148,7 +166,7 @@ impl ColumnCollection {
         write!(f, ")")
     }
 
-    fn inline_primary_key_columns(&self) -> Vec<&ColumnName> {
+    pub(crate) fn inline_primary_key_columns(&self) -> Vec<&ColumnName> {
         self.0
             .iter()
             .filter(|column| column.has_inline_primary_key())
@@ -192,7 +210,7 @@ impl ColumnCollection {
         self.0.iter().all(ColumnDefinition::declaration_can_apply)
     }
 
-    fn rename_expressions(
+    pub(crate) fn rename_expressions(
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
@@ -412,7 +430,16 @@ impl ColumnCollection {
             .find(|c| c.name().as_ref() == Some(column_name))
     }
 
-    fn apply_inline_primary_key_nullability(&mut self) {
+    pub(crate) fn apply_not_null_constraint(&mut self, constraint: &Constraint) {
+        if let Constraint::NotNull(value, true) = constraint
+            && value.is_validated()
+            && let Some(column) = self.get_column_mut(value.column_name())
+        {
+            column.set_not_null(Some(true));
+        }
+    }
+
+    pub(crate) fn apply_inline_primary_key_nullability(&mut self) {
         for column in &mut self.0 {
             column.apply_primary_key_nullability();
         }
@@ -498,32 +525,32 @@ impl TableId {
 }
 
 #[derive(Debug, Clone)]
-enum GeneratedSequence {
+pub(crate) enum GeneratedSequence {
     Staged(Box<CreateSequence>),
     Published(SequenceId),
 }
 
 impl GeneratedSequence {
-    fn staged(definition: CreateSequence) -> Self {
+    pub(crate) fn staged(definition: CreateSequence) -> Self {
         Self::Staged(Box::new(definition))
     }
 
-    const fn published(id: SequenceId) -> Self {
+    pub(crate) const fn published(id: SequenceId) -> Self {
         Self::Published(id)
     }
 
-    fn staged_definition(&self) -> Option<&CreateSequence> {
+    pub(crate) fn staged_definition(&self) -> Option<&CreateSequence> {
         match self {
             Self::Staged(definition) => Some(definition.as_ref()),
             Self::Published(_) => None,
         }
     }
 
-    fn publish(&mut self) {
+    pub(crate) fn publish(&mut self) {
         *self = Self::published(self.id());
     }
 
-    fn id(&self) -> SequenceId {
+    pub(crate) fn id(&self) -> SequenceId {
         match self {
             Self::Staged(sequence) => sequence.id(),
             Self::Published(id) => *id,
@@ -540,62 +567,15 @@ pub struct CreateTable {
     target_rejected: bool,
     name: TableName,
     columns: ColumnCollection,
-    triggers: TriggerReferences,
-    rules: RuleReferences,
-    alter_statements: Vec<AlterTable>,
-    drop_statements: Vec<DropTable>,
-    owner: Option<OwnerSpecification>,
-    cluster_on: Option<String>,
     access_method: Option<String>,
     relation: Option<Box<relation::Relation>>,
     resolved_tablespace: Option<TablespaceReference>,
     partitioned: bool,
     partition: bool,
-    row_security_enabled: bool,
-    replica_identity: ReplicaIdentity,
-    row_security_forced: bool,
     constraints: HashMap<ConstraintName, Constraint>,
-    inline_locations_dirty: bool,
-    inline_slots: HashMap<usize, (usize, usize)>,
-    inline_locations: HashMap<ConstraintName, (usize, usize)>,
     mode: CreateTableMode,
     temporary: bool,
     source: SourcePathWithSpan,
-    privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
-    row_type_privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
-}
-
-#[cfg(test)]
-mod test_create_table_clone {
-    use crate::{
-        catalog_objects::Table,
-        context::{BaseParseContext, TableInfoWrite},
-        names::ColumnName,
-        sem::ParseContext,
-        test_helpers,
-        test_helpers::{TestParseContext, schema_layer},
-    };
-    use std::path::Path;
-
-    #[test]
-    fn clone_and_catalog_insertion_preserve_primary_key_columns() -> testresult::TestResult {
-        let table = test_helpers::table_with_primary_key()?;
-        let id = ColumnName::from("id");
-        assert_eq!(table.primary_key_columns(), vec![&id]);
-
-        let cloned = table.clone();
-        assert_eq!(cloned.primary_key_columns(), vec![&id]);
-
-        let mut context = schema_layer(
-            Path::new("schema.sql"),
-            &TestParseContext::default().freeze(),
-        );
-        let cloned = Table::from_create_table(&cloned, &context);
-        context.insert_create_table(cloned.name().full_name(), &cloned);
-        let inserted = context.get_table(cloned.name()).expect("inserted table");
-        assert_eq!(inserted.primary_key_columns(), vec![&id]);
-        Ok(())
-    }
 }
 
 /// Validated definitions for a CREATE TABLE catalog update.
@@ -623,8 +603,32 @@ impl ValidatedTableTablespace {
 }
 
 impl CreateTable {
+    pub(crate) fn generated_sequences(&self) -> &[GeneratedSequence] {
+        &self.generated_sequences
+    }
+
+    pub(crate) const fn generated_sequences_rejected(&self) -> bool {
+        self.generated_sequences_rejected
+    }
+
+    pub(crate) const fn target_rejected(&self) -> bool {
+        self.target_rejected
+    }
+
     pub(crate) fn access_method(&self) -> Option<&str> {
         self.access_method.as_deref()
+    }
+
+    pub(crate) fn relation(&self) -> Option<&Relation> {
+        self.relation.as_deref()
+    }
+
+    pub(crate) const fn creation_tablespace(&self) -> Option<&TablespaceReference> {
+        self.resolved_tablespace.as_ref()
+    }
+
+    pub(crate) const fn constraints(&self) -> &HashMap<ConstraintName, Constraint> {
+        &self.constraints
     }
 
     pub(super) fn retain_access_method(&mut self, method: Option<String>) {
@@ -649,27 +653,6 @@ impl CreateTable {
         self.partition
     }
 
-    /// Privilege declarations on the type generated for this table's rows.
-    #[must_use]
-    pub fn row_type_privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
-        &self.row_type_privilege_declarations
-    }
-
-    pub(crate) fn append_row_type_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
-        self.row_type_privilege_declarations
-            .push(declaration.clone());
-    }
-
-    /// Object privilege declarations in statement order.
-    #[must_use]
-    pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
-        &self.privilege_declarations
-    }
-
-    pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
-        self.privilege_declarations.push(declaration.clone());
-    }
-
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -681,66 +664,6 @@ impl CreateTable {
         Ok(())
     }
 
-    pub(crate) fn for_alter_analysis(&self, target: &TableName) -> Self {
-        let mut table = self.clone();
-        table.name = target.clone();
-        table
-    }
-
-    pub(crate) fn record_added_sequences(&mut self, sequences: &[CreateSequence]) {
-        self.generated_sequences.extend(
-            sequences
-                .iter()
-                .map(|sequence| GeneratedSequence::published(sequence.id())),
-        );
-    }
-
-    pub(crate) fn apply_added_column(
-        &mut self,
-        column: &ColumnDefinition,
-        constraints: &[Constraint],
-    ) -> Result<(), AnalysisError> {
-        self.append_declared_column(column);
-        for constraint in constraints {
-            self.record_declared_constraint(constraint)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn reserve_constraint_names(&self, names: &mut ConstraintNames) {
-        for constraint in self.constraints.values() {
-            names.reserve(constraint.name());
-        }
-        for column in &self.columns.0 {
-            column.reserve_check_names(names);
-        }
-    }
-
-    pub(crate) fn append_declared_column(&mut self, column: &ColumnDefinition) {
-        self.inline_locations_dirty = true;
-        self.columns.0.push(column.clone());
-    }
-
-    pub(crate) fn has_non_generated_column_after_drop(
-        &self,
-        context: &impl ParseContext,
-        change: &ColumnDrop,
-    ) -> bool {
-        self.columns.0.iter().any(|column| {
-            !column.has_generation()
-                && column
-                    .name()
-                    .as_ref()
-                    .is_some_and(|name| !change.matches_name(context, name))
-        })
-    }
-    pub(crate) fn stage_column_removal(&mut self, column: &ColumnName) {
-        self.inline_locations_dirty = true;
-        if let Some(relation) = &mut self.relation {
-            relation.origins_mut().remove(column);
-        }
-        self.columns.remove_column(column);
-    }
     pub(crate) const fn declared_columns(&self) -> &ColumnCollection {
         &self.columns
     }
@@ -756,25 +679,7 @@ impl CreateTable {
 
     pub(crate) fn replace_declared_column(&mut self, column: &ColumnDefinition) {
         let name = column.name().as_ref().expect("declared column name");
-        self.inline_locations_dirty = true;
         *self.columns.get_column_mut(name).expect("declared column") = column.clone();
-    }
-
-    pub(crate) fn find_column(&self, name: &ColumnName, sqlite: bool) -> Option<&ColumnDefinition> {
-        self.columns.find_column(name, sqlite)
-    }
-    pub(crate) fn rename_column_dependencies(
-        &mut self,
-        rename: &ColumnRename,
-        owned: bool,
-    ) -> Result<(), AnalysisError> {
-        for column in &mut self.columns.0 {
-            column.rename_column_dependencies(rename, owned)?;
-        }
-        for constraint in self.constraints.values_mut() {
-            constraint.rename_column(rename, owned)?;
-        }
-        Ok(())
     }
 
     pub(crate) fn retain_generated_sequences(&mut self, sequences: Vec<CreateSequence>) {
@@ -784,65 +689,10 @@ impl CreateTable {
             .collect();
     }
 
-    pub(crate) fn permits_generated_sequence_creation(
-        &self,
-        context: &mut impl ParseContext,
-        indexes: &[CreateIndex],
-    ) -> Result<bool, AnalysisError> {
-        let table = context.creation_name(self.name().full_name(), self.temporary())?;
-        let mut names = HashSet::new();
-        for sequence in self.staged_generated_sequences() {
-            let conflict = if sequence.name() == &table {
-                Some(Kind::table())
-            } else if !names.insert(sequence.name()) {
-                Some(Kind::sequence())
-            } else {
-                None
-            };
-            if let Some(kind) = conflict {
-                context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
-                    sequence.name(),
-                    Kind::sequence(),
-                    kind,
-                    self.source.span(),
-                )))?;
-                return Ok(false);
-            }
-            if !context.permits_relation_creation(
-                sequence.name(),
-                Kind::sequence(),
-                false,
-                false,
-            )? {
-                return Ok(false);
-            }
-            if CreateIndex::contains_name(indexes, sequence.name()) {
-                context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
-                    sequence.name(),
-                    Kind::index(),
-                    Kind::sequence(),
-                    self.source.span(),
-                )))?;
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     pub(crate) fn staged_generated_sequences(&self) -> impl Iterator<Item = &CreateSequence> {
         self.generated_sequences
             .iter()
             .filter_map(GeneratedSequence::staged_definition)
-    }
-
-    pub(crate) fn generated_sequence_ids(&self) -> impl Iterator<Item = SequenceId> + '_ {
-        self.generated_sequences.iter().map(GeneratedSequence::id)
-    }
-
-    pub(crate) fn publish_generated_sequences(&mut self) {
-        for sequence in &mut self.generated_sequences {
-            sequence.publish();
-        }
     }
 
     /// Whether analyzed declarations and generated sequences permit catalog application.
@@ -860,115 +710,9 @@ impl CreateTable {
             })
     }
 
-    pub(crate) fn rename_expressions(
-        &mut self,
-        old: &TableName,
-        new: &TableName,
-    ) -> Result<(), AnalysisError> {
-        let mut visitor = RelationRenamer::new(old, new);
-        self.columns.rename_expressions(&mut visitor)?;
-        for constraint in self.constraints.values_mut() {
-            if let Constraint::Exclusion(value) = constraint {
-                value.rename_relation(old, new)?;
-            }
-            constraint.walk_check(&mut visitor)?;
-        }
-        Ok(())
-    }
-
     /// Retained columns in catalog order.
     pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
         self.columns.columns()
-    }
-
-    /// Retained named table constraints in name order.
-    pub fn named_constraints(&self) -> Vec<(&str, &Constraint)> {
-        self.catalog_constraints()
-            .into_iter()
-            .filter(|(_, key)| !key.name().is_empty())
-            .collect()
-    }
-
-    fn catalog_constraints(&self) -> Vec<(&str, &Constraint)> {
-        let mut constraints: Vec<_> = self
-            .constraints
-            .iter()
-            .map(|(name, constraint)| (name.as_str(), constraint))
-            .collect();
-        constraints.sort_unstable_by(|left, right| left.0.cmp(right.0));
-        constraints
-    }
-
-    /// Catalog identities owned by this table and eligible for dependency lookup.
-    pub fn dependency_identities(&self) -> impl Iterator<Item = DependencyIdentity> + '_ {
-        let table_constraints = self
-            .catalog_constraints()
-            .into_iter()
-            .map(|(constraint, _)| DependencyIdentity::Constraint(self.id(), constraint.into()));
-        let inline_foreign_keys = self
-            .columns()
-            .flat_map(ColumnDefinition::constraints)
-            .filter_map(ColumnConstraint::as_foreign_key)
-            .filter_map(|key| {
-                if let Some(constraint) = key.name() {
-                    Some(DependencyIdentity::Constraint(self.id(), constraint.into()))
-                } else {
-                    key.catalog_slot()
-                        .map(|slot| DependencyIdentity::InlineForeignKey(self.id(), slot))
-                }
-            });
-        std::iter::once(DependencyIdentity::Table(self.id()))
-            .chain(table_constraints)
-            .chain(inline_foreign_keys)
-    }
-
-    /// Applied ALTER statements in source order, retaining their original bindings and spans.
-    pub fn alter_statements(&self) -> &[AlterTable] {
-        &self.alter_statements
-    }
-
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        self.columns.rename_relation(old, new);
-        for constraint in self.constraints.values_mut() {
-            constraint.rename_relation(old, new);
-        }
-    }
-
-    fn rename_identity(&mut self, new: &TableName) {
-        let old = self.name.clone();
-        self.rename_relation(&old, new);
-        self.name = new.clone();
-    }
-
-    /// Rule links owned by this relation; resolve against the effective context.
-    pub const fn rules(&self) -> &RuleReferences {
-        &self.rules
-    }
-    pub(crate) fn associate_rule(&mut self, identity: &RuleIdentity) {
-        self.rules.associate(identity);
-    }
-    pub(crate) fn dissociate_rule(&mut self, identity: &RuleIdentity) {
-        self.rules.dissociate(identity);
-    }
-
-    /// Retained ownership; None means no ownership information was supplied.
-    pub const fn owner(&self) -> Option<&OwnerSpecification> {
-        self.owner.as_ref()
-    }
-    /// Commit an ownership change, leaving the rest of the definition intact.
-    pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
-        self.owner = Some(owner.clone());
-    }
-
-    /// Fully qualified trigger references associated with this relation.
-    pub const fn triggers(&self) -> &TriggerReferences {
-        &self.triggers
-    }
-    pub(crate) fn associate_trigger(&mut self, name: &FullName) {
-        self.triggers.associate(name);
-    }
-    pub(crate) fn dissociate_trigger(&mut self, name: &FullName) {
-        self.triggers.dissociate(name);
     }
 
     /// In-memory identity of this logical table.
@@ -992,27 +736,13 @@ impl CreateTable {
             generated_sequences: Vec::new(),
             generated_sequences_rejected: false,
             target_rejected: false,
-            triggers: TriggerReferences::default(),
-            rules: RuleReferences::default(),
             columns: ColumnCollection(columns),
-            alter_statements: Default::default(),
-            drop_statements: Default::default(),
-            owner: Default::default(),
-            privilege_declarations: Vec::new(),
-            row_type_privilege_declarations: Vec::new(),
-            cluster_on: Default::default(),
             access_method: None,
             relation: None,
             resolved_tablespace: None,
             partitioned: false,
             partition: false,
-            row_security_enabled: false,
-            replica_identity: ReplicaIdentity::default(),
-            row_security_forced: false,
             constraints: Default::default(),
-            inline_locations_dirty: true,
-            inline_slots: Default::default(),
-            inline_locations: Default::default(),
             mode,
             temporary,
             source: source.clone(),
@@ -1024,35 +754,10 @@ impl CreateTable {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         if context.dialect() == Dialect::postgres() {
-            self.resolved_tablespace = Some(self.resolve_tablespace(context)?);
+            self.resolved_tablespace =
+                Some(TableDeclaration::Create(self).resolve_tablespace(context)?);
         }
         Ok(())
-    }
-
-    pub(crate) fn resolve_tablespace(
-        &self,
-        context: &mut impl ParseContext,
-    ) -> Result<TablespaceReference, AnalysisError> {
-        if let Some(resolved_tablespace) = &self.resolved_tablespace {
-            return Ok(resolved_tablespace.clone());
-        }
-        let inherited = match self.partition_parent() {
-            Some(DependencyIdentity::Table(parent)) => {
-                if let Some((_, parent)) = context.get_table_by_id(*parent) {
-                    parent.resolved_tablespace()
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
-        TablespaceReference::for_creation(
-            self.tablespace(),
-            self.temporary(),
-            inherited,
-            self.is_partitioned(),
-            context,
-        )
     }
 
     /// Analyze the table and its generated objects before catalog application.
@@ -1099,9 +804,7 @@ impl CreateTable {
                 return Ok(None);
             }
         }
-        let Some(tablespace) = create_table
-            .definition()
-            .validate_tablespaces(&mut indexes, context)?
+        let Some(tablespace) = Self::validate_tablespaces(&create_table, &mut indexes, context)?
         else {
             return Ok(None);
         };
@@ -1131,45 +834,25 @@ impl CreateTable {
     }
 
     fn validate_tablespaces(
-        &self,
+        table: &Table,
         indexes: &mut [CreateIndex],
         context: &mut impl ParseContext,
     ) -> Result<Option<ValidatedTableTablespace>, AnalysisError> {
         if context.dialect() != Dialect::postgres() {
             return Ok(Some(ValidatedTableTablespace::NotApplicable));
         }
-        let tablespace = self.resolve_tablespace(context)?.id();
+        let tablespace = TableDeclaration::Alter(table)
+            .resolve_tablespace(context)?
+            .id();
         let mut indexes_valid = true;
         for index in indexes {
-            indexes_valid &= index.bind_tablespace(self.temporary(), context)?;
+            indexes_valid &= index.bind_tablespace(table.temporary(), context)?;
         }
         if indexes_valid {
             Ok(tablespace.map(ValidatedTableTablespace::Resolved))
         } else {
             Ok(None)
         }
-    }
-
-    pub(crate) fn declared_indexes(
-        &self,
-        name: &FullName,
-    ) -> Result<Vec<CreateIndex>, AnalysisError> {
-        let mut indexes = Vec::new();
-        for constraint in self.constraints.values() {
-            if constraint.is_index_backed() {
-                for change in constraint.implicit_changes(&TableName::from(name.clone()))? {
-                    indexes.push(
-                        change
-                            .into_index()
-                            .with_table_identity(name)
-                            .with_bound_table(self.id()),
-                    );
-                }
-            }
-        }
-        // Constraint lookup uses a hash map. Publish in declaration order.
-        indexes.sort_unstable_by_key(CreateIndex::id);
-        Ok(indexes)
     }
 
     /// get table name
@@ -1220,41 +903,10 @@ impl CreateTable {
             .get_column_def_with_skip_count(column_name, skip_count)
     }
 
-    pub(crate) fn function_row_columns(&self) -> ColumnCollection {
-        // A function returns the row type, without the table's storage constraints.
-        self.columns.row_type_columns()
-    }
-
     /// get column definition by index
     #[must_use]
     pub fn get_column_at(&self, column_index: usize) -> Option<&ColumnDefinition> {
         self.columns.get_at(column_index)
-    }
-
-    fn apply_analyzed_default(&mut self, default: &DefaultColumnConstraint) {
-        if let Some(column) = self.columns.get_column_mut(default.column_name()) {
-            self.inline_locations_dirty = true;
-            column.replace_default(Some(default.clone()));
-        }
-    }
-
-    pub(crate) fn clear_column_default(&mut self, column: &ColumnName) {
-        if let Some(definition) = self.columns.get_column_mut(column) {
-            self.inline_locations_dirty = true;
-            definition.replace_default(None);
-        }
-    }
-
-    pub(crate) fn dependency_column_names(&self) -> impl Iterator<Item = ColumnName> {
-        self.column_names().into_iter().chain(
-            SystemColumnRef::ATTRIBUTES
-                .into_iter()
-                .map(ColumnName::from),
-        )
-    }
-
-    pub(crate) fn column_names(&self) -> Vec<ColumnName> {
-        self.columns.names()
     }
 
     /// check column existing
@@ -1262,411 +914,9 @@ impl CreateTable {
     pub fn has_column(&self, column: &ColumnName) -> bool {
         self.columns.has_column(column)
     }
-
-    pub(crate) fn apply_column_attributes(
-        &mut self,
-        column: &ColumnName,
-        action: &ColumnAttributeAction,
-    ) {
-        let Some(definition) = self.columns.get_column_mut(column) else {
-            return;
-        };
-        if action.not_null_value() == Some(false) {
-            self.constraints.retain(|_, constraint| {
-                !matches!(constraint, Constraint::NotNull(value, true) if value.column_name() == column)
-            });
-        }
-        if action.not_null_value() == Some(true)
-            && let Some(value) =
-                self.constraints
-                    .values_mut()
-                    .find_map(|constraint| match constraint {
-                        Constraint::NotNull(value, true) if value.column_name() == column => {
-                            Some(value)
-                        }
-                        _ => None,
-                    })
-        {
-            value.mark_validated();
-            definition.set_not_null(Some(true));
-            return;
-        }
-        self.inline_locations_dirty = true;
-        action.apply(&self.name, definition);
-    }
-
-    /// Whether `PostgreSQL` row-level security is enabled on this table.
-    pub const fn row_security_enabled(&self) -> bool {
-        self.row_security_enabled
-    }
-
-    /// Whether the table owner is subject to row-level security when enabled.
-    /// Retained name of the index selected for clustering.
-    pub fn clustered_on(&self) -> Option<&str> {
-        self.cluster_on.as_deref()
-    }
-
-    /// This flag remains independent of whether row-level security is enabled.
-    pub const fn row_security_forced(&self) -> bool {
-        self.row_security_forced
-    }
-
-    /// The configured PostgreSQL replica identity.
-    pub const fn replica_identity(&self) -> &ReplicaIdentity {
-        &self.replica_identity
-    }
 }
 
 impl CreateTable {
-    pub(crate) fn rename_owned_index(
-        &mut self,
-        old: &FullName,
-        new: &FullName,
-        constraint: Option<&str>,
-    ) -> Result<(), AnalysisError> {
-        if let Some(name) = constraint {
-            let Some(mut definition) = self.constraints.get(name).cloned() else {
-                return AnalysisError::raise_unexpected_none("index owning constraint");
-            };
-            if !definition.rename_index_backed_constraint(new.name().as_str()) {
-                return Err(AnalysisError::unexpected_input_error(
-                    "index owning constraint kind",
-                ));
-            }
-            self.constraints.remove(name);
-            self.constraints
-                .insert(new.name().as_str().into(), definition);
-        }
-        self.replica_identity.rename_index(old, new);
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod test_rename_owned_index {
-    use crate::{context::BaseParseContext, names::FullName, sem::ReplicaIdentity, test_helpers};
-
-    #[rstest::rstest]
-    #[case::owned(Some("t_key"), true)]
-    #[case::standalone(None, true)]
-    #[case::missing(Some("missing"), false)]
-    #[case::wrong_kind(Some("checked"), false)]
-    fn updates_constraint_and_selection_only_on_success(
-        #[case] constraint: Option<&str>,
-        #[case] applicable: bool,
-    ) -> testresult::TestResult {
-        let context = test_helpers::seed(
-            "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY, CONSTRAINT checked CHECK (TRUE))",
-            "17",
-        )?;
-        let selected = if constraint.is_none() {
-            "standalone"
-        } else {
-            "t_key"
-        };
-        let context = test_helpers::column_attributes_apply(
-            context,
-            "CREATE UNIQUE INDEX standalone ON t (id)",
-        )?
-        .into_context();
-        let old = FullName::with_schema("public", selected);
-        let new = FullName::with_schema("public", "renamed");
-        let result = test_helpers::column_attributes_apply(
-            context,
-            &format!("ALTER TABLE t REPLICA IDENTITY USING INDEX {selected}"),
-        )?;
-        let mut table = result
-            .context()
-            .get_table(&test_helpers::table_name())
-            .unwrap()
-            .clone();
-        let original = table.clone();
-
-        assert_eq!(
-            table.rename_owned_index(&old, &new, constraint).is_ok(),
-            applicable
-        );
-        if applicable {
-            assert_eq!(
-                table.replica_identity(),
-                &ReplicaIdentity::using_index(Some(&new))
-            );
-            assert_eq!(table.constraint("renamed").is_some(), constraint.is_some());
-            assert_eq!(table.constraint("t_key").is_some(), constraint.is_none());
-        } else {
-            assert_eq!(table.replica_identity(), original.replica_identity());
-            assert_eq!(table.constraint("t_key").unwrap().name(), "t_key");
-            assert!(table.constraint("renamed").is_none());
-        }
-        assert_eq!(table.constraint("checked").unwrap().name(), "checked");
-        Ok(())
-    }
-}
-
-impl CreateTable {
-    pub(crate) fn rename_supporting_index(
-        &mut self,
-        dependent: &DependencyIdentity,
-        old: &FullName,
-        new: &FullName,
-    ) {
-        match dependent {
-            DependencyIdentity::Constraint(_, name) => {
-                self.rename_named_supporting_index(name, old, new)
-            }
-            DependencyIdentity::InlineForeignKey(_, slot) => {
-                self.rename_slotted_supporting_index(*slot, old, new)
-            }
-            _ => {}
-        }
-    }
-
-    fn rename_named_supporting_index(
-        &mut self,
-        name: &ConstraintName,
-        old: &FullName,
-        new: &FullName,
-    ) {
-        if let Some(Constraint::Foreign(key)) = self.constraints.get_mut(name) {
-            key.rename_supporting_index(old, new);
-            return;
-        }
-        self.rename_inline_supporting_index(self.inline_locations.get(name).copied(), old, new);
-    }
-
-    fn rename_slotted_supporting_index(&mut self, slot: usize, old: &FullName, new: &FullName) {
-        self.rename_inline_supporting_index(self.inline_slots.get(&slot).copied(), old, new);
-    }
-
-    fn rename_inline_supporting_index(
-        &mut self,
-        location: Option<(usize, usize)>,
-        old: &FullName,
-        new: &FullName,
-    ) {
-        if let Some((i, j)) = location
-            && let ColumnConstraint::ForeignKey(key) = self.columns.0[i].constraint_mut(j)
-        {
-            key.rename_supporting_index(old, new);
-        }
-    }
-
-    pub(crate) fn clear_replica_identity_index(&mut self, index: &FullName) -> bool {
-        self.replica_identity.clear_index(index)
-    }
-
-    /// apply `alter table` statement
-    pub(crate) fn stage_alter(&mut self, alter_table: &AlterTable) -> Result<(), AnalysisError> {
-        self.stage_alter_pass(alter_table, Some(alter_table))
-    }
-
-    pub(crate) fn stage_alter_pass(
-        &mut self,
-        alter_table: &AlterTable,
-        history: Option<&AlterTable>,
-    ) -> Result<(), AnalysisError> {
-        if let Some(statement) = history {
-            self.alter_statements.push(statement.clone());
-        }
-        for cmd in alter_table.commands() {
-            self.stage_alter_command(alter_table, cmd)?;
-        }
-
-        if alter_table.addition_indexes().is_some() {
-            self.apply_primary_key_nullability();
-        }
-        Ok(())
-    }
-
-    fn stage_alter_command(
-        &mut self,
-        alter_table: &AlterTable,
-        cmd: &AlterObjSubCommand,
-    ) -> Result<(), AnalysisError> {
-        match cmd {
-            AlterObjSubCommand::ColumnStorage(..)
-            | AlterObjSubCommand::ColumnCompression(..)
-            | AlterObjSubCommand::DependsOnExtension(_)
-            | AlterObjSubCommand::NoDependsOnExtension(_) => {
-                return AnalysisError::raise_unexpected_input("materialized view command");
-            }
-            AlterObjSubCommand::Activation(_) => {}
-            AlterObjSubCommand::Rejected(_) | AlterObjSubCommand::RejectedDefaultTarget(_) => {
-                return AnalysisError::raise_unexpected_input("rejected ALTER TABLE command");
-            }
-            AlterObjSubCommand::ReplicaIdentity(change) => {
-                self.replica_identity = change.identity().clone();
-            }
-            AlterObjSubCommand::RowSecurity(change) => change.action().apply(
-                &mut self.row_security_enabled,
-                &mut self.row_security_forced,
-            ),
-            AlterObjSubCommand::ChangeConstraint(change) => self.apply_constraint_change(change),
-            AlterObjSubCommand::ColumnDefinition(_) | AlterObjSubCommand::ColumnType(_) => {
-                todo!("ALTER COLUMN TYPE catalog application (#1057)")
-            }
-            AlterObjSubCommand::ColumnAttributes(change) => {
-                cmd.apply_column_attributes(self);
-                if alter_table.local_not_null()
-                    && change.action().not_null_value() == Some(true)
-                    && change
-                        .binding()
-                        .definition()
-                        .is_some_and(|c| c.is_not_null() != Some(true))
-                    && let Some(column) = self.columns.get_column_mut(change.column())
-                {
-                    column.exclude_required_children();
-                }
-            }
-            AlterObjSubCommand::ChangeOwner(new_owner) => {
-                if new_owner.can_apply() {
-                    self.change_owner(new_owner);
-                }
-            }
-            AlterObjSubCommand::SetColumnDefault(column_name, sem_scalar_expr) => {
-                self.inline_locations_dirty = true;
-                self.columns
-                    .set_column_default(column_name, sem_scalar_expr);
-            }
-            AlterObjSubCommand::SetTableColumnDefault(default) => {
-                self.apply_analyzed_default(default);
-            }
-            AlterObjSubCommand::DropColumnDefault(column) => self.clear_column_default(column),
-            AlterObjSubCommand::AddConstraint(constraint) => {
-                self.stage_added_constraint(alter_table, constraint)?;
-            }
-            AlterObjSubCommand::Partition(_) => (),
-            AlterObjSubCommand::Inheritance(change) => self.change_parent(change),
-            AlterObjSubCommand::TypedTable(change) => self.change_of_type(change),
-            AlterObjSubCommand::DropCluster => self.cluster_on = None,
-            AlterObjSubCommand::DropOids => (),
-            AlterObjSubCommand::SetUnlogged(value) => self.set_unlogged(*value),
-            AlterObjSubCommand::SetTablespace(name) => self.set_tablespace(name.name()),
-            AlterObjSubCommand::SetAccessMethod(Ok(method)) => {
-                self.retain_access_method(method.clone())
-            }
-            AlterObjSubCommand::SetAccessMethod(Err(_)) => {
-                unreachable!("rejected access method")
-            }
-            AlterObjSubCommand::Storage(change) => self.change_storage(change),
-            AlterObjSubCommand::ClusterOn(index_name) => self.cluster_on = Some(index_name.clone()),
-            AlterObjSubCommand::RenameTo(_) if alter_table.schema_move().is_some() => {}
-            AlterObjSubCommand::RenameTo(name) => self.rename_identity(name),
-            AlterObjSubCommand::AddColumn(addition) => {
-                addition.apply_to(self)?;
-            }
-            AlterObjSubCommand::AlterColumn(_, _) => {
-                todo!()
-            }
-            AlterObjSubCommand::RenameConstraint(..) => {}
-            AlterObjSubCommand::RenameColumn(rename) => {
-                if rename.can_apply() {
-                    self.columns.rename_column(rename);
-                    if let Some(relation) = &mut self.relation {
-                        relation.origins_mut().rename(rename);
-                    }
-                }
-            }
-            AlterObjSubCommand::DropColumn(change)
-                if change.outcome() == ColumnDropOutcome::Skipped => {}
-            AlterObjSubCommand::DropColumn(change) => {
-                self.stage_column_removal(change.bound_column());
-            }
-        }
-        Ok(())
-    }
-
-    fn stage_added_constraint(
-        &mut self,
-        alter_table: &AlterTable,
-        constraint: &Constraint,
-    ) -> Result<(), AnalysisError> {
-        if self.reuses_not_null(constraint) || alter_table.reuses_added_column_not_null(constraint)
-        {
-            return Ok(());
-        }
-        if alter_table.addition_indexes().is_some() {
-            self.apply_not_null_constraint(constraint);
-            self.record_declared_constraint(constraint)
-        } else {
-            self.apply_added_constraint(constraint)
-        }
-    }
-
-    pub(crate) fn apply_constraint_change(&mut self, change: &AlterConstraint) {
-        if change.outcome() != ConstraintChangeOutcome::Valid {
-            return;
-        }
-        if matches!(change.action(), ConstraintAction::Drop(_)) {
-            self.remove_constraint(change.name(), change.target());
-            return;
-        }
-        match change.target() {
-            ConstraintTarget::Table(_) => {
-                if let Some(constraint) = self.constraints.get_mut(change.name()) {
-                    match (constraint, change.action()) {
-                        (Constraint::Foreign(key), ConstraintAction::Alter(Some(value))) => {
-                            key.set_deferrability(value);
-                        }
-                        (Constraint::Foreign(key), ConstraintAction::Validate) => {
-                            key.mark_validated();
-                        }
-                        (Constraint::Check(check), ConstraintAction::Validate) => {
-                            check.set_validated(true);
-                        }
-                        (Constraint::NotNull(value, _), ConstraintAction::Validate) => {
-                            value.mark_validated();
-                            if let Some(column) = self.columns.get_column_mut(value.column_name()) {
-                                column.set_not_null(Some(true));
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            ConstraintTarget::Inline(target) => {
-                if let Some(column) = self.columns.get_column_mut(target.column_name()) {
-                    column.apply_constraint_change(target, change.action());
-                }
-            }
-            _ => {}
-        }
-    }
-
-    pub(crate) fn remove_constraint(&mut self, name: &str, target: &ConstraintTarget) {
-        match target {
-            ConstraintTarget::Table(_) => {
-                let Some(removed) = self.constraints.remove(name) else {
-                    return;
-                };
-                if let Constraint::NotNull(value, _) = &removed
-                    && let Some(column) = self.columns.get_column_mut(value.column_name())
-                {
-                    column.set_not_null(Some(false));
-                } else if removed.is_inline_key()
-                    && let [key] = removed.unique_key_columns().as_slice()
-                    && let Some(column) = self.columns.get_column_mut(key)
-                {
-                    let remaining = self.constraints.values().filter(|other| {
-                        other.is_inline_key() && other.unique_key_columns().first() == Some(key)
-                    });
-                    self.inline_locations_dirty = true;
-                    column.retain_inline_keys(remaining);
-                }
-            }
-            ConstraintTarget::Inline(target) => {
-                if let Some(column) = self.columns.get_column_mut(target.column_name()) {
-                    self.inline_locations_dirty = true;
-                    column.apply_constraint_change(
-                        target,
-                        &ConstraintAction::drop_constraint(false, false),
-                    );
-                }
-            }
-            _ => {}
-        }
-    }
-
     pub(crate) fn apply_primary_key_nullability(&mut self) {
         self.columns.apply_inline_primary_key_nullability();
         let keys: Vec<_> = self.primary_key_columns().into_iter().cloned().collect();
@@ -1677,240 +927,20 @@ impl CreateTable {
         }
     }
 
-    pub(crate) fn retain_primary_key_not_null_names(
-        &mut self,
-        context: &impl ParseContext,
-        identity: &FullName,
-    ) -> Result<(), AnalysisError> {
-        if context.dialect() != Dialect::postgres()
-            || !ConstraintNames::supports_named_not_null(context)
-        {
-            return Ok(());
-        }
-        let keys: Vec<_> = self.primary_key_columns().into_iter().cloned().collect();
-        for column in keys {
-            if self.named_not_null(&column).is_some() {
-                continue;
-            }
-            let name = self.choose_column_constraint_name(context, identity, &column, "not_null");
-            let mut value = ColumnNullabilityConstraint::new(&self.name, &column, true, None, None);
-            value.retain_declaration(Some(&name), false);
-            let constraint = Constraint::NotNull(value, true);
-            self.apply_not_null_constraint(&constraint);
-            self.record_declared_constraint(&constraint)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn name_explicit_not_null_constraints(
-        &mut self,
-        context: &impl ParseContext,
-        identity: &FullName,
-    ) {
-        if !ConstraintNames::supports_named_not_null(context) {
-            return;
-        }
-        let unnamed_table_constraints: HashMap<_, _> = self
-            .constraints
-            .iter()
-            .filter_map(|(key, constraint)| match constraint {
-                Constraint::NotNull(value, true) if value.name().is_none() => {
-                    Some((value.column_name().clone(), key.clone()))
-                }
-                _ => None,
-            })
-            .collect();
-        for column in self.columns.names() {
-            let unnamed_inline = self
-                .get_column_def(&column)
-                .is_some_and(ColumnDefinition::has_unnamed_not_null);
-            let unnamed_table_key = unnamed_table_constraints.get(&column);
-            if (!unnamed_inline && unnamed_table_key.is_none())
-                || self.named_not_null(&column).is_some()
-            {
-                continue;
-            }
-            if unnamed_inline {
-                let name =
-                    self.choose_column_constraint_name(context, identity, &column, "not_null");
-                if let Some(definition) = self.columns.get_column_mut(&column) {
-                    self.inline_locations_dirty = true;
-                    definition.name_unnamed_not_null(&name);
-                }
-            } else if let Some(key) = unnamed_table_key {
-                let name =
-                    self.choose_column_constraint_name(context, identity, &column, "not_null");
-                if let Some(Constraint::NotNull(mut value, applicable)) =
-                    self.constraints.remove(key)
-                {
-                    value.retain_declaration(Some(&name), value.no_inherit());
-                    self.constraints
-                        .insert(name.into(), Constraint::NotNull(value, applicable));
-                }
-            }
-        }
-    }
-
-    fn choose_column_constraint_name(
-        &self,
-        context: &impl ParseContext,
-        identity: &FullName,
-        column: &ColumnName,
-        base: &str,
-    ) -> String {
-        Self::available_column_constraint_name(context, identity, column, base, |name| {
-            self.has_stored_constraint_name(name)
-        })
-    }
-    fn available_column_constraint_name(
-        context: &impl ParseContext,
-        identity: &FullName,
-        column: &ColumnName,
-        base: &str,
-        occupied: impl Fn(&str) -> bool,
-    ) -> String {
-        let table_name = identity.local_name();
-        let column_name = column.as_str();
-        for pass in 0.. {
-            let label = if pass == 0 {
-                base.to_owned()
-            } else {
-                format!("{base}{pass}")
-            };
-            let mut table_len = table_name.len();
-            let mut column_len = column_name.len();
-            let available = 63 - label.len() - 2;
-            while table_len + column_len > available {
-                if table_len > column_len {
-                    table_len -= 1;
-                } else {
-                    column_len -= 1;
-                }
-            }
-            let table = &table_name[..table_name.floor_char_boundary(table_len)];
-            let column = &column_name[..column_name.floor_char_boundary(column_len)];
-            let candidate = format!("{table}_{column}_{label}");
-            if !occupied(&candidate)
-                && !context.constraint_name_exists_in_namespace(identity, &candidate)
-            {
-                return candidate;
-            }
-        }
-        unreachable!()
-    }
-
     /// Whether a table or inline constraint has this SQL-visible name.
     pub fn has_stored_constraint_name(&self, name: &str) -> bool {
-        self.constraint(name).is_some() || self.named_inline_constraints(name).next().is_some()
-    }
-
-    pub(crate) fn named_not_null(
-        &self,
-        column: &ColumnName,
-    ) -> Option<&ColumnNullabilityConstraint> {
-        if let Some(definition) = self.get_column_def(column)
-            && let Some(constraint) = definition.named_not_null()
-        {
-            return Some(constraint);
-        }
-        self.constraints
-            .values()
-            .find_map(|constraint| match constraint {
-                Constraint::NotNull(value, true)
-                    if value.column_name() == column && value.name().is_some() =>
-                {
-                    Some(value)
-                }
-                _ => None,
-            })
-    }
-
-    pub(crate) fn validate_added_not_null(
-        &self,
-        context: &mut impl ParseContext,
-        target: &TableName,
-        value: &ColumnNullabilityConstraint,
-    ) -> Result<bool, AnalysisError> {
-        if ConstraintNames::supports_named_not_null(context)
-            && let Some(name) = value.name()
-            && let Some(existing) = self.named_not_null(value.column_name())
-            && !existing.accepts_redeclaration(value)
-        {
-            context.report_analysis_problem(AnalysisProblem::alter_column(
-                target,
-                value.column_name(),
-                &AlterColumnProblem::not_null_conflict(name),
-            ))?;
-            return Ok(false);
-        }
-        Ok(true)
-    }
-
-    pub(crate) fn reuses_not_null(&self, constraint: &Constraint) -> bool {
-        matches!(constraint, Constraint::NotNull(value, true)
-            if self.named_not_null(value.column_name()).is_some_and(|existing|
-                existing.accepts_redeclaration(value)))
+        ConstraintNames::has_stored_name(&self.columns, &self.constraints, name)
     }
 
     pub(crate) fn apply_not_null_constraint(&mut self, constraint: &Constraint) {
-        if let Constraint::NotNull(value, true) = constraint
-            && value.is_validated()
-            && let Some(column) = self.columns.get_column_mut(value.column_name())
-        {
-            column.set_not_null(Some(true));
-        }
-    }
-
-    fn apply_added_constraint(&mut self, constraint: &Constraint) -> Result<(), AnalysisError> {
-        self.apply_not_null_constraint(constraint);
-        if constraint.name().is_empty()
-            || constraint.as_check().is_some()
-            || matches!(constraint, Constraint::NotNull(..))
-        {
-            self.record_declared_constraint(constraint)?;
-        } else {
-            self.constraints
-                .insert(constraint.name().into(), constraint.clone());
-        }
-        Ok(())
+        self.columns.apply_not_null_constraint(constraint);
     }
 
     pub(crate) fn record_declared_constraint(
         &mut self,
         constraint: &Constraint,
     ) -> Result<(), AnalysisError> {
-        let key = if let Some(identity) = constraint.key_identity() {
-            identity
-        } else if constraint.name().is_empty() {
-            // An internal map slot identifies an unnamed declaration; it is never
-            // exposed as a fabricated SQL constraint/index name.
-            let mut slot = self.constraints.len();
-            loop {
-                let candidate = format!("<unnamed:{slot}>");
-                if !self.constraints.contains_key(candidate.as_str()) {
-                    break candidate;
-                }
-                slot += 1;
-            }
-        } else {
-            constraint.name().to_owned()
-        };
-        let key = if self.constraints.contains_key(key.as_str())
-            && constraint
-                .as_check()
-                .is_some_and(|check| !check.can_apply())
-        {
-            format!("<rejected-check:{}>", self.constraints.len())
-        } else {
-            key
-        };
-        if self.constraints.contains_key(key.as_str()) {
-            return Err(AnalysisError::unexpected_input_error(
-                "duplicate constraint name",
-            ));
-        }
-        self.constraints.insert(key.into(), constraint.clone());
-        Ok(())
+        Constraint::record_declaration(&mut self.constraints, constraint)
     }
 }
 
@@ -1974,43 +1004,6 @@ impl CreateTable {
         self.constraints.values().filter_map(Constraint::as_check)
     }
 
-    pub(crate) fn remove_unnamed_check(&mut self, column: &ColumnName, ordinal: usize) {
-        if let Some(column) = self.columns.get_column_mut(column) {
-            self.inline_locations_dirty = true;
-            column.remove_unnamed_check(ordinal);
-        }
-    }
-
-    pub(crate) fn remove_named_check(&mut self, name: &str) {
-        if self
-            .constraints
-            .get(name)
-            .is_some_and(|item| matches!(item, Constraint::Check(_)))
-        {
-            self.constraints.remove(name);
-            return;
-        }
-        self.inline_locations_dirty = true;
-        for column in &mut self.columns.0 {
-            column.remove_named_check(name);
-        }
-    }
-
-    pub(crate) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
-        self.constraints
-            .values_mut()
-            .filter_map(Constraint::retained_check_mut)
-            .chain(self.columns.expressions_mut())
-            .chain(self.relation.iter_mut().flat_map(|r| r.expressions_mut()))
-    }
-
-    pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &TableExpression)> {
-        self.constraints.iter().filter_map(|(name, constraint)| {
-            let check = constraint.as_check().filter(|check| check.can_apply())?;
-            Some((name.as_str(), check.retained_expression()))
-        })
-    }
-
     /// Inspect retained table-level foreign keys, including unnamed declarations.
     ///
     /// Iteration order is unspecified; column order within each key is retained.
@@ -2020,239 +1013,12 @@ impl CreateTable {
             .filter_map(Constraint::as_foreign_key)
     }
 
-    pub(crate) fn rename_exclusion_operator(
-        &mut self,
-        owner: &str,
-        old: &OperatorIdentity,
-        new: &OperatorIdentity,
-    ) {
-        if let Some(Constraint::Exclusion(value)) = self.constraints.get_mut(owner) {
-            value.rename_operator(old, new);
-        }
-    }
-
-    pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {
-        self.constraints.get(identity)
-    }
-
-    pub(crate) fn set_partition_key_index(&mut self, index: &Index) {
-        if let Some(owner) = index.owning_constraint()
-            && let Some(key) = self.constraints.get_mut(owner)
-        {
-            key.set_partition_index_attachment(index.id(), index.partition_parent().copied());
-        }
-    }
-
-    pub(crate) fn catalog_foreign_keys(
-        &self,
-    ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {
-        self.constraints
-            .iter()
-            .filter_map(|(identity, constraint)| {
-                Some((identity.as_str(), constraint.as_foreign_key()?))
-            })
-    }
-
-    pub(crate) fn bind_pending_sqlite_foreign_key(
-        &mut self,
-        identity: &str,
-        parent: &FullName,
-        id: TableId,
-    ) -> bool {
-        match self.constraints.get_mut(identity) {
-            Some(Constraint::Foreign(key)) => key.bind_pending_sqlite(parent, id),
-            _ => false,
-        }
-    }
-
-    pub(crate) fn bind_pending_sqlite_inline_foreign_key(
-        &mut self,
-        slot: usize,
-        parent: &FullName,
-        id: TableId,
-    ) -> bool {
-        let Some(&(column, constraint)) = self.inline_slots.get(&slot) else {
-            return false;
-        };
-        match self.columns.0[column].constraint_mut(constraint) {
-            ColumnConstraint::ForeignKey(key) => key.bind_pending_sqlite(parent, id),
-            _ => false,
-        }
-    }
-
-    pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {
-        if self
-            .constraints
-            .get(identity)
-            .is_some_and(|entry| entry.as_foreign_key().is_some())
-        {
-            self.constraints.remove(identity);
-            return true;
-        }
-        false
-    }
-
-    pub(crate) fn catalog_inline_foreign_keys(
-        &self,
-    ) -> impl Iterator<Item = &ForeignKeyColumnConstraint> {
-        self.columns
-            .0
-            .iter()
-            .flat_map(ColumnDefinition::constraints)
-            .filter_map(ColumnConstraint::as_foreign_key)
-    }
-
-    pub(crate) fn remove_catalog_inline_foreign_key(
-        &mut self,
-        name: Option<&str>,
-        slot: Option<usize>,
-    ) -> bool {
-        let target = self
-            .columns
-            .0
-            .iter()
-            .flat_map(ColumnDefinition::constraints)
-            .find(|entry| {
-                entry.as_foreign_key().is_some_and(|key| {
-                    slot.map_or_else(
-                        || key.name() == name,
-                        |slot| key.catalog_slot() == Some(slot),
-                    )
-                })
-            })
-            .cloned();
-        if let Some(target) = target {
-            self.remove_constraint(
-                name.unwrap_or_default(),
-                &ConstraintTarget::Inline(Box::new(target)),
-            );
-            return true;
-        }
-        false
-    }
-
-    pub(crate) fn record_cascade_source(&mut self, source: &AlterTable) {
-        let location = source.source_span();
-        if self.alter_statements.last().is_some_and(|previous| {
-            let previous = previous.source_span();
-            previous.source_path() == location.source_path() && previous.span() == location.span()
-        }) {
-            return;
-        }
-        self.alter_statements.push(source.clone());
-    }
-
-    pub(crate) fn stored_constraint_names(&self) -> impl Iterator<Item = &str> {
-        self.constraints
-            .values()
-            .map(Constraint::name)
-            .filter(|name| !name.is_empty())
-            .chain(self.inline_constraint_names().map(|(name, _)| name))
-    }
-
     // Called by SchemaCatalog::store_table before publication. Initial installation
     // and edits that can shift a column or declaration invalidate both position
     // maps. A rename changes only a key, so cloned layers retain their positions.
-    pub(crate) fn index_inline_constraints(&mut self) {
-        if !self.inline_locations_dirty {
-            return;
-        }
-        self.inline_locations_dirty = false;
-        self.inline_locations.clear();
-        self.inline_slots.clear();
-        for (i, column) in self.columns.0.iter().enumerate() {
-            for (j, item) in column.constraints().iter().enumerate() {
-                if let Some(key) = item.as_foreign_key()
-                    && let Some(slot) = key.catalog_slot()
-                {
-                    self.inline_slots.insert(slot, (i, j));
-                }
-                let name = item.catalog_constraint_name();
-                if let Some(name) = name {
-                    self.inline_locations.insert(name.into(), (i, j));
-                }
-            }
-        }
-    }
-    pub(crate) fn indexed_inline(&self, name: &ConstraintName) -> Option<&ColumnConstraint> {
-        let &(i, j) = self.inline_locations.get(name)?;
-        Some(&self.columns.0[i].constraints()[j])
-    }
-    pub(crate) fn rename_constraint(
-        &mut self,
-        old: &ConstraintName,
-        new: &ConstraintName,
-    ) -> Result<(), AnalysisError> {
-        if let Some(relation) = &mut self.relation {
-            relation.origins_mut().rename_check(old, new);
-        }
-        if let Some(mut constraint) = self.constraints.remove(old) {
-            constraint.rename_unindexed(new)?;
-            self.constraints.insert(new.clone(), constraint);
-            return Ok(());
-        }
-        let Some(&(i, j)) = self.inline_locations.get(old) else {
-            return AnalysisError::raise_unexpected_none("inline constraint location");
-        };
-        self.columns.0[i].constraint_mut(j).rename_constraint(new)?;
-        self.inline_locations.remove(old);
-        self.inline_locations.insert(new.clone(), (i, j));
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod constraint_rename_tests {
-    use crate::{
-        context::TableInfoRead,
-        names::ConstraintName,
-        sem::ColumnConstraintTrait,
-        test_helpers::{self, name},
-    };
-    #[test]
-    fn inline_positions_follow_column_and_declaration_changes() -> testresult::TestResult {
-        let context = test_helpers::schema(&[
-            "CREATE TABLE p(i integer PRIMARY KEY)",
-            "CREATE TABLE c(discard integer, i integer CONSTRAINT ck CHECK(i IS NOT NULL) CONSTRAINT fk REFERENCES p)",
-            "ALTER TABLE c DROP COLUMN discard",
-            "ALTER TABLE c DROP CONSTRAINT ck",
-            "ALTER TABLE c RENAME CONSTRAINT fk TO moved",
-            "ALTER TABLE c ADD COLUMN j integer CONSTRAINT added CHECK(j IS NOT NULL)",
-            "ALTER TABLE c RENAME CONSTRAINT added TO second",
-        ])?;
-        let table = context.get_table_impl(&name("c")).unwrap();
-        for (key, column) in [("moved", "i"), ("second", "j")] {
-            let constraint = table.indexed_inline(&ConstraintName::from(key)).expect(key);
-            assert_eq!(constraint.catalog_constraint_name(), Some(key));
-            assert_eq!(constraint.column_name().as_str(), column);
-        }
-        for key in ["ck", "fk", "added"] {
-            assert!(table.indexed_inline(&key.into()).is_none());
-        }
-        Ok(())
-    }
 }
 
 impl CreateTable {
-    fn inline_constraint_names(&self) -> impl Iterator<Item = (&str, &ColumnConstraint)> {
-        self.columns
-            .0
-            .iter()
-            .flat_map(ColumnDefinition::constraints)
-            .filter_map(|constraint| {
-                let name = constraint.catalog_constraint_name();
-                Some((name?, constraint))
-            })
-    }
-
-    pub(crate) fn named_inline_constraints(
-        &self,
-        name: &str,
-    ) -> impl Iterator<Item = &ColumnConstraint> {
-        self.inline_constraint_names()
-            .filter_map(move |(key, constraint)| if key == name { Some(constraint) } else { None })
-    }
-
     /// Look up an explicitly named table constraint.
     pub fn constraint(&self, name: &str) -> Option<&Constraint> {
         self.constraints
@@ -2260,106 +1026,10 @@ impl CreateTable {
             .filter(|constraint| constraint.name() == name)
     }
 
-    pub(crate) fn infer_insert_arbiters(
-        &self,
-        destination: &TableName,
-        columns: &[ColumnName],
-    ) -> Vec<InsertArbiter> {
-        let mut arbiters = Vec::new();
-        for constraint in self.constraints.values() {
-            if constraint.matches_unique_columns(columns)
-                && !(constraint.is_inline_key() && constraint.name().is_empty())
-            {
-                arbiters.push(InsertArbiter::table_constraint(destination, constraint));
-            }
-        }
-        // Named inline keys also occur in the table constraint collection.
-        // Use a column identity only when no table key already identifies it.
-        if arbiters.is_empty()
-            && columns.len() == 1
-            && let Some(column) = self.columns.get_column_def(&columns[0])
-            && column.has_unique_key()
-        {
-            arbiters.push(InsertArbiter::column_constraint(&columns[0]));
-        }
-        arbiters
-    }
-
-    pub(crate) fn matching_temporal_key(
-        &self,
-        columns: &[ColumnName],
-        primary_only: bool,
-    ) -> Option<&str> {
-        self.constraints
-            .iter()
-            .filter(|(_, constraint)| {
-                if (primary_only && !constraint.is_primary_key_constraint())
-                    || constraint.period_column().is_none()
-                    || constraint.period_column() != columns.last()
-                {
-                    return false;
-                }
-                let key_columns = constraint.unique_key_columns();
-                key_columns.len() == columns.len()
-                    && key_columns.iter().all(|column| columns.contains(column))
-            })
-            .map(|(identity, _)| identity.as_str())
-            .min()
-    }
-
-    pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
-        self.constraints
-            .iter()
-            .find(|(_, key)| key.is_primary_key_constraint())
-            .map(|(identity, _)| identity.as_str())
-    }
-
     /// get primary key column names
     #[must_use]
     pub fn primary_key_columns(&self) -> Vec<&ColumnName> {
-        if let Some(pk) = self
-            .constraints
-            .iter()
-            .find_map(|(_, c)| c.as_primary_key_constraint())
-        {
-            pk.keys().iter().collect()
-        } else {
-            self.columns.inline_primary_key_columns()
-        }
-    }
-}
-
-#[cfg(test)]
-mod test_primary_key_columns {
-    use crate::{context::TableInfoRead, names::ColumnName, test_helpers};
-
-    #[rstest::rstest]
-    #[case::unnamed_inline("id integer PRIMARY KEY", vec![ColumnName::from("id")])]
-    #[case::named_inline("id integer CONSTRAINT pk PRIMARY KEY", vec![ColumnName::from("id")])]
-    #[case::unnamed_table("id integer, PRIMARY KEY(id)", vec![ColumnName::from("id")])]
-    #[case::named_table("id integer, CONSTRAINT pk PRIMARY KEY(id)", vec![ColumnName::from("id")])]
-    #[case::composite("id integer, other integer, PRIMARY KEY(other, id)", vec![ColumnName::from("other"), ColumnName::from("id")])]
-    #[case::absent("id integer", Vec::<ColumnName>::new())]
-    fn primary_key_columns_cover_inline_and_table_declarations(
-        #[case] definition: &str,
-        #[case] expected: Vec<ColumnName>,
-    ) {
-        let context = test_helpers::foreign_keys_apply(
-            test_helpers::foreign_keys_context(),
-            &format!("CREATE TABLE a.parent({definition})"),
-        );
-        assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let table = context
-            .get_table_impl(test_helpers::foreign_keys_name("a", "parent").full_name())
-            .unwrap();
-        let actual: Vec<_> = table.primary_key_columns().into_iter().cloned().collect();
-        assert_eq!(actual, expected);
-    }
-}
-
-impl CreateTable {
-    pub(crate) fn push_drop_statement(&mut self, drop_table: &DropTable) {
-        self.drop_statements.push(drop_table.clone());
+        TableDeclaration::Create(self).primary_key_columns()
     }
 }
 
@@ -2410,32 +1080,6 @@ impl DropTable {
 }
 
 impl CreateTable {
-    pub(crate) fn resolve_reference_columns(
-        &self,
-        context: &mut impl ParseContext,
-        requested: &TableName,
-        explicit: Option<&[ColumnName]>,
-    ) -> Result<(Vec<ColumnName>, bool), AnalysisError> {
-        let columns = if let Some(columns) = explicit {
-            columns.to_vec()
-        } else {
-            self.primary_key_columns().into_iter().cloned().collect()
-        };
-        // SQLite checks parent-key validity when preparing DML, not CREATE TABLE.
-        let valid = if context.dialect() == Dialect::postgres() {
-            if explicit.is_none() && columns.is_empty() {
-                context.report_analysis_problem(
-                    AnalysisProblem::foreign_key_referenced_primary_key_missing(requested),
-                )?;
-                return Ok((columns, false));
-            }
-            self.check_reference_columns(context, requested, &columns)?
-        } else {
-            true
-        };
-        Ok((columns, valid))
-    }
-
     pub(crate) fn check_reference_columns(
         &self,
         context: &mut impl ParseContext,
@@ -2531,19 +1175,83 @@ mod test_foreign_key_reference_columns {
 }
 
 impl CreateTable {
-    pub(crate) fn collect_drop_dependencies(
+    pub(crate) fn declared_indexes(
         &self,
+        name: &FullName,
+    ) -> Result<Vec<CreateIndex>, AnalysisError> {
+        TableDeclaration::Create(self).declared_indexes(name)
+    }
+
+    pub(crate) fn name_explicit_not_null_constraints(
+        &mut self,
         context: &impl ParseContext,
-        change: &mut ColumnDrop,
-        owner: &FullName,
+        identity: &FullName,
+    ) {
+        ConstraintNames::name_explicit_not_null_constraints(
+            context,
+            identity,
+            &mut self.columns,
+            &mut self.constraints,
+        );
+    }
+
+    pub(crate) fn retain_primary_key_not_null_names(
+        &mut self,
+        context: &impl ParseContext,
+        identity: &FullName,
     ) -> Result<(), AnalysisError> {
-        let owned = owner == change.table().full_name();
-        for (identity, constraint) in &self.constraints {
-            constraint.collect_drop_dependencies(context, change, owner, identity, owned)?;
+        if context.dialect() != Dialect::postgres()
+            || !ConstraintNames::supports_named_not_null(context)
+        {
+            return Ok(());
         }
-        for column in &self.columns.0 {
-            column.collect_drop_dependencies(context, change, owner, owned)?;
+        let keys: Vec<_> = self.primary_key_columns().into_iter().cloned().collect();
+        for column in keys {
+            if self.named_not_null(&column).is_some() {
+                continue;
+            }
+            let name = self.choose_column_constraint_name(context, identity, &column, "not_null");
+            let mut value = ColumnNullabilityConstraint::new(&self.name, &column, true, None, None);
+            value.retain_declaration(Some(&name), false);
+            let constraint = Constraint::NotNull(value, true);
+            self.apply_not_null_constraint(&constraint);
+            self.record_declared_constraint(&constraint)?;
         }
         Ok(())
+    }
+
+    fn choose_column_constraint_name(
+        &self,
+        context: &impl ParseContext,
+        identity: &FullName,
+        column: &ColumnName,
+        base: &str,
+    ) -> String {
+        ConstraintNames::available_column_constraint_name(context, identity, column, base, |name| {
+            self.has_stored_constraint_name(name)
+        })
+    }
+
+    pub(crate) fn named_not_null(
+        &self,
+        column: &ColumnName,
+    ) -> Option<&ColumnNullabilityConstraint> {
+        ConstraintNames::named_not_null(&self.columns, &self.constraints, column)
+    }
+
+    pub(crate) fn permits_generated_sequence_creation(
+        &self,
+        context: &mut impl ParseContext,
+        indexes: &[CreateIndex],
+    ) -> Result<bool, AnalysisError> {
+        TableDeclaration::Create(self).permits_generated_sequence_creation(context, indexes)
+    }
+
+    pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
+        TableDeclaration::Create(self).retained_primary_key_identity()
+    }
+
+    pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {
+        self.constraints.get(identity)
     }
 }

@@ -1667,7 +1667,7 @@ impl SchemaFileContext {
         }
         table.stage_alter_pass(alter_table, history)?;
         if table.parents().len() < previous_table.parents().len()
-            && let Some(mut origins) = table.definition().origins().cloned()
+            && let Some(mut origins) = table.origins().cloned()
         {
             origins.retain_sources(table.parents(), self);
             table.set_origins(&origins);

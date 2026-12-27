@@ -427,7 +427,10 @@ mod serial_catalog_tests {
         )?;
         let table = pair.ast().as_create_table().unwrap();
         assert!(table.declarations_can_apply());
-        let column = table.find_column(&ColumnName::from("id"), false).unwrap();
+        let column = table
+            .declared_columns()
+            .find_column(&ColumnName::from("id"), false)
+            .unwrap();
         assert_eq!(column.get_type(), Some(&expected));
         assert_eq!(column.is_not_null(), Some(true));
         let default = column.serial_default_expression().unwrap();

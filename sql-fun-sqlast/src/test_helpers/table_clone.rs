@@ -1,5 +1,7 @@
 use crate::{
     ast::CreateTableMode,
+    catalog_objects::Table,
+    context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, ColumnDefinition, Constraint, CreateTable,
@@ -8,11 +10,11 @@ use crate::{
     test_helpers::source_span,
 };
 
-pub(crate) fn table_with_primary_key() -> Result<CreateTable, AnalysisError> {
+pub(crate) fn table_with_primary_key(context: &impl ParseContext) -> Result<Table, AnalysisError> {
     let name = TableName::from(FullName::with_schema("public", "items"));
     let id = ColumnName::from("id");
     let source = source_span();
-    let mut table = CreateTable::new(
+    let definition = CreateTable::new(
         &name,
         vec![ColumnDefinition::new(
             &Some(id.clone()),
@@ -31,6 +33,7 @@ pub(crate) fn table_with_primary_key() -> Result<CreateTable, AnalysisError> {
         &[AlterObjSubCommand::add_constraint(&constraint)],
         &source,
     );
+    let mut table = Table::from_create_table(&definition, context);
     table.stage_alter(&alteration)?;
     Ok(table)
 }

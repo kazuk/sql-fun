@@ -11,7 +11,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
-        Constraint, ConstraintNames, CreateIndex, CreateTable, ForeignKeyIndexScope, Kind, SemAst,
+        Constraint, ConstraintNames, CreateIndex, ForeignKeyIndexScope, Kind, SemAst,
         SourcePathWithSpan,
         alter_table::IndexAdoptions,
         create_index::IndexAdoptionRejection,
@@ -280,7 +280,7 @@ impl ColumnAddition {
         &self.constraints
     }
 
-    pub(crate) fn apply_to(&self, table: &mut CreateTable) -> Result<(), AnalysisError> {
+    pub(crate) fn apply_to(&self, table: &mut Table) -> Result<(), AnalysisError> {
         if let Some(column) = &self.definition {
             table.apply_added_column(column, &self.constraints)?;
         }

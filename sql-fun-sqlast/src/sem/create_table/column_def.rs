@@ -228,7 +228,7 @@ impl ColumnDefinition {
                 .any(|constraint| constraint.no_inherit())
     }
 
-    pub(super) fn has_unnamed_not_null(&self) -> bool {
+    pub(crate) fn has_unnamed_not_null(&self) -> bool {
         self.constraints
             .iter()
             .filter_map(ColumnConstraint::as_nullability)
@@ -622,7 +622,7 @@ impl ColumnDefinition {
             })
     }
 
-    pub(super) fn apply_constraint_change(
+    pub(crate) fn apply_constraint_change(
         &mut self,
         target: &ColumnConstraint,
         action: &ConstraintAction,
@@ -662,7 +662,7 @@ impl ColumnDefinition {
         }
     }
 
-    pub(super) fn retain_inline_keys<'a>(
+    pub(crate) fn retain_inline_keys<'a>(
         &mut self,
         remaining: impl Iterator<Item = &'a Constraint>,
     ) {
@@ -680,13 +680,13 @@ impl ColumnDefinition {
         });
     }
 
-    pub(super) fn has_unique_key(&self) -> bool {
+    pub(crate) fn has_unique_key(&self) -> bool {
         self.constraints.iter().any(|constraint| {
             constraint.as_primary_key().is_some() || constraint.as_unique().is_some()
         })
     }
 
-    pub(super) fn remove_unnamed_check(&mut self, ordinal: usize) {
+    pub(crate) fn remove_unnamed_check(&mut self, ordinal: usize) {
         let index = self
             .constraints
             .iter()
@@ -705,7 +705,7 @@ impl ColumnDefinition {
         }
     }
 
-    pub(super) fn remove_named_check(&mut self, name: &str) {
+    pub(crate) fn remove_named_check(&mut self, name: &str) {
         self.constraints.retain(|constraint| {
             !constraint
                 .as_check()

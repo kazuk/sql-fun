@@ -5,8 +5,8 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, CreateTable, IndexId, TableId, TypeReference,
-        alter_table::IndexAdoptions, search_path::expand_relation_search_path,
+        AnalysisError, AnalysisProblem, CreateIndex, IndexId, TableDeclaration, TableId,
+        TypeReference, alter_table::IndexAdoptions, search_path::expand_relation_search_path,
     },
 };
 
@@ -209,7 +209,7 @@ impl ForeignKeyTarget {
         context: &mut impl ParseContext,
         requested: &TableName,
         explicit: Option<&[ColumnName]>,
-        pending: &CreateTable,
+        pending: TableDeclaration<'_>,
         inline: bool,
     ) -> Result<(Self, Option<Vec<ColumnName>>, bool), AnalysisError> {
         let identity = context.creation_name(pending.name().full_name(), pending.temporary())?;
@@ -297,8 +297,8 @@ impl ForeignKeyTarget {
             && let Some((_, definition)) = context.get_table_by_id(id)
         {
             let definition = definition.clone();
-            let (columns, valid) =
-                definition.resolve_reference_columns(context, requested, explicit)?;
+            let (columns, valid) = TableDeclaration::Alter(&definition)
+                .resolve_reference_columns(context, requested, explicit)?;
             Ok((Some(columns), valid))
         } else {
             Ok((
@@ -639,7 +639,8 @@ mod test_foreign_key_bindings {
             assert!(!table.declarations_can_apply());
             if declaration == "inline" {
                 let key = table
-                    .catalog_inline_foreign_keys()
+                    .declared_columns()
+                    .inline_foreign_keys()
                     .next()
                     .expect("retained inline FK");
                 assert_eq!(key.primary_key_table(result.context()), canonical);

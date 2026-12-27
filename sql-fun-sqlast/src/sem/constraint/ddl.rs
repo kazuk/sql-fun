@@ -12,7 +12,7 @@ use crate::{
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection,
         ColumnNullabilityConstraint, Constraint, CreateTable, ForeignKeyConstraint,
-        ForeignKeyTarget, PrimaryKeyConstraint, UniqueConstraint,
+        ForeignKeyTarget, PrimaryKeyConstraint, TableDeclaration, UniqueConstraint,
     },
 };
 
@@ -422,7 +422,7 @@ impl Constraint {
         table: &TableName,
         name: &str,
         keys: &[ColumnName],
-        pending: Option<&CreateTable>,
+        pending: Option<TableDeclaration<'_>>,
     ) -> Result<Self, AnalysisError> {
         #[cfg(feature = "sqlite")]
         for column in keys {
@@ -498,7 +498,7 @@ impl Constraint {
         &mut self,
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
-        pending: Option<&CreateTable>,
+        pending: Option<TableDeclaration<'_>>,
     ) -> Result<(), AnalysisError> {
         let Self::Foreign(key) = self else {
             return Ok(());
@@ -558,7 +558,7 @@ impl Constraint {
     pub(crate) fn from_ast_declared_foreign_key(
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
-        table: &CreateTable,
+        table: TableDeclaration<'_>,
     ) -> Result<Option<Self>, AnalysisError> {
         let result = Self::from_ast_column_foreign_key(
             ast.constraint(),
@@ -597,7 +597,7 @@ impl Constraint {
     pub(crate) fn from_ast_column_foreign_key(
         ast: &AstColumnConstraint,
         context: &mut impl ParseContext,
-        table: &CreateTable,
+        table: TableDeclaration<'_>,
         name: &str,
         keys: &[ColumnName],
     ) -> Result<Option<Self>, AnalysisError> {

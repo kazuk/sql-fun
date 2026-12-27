@@ -6824,7 +6824,8 @@ mod tests {
             .as_create_table()
             .expect("retained declaration");
         let key = analyzed
-            .catalog_inline_foreign_keys()
+            .declared_columns()
+            .inline_foreign_keys()
             .next()
             .expect("retained foreign key");
         assert!(key.primary_key_table_id().is_some());

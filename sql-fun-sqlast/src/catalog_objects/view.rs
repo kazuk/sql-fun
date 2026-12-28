@@ -64,7 +64,6 @@ struct OrdinaryView {
     if_not_exists: bool,
     replace: bool,
 
-    name: FullName,
     creation_location: Option<SourcePathWithSpan>,
     query: SelectStatement,
     lineage: ViewColumnLineage,
@@ -86,7 +85,6 @@ impl OrdinaryView {
             temporary: dto.temporary(),
             if_not_exists: dto.if_not_exists(),
             replace: dto.replace(),
-            name: dto.name().clone(),
             creation_location: dto.creation_location().cloned(),
             query: dto.query().clone(),
             lineage: dto.column_lineage().clone(),
@@ -116,10 +114,6 @@ impl OrdinaryView {
 
     fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
         self.privilege_declarations.push(declaration.clone());
-    }
-
-    fn relocate(&mut self, name: &FullName) {
-        self.name.clone_from(name);
     }
 
     fn rename_output(&mut self, rename: &ColumnRename) {
@@ -189,30 +183,20 @@ impl OrdinaryView {
             .map(|(_, value)| value)
     }
 
-    fn apply_column_default(&self, column: &mut ColumnDefinition) {
+    fn apply_column_default(&self, view_name: &FullName, column: &mut ColumnDefinition) {
         if let Some(name) = column.name().as_ref()
             && let Some(value) = self.column_default(name)
         {
-            column.replace_view_default(&self.name, value);
+            column.replace_view_default(view_name, value);
         }
     }
 
-    fn change_column_default(
-        &mut self,
-        name: &ColumnName,
-        value: Option<&SemScalarExpr>,
-    ) -> Result<(), ViewProblem> {
-        if !self.query.has_column(name) {
-            return Err(ViewProblem::unknown_default_column(
-                &self.name,
-                name.as_str(),
-            ));
-        }
+    fn change_column_default(&mut self, name: &ColumnName, value: Option<&SemScalarExpr>) {
+        assert!(self.query.has_column(name), "validated default column");
         self.remove_column_default(name);
         if let Some(value) = value {
             self.defaults.push((name.clone(), value.clone()));
         }
-        Ok(())
     }
 
     fn remove_column_default(&mut self, column: &ColumnName) {
@@ -273,10 +257,6 @@ impl OrdinaryView {
         self.query.result_columns()
     }
 
-    const fn name(&self) -> &FullName {
-        &self.name
-    }
-
     fn get_column_def(&self, column_name: &ColumnName) -> Option<ColumnDefinition> {
         self.query.get_result_column_def(column_name)
     }
@@ -335,16 +315,14 @@ impl OrdinaryView {
 
     fn apply_to_view(&mut self, command: &AlterObjSubCommand) {
         match command {
-            AlterObjSubCommand::RenameTo(destination) => self.relocate(destination.full_name()),
+            AlterObjSubCommand::RenameTo(_) => (),
             AlterObjSubCommand::RenameColumn(rename) => self.rename_output(rename),
             AlterObjSubCommand::Storage(change) => self.apply_options(change),
             AlterObjSubCommand::ChangeOwner(owner) => self.change_owner(owner),
-            AlterObjSubCommand::SetColumnDefault(name, value) => self
-                .change_column_default(name, Some(value))
-                .expect("validated default column"),
-            AlterObjSubCommand::DropColumnDefault(name) => self
-                .change_column_default(name, None)
-                .expect("validated default column"),
+            AlterObjSubCommand::SetColumnDefault(name, value) => {
+                self.change_column_default(name, Some(value));
+            }
+            AlterObjSubCommand::DropColumnDefault(name) => self.change_column_default(name, None),
             _ => todo!(),
         }
     }
@@ -353,7 +331,6 @@ impl OrdinaryView {
 #[derive(Clone)]
 struct MaterializedView {
     if_not_exists: bool,
-    name: FullName,
     query: Box<SemAst>,
     // A CREATE TABLE AS DTO can also be passed to the public conversion.
     obj_type: Kind,
@@ -374,7 +351,6 @@ impl std::fmt::Debug for MaterializedView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MaterializedView")
             .field("if_not_exists", &self.if_not_exists)
-            .field("name", &self.name)
             .field("query", &self.query)
             .field("obj_type", &self.obj_type)
             .field("access_method", &self.access_method)
@@ -394,7 +370,6 @@ impl MaterializedView {
     fn from_create(dto: &CreateTableAs) -> Self {
         Self {
             if_not_exists: dto.if_not_exists(),
-            name: dto.name().clone(),
             query: Box::new(dto.query_ast().clone()),
             obj_type: dto.obj_type(),
             access_method: dto.access_method().map(str::to_owned),
@@ -466,9 +441,7 @@ impl MaterializedView {
                 AlterObjSubCommand::ReplicaIdentity(change) => {
                     self.replica_identity = change.identity().clone();
                 }
-                AlterObjSubCommand::RenameTo(destination) => {
-                    self.name.clone_from(destination.full_name())
-                }
+                AlterObjSubCommand::RenameTo(_) => (),
                 AlterObjSubCommand::RenameColumn(rename) => {
                     let mut query = self.query().clone();
                     query.rename_view_output(rename);
@@ -651,14 +624,10 @@ impl View {
         self.ordinary_state().map(OrdinaryView::column_lineage)
     }
 
-    pub(crate) fn apply_column_default(&self, column: &mut ColumnDefinition) {
+    pub(crate) fn apply_column_default(&self, name: &FullName, column: &mut ColumnDefinition) {
         if let Some(view) = self.ordinary_state() {
-            view.apply_column_default(column);
+            view.apply_column_default(name, column);
         }
-    }
-
-    pub(crate) fn ordinary_name(&self) -> Option<&FullName> {
-        self.ordinary_state().map(OrdinaryView::name)
     }
 
     pub(crate) fn validate_options(

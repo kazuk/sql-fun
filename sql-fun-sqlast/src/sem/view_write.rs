@@ -437,7 +437,7 @@ impl<'a> EvaluationView<'a> {
     }
 
     fn apply_default(&self, column: &mut ColumnDefinition) {
-        self.definition.apply_column_default(column);
+        self.definition.apply_column_default(&self.name, column);
     }
 }
 #[derive(Debug)]

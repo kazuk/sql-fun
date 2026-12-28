@@ -1421,6 +1421,7 @@ impl AlterObjSubCommand {
         &self,
         context: &mut impl ParseContext,
         view: &View,
+        view_name: &FullName,
     ) -> Result<bool, AnalysisError> {
         let name = match self {
             Self::SetColumnDefault(name, _) | Self::DropColumnDefault(name) => name,
@@ -1432,10 +1433,7 @@ impl AlterObjSubCommand {
             return Ok(true);
         }
         context.report_analysis_problem(AnalysisProblem::view(
-            &ViewProblem::unknown_default_column(
-                view.ordinary_name().expect("ordinary view"),
-                name.as_str(),
-            ),
+            &ViewProblem::unknown_default_column(view_name, name.as_str()),
         ))?;
         Ok(false)
     }

@@ -427,7 +427,7 @@ impl AlterView {
             let result = AlterObjSubCommand::from_ast_view_action(command, context);
             let valid = match ResolutionFailure::finish(result, context)? {
                 Some(Some(action)) => {
-                    let valid = action.validate_for_view(context, &definition)?;
+                    let valid = action.validate_for_view(context, &definition, &name)?;
                     actions.push(action);
                     valid
                 }

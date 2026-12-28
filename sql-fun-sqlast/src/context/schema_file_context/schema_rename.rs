@@ -117,7 +117,7 @@ mod tests {
             TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, OperatorName},
-        sem::{OperatorFamilyKey, OperatorKind},
+        sem::{ColumnConstraintTrait, OperatorFamilyKey, OperatorKind, ViewInsertSupport},
         test_helpers::{
             apply, heavy, ownership_context, postgres, schema_creation_child as child,
             schema_postgres,
@@ -316,7 +316,8 @@ mod tests {
              CREATE TABLE src.replacement(i integer);
              CREATE INDEX idx ON src.t(i);
              CREATE SEQUENCE src.seq;
-             CREATE VIEW src.v AS SELECT i FROM src.t;",
+             CREATE VIEW src.v AS SELECT i FROM src.t;
+             ALTER VIEW src.v ALTER COLUMN i SET DEFAULT 42;",
         )?
         .freeze();
         let old = FullName::with_schema("src", "t");
@@ -342,7 +343,7 @@ mod tests {
             child(parent.clone()),
             "ALTER SCHEMA src RENAME TO dst; CREATE SCHEMA src;",
         )?;
-        let context = apply(
+        let mut context = apply(
             context,
             r#"CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO dst.v DO INSTEAD SELECT i FROM dst.replacement"#,
         )?;
@@ -361,6 +362,30 @@ mod tests {
         let dependencies = context.dependency_targets(&DependencyIdentity::View(view));
         assert!(dependencies.contains(&DependencyIdentity::TableColumn(replacement, "i".into())));
         assert!(!dependencies.contains(&DependencyIdentity::TableColumn(table, "i".into())));
+        let view_name = FullName::with_schema("dst", "v");
+        let support = ViewInsertSupport::analyze(&mut context, &view_name)?.unwrap();
+        let column = support.column_definition(&"i".into()).unwrap();
+        let default = column
+            .constraints()
+            .iter()
+            .find_map(|value| value.as_default())
+            .unwrap();
+        assert_eq!(default.table_name(), &view_name.clone().into());
+        let inherited = context.freeze();
+        let invalid = apply(
+            child(inherited.clone()),
+            "ALTER VIEW dst.v ALTER COLUMN missing SET DEFAULT 1",
+        )?;
+        let context = child(inherited);
+        assert_eq!(invalid.problems().len(), 1);
+        assert_eq!(
+            invalid.problems()[0].view_problem(),
+            Some(
+                &::sql_fun_core::analysis_problem::ViewProblem::unknown_default_column(
+                    &view_name, "missing",
+                )
+            )
+        );
         assert_eq!(
             context.get_sequence_by_id(sequence).unwrap().0,
             &FullName::with_schema("dst", "seq")

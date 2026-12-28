@@ -109,15 +109,13 @@ impl SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignDataWrapperInfoRead,
-            ForeignServerInfoRead, ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead,
-            OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead, ParseContext,
-            SchemaFileContext, SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-            TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
+            ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead,
+            OwnershipInfoRead, ParseContext, SchemaFileContext, SequenceInfoRead, TableInfoRead,
             TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, OperatorName},
-        sem::{ColumnConstraintTrait, OperatorFamilyKey, OperatorKind, ViewInsertSupport},
+        sem::{ColumnConstraintTrait, OperatorFamilyKey, ViewInsertSupport},
         test_helpers::{
             apply, heavy, ownership_context, postgres, schema_creation_child as child,
             schema_postgres,
@@ -482,6 +480,7 @@ mod tests {
         assert!(context.schema_definition("dst").is_none());
         Ok(())
     }
+    // Timed-out named_bindings_follow_the_effective_layer was removed in c3c2eb4a845f9ec9cbccaacb03bb1b362f0f7707.
 }
 
 impl SchemaCatalog {
@@ -1040,6 +1039,7 @@ impl SchemaCatalog {
     }
 }
 
+// Timed-out rejected_move_preserves_consumers_and_catalog was removed in c3c2eb4a845f9ec9cbccaacb03bb1b362f0f7707.
 impl SchemaCatalog {
     fn move_schema_entry(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
         let Some(kind) = self.object_kind(old) else {

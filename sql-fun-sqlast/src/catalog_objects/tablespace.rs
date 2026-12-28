@@ -5,7 +5,8 @@ use crate::{
     context::{BaseParseContext, ParseContext, dependency::DependencyIdentity},
     names::FullName,
     sem::{
-        AnalysisError, OwnerSpecification, SourcePathWithSpan, TablespaceChange, TablespaceUpdate,
+        AnalysisError, OwnerSpecification, SourcePathWithSpan, TablespaceChange,
+        TablespaceOptionsChange, TablespaceUpdate,
     },
 };
 use std::{
@@ -58,35 +59,39 @@ impl Tablespace {
                 space.record_creation(source);
                 space
             }
-            Some(TablespaceUpdate::Options(options)) => {
-                let mut space = Self::resolved_change_target(change, context)?;
-                for (name, value) in options.set() {
-                    space.set_option(name, value.clone());
-                }
-                for name in options.reset() {
-                    space.reset_option(name);
+            Some(TablespaceUpdate::Options(target, options)) => {
+                let mut space = Self::resolved_change_target(*target, context)?;
+                match options {
+                    TablespaceOptionsChange::Set(options) => {
+                        for (name, value) in options {
+                            space.set_option(name, value.clone());
+                        }
+                    }
+                    TablespaceOptionsChange::Reset(options) => {
+                        for name in options {
+                            space.reset_option(name);
+                        }
+                    }
                 }
                 space.record_alteration(source);
                 space
             }
-            Some(TablespaceUpdate::Rename(name)) => {
-                let mut space = Self::resolved_change_target(change, context)?;
+            Some(TablespaceUpdate::Rename(target, name)) => {
+                let mut space = Self::resolved_change_target(*target, context)?;
                 space.rename(name);
                 space.record_alteration(source);
                 space
             }
-            Some(TablespaceUpdate::Drop) | None => return Ok(None),
+            Some(TablespaceUpdate::Drop(_)) | None => return Ok(None),
         };
         Ok(Some(space))
     }
 
     fn resolved_change_target(
-        change: &TablespaceChange,
+        id: TablespaceId,
         context: &impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        if let Some(id) = change.target()
-            && let Some(space) = context.tablespace_by_id(id)
-        {
+        if let Some(space) = context.tablespace_by_id(id) {
             return Ok(space.clone());
         }
         AnalysisError::raise_unexpected_none("resolved tablespace")

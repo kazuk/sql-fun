@@ -20,15 +20,32 @@ use crate::{
 pub struct TablespaceChange {
     name: String,
     update: Option<TablespaceUpdate>,
-    target: Option<TablespaceId>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum TablespaceUpdate {
     Create(TablespaceCreation),
-    Options(TablespaceOptionsChange),
-    Rename(String),
-    Drop,
+    Options(TablespaceId, TablespaceOptionsChange),
+    Rename(TablespaceId, String),
+    Drop(TablespaceId),
+}
+
+impl TablespaceUpdate {
+    const fn create(value: TablespaceCreation) -> Self {
+        Self::Create(value)
+    }
+
+    const fn options(target: TablespaceId, options: TablespaceOptionsChange) -> Self {
+        Self::Options(target, options)
+    }
+
+    fn rename(target: TablespaceId, name: &str) -> Self {
+        Self::Rename(target, name.to_owned())
+    }
+
+    const fn drop(target: TablespaceId) -> Self {
+        Self::Drop(target)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -39,9 +56,19 @@ pub(crate) struct TablespaceCreation {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct TablespaceOptionsChange {
-    set: BTreeMap<String, String>,
-    reset: Vec<String>,
+pub(crate) enum TablespaceOptionsChange {
+    Set(BTreeMap<String, String>),
+    Reset(Vec<String>),
+}
+
+impl TablespaceOptionsChange {
+    const fn set(values: BTreeMap<String, String>) -> Self {
+        Self::Set(values)
+    }
+
+    const fn reset(values: Vec<String>) -> Self {
+        Self::Reset(values)
+    }
 }
 
 impl TablespaceCreation {
@@ -58,25 +85,11 @@ impl TablespaceCreation {
     }
 }
 
-impl TablespaceOptionsChange {
-    pub(crate) const fn set(&self) -> &BTreeMap<String, String> {
-        &self.set
-    }
-
-    pub(crate) fn reset(&self) -> &[String] {
-        &self.reset
-    }
-}
-
 impl TablespaceChange {
     /// The requested canonical name.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    pub(crate) const fn target(&self) -> Option<TablespaceId> {
-        self.target
     }
 
     pub(crate) const fn update(&self) -> Option<&TablespaceUpdate> {
@@ -88,16 +101,9 @@ impl TablespaceChange {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let update = Self::resolve(ast, context)?;
-        let target = match &update {
-            Some(
-                TablespaceUpdate::Options(_) | TablespaceUpdate::Rename(_) | TablespaceUpdate::Drop,
-            ) => context.tablespace(ast.name()).map(Tablespace::id),
-            _ => None,
-        };
         Ok(Self {
             name: ast.name().to_owned(),
             update,
-            target,
         })
     }
 
@@ -146,7 +152,7 @@ impl TablespaceChange {
                 return Ok(None);
             }
         };
-        Ok(Some(TablespaceUpdate::Create(TablespaceCreation {
+        Ok(Some(TablespaceUpdate::create(TablespaceCreation {
             owner,
             location: create.location().to_owned(),
             options,
@@ -158,19 +164,16 @@ impl TablespaceChange {
         options: &TablespaceOptions,
         context: &mut impl ParseContext,
     ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
-        if !Self::existing(name, context)? {
+        let Some(target) = Self::existing(name, context)? else {
             return Ok(None);
-        }
+        };
         let change = if options.reset() {
             Self::reset_options(options.options())
         } else {
-            Self::set_options(options.options()).map(|set| TablespaceOptionsChange {
-                set,
-                reset: Vec::new(),
-            })
+            Self::set_options(options.options()).map(TablespaceOptionsChange::set)
         };
         match change {
-            Ok(change) => Ok(Some(TablespaceUpdate::Options(change))),
+            Ok(change) => Ok(Some(TablespaceUpdate::options(target, change))),
             Err(problem) => {
                 context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
                 Ok(None)
@@ -178,14 +181,17 @@ impl TablespaceChange {
         }
     }
 
-    fn existing(name: &str, context: &mut impl ParseContext) -> Result<bool, AnalysisError> {
-        let exists = context.tablespace(name).is_some();
-        if !exists {
+    fn existing(
+        name: &str,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceId>, AnalysisError> {
+        let id = context.tablespace(name).map(Tablespace::id);
+        if id.is_none() {
             context.report_analysis_problem(AnalysisProblem::Tablespace(
                 TablespaceProblem::Missing(name.to_owned()),
             ))?;
         }
-        Ok(exists)
+        Ok(id)
     }
 
     fn rename(
@@ -193,16 +199,16 @@ impl TablespaceChange {
         destination: &str,
         context: &mut impl ParseContext,
     ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
-        if !Self::existing(name, context)? {
+        let Some(target) = Self::existing(name, context)? else {
             return Ok(None);
-        }
+        };
         if let Err(problem) =
             Self::validate_new_name(destination, context.tablespace(destination).is_some())
         {
             context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
             return Ok(None);
         }
-        Ok(Some(TablespaceUpdate::Rename(destination.to_owned())))
+        Ok(Some(TablespaceUpdate::rename(target, destination)))
     }
 
     fn reset_options(
@@ -217,10 +223,7 @@ impl TablespaceChange {
                 reset.push(option.name().to_owned());
             }
         }
-        Ok(TablespaceOptionsChange {
-            set: BTreeMap::new(),
-            reset,
-        })
+        Ok(TablespaceOptionsChange::reset(reset))
     }
 
     fn drop(
@@ -242,8 +245,9 @@ impl TablespaceChange {
             ))?;
             return Ok(None);
         }
+        let target = space.id();
         if !context
-            .registered_dependents(&DependencyIdentity::Tablespace(space.id()))
+            .registered_dependents(&DependencyIdentity::Tablespace(target))
             .is_empty()
         {
             context.report_analysis_problem(AnalysisProblem::Tablespace(
@@ -251,7 +255,7 @@ impl TablespaceChange {
             ))?;
             return Ok(None);
         }
-        Ok(Some(TablespaceUpdate::Drop))
+        Ok(Some(TablespaceUpdate::drop(target)))
     }
 
     fn validate_new_name(name: &str, occupied: bool) -> Result<(), TablespaceProblem> {

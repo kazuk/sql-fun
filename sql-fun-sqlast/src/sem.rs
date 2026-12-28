@@ -412,7 +412,7 @@ pub(crate) use self::{
     },
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::{DependencyExpression, TableExpression},
-    tablespace::TablespaceUpdate,
+    tablespace::{TablespaceOptionsChange, TablespaceUpdate},
     traversal::{
         ColumnReferenceKind, RelationRenamer, SemanticVisitor, SemanticVisitorMut, TypeReferences,
     },

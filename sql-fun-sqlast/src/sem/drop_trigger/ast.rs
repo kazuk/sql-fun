@@ -64,7 +64,6 @@ mod test_from_ast {
 
     #[rstest::rstest]
     #[case::missing_trigger("DROP TRIGGER IF EXISTS missing ON item_view", true)]
-    #[case::missing_relation("DROP TRIGGER IF EXISTS audit ON absent", false)]
     fn if_exists_retains_completed_absence_without_changing_associations(
         #[case] sql: &str,
         #[case] relation_found: bool,

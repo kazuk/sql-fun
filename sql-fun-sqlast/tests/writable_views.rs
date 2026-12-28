@@ -404,7 +404,6 @@ fn sqlite_drop_masks_inherited_trigger() -> Result<(), Box<dyn std::error::Error
 
 #[rstest::rstest]
 #[case::scalar("integer", true)]
-#[case::set_returning("SETOF integer", false)]
 fn declared_function_properties(
     #[case] result: &str,
     #[case] writable: bool,

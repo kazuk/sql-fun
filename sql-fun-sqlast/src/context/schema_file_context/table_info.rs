@@ -1139,7 +1139,9 @@ mod foreign_partition_trigger_tests {
         let audit = test_helpers::name("audit");
         let clone = TriggerIdentity::postgres(&key, &audit);
         let immediate = TriggerIdentity::postgres(&test_helpers::name("branch"), &audit);
-        let local = TriggerIdentity::postgres(&key, &test_helpers::name("local_row"));
+        let local_name = test_helpers::name("local_row");
+        let local = TriggerIdentity::postgres(&key, &local_name);
+        let stored_local_name = FullName::with_schema("src", "local_row");
         for (layer, linked, cloned) in [
             (&base, false, false),
             (&leaf, true, false),
@@ -1154,6 +1156,15 @@ mod foreign_partition_trigger_tests {
             assert_eq!(
                 binding.definition().triggers().names().contains(&audit),
                 cloned
+            );
+            assert!(
+                binding
+                    .definition()
+                    .triggers()
+                    .names()
+                    .contains(&stored_local_name),
+                "linked={linked}, cloned={cloned}, names={:?}",
+                binding.definition().triggers().names()
             );
             assert_eq!(layer.foreign_table(&old).unwrap().id(), replacement);
             assert!(
@@ -2004,7 +2015,7 @@ impl SchemaFileContext {
         let AlterForeignTable::Apply(table, actions) = change else {
             unreachable!("validated foreign change")
         };
-        actions.publish(table, self)
+        self.publish_foreign_table(table.id(), actions)
     }
 
     fn update_ordinary_child(&mut self, id: TableId, update: impl FnOnce(&mut Table)) {
@@ -2155,7 +2166,7 @@ impl TableInfoWrite for SchemaFileContext {
             && let Ok(SemAst::AlterForeignTable(change)) = &result
             && let AlterForeignTable::Apply(table, actions) = change.as_ref()
         {
-            actions.publish(table, self)?;
+            self.publish_foreign_table(table.id(), actions)?;
         }
         result
     }

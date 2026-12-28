@@ -176,22 +176,48 @@ impl SchemaFileContext {
     }
 }
 
-impl ForeignTableInfoWrite for SchemaFileContext {
-    fn apply_foreign_table(
+impl SchemaFileContext {
+    pub(crate) fn publish_foreign_table(
         &mut self,
-        table: &ForeignTableDefinition,
+        id: ForeignTableId,
         actions: &ForeignActions,
     ) -> Result<(), AnalysisError> {
-        actions.publish(table, self)
+        let Some(binding) = self.foreign_table_binding(id) else {
+            return AnalysisError::raise_unexpected_none("bound foreign table");
+        };
+        let name = binding.name().clone();
+        let mut table = binding.definition().clone();
+        if table.name() != &name {
+            table.rebind_name(name);
+        }
+        table.apply_actions(actions, self)?;
+        for action in actions.iter() {
+            if let Some(rename) = action.column_rename() {
+                self.rename_foreign_column(id, rename)?;
+            }
+            if let Some((old, new)) = action.relocation() {
+                self.move_foreign_type(old, new)?;
+            }
+        }
+        self.install_foreign_table(table)?;
+        for action in actions.iter() {
+            if let Some((names, removals)) = action.dropped_columns() {
+                self.remove_foreign_dependencies(id, names, removals)?;
+            }
+            if let Some(change) = action.activation() {
+                self.activate_foreign_triggers(change)?;
+            }
+        }
+        self.publish_descendants(actions.descendants(), None)?;
+        Ok(())
     }
-    fn register_foreign_table(
-        &mut self,
-        table: &ForeignTableDefinition,
-    ) -> Result<(), AnalysisError> {
+}
+
+impl SchemaFileContext {
+    fn install_foreign_table(&mut self, table: ForeignTable) -> Result<(), AnalysisError> {
         let Ok(server) = table.server() else {
             return AnalysisError::raise_unexpected_none("foreign table server binding");
         };
-        let installed = ForeignTable::from_foreign_table_definition(table, self);
         let catalog = &mut self.inner.catalog;
         let targets =
             catalog.semantic_dependency_targets(|visitor| table.visit_references(visitor))?;
@@ -251,35 +277,55 @@ impl ForeignTableInfoWrite for SchemaFileContext {
                 ),
             );
         }
-        catalog.foreign_tables.insert(table.name(), installed);
+        let name = table.name().clone();
+        let id = table.id();
+        let parents = table.parents().to_vec();
+        catalog.foreign_tables.insert(&name, table);
         catalog.sync_inheritance(
-            &DependencyIdentity::foreign_table(table.id()),
+            &DependencyIdentity::foreign_table(id),
             previous.as_deref().unwrap_or_default(),
-            table.parents(),
+            &parents,
         );
         let action = DependencyRegistration::new(
-            DependencyIdentity::foreign_table(table.id()),
+            DependencyIdentity::foreign_table(id),
             DependencyKind::Normal,
-            Arc::new(table.id()),
+            Arc::new(id),
         );
-        catalog.register_namespace(table.name(), action.clone());
+        catalog.register_namespace(&name, action.clone());
         for target in targets
             .into_vec()
             .into_iter()
-            .chain(table.parents().iter().cloned())
+            .chain(parents)
             .chain(std::iter::once(DependencyIdentity::foreign_server(server)))
         {
-            if target == DependencyIdentity::foreign_table(table.id())
-                || matches!(&target,DependencyIdentity::ForeignColumn(id,_) if *id==table.id())
+            if target == DependencyIdentity::foreign_table(id)
+                || matches!(&target,DependencyIdentity::ForeignColumn(target_id,_) if *target_id==id)
             {
                 continue;
             }
             self.register_dependency(target, action.clone());
         }
         if previous.is_none() {
-            self.record_named_extension_member(ObjectKind::FOREIGN_TABLE, table.name());
+            self.record_named_extension_member(ObjectKind::FOREIGN_TABLE, &name);
         }
         Ok(())
+    }
+}
+
+impl ForeignTableInfoWrite for SchemaFileContext {
+    fn apply_foreign_table(
+        &mut self,
+        id: ForeignTableId,
+        actions: &ForeignActions,
+    ) -> Result<(), AnalysisError> {
+        self.publish_foreign_table(id, actions)
+    }
+    fn register_foreign_table(
+        &mut self,
+        table: &ForeignTableDefinition,
+    ) -> Result<(), AnalysisError> {
+        let installed = ForeignTable::from_foreign_table_definition(table, self);
+        self.install_foreign_table(installed)
     }
 }
 

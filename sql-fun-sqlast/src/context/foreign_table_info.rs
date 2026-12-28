@@ -46,7 +46,7 @@ pub trait ForeignTableInfoWrite {
     /// Returns an error when a bound catalog object is absent.
     fn apply_foreign_table(
         &mut self,
-        table: &ForeignTableDefinition,
+        id: ForeignTableId,
         actions: &ForeignActions,
     ) -> Result<(), AnalysisError>;
     /// Publish the complete definition, row type and dependencies.

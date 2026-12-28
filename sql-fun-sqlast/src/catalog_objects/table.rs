@@ -6,7 +6,7 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, CreateTableMode, Dialect,
         TableConstraint as AstTableConstraint,
     },
-    catalog_objects::{Index, Sequence, TablespaceId},
+    catalog_objects::{ForeignTable, Index, Sequence, TablespaceId},
     context::{
         GetSourcePathWithSpan, ParseContext, SequenceInfoRead,
         dependency::{DependencyIdentity, DependencyTargets},
@@ -19,15 +19,15 @@ use crate::{
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
         CreateTable, DefaultColumnConstraint, DependencyExpression, DropTable,
-        ForeignKeyConstraint, ForeignTableDefinition, GeneratedSequenceView, IndexStorageChange,
-        IndexStorageParameter, InheritanceChange, InheritanceRow, InheritedDeclarations,
-        InlineForeignKey, InsertArbiter, ObjectPrivilegeDeclaration, OperatorIdentity,
-        OwnerSpecification, PartitionChange, PartitionChild, PartitionConstraints, PartitionRow,
-        PartitionStrategy, PendingForeignKey, Relation, RelationRenamer, ReplicaIdentity,
-        RuleIdentity, RuleReferences, ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan,
-        TableConstraintView, TableConstraints, TableForeignKey, TableGeneratedSequences, TableId,
-        TablePartitionBound, TablespaceReference, TriggerIdentity, TriggerReferences,
-        TypeReference, TypedTableChange, problem::AlterColumnProblem,
+        ForeignKeyConstraint, GeneratedSequenceView, IndexStorageChange, IndexStorageParameter,
+        InheritanceChange, InheritanceRow, InheritedDeclarations, InlineForeignKey, InsertArbiter,
+        ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification, PartitionChange,
+        PartitionChild, PartitionConstraints, PartitionRow, PartitionStrategy, PendingForeignKey,
+        Relation, RelationRenamer, ReplicaIdentity, RuleIdentity, RuleReferences,
+        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, TableConstraintView,
+        TableConstraints, TableForeignKey, TableGeneratedSequences, TableId, TablePartitionBound,
+        TablespaceReference, TriggerIdentity, TriggerReferences, TypeReference, TypedTableChange,
+        problem::AlterColumnProblem,
     },
 };
 
@@ -1652,7 +1652,7 @@ impl Table {
     }
     pub(crate) fn foreign_detach_check(
         &self,
-        child: &ForeignTableDefinition,
+        child: &ForeignTable,
         context: &mut impl ParseContext,
     ) -> Result<Option<CheckConstraint>, AnalysisError> {
         child.detach_check_for_foreign(self, context)

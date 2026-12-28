@@ -86,6 +86,14 @@ impl GeneratedColumnConstraint {
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
+        self.walk_expression(visitor)
+    }
+
+    /// Mutates a staged expression in place; discard it if the visitor fails.
+    pub(crate) fn walk_expression(
+        &mut self,
+        visitor: &mut impl SemanticVisitorMut,
+    ) -> Result<(), AnalysisError> {
         self.expr.edit().walk(visitor)
     }
 

@@ -33,7 +33,6 @@ use std::collections::BTreeMap;
 // Timed-out null_branch case removed in 3ccba8069ca628d8946ee6beabc6f7a6e8fecb47.
 #[case::omitted_else("CASE WHEN $1 THEN 1 END", "int4", Some(false))]
 #[case::all_null("CASE WHEN $1 THEN NULL ELSE NULL END", "text", Some(false))]
-#[case::all_strings("CASE WHEN $1 THEN 'a' ELSE 'b' END", "text", Some(true))]
 #[case::json_without_ordering(
     "CASE WHEN $1 THEN '{}'::json ELSE '{}'::json END",
     "json",

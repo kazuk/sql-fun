@@ -2,9 +2,9 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName},
     sem::{
-        AlterObjSubCommand, AlterSequence, AnalysisError, ColumnOwnershipKind, CreateSequence,
-        ForeignTableId, ObjectPrivilegeDeclaration, OwnerSpecification, SequenceId,
-        SequenceOwnership, SourcePathWithSpan, TableId, ViewId,
+        AlterObjSubCommand, AlterSequence, AnalysisError, CreateSequence, ForeignTableId,
+        ObjectPrivilegeDeclaration, OwnerSpecification, SequenceId, SequenceOwnership,
+        SourcePathWithSpan, TableId, ViewId,
     },
 };
 
@@ -68,31 +68,22 @@ impl Sequence {
     }
 
     pub(crate) fn rename_owning_column(&mut self, destination: &ColumnName) {
-        if let Some(
-            SequenceOwnership::TableColumn(_, column, _)
-            | SequenceOwnership::ViewColumn(_, column, _),
-        ) = &mut self.owned_by
-        {
-            column.clone_from(destination);
+        if let Some(ownership) = &mut self.owned_by {
+            ownership.rename_column(destination);
         }
     }
 
     pub(crate) const fn is_identity_sequence(&self) -> bool {
-        matches!(
-            self.owned_by,
-            Some(
-                SequenceOwnership::TableColumn(_, _, ColumnOwnershipKind::Internal)
-                    | SequenceOwnership::ViewColumn(_, _, ColumnOwnershipKind::Internal)
-                    | SequenceOwnership::ForeignColumn(_, _, ColumnOwnershipKind::Internal)
-            )
-        )
+        match &self.owned_by {
+            Some(ownership) => ownership.is_identity(),
+            None => false,
+        }
     }
 
     pub(crate) const fn foreign_owner(&self) -> Option<ForeignTableId> {
-        if let Some(SequenceOwnership::ForeignColumn(id, _, _)) = &self.owned_by {
-            Some(*id)
-        } else {
-            None
+        match &self.owned_by {
+            Some(ownership) => ownership.foreign_table_id(),
+            None => None,
         }
     }
 
@@ -136,7 +127,9 @@ impl Sequence {
                 | AlterObjSubCommand::ColumnCompression(..)
                 | AlterObjSubCommand::DependsOnExtension(_)
                 | AlterObjSubCommand::NoDependsOnExtension(_) => {
-                    return AnalysisError::raise_unexpected_input("materialized view command");
+                    return AnalysisError::raise_unexpected_input(
+                        "unexpected alter sequence command",
+                    );
                 }
                 AlterObjSubCommand::ChangeOwner(s) => {
                     self.change_owner(s);
@@ -250,10 +243,10 @@ impl Sequence {
         context: &mut impl ParseContext,
         owner: &OwnerSpecification,
     ) -> Result<bool, AnalysisError> {
-        if let Some(owning @ SequenceOwnership::ViewColumn(..)) = &self.owned_by
+        if let Some(owning) = &self.owned_by
             && Some(owner) != self.owner()
         {
-            return owning.permits_sequence(context, self.name(), Some(owner));
+            return owning.permits_role_owner_change(context, self.name(), owner);
         }
         Ok(true)
     }

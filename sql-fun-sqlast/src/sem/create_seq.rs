@@ -40,6 +40,29 @@ impl SequenceOwningColumn {
 }
 
 impl SequenceOwnership {
+    pub(crate) fn rename_column(&mut self, destination: &ColumnName) {
+        if let Self::TableColumn(_, column, _) | Self::ViewColumn(_, column, _) = self {
+            column.clone_from(destination);
+        }
+    }
+
+    pub(crate) const fn is_identity(&self) -> bool {
+        matches!(
+            self,
+            Self::TableColumn(_, _, ColumnOwnershipKind::Internal)
+                | Self::ViewColumn(_, _, ColumnOwnershipKind::Internal)
+                | Self::ForeignColumn(_, _, ColumnOwnershipKind::Internal)
+        )
+    }
+
+    pub(crate) const fn foreign_table_id(&self) -> Option<ForeignTableId> {
+        if let Self::ForeignColumn(id, _, _) = self {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+
     pub(crate) const fn table_id(&self) -> Option<TableId> {
         match self {
             Self::Relation(id) | Self::TableColumn(id, ..) => Some(*id),

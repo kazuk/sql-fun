@@ -379,9 +379,7 @@ pub(crate) use self::{
     create_index::{
         ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection, IndexTargetBehavior,
     },
-    create_seq::{
-        ColumnOwnershipKind, GeneratedSequenceView, SequenceOwnership, TableGeneratedSequences,
-    },
+    create_seq::{GeneratedSequenceView, SequenceOwnership, TableGeneratedSequences},
     create_table::{
         ChildRow, GeneratedSequence, InheritanceRow, InheritedDeclarations, PartitionRow, Relation,
         Strategy as PartitionStrategy,

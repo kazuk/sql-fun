@@ -163,6 +163,19 @@ impl SequenceOwningColumn {
 }
 
 impl SequenceOwnership {
+    pub(crate) fn permits_role_owner_change(
+        &self,
+        context: &mut impl ParseContext,
+        sequence: &FullName,
+        owner: &OwnerSpecification,
+    ) -> Result<bool, AnalysisError> {
+        if let Self::ViewColumn(..) = self {
+            self.permits_sequence(context, sequence, Some(owner))
+        } else {
+            Ok(true)
+        }
+    }
+
     pub(crate) fn permits_sequence(
         &self,
         context: &mut impl ParseContext,

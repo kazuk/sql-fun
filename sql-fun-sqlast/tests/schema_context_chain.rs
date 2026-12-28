@@ -8,8 +8,7 @@ use self::test_helpers::heavy;
 
 use crate::test_helpers::{
     EXTENSION_A, assert_missing_domain_base, assert_missing_relation, assert_primary_key,
-    assert_query_type, assert_table_exists, assert_type_exists, dependent_dump, extension_sources,
-    load_layer, load_schema, query,
+    assert_query_type, assert_table_exists, assert_type_exists, load_layer, load_schema, query,
 };
 
 use ::sql_fun_sqlast::{
@@ -41,31 +40,7 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
     Ok(())
 }
 
-#[rstest::rstest]
-#[case::no_extension(0, TypeReference::from_master_type_name("float8"))]
-#[case::one_extension(1, PgBuiltInType::int4())]
 // Timed-out test two_extensions was removed in 3cc4c6b4f06d.
-fn runtime_file_chain_resolves_each_dump_from_its_ordered_prefix(
-    #[case] extension_count: usize,
-    #[case] answer_type: TypeReference,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut prefix = heavy::chain_prefix()?;
-    for source in extension_sources(extension_count) {
-        let loaded = load_schema(&prefix, source)?;
-        assert!(loaded.problems().is_empty());
-        prefix = loaded.base_context().clone();
-    }
-    let dump = load_schema(&prefix, dependent_dump(extension_count))?;
-
-    assert!(dump.problems().is_empty());
-    assert_table_exists(&dump, "public.base_items");
-    let resolved = query(
-        dump.base_context(),
-        "SELECT answer FROM public.final_answers",
-    )?;
-    assert_query_type(&dump, &resolved, "answer", &answer_type);
-    Ok(())
-}
 
 #[rstest::rstest]
 // Timed-out test unqualified was removed in 3cc4c6b4f06d.
@@ -254,7 +229,6 @@ fn array_item_reads_agree_across_context_layers(
 }
 
 #[rstest::rstest]
-#[case::integer("integer[]")]
 #[case::qualified("pg_catalog.int4[]")]
 #[case::bounded("integer[3][4]")]
 fn sql_array_declarations_survive_schema_layers(

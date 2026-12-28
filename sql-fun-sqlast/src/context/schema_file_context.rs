@@ -1509,6 +1509,8 @@ mod generated_inventory {
         Ok(())
     }
 
+    // exclusion_renames removed after timeout in 2aa7caf83ad98d43ecae145c1ff2e16dbdc27240.
+
     #[test]
     fn exclusion_lifecycle() -> testresult::TestResult {
         let base = test_helpers::apply(test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),

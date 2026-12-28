@@ -91,6 +91,7 @@ mod scalar_catalog;
 mod schema_content_hash;
 mod schema_creation;
 mod search_path;
+#[cfg(feature = "sqlite")]
 mod selected_metadata;
 mod serial;
 mod set_operations;
@@ -306,7 +307,6 @@ pub(crate) use self::{
         with_mapping_dictionaries,
     },
     search_path::{catalog_with_search_path, search_path},
-    selected_metadata::{assert_selected_metadata, selected_metadata},
     serial::{
         assert_view_sequence_cascade, context as serial_context, register_nextval, sequence_targets,
     },
@@ -349,10 +349,15 @@ pub(crate) use self::{
 pub(crate) use self::{cast_catalog::RoutineReferences, cast_catalog::assert_same_cast_structure};
 #[cfg(feature = "sqlite")]
 pub(crate) use self::{
-    coalesce::sqlite_context as coalesce_sqlite_context, column_definition::create_table_statement,
-    column_definition::parse_create_table, column_definition::setup_context, column_rename::sqlite,
-    column_rename::sqlite_schema, delete::sqlite_accepts as delete_sqlite_accepts,
-    deparse_lexical::declared_types, deparse_lexical::sqlite_statement,
+    coalesce::sqlite_context as coalesce_sqlite_context,
+    column_definition::create_table_statement,
+    column_definition::parse_create_table,
+    column_definition::setup_context,
+    column_rename::sqlite,
+    column_rename::sqlite_schema,
+    delete::sqlite_accepts as delete_sqlite_accepts,
+    deparse_lexical::declared_types,
+    deparse_lexical::sqlite_statement,
     drop_trigger_sqlite::CREATE_AUDIT as DROP_TRIGGER_SQLITE_CREATE_AUDIT,
     drop_trigger_sqlite::active_count as drop_trigger_sqlite_active_count,
     drop_trigger_sqlite::apply as drop_trigger_sqlite_apply,
@@ -363,10 +368,15 @@ pub(crate) use self::{
     foreign_keys::apply_sqlite as foreign_keys_apply_sqlite,
     foreign_keys::sqlite_column_constraint,
     foreign_keys::sqlite_context as foreign_keys_sqlite_context,
-    insert_views::sqlite_oracle as insert_views_sqlite_oracle, schema_creation::apply_sqlite,
-    schema_creation::sqlite_accepts, schema_creation::sqlite_context,
-    selected_metadata::context_over_catalog, selected_metadata::sqlite_compatible_engine,
-    sqlite_from_groups::analyze, sqlite_names::assert_bracket_name,
+    insert_views::sqlite_oracle as insert_views_sqlite_oracle,
+    schema_creation::apply_sqlite,
+    schema_creation::sqlite_accepts,
+    schema_creation::sqlite_context,
+    selected_metadata::{
+        assert_selected_metadata, context_over_catalog, selected_metadata, sqlite_compatible_engine,
+    },
+    sqlite_from_groups::analyze,
+    sqlite_names::assert_bracket_name,
 };
 #[cfg(all(feature = "sqlite", feature = "workaround_turso_9791"))]
 pub(crate) use self::{

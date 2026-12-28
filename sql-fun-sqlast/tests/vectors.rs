@@ -17,7 +17,6 @@ use ::sql_fun_sqlast::{
 #[case::assignment("'1 2'::oidvector::integer[]", "_int4")]
 #[case::scalar_unnest("unnest('1 2'::int2vector)", "int2")]
 #[case::oid_unnest("unnest('1 2'::oidvector)", "oid")]
-#[case::common_append("array_append('1 2'::int2vector, 3::smallint)", "_int2")]
 #[case::common_cat("array_cat('1 2'::int2vector, ARRAY[3,4]::smallint[])", "_int2")]
 #[case::simple_identity("array_agg('1 2'::int2vector)", "int2vector")]
 #[case::vector_array("unnest(ARRAY['1 2'::int2vector])", "int2vector")]

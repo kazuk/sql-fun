@@ -13,7 +13,6 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForeignServerDefinition {
     name: String,
-    wrapper: String,
     wrapper_id: ForeignDataWrapperId,
 }
 
@@ -25,11 +24,6 @@ impl ForeignServerDefinition {
 
     pub(crate) const fn wrapper_id(&self) -> ForeignDataWrapperId {
         self.wrapper_id
-    }
-
-    /// Resolved database-wide wrapper name.
-    pub fn wrapper(&self) -> &str {
-        &self.wrapper
     }
 }
 
@@ -129,7 +123,6 @@ impl CreateForeignServer {
             resolution,
             Register(ForeignServerDefinition {
                 name: syntax.name().to_owned(),
-                wrapper: syntax.wrapper().to_owned(),
                 wrapper_id,
             }),
         )
@@ -212,14 +205,23 @@ mod tests {
         let child = schema_layer(Path::new("server-child.sql"), &applied);
         let inherited = child.foreign_server("server_one").unwrap();
         assert_eq!(inherited.definition().name(), definition.name());
-        assert_eq!(inherited.definition().wrapper(), definition.wrapper());
         assert_eq!(inherited.definition().wrapper_id(), definition.wrapper_id());
+        assert!(
+            child
+                .foreign_data_wrapper_by_id(inherited.definition().wrapper_id())
+                .is_none()
+        );
+        assert_eq!(
+            base.foreign_data_wrapper_by_id(definition.wrapper_id())
+                .unwrap()
+                .name(),
+            "My Wrapper"
+        );
         let mut independent = ownership_context();
         server.apply(&mut independent);
         let registered = independent.foreign_server("server_one").unwrap();
         assert_ne!(inherited.id(), registered.id());
         assert_eq!(registered.definition().name(), definition.name());
-        assert_eq!(registered.definition().wrapper(), definition.wrapper());
         assert_eq!(
             registered.definition().wrapper_id(),
             definition.wrapper_id()
@@ -348,7 +350,13 @@ mod tests {
         )?
         .into_context();
         let created = context.foreign_server("rejected").unwrap();
-        assert_eq!(created.wrapper(), "wrapper");
+        assert_eq!(
+            context
+                .foreign_data_wrapper_by_id(created.definition().wrapper_id())
+                .unwrap()
+                .name(),
+            "wrapper"
+        );
         let member = OwnershipIdentity::foreign_server(created.id());
         assert_eq!(context.extension_membership_history(&member).len(), 1);
         assert!(context.problems().is_empty());

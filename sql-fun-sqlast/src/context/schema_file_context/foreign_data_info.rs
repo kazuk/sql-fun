@@ -491,8 +491,12 @@ mod test_foreign_data_removal {
             child(removed.clone()),
         )?;
         assert_eq!(
-            recreated.foreign_server("Exact.Name").unwrap().wrapper(),
-            "exact.name"
+            recreated
+                .foreign_server("Exact.Name")
+                .unwrap()
+                .definition()
+                .wrapper_id(),
+            recreated.foreign_data_wrapper_id("exact.name").unwrap()
         );
         let original_add = parent
             .extension_membership_history(&wrapper_member)
@@ -561,8 +565,12 @@ mod test_foreign_data_removal {
         .into_context();
         assert_eq!(duplicate.problems().len(), 2, "{:?}", duplicate.problems());
         assert_eq!(
-            duplicate.foreign_server("Exact.Name").unwrap().wrapper(),
-            "exact.name"
+            duplicate
+                .foreign_server("Exact.Name")
+                .unwrap()
+                .definition()
+                .wrapper_id(),
+            duplicate.foreign_data_wrapper_id("exact.name").unwrap()
         );
         assert!(duplicate.direct_dependents(&wrapper).is_empty());
         Ok(())
@@ -618,8 +626,12 @@ mod test_foreign_data_removal {
                 removed,
             )?;
             assert_eq!(
-                recreated.foreign_server("server").unwrap().wrapper(),
-                "replacement"
+                recreated
+                    .foreign_server("server")
+                    .unwrap()
+                    .definition()
+                    .wrapper_id(),
+                recreated.foreign_data_wrapper_id("replacement").unwrap()
             );
             assert_eq!(recreated.extension_membership(&member), None);
             assert!(recreated.direct_dependents(&server).is_empty());
@@ -634,8 +646,12 @@ mod test_foreign_data_removal {
             );
             assert_visible_foreign_objects(&recreated, &["replacement", "wrapper"], &["server"]);
             assert_eq!(
-                parent.foreign_server("server").unwrap().wrapper(),
-                "wrapper"
+                parent
+                    .foreign_server("server")
+                    .unwrap()
+                    .definition()
+                    .wrapper_id(),
+                parent.foreign_data_wrapper_id("wrapper").unwrap()
             );
             assert_eq!(parent.extension_membership(&member), Some("servers"));
         }

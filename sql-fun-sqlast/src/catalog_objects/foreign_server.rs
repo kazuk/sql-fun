@@ -7,27 +7,29 @@ use crate::{
 
 /// An installed foreign server.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ForeignServer(ForeignServerDefinition);
+pub struct ForeignServer {
+    name: String,
+    wrapper_id: ForeignDataWrapperId,
+}
 
 impl ForeignServer {
     pub(crate) fn from_foreign_server_definition(
         dto: &ForeignServerDefinition,
         _context: &impl ParseContext,
     ) -> Self {
-        Self(dto.clone())
+        Self {
+            name: dto.name().to_owned(),
+            wrapper_id: dto.wrapper_id(),
+        }
     }
 
     /// Database-wide server name.
     pub fn name(&self) -> &str {
-        self.0.name()
+        &self.name
     }
 
-    /// Resolved foreign data wrapper name.
-    pub fn wrapper(&self) -> &str {
-        self.0.wrapper()
-    }
-
-    pub(crate) const fn wrapper_id(&self) -> ForeignDataWrapperId {
-        self.0.wrapper_id()
+    /// Identity of the foreign data wrapper resolved during analysis.
+    pub const fn wrapper_id(&self) -> ForeignDataWrapperId {
+        self.wrapper_id
     }
 }

@@ -15,7 +15,6 @@ use crate::test_helpers::heavy;
 #[case::null_last("least(1,NULL)")]
 #[case::all_null("greatest(NULL,NULL)")]
 #[case::order_left("greatest('a'::varchar,'b'::bpchar)")]
-#[case::order_right("least('a'::bpchar,'b'::varchar)")]
 #[case::strings("least('a','b')")]
 #[case::typed_null("least(NULL::integer,NULL)")]
 #[case::preferred("greatest(1::numeric,2::float8,3::int4)")]

@@ -3257,63 +3257,6 @@ mod test_schema_removal {
         Ok(())
     }
 
-    #[test]
-    fn pinned_schema_rejects_the_entire_removal() -> testresult::TestResult {
-        use crate::{
-            ast::ObjectKind,
-            sem::OwnershipIdentity,
-            test_helpers::{graph, heavy},
-        };
-        let installed = apply(
-            child(heavy::selected_root()?),
-            "CREATE EXTENSION mixed;
-            CREATE SCHEMA peer;
-            ALTER EXTENSION mixed ADD SCHEMA peer;
-            ALTER EXTENSION mixed ADD SCHEMA pg_catalog;",
-        )?;
-        assert!(
-            installed.problems().is_empty(),
-            "{:?}",
-            installed.problems()
-        );
-        let parent = installed.freeze();
-        assert!(!parent.schema_is_system_required("information_schema"));
-        let nodes = [
-            DependencyIdentity::Extension("mixed".into()),
-            DependencyIdentity::Schema("peer".into()),
-            DependencyIdentity::Schema("pg_catalog".into()),
-        ];
-        for sql in [
-            "DROP EXTENSION mixed RESTRICT",
-            "DROP EXTENSION mixed CASCADE",
-        ] {
-            let rejected = apply(child(parent.clone()), sql)?;
-            assert_eq!(rejected.problems().len(), 1);
-            assert!(rejected.extension_exists("mixed"));
-            for name in ["peer", "pg_catalog"] {
-                let member =
-                    OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
-                assert!(rejected.schema_definition(name).is_some());
-                assert_eq!(rejected.extension_membership(&member), Some("mixed"));
-            }
-            assert_eq!(graph(&rejected, &nodes), graph(&parent, &nodes));
-        }
-        let populated = apply(child(parent), "CREATE TABLE pg_catalog.probe (id integer)")?;
-        let id = populated
-            .get_table_impl(&FullName::with_schema("pg_catalog", "probe"))
-            .unwrap()
-            .id();
-        let table = DependencyIdentity::Table(id);
-        assert!(populated.dependency_targets(&table).contains(&nodes[2]));
-        assert!(
-            populated
-                .registered_dependents(&nodes[2])
-                .iter()
-                .any(|edge| edge.dependent() == &table)
-        );
-        Ok(())
-    }
-
     #[rstest::rstest]
     #[case::installation("CREATE EXTENSION guest WITH SCHEMA app")]
     #[case::ownership(

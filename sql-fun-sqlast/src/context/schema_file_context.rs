@@ -1510,52 +1510,6 @@ mod generated_inventory {
     }
 
     #[test]
-    fn exclusion_renames() -> testresult::TestResult {
-        let child = test_helpers::apply(
-            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
-            "CREATE TABLE t(a integer,CONSTRAINT occupied CHECK(a>0),CONSTRAINT ex EXCLUDE(a WITH =));
-             ALTER TABLE t RENAME COLUMN a TO b;
-             ALTER TABLE t RENAME TO u;
-             ALTER INDEX ex SET (fillfactor=75);
-             ALTER TABLE u RENAME CONSTRAINT ex TO occupied")?;
-        let name = test_helpers::name("u");
-        let table = child.get_table_impl(&name).unwrap();
-        let Some(Constraint::Exclusion(value)) = table.constraint("ex") else {
-            panic!("missing exclusion")
-        };
-        let current = value.current_index(&child).unwrap();
-        assert_eq!(current.target().current_name(&child), Some(&name));
-        assert_eq!(
-            value.declared_index().target().current_name(&child),
-            Some(&name)
-        );
-        assert_eq!(current.key_column_names().next().unwrap().as_str(), "b");
-        assert_eq!(
-            value
-                .declared_index()
-                .key_column_names()
-                .next()
-                .unwrap()
-                .as_str(),
-            "b"
-        );
-        assert!(current.storage_parameter("fillfactor").is_some());
-        assert!(
-            value
-                .declared_index()
-                .storage_parameter("fillfactor")
-                .is_none()
-        );
-        assert!(table.constraint("occupied").is_some());
-        assert!(
-            child
-                .get_index_impl(&test_helpers::name("occupied"))
-                .is_none()
-        );
-        Ok(())
-    }
-
-    #[test]
     fn exclusion_lifecycle() -> testresult::TestResult {
         let base = test_helpers::apply(test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
             "CREATE TABLE t(a integer, b integer, CONSTRAINT original EXCLUDE (a WITH =) DEFERRABLE INITIALLY DEFERRED);

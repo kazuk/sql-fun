@@ -14,6 +14,24 @@ struct PreparedScript {
 }
 
 impl PreparedScript {
+    fn new(sql: String, schema: &str) -> Self {
+        Self {
+            sql,
+            search_path: vec![schema.to_owned()],
+        }
+    }
+
+    fn substitute_module(&mut self, settings: &ExtensionScriptSettings) {
+        if let Some(pathname) = settings.module_pathname() {
+            self.sql = self.sql.replace("MODULE_PATHNAME", pathname);
+        }
+    }
+
+    fn finish(mut self) -> (String, Vec<String>) {
+        self.search_path.push("pg_temp".to_owned());
+        (self.sql, self.search_path)
+    }
+
     fn apply_dependencies(
         &mut self,
         settings: &ExtensionScriptSettings,
@@ -64,16 +82,10 @@ pub(super) fn prepare(
     if !settings.relocatable() && sql.contains("@extschema@") {
         sql = sql.replace("@extschema@", &substitution_identifier(schema)?);
     }
-    let mut prepared = PreparedScript {
-        sql,
-        search_path: vec![schema.to_owned()],
-    };
+    let mut prepared = PreparedScript::new(sql, schema);
     prepared.apply_dependencies(settings, required_schemas)?;
-    if let Some(pathname) = settings.module_pathname() {
-        prepared.sql = prepared.sql.replace("MODULE_PATHNAME", pathname);
-    }
-    prepared.search_path.push("pg_temp".to_owned());
-    Ok((prepared.sql, prepared.search_path))
+    prepared.substitute_module(settings);
+    Ok(prepared.finish())
 }
 
 #[cfg(test)]

@@ -65,7 +65,7 @@ mod test_resolved_drop_does_not_apply_until_requested {
         test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
 
-    // The timed-out restrict case was removed in e24ba422c7f50fc5bb7ce2da002160354399accb.
+    // The timed-out restrict case was removed in 96c9dbf8373e4c7128e7326062590ec32efdd223.
     #[rstest::rstest]
     #[case::cascade(
         "DROP RULE audit ON public.item_view CASCADE",

@@ -41,8 +41,9 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
             return self;
         };
         let name = name.clone();
+        let mut definition = TextSearchConfiguration::from_definition(definition, &self);
+        definition.preserve_protection(previous);
         let previous = previous.mappings().dictionaries();
-        let definition = TextSearchConfiguration::from_definition(definition, &self);
         let catalog = &mut self.inner.catalog;
         catalog.update_configuration_dependencies(&definition, &previous);
         catalog.text_search_configurations.insert(&name, definition);
@@ -54,8 +55,8 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
         name: &FullName,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
-        let definition = definition.for_snapshot(name, self.inner.builtin_snapshot);
-        let definition = TextSearchConfiguration::from_definition(&definition, &self);
+        let mut definition = TextSearchConfiguration::from_definition(definition, &self);
+        definition.protect_snapshot(name, self.inner.builtin_snapshot);
         let catalog = &mut self.inner.catalog;
         catalog.update_configuration_dependencies(&definition, &Default::default());
         let member = OwnershipIdentity::TextSearchConfiguration(definition.id());

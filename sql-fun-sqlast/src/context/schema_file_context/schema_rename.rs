@@ -313,6 +313,7 @@ mod tests {
             "CREATE SCHEMA src;
              COMMENT ON SCHEMA src IS 'original';
              CREATE TABLE src.t(i integer);
+             CREATE TABLE src.replacement(i integer);
              CREATE INDEX idx ON src.t(i);
              CREATE SEQUENCE src.seq;
              CREATE VIEW src.v AS SELECT i FROM src.t;",
@@ -321,6 +322,10 @@ mod tests {
         let old = FullName::with_schema("src", "t");
         let new = FullName::with_schema("dst", "t");
         let table = parent.get_table_impl(&old).unwrap().id();
+        let replacement = parent
+            .get_table_impl(&FullName::with_schema("src", "replacement"))
+            .unwrap()
+            .id();
         let sequence = parent
             .get_sequence_impl(&FullName::with_schema("src", "seq"))
             .unwrap()
@@ -337,6 +342,10 @@ mod tests {
             child(parent.clone()),
             "ALTER SCHEMA src RENAME TO dst; CREATE SCHEMA src;",
         )?;
+        let context = apply(
+            context,
+            r#"CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO dst.v DO INSTEAD SELECT i FROM dst.replacement"#,
+        )?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         assert!(context.get_table_impl(&old).is_none());
         assert_eq!(context.get_table_by_id(table).unwrap().0, &new);
@@ -344,6 +353,14 @@ mod tests {
             context.get_view_by_id(view).unwrap().0,
             &FullName::with_schema("dst", "v")
         );
+        assert!(
+            context
+                .get_view_impl(&FullName::with_schema("src", "v"))
+                .is_none()
+        );
+        let dependencies = context.dependency_targets(&DependencyIdentity::View(view));
+        assert!(dependencies.contains(&DependencyIdentity::TableColumn(replacement, "i".into())));
+        assert!(!dependencies.contains(&DependencyIdentity::TableColumn(table, "i".into())));
         assert_eq!(
             context.get_sequence_by_id(sequence).unwrap().0,
             &FullName::with_schema("dst", "seq")

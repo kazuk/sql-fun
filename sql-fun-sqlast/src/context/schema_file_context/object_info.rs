@@ -231,7 +231,6 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod test_sqlite_view_storage {
     use crate::{
-        catalog_objects::View,
         context::{BaseParseContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity},
         names::FullName,
         test_helpers::{sqlite, sqlite_schema},
@@ -295,11 +294,7 @@ mod test_sqlite_view_storage {
         let source = context
             .get_view_impl(&FullName::with_schema("main", "source"))
             .unwrap();
-        let replacement = View::replacement(
-            &view.with_rule_query(source.query()).unwrap(),
-            view,
-            &context,
-        );
+        let replacement = view.replace_query(source.query(), None).unwrap();
         let table = context
             .get_table_impl(&FullName::with_schema("main", "t"))
             .unwrap()

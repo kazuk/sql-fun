@@ -16,8 +16,9 @@ RETURNING requires an unconditional INSTEAD rule with one returning action and
 matching target column count, order and types. ON SELECT requires an ordinary
 view, `CREATE OR REPLACE RULE "_RETURN"`, an unconditional INSTEAD single
 SELECT, and matching result names as well as types. It replaces the view query
-and its resolved output-column lineage. UPDATE/DELETE action RETURNING binds
-visible rule rows; PostgreSQL 18 destination row images in INSERT RETURNING
+and its resolved output-column lineage. After a schema rename, use the new
+qualified view name to replace its SELECT rule. UPDATE/DELETE action RETURNING
+binds visible rule rows; PostgreSQL 18 destination row images in INSERT RETURNING
 remain a separately tracked semantic boundary (#621), rather than binding the
 enclosing rule row.
 

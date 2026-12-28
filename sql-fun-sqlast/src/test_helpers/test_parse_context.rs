@@ -30,13 +30,13 @@ use crate::{
         AnalysisError, AnalysisProblem, AnalysisState, BinaryOperatorDefinition, CastContext,
         CatalogNameLookup, CollationDefinition, ColumnDefinition, Comment, ConversionId,
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
-        CreateFunction, CreateIndex, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation, DropExtension, DropIndex,
-        DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropType,
-        DropView, EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
-        ForeignActions, ForeignServerDefinition, ForeignTableDefinition, ForeignTableId,
-        FromClause, FunctionOverloadCollection, FunctionParam, IndexId, InsertArbiter,
-        InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
+        CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
+        DropExtension, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence,
+        DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
+        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
+        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
+        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
         SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId, SourcePathWithSpan,
@@ -364,6 +364,10 @@ impl ViewInfoWrite for TestParseContext {
     }
 
     fn apply_create_view(self, _create_view: &CreateView) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+
+    fn apply_select_rule_to_view(self, _rule: &CreateRule) -> Result<Self, AnalysisError> {
         todo!()
     }
 

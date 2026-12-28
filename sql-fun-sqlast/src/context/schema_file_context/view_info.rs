@@ -18,9 +18,9 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, CascadeRemoval,
-        CascadeTarget, CreateTableAs, CreateView, DropView, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, SourcePathWithSpan, TypeReference, ViewDropCause, ViewId,
-        problem::CreationProblem,
+        CascadeTarget, CreateRule, CreateTableAs, CreateView, DropView, ExtensionMembershipChange,
+        Kind, OwnershipIdentity, ResultColumnCollection, SourcePathWithSpan, TypeReference,
+        ViewDropCause, ViewId, problem::CreationProblem,
     },
 };
 use std::sync::Arc;
@@ -609,6 +609,27 @@ impl SchemaCatalog {
     }
 }
 
+impl SchemaFileContext {
+    fn permits_view_replacement(
+        &mut self,
+        name: &FullName,
+        columns: &ResultColumnCollection,
+    ) -> Result<bool, AnalysisError> {
+        let Some(previous) = self.get_view_impl(name) else {
+            return Ok(true);
+        };
+        if columns.can_replace_view_columns(previous.result_columns()) {
+            return Ok(true);
+        }
+        self.report_analysis_problem(AnalysisProblem::creation(CreationProblem::named(
+            name,
+            "view replacement",
+            &self.creation_span(),
+        )))?;
+        Ok(false)
+    }
+}
+
 impl ViewInfoWrite for SchemaFileContext {
     fn apply_drop_view(mut self, statement: &DropView) -> Result<Self, AnalysisError> {
         if !statement.applicable() {
@@ -764,23 +785,15 @@ impl ViewInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         let is_new = self.get_view_impl(&name).is_none();
-        let definition =
-            if create_view.replace()
-                && let Some(previous) = self.get_view_impl(&name)
-            {
-                if !create_view
-                    .result_columns()
-                    .can_replace_view_columns(previous.result_columns())
-                {
-                    self.report_analysis_problem(AnalysisProblem::creation(
-                        CreationProblem::named(&name, "view replacement", &self.creation_span()),
-                    ))?;
-                    return Ok(self);
-                }
-                View::replacement(create_view, previous, &self)
-            } else {
-                View::from_create_view(create_view, &self)
-            };
+        let definition = if create_view.replace() && !is_new {
+            if !self.permits_view_replacement(&name, create_view.result_columns())? {
+                return Ok(self);
+            }
+            let previous = self.get_view_impl(&name).expect("existing view");
+            View::replacement(create_view, previous, &self)
+        } else {
+            View::from_create_view(create_view, &self)
+        };
         self.inner.catalog.store_view(&name, &definition)?;
         if is_new {
             let kind = if create_view.is_materialized() {
@@ -790,6 +803,45 @@ impl ViewInfoWrite for SchemaFileContext {
             };
             self.record_named_extension_member(kind, &name);
         }
+        Ok(self)
+    }
+
+    fn apply_select_rule_to_view(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {
+        let Some(id) = rule.view_target() else {
+            return AnalysisError::raise_unexpected_none("SELECT rule owning view");
+        };
+        let Some((name, previous)) = self.get_view_by_id(id) else {
+            return AnalysisError::raise_unexpected_none("SELECT rule owning view");
+        };
+        let name = name.clone();
+        let (temporary, if_not_exists, materialized) = previous
+            .rule_creation_flags()
+            .expect("validated ordinary view");
+        let query = rule.actions()[0]
+            .select_statement()
+            .expect("validated SELECT rule action");
+        if !query.set_operations_valid()? {
+            return Ok(self);
+        }
+        let name = self.creation_name(&name, temporary)?;
+        let kind = if materialized {
+            Kind::materialized_view()
+        } else {
+            Kind::view()
+        };
+        if !self.permits_relation_creation(&name, kind, if_not_exists, true)? {
+            return Ok(self);
+        }
+        if !self.permits_view_replacement(&name, query.result_columns())? {
+            return Ok(self);
+        }
+        let Some((_, previous)) = self.get_view_by_id(id) else {
+            return AnalysisError::raise_unexpected_none("SELECT rule owning view");
+        };
+        let replacement = previous
+            .replace_select_rule(rule)
+            .expect("validated ordinary view and SELECT action");
+        self.inner.catalog.store_view(&name, &replacement)?;
         Ok(self)
     }
 }

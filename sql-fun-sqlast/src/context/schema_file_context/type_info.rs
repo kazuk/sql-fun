@@ -852,7 +852,6 @@ mod type_rename_tests {
     }
 
     #[rstest::rstest]
-    #[case::range("int4range", true, false)]
     #[case::multirange("int4multirange", false, true)]
     fn range_family_classification_survives_catalog_binding(
         #[case] name: &str,

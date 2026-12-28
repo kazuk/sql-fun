@@ -3,8 +3,8 @@
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterDefinition as AstAlterDefinition,
-        ColumnConstraint as AstColumnConstraint, ForeignKeyAction,
-        ForeignReference as AstForeignReference, TableConstraint as AstTableConstraint,
+        ColumnConstraint as AstColumnConstraint, ForeignReference as AstForeignReference,
+        TableConstraint as AstTableConstraint,
     },
     catalog_objects::Table,
     context::ParseContext,
@@ -508,51 +508,13 @@ impl Constraint {
         let AstColumnConstraint::ForeignKey(reference) = ast.constraint() else {
             return Ok(());
         };
-        let primary_only = reference.columns().is_empty();
-        if !primary_only && !source_period && !target_period {
-            return Ok(());
-        }
-        if !primary_only && source_period != target_period {
-            context.report_analysis_problem(AnalysisProblem::ForeignKeyPeriodMismatch)?;
-            key.bind_temporal_key(None);
-            return Ok(());
-        }
-        let pending_target = pending.filter(|table| key.target_table_id() == Some(table.id()));
-        let identity = key.temporal_key_name(context, pending_target, primary_only);
-        if !source_period && !target_period {
-            if identity.is_some() {
-                context.report_analysis_problem(AnalysisProblem::ForeignKeyPeriodMismatch)?;
-                key.bind_temporal_key(identity);
-                key.restrict_reference_application(false);
-            }
-            return Ok(());
-        }
-        if identity.is_none() && key.reference_validation_passed() {
-            let target = if let Some(table) = pending_target {
-                Some(table.name().clone())
-            } else {
-                key.target_table(context)
-            };
-            if let Some(target) = target {
-                context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalKeyMissing(
-                    (&target).into(),
-                ))?;
-            }
-        }
-        key.bind_temporal_key(identity);
-        if reference
-            .delete_action()
-            .as_ref()
-            .is_some_and(|action| *action != ForeignKeyAction::NoAction)
-            || reference
-                .update_action()
-                .as_ref()
-                .is_some_and(|action| *action != ForeignKeyAction::NoAction)
-        {
-            context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalAction)?;
-            key.restrict_reference_application(false);
-        }
-        Ok(())
+        key.bind_temporal_reference(
+            context,
+            pending,
+            reference.columns().is_empty(),
+            source_period,
+            target_period,
+        )
     }
 
     pub(crate) fn from_ast_declared_foreign_key(

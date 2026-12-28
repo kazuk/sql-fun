@@ -127,7 +127,9 @@ mod with_typmod;
 
 pub(crate) use self::create_function::{FunctionDeclarationOutcome, ProcedureMetadata};
 
-pub(crate) use self::mapping::DictionaryReferences;
+pub(crate) use self::{
+    create_text_search_parser::TextSearchParserCallbackKind, mapping::DictionaryReferences,
+};
 
 pub use self::{
     activation::{

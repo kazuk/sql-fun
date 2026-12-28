@@ -764,7 +764,7 @@ impl crate::context::TextSearchTemplateInfoWrite for TestParseContext {
 
 impl crate::context::TextSearchParserInfoWrite for TestParseContext {
     fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
-        let parser = TextSearchParser::from_definition(definition);
+        let parser = TextSearchParser::from_definition(definition, &self);
         self.text_search_parsers.insert(&parser);
         self
     }

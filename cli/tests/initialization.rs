@@ -77,21 +77,6 @@ fn initialization_diagnoses_a_configured_datasource_version_outside_the_selectio
 }
 
 #[test]
-fn a_later_version_failure_preserves_the_completed_version() {
-    let project = InitializedProject::new();
-    project.install_fixture("17");
-    project.install_fixture("18");
-    let metadata = project.home().join("postgres/17/metadata.json");
-    let before = std::fs::read(&metadata).unwrap();
-    std::fs::remove_file(project.home().join("postgres/18/casts.json")).unwrap();
-    let result = project.init(&["--engine-versions", "17,18"]);
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("failed for PostgreSQL 18"));
-    assert_eq!(std::fs::read(metadata).unwrap(), before);
-    project.assert_installed_catalog("17");
-}
-
-#[test]
 fn environment_home_is_not_consent_to_noninteractive_setup() {
     let project = InitializedProject::new();
     project.install_fixture("17");

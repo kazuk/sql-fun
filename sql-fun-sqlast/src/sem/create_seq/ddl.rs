@@ -182,7 +182,7 @@ impl SequenceOwnership {
         Ok(false)
     }
 
-    fn bound_owner<'a>(
+    pub(crate) fn bound_owner<'a>(
         &self,
         context: &'a impl ParseContext,
     ) -> Result<(&'a FullName, Option<&'a OwnerSpecification>), AnalysisError> {
@@ -225,36 +225,6 @@ impl SequenceOwnership {
 }
 
 impl CreateSequence {
-    pub(crate) fn identity_owner<'a>(
-        &self,
-        context: &'a impl ParseContext,
-    ) -> Result<Option<(&'a FullName, &ColumnName)>, AnalysisError> {
-        let Some(owner) = self
-            .owned_by
-            .as_ref()
-            .filter(|_| self.is_identity_sequence())
-        else {
-            return Ok(None);
-        };
-        let Some(column) = owner.column() else {
-            return AnalysisError::raise_unexpected_none("identity sequence owner column");
-        };
-        Ok(Some((owner.bound_owner(context)?.0, column)))
-    }
-
-    pub(crate) fn permits_role_owner_change(
-        &self,
-        context: &mut impl ParseContext,
-        owner: &OwnerSpecification,
-    ) -> Result<bool, AnalysisError> {
-        if let Some(owning @ SequenceOwnership::ViewColumn(..)) = &self.owned_by
-            && Some(owner) != self.owner()
-        {
-            return owning.permits_sequence(context, self.name(), Some(owner));
-        }
-        Ok(true)
-    }
-
     pub(crate) fn from_ast_and_apply<TContext>(
         ast: &AstSequence,
         mut context: TContext,

@@ -297,5 +297,15 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "serial-sequence-adoption-collision",
+    "sql": "ALTER TABLE adopt_candidates ADD COLUMN b serial, ADD CONSTRAINT adopt_candidates_b_seq UNIQUE USING INDEX adopt_candidate",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -1,38 +1,37 @@
-//! Project a schema declaration without enumerating its current namespace.
+//! Describe installed schema state without enumerating its namespace.
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{
-        DescribeTarget, privilege, qualified_name, reference, retained_subset,
-    },
+    session::describe_object::{DescribeTarget, privilege, reference, retained_subset},
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeSchemaAttributes,
-    DescribeSchemaElement,
 };
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
     catalog_objects::Schema,
     context::{BaseParseContext, dependency::DependencyIdentity},
     names::FullName,
-    sem::{OwnershipIdentity, SemAst},
+    sem::OwnershipIdentity,
 };
 
 pub(super) struct SchemaTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     schema: &'a Schema,
+    name: &'a str,
     extension: Option<&'a str>,
 }
 
 impl<'a> SchemaTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
-        name: &FullName,
+        name: &'a FullName,
         schema: &'a Schema,
     ) -> Self {
         let member = OwnershipIdentity::named(ObjectKind::SCHEMA, name);
         Self {
             catalog,
             schema,
+            name: name.name().as_str(),
             extension: catalog.extension_membership(&member),
         }
     }
@@ -40,7 +39,7 @@ impl<'a> SchemaTarget<'a> {
 
 impl DescribeTarget for SchemaTarget<'_> {
     type Attributes = DescribeSchemaAttributes;
-    type Children = Vec<DescribeSchemaElement>;
+    type Children = ();
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
         DescribeMetadata::NotRetained
@@ -63,34 +62,16 @@ impl DescribeTarget for SchemaTarget<'_> {
             .map(privilege::declaration)
             .collect();
         Ok(DescribeMetadata::Present(DescribeSchemaAttributes::new(
-            self.schema.name().to_owned(),
-            self.schema.if_not_exists(),
+            self.name.to_owned(),
             owner,
             privileges,
-            self.catalog
-                .schema_comment(self.schema.name())
-                .map(str::to_owned),
+            self.catalog.schema_comment(self.name).map(str::to_owned),
             self.extension.map(str::to_owned),
         )))
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        let elements: Vec<_> = self
-            .schema
-            .elements()
-            .iter()
-            .map(|statement| element(self.catalog, statement))
-            .collect();
-        let incomplete = elements.iter().any(|item| match item {
-            DescribeSchemaElement::Unknown => true,
-            DescribeSchemaElement::Trigger(trigger) => trigger.relation().is_none(),
-            _ => false,
-        });
-        if incomplete {
-            Ok(DescribeMetadata::Partial(elements))
-        } else {
-            Ok(DescribeMetadata::Present(elements))
-        }
+        Ok(DescribeMetadata::Absent)
     }
 
     // The dependency graph has no schema endpoint. Membership is retained separately.
@@ -104,23 +85,5 @@ impl DescribeTarget for SchemaTarget<'_> {
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         DescribeMetadata::NotRetained
-    }
-}
-
-fn element(catalog: &dyn BaseParseContext, statement: &SemAst) -> DescribeSchemaElement {
-    use self::DescribeSchemaElement as Element;
-    match statement {
-        SemAst::CreateTable(table) => Element::table(qualified_name(table.name().full_name())),
-        SemAst::CreateView(view) => Element::view(qualified_name(view.name())),
-        SemAst::CreateSequence(sequence) => Element::sequence(qualified_name(sequence.name())),
-        SemAst::CreateIndex(index) => Element::index(qualified_name(index.name())),
-        SemAst::CreateTrigger(trigger) => Element::trigger(
-            qualified_name(trigger.identity().name()),
-            trigger.target(catalog).map(qualified_name),
-        ),
-        SemAst::ObjectPrivileges(change) => {
-            Element::privileges(privilege::declaration(change.declaration()))
-        }
-        _ => Element::unknown(),
     }
 }

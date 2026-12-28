@@ -3,8 +3,7 @@ use crate::{
     ast::Schema,
     names::LocalName,
     sem::{
-        AnalysisError, AstAndContextPair, ObjectPrivilegeDeclaration, OwnerSpecification,
-        ParseContext, SemAst, SemanticVisitor,
+        AnalysisError, AstAndContextPair, OwnerSpecification, ParseContext, SemAst, SemanticVisitor,
     },
 };
 
@@ -16,23 +15,12 @@ pub struct CreateSchema {
     owner: Option<OwnerSpecification>,
     name: String,
     elements: Vec<SemAst>,
-    privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
 }
 
 impl CreateSchema {
-    /// Object privilege declarations in statement order.
-    #[must_use]
-    pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
-        &self.privilege_declarations
-    }
-
     /// Statements embedded in the original declaration, in source order.
     pub fn elements(&self) -> &[SemAst] {
         &self.elements
-    }
-
-    pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
-        self.privilege_declarations.push(declaration.clone());
     }
 
     pub(crate) fn visit_references<V: SemanticVisitor>(
@@ -67,7 +55,6 @@ impl CreateSchema {
         Self {
             if_not_exists: false,
             owner: None,
-            privilege_declarations: Vec::new(),
             name: name.to_owned(),
             elements: elements.to_vec(),
         }

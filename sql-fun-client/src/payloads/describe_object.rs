@@ -68,10 +68,7 @@ pub use self::{
         DescribeRuleAction, DescribeRuleActivation, DescribeRuleAttributes, DescribeRuleDefinition,
         DescribeRuleEvent,
     },
-    schema::{
-        DescribeSchemaAttributes, DescribeSchemaDefinition, DescribeSchemaElement,
-        DescribeSchemaTrigger,
-    },
+    schema::{DescribeSchemaAttributes, DescribeSchemaDefinition},
     sequence::{DescribeSequenceAttributes, DescribeSequenceDefinition},
     table::{
         DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,

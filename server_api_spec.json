@@ -7585,11 +7585,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata39"
+              "$ref": "#/$defs/DescribeMetadata38"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata39"
+              "$ref": "#/$defs/DescribeMetadata38"
             }
           },
           "required": [
@@ -12703,10 +12703,6 @@
                   "description": "Exact catalog name.",
                   "type": "string"
                 },
-                "if_not_exists": {
-                  "description": "Whether the establishing statement used IF NOT EXISTS.",
-                  "type": "boolean"
-                },
                 "owner": {
                   "description": "Explicit or subsequently assigned owner.",
                   "anyOf": [
@@ -12742,237 +12738,7 @@
               },
               "required": [
                 "name",
-                "if_not_exists",
                 "privileges"
-              ]
-            },
-            "DescribeMetadata28": {
-              "description": "Retention state of a description category.",
-              "oneOf": [
-                {
-                  "description": "The complete retained value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "present"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/$defs/DescribeSchemaElement"
-                      }
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "The category is known to have no value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "absent"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The category has no retained data.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "not_retained"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The retained subset of an incompletely recorded category.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "partial"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/$defs/DescribeSchemaElement"
-                      }
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                }
-              ]
-            },
-            "DescribeSchemaElement": {
-              "description": "A statement embedded in the original schema declaration.",
-              "oneOf": [
-                {
-                  "description": "An inline statement without a resolved definition.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "unknown"
-                    }
-                  },
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "Table name components.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "table"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "View name components.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "view"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "Sequence name components.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "sequence"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "Index name components.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "index"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "Trigger name and optional parent relation.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "trigger"
-                    },
-                    "value": {
-                      "$ref": "#/$defs/DescribeSchemaTrigger"
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "Privileges declared inline.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "privileges"
-                    },
-                    "value": {
-                      "$ref": "#/$defs/DescribePrivilegeDeclaration"
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "value"
-                  ]
-                }
-              ]
-            },
-            "DescribeSchemaTrigger": {
-              "description": "Identity of an inline trigger.",
-              "type": "object",
-              "properties": {
-                "name": {
-                  "description": "Trigger name components.",
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "relation": {
-                  "description": "Parent relation components.",
-                  "type": [
-                    "array",
-                    "null"
-                  ],
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "name"
               ]
             },
             "DescribeSchemaDefinition": {
@@ -12984,8 +12750,8 @@
                   "$ref": "#/$defs/DescribeMetadata27"
                 },
                 "children": {
-                  "description": "Statements embedded in CREATE SCHEMA, in source order.",
-                  "$ref": "#/$defs/DescribeMetadata28"
+                  "description": "Schema descriptions have no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata6"
                 }
               },
               "required": [
@@ -12993,7 +12759,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata29": {
+            "DescribeMetadata28": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13100,7 +12866,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained access method properties.",
-                  "$ref": "#/$defs/DescribeMetadata29"
+                  "$ref": "#/$defs/DescribeMetadata28"
                 },
                 "children": {
                   "description": "An access method has no child definitions.",
@@ -13112,7 +12878,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata30": {
+            "DescribeMetadata29": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13217,7 +12983,7 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata30"
+                  "$ref": "#/$defs/DescribeMetadata29"
                 },
                 "children": {
                   "$ref": "#/$defs/DescribeMetadata6"
@@ -13228,7 +12994,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata31": {
+            "DescribeMetadata30": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13343,7 +13109,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata31"
+                  "$ref": "#/$defs/DescribeMetadata30"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -13355,7 +13121,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata32": {
+            "DescribeMetadata31": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13508,7 +13274,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata32"
+                  "$ref": "#/$defs/DescribeMetadata31"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -13520,7 +13286,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata33": {
+            "DescribeMetadata32": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13604,7 +13370,7 @@
               "properties": {
                 "attributes": {
                   "description": "Partial when the wrapper is visible; otherwise its attributes are not retained.",
-                  "$ref": "#/$defs/DescribeMetadata33"
+                  "$ref": "#/$defs/DescribeMetadata32"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -13616,7 +13382,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata34": {
+            "DescribeMetadata33": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13715,7 +13481,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata34"
+                  "$ref": "#/$defs/DescribeMetadata33"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -13727,7 +13493,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata35": {
+            "DescribeMetadata34": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13951,7 +13717,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata36": {
+            "DescribeMetadata35": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14043,10 +13809,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata35"
+                  "$ref": "#/$defs/DescribeMetadata34"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata36"
+                  "$ref": "#/$defs/DescribeMetadata35"
                 }
               },
               "required": [
@@ -14054,7 +13820,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata37": {
+            "DescribeMetadata36": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14501,7 +14267,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata38": {
+            "DescribeMetadata37": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14680,10 +14446,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata37"
+                  "$ref": "#/$defs/DescribeMetadata36"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata38"
+                  "$ref": "#/$defs/DescribeMetadata37"
                 }
               },
               "required": [
@@ -14691,7 +14457,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata39": {
+            "DescribeMetadata38": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

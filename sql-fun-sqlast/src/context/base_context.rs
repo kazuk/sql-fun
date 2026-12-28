@@ -98,7 +98,7 @@ impl CatalogMetadata {
         };
         names
             .iter()
-            .map(|&name| (name.to_owned(), Schema::bootstrap(name)))
+            .map(|&name| (name.to_owned(), Schema::bootstrap()))
             .collect()
     }
 }

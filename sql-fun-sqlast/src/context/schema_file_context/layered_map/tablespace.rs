@@ -62,42 +62,73 @@ impl TablespaceCatalog {
         source: Option<SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         match statement.update() {
-            Some(TablespaceUpdate::Create(_)) => {
-                let Some(space) = space else {
-                    return AnalysisError::raise_unexpected_none("tablespace catalog creation");
-                };
-                self.0.insert(&statement.name().to_owned(), space);
-            }
-            Some(TablespaceUpdate::Options(target, _)) => {
-                let Some((name, _)) = self.0.by_id(*target) else {
-                    return AnalysisError::raise_unexpected_none("resolved tablespace");
-                };
-                let name = name.clone();
-                let Some(space) = space else {
-                    return AnalysisError::raise_unexpected_none("tablespace catalog update");
-                };
-                self.0.insert(&name, space);
-            }
+            Some(TablespaceUpdate::Create(_)) => self.apply_creation(statement.name(), space),
+            Some(TablespaceUpdate::Options(target, _)) => self.apply_options(*target, space),
             Some(TablespaceUpdate::Rename(target, new_name)) => {
-                let Some((name, _)) = self.0.by_id(*target) else {
-                    return AnalysisError::raise_unexpected_none("resolved tablespace");
-                };
-                let name = name.clone();
-                let Some(space) = space else {
-                    return AnalysisError::raise_unexpected_none("tablespace catalog rename");
-                };
-                self.0.rekey(&name, new_name)?;
-                self.0.insert(new_name, space);
+                self.apply_rename(*target, new_name, space)
             }
-            Some(TablespaceUpdate::Drop(target)) => {
-                let Some((name, space)) = self.0.by_id(*target) else {
-                    return AnalysisError::raise_unexpected_none("resolved tablespace");
-                };
-                let (name, space) = (name.clone(), space.clone());
-                self.0.remove(&name, space, source);
-            }
-            None => {}
+            Some(TablespaceUpdate::Drop(target)) => self.apply_drop(*target, source),
+            None => Ok(()),
         }
+    }
+
+    fn apply_creation(
+        &mut self,
+        name: &str,
+        space: Option<Tablespace>,
+    ) -> Result<(), AnalysisError> {
+        let Some(space) = space else {
+            return AnalysisError::raise_unexpected_none("tablespace catalog creation");
+        };
+        self.0.insert(&name.to_owned(), space);
+        Ok(())
+    }
+
+    fn apply_options(
+        &mut self,
+        target: TablespaceId,
+        space: Option<Tablespace>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, _)) = self.0.by_id(target) else {
+            return AnalysisError::raise_unexpected_none("resolved tablespace");
+        };
+        let name = name.clone();
+        let Some(space) = space else {
+            return AnalysisError::raise_unexpected_none("tablespace catalog update");
+        };
+        self.0.insert(&name, space);
+        Ok(())
+    }
+
+    fn apply_rename(
+        &mut self,
+        target: TablespaceId,
+        new_name: &str,
+        space: Option<Tablespace>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, _)) = self.0.by_id(target) else {
+            return AnalysisError::raise_unexpected_none("resolved tablespace");
+        };
+        let name = name.clone();
+        let Some(space) = space else {
+            return AnalysisError::raise_unexpected_none("tablespace catalog rename");
+        };
+        let new_name = new_name.to_owned();
+        self.0.rekey(&name, &new_name)?;
+        self.0.insert(&new_name, space);
+        Ok(())
+    }
+
+    fn apply_drop(
+        &mut self,
+        target: TablespaceId,
+        source: Option<SourcePathWithSpan>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, space)) = self.0.by_id(target) else {
+            return AnalysisError::raise_unexpected_none("resolved tablespace");
+        };
+        let (name, space) = (name.clone(), space.clone());
+        self.0.remove(&name, space, source);
         Ok(())
     }
 

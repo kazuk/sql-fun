@@ -134,8 +134,7 @@ impl TablespaceChange {
         create: &CreateTablespace,
         context: &mut impl ParseContext,
     ) -> Result<Option<TablespaceUpdate>, AnalysisError> {
-        if let Err(problem) = Self::validate_new_name(name, context.tablespace(name).is_some()) {
-            context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
+        if !Self::validate_new_name(name, context)? {
             return Ok(None);
         }
         let owner = match create.owner() {
@@ -145,12 +144,8 @@ impl TablespaceChange {
         if !owner.can_apply() {
             return Ok(None);
         }
-        let options = match Self::set_options(create.options()) {
-            Ok(options) => options,
-            Err(problem) => {
-                context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
-                return Ok(None);
-            }
+        let Some(options) = Self::set_options(create.options(), context)? else {
+            return Ok(None);
         };
         Ok(Some(TablespaceUpdate::create(TablespaceCreation {
             owner,
@@ -168,17 +163,11 @@ impl TablespaceChange {
             return Ok(None);
         };
         let change = if options.reset() {
-            Self::reset_options(options.options())
+            Self::reset_options(options.options(), context)?
         } else {
-            Self::set_options(options.options()).map(TablespaceOptionsChange::set)
+            Self::set_options(options.options(), context)?.map(TablespaceOptionsChange::set)
         };
-        match change {
-            Ok(change) => Ok(Some(TablespaceUpdate::options(target, change))),
-            Err(problem) => {
-                context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
-                Ok(None)
-            }
-        }
+        Ok(change.map(|change| TablespaceUpdate::options(target, change)))
     }
 
     fn existing(
@@ -202,10 +191,7 @@ impl TablespaceChange {
         let Some(target) = Self::existing(name, context)? else {
             return Ok(None);
         };
-        if let Err(problem) =
-            Self::validate_new_name(destination, context.tablespace(destination).is_some())
-        {
-            context.report_analysis_problem(AnalysisProblem::Tablespace(problem))?;
+        if !Self::validate_new_name(destination, context)? {
             return Ok(None);
         }
         Ok(Some(TablespaceUpdate::rename(target, destination)))
@@ -213,17 +199,21 @@ impl TablespaceChange {
 
     fn reset_options(
         options: &[SyntaxOption],
-    ) -> Result<TablespaceOptionsChange, TablespaceProblem> {
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TablespaceOptionsChange>, AnalysisError> {
         let mut reset = Vec::new();
         for option in options {
             if option.value().is_some() {
-                return Err(TablespaceProblem::ResetWithValue(option.name().to_owned()));
+                context.report_analysis_problem(AnalysisProblem::Tablespace(
+                    TablespaceProblem::ResetWithValue(option.name().to_owned()),
+                ))?;
+                return Ok(None);
             }
             if option.namespace().is_none() {
                 reset.push(option.name().to_owned());
             }
         }
-        Ok(TablespaceOptionsChange::reset(reset))
+        Ok(Some(TablespaceOptionsChange::reset(reset)))
     }
 
     fn drop(
@@ -258,39 +248,63 @@ impl TablespaceChange {
         Ok(Some(TablespaceUpdate::drop(target)))
     }
 
-    fn validate_new_name(name: &str, occupied: bool) -> Result<(), TablespaceProblem> {
+    fn validate_new_name(
+        name: &str,
+        context: &mut impl ParseContext,
+    ) -> Result<bool, AnalysisError> {
         if name.starts_with("pg_") {
-            return Err(TablespaceProblem::ReservedName(name.to_owned()));
+            context.report_analysis_problem(AnalysisProblem::Tablespace(
+                TablespaceProblem::ReservedName(name.to_owned()),
+            ))?;
+            return Ok(false);
         }
-        if occupied {
-            return Err(TablespaceProblem::Duplicate(name.to_owned()));
+        if context.tablespace(name).is_some() {
+            context.report_analysis_problem(AnalysisProblem::Tablespace(
+                TablespaceProblem::Duplicate(name.to_owned()),
+            ))?;
+            return Ok(false);
         }
-        Ok(())
+        Ok(true)
     }
 
-    fn option_value(option: &SyntaxOption) -> Result<String, TablespaceProblem> {
-        let Some(SyntaxValue::Expression(Expr::Literal(value))) = option.value() else {
-            return Err(TablespaceProblem::InvalidOption(option.name().to_owned()));
-        };
-        value
-            .tablespace_option_text()
-            .ok_or_else(|| TablespaceProblem::InvalidOption(option.name().to_owned()))
+    fn option_value(
+        option: &SyntaxOption,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        if let Some(SyntaxValue::Expression(Expr::Literal(value))) = option.value()
+            && let Some(value) = value.tablespace_option_text()
+        {
+            return Ok(Some(value));
+        }
+        context.report_analysis_problem(AnalysisProblem::Tablespace(
+            TablespaceProblem::InvalidOption(option.name().to_owned()),
+        ))?;
+        Ok(None)
     }
 
     fn set_options(
         options: &[SyntaxOption],
-    ) -> Result<BTreeMap<String, String>, TablespaceProblem> {
+        context: &mut impl ParseContext,
+    ) -> Result<Option<BTreeMap<String, String>>, AnalysisError> {
         let mut seen = std::collections::HashSet::new();
         let mut values = BTreeMap::new();
         for option in options {
             let name = option.name();
             if option.namespace().is_some() {
-                return Err(TablespaceProblem::UnknownOption(name.to_owned()));
+                context.report_analysis_problem(AnalysisProblem::Tablespace(
+                    TablespaceProblem::UnknownOption(name.to_owned()),
+                ))?;
+                return Ok(None);
             }
             if !seen.insert(name) {
-                return Err(TablespaceProblem::DuplicateOption(name.to_owned()));
+                context.report_analysis_problem(AnalysisProblem::Tablespace(
+                    TablespaceProblem::DuplicateOption(name.to_owned()),
+                ))?;
+                return Ok(None);
             }
-            let value = Self::option_value(option)?;
+            let Some(value) = Self::option_value(option, context)? else {
+                return Ok(None);
+            };
             let valid = match name.as_str() {
                 "seq_page_cost" | "random_page_cost" => StorageSetting::real(&value)
                     .is_some_and(|number| (0.0..=f64::MAX).contains(&number)),
@@ -298,16 +312,25 @@ impl TablespaceChange {
                     StorageSetting::integer(&value)
                         .is_some_and(|number| (0..=1000).contains(&number))
                 }
-                _ => return Err(TablespaceProblem::UnknownOption(name.to_owned())),
+                _ => {
+                    context.report_analysis_problem(AnalysisProblem::Tablespace(
+                        TablespaceProblem::UnknownOption(name.to_owned()),
+                    ))?;
+                    return Ok(None);
+                }
             };
             if !valid {
-                return Err(TablespaceProblem::InvalidValue(
-                    InvalidTablespaceOptionValue::new(name.to_owned(), value),
-                ));
+                context.report_analysis_problem(AnalysisProblem::Tablespace(
+                    TablespaceProblem::InvalidValue(InvalidTablespaceOptionValue::new(
+                        name.to_owned(),
+                        value,
+                    )),
+                ))?;
+                return Ok(None);
             }
             values.insert(name.to_owned(), value);
         }
-        Ok(values)
+        Ok(Some(values))
     }
 }
 

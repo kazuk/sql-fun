@@ -100,11 +100,8 @@ impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
         if let Some(handler) = definition.handler() {
             self.register_dependency(DependencyIdentity::opaque(handler), wrapper());
         }
-        if let Some(validator) = definition.validator_identity() {
-            self.register_dependency(
-                DependencyIdentity::Routine(Arc::new(validator.clone())),
-                wrapper(),
-            );
+        if let Some(validator) = definition.validator() {
+            self.register_dependency(DependencyIdentity::opaque(validator), wrapper());
         }
         let owned = id.ownership();
         self.insert_owned_object(&owned);
@@ -248,7 +245,7 @@ mod test_foreign_data_removal {
     }
 
     #[test]
-    fn wrapper_callbacks_have_distinct_removal_semantics() -> testresult::TestResult {
+    fn wrapper_callbacks_have_opaque_removal_semantics() -> testresult::TestResult {
         let mut base = test_helpers::catalog();
         base.setup_type(TypeReference::from_master_type_name("oid"));
         let mut catalog = schema_postgres(
@@ -268,11 +265,8 @@ mod test_foreign_data_removal {
         let targets = catalog.dependency_targets(&wrapper);
         assert_eq!(targets.len(), 2);
         assert!(targets.contains(&handler));
-        assert!(
-            targets
-                .iter()
-                .any(|target| matches!(target, DependencyIdentity::Routine(_)))
-        );
+        let validator = DependencyIdentity::opaque(&["check_options".into()]);
+        assert!(targets.contains(&validator));
         for name in ["bare", "absent"] {
             assert!(
                 catalog
@@ -283,24 +277,35 @@ mod test_foreign_data_removal {
             );
         }
         catalog.set_search_path(&[SchemaName::from("pg_catalog")]);
-        let restricted = apply_ownership_sql(catalog, "DROP EXTENSION validators")?.into_context();
-        assert_eq!(restricted.problems().len(), 1);
-        assert!(restricted.foreign_server("srv").is_some());
-        let parent = restricted.freeze();
-        let removed = schema_postgres(
-            "DROP EXTENSION validators CASCADE;
-             DROP FUNCTION public.check_options(text) RESTRICT;",
-            child(parent.clone()),
-        )?;
-        assert!(removed.foreign_data_wrapper("w").is_none());
-        assert!(removed.foreign_server("srv").is_none());
-        assert!(removed.direct_dependents(&handler).is_empty());
+        let parent = catalog.freeze();
+        for behavior in ["RESTRICT", "CASCADE"] {
+            let removed = schema_postgres(
+                &format!(
+                    "DROP EXTENSION validators {behavior}; DROP FUNCTION public.check_options(text) RESTRICT;"
+                ),
+                child(parent.clone()),
+            )?;
+            assert!(removed.foreign_data_wrapper("w").is_some());
+            assert!(removed.foreign_server("srv").is_some());
+            assert!(
+                removed
+                    .direct_dependents(&handler)
+                    .iter()
+                    .any(|edge| edge.dependent() == &wrapper)
+            );
+            assert!(
+                removed
+                    .direct_dependents(&validator)
+                    .iter()
+                    .any(|edge| edge.dependent() == &wrapper)
+            );
+        }
         assert!(parent.foreign_data_wrapper("w").is_some());
         Ok(())
     }
 
     #[test]
-    fn inherited_validator_promotes_removal_to_wrapper_extension() -> testresult::TestResult {
+    fn inherited_callbacks_do_not_promote_function_removal() -> testresult::TestResult {
         let mut base = test_helpers::catalog();
         base.setup_type(TypeReference::from_master_type_name("oid"));
         let parent = schema_postgres(
@@ -316,24 +321,19 @@ mod test_foreign_data_removal {
         )?
         .freeze();
         for behavior in ["RESTRICT", "CASCADE"] {
-            let kept = schema_postgres(
-                &format!("DROP FUNCTION public.h() {behavior}"),
-                child(parent.clone()),
-            )?;
-            assert!(kept.extension_exists("wrappers"));
-            assert!(kept.foreign_data_wrapper("w").is_some());
-            assert!(kept.foreign_server("srv").is_some());
+            for sql in [
+                format!("DROP FUNCTION public.h() {behavior}"),
+                format!(
+                    "ALTER EXTENSION validators DROP FUNCTION public.v(text[], oid); DROP FUNCTION public.v(text[], oid) {behavior}"
+                ),
+                format!("DROP EXTENSION validators {behavior}"),
+            ] {
+                let kept = schema_postgres(&sql, child(parent.clone()))?;
+                assert!(kept.extension_exists("wrappers"));
+                assert!(kept.foreign_data_wrapper("w").is_some());
+                assert!(kept.foreign_server("srv").is_some());
+            }
         }
-        let restricted =
-            apply_ownership_sql(child(parent.clone()), "DROP EXTENSION validators RESTRICT")?
-                .into_context();
-        assert_eq!(restricted.problems().len(), 1);
-        assert!(restricted.extension_exists("wrappers"));
-        assert!(restricted.foreign_server("srv").is_some());
-        let removed = schema_postgres("DROP EXTENSION validators CASCADE", child(parent.clone()))?;
-        assert!(!removed.extension_exists("wrappers"));
-        assert!(removed.foreign_data_wrapper("w").is_none());
-        assert!(removed.foreign_server("srv").is_none());
         assert!(parent.foreign_server("srv").is_some());
         Ok(())
     }

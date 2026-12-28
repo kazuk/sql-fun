@@ -393,13 +393,7 @@ fn binary_coercible_support_function(
                     .is_some_and(|(source, target)| source.is_binary_coercible_to(target, context))
             });
         if compatible {
-            Some(ExactFunction::new(
-                qualified,
-                &resolved,
-                resolved
-                    .routine_id()
-                    .expect("catalog overload has no routine ID"),
-            ))
+            Some(ExactFunction::new(qualified, &resolved))
         } else {
             None
         }

@@ -799,7 +799,6 @@ impl SemAst {
             Self::CreateLanguage(_) => Ok(()),
             Self::EventTriggerChange(_) => Ok(()),
             Self::CreateEventTrigger(trigger) => trigger.visit_references(visitor),
-            Self::CreateForeignDataWrapper(wrapper) => wrapper.visit_references(visitor),
             Self::CreateTable(table) => table.visit_references(visitor),
             Self::CreateCompType(composite) => composite.visit_references(visitor),
             Self::CreateIndex(index) => index.visit_references(visitor),

@@ -8,14 +8,9 @@ use ::sql_fun_core::analysis_problem::{
 
 use crate::{
     AstAndContextPair,
-    ast::{FdwOption, FdwRoutineClause, ForeignDataWrapper, ObjectKind},
-    context::{ParseContext, RoutineId},
-    names::FullName,
-    sem::{
-        AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, SemAst, SemanticVisitor,
-        TypeReference,
-        search_path::{DatabaseNameError, postgres_local_name},
-    },
+    ast::{FdwOption, FdwRoutineClause, ForeignDataWrapper},
+    context::ParseContext,
+    sem::{AnalysisError, AnalysisProblem, SemAst},
 };
 
 /// Analyzed PostgreSQL foreign-data wrapper declaration.
@@ -37,7 +32,7 @@ impl CreateForeignDataWrapper {
     /// Written handler identifier, including any qualification.
     #[must_use]
     pub fn handler(&self) -> Option<&[String]> {
-        self.routines.handler()
+        self.routines.named(FdwRoutineKind::Handler)
     }
 
     /// Recorded outcomes for the routine clauses in source order.
@@ -46,12 +41,10 @@ impl CreateForeignDataWrapper {
         self.routines.as_slice()
     }
 
-    pub(crate) fn validator_id(&self) -> Option<RoutineId> {
-        self.routines.validator_id()
-    }
-
-    pub(crate) fn validator_identity(&self) -> Option<&OwnershipIdentity> {
-        self.routines.validator_identity()
+    /// Written validator identifier, including any qualification.
+    #[must_use]
+    pub fn validator(&self) -> Option<&[String]> {
+        self.routines.named(FdwRoutineKind::Validator)
     }
 
     /// Declared option pairs in source order.
@@ -70,13 +63,6 @@ impl CreateForeignDataWrapper {
     #[must_use]
     pub fn problems(&self) -> &[ForeignDataWrapperProblem] {
         &self.problems
-    }
-
-    pub(crate) fn visit_references<V: SemanticVisitor>(
-        &self,
-        visitor: &mut V,
-    ) -> Result<(), AnalysisError> {
-        self.routines.visit_references(visitor)
     }
 
     pub(crate) fn analyze(
@@ -128,11 +114,8 @@ impl CreateForeignDataWrapper {
             if !seen.insert(kind) {
                 self.reject(context, &ForeignDataWrapperFailure::ConflictingClause(kind))?;
             }
-            let (outcome, failure) = FdwRoutineOutcome::analyze(kind, parts, context);
+            let outcome = FdwRoutineOutcome::from_parts(parts);
             self.routines.push(FdwRoutineBinding { kind, outcome });
-            if let Some(failure) = failure {
-                self.reject(context, &failure)?;
-            }
         }
         Ok(())
     }
@@ -169,11 +152,13 @@ mod test_catalog_application {
     fn keeps_wrapper_options_and_ownership_across_layers() -> testresult::TestResult {
         let created = apply_ownership_sql(
             ownership_context(),
-            r#"CREATE FOREIGN DATA WRAPPER "a.b" OPTIONS ("Mode" 'read', empty '')"#,
+            r#"CREATE FOREIGN DATA WRAPPER "a.b" HANDLER other."Mixed.Handler" VALIDATOR "Mixed.Validator" OPTIONS ("Mode" 'read', empty '')"#,
         )?;
         let base = created.into_context().freeze();
         let layer = schema_layer(Path::new("fdw-child.sql"), &base);
         let wrapper = layer.foreign_data_wrapper("a.b").unwrap();
+        assert_eq!(wrapper.handler().unwrap(), ["other", "Mixed.Handler"]);
+        assert_eq!(wrapper.validator().unwrap(), ["Mixed.Validator"]);
         assert_eq!(wrapper.options()[0].name(), "Mode");
         assert_eq!(wrapper.options()[0].value(), "read");
         assert_eq!(wrapper.options()[1].value(), "");
@@ -267,16 +252,19 @@ mod test_catalog_application {
             explicit_none.outcome(),
             FdwRoutineOutcome::ExplicitNone
         ));
-        assert!(opaque_handler.outcome().resolved_name().is_none());
+        assert_eq!(
+            opaque_handler.outcome().opaque_parts(),
+            Some(&["public".into(), "bad_handler".into()][..])
+        );
         assert_eq!(
             wrapper.handler().expect("written handler"),
             ["public", "bad_handler"]
         );
-        assert!(matches!(
-            missing_validator.outcome(),
-            FdwRoutineOutcome::NotFound(name) if name == &FullName::from_local_name("missing")
-        ));
-        assert_eq!(wrapper.problems().len(), 2);
+        assert_eq!(
+            missing_validator.outcome().opaque_parts(),
+            Some(&["missing".into()][..])
+        );
+        assert_eq!(wrapper.problems().len(), 1);
         assert!(result.context().foreign_data_wrapper("rejected").is_none());
         assert!(
             result
@@ -338,28 +326,11 @@ impl FdwRoutineBindings {
         &self.entries
     }
 
-    fn outcomes(&self) -> impl Iterator<Item = &FdwRoutineOutcome> {
-        self.entries.iter().map(FdwRoutineBinding::outcome)
-    }
-
-    fn handler(&self) -> Option<&[String]> {
-        self.outcomes().find_map(FdwRoutineOutcome::opaque_handler)
-    }
-
-    fn validator_id(&self) -> Option<RoutineId> {
-        self.outcomes().find_map(FdwRoutineOutcome::validator_id)
-    }
-
-    fn validator_identity(&self) -> Option<&OwnershipIdentity> {
-        self.outcomes()
-            .find_map(FdwRoutineOutcome::validator_identity)
-    }
-
-    fn visit_references<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        for name in self.outcomes().filter_map(FdwRoutineOutcome::resolved_name) {
-            visitor.schema_function(name)?;
-        }
-        Ok(())
+    fn named(&self, kind: FdwRoutineKind) -> Option<&[String]> {
+        self.entries
+            .iter()
+            .filter(|binding| binding.kind() == kind)
+            .find_map(|binding| binding.outcome().opaque_parts())
     }
 }
 
@@ -389,102 +360,25 @@ impl FdwRoutineBinding {
 pub enum FdwRoutineOutcome {
     /// An explicit `NO HANDLER` or `NO VALIDATOR`.
     ExplicitNone,
-    /// The identifier components could not be resolved in the selected database.
-    InvalidName(Vec<String>),
-    /// The routine qualifier names an unrecognized database.
-    UnknownDatabase(Vec<String>),
-    /// The routine qualifier names a related database whose schema is unavailable.
-    RelatedDatabase(Vec<String>),
-    /// No visible function matched the requested identifier and this clause's signature.
-    NotFound(FullName),
     /// Written internal callback identifier, without routine lookup.
-    OpaqueHandler(Vec<String>),
-    /// Exact validator overload selected by lookup.
-    Resolved(Box<OwnershipIdentity>, RoutineId),
+    Opaque(Vec<String>),
 }
 
 impl FdwRoutineOutcome {
-    fn opaque_handler(&self) -> Option<&[String]> {
-        if let Self::OpaqueHandler(parts) = self {
+    fn from_parts(parts: Option<&[String]>) -> Self {
+        match parts {
+            Some(parts) => Self::Opaque(parts.to_vec()),
+            None => Self::ExplicitNone,
+        }
+    }
+
+    /// Written identifier components for an opaque callback.
+    #[must_use]
+    pub fn opaque_parts(&self) -> Option<&[String]> {
+        if let Self::Opaque(parts) = self {
             Some(parts)
         } else {
             None
         }
-    }
-
-    const fn validator_id(&self) -> Option<RoutineId> {
-        if let Self::Resolved(_, id) = self {
-            Some(*id)
-        } else {
-            None
-        }
-    }
-
-    const fn validator_identity(&self) -> Option<&OwnershipIdentity> {
-        if let Self::Resolved(identity, _) = self {
-            Some(identity)
-        } else {
-            None
-        }
-    }
-
-    /// Return the qualified binding when exact lookup succeeded.
-    #[must_use]
-    pub const fn resolved_name(&self) -> Option<&FullName> {
-        match self.validator_identity() {
-            Some(identity) => identity.legacy_name(),
-            None => None,
-        }
-    }
-
-    fn analyze(
-        kind: FdwRoutineKind,
-        parts: Option<&[String]>,
-        context: &impl ParseContext,
-    ) -> (Self, Option<ForeignDataWrapperFailure>) {
-        let Some(parts) = parts else {
-            return (Self::ExplicitNone, None);
-        };
-        if kind == FdwRoutineKind::Handler {
-            return (Self::OpaqueHandler(parts.to_vec()), None);
-        }
-        let requested = match postgres_local_name(parts, context) {
-            Ok(name) => name,
-            Err(error) => {
-                let (outcome, failure) = match error {
-                    DatabaseNameError::InvalidName => (
-                        Self::InvalidName(parts.to_vec()),
-                        ForeignDataWrapperFailure::InvalidRoutineName(kind, parts.to_vec()),
-                    ),
-                    DatabaseNameError::Related(_) => (
-                        Self::RelatedDatabase(parts.to_vec()),
-                        ForeignDataWrapperFailure::CrossDatabaseRoutine(kind, parts.to_vec()),
-                    ),
-                    DatabaseNameError::Unknown(_) => (
-                        Self::UnknownDatabase(parts.to_vec()),
-                        ForeignDataWrapperFailure::UnknownRoutineDatabase(kind, parts.to_vec()),
-                    ),
-                };
-                return (outcome, Some(failure));
-            }
-        };
-        let arguments = [
-            Some(PgBuiltInType::text().array_type()),
-            Some(TypeReference::concrete_type_ref(
-                &FullName::with_schema("pg_catalog", "oid"),
-                false,
-            )),
-        ];
-        let Some(function) = context.find_exact_function(&requested, &arguments) else {
-            let failure = ForeignDataWrapperFailure::RoutineNotFound(kind, (&requested).into());
-            return (Self::NotFound(requested), Some(failure));
-        };
-        let identity = OwnershipIdentity::with_arguments(
-            ObjectKind::FUNCTION,
-            function.name(),
-            &function.overload().identity_arguments(),
-        );
-        let id = function.routine_id();
-        (Self::Resolved(Box::new(identity), id), None)
     }
 }

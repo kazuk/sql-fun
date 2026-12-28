@@ -591,11 +591,15 @@ impl OverloadVariant {
 
 /// A resolved routine name and its exact overload.
 #[derive(Clone, Debug)]
-pub struct ExactFunction(FullName, OverloadVariant, RoutineId);
+pub struct ExactFunction(FullName, OverloadVariant);
 
 impl ExactFunction {
-    pub(crate) fn new(name: &FullName, overload: &OverloadVariant, id: RoutineId) -> Self {
-        Self(name.clone(), overload.clone(), id)
+    pub(crate) fn new(name: &FullName, overload: &OverloadVariant) -> Self {
+        assert!(
+            overload.routine_id().is_some(),
+            "catalog overload has no routine ID"
+        );
+        Self(name.clone(), overload.clone())
     }
 
     /// Qualified routine name.
@@ -607,7 +611,9 @@ impl ExactFunction {
     /// Identity of the selected catalog routine.
     #[must_use]
     pub const fn routine_id(&self) -> RoutineId {
-        self.2
+        self.1
+            .routine_id()
+            .expect("catalog overload has no routine ID")
     }
 
     /// Matching overload.

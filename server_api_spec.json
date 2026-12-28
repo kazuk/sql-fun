@@ -13429,7 +13429,7 @@
                   "$ref": "#/$defs/DescribeFdwRoutine"
                 },
                 "validator": {
-                  "description": "Current resolved validator name.",
+                  "description": "Written validator name without routine lookup.",
                   "$ref": "#/$defs/DescribeFdwRoutine"
                 },
                 "options": {

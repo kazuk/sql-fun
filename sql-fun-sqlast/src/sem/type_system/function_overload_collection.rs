@@ -688,14 +688,6 @@ impl FunctionOverloadCollection {
     ) -> Option<ExactFunction> {
         self.into_iter()
             .find(|overload| matches(&overload.identity_arguments()))
-            .map(|overload| {
-                ExactFunction::new(
-                    name,
-                    overload,
-                    overload
-                        .routine_id()
-                        .expect("catalog overload has no routine ID"),
-                )
-            })
+            .map(|overload| ExactFunction::new(name, overload))
     }
 }

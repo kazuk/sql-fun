@@ -522,7 +522,7 @@ fn view_inference_expands_projection_expressions(
     "ALTER VIEW public.items ALTER COLUMN id SET DEFAULT 2",
     "view_invalid_target"
 )]
-// Timed-out default case removed in e16b8b6db1e2b5d6a3b06d2afdcc9fd2bc91808b.
+// Timed-out default case removed in c5508a90c76fb052f72239326e1e0d131a837af9.
 #[case::replace(
     "CREATE OR REPLACE VIEW public.item_view AS SELECT id FROM public.items",
     "conflicting_creation"

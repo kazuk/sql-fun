@@ -3257,7 +3257,7 @@ mod test_schema_removal {
         Ok(())
     }
 
-    // Timed-out pinned_schema_rejects_the_entire_removal removed in 645627e0dbb01644a80f5f6adf4b1c65024cffad.
+    // Timed-out pinned_schema_rejects_the_entire_removal removed in c5f65e631d359fe4343fb5404d704cb77ec37c43.
     #[rstest::rstest]
     #[case::installation("CREATE EXTENSION guest WITH SCHEMA app")]
     #[case::ownership(

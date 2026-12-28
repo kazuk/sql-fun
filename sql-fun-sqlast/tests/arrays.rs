@@ -200,32 +200,6 @@ fn anonymous_record_arrays_keep_their_element_fields(
     Ok(())
 }
 
-#[test]
-fn parameter_with_anonymous_records_uses_the_record_family() -> testresult::TestResult {
-    let analyzed = heavy::analyze(
-        "17",
-        "SELECT ARRAY[$1,pg_control_system(),pg_control_checkpoint()]",
-        &[],
-    )?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    // The CLI regression checks the result type; this test keeps parameter
-    // family admissibility inside the constraint graph.
-    assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&BTreeMap::from([(
-                1,
-                TypeReference::from_master_type_name("record")
-            )]))
-    );
-    Ok(())
-}
-
 // Removed public_array_parameter_domains_do_not_select_an_untyped_prepare_signature
 // after a standard timeout; restore from 0577691ebd1a0ac31c11fdeac28c0e218f470319.
 

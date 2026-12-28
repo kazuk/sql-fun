@@ -83,7 +83,6 @@ impl DescribeTarget for RuleTarget<'_> {
             activation,
             rule.actions().iter().map(action_kind).collect(),
         )
-        .with_replaces(rule.replaces())
         .with_instead(rule.instead())
         .with_has_predicate(rule.predicate().is_some());
         Ok(rule_attributes(attributes))

@@ -2,14 +2,11 @@ mod ast;
 
 use crate::{
     context::dependency::DependencyIdentity,
-    names::{FullName, LocalName, TableName},
+    names::{FullName, LocalName},
     sem::{
-        ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
-        SelectStatement, SemAst, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
-        SourcePathWithSpan, TableId, TypeReference, ViewColumnLineage, ViewId,
-        problem::RuleProblem,
-        traversal::{ColumnRenamer, RelationRenamer},
-        view_write::WriteEvent,
+        AnalysisError, AnalysisProblem, ParseContext, SelectStatement, SemAst, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TableId, TypeReference,
+        ViewColumnLineage, ViewId, problem::RuleProblem, view_write::WriteEvent,
     },
 };
 
@@ -214,7 +211,6 @@ impl RuleEvent {
 /// Completed CREATE RULE semantics, independent of applying or executing it.
 #[derive(Debug, Clone)]
 pub struct CreateRule {
-    activation: ActivationMode,
     identity: RuleIdentity,
     event: RuleEvent,
     replace: bool,
@@ -226,15 +222,6 @@ pub struct CreateRule {
     select_lineage: Option<ViewColumnLineage>,
 }
 impl CreateRule {
-    /// Effective PostgreSQL activation state.
-    pub const fn activation(&self) -> ActivationMode {
-        self.activation
-    }
-
-    pub(crate) const fn set_activation(&mut self, mode: ActivationMode) {
-        self.activation = mode;
-    }
-
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -255,33 +242,7 @@ impl CreateRule {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(predicate) = &self.predicate {
-            predicate.visit(visitor)?;
-        }
-        for statement in &self.actions {
-            statement.visit_references(visitor)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
-        if let Some(lineage) = &mut self.select_lineage
-            && let Some(action) = self.actions.first()
-            && let Some(query) = action.select_statement()
-        {
-            lineage.rename_column(rename, query)?;
-        }
-        self.walk(&mut ColumnRenamer::new(rename))?;
-        self.retain_dependencies()
-    }
-
-    pub(crate) fn rename_relation(
-        &mut self,
-        old: &TableName,
-        new: &TableName,
-    ) -> Result<(), AnalysisError> {
-        self.walk(&mut RelationRenamer::new(old, new))?;
-        self.retain_dependencies()
+        visit_rule_body(&self.predicate, &self.actions, visitor)
     }
 
     pub(crate) fn new(
@@ -294,7 +255,6 @@ impl CreateRule {
         context: &impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut definition = Self {
-            activation: ActivationMode::default(),
             identity: identity.clone().bind(context),
             event,
             replace,
@@ -335,12 +295,6 @@ impl CreateRule {
     pub(crate) const fn select_lineage(&self) -> Option<&ViewColumnLineage> {
         self.select_lineage.as_ref()
     }
-    pub(crate) fn for_registration(&self, identity: RuleIdentity) -> Self {
-        Self {
-            identity,
-            ..self.clone()
-        }
-    }
     /// Registered object identity.
     pub const fn identity(&self) -> &RuleIdentity {
         &self.identity
@@ -357,10 +311,6 @@ impl CreateRule {
     /// Rule event.
     pub const fn event(&self) -> RuleEvent {
         self.event
-    }
-    /// Whether OR REPLACE was requested.
-    pub const fn replaces(&self) -> bool {
-        self.replace
     }
     /// Whether actions replace the triggering operation (otherwise ALSO).
     pub const fn instead(&self) -> bool {
@@ -381,21 +331,6 @@ impl CreateRule {
     /// Source location, when provided by the caller.
     pub const fn source(&self) -> Option<&SourcePathWithSpan> {
         self.source.as_ref()
-    }
-    pub(crate) const fn replaces_unconditionally(&self) -> bool {
-        self.instead && self.predicate.is_none()
-    }
-    // PostgreSQL checks INSERT rule product queries and the presence of UPDATE
-    // rules on explicit rule/trigger paths. DO NOTHING produces no action query.
-    pub(crate) fn blocks_insert_on_conflict(&self) -> bool {
-        self.event == RuleEvent::update()
-            || (self.event == RuleEvent::insert() && !self.actions.is_empty())
-    }
-    pub(crate) fn has_returning(&self) -> bool {
-        self.actions
-            .iter()
-            .filter_map(SemAst::rule_returning)
-            .any(|columns| !columns.is_empty())
     }
     fn retain_dependencies(&mut self) -> Result<(), AnalysisError> {
         let mut dependencies = RuleDependencies::default();
@@ -470,20 +405,12 @@ impl CreateRule {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(id) = self.identity.view_id() {
-            visitor.view_identity(id);
-        } else if let Some(id) = self.identity.table_id() {
-            visitor.table_identity(id);
-        } else if let Some(target) = self.identity.target() {
-            visitor.relation_identity(target);
-        }
-        if let Some(predicate) = &mut self.predicate {
-            predicate.walk(visitor)?;
-        }
-        for action in &mut self.actions {
-            action.walk_nested_command(visitor)?;
-        }
-        Ok(())
+        walk_rule(
+            &self.identity,
+            &mut self.predicate,
+            &mut self.actions,
+            visitor,
+        )
     }
 
     pub(crate) fn apply<C: ParseContext>(&self, mut context: C) -> Result<C, AnalysisError> {
@@ -512,11 +439,7 @@ impl CreateRule {
         } else {
             context
         };
-        let mut definition = self.clone();
-        if let Some(existing) = context.rule(&self.identity) {
-            definition.set_activation(existing.activation());
-        }
-        context.register_rule(&definition)
+        context.register_rule_replacement(self)
     }
 }
 
@@ -611,6 +534,42 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
         );
         Ok(())
     }
+}
+
+pub(crate) fn visit_rule_body<V: SemanticVisitor>(
+    predicate: &Option<SemScalarExpr>,
+    actions: &[SemAst],
+    visitor: &mut V,
+) -> Result<(), AnalysisError> {
+    if let Some(predicate) = predicate {
+        predicate.visit(visitor)?;
+    }
+    for statement in actions {
+        statement.visit_references(visitor)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn walk_rule<V: SemanticVisitorMut>(
+    identity: &RuleIdentity,
+    predicate: &mut Option<SemScalarExpr>,
+    actions: &mut [SemAst],
+    visitor: &mut V,
+) -> Result<(), AnalysisError> {
+    if let Some(id) = identity.view_id() {
+        visitor.view_identity(id);
+    } else if let Some(id) = identity.table_id() {
+        visitor.table_identity(id);
+    } else if let Some(target) = identity.target() {
+        visitor.relation_identity(target);
+    }
+    if let Some(predicate) = predicate {
+        predicate.walk(visitor)?;
+    }
+    for action in actions {
+        action.walk_nested_command(visitor)?;
+    }
+    Ok(())
 }
 
 /// Catalog dependencies retained by an analyzed rule.

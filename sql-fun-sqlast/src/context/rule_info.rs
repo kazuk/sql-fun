@@ -75,11 +75,31 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     fn store_rule_view(&mut self, target: &FullName, view: &View);
 
     /// Register the supplied analyzed rule, replacing a cancellation.
-    fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError>
+    fn register_rule(self, rule: &CreateRule) -> Result<Self, AnalysisError>
     where
         Self: ParseContext,
     {
-        let installed = Rule::from_definition(rule, &self);
+        self.register_rule_with_activation(rule, false)
+    }
+
+    /// Register a CREATE RULE while retaining an existing rule's activation.
+    fn register_rule_replacement(self, rule: &CreateRule) -> Result<Self, AnalysisError>
+    where
+        Self: ParseContext,
+    {
+        self.register_rule_with_activation(rule, true)
+    }
+
+    /// Register a rule, optionally preserving the previous activation mode.
+    fn register_rule_with_activation(
+        mut self,
+        rule: &CreateRule,
+        preserve: bool,
+    ) -> Result<Self, AnalysisError>
+    where
+        Self: ParseContext,
+    {
+        let installed = Rule::from_registration(rule, &self, preserve);
         self.store_rule(rule.identity(), Some(&installed));
         Ok(self)
     }

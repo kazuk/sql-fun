@@ -7,9 +7,8 @@ the rule `"skip:insert"` on `public.items`, run
 
 In `definition.attributes.value`, follow `parent.resource_id` to the current
 table or view. Read `name`, `event` and the effective `activation` mode
-(`ordinary`, `disabled`, `replica` or `always`). The flag `replaces` records
-`OR REPLACE` in the definition. The flag `instead` indicates whether the rule
-substitutes its actions for the original operation.
+(`ordinary`, `disabled`, `replica` or `always`). The flag `instead` indicates
+whether the rule substitutes its actions for the original operation.
 
 `has_predicate` indicates a WHERE condition. The `actions` array lists statement
 kinds in order. For DO NOTHING the array is empty. If analysis could not retain

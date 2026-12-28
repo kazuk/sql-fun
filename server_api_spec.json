@@ -9542,10 +9542,6 @@
                   "description": "Effective replication firing mode.",
                   "$ref": "#/$defs/DescribeRuleActivation"
                 },
-                "replaces": {
-                  "description": "Whether the definition specified OR REPLACE.",
-                  "type": "boolean"
-                },
                 "instead": {
                   "description": "Whether actions replace the original operation.",
                   "type": "boolean"
@@ -9567,7 +9563,6 @@
                 "name",
                 "event",
                 "activation",
-                "replaces",
                 "instead",
                 "has_predicate",
                 "actions"

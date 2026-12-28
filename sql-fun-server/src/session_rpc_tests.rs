@@ -2191,7 +2191,6 @@ async fn describe_rule_by_listed_parent_and_name() {
             assert_eq!(attrs["parent"]["resource_id"], "table:public.New%2EItems");
             assert_eq!(attrs["event"], "update");
             assert_eq!(attrs["activation"], "disabled");
-            assert_eq!(attrs["replaces"], true);
             assert_eq!(attrs["has_predicate"], true);
             assert_eq!(attrs["actions"], ::serde_json::json!(["insert"]));
             assert!(

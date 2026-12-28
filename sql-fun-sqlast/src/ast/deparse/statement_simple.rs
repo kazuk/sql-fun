@@ -1429,6 +1429,41 @@ mod object_signature_tests {
 
 impl SqlEmit for View {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        self.validate_emit(writer)?;
+        writer.sql("CREATE ");
+        if self.replace {
+            writer.sql("OR REPLACE ");
+        }
+        if self.temporary {
+            writer.sql("TEMPORARY ");
+        }
+        if self.materialized {
+            writer.sql("MATERIALIZED ");
+        }
+        writer.sql("VIEW");
+        if self.if_not_exists {
+            writer.sql(" IF NOT EXISTS");
+        }
+        writer.sql(" ");
+        self.name.emit(writer)?;
+        if !self.aliases.is_empty() {
+            writer.sql(" (");
+            writer.names(&self.aliases, ", ")?;
+            writer.sql(")");
+        }
+        if !self.options.is_empty() {
+            writer.sql(" WITH (");
+            writer.list(&self.options, ", ")?;
+            writer.sql(")");
+        }
+        writer.sql(" AS ");
+        self.query.emit(writer)?;
+        self.check_option.emit(writer)
+    }
+}
+
+impl View {
+    fn validate_emit(&self, writer: &SqlWriter) -> Result<(), DeparseError> {
         if self.replace && !writer.is_postgres() {
             return writer.invalid(
                 "CREATE OR REPLACE VIEW",
@@ -1473,35 +1508,7 @@ impl SqlEmit for View {
                 "view options and check clauses require PostgreSQL",
             );
         }
-        writer.sql("CREATE ");
-        if self.replace {
-            writer.sql("OR REPLACE ");
-        }
-        if self.temporary {
-            writer.sql("TEMPORARY ");
-        }
-        if self.materialized {
-            writer.sql("MATERIALIZED ");
-        }
-        writer.sql("VIEW");
-        if self.if_not_exists {
-            writer.sql(" IF NOT EXISTS");
-        }
-        writer.sql(" ");
-        self.name.emit(writer)?;
-        if !self.aliases.is_empty() {
-            writer.sql(" (");
-            writer.names(&self.aliases, ", ")?;
-            writer.sql(")");
-        }
-        if !self.options.is_empty() {
-            writer.sql(" WITH (");
-            writer.list(&self.options, ", ")?;
-            writer.sql(")");
-        }
-        writer.sql(" AS ");
-        self.query.emit(writer)?;
-        self.check_option.emit(writer)
+        Ok(())
     }
 }
 

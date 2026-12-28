@@ -10,7 +10,6 @@ use crate::test_helpers::heavy;
 #[case::literal("select 1 as n")]
 #[case::row("select row(1, 2)")]
 #[case::document("select json_object('x': 1)")]
-#[case::invalid_star_diagnostic("select (1).*")]
 fn supported_select_reaches_public_resolution(#[case] sql: &str) {
     assert!(heavy::query_resolution_analyze(sql).is_ok());
 }

@@ -1155,46 +1155,27 @@ impl AlterObjSubCommand {
                 if let Some(definition) = change.binding().definition()
                     && let Some(column) = definition.name()
                 {
-                    Self::visit_column(visitor, relation, table, column)?;
+                    visitor.schema_relation_column(relation, table, column)?;
                 }
                 Ok(())
             }
             Self::SetColumnDefault(column, expression) => {
-                Self::visit_column(visitor, relation, table, column)?;
+                visitor.schema_relation_column(relation, table, column)?;
                 expression.visit(visitor)
             }
             Self::SetTableColumnDefault(default) => {
-                Self::visit_column(visitor, relation, table, default.column_name())?;
+                visitor.schema_relation_column(relation, table, default.column_name())?;
                 default.expr().visit(visitor)
             }
             Self::DropColumnDefault(column) | Self::RejectedDefaultTarget(column) => {
-                Self::visit_column(visitor, relation, table, column)?;
+                visitor.schema_relation_column(relation, table, column)?;
                 Ok(())
             }
             Self::AddConstraint(constraint) => constraint.visit_references(visitor),
             Self::ChangeConstraint(change) => change.visit_references(visitor),
-            Self::AddColumn(addition) => {
-                if let Some(definition) = addition.definition() {
-                    definition.visit_references(visitor)?;
-                }
-                for constraint in addition.constraints() {
-                    constraint.visit_references(visitor)?;
-                }
-                Ok(())
-            }
+            Self::AddColumn(addition) => addition.visit_references(visitor),
             Self::AlterColumn(_, definition) => definition.visit_references(visitor),
-            Self::ColumnType(change) => {
-                if change.original().is_some() {
-                    Self::visit_column(visitor, relation, table, change.column())?;
-                }
-                if let Some(target) = change.value().target() {
-                    visitor.schema_type(target)?;
-                }
-                if let Some(expression) = change.value().expression() {
-                    expression.visit(visitor)?;
-                }
-                Ok(())
-            }
+            Self::ColumnType(change) => change.visit_references(visitor, relation, table),
             Self::ColumnDefinition(change) => change.requested().visit_references(visitor),
             Self::ReplicaIdentity(change) => {
                 if let Some(index) = change.resolved_index() {
@@ -1206,31 +1187,17 @@ impl AlterObjSubCommand {
                 if let Some(source) = change.source()
                     && let Some(column) = source.name()
                 {
-                    Self::visit_column(visitor, relation, table, column)?;
+                    visitor.schema_relation_column(relation, table, column)?;
                 }
                 Ok(())
             }
             Self::DropColumn(change) => {
                 if change.original().is_some() {
-                    Self::visit_column(visitor, relation, table, change.requested())?;
+                    visitor.schema_relation_column(relation, table, change.requested())?;
                 }
                 Ok(())
             }
             _ => Ok(()),
-        }
-    }
-    fn visit_column(
-        visitor: &mut impl SemanticVisitor,
-        relation: Option<(&FullName, bool)>,
-        table: Option<TableId>,
-        column: &ColumnName,
-    ) -> Result<(), AnalysisError> {
-        if let Some(id) = table {
-            visitor.schema_table_column(id, column)
-        } else if let Some((name, view)) = relation {
-            visitor.schema_column(name, view, column)
-        } else {
-            Ok(())
         }
     }
 }

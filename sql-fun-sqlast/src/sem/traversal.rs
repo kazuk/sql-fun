@@ -180,6 +180,20 @@ pub(crate) trait SemanticVisitor {
     fn schema_relation(&mut self, _name: &FullName, _view: bool) -> Result<(), AnalysisError> {
         Ok(())
     }
+    fn schema_relation_column(
+        &mut self,
+        relation: Option<(&FullName, bool)>,
+        table: Option<TableId>,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        if let Some(id) = table {
+            self.schema_table_column(id, column)
+        } else if let Some((name, view)) = relation {
+            self.schema_column(name, view, column)
+        } else {
+            Ok(())
+        }
+    }
     fn schema_column(
         &mut self,
         _name: &FullName,

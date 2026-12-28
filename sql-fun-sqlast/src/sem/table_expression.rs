@@ -6,6 +6,27 @@ use crate::{
 };
 use std::hash::{Hash, Hasher};
 
+pub(crate) struct DependencyExpression<'a> {
+    identity: DependencyIdentity,
+    expression: &'a TableExpression,
+}
+
+impl<'a> DependencyExpression<'a> {
+    pub(crate) const fn new(identity: DependencyIdentity, expression: &'a TableExpression) -> Self {
+        Self {
+            identity,
+            expression,
+        }
+    }
+
+    pub(crate) const fn identity(&self) -> &DependencyIdentity {
+        &self.identity
+    }
+    pub(crate) const fn expression(&self) -> &'a TableExpression {
+        self.expression
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub(crate) struct TableExpression {

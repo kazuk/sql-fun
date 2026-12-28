@@ -1,4 +1,7 @@
 mod ddl;
+mod table;
+
+pub(crate) use self::table::{GeneratedSequenceView, TableGeneratedSequences};
 
 use crate::{
     context::ParseContext,

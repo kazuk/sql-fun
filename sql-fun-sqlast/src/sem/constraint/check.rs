@@ -3,11 +3,12 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
     },
     catalog_objects::Table,
-    names::{ConstraintName, TableName},
+    names::{ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckColumnConstraint, ColumnRename, CommonType,
-        ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr, SemanticVisitorMut,
-        TableExpression, TableId, TruthTestExpr, problem::CheckProblem, traversal::ColumnRenamer,
+        ConstraintNames, ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr,
+        SemanticVisitorMut, TableExpression, TableId, TruthTestExpr, problem::CheckProblem,
+        traversal::ColumnRenamer,
     },
 };
 
@@ -45,6 +46,28 @@ impl CheckConstraint {
             && self.expression == other.expression
             && self.enforced.unwrap_or(true) == other.enforced.unwrap_or(true)
     }
+    pub(crate) fn analyze_partition_detach(
+        context: &mut impl ParseContext,
+        id: Option<TableId>,
+        table: &FullName,
+        keys: &[SemScalarExpr],
+        predicate: &SemScalarExpr,
+        occupied: impl Fn(&str) -> bool,
+    ) -> Result<Self, AnalysisError> {
+        let name = if let [SemScalarExpr::ColumnRef(column)] = keys {
+            ConstraintNames::available_column_constraint_name(
+                context,
+                table,
+                column.get_column_name(),
+                "check",
+                occupied,
+            )
+        } else {
+            format!("{}_check", table.local_name())
+        };
+        Self::analyze(context, id, &name, predicate)
+    }
+
     pub(crate) fn analyze(
         context: &mut impl ParseContext,
         table: Option<TableId>,

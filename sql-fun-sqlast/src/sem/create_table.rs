@@ -37,8 +37,9 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnConstraint, ColumnConstraintTrait,
         ColumnDrop, ColumnRename, Constraint, ConstraintNames, ConstraintTarget, CreateIndex,
-        CreateSequence, ForeignKeyColumnConstraint, ForeignKeyConstraint, GeneratedSequenceView,
-        IndirectionExpr, Kind, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId,
+        CreateSequence, DependencyExpression, ForeignKeyColumnConstraint, ForeignKeyConstraint,
+        GeneratedSequenceView, IndirectionExpr, InlineForeignKey, Kind, PartitionConstraints,
+        PendingForeignKey, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId,
         SourcePathWithSpan, SystemColumnRef, TableConstraintView, TableConstraints,
         TableDeclaration, TableExpression, TableGeneratedSequences, TypeReference,
         problem::CreationProblem,
@@ -48,87 +49,6 @@ use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
 };
-
-/// Accumulated effective constraints for a partition.
-pub(crate) struct PartitionConstraints(Vec<Constraint>);
-
-impl PartitionConstraints {
-    pub(crate) const fn new(constraints: Vec<Constraint>) -> Self {
-        Self(constraints)
-    }
-
-    fn inherit_not_null(&mut self, name: &ColumnName, parent: &Table, child: &Table) {
-        if child.inheritable_not_null(name).is_none()
-            && !self
-                .0
-                .iter()
-                .any(|c| matches!(c, Constraint::NotNull(n, true) if n.column_name() == name))
-            && let Some(n) = parent.inheritable_not_null(name)
-        {
-            self.0
-                .push(Constraint::NotNull(n.for_partition(child.name()), true));
-        }
-    }
-
-    pub(crate) fn merge_check(
-        &mut self,
-        row: &mut PartitionRow,
-        check: CheckConstraint,
-        local: &[CheckConstraint],
-    ) -> Result<(), AnalysisError> {
-        let mut check = row.bind(check)?;
-        for existing in self.0.iter().filter_map(Constraint::as_check).chain(local) {
-            if existing.same_inherited_check(&check)
-                && !existing.no_inherit()
-                && (!check.validated() || existing.validated())
-            {
-                return Ok(());
-            }
-            if !check.name().is_empty() && existing.name() == check.name() {
-                check.disallow();
-            }
-        }
-        self.0.push(Constraint::Check(check));
-        Ok(())
-    }
-
-    pub(crate) fn into_constraints(self) -> Vec<Constraint> {
-        self.0
-    }
-
-    pub(crate) fn sort(&mut self) {
-        self.0.sort_by(|a, b| a.name().cmp(b.name()));
-    }
-
-    pub(crate) fn check_conflict(&self) -> Option<String> {
-        self.0.iter().find_map(|constraint| {
-            let check = constraint.as_check()?;
-            if check.can_apply() {
-                None
-            } else {
-                Some(format!("incompatible partition CHECK {}", check.name()))
-            }
-        })
-    }
-
-    pub(crate) fn materialize(self, table: &mut Table) -> Result<(), AnalysisError> {
-        for constraint in self.0 {
-            match &constraint {
-                Constraint::Check(check) if !table.has_matching_inherited_check(check) => {
-                    table.record_declared_constraint(&constraint)?;
-                }
-                Constraint::NotNull(n, true)
-                    if table.inheritable_not_null(n.column_name()).is_none() =>
-                {
-                    table.apply_not_null_constraint(&constraint);
-                    table.record_declared_constraint(&constraint)?;
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-}
 
 /// columns in table
 #[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -272,7 +192,7 @@ impl ColumnCollection {
         &'a self,
         previous: Option<&'a Self>,
         table: TableId,
-    ) -> impl Iterator<Item = (DependencyIdentity, &'a ForeignKeyColumnConstraint)> + 'a {
+    ) -> impl Iterator<Item = InlineForeignKey<'a>> + 'a {
         self.inline_foreign_keys().filter_map(move |key| {
             let identity = key.dependency_identity(table)?;
             if previous.is_some_and(|previous| {
@@ -283,16 +203,19 @@ impl ColumnCollection {
             }) {
                 return None;
             }
-            Some((identity, key))
+            Some(InlineForeignKey::new(identity, key))
         })
     }
 
     pub(crate) fn pending_sqlite_inline_foreign_keys(
         &self,
         table: TableId,
-    ) -> impl Iterator<Item = (&FullName, DependencyIdentity)> {
+    ) -> impl Iterator<Item = PendingForeignKey<'_, DependencyIdentity>> {
         self.inline_foreign_keys().filter_map(move |key| {
-            Some((key.pending_sqlite_name()?, key.dependency_identity(table)?))
+            Some(PendingForeignKey::new(
+                key.pending_sqlite_name()?,
+                key.dependency_identity(table)?,
+            ))
         })
     }
 
@@ -618,10 +541,7 @@ impl ColumnCollection {
         })
     }
 
-    pub(crate) fn dependency_expressions(
-        &self,
-        table: TableId,
-    ) -> Vec<(DependencyIdentity, &TableExpression)> {
+    pub(crate) fn dependency_expressions(&self, table: TableId) -> Vec<DependencyExpression<'_>> {
         self.named_columns()
             .flat_map(|(name, column)| column.dependency_expressions(table, name))
             .collect()
@@ -1127,8 +1047,7 @@ impl CreateTable {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         if context.dialect() == Dialect::postgres() {
-            self.resolved_tablespace =
-                Some(TableDeclaration::from_create_table(self).resolve_tablespace(context)?);
+            self.resolved_tablespace = Some(TableDeclaration::resolve_tablespace(self, context)?);
         }
         Ok(())
     }
@@ -1214,9 +1133,7 @@ impl CreateTable {
         if context.dialect() != Dialect::postgres() {
             return Ok(Some(ValidatedTableTablespace::NotApplicable));
         }
-        let tablespace = TableDeclaration::from_catalog_table(table)
-            .resolve_tablespace(context)?
-            .id();
+        let tablespace = TableDeclaration::resolve_tablespace(table, context)?.id();
         let mut indexes_valid = true;
         for index in indexes {
             indexes_valid &= index.bind_tablespace(table.temporary(), context)?;
@@ -1402,7 +1319,7 @@ impl CreateTable {
     /// get primary key column names
     #[must_use]
     pub fn primary_key_columns(&self) -> Vec<&ColumnName> {
-        TableDeclaration::from_create_table(self).primary_key_columns()
+        TableDeclaration::primary_key_columns(self)
     }
 }
 
@@ -1552,7 +1469,7 @@ impl CreateTable {
         &self,
         name: &FullName,
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
-        TableDeclaration::from_create_table(self).declared_indexes(name)
+        TableDeclaration::declared_indexes(self, name)
     }
 
     pub(crate) fn name_explicit_not_null_constraints(
@@ -1578,7 +1495,7 @@ impl CreateTable {
         {
             return Ok(());
         }
-        let keys = TableDeclaration::from_create_table(self).primary_key_column_names();
+        let keys = TableDeclaration::primary_key_column_names(self);
         ConstraintNames::retain_primary_key_not_null_names(
             context,
             identity,
@@ -1594,12 +1511,11 @@ impl CreateTable {
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        TableDeclaration::from_create_table(self)
-            .permits_generated_sequence_creation(context, indexes)
+        TableDeclaration::permits_generated_sequence_creation(self, context, indexes)
     }
 
     pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
-        TableDeclaration::from_create_table(self).retained_primary_key_identity()
+        TableDeclaration::retained_primary_key_identity(self)
     }
 
     pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {

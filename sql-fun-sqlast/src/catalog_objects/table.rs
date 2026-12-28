@@ -18,18 +18,204 @@ use crate::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome,
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
-        CreateTable, DefaultColumnConstraint, DropTable, ForeignKeyColumnConstraint,
+        CreateTable, DefaultColumnConstraint, DependencyExpression, DropTable,
         ForeignKeyConstraint, ForeignTableDefinition, GeneratedSequenceView, IndexStorageChange,
         IndexStorageParameter, InheritanceChange, InheritanceRow, InheritedDeclarations,
-        InsertArbiter, ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification,
-        PartitionChange, PartitionChild, PartitionConstraints, PartitionRow, PartitionStrategy,
-        Relation, RelationRenamer, ReplicaIdentity, RuleIdentity, RuleReferences,
-        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, TableConstraintView,
-        TableConstraints, TableDeclaration, TableExpression, TableGeneratedSequences, TableId,
+        InlineForeignKey, InsertArbiter, ObjectPrivilegeDeclaration, OperatorIdentity,
+        OwnerSpecification, PartitionChange, PartitionChild, PartitionConstraints, PartitionRow,
+        PartitionStrategy, PendingForeignKey, Relation, RelationRenamer, ReplicaIdentity,
+        RuleIdentity, RuleReferences, ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan,
+        TableConstraintView, TableConstraints, TableForeignKey, TableGeneratedSequences, TableId,
         TablePartitionBound, TablespaceReference, TriggerIdentity, TriggerReferences,
         TypeReference, TypedTableChange, problem::AlterColumnProblem,
     },
 };
+
+#[cfg(test)]
+use crate::sem::{ForeignKeyColumnConstraint, TableExpression};
+
+pub(crate) trait TableDeclaration: GetSourcePathWithSpan {
+    fn constraint_view(&self) -> TableConstraintView<'_>;
+    fn sequence_view(&self) -> GeneratedSequenceView<'_>;
+    fn relation(&self) -> Option<&Relation>;
+    fn name(&self) -> &TableName;
+    fn temporary(&self) -> bool;
+    fn id(&self) -> TableId;
+    fn declared_columns(&self) -> &ColumnCollection;
+    fn is_partitioned(&self) -> bool;
+    fn is_partition(&self) -> bool;
+    fn creation_tablespace(&self) -> Option<&TablespaceReference>;
+
+    fn primary_key_columns(&self) -> Vec<&ColumnName> {
+        self.constraint_view()
+            .primary_key_columns()
+            .unwrap_or_else(|| self.declared_columns().inline_primary_key_columns())
+    }
+
+    fn primary_key_column_names(&self) -> Vec<ColumnName> {
+        self.primary_key_columns().into_iter().cloned().collect()
+    }
+
+    fn matching_temporal_key(&self, columns: &[ColumnName], primary_only: bool) -> Option<&str> {
+        self.constraint_view()
+            .matching_temporal_key(columns, primary_only)
+    }
+
+    fn resolve_reference_columns(
+        &self,
+        context: &mut impl ParseContext,
+        requested: &TableName,
+        explicit: Option<&[ColumnName]>,
+    ) -> Result<(Vec<ColumnName>, bool), AnalysisError> {
+        let columns = if let Some(columns) = explicit {
+            columns.to_vec()
+        } else {
+            self.primary_key_columns().into_iter().cloned().collect()
+        };
+        // SQLite checks parent-key validity when preparing DML, not CREATE TABLE.
+        let valid = if context.dialect() == Dialect::postgres() {
+            if explicit.is_none() && columns.is_empty() {
+                context.report_analysis_problem(
+                    AnalysisProblem::foreign_key_referenced_primary_key_missing(requested),
+                )?;
+                return Ok((columns, false));
+            }
+            self.check_reference_columns(context, requested, &columns)?
+        } else {
+            true
+        };
+        Ok((columns, valid))
+    }
+
+    fn check_reference_columns(
+        &self,
+        context: &mut impl ParseContext,
+        requested: &TableName,
+        columns: &[ColumnName],
+    ) -> Result<bool, AnalysisError> {
+        self.declared_columns()
+            .check_reference_columns(context, requested, columns)
+    }
+    fn resolve_tablespace(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<TablespaceReference, AnalysisError> {
+        let cached = self.creation_tablespace();
+        if let Some(resolved_tablespace) = cached {
+            return Ok(resolved_tablespace.clone());
+        }
+        let relation = self.relation();
+        let inherited = if self.is_partition()
+            && let Some(relation) = relation
+            && let Some(DependencyIdentity::Table(parent)) = relation.parent_ids().first()
+            && let Some((_, parent)) = context.get_table_by_id(*parent)
+        {
+            parent.resolved_tablespace()
+        } else {
+            None
+        };
+        let tablespace = if let Some(relation) = relation {
+            relation.tablespace()
+        } else {
+            None
+        };
+        TablespaceReference::for_creation(
+            tablespace,
+            self.temporary(),
+            inherited,
+            self.is_partitioned(),
+            context,
+        )
+    }
+
+    fn declared_indexes(&self, name: &FullName) -> Result<Vec<CreateIndex>, AnalysisError> {
+        self.constraint_view().declared_indexes(name, self.id())
+    }
+
+    fn permits_generated_sequence_creation(
+        &self,
+        context: &mut impl ParseContext,
+        indexes: &[CreateIndex],
+    ) -> Result<bool, AnalysisError> {
+        self.sequence_view().permits_creation(
+            context,
+            indexes,
+            self.name(),
+            self.temporary(),
+            self.get_source_path_with_span(),
+        )
+    }
+
+    fn retained_primary_key_identity(&self) -> Option<&str> {
+        self.constraint_view().retained_primary_key_identity()
+    }
+}
+
+impl TableDeclaration for Table {
+    fn constraint_view(&self) -> TableConstraintView<'_> {
+        Self::constraint_view(self)
+    }
+    fn sequence_view(&self) -> GeneratedSequenceView<'_> {
+        Self::sequence_view(self)
+    }
+    fn relation(&self) -> Option<&Relation> {
+        Self::relation(self)
+    }
+    fn name(&self) -> &TableName {
+        Self::name(self)
+    }
+    fn temporary(&self) -> bool {
+        Self::temporary(self)
+    }
+    fn id(&self) -> TableId {
+        Self::id(self)
+    }
+    fn declared_columns(&self) -> &ColumnCollection {
+        Self::declared_columns(self)
+    }
+    fn is_partitioned(&self) -> bool {
+        Self::is_partitioned(self)
+    }
+    fn is_partition(&self) -> bool {
+        Self::is_partition(self)
+    }
+    fn creation_tablespace(&self) -> Option<&TablespaceReference> {
+        Self::creation_tablespace(self)
+    }
+}
+
+impl TableDeclaration for CreateTable {
+    fn constraint_view(&self) -> TableConstraintView<'_> {
+        Self::constraint_view(self)
+    }
+    fn sequence_view(&self) -> GeneratedSequenceView<'_> {
+        Self::sequence_view(self)
+    }
+    fn relation(&self) -> Option<&Relation> {
+        Self::relation(self)
+    }
+    fn name(&self) -> &TableName {
+        Self::name(self)
+    }
+    fn temporary(&self) -> bool {
+        Self::temporary(self)
+    }
+    fn id(&self) -> TableId {
+        Self::id(self)
+    }
+    fn declared_columns(&self) -> &ColumnCollection {
+        Self::declared_columns(self)
+    }
+    fn is_partitioned(&self) -> bool {
+        Self::is_partitioned(self)
+    }
+    fn is_partition(&self) -> bool {
+        Self::is_partition(self)
+    }
+    fn creation_tablespace(&self) -> Option<&TablespaceReference> {
+        Self::creation_tablespace(self)
+    }
+}
 
 /// Installed table state, including subsequent changes to its definition.
 #[derive(Debug, Clone)]
@@ -120,7 +306,7 @@ impl Table {
         }
         if let Some(mut constraint) = self.constraints.remove(old) {
             constraint.rename_unindexed(new)?;
-            self.constraints.insert(new.clone(), constraint);
+            self.constraints.insert(new, &constraint);
             return Ok(());
         }
         let Some(&(i, j)) = self.inline_locations.get(old) else {
@@ -317,7 +503,7 @@ impl Table {
         self.constraints.rename_column_dependencies(rename, owned)
     }
     pub(crate) fn retain_generated_sequences(&mut self, sequences: Vec<CreateSequence>) {
-        self.generated_sequences.retain_staged(sequences);
+        self.generated_sequences.retain_staged(&sequences);
     }
     pub(crate) fn apply_generated_sequences<C: ParseContext>(
         &self,
@@ -423,7 +609,7 @@ impl Table {
         &self,
         name: &FullName,
     ) -> Result<Vec<CreateIndex>, AnalysisError> {
-        TableDeclaration::from_catalog_table(self).declared_indexes(name)
+        TableDeclaration::declared_indexes(self, name)
     }
 
     /// Current table name.
@@ -519,7 +705,7 @@ impl Table {
             }
             self.constraints.remove(name);
             self.constraints
-                .insert(new.name().as_str().into(), definition);
+                .insert(&new.name().as_str().into(), &definition);
         }
         self.replica_identity.rename_index(old, new);
         Ok(())
@@ -711,7 +897,7 @@ impl Table {
         {
             return Ok(());
         }
-        let keys = TableDeclaration::from_catalog_table(self).primary_key_column_names();
+        let keys = TableDeclaration::primary_key_column_names(self);
         self.constraints.retain_primary_key_not_null_names(
             context,
             identity,
@@ -782,7 +968,7 @@ impl Table {
         Ok(())
     }
 
-    pub(crate) fn dependency_expressions(&self) -> Vec<(DependencyIdentity, &TableExpression)> {
+    pub(crate) fn dependency_expressions(&self) -> Vec<DependencyExpression<'_>> {
         let mut expressions = self.constraints.dependency_expressions(self.id);
         if let Some(relation) = self.relation() {
             expressions.extend(relation.dependency_expressions(self.id));
@@ -828,7 +1014,7 @@ impl Table {
     pub(crate) fn new_table_foreign_keys<'a>(
         &'a self,
         previous: Option<&'a Self>,
-    ) -> impl Iterator<Item = (&'a str, &'a ForeignKeyConstraint)> + 'a {
+    ) -> impl Iterator<Item = TableForeignKey<'a>> + 'a {
         self.constraints
             .new_foreign_keys(previous.map(|table| &table.constraints))
     }
@@ -836,20 +1022,20 @@ impl Table {
     pub(crate) fn new_inline_foreign_keys<'a>(
         &'a self,
         previous: Option<&'a Self>,
-    ) -> impl Iterator<Item = (DependencyIdentity, &'a ForeignKeyColumnConstraint)> + 'a {
+    ) -> impl Iterator<Item = InlineForeignKey<'a>> + 'a {
         self.columns
             .new_inline_foreign_keys(previous.map(|table| &table.columns), self.id)
     }
 
     pub(crate) fn pending_sqlite_foreign_keys(
         &self,
-    ) -> impl Iterator<Item = (&FullName, &ConstraintName)> {
+    ) -> impl Iterator<Item = PendingForeignKey<'_, &ConstraintName>> {
         self.constraints.pending_sqlite_foreign_keys()
     }
 
     pub(crate) fn pending_sqlite_inline_foreign_keys(
         &self,
-    ) -> impl Iterator<Item = (&FullName, DependencyIdentity)> {
+    ) -> impl Iterator<Item = PendingForeignKey<'_, DependencyIdentity>> {
         self.columns.pending_sqlite_inline_foreign_keys(self.id)
     }
 
@@ -1012,7 +1198,7 @@ impl Table {
 
     /// Column names in primary key order.
     pub fn primary_key_columns(&self) -> Vec<&ColumnName> {
-        TableDeclaration::from_catalog_table(self).primary_key_columns()
+        TableDeclaration::primary_key_columns(self)
     }
 }
 
@@ -1084,8 +1270,11 @@ impl Table {
             .flat_map(Relation::key_modifiers)
     }
     pub(crate) fn partition_modifier_dependencies(&self) -> Vec<DependencyIdentity> {
-        self.relation()
-            .map_or_else(Vec::new, Relation::partition_modifier_dependencies)
+        if let Some(relation) = self.relation() {
+            relation.partition_modifier_dependencies()
+        } else {
+            Vec::new()
+        }
     }
 
     /// Inspect the supplied bound without comparing or folding expression values.
@@ -1560,9 +1749,10 @@ impl Table {
     ) -> Option<ColumnNullabilityConstraint> {
         let column = self.get_column_def(name)?;
         let explicit = self.constraints.explicit_not_null(name);
-        let declared = match explicit {
-            Some(n) => Some(n),
-            None => column.explicit_not_null(),
+        let declared = if let Some(n) = explicit {
+            Some(n)
+        } else {
+            column.explicit_not_null()
         };
         if let Some(n) = declared {
             if n.no_inherit() {
@@ -1586,10 +1776,10 @@ impl Table {
         columns: &[ColumnName],
         primary_only: bool,
     ) -> Option<&str> {
-        TableDeclaration::from_catalog_table(self).matching_temporal_key(columns, primary_only)
+        TableDeclaration::matching_temporal_key(self, columns, primary_only)
     }
     pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {
-        TableDeclaration::from_catalog_table(self).retained_primary_key_identity()
+        TableDeclaration::retained_primary_key_identity(self)
     }
     pub(crate) fn reserve_constraint_names(&self, names: &mut ConstraintNames) {
         self.constraints.reserve_names(names);
@@ -1610,8 +1800,7 @@ impl Table {
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        TableDeclaration::from_catalog_table(self)
-            .permits_generated_sequence_creation(context, indexes)
+        TableDeclaration::permits_generated_sequence_creation(self, context, indexes)
     }
     pub(crate) fn has_constraint_name(&self, name: &str) -> bool {
         self.constraint(name).is_some() || self.columns.has_check_name(name)
@@ -1650,11 +1839,7 @@ impl Table {
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
     ) -> Result<Option<Constraint>, AnalysisError> {
-        Constraint::from_ast_declared_foreign_key(
-            ast,
-            context,
-            TableDeclaration::from_catalog_table(self),
-        )
+        Constraint::from_ast_declared_foreign_key(ast, context, self)
     }
     pub(crate) fn column_foreign_key(
         &self,
@@ -1663,13 +1848,7 @@ impl Table {
         name: &str,
         keys: &[ColumnName],
     ) -> Result<Option<Constraint>, AnalysisError> {
-        Constraint::from_ast_column_foreign_key(
-            ast,
-            context,
-            TableDeclaration::from_catalog_table(self),
-            name,
-            keys,
-        )
+        Constraint::from_ast_column_foreign_key(ast, context, self, name, keys)
     }
 
     pub(crate) fn apply_added_column(
@@ -1693,7 +1872,7 @@ impl Table {
             self.record_declared_constraint(constraint)?;
         } else {
             self.constraints
-                .insert(constraint.name().into(), constraint.clone());
+                .insert(&constraint.name().into(), constraint);
         }
         Ok(())
     }
@@ -1711,7 +1890,7 @@ impl Table {
 
     pub(crate) fn apply_primary_key_nullability(&mut self) {
         self.columns.apply_inline_primary_key_nullability();
-        let keys = TableDeclaration::from_catalog_table(self).primary_key_column_names();
+        let keys = TableDeclaration::primary_key_column_names(self);
         self.columns.set_primary_key_not_null(&keys);
     }
 

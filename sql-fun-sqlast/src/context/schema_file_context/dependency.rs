@@ -1001,8 +1001,8 @@ impl SchemaCatalog {
         for column in table.dependency_column_names() {
             self.clear_dependencies(&DependencyIdentity::TableColumn(id, column));
         }
-        for (dependent, _) in table.dependency_expressions() {
-            self.clear_dependencies(&dependent);
+        for expression in table.dependency_expressions() {
+            self.clear_dependencies(expression.identity());
         }
         for identity in table.foreign_key_dependency_identities() {
             self.clear_dependencies(&identity);
@@ -1139,15 +1139,15 @@ pub(crate) fn table_dependency_targets(
     let expressions = table
         .dependency_expressions()
         .into_iter()
-        .map(|(_, expression)| expression.targets());
+        .map(|expression| expression.expression().targets());
     let declarations = declarations.map(|owner| catalog.dependency_targets(&owner));
     DependencyTargets::union(expressions.chain(declarations)).into_vec()
 }
 
 fn table_expression_edges(table: &Table) -> Vec<DependencyEdge> {
     let mut edges = Vec::new();
-    for (owner, expression) in table.dependency_expressions() {
-        for target in expression.targets() {
+    for binding in table.dependency_expressions() {
+        for target in binding.expression().targets() {
             // Retain bound row references for inspection. Table DDL already
             // handles their removal separately from external dependencies.
             if !matches!(
@@ -1158,7 +1158,7 @@ fn table_expression_edges(table: &Table) -> Vec<DependencyEdge> {
                     | DependencyIdentity::ViewColumn(..)
                     | DependencyIdentity::Column(..)
             ) {
-                edges.push(DependencyEdge::normal(&owner, target));
+                edges.push(DependencyEdge::normal(binding.identity(), target));
             }
         }
     }
@@ -4816,10 +4816,13 @@ impl ForeignKeyIdentity {
     pub(super) fn pending_sqlite(table: &Table) -> impl Iterator<Item = (&FullName, Self)> {
         let table_keys = table
             .pending_sqlite_foreign_keys()
-            .map(|(name, identity)| (name, Self::Table(identity.clone())));
-        let inline_keys = table
-            .pending_sqlite_inline_foreign_keys()
-            .map(|(name, identity)| (name, Self::from_inline_dependency(identity)));
+            .map(|key| (key.target(), Self::Table((*key.identity()).clone())));
+        let inline_keys = table.pending_sqlite_inline_foreign_keys().map(|key| {
+            (
+                key.target(),
+                Self::from_inline_dependency(key.identity().clone()),
+            )
+        });
         table_keys.chain(inline_keys)
     }
 
@@ -5362,20 +5365,20 @@ mod test_index_operator_classes {
 
 impl SchemaFileContext {
     pub(super) fn register_new_foreign_keys(&mut self, table: &Table, previous: Option<&Table>) {
-        for (identity, key) in table.new_table_foreign_keys(previous) {
+        for foreign_key in table.new_table_foreign_keys(previous) {
             self.register_foreign_key(
-                key.supporting_index_id(),
-                key.target_table_id(),
+                foreign_key.key().supporting_index_id(),
+                foreign_key.key().target_table_id(),
                 table.id(),
-                ForeignKeyIdentity::Table(identity.into()),
+                ForeignKeyIdentity::Table(foreign_key.identity().clone()),
             );
         }
-        for (identity, key) in table.new_inline_foreign_keys(previous) {
+        for foreign_key in table.new_inline_foreign_keys(previous) {
             self.register_foreign_key(
-                key.supporting_index_id(),
-                key.primary_key_table_id(),
+                foreign_key.key().supporting_index_id(),
+                foreign_key.key().primary_key_table_id(),
                 table.id(),
-                ForeignKeyIdentity::from_inline_dependency(identity),
+                ForeignKeyIdentity::from_inline_dependency(foreign_key.identity().clone()),
             );
         }
     }

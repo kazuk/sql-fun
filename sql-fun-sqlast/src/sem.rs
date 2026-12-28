@@ -110,10 +110,7 @@ mod sem_ast_analysis;
 mod source_flag;
 mod sqlite_maintenance;
 mod storage_setting;
-mod table_constraints;
-mod table_declaration;
 mod table_expression;
-mod table_sequences;
 mod tablespace;
 
 mod top_level_statement;
@@ -362,16 +359,22 @@ pub use self::{
 pub(crate) use self::{
     alter_table::AlterObjSubCommand,
     cast::CastFunction,
+    column_constraints::ColumnConstraintCollection,
     common_type::CommonType,
     conflict_info::infer_from_catalog,
     conflict_masters::{OperatorClasses, lookup_collation, lookup_operator_class},
-    constraint::{ConstraintNames, ForeignKeyConstraint, UniqueConstraint},
+    constraint::{
+        ConstraintNames, ForeignKeyConstraint, InlineForeignKey, PartitionConstraints,
+        PendingForeignKey, TableConstraintView, TableConstraints, TableForeignKey,
+        UniqueConstraint,
+    },
     create_index::{
         ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection, IndexTargetBehavior,
     },
+    create_seq::{GeneratedSequenceView, TableGeneratedSequences},
     create_table::{
-        ChildRow, GeneratedSequence, InheritanceRow, InheritedDeclarations, PartitionConstraints,
-        PartitionRow, Relation, Strategy as PartitionStrategy,
+        ChildRow, GeneratedSequence, InheritanceRow, InheritedDeclarations, PartitionRow, Relation,
+        Strategy as PartitionStrategy,
     },
     create_trigger::TriggerRelation,
     data_source::{
@@ -406,10 +409,7 @@ pub(crate) use self::{
         expand_type_search_path, operator_search_keys,
     },
     select_statement::{ResultColumn, SelectStatementNode},
-    table_constraints::{TableConstraintView, TableConstraints},
-    table_declaration::TableDeclaration,
-    table_expression::TableExpression,
-    table_sequences::{GeneratedSequenceView, TableGeneratedSequences},
+    table_expression::{DependencyExpression, TableExpression},
     tablespace::TablespaceUpdate,
     traversal::{
         ColumnReferenceKind, RelationRenamer, SemanticVisitor, SemanticVisitorMut, TypeReferences,
@@ -423,7 +423,6 @@ pub(crate) use self::{
 };
 #[cfg(test)]
 pub(crate) use self::{parameter_resolution::inference_runs, search_path::search_schemas};
-pub(crate) use crate::stack::with_stack;
 pub use crate::{
     AstAndContextPair,
     catalog_objects::ViewId,
@@ -432,6 +431,7 @@ pub use crate::{
     event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode},
     operator_lookup::OperatorLookupService,
 };
+pub(crate) use crate::{catalog_objects::TableDeclaration, stack::with_stack};
 pub use ::sql_fun_core::AccessKind;
 
 use crate::{

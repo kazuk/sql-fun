@@ -209,7 +209,7 @@ impl ForeignKeyTarget {
         context: &mut impl ParseContext,
         requested: &TableName,
         explicit: Option<&[ColumnName]>,
-        pending: TableDeclaration<'_>,
+        pending: &impl TableDeclaration,
         inline: bool,
     ) -> Result<(Self, Option<Vec<ColumnName>>, bool), AnalysisError> {
         let identity = context.creation_name(pending.name().full_name(), pending.temporary())?;
@@ -297,8 +297,12 @@ impl ForeignKeyTarget {
             && let Some((_, definition)) = context.get_table_by_id(id)
         {
             let definition = definition.clone();
-            let (columns, valid) = TableDeclaration::from_catalog_table(&definition)
-                .resolve_reference_columns(context, requested, explicit)?;
+            let (columns, valid) = TableDeclaration::resolve_reference_columns(
+                &definition,
+                context,
+                requested,
+                explicit,
+            )?;
             Ok((Some(columns), valid))
         } else {
             Ok((

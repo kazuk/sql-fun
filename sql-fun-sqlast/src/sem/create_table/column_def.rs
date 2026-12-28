@@ -5,12 +5,12 @@ use crate::{
     names::{ColumnName, ConstraintName, FullName as NamesFullName, TableName},
     sem::{
         AlterColumnType, AnalysisError, CatalogNameLookup, CheckConstraint,
-        CollateColumnConstraint, ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint,
-        ColumnRename, ConstraintAction, ConstraintNames, DeclarationCollation,
-        DefaultColumnConstraint, DropDependencyKind, ForeignKeyColumnConstraint,
-        GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr,
-        SemanticVisitor, SemanticVisitorMut, TableExpression, TableId, TypeReference, WithTypmod,
-        traversal::ColumnRenamer,
+        CollateColumnConstraint, ColumnConstraint, ColumnConstraintCollection, ColumnDrop,
+        ColumnNullabilityConstraint, ColumnRename, ConstraintAction, ConstraintNames,
+        DeclarationCollation, DefaultColumnConstraint, DependencyExpression, DropDependencyKind,
+        ForeignKeyColumnConstraint, GeneratedColumnConstraint, IdentityColumnConstraint,
+        ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TableExpression, TableId,
+        TypeReference, WithTypmod, traversal::ColumnRenamer,
     },
 };
 
@@ -99,16 +99,16 @@ impl ColumnDefinition {
         &'a self,
         table: TableId,
         name: &ColumnName,
-    ) -> Vec<(DependencyIdentity, &'a TableExpression)> {
+    ) -> Vec<DependencyExpression<'a>> {
         let mut expressions = Vec::new();
         if let Some(default) = self.retained_default() {
-            expressions.push((
+            expressions.push(DependencyExpression::new(
                 DependencyIdentity::ColumnDefault(table, name.clone()),
                 default,
             ));
         }
         if let Some(generated) = self.generated_constraint() {
-            expressions.push((
+            expressions.push(DependencyExpression::new(
                 DependencyIdentity::GeneratedColumn(table, name.clone()),
                 generated.retained_expression(),
             ));
@@ -127,7 +127,10 @@ impl ColumnDefinition {
                 identity
             };
             if check.can_apply() {
-                expressions.push((dependent, check.retained_expression()));
+                expressions.push(DependencyExpression::new(
+                    dependent,
+                    check.retained_expression(),
+                ));
             }
         }
         expressions
@@ -171,14 +174,7 @@ impl ColumnDefinition {
         name: Option<&str>,
         slot: Option<usize>,
     ) -> Option<&ColumnConstraint> {
-        self.constraints.iter().find(|entry| {
-            entry.as_foreign_key().is_some_and(|key| {
-                slot.map_or_else(
-                    || key.name() == name,
-                    |slot| key.catalog_slot() == Some(slot),
-                )
-            })
-        })
+        ColumnConstraintCollection::new(&self.constraints).find_inline_foreign_key(name, slot)
     }
 
     pub(super) fn survives_as_non_generated(

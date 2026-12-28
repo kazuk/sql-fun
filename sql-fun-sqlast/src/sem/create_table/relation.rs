@@ -13,11 +13,11 @@ use crate::{
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
         ColumnCollection, ColumnDefinition, ColumnReferenceExpr, ColumnRename, CommonType,
-        Constraint, ConstraintNames, CreateTable, DeclarationCollation, DistinctExpr,
-        ForeignTableDefinition, ForeignTableId, IndexId, IndexStorageChange, IndexStorageParameter,
-        OperatorClassId, PartitionIndexPlan, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor,
-        SemanticVisitorMut, SourcePathWithSpan, TableExpression, TableId, TriggerGranularity,
-        TriggerIdentity, TypeReference, WithTypmod,
+        Constraint, ConstraintNames, CreateTable, DeclarationCollation, DependencyExpression,
+        DistinctExpr, ForeignTableDefinition, ForeignTableId, IndexId, IndexStorageChange,
+        IndexStorageParameter, OperatorClassId, PartitionIndexPlan, ScalarAnalysisContext,
+        SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TableExpression,
+        TableId, TriggerGranularity, TriggerIdentity, TypeReference, WithTypmod,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -531,9 +531,10 @@ impl Relation {
     pub(crate) fn dependency_expressions(
         &self,
         table: TableId,
-    ) -> impl Iterator<Item = (DependencyIdentity, &TableExpression)> {
-        self.partition_expressions()
-            .map(move |expression| (DependencyIdentity::Table(table), expression))
+    ) -> impl Iterator<Item = DependencyExpression<'_>> {
+        self.partition_expressions().map(move |expression| {
+            DependencyExpression::new(DependencyIdentity::Table(table), expression)
+        })
     }
 
     pub(crate) fn partition_expressions(&self) -> impl Iterator<Item = &TableExpression> {
@@ -570,42 +571,46 @@ impl Relation {
         };
         let predicate = match bound {
             Some(TablePartitionBound::List(values)) => {
-                let mut terms = Vec::new();
-                for value in values {
-                    let equality =
-                        DistinctExpr::resolve(context, key.clone(), value.clone(), true)?;
-                    terms.push(SemScalarExpr::distinct(equality));
-                }
-                SemScalarExpr::logical_or(&terms)
+                Self::list_partition_predicate(context, key, &values)?
             }
             Some(TablePartitionBound::Range(lower, upper)) => {
-                let mut terms = keys
-                    .iter()
-                    .map(|key| SemScalarExpr::null_test(key, true))
-                    .collect::<Vec<_>>();
-                for (tuple, is_lower) in [(&lower, true), (&upper, false)] {
-                    if let Some(predicate) =
-                        RangeComponent::endpoint(&keys, tuple, is_lower, context)?
-                    {
-                        terms.push(predicate);
-                    }
-                }
-                SemScalarExpr::logical_and(&terms)
+                Self::range_partition_predicate(context, &keys, &lower, &upper)?
             }
             _ => return Ok(None),
         };
-        let name = if let [SemScalarExpr::ColumnRef(column)] = keys.as_slice() {
-            ConstraintNames::available_column_constraint_name(
-                context,
-                table,
-                column.get_column_name(),
-                "check",
-                occupied,
-            )
-        } else {
-            format!("{}_check", table.local_name())
-        };
-        CheckConstraint::analyze(context, id, &name, &predicate).map(Some)
+        CheckConstraint::analyze_partition_detach(context, id, table, &keys, &predicate, occupied)
+            .map(Some)
+    }
+
+    fn list_partition_predicate(
+        context: &mut impl ParseContext,
+        key: &SemScalarExpr,
+        values: &[&SemScalarExpr],
+    ) -> Result<SemScalarExpr, AnalysisError> {
+        let mut terms = Vec::new();
+        for value in values {
+            let equality = DistinctExpr::resolve(context, key.clone(), (*value).clone(), true)?;
+            terms.push(SemScalarExpr::distinct(equality));
+        }
+        Ok(SemScalarExpr::logical_or(&terms))
+    }
+
+    fn range_partition_predicate(
+        context: &mut impl ParseContext,
+        keys: &[SemScalarExpr],
+        lower: &[RangeComponent<'_>],
+        upper: &[RangeComponent<'_>],
+    ) -> Result<SemScalarExpr, AnalysisError> {
+        let mut terms = keys
+            .iter()
+            .map(|key| SemScalarExpr::null_test(key, true))
+            .collect::<Vec<_>>();
+        for (tuple, is_lower) in [(lower, true), (upper, false)] {
+            if let Some(predicate) = RangeComponent::endpoint(keys, tuple, is_lower, context)? {
+                terms.push(predicate);
+            }
+        }
+        Ok(SemScalarExpr::logical_and(&terms))
     }
 
     pub(crate) fn partition_modifier_dependencies(&self) -> Vec<DependencyIdentity> {

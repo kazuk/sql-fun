@@ -2,7 +2,9 @@ mod check;
 mod ddl;
 mod exclusion;
 mod foreign;
+mod partition;
 mod primary;
+mod table;
 mod unique;
 
 pub use self::{
@@ -11,6 +13,11 @@ pub use self::{
     foreign::ForeignKeyConstraint,
     primary::PrimaryKeyConstraint,
     unique::UniqueConstraint,
+};
+pub(crate) use self::{
+    foreign::{InlineForeignKey, PendingForeignKey, TableForeignKey},
+    partition::PartitionConstraints,
+    table::{TableConstraintView, TableConstraints},
 };
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect},

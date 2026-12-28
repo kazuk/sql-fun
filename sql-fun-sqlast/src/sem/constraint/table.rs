@@ -7,8 +7,9 @@ use crate::{
     sem::{
         AnalysisError, CheckConstraint, ColumnCollection, ColumnConstraintTrait, ColumnDefinition,
         ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames,
-        CreateIndex, ForeignKeyConstraint, InsertArbiter, PartitionConstraints, PartitionRow,
-        RelationRenamer, SemScalarExpr, TableExpression, TableId,
+        CreateIndex, DependencyExpression, ForeignKeyConstraint, InsertArbiter,
+        PartitionConstraints, PartitionRow, PendingForeignKey, RelationRenamer, SemScalarExpr,
+        TableExpression, TableForeignKey, TableId,
     },
 };
 use std::collections::HashMap;
@@ -86,8 +87,8 @@ impl TableConstraints {
         self.0.remove(name)
     }
 
-    pub(crate) fn insert(&mut self, name: ConstraintName, constraint: Constraint) {
-        self.0.insert(name, constraint);
+    pub(crate) fn insert(&mut self, name: &ConstraintName, constraint: &Constraint) {
+        self.0.insert(name.clone(), constraint.clone());
     }
 
     pub(crate) fn retain_primary_key_not_null_names(
@@ -263,13 +264,10 @@ impl TableConstraints {
         Ok(())
     }
 
-    pub(crate) fn dependency_expressions(
-        &self,
-        table: TableId,
-    ) -> Vec<(DependencyIdentity, &TableExpression)> {
+    pub(crate) fn dependency_expressions(&self, table: TableId) -> Vec<DependencyExpression<'_>> {
         self.check_expressions()
             .map(|(name, expression)| {
-                (
+                DependencyExpression::new(
                     DependencyIdentity::Constraint(table, name.into()),
                     expression,
                 )
@@ -309,7 +307,7 @@ impl TableConstraints {
     pub(crate) fn new_foreign_keys<'a>(
         &'a self,
         previous: Option<&'a Self>,
-    ) -> impl Iterator<Item = (&'a str, &'a ForeignKeyConstraint)> + 'a {
+    ) -> impl Iterator<Item = TableForeignKey<'a>> + 'a {
         self.0.iter().filter_map(move |(identity, constraint)| {
             if let Some(previous) = previous
                 && let Some(existing) = previous.0.get(identity)
@@ -317,15 +315,15 @@ impl TableConstraints {
             {
                 return None;
             }
-            Some((identity.as_str(), constraint.as_foreign_key()?))
+            Some(TableForeignKey::new(identity, constraint.as_foreign_key()?))
         })
     }
 
     pub(crate) fn pending_sqlite_foreign_keys(
         &self,
-    ) -> impl Iterator<Item = (&FullName, &ConstraintName)> {
+    ) -> impl Iterator<Item = PendingForeignKey<'_, &ConstraintName>> {
         self.0.iter().filter_map(|(identity, constraint)| {
-            Some((
+            Some(PendingForeignKey::new(
                 constraint.as_foreign_key()?.pending_sqlite_name()?,
                 identity,
             ))

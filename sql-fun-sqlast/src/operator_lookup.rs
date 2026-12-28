@@ -402,6 +402,8 @@ mod test_search_registrations {
         Ok(())
     }
 
+    // Timed-out finalized_comparison_positions_retain_search_keys removed in
+    // 35e97543c4bb030d0e2781c607df0d85a6438be7.
     #[test]
     fn registration_keys_follow_schema_renames_without_mutating_the_parent()
     -> testresult::TestResult {

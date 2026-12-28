@@ -2456,6 +2456,8 @@ mod type_dependency_tests {
         Ok(())
     }
 
+    // Type cascade test removed after timeout in 7eaa3df3826dd4beecfbd81a5864e4fdab1bf0ee.
+
     #[test]
     fn cast_dependencies_distinguish_direction_and_array_from_element() -> testresult::TestResult {
         let parent = test_helpers::postgres(

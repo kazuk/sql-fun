@@ -382,6 +382,65 @@ impl ForeignKeyConstraint {
             temporal_key: None,
         }
     }
+    pub(super) fn bind_temporal_reference(
+        &mut self,
+        context: &mut impl ParseContext,
+        pending: Option<&impl TableDeclaration>,
+        primary_only: bool,
+        source_period: bool,
+        target_period: bool,
+    ) -> Result<(), AnalysisError> {
+        if !primary_only && !source_period && !target_period {
+            return Ok(());
+        }
+        if !primary_only && source_period != target_period {
+            context.report_analysis_problem(AnalysisProblem::ForeignKeyPeriodMismatch)?;
+            self.bind_temporal_key(None);
+            return Ok(());
+        }
+        let pending_target = pending.filter(|table| self.target_table_id() == Some(table.id()));
+        let identity = self.temporal_key_name(context, pending_target, primary_only);
+        if !source_period && !target_period {
+            if identity.is_some() {
+                context.report_analysis_problem(AnalysisProblem::ForeignKeyPeriodMismatch)?;
+                self.bind_temporal_key(identity);
+                self.restrict_reference_application(false);
+            }
+            return Ok(());
+        }
+        if identity.is_none() && self.reference_validation_passed() {
+            let target = if let Some(table) = pending_target {
+                Some(table.name().clone())
+            } else {
+                self.target_table(context)
+            };
+            if let Some(target) = target {
+                context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalKeyMissing(
+                    (&target).into(),
+                ))?;
+            }
+        }
+        self.bind_temporal_key(identity);
+        self.validate_temporal_actions(context)
+    }
+
+    fn validate_temporal_actions(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self
+            .delete_action()
+            .is_some_and(|action| *action != ForeignKeyAction::NoAction)
+            || self
+                .update_action()
+                .is_some_and(|action| *action != ForeignKeyAction::NoAction)
+        {
+            context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalAction)?;
+            self.restrict_reference_application(false);
+        }
+        Ok(())
+    }
+
     pub(super) fn temporal_key_name(
         &self,
         context: &impl ParseContext,

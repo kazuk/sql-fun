@@ -262,15 +262,7 @@ impl SqlEmit for Select {
             return w.invalid("SELECT", "SQLite SELECT requires a result expression");
         }
         w.sql("SELECT ");
-        if let Some(distinct) = &self.distinct {
-            w.sql("DISTINCT ");
-            if !distinct.is_empty() {
-                w.postgres_only("DISTINCT ON")?;
-                w.sql("ON (");
-                w.list(distinct, ", ")?;
-                w.sql(") ");
-            }
-        }
+        self.emit_distinct(w)?;
         w.list(&self.targets, ", ")?;
         if let Some(into) = &self.into {
             w.postgres_only("SELECT INTO")?;
@@ -281,10 +273,30 @@ impl SqlEmit for Select {
             w.sql(" FROM ");
             w.list(&self.from, ", ")?;
         }
-        if let Some(predicate) = &self.predicate {
-            w.sql(" WHERE ");
-            predicate.emit(w)?;
+        w.where_clause(self.predicate.as_ref())?;
+        self.emit_group_by(w)?;
+        if let Some(having) = &self.having {
+            w.sql(" HAVING ");
+            having.emit(w)?;
         }
+        self.emit_windows(w)
+    }
+}
+impl Select {
+    fn emit_distinct(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
+        if let Some(distinct) = &self.distinct {
+            w.sql("DISTINCT ");
+            if !distinct.is_empty() {
+                w.postgres_only("DISTINCT ON")?;
+                w.sql("ON (");
+                w.list(distinct, ", ")?;
+                w.sql(") ");
+            }
+        }
+        Ok(())
+    }
+
+    fn emit_group_by(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
         if !self.group.is_empty() {
             w.sql(" GROUP BY ");
             if self.group_distinct {
@@ -293,10 +305,10 @@ impl SqlEmit for Select {
             }
             w.list(&self.group, ", ")?;
         }
-        if let Some(having) = &self.having {
-            w.sql(" HAVING ");
-            having.emit(w)?;
-        }
+        Ok(())
+    }
+
+    fn emit_windows(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
         if !self.windows.is_empty() {
             w.sql(" WINDOW ");
             for (i, window) in self.windows.iter().enumerate() {

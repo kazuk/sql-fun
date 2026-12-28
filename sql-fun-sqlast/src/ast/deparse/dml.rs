@@ -83,10 +83,7 @@ impl SqlEmit for Update {
             writer.sql(" FROM ");
             writer.list(&self.from, ", ")?;
         }
-        if let Some(predicate) = &self.predicate {
-            writer.sql(" WHERE ");
-            predicate.emit(writer)?;
-        }
+        writer.where_clause(self.predicate.as_ref())?;
         if !self.returning.is_empty() {
             writer.sql(" RETURNING ");
             ReturningOption::emit_options(&self.returning_options, writer)?;
@@ -106,10 +103,7 @@ impl SqlEmit for Delete {
             writer.sql(" USING ");
             writer.list(&self.using, ", ")?;
         }
-        if let Some(predicate) = &self.predicate {
-            writer.sql(" WHERE ");
-            predicate.emit(writer)?;
-        }
+        writer.where_clause(self.predicate.as_ref())?;
         if !self.returning.is_empty() {
             writer.sql(" RETURNING ");
             ReturningOption::emit_options(&self.returning_options, writer)?;
@@ -303,10 +297,7 @@ impl Conflict {
             writer.sql(" (");
             writer.list(&self.inference, ", ")?;
             writer.sql(")");
-            if let Some(predicate) = &self.inference_predicate {
-                writer.sql(" WHERE ");
-                predicate.emit(writer)?;
-            }
+            writer.where_clause(self.inference_predicate.as_ref())?;
         } else if self.inference_predicate.is_some() {
             return writer.invalid(
                 "ON CONFLICT WHERE",
@@ -340,10 +331,7 @@ impl Conflict {
             }
             writer.sql(" ");
             Assignment::emit_list(writer, &self.assignments)?;
-            if let Some(predicate) = &self.predicate {
-                writer.sql(" WHERE ");
-                predicate.emit(writer)?;
-            }
+            writer.where_clause(self.predicate.as_ref())?;
         } else if !self.assignments.is_empty() || self.predicate.is_some() {
             return writer.invalid(
                 "ON CONFLICT DO NOTHING",

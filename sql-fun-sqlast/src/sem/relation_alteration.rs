@@ -139,22 +139,8 @@ impl<'a> TableAlterRequest<'a> {
         context: &mut SchemaFileContext,
         original: &SchemaFileContext,
     ) -> Result<SemAst, AnalysisError> {
-        if let Some(mut change) = self.foreign.clone() {
-            if let AlterForeignTable::Apply(table, actions) = &mut change {
-                let id = DependencyIdentity::foreign_table(table.id());
-                if let Some(plan) = inheritance::Propagation::new(self.ast, id, context) {
-                    context.publish_foreign_table(table.id(), actions)?;
-                    match plan.stage(self, context, actions.descendants_mut()) {
-                        Ok(()) => {}
-                        Err(AlterTableApplicationError::Rejected) => {
-                            change =
-                                AlterForeignTable::Reject(table.name().clone(), Some(table.id()))
-                        }
-                        Err(AlterTableApplicationError::Fatal(error)) => return Err(error),
-                    }
-                }
-            }
-            return Ok(SemAst::alter_foreign_table(change));
+        if let Some(change) = self.foreign.clone() {
+            return self.analyze_foreign(change, context);
         }
         let schedule = self.schedule(context.dialect());
         let mut completed = Vec::new();
@@ -175,32 +161,7 @@ impl<'a> TableAlterRequest<'a> {
             {
                 table.set_local_not_null();
             }
-            let plan = if !types
-                && !table.is_no_op()
-                && context.dialect() == AstDialect::postgres()
-                && let Some(id) = table.table_id()
-            {
-                inheritance::Propagation::new(ast, DependencyIdentity::table(id), context)
-            } else {
-                None
-            };
-            if !types && (self.publish || schedule.len() > 1 || plan.is_some()) {
-                let validation = context.validate_alter_pass(&table).and_then(|()| {
-                    if let Some(plan) = plan {
-                        let mut changes = Vec::new();
-                        plan.stage(self, context, &mut changes)?;
-                        table.set_descendants(changes);
-                    }
-                    Ok(())
-                });
-                match validation {
-                    Ok(()) => {}
-                    // A rejection rules out publication, but later commands
-                    // still need bindings and independent semantic outcomes.
-                    Err(AlterTableApplicationError::Rejected) => table.reject_application(),
-                    Err(AlterTableApplicationError::Fatal(error)) => return Err(error),
-                }
-            }
+            self.stage_pass(ast, context, &mut table, types, schedule.len())?;
             completed.push(table);
         }
         let mut statement = AlterTable::scheduled(completed);
@@ -213,6 +174,64 @@ impl<'a> TableAlterRequest<'a> {
             todo!("ALTER COLUMN TYPE catalog application (#1057)");
         }
         Ok(SemAst::AlterTable(statement))
+    }
+
+    fn stage_pass(
+        &self,
+        ast: &AstAlterRelation,
+        context: &mut SchemaFileContext,
+        table: &mut AlterTable,
+        types: bool,
+        schedule_len: usize,
+    ) -> Result<(), AnalysisError> {
+        let plan = if !types
+            && !table.is_no_op()
+            && context.dialect() == AstDialect::postgres()
+            && let Some(id) = table.table_id()
+        {
+            inheritance::Propagation::new(ast, DependencyIdentity::table(id), context)
+        } else {
+            None
+        };
+        if !types && (self.publish || schedule_len > 1 || plan.is_some()) {
+            let validation = context.validate_alter_pass(table).and_then(|()| {
+                if let Some(plan) = plan {
+                    let mut changes = Vec::new();
+                    plan.stage(self, context, &mut changes)?;
+                    table.set_descendants(changes);
+                }
+                Ok(())
+            });
+            match validation {
+                Ok(()) => {}
+                // A rejection rules out publication, but later commands
+                // still need bindings and independent semantic outcomes.
+                Err(AlterTableApplicationError::Rejected) => table.reject_application(),
+                Err(AlterTableApplicationError::Fatal(error)) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn analyze_foreign(
+        &self,
+        mut change: AlterForeignTable,
+        context: &mut SchemaFileContext,
+    ) -> Result<SemAst, AnalysisError> {
+        if let AlterForeignTable::Apply(table, actions) = &mut change {
+            let id = DependencyIdentity::foreign_table(table.id());
+            if let Some(plan) = inheritance::Propagation::new(self.ast, id, context) {
+                context.publish_foreign_table(table.id(), actions)?;
+                match plan.stage(self, context, actions.descendants_mut()) {
+                    Ok(()) => {}
+                    Err(AlterTableApplicationError::Rejected) => {
+                        change = AlterForeignTable::Reject(table.name().clone(), Some(table.id()))
+                    }
+                    Err(AlterTableApplicationError::Fatal(error)) => return Err(error),
+                }
+            }
+        }
+        Ok(SemAst::alter_foreign_table(change))
     }
 }
 

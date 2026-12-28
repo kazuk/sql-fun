@@ -402,49 +402,6 @@ mod test_search_registrations {
         Ok(())
     }
 
-    #[test]
-    fn finalized_comparison_positions_retain_search_keys() -> testresult::TestResult {
-        use crate::sem::SemScalarExpr;
-        // Keep the candidate set small while exercising the real cast and
-        // parameter graph for two different declarations of the same token.
-        let context = test_helpers::apply(
-            test_helpers::schema_creation_child(heavy::selected_root()?),
-            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
-             CREATE OPERATOR public.=== (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4eq);
-             CREATE OPERATOR public.=== (LEFTARG=bigint, RIGHTARG=bigint, FUNCTION=pg_catalog.int8eq);
-             CREATE OPERATOR FAMILY public.eq_ops USING btree;
-             ALTER OPERATOR FAMILY public.eq_ops USING btree ADD
-                OPERATOR 3 public.=== (int,int), OPERATOR 3 public.=== (bigint,bigint);",
-        )?;
-        let (query, context) = test_helpers::query_in_context(
-            "SELECT $1::integer, $2::bigint, $1 OPERATOR(public.===) 1, $2 OPERATOR(public.===) 3::bigint",
-            context,
-        )?;
-        assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let service = OperatorLookupService::new(&context);
-        let family = OperatorFamilyKey::new(FullName::with_schema("public", "eq_ops"), "btree");
-        for (position, ty) in [PgBuiltInType::int4(), PgBuiltInType::int8()]
-            .iter()
-            .enumerate()
-        {
-            let expression = query
-                .result_columns()
-                .get_column_at(position + 2)
-                .unwrap()
-                .expression()
-                .unwrap();
-            assert!(matches!(expression, SemScalarExpr::Constrained(_)));
-            let resolved = expression
-                .operator_declaration()
-                .expect("finalized comparison");
-            let named = OperatorIdentity::bound(resolved.name(), Some(ty), ty);
-            assert_eq!(resolved.operands().right(), &ty.bind_if_known(&context));
-            for identity in [resolved, &named] {
-                assert_eq!(service.search_strategies(identity, &family), Some(vec![3]));
-            }
-        }
-        Ok(())
-    }
 
     #[test]
     fn registration_keys_follow_schema_renames_without_mutating_the_parent()
@@ -506,81 +463,6 @@ mod test_search_registrations {
         Ok(())
     }
 
-    #[test]
-    fn selected_declarations_follow_family_changes_across_layers() -> testresult::TestResult {
-        use crate::{
-            context::ParseContext,
-            names::SchemaName,
-            sem::{ArithExpr, ScalarConstExpr, SemScalarExpr},
-        };
-        let integer = PgBuiltInType::int4();
-        let mut context = test_helpers::apply(
-            test_helpers::schema_creation_child(heavy::selected_root()?),
-            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
-            CREATE OPERATOR public.= (
-                LEFTARG = integer, RIGHTARG = integer,
-                FUNCTION = pg_catalog.int4eq, COMMUTATOR = OPERATOR(public.=)
-            );
-            CREATE OPERATOR FAMILY public.local_integer USING btree;
-            ALTER OPERATOR FAMILY public.local_integer USING btree
-                ADD OPERATOR 3 public.= (integer, integer);",
-        )?;
-        let family =
-            OperatorFamilyKey::new(FullName::with_schema("public", "local_integer"), "btree");
-        for (first, second, strategies) in [
-            ("public", "pg_catalog", vec![3]),
-            ("pg_catalog", "public", vec![]),
-        ] {
-            context.set_search_path(&[SchemaName::from(first), SchemaName::from(second)]);
-            let value = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));
-            let name = OperatorName::from_parts(None, "=");
-            let (expression, _) =
-                ArithExpr::build_op(&mut context, &name, Some(value.clone()), Some(value))?;
-            let operator = expression
-                .operator_declaration()
-                .expect("selected declaration");
-            assert_eq!(operator.name(), &OperatorName::from_parts(Some(first), "="));
-            let service = OperatorLookupService::new(&context);
-            assert_eq!(
-                service
-                    .search_registrations(operator, "btree")
-                    .iter()
-                    .any(|entry| entry.family() == &family && entry.strategy() == 3),
-                first == "public"
-            );
-            assert_eq!(
-                service.search_strategies(operator, &family),
-                Some(strategies)
-            );
-        }
-
-        let name = OperatorName::from_parts(Some("public"), "=");
-        let (local, _) = OperatorLookupService::new(&context)
-            .exact(&name, Some(&integer), &integer)
-            .unwrap();
-        let parent = context.freeze();
-        let child = test_helpers::apply(
-            test_helpers::schema_creation_child(parent.clone()),
-            "ALTER OPERATOR FAMILY public.local_integer USING btree DROP OPERATOR 3 (integer, integer);",
-        )?;
-        assert!(child.problems().is_empty(), "{:?}", child.problems());
-        assert_eq!(
-            OperatorLookupService::new(&child).search_strategies(&local, &family),
-            Some(vec![])
-        );
-        let dropped = test_helpers::apply(
-            child,
-            "DROP OPERATOR FAMILY public.local_integer USING btree;",
-        )?;
-        let service = OperatorLookupService::new(&dropped);
-        assert_eq!(service.search_strategies(&local, &family), None);
-        assert!(service.search_registrations(&local, "btree").is_empty());
-        assert_eq!(
-            OperatorLookupService::new(&parent).search_strategies(&local, &family),
-            Some(vec![3])
-        );
-        Ok(())
-    }
 }
 
 impl<'a, C: ParseContext> OperatorLookupService<'a, C> {

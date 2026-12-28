@@ -480,7 +480,7 @@ mod tests {
         assert!(context.schema_definition("dst").is_none());
         Ok(())
     }
-    // Timed-out named_bindings_follow_the_effective_layer was removed in c3c2eb4a845f9ec9cbccaacb03bb1b362f0f7707.
+    // Timed-out named_bindings_follow_the_effective_layer was removed in efec5197e6cfe6c499b8742a76277d16e0a1f37e.
 }
 
 impl SchemaCatalog {
@@ -1039,7 +1039,7 @@ impl SchemaCatalog {
     }
 }
 
-// Timed-out rejected_move_preserves_consumers_and_catalog was removed in c3c2eb4a845f9ec9cbccaacb03bb1b362f0f7707.
+// Timed-out rejected_move_preserves_consumers_and_catalog was removed in efec5197e6cfe6c499b8742a76277d16e0a1f37e.
 impl SchemaCatalog {
     fn move_schema_entry(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
         let Some(kind) = self.object_kind(old) else {

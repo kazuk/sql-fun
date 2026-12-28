@@ -522,52 +522,50 @@ impl FunctionOverloadCollection {
         arguments: &ArgumentBindingCollection,
         callable: impl Fn(usize) -> bool,
     ) -> Vec<Signature> {
-        let mut signatures = Vec::new();
-        for (index, overload) in self.overloads.iter().enumerate() {
-            let mut overload = overload.clone();
-            let Ok(bindings) = overload.bind_args(arguments.clone()) else {
-                continue;
-            };
-            if self.shadows_expanded_variadic(&overload, &bindings, arguments) {
-                continue;
-            }
-            let declared_bindings = bindings;
-            if Self::infer_simple(&declared_bindings, &mut overload, catalog).is_err() {
-                continue;
-            }
-            if arguments.types().any(|ty| ty.is_none()) {
-                let Some(inputs) = ParameterBindResult::constraint_inputs(&declared_bindings)
-                else {
-                    continue;
-                };
-                if let Some(result) = overload.scaler_ret_type()
-                    && let Some(template) =
-                        Signature::compatible_function_template(&inputs, &result)
-                {
-                    signatures.push(template.with_rank_only(!callable(index)));
-                    continue;
-                }
-            }
-            if Self::infer_common(&declared_bindings, &mut overload, catalog).is_err() {
-                continue;
-            }
-            let Ok(bindings) = overload.bind_args(arguments.clone()) else {
-                continue;
-            };
-            if let Some(signature) = overload.parameter_signature(
-                &bindings,
-                &declared_bindings,
-                arguments.has_call_notation(),
-            ) {
-                let signature = signature.with_rank_only(!callable(index));
-                signatures.push(if arguments.has_call_notation() {
-                    signature.with_simple_identity()
-                } else {
-                    signature
-                });
+        self.overloads
+            .iter()
+            .enumerate()
+            .filter_map(|(index, overload)| {
+                self.routine_signature(catalog, arguments, index, overload, &callable)
+            })
+            .collect()
+    }
+
+    fn routine_signature(
+        &self,
+        catalog: &impl ParseContext,
+        arguments: &ArgumentBindingCollection,
+        index: usize,
+        overload: &OverloadVariant,
+        callable: &impl Fn(usize) -> bool,
+    ) -> Option<Signature> {
+        let mut overload = overload.clone();
+        let declared_bindings = overload.bind_args(arguments.clone()).ok()?;
+        if self.shadows_expanded_variadic(&overload, &declared_bindings, arguments) {
+            return None;
+        }
+        Self::infer_simple(&declared_bindings, &mut overload, catalog).ok()?;
+        if arguments.types().any(|ty| ty.is_none()) {
+            let inputs = ParameterBindResult::constraint_inputs(&declared_bindings)?;
+            if let Some(result) = overload.scaler_ret_type()
+                && let Some(template) = Signature::compatible_function_template(&inputs, &result)
+            {
+                return Some(template.with_rank_only(!callable(index)));
             }
         }
-        signatures
+        Self::infer_common(&declared_bindings, &mut overload, catalog).ok()?;
+        let bindings = overload.bind_args(arguments.clone()).ok()?;
+        let signature = overload.parameter_signature(
+            &bindings,
+            &declared_bindings,
+            arguments.has_call_notation(),
+        )?;
+        let signature = signature.with_rank_only(!callable(index));
+        Some(if arguments.has_call_notation() {
+            signature.with_simple_identity()
+        } else {
+            signature
+        })
     }
 }
 

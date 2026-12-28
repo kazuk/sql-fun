@@ -4,6 +4,7 @@ mod drop_rule;
 mod drop_trigger;
 #[cfg(feature = "sqlite")]
 mod drop_trigger_sqlite;
+#[cfg(feature = "sqlite")]
 mod selected_metadata;
 mod selected_root;
 use crate::context::SchemaFileContext;
@@ -11,13 +12,12 @@ use crate::context::SchemaFileContext;
 pub(crate) use self::{
     drop_rule::catalog,
     drop_trigger::catalog as drop_trigger_catalog,
-    selected_metadata::context,
     selected_root::{postgres_root, selected_families, selected_root},
 };
 #[cfg(feature = "sqlite")]
 pub(crate) use self::{
     drop_trigger_sqlite::attached_catalog,
-    drop_trigger_sqlite::catalog as drop_trigger_sqlite_catalog,
+    drop_trigger_sqlite::catalog as drop_trigger_sqlite_catalog, selected_metadata::context,
 };
 
 /// Load PostgreSQL 18 to exercise real B-tree registrations and the exclusion

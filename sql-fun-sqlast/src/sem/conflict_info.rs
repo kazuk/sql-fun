@@ -1,4 +1,5 @@
 use crate::{
+    catalog_objects::Index,
     context::{BaseParseContext, ParseContext},
     names::{FullName, TableName},
     sem::{
@@ -118,18 +119,7 @@ pub(crate) fn infer_from_catalog(
     if conflict.has_modifiers() {
         todo!("catalog index modifier eligibility metadata");
     }
-    let mut columns = Vec::new();
-    let mut only_columns = true;
-    for expression in conflict.inference() {
-        if let Some(name) = expression.index_column_name() {
-            if !columns.contains(name) {
-                columns.push(name.clone());
-            }
-        } else {
-            only_columns = false;
-        }
-    }
-    let mut arbiters = if only_columns {
+    let arbiters = if let Some(columns) = conflict.inference_columns() {
         context
             .get_table(table)
             .expect("bound INSERT destination")
@@ -137,24 +127,48 @@ pub(crate) fn infer_from_catalog(
     } else {
         Vec::new()
     };
-    let mut needs_implication = false;
-    for index in context.indexes_for_table(table) {
-        // Unnamed keys are already represented by their column or table constraint.
-        if index.is_unnamed_key() {
-            continue;
-        }
-        if let Some(eligible) = index.matches_inference(conflict)? {
-            if eligible && !InsertArbiter::contains_backing_index(&arbiters, index.name()) {
-                arbiters.push(InsertArbiter::index(index.name()));
+    let mut inferred = CatalogArbiters {
+        arbiters,
+        needs_implication: false,
+    };
+    inferred.add_indexes(&context.indexes_for_table(table), conflict)?;
+    Ok(inferred.finish())
+}
+
+struct CatalogArbiters {
+    arbiters: Vec<InsertArbiter>,
+    needs_implication: bool,
+}
+
+impl CatalogArbiters {
+    fn add_indexes(
+        &mut self,
+        indexes: &[&Index],
+        conflict: &InsertConflict,
+    ) -> Result<(), AnalysisError> {
+        for index in indexes {
+            // Unnamed keys are already represented by their column or table constraint.
+            if index.is_unnamed_key() {
+                continue;
             }
-        } else {
-            needs_implication = true;
+            if let Some(eligible) = index.matches_inference(conflict)? {
+                if eligible && !InsertArbiter::contains_backing_index(&self.arbiters, index.name())
+                {
+                    self.arbiters.push(InsertArbiter::index(index.name()));
+                }
+            } else {
+                self.needs_implication = true;
+            }
         }
+        Ok(())
     }
-    if arbiters.is_empty() && needs_implication {
-        todo!("catalog partial-index predicate implication service");
+
+    fn finish(self) -> ConflictArbiterInference {
+        if self.arbiters.is_empty() && self.needs_implication {
+            todo!("catalog partial-index predicate implication service");
+        }
+        ConflictArbiterInference::complete(&self.arbiters)
     }
-    Ok(ConflictArbiterInference::complete(&arbiters))
 }
 
 impl CatalogNameLookup {

@@ -40,6 +40,7 @@ fn operation_and_arguments_are_retained(
 }
 
 #[rstest::rstest]
+// Timed-out types case removed in fcca84d46b8ab4421ba5ce260dedc83f543fa33c.
 #[case::typed_string("least('2'::text,1)", "min_max_incompatible_types")]
 #[case::preferred_category(r#"least('a'::text,'b'::"char")"#, "min_max_incompatible_types")]
 #[case::json("greatest('{}'::json,'{}'::json)", "min_max_not_ordered")]
@@ -190,3 +191,4 @@ fn dynamic_composite_operands_retain_their_type(
 }
 
 // Timed-out test ordered was removed in 3cc4c6b4f06d.
+// Timed-out not_ordered and unknown_identity cases removed in fcca84d46b8ab4421ba5ce260dedc83f543fa33c.

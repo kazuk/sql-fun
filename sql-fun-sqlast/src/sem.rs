@@ -359,7 +359,7 @@ pub use self::{
 pub(crate) use self::{
     alter_table::AlterObjSubCommand,
     cast::CastFunction,
-    column_constraints::ColumnConstraintCollection,
+    column_constraints::ColumnConstraintView,
     common_type::CommonType,
     conflict_info::infer_from_catalog,
     conflict_masters::{OperatorClasses, lookup_collation, lookup_operator_class},

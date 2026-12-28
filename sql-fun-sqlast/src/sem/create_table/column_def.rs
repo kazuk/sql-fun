@@ -5,7 +5,7 @@ use crate::{
     names::{ColumnName, ConstraintName, FullName as NamesFullName, TableName},
     sem::{
         AlterColumnType, AnalysisError, CatalogNameLookup, CheckConstraint,
-        CollateColumnConstraint, ColumnConstraint, ColumnConstraintCollection, ColumnDrop,
+        CollateColumnConstraint, ColumnConstraint, ColumnConstraintView, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, ConstraintAction, ConstraintNames,
         DeclarationCollation, DefaultColumnConstraint, DependencyExpression, DropDependencyKind,
         ForeignKeyColumnConstraint, GeneratedColumnConstraint, IdentityColumnConstraint,
@@ -174,7 +174,7 @@ impl ColumnDefinition {
         name: Option<&str>,
         slot: Option<usize>,
     ) -> Option<&ColumnConstraint> {
-        ColumnConstraintCollection::new(&self.constraints).find_inline_foreign_key(name, slot)
+        ColumnConstraintView::new(&self.constraints).find_inline_foreign_key(name, slot)
     }
 
     pub(super) fn survives_as_non_generated(

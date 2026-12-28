@@ -32,9 +32,9 @@ use crate::{
     sem::{AnalysisError, ColumnRename, SemanticVisitor, SemanticVisitorMut, TableExpression},
 };
 
-pub(crate) struct ColumnConstraintCollection<'a>(&'a [ColumnConstraint]);
+pub(crate) struct ColumnConstraintView<'a>(&'a [ColumnConstraint]);
 
-impl<'a> ColumnConstraintCollection<'a> {
+impl<'a> ColumnConstraintView<'a> {
     pub(crate) const fn new(constraints: &'a [ColumnConstraint]) -> Self {
         Self(constraints)
     }

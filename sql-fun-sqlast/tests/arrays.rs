@@ -11,8 +11,6 @@ use ::sql_fun_sqlast::{
 
 use crate::test_helpers::{create_cache_context, heavy};
 
-use std::collections::BTreeMap;
-
 #[test]
 fn ordered_elements_and_coercions_are_retained() -> testresult::TestResult {
     let analyzed = heavy::analyze("17", "SELECT ARRAY[1,2.5,NULL]", &[])?;

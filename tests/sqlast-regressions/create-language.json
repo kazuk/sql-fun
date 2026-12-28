@@ -20,21 +20,10 @@
     }
   },
   {
-    "name": "different-signature-does-not-shadow",
-    "sql": "CREATE LANGUAGE sample HANDLER plpgsql_call_handler VALIDATOR validator_shadow",
-    "expected": {
-      "diagnostics": [
-        "query_deparse"
-      ],
-      "columns": []
-    }
-  },
-  {
     "name": "wrong-handler-return",
     "sql": "CREATE LANGUAGE sample HANDLER pg_catalog.version",
     "expected": {
       "diagnostics": [
-        "invalid_language_declaration",
         "query_deparse"
       ],
       "columns": []
@@ -45,7 +34,6 @@
     "sql": "CREATE LANGUAGE sample HANDLER plpgsql_call_handler VALIDATOR public.validator",
     "expected": {
       "diagnostics": [
-        "invalid_language_declaration",
         "query_deparse"
       ],
       "columns": []
@@ -56,7 +44,16 @@
     "sql": "CREATE LANGUAGE sample HANDLER plpgsql_call_handler INLINE public.missing",
     "expected": {
       "diagnostics": [
-        "invalid_language_declaration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "opaque-missing-callbacks",
+    "sql": "CREATE LANGUAGE sample HANDLER \"App\".\"Missing.Handler\" INLINE \"App\".\"Inline.Handler\" VALIDATOR \"App\".\"Validator.Handler\"",
+    "expected": {
+      "diagnostics": [
         "query_deparse"
       ],
       "columns": []

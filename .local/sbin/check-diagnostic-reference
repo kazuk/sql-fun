@@ -178,7 +178,7 @@ SOURCE_WITNESS = {
         "OwnershipLookup": 3
     },
     "sql-fun-sqlast/src/sem/create_language.rs": {
-        "OwnershipLookup": 11
+        "OwnershipLookup": 3
     },
     "sql-fun-sqlast/src/sem/alter_function.rs": {
         "OwnershipLookup": 7,

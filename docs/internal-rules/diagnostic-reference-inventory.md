@@ -246,9 +246,10 @@ import binding (direct or grouped) as well as the conversion body. Its witness
 count increases from three to four solely because of the new import; no emitter
 or diagnostic classification is added.
 
-The #1246 language declaration reuses `OwnershipLookup` to retain exact
-handler, inline handler, and validator bindings. A failed lookup reports
-`invalid_language_declaration` without using the ownership diagnostic adapter.
+The #1994 language declaration retains callback names without routine lookup.
+`OwnershipLookup` remains in use for language name resolution; its three uses
+do not emit ownership diagnostics. Duplicate declarations still report
+`invalid_language_declaration` independently of the ownership adapter.
 
 The #1000 message-fragment formatter adds one `ArgumentTypeMismatch` match in
 `analysis_problem.rs`. It only describes an existing payload and does not

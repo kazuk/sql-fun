@@ -385,7 +385,7 @@ pub(crate) use self::{
         ChildRow, GeneratedSequence, InheritanceRow, InheritedDeclarations, PartitionRow, Relation,
         Strategy as PartitionStrategy,
     },
-    create_trigger::TriggerRelation,
+    create_trigger::{TriggerRelation, visit_trigger_program_references, visit_trigger_references},
     data_source::{
         DeclaredOutput, JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput,
         WildcardProjection, XmlNamespace, XmlOperand, XmlTableColumn,

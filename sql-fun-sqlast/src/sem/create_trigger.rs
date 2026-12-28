@@ -6,13 +6,11 @@ use crate::{
         BaseParseContext, bind_trigger_relation, dependency::DependencyIdentity,
         trigger_relation_name,
     },
-    names::{ColumnName, FullName, LocalName, SchemaName, TableName},
+    names::{ColumnName, FullName, LocalName, SchemaName},
     sem::{
-        ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
-        ForeignTableId, ParseContext, PartitionChild, SemAst, SemScalarExpr, SemanticVisitor,
-        SemanticVisitorMut, SourcePathWithSpan, TableId, TypeReference, ViewId,
-        problem::TriggerProblem,
-        traversal::{ColumnRenamer, RelationRenamer, optional},
+        AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename, ForeignTableId,
+        ParseContext, SemAst, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        SourcePathWithSpan, TableId, TypeReference, ViewId, problem::TriggerProblem,
     },
 };
 
@@ -40,7 +38,7 @@ impl TriggerRelation {
         }
     }
 
-    fn matches_rename(&self, rename: &ColumnRename) -> bool {
+    pub(crate) fn matches_rename(&self, rename: &ColumnRename) -> bool {
         match self {
             Self::Table(id) => rename.matches_table_id(*id),
             Self::ForeignTable(id) => rename.matches_foreign_id(*id),
@@ -374,7 +372,7 @@ pub enum TriggerEvent {
     Truncate,
 }
 impl TriggerEvent {
-    fn rename_column(&mut self, rename: &ColumnRename) {
+    pub(crate) fn rename_column(&mut self, rename: &ColumnRename) {
         if let Self::Update(columns) = self {
             for column in columns {
                 if column.found {
@@ -446,7 +444,7 @@ pub enum TriggerBody {
     Commands(Vec<SemAst>),
 }
 impl TriggerBody {
-    fn rename_relation(
+    pub(crate) fn rename_relation(
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
@@ -557,8 +555,6 @@ impl TriggerTransition {
 /// Completed CREATE TRIGGER semantics. Applying it is a separate catalog operation.
 #[derive(Debug, Clone)]
 pub struct CreateTrigger {
-    partition_parent: Option<TriggerIdentity>,
-    activation: ActivationMode,
     identity: TriggerIdentity,
     sqlite_target: Option<TriggerRelation>,
     timing: TriggerTiming,
@@ -574,128 +570,64 @@ pub struct CreateTrigger {
     dependencies: TriggerDependencies,
     source: Option<SourcePathWithSpan>,
 }
+pub(crate) fn visit_trigger_references<V: SemanticVisitor>(
+    target: Option<&TriggerRelation>,
+    constraint: Option<&TriggerConstraint>,
+    events: &[TriggerEvent],
+    predicate: Option<&SemScalarExpr>,
+    body: &TriggerBody,
+    visitor: &mut V,
+) -> Result<(), AnalysisError> {
+    if let Some(target) = target {
+        target.visit(visitor)?;
+    }
+    if let Some(constraint) = constraint
+        && let Some(relation) = &constraint.relation
+    {
+        relation.visit(visitor)?;
+    }
+    for event in events {
+        for column in event.columns() {
+            if column.found()
+                && let Some(target) = target
+            {
+                target.visit_column(column.name(), visitor)?;
+            }
+        }
+    }
+    visit_trigger_program_references(predicate, body, visitor)
+}
+
+pub(crate) fn visit_trigger_program_references<V: SemanticVisitor>(
+    predicate: Option<&SemScalarExpr>,
+    body: &TriggerBody,
+    visitor: &mut V,
+) -> Result<(), AnalysisError> {
+    if let Some(predicate) = predicate {
+        predicate.visit(visitor)?;
+    }
+    if let Some(function) = body.function_reference() {
+        visitor.schema_function(function.name())?;
+    }
+    for statement in body.statements() {
+        statement.visit_references(visitor)?;
+    }
+    Ok(())
+}
+
 impl CreateTrigger {
-    /// Direct parent of this partition trigger.
-    pub const fn partition_parent(&self) -> Option<&TriggerIdentity> {
-        self.partition_parent.as_ref()
-    }
-    pub(crate) fn clone_for_partition(&self, child: PartitionChild) -> Self {
-        let mut copy = self.clone();
-        copy.partition_parent = Some(self.identity.clone());
-        copy.identity = self.identity.clone().with_bound_relation(match child {
-            PartitionChild::Table(id) => TriggerRelation::Table(id),
-            PartitionChild::ForeignTable(id) => TriggerRelation::ForeignTable(id),
-        });
-        copy
-    }
-    /// Effective PostgreSQL activation state.
-    pub const fn activation(&self) -> ActivationMode {
-        self.activation
-    }
-
-    pub(crate) const fn set_activation(&mut self, mode: ActivationMode) {
-        self.activation = mode;
-    }
-
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(target) = self.target_binding() {
-            target.visit(visitor)?;
-        }
-        if let Some(constraint) = &self.constraint
-            && let Some(relation) = &constraint.relation
-        {
-            relation.visit(visitor)?;
-        }
-        for event in &self.events {
-            for column in event.columns() {
-                if column.found()
-                    && let Some(target) = self.target_binding()
-                {
-                    target.visit_column(column.name(), visitor)?;
-                }
-            }
-        }
-        self.visit_program_references(visitor)
-    }
-
-    pub(crate) fn visit_program_references<V: SemanticVisitor>(
-        &self,
-        visitor: &mut V,
-    ) -> Result<(), AnalysisError> {
-        if let Some(predicate) = &self.predicate {
-            predicate.visit(visitor)?;
-        }
-        if let Some(function) = self.body.function_reference() {
-            visitor.schema_function(function.name())?;
-        }
-        for statement in self.body.statements() {
-            statement.visit_references(visitor)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn drop_event_depends_on(
-        &self,
-        context: &impl ParseContext,
-        change: &ColumnDrop,
-    ) -> bool {
-        self.target(context) == Some(change.table().full_name())
-            && self
-                .events
-                .iter()
-                .any(|event| event.drop_depends_on(context, change))
-    }
-    pub(crate) fn walk_column_dependencies(
-        &mut self,
-        visitor: &mut impl SemanticVisitorMut,
-    ) -> Result<(), AnalysisError> {
-        optional(&mut self.predicate, visitor)?;
-        self.body.rename_relation(visitor)
-    }
-
-    pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
-        self.rename_column_with(rename, &mut ColumnRenamer::new(rename))
-    }
-    pub(crate) fn rename_column_with(
-        &mut self,
-        rename: &ColumnRename,
-        visitor: &mut impl SemanticVisitorMut,
-    ) -> Result<(), AnalysisError> {
-        if self
-            .target_binding()
-            .is_some_and(|target| target.matches_rename(rename))
-        {
-            for event in &mut self.events {
-                event.rename_column(rename);
-            }
-        }
-        self.walk_column_dependencies(visitor)
-    }
-
-    pub(crate) fn rename_relation(
-        &mut self,
-        old: &TableName,
-        new: &TableName,
-    ) -> Result<(), AnalysisError> {
-        let mut visitor = RelationRenamer::new(old, new);
-        if let Some(predicate) = &mut self.predicate {
-            predicate.walk(&mut visitor)?;
-        }
-        self.body.rename_relation(&mut visitor)?;
-        for name in &mut self.dependencies.relations {
-            if name == old.full_name() {
-                *name = new.full_name().clone();
-            }
-        }
-        for name in &mut self.dependencies.types {
-            if name == old.full_name() {
-                *name = new.full_name().clone();
-            }
-        }
-        Ok(())
+        visit_trigger_references(
+            self.target_binding(),
+            self.constraint(),
+            self.events(),
+            self.predicate(),
+            self.body(),
+            visitor,
+        )
     }
 
     pub(crate) fn new(
@@ -707,8 +639,6 @@ impl CreateTrigger {
         body: &TriggerBody,
     ) -> Self {
         Self {
-            partition_parent: None,
-            activation: ActivationMode::default(),
             identity: identity.clone().bind(context),
             sqlite_target: if context.dialect() == Dialect::sqlite() {
                 Some(TriggerRelation::bind(target, context))
@@ -865,6 +795,10 @@ mod test_retains_resolved_old_new_bindings_and_body_dependencies {
 }
 
 impl CreateTrigger {
+    pub(crate) const fn sqlite_target(&self) -> Option<&TriggerRelation> {
+        self.sqlite_target.as_ref()
+    }
+
     /// Resolved dependencies retained without re-running lookup.
     pub const fn dependencies(&self) -> &TriggerDependencies {
         &self.dependencies
@@ -882,15 +816,6 @@ impl CreateTrigger {
             Some(target)
         } else {
             self.identity.bound_relation()
-        }
-    }
-
-    /// Bound view that owns the trigger, when applicable.
-    pub const fn view_target(&self) -> Option<ViewId> {
-        if let Some(TriggerRelation::View(id)) = self.target_binding() {
-            Some(*id)
-        } else {
-            None
         }
     }
 
@@ -1216,6 +1141,19 @@ pub struct TriggerDependencies {
     types: Vec<FullName>,
 }
 impl TriggerDependencies {
+    pub(crate) fn rename_relation(&mut self, old: &FullName, new: &FullName) {
+        for name in &mut self.relations {
+            if name == old {
+                *name = new.clone();
+            }
+        }
+        for name in &mut self.types {
+            if name == old {
+                *name = new.clone();
+            }
+        }
+    }
+
     /// Resolved relation dependencies.
     pub fn relations(&self) -> &[FullName] {
         &self.relations
@@ -1320,7 +1258,7 @@ impl TriggerBody {
 }
 
 impl TriggerEvent {
-    fn drop_depends_on(&self, context: &impl ParseContext, change: &ColumnDrop) -> bool {
+    pub(crate) fn drop_depends_on(&self, context: &impl ParseContext, change: &ColumnDrop) -> bool {
         if let Self::Update(columns) = self {
             columns
                 .iter()

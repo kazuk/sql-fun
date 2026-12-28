@@ -1000,22 +1000,29 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
             .clear_dependency_sources(&DependencyIdentity::Rule(Arc::new(identity.clone())));
         self.inner.catalog.rules.remove(&identity, source);
     }
-    fn register_rule_with_activation(
-        mut self,
-        rule: &CreateRule,
-        preserve: bool,
-    ) -> Result<Self, AnalysisError> {
-        let rule = Rule::from_registration(rule, &self, preserve);
-        let identity = rule.identity().clone().bind_in_catalog(&self);
-        self.inner
-            .catalog
-            .register_rule_dependencies(&identity, &rule)?;
-        self.store_rule(&identity, Some(&rule));
-        Ok(self)
+    fn register_rule(self, rule: &CreateRule) -> Result<Self, AnalysisError> {
+        let installed = Rule::from_definition(rule, &self);
+        self.register_installed_rule(&installed)
+    }
+
+    fn register_rule_replacement(self, rule: &CreateRule) -> Result<Self, AnalysisError> {
+        let installed = Rule::from_replacement(rule, &self);
+        self.register_installed_rule(&installed)
     }
 
     fn store_rule_view(&mut self, target: &FullName, view: &View) {
         self.inner.catalog.insert_view(target, view);
+    }
+}
+
+impl SchemaFileContext {
+    fn register_installed_rule(mut self, rule: &Rule) -> Result<Self, AnalysisError> {
+        let identity = rule.identity().clone().bind_in_catalog(&self);
+        self.inner
+            .catalog
+            .register_rule_dependencies(&identity, rule)?;
+        self.store_rule(&identity, Some(rule));
+        Ok(self)
     }
 }
 

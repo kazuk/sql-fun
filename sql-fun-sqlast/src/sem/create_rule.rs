@@ -35,6 +35,16 @@ impl RuleIdentity {
             ),
         }
     }
+    fn walk_reference<V: SemanticVisitorMut>(&self, visitor: &mut V) {
+        if let Some(id) = self.view_id() {
+            visitor.view_identity(id);
+        } else if let Some(id) = self.table_id() {
+            visitor.table_identity(id);
+        } else if let Some(target) = self.target() {
+            visitor.relation_identity(target);
+        }
+    }
+
     pub(crate) fn bind(self, context: &impl ParseContext) -> Self {
         self.bind_in_catalog(context)
     }
@@ -556,13 +566,7 @@ pub(crate) fn walk_rule<V: SemanticVisitorMut>(
     actions: &mut [SemAst],
     visitor: &mut V,
 ) -> Result<(), AnalysisError> {
-    if let Some(id) = identity.view_id() {
-        visitor.view_identity(id);
-    } else if let Some(id) = identity.table_id() {
-        visitor.table_identity(id);
-    } else if let Some(target) = identity.target() {
-        visitor.relation_identity(target);
-    }
+    identity.walk_reference(visitor);
     if let Some(predicate) = predicate {
         predicate.walk(visitor)?;
     }

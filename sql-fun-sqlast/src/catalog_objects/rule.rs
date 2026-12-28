@@ -39,13 +39,9 @@ impl Rule {
         }
     }
 
-    pub(crate) fn from_registration(
-        definition: &CreateRule,
-        context: &impl ParseContext,
-        preserve: bool,
-    ) -> Self {
+    pub(crate) fn from_replacement(definition: &CreateRule, context: &impl ParseContext) -> Self {
         let mut rule = Self::from_definition(definition, context);
-        if preserve && let Some(existing) = context.rule(definition.identity()) {
+        if let Some(existing) = context.rule(definition.identity()) {
             rule.set_activation(existing.activation());
         }
         rule

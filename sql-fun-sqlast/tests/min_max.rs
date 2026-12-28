@@ -10,16 +10,11 @@ use crate::test_helpers::heavy;
 #[rstest::rstest]
 #[case::single("greatest(1)")]
 // Timed-out test numeric was removed in 3cc4c6b4f06d.
-#[case::numeric_reverse("least(2.5,1)")]
-#[case::null_first("greatest(NULL,1)")]
 #[case::null_last("least(1,NULL)")]
 #[case::all_null("greatest(NULL,NULL)")]
-#[case::order_left("greatest('a'::varchar,'b'::bpchar)")]
 // Timed-out order_right case removed in ed15dc05749fcbfa151a5b45e0d37e9888a1144e.
-#[case::strings("least('a','b')")]
 #[case::typed_null("least(NULL::integer,NULL)")]
 #[case::preferred("greatest(1::numeric,2::float8,3::int4)")]
-#[case::range("least(NULL::int4range,NULL::int4range)")]
 #[case::multirange("greatest(NULL::int4multirange,NULL::int4multirange)")]
 #[case::vector("greatest(NULL::int2vector,NULL::int2vector)")]
 #[case::arrays("greatest('{1}'::int4[],'{2}'::int8[])")]

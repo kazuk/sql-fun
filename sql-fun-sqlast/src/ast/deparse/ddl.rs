@@ -137,28 +137,45 @@ impl SqlEmit for Function {
         });
         self.name.emit(writer)?;
         writer.sql("(");
+        self.emit_parameters(writer, false)?;
+        writer.sql(")");
+        self.emit_return_clause(writer)?;
+        for option in &self.options {
+            writer.sql(" ");
+            option.emit(writer)?;
+        }
+        if let Some(body) = &self.body {
+            writer.sql(" ");
+            body.emit(writer)?;
+        }
+        Ok(())
+    }
+}
+
+impl Function {
+    fn has_table_parameters(&self) -> bool {
+        self.parameters.iter().any(FunctionParameter::is_table)
+    }
+
+    fn emit_parameters(&self, writer: &mut SqlWriter, table: bool) -> Result<(), DeparseError> {
         let mut separator = "";
         for parameter in &self.parameters {
-            if !parameter.mode.is_table() {
+            if parameter.is_table() == table {
                 writer.sql(separator);
                 parameter.emit(writer)?;
                 separator = ", ";
             }
         }
-        writer.sql(")");
+        Ok(())
+    }
+
+    fn emit_return_clause(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.has_table_parameters() {
             if self.procedure {
                 return writer.invalid("CREATE PROCEDURE", "procedure cannot return a table");
             }
             writer.sql(" RETURNS TABLE (");
-            let mut separator = "";
-            for parameter in &self.parameters {
-                if parameter.mode.is_table() {
-                    writer.sql(separator);
-                    parameter.emit(writer)?;
-                    separator = ", ";
-                }
-            }
+            self.emit_parameters(writer, true)?;
             writer.sql(")");
         } else if let Some(result_type) = &self.result_type {
             if self.procedure {
@@ -167,14 +184,6 @@ impl SqlEmit for Function {
             }
             writer.sql(" RETURNS ");
             result_type.emit(writer)?;
-        }
-        for option in &self.options {
-            writer.sql(" ");
-            option.emit(writer)?;
-        }
-        if let Some(body) = &self.body {
-            writer.sql(" ");
-            body.emit(writer)?;
         }
         Ok(())
     }
@@ -249,12 +258,6 @@ mod test_ddl_families {
         assert!(emitted.contains("search_path"), "{emitted}");
         assert!(emitted.contains("BEGIN ATOMIC RETURN"), "{emitted}");
         assert!(emitted.contains(" + 1"), "{emitted}");
-    }
-}
-
-impl Function {
-    fn has_table_parameters(&self) -> bool {
-        self.parameters.iter().any(FunctionParameter::is_table)
     }
 }
 

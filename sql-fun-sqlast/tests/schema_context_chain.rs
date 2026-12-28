@@ -59,6 +59,8 @@ fn missing_from_relation_reports_a_recoverable_problem(
     Ok(())
 }
 
+// Timed-out dependent_view_keeps_missing_relation_problem_after_provider_is_loaded
+// removed in 4fc250efedb1b53683d90f35cbdf6dd094ca29fe.
 #[test]
 fn dependent_file_reports_named_missing_domain_base_before_its_provider()
 -> Result<(), Box<dyn std::error::Error>> {

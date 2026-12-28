@@ -199,6 +199,29 @@ pub enum OwnershipIdentity {
     Legacy(OwnershipIdentityLegacy),
 }
 
+#[cfg(test)]
+mod test_ownership_identity_serialization {
+    use crate::{ast::ObjectKind, names::FullName, sem::OwnershipIdentity};
+
+    #[test]
+    fn legacy_identity_preserves_serialized_shape() {
+        let identity = OwnershipIdentity::with_arguments(
+            ObjectKind::FUNCTION,
+            &FullName::with_schema("public", "f"),
+            &[],
+        );
+        let OwnershipIdentity::Legacy(legacy) = &identity else {
+            panic!("expected a routine identity")
+        };
+        let encoded = ::serde_json::to_value(legacy).unwrap();
+        assert_eq!(::serde_json::to_value(&identity).unwrap(), encoded);
+        assert_eq!(
+            ::serde_json::from_value::<OwnershipIdentity>(encoded).unwrap(),
+            identity
+        );
+    }
+}
+
 impl OwnershipIdentity {
     pub(crate) const fn text_search_parser(id: TextSearchParserId) -> Self {
         Self::TextSearchParser(id)
@@ -459,6 +482,43 @@ impl OwnershipIdentityLegacy {
     }
 }
 
+impl OwnershipIdentityLegacy {
+    fn fmt_name(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.kind == ObjectKind::OPERATOR {
+            if let Some(catalog) = self.name.catalog() {
+                write!(f, "{}.", catalog.canonical())?;
+            }
+            if let Some(schema) = self.name.schema() {
+                write!(f, "{}.", schema.canonical())?;
+            }
+            f.write_str(self.name.name().as_str())?;
+        } else {
+            write!(f, "{}", self.name)?;
+        }
+        Ok(())
+    }
+
+    fn fmt_arguments(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(arguments) = &self.arguments {
+            f.write_str("(")?;
+            for (index, argument) in arguments.iter().enumerate() {
+                if index > 0 {
+                    f.write_str(", ")?;
+                }
+                if let Some(ty) = argument {
+                    write!(f, "{ty}")?;
+                } else if self.kind == ObjectKind::OPERATOR {
+                    f.write_str("NONE")?;
+                } else {
+                    f.write_str("unresolved type")?;
+                }
+            }
+            f.write_str(")")?;
+        }
+        Ok(())
+    }
+}
+
 impl std::fmt::Display for OwnershipIdentityLegacy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.kind == ObjectKind::TRANSFORM
@@ -481,33 +541,8 @@ impl std::fmt::Display for OwnershipIdentityLegacy {
             return write!(f, "cast ({source} AS {target})");
         }
         write!(f, "{} ", OwnershipIdentity::owner_kind_label(self.kind))?;
-        if self.kind == ObjectKind::OPERATOR {
-            if let Some(catalog) = self.name.catalog() {
-                write!(f, "{}.", catalog.canonical())?;
-            }
-            if let Some(schema) = self.name.schema() {
-                write!(f, "{}.", schema.canonical())?;
-            }
-            f.write_str(self.name.name().as_str())?;
-        } else {
-            write!(f, "{}", self.name)?;
-        }
-        if let Some(arguments) = &self.arguments {
-            f.write_str("(")?;
-            for (index, argument) in arguments.iter().enumerate() {
-                if index > 0 {
-                    f.write_str(", ")?;
-                }
-                if let Some(ty) = argument {
-                    write!(f, "{ty}")?;
-                } else if self.kind == ObjectKind::OPERATOR {
-                    f.write_str("NONE")?;
-                } else {
-                    f.write_str("unresolved type")?;
-                }
-            }
-            f.write_str(")")?;
-        }
+        self.fmt_name(f)?;
+        self.fmt_arguments(f)?;
         if let Some(method) = &self.access_method {
             write!(f, " USING {}", method)?;
         }
@@ -517,29 +552,7 @@ impl std::fmt::Display for OwnershipIdentityLegacy {
 
 #[cfg(test)]
 mod identity_display_tests {
-    use crate::{
-        ast::ObjectKind,
-        names::FullName,
-        sem::{OwnershipIdentity, PgBuiltInType},
-    };
-
-    #[test]
-    fn legacy_identity_preserves_serialized_shape() {
-        let identity = OwnershipIdentity::with_arguments(
-            ObjectKind::FUNCTION,
-            &FullName::with_schema("public", "f"),
-            &[],
-        );
-        let OwnershipIdentity::Legacy(legacy) = &identity else {
-            panic!("expected a routine identity")
-        };
-        let encoded = ::serde_json::to_value(legacy).unwrap();
-        assert_eq!(::serde_json::to_value(&identity).unwrap(), encoded);
-        assert_eq!(
-            ::serde_json::from_value::<OwnershipIdentity>(encoded).unwrap(),
-            identity
-        );
-    }
+    use crate::{ast::ObjectKind, names::FullName, sem::PgBuiltInType};
 
     #[test]
     fn preserves_omitted_and_explicit_signatures() {

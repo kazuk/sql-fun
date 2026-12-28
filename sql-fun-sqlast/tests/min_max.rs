@@ -45,6 +45,7 @@ fn operation_and_arguments_are_retained(
 #[case::typed_string("least('2'::text,1)", "min_max_incompatible_types")]
 #[case::preferred_category(r#"least('a'::text,'b'::"char")"#, "min_max_incompatible_types")]
 #[case::json("greatest('{}'::json,'{}'::json)", "min_max_not_ordered")]
+// The timed-out parameter_json case was removed in 55e4ee1a3a69d8ba2a184f11e3300af0c5968667.
 #[case::parameter_json_reverse("least('{}'::json,$1)", "min_max_not_ordered")]
 #[case::parameter_json_array("least($1,'{}'::json[])", "min_max_not_ordered")]
 #[case::dynamic_left("greatest(pg_control_system(),1)", "min_max_incompatible_types")]

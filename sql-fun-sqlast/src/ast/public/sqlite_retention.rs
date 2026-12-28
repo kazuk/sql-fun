@@ -133,6 +133,32 @@ struct SqliteTypeRetainer<'a> {
     spans: std::slice::Iter<'a, TypeSpan>,
 }
 
+struct SqliteAssignmentCopies<'a>(&'a mut [Assignment]);
+
+impl SqliteAssignmentCopies<'_> {
+    fn retain_sources(&mut self, retained: &Expr, width: usize) -> Result<(), AnalysisError> {
+        for (offset, assignment) in self.0.iter_mut().enumerate().skip(1) {
+            let data = if let Some(value) = assignment.value.as_mut() {
+                value.multi_assignment_data_mut()
+            } else {
+                None
+            };
+            let Some((source, column, columns)) = data else {
+                return Err(AnalysisError::unexpected_input_error(
+                    "inconsistent SQLite multi-column assignment group",
+                ));
+            };
+            if column as usize != offset + 1 || columns as usize != width {
+                return Err(AnalysisError::unexpected_input_error(
+                    "inconsistent SQLite multi-column assignment positions",
+                ));
+            }
+            *source = retained.clone();
+        }
+        Ok(())
+    }
+}
+
 impl SqliteTypeRetainer<'_> {
     fn list<T: RetainSqliteTypes>(&mut self, nodes: &mut [T]) -> Result<(), AnalysisError> {
         for node in nodes {
@@ -220,24 +246,7 @@ impl SqliteTypeRetainer<'_> {
                     "incomplete SQLite multi-column assignment group",
                 ));
             };
-            for (offset, assignment) in group.iter_mut().enumerate().skip(1) {
-                let data = if let Some(value) = assignment.value.as_mut() {
-                    value.multi_assignment_data_mut()
-                } else {
-                    None
-                };
-                let Some((source, column, columns)) = data else {
-                    return Err(AnalysisError::unexpected_input_error(
-                        "inconsistent SQLite multi-column assignment group",
-                    ));
-                };
-                if column as usize != offset + 1 || columns as usize != width {
-                    return Err(AnalysisError::unexpected_input_error(
-                        "inconsistent SQLite multi-column assignment positions",
-                    ));
-                }
-                *source = retained.clone();
-            }
+            SqliteAssignmentCopies(group).retain_sources(&retained, width)?;
             position = end;
         }
         Ok(())

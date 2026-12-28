@@ -852,6 +852,7 @@ mod type_rename_tests {
     }
 
     #[rstest::rstest]
+    // Timed-out range case removed in 39d23cc8de8ff55b0a6e3887059f6bf7834408dd.
     #[case::multirange("int4multirange", false, true)]
     fn range_family_classification_survives_catalog_binding(
         #[case] name: &str,

@@ -37,7 +37,7 @@ impl ForeignAlterAnalysis {
         &self,
         context: &mut impl ParseContext,
         reason: ForeignAlterProblem,
-    ) -> Result<Result<T, ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<Option<T>, AnalysisError> {
         report_and_reject(context, &self.source_name, reason)
     }
 
@@ -73,14 +73,14 @@ impl ForeignOptionRequest {
         option: &GenericOption,
         table: &ForeignAlterAnalysis,
         context: &mut impl ParseContext,
-    ) -> Result<Result<Self, ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<Option<Self>, AnalysisError> {
         if matches!(option.action(), GenericAction::Drop) {
-            return Ok(Ok(Self::Drop(column, option.name().to_owned())));
+            return Ok(Some(Self::Drop(column, option.name().to_owned())));
         }
         let Some(value) = option.fdw_option() else {
             return table.reject(context, ForeignAlterProblem::option_value(option.name()));
         };
-        Ok(Ok(match option.action() {
+        Ok(Some(match option.action() {
             GenericAction::Add | GenericAction::Unspecified => Self::Add(column, value),
             GenericAction::Set => Self::Set(column, value),
             GenericAction::Drop => unreachable!(),
@@ -93,7 +93,7 @@ impl ForeignAlterAnalysis {
         &mut self,
         request: ForeignOptionRequest,
         context: &mut impl ParseContext,
-    ) -> Result<Result<ForeignOptionChange, ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<Option<ForeignOptionChange>, AnalysisError> {
         let (column, name) = match &request {
             ForeignOptionRequest::Add(column, value) | ForeignOptionRequest::Set(column, value) => {
                 (column.clone(), value.name().to_owned())
@@ -122,7 +122,7 @@ impl ForeignAlterAnalysis {
             (_, None) => return self.reject(context, ForeignAlterProblem::missing_option(&name)),
         };
         self.table.apply_option_change(&change);
-        Ok(Ok(change))
+        Ok(Some(change))
     }
 }
 
@@ -343,18 +343,18 @@ impl ForeignActions {
         Ok(())
     }
 
-    fn partition_problem(
+    fn rejects_partition_change(
         &self,
         table: &ForeignAlterAnalysis,
         context: &mut impl ParseContext,
-    ) -> Result<Option<ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<bool, AnalysisError> {
         let Some(parent) = table.partition_parent() else {
-            return Ok(None);
+            return Ok(false);
         };
         if self.iter().any(ForeignAction::changes_partition_structure) {
             let problem = ForeignAlterProblem::partition();
             report_foreign_problem(context, &table.source_name, &problem)?;
-            return Ok(Some(problem));
+            return Ok(true);
         }
         if self.iter().any(ForeignAction::changes_inherited_constraint)
             && let Some(reason) =
@@ -368,15 +368,15 @@ impl ForeignActions {
             };
             let problem = ForeignAlterProblem::parent(key, reason);
             report_foreign_problem(context, &table.source_name, &problem)?;
-            return Ok(Some(problem));
+            return Ok(true);
         }
-        Ok(None)
+        Ok(false)
     }
     fn stage(
         ast: &AlterRelation,
         table: &mut ForeignAlterAnalysis,
         context: &mut impl ParseContext,
-    ) -> Result<Result<Self, ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<Option<Self>, AnalysisError> {
         let mut commands = ast.commands().iter().enumerate().collect::<Vec<_>>();
         commands.sort_by_key(|(_, c)| AlterPass::postgres(c));
         let mut actions = Vec::new();
@@ -387,26 +387,26 @@ impl ForeignActions {
                 && matches!(c.operation(), AlterOperation::AddColumn)
             {
                 match table.declare_field(c, context)? {
-                    Ok(ForeignColumnDeclaration::Skipped(skip)) => {
+                    Some(ForeignColumnDeclaration::Skipped(skip)) => {
                         actions.push((index, skip));
                         steps.push(ForeignApplyStep::Apply(index));
                     }
-                    Ok(ForeignColumnDeclaration::Declared(declaration)) => {
+                    Some(ForeignColumnDeclaration::Declared(declaration)) => {
                         pending.push((
                             index,
                             PendingForeignCommand::AddColumn(c, Box::new(declaration)),
                         ));
                         steps.push(ForeignApplyStep::Declare(index));
                     }
-                    Err(reason) => return Ok(Err(reason)),
+                    None => return Ok(None),
                 }
             } else if AlterPass::postgres(command) < AlterPass::Declare {
                 match command.stage(table, context)? {
-                    Ok(action) => {
+                    Some(action) => {
                         actions.push((index, action));
                         steps.push(ForeignApplyStep::Apply(index));
                     }
-                    Err(reason) => return Ok(Err(reason)),
+                    None => return Ok(None),
                 }
             } else {
                 pending.push((index, PendingForeignCommand::Command(command)));
@@ -420,15 +420,15 @@ impl ForeignActions {
                 }
             };
             match result {
-                Ok(action) => {
+                Some(action) => {
                     actions.push((index, action));
                     steps.push(ForeignApplyStep::Apply(index));
                 }
-                Err(reason) => return Ok(Err(reason)),
+                None => return Ok(None),
             }
         }
         actions.sort_by_key(|(index, _)| *index);
-        Ok(Ok(Self(
+        Ok(Some(Self(
             actions.into_iter().map(|(_, action)| action).collect(),
             Vec::new(),
             steps.into(),
@@ -496,8 +496,8 @@ pub enum AlterForeignTable {
     Apply(ForeignTableTarget, ForeignActions),
     /// Missing target with IF EXISTS.
     Skip(FullName),
-    /// Failed statement, with any bound target and the failure reason.
-    Reject(FullName, Option<ForeignTableId>, ForeignAlterProblem),
+    /// Failed statement, with any bound target.
+    Reject(FullName, Option<ForeignTableId>),
 }
 
 impl AlterForeignTable {
@@ -570,9 +570,8 @@ impl AlterForeignTable {
         if table.table.name() != &name {
             table.table.rebind_name(name.clone());
         }
-        let mut actions = match ForeignActions::stage(ast, &mut table, context)? {
-            Ok(actions) => actions,
-            Err(reason) => return Ok(Self::Reject(name, Some(table.id()), reason)),
+        let Some(mut actions) = ForeignActions::stage(ast, &mut table, context)? else {
+            return Ok(Self::Reject(name, Some(table.id())));
         };
         if RelationAlteration::local_not_null(
             ast,
@@ -582,30 +581,23 @@ impl AlterForeignTable {
         {
             table.exclude_required_children(previous, &mut actions);
         }
-        let mut failure = None;
+        let mut failed = false;
         table.table.bind_for_alter_analysis(
             context,
             actions.column_rename(),
             &mut |context, problem| {
-                if failure.is_none() {
+                if !failed {
                     report_foreign_problem(context, &name, &problem)?;
-                    failure = Some(problem);
+                    failed = true;
                 }
                 Ok(())
             },
         )?;
-        if let Some(problem) = failure {
-            return Ok(Self::Reject(name, Some(table.id()), problem));
-        }
-        if let Some(problem) = actions.partition_problem(&table, context)? {
-            return Ok(Self::Reject(name, Some(table.id()), problem));
+        if failed || actions.rejects_partition_change(&table, context)? {
+            return Ok(Self::Reject(name, Some(table.id())));
         }
         if context.analysis_state().has_problems() || context.parameter_inference_needed() {
-            return Ok(Self::Reject(
-                name,
-                Some(table.id()),
-                ForeignAlterProblem::invalid_action(),
-            ));
+            return Ok(Self::Reject(name, Some(table.id())));
         }
         actions.bind_new_expressions(&table.table)?;
         Ok(Self::Apply(
@@ -623,7 +615,7 @@ mod test_rejected_statement_preserves_catalog {
     use crate::{
         context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
-        sem::{AlterForeignTable, ForeignAlterProblem, SemAst},
+        sem::{AlterForeignTable, AnalysisProblem, SemAst},
         test_helpers::{apply_ownership_sql, foreign_schema},
     };
     #[test]
@@ -642,7 +634,12 @@ mod test_rejected_statement_preserves_catalog {
         )?
         .into_parts();
         assert!(
-            matches!(ast,SemAst::AlterForeignTable(change) if matches!(*change,AlterForeignTable::Reject(_,Some(id),ForeignAlterProblem::Partition) if id==original.id()))
+            matches!(ast,SemAst::AlterForeignTable(change) if matches!(*change,AlterForeignTable::Reject(_,Some(id)) if id==original.id()))
+        );
+        assert_eq!(context.problems().len(), 1);
+        assert!(
+            matches!(&context.problems()[0], AnalysisProblem::QueryAnalysis(problem)
+            if problem.message() == format!("cannot alter foreign table {key}: cannot change inherited columns or parents of a foreign partition"))
         );
         let table = context.foreign_table(&key).unwrap();
         assert_eq!(table.partition_parent(), original.partition_parent());
@@ -677,10 +674,12 @@ mod test_rejected_statement_preserves_catalog {
         let SemAst::AlterForeignTable(change) = statement else {
             panic!("expected foreign alteration")
         };
-        assert!(
-            matches!(*change, AlterForeignTable::Reject(_,Some(target),ForeignAlterProblem::DuplicateOption(ref name)) if target == id && name == "x")
-        );
+        assert!(matches!(*change, AlterForeignTable::Reject(_,Some(target)) if target == id));
         assert_eq!(context.problems().len(), 1);
+        assert!(
+            matches!(&context.problems()[0], AnalysisProblem::QueryAnalysis(problem)
+            if problem.message() == format!("cannot alter foreign table {key}: option x already exists"))
+        );
         let table = context.foreign_table(&key).unwrap();
         assert_eq!(table.id(), id);
         assert_eq!(table.options()[0].value(), "one");
@@ -697,9 +696,9 @@ pub(in crate::sem) fn report_and_reject<T>(
     context: &mut impl ParseContext,
     name: &FullName,
     reason: ForeignAlterProblem,
-) -> Result<Result<T, ForeignAlterProblem>, AnalysisError> {
+) -> Result<Option<T>, AnalysisError> {
     report_foreign_problem(context, name, &reason)?;
-    Ok(Err(reason))
+    Ok(None)
 }
 
 fn report_foreign_problem(
@@ -721,7 +720,7 @@ impl AlterForeignTable {
         reason: ForeignAlterProblem,
     ) -> Result<Self, AnalysisError> {
         report_foreign_problem(context, &name, &reason)?;
-        Ok(Self::Reject(name, id, reason))
+        Ok(Self::Reject(name, id))
     }
 }
 
@@ -774,7 +773,7 @@ impl ForeignAlterAnalysis {
             return self.reject(context, ForeignAlterProblem::invalid_owner());
         }
         self.table.set_owner(&owner);
-        Ok(Ok(ForeignAction::owner(owner)))
+        Ok(Some(ForeignAction::owner(owner)))
     }
 
     fn move_to(
@@ -803,7 +802,7 @@ impl ForeignAlterAnalysis {
             );
         }
         let old = self.table.rebind_name(destination.clone());
-        Ok(Ok(ForeignAction::relocate(old, destination)))
+        Ok(Some(ForeignAction::relocate(old, destination)))
     }
 }
 
@@ -849,12 +848,11 @@ impl ForeignAlterAnalysis {
             return self.reject(context, ForeignAlterProblem::duplicate_column(&new));
         }
         self.table.rename_column(&rename);
-        Ok(Ok(ForeignAction::rename(rename)))
+        Ok(Some(ForeignAction::rename(rename)))
     }
 }
 
-pub(in crate::sem) type ActionResult =
-    Result<Result<ForeignAction, ForeignAlterProblem>, AnalysisError>;
+pub(in crate::sem) type ActionResult = Result<Option<ForeignAction>, AnalysisError>;
 
 impl ForeignAction {
     const fn changes_partition_structure(&self) -> bool {
@@ -984,7 +982,7 @@ impl ForeignAction {
         if !change.can_apply() {
             return report_and_reject(context, target, ForeignAlterProblem::trigger_activation());
         }
-        Ok(Ok(Self::Activation(change)))
+        Ok(Some(Self::Activation(change)))
     }
 }
 
@@ -1060,7 +1058,7 @@ impl ForeignTableOperation for AlterOperation {
             }
             _ => table.reject(context, ForeignAlterProblem::unsupported(c)),
         }?;
-        if let Ok(action) = &action
+        if let Some(action) = &action
             && (matches!(
                 self,
                 Self::AlterColumnType | Self::ColumnDefault | Self::SetExpression
@@ -1086,16 +1084,16 @@ impl ForeignAlterAnalysis {
         for option in options {
             let request =
                 match ForeignOptionRequest::from_option(column.clone(), option, self, context)? {
-                    Ok(value) => value,
-                    Err(error) => return Ok(Err(error)),
+                    Some(value) => value,
+                    None => return Ok(None),
                 };
             match self.stage_option(request, context)? {
-                Ok(change) => changes.push(change),
-                Err(error) => return Ok(Err(error)),
+                Some(change) => changes.push(change),
+                None => return Ok(None),
             }
         }
 
-        Ok(Ok(ForeignAction::options(changes)))
+        Ok(Some(ForeignAction::options(changes)))
     }
 }
 
@@ -1122,7 +1120,7 @@ impl ForeignAlterAnalysis {
         }
         let action = ForeignAction::enforcement(flags.name().clone(), enforced);
         self.table.apply_action(&action, context)?;
-        Ok(Ok(action))
+        Ok(Some(action))
     }
     fn change_named(
         &mut self,
@@ -1136,10 +1134,10 @@ impl ForeignAlterAnalysis {
                 ForeignAction::validate(c.name().clone())
             };
             self.table.apply_action(&action, context)?;
-            return Ok(Ok(action));
+            return Ok(Some(action));
         }
         if c.missing_ok() {
-            return Ok(Ok(ForeignAction::skip_constraint(c.name().clone())));
+            return Ok(Some(ForeignAction::skip_constraint(c.name().clone())));
         }
         self.reject(context, ForeignAlterProblem::missing_constraint(c.name()))
     }
@@ -1185,7 +1183,7 @@ impl ForeignParent {
         command: &PostgresAlterCommand,
         context: &mut impl ParseContext,
         target: &FullName,
-    ) -> Result<Result<Self, ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<Option<Self>, AnalysisError> {
         let AlterDefinition::Relation(parent) = command.definition() else {
             return AnalysisError::raise_unexpected_none("parent relation");
         };
@@ -1193,7 +1191,7 @@ impl ForeignParent {
         let Some(id) = InheritanceChange::resolve(&name, context) else {
             return report_and_reject(context, target, ForeignAlterProblem::missing_parent(&name));
         };
-        Ok(Ok(Self { name, id }))
+        Ok(Some(Self { name, id }))
     }
 }
 impl ForeignAlterAnalysis {
@@ -1203,8 +1201,8 @@ impl ForeignAlterAnalysis {
         context: &mut impl ParseContext,
     ) -> ActionResult {
         let parent = match ForeignParent::resolve(command, context, &self.source_name)? {
-            Ok(parent) => parent,
-            Err(problem) => return Ok(Err(problem)),
+            Some(parent) => parent,
+            None => return Ok(None),
         };
         if self.table.parents().contains(&parent.id) {
             return self.reject(context, ForeignAlterProblem::inheritance(&parent.name));
@@ -1215,7 +1213,7 @@ impl ForeignAlterAnalysis {
             return self.reject(context, ForeignAlterProblem::parent(&parent.name, reason));
         }
         self.table.attach_parent(&parent.id);
-        Ok(Ok(ForeignAction::attach(parent.id)))
+        Ok(Some(ForeignAction::attach(parent.id)))
     }
 }
 #[cfg(test)]
@@ -1246,13 +1244,13 @@ impl ForeignAlterAnalysis {
         context: &mut impl ParseContext,
     ) -> ActionResult {
         let parent = match ForeignParent::resolve(command, context, &self.source_name)? {
-            Ok(parent) => parent,
-            Err(problem) => return Ok(Err(problem)),
+            Some(parent) => parent,
+            None => return Ok(None),
         };
         let Some(removed) = self.table.detach_parent(&parent.id, context) else {
             return self.reject(context, ForeignAlterProblem::inheritance(&parent.name));
         };
-        Ok(Ok(ForeignAction::detach(removed)))
+        Ok(Some(ForeignAction::detach(removed)))
     }
 }
 
@@ -1298,7 +1296,7 @@ impl ForeignAlterAnalysis {
             None,
         );
         let check = analyze_foreign_check(syntax, context, &scope, &mut self.table)?;
-        Ok(Ok(ForeignAction::check(check)))
+        Ok(Some(ForeignAction::check(check)))
     }
     fn set_storage(
         &mut self,
@@ -1336,7 +1334,7 @@ impl ForeignAlterAnalysis {
             Some(storage)
         };
         self.table.set_column_storage(&name, storage);
-        Ok(Ok(ForeignAction::storage(name, storage)))
+        Ok(Some(ForeignAction::storage(name, storage)))
     }
 }
 
@@ -1369,16 +1367,16 @@ impl ForeignAlterAnalysis {
         &mut self,
         c: &PostgresAlterCommand,
         context: &mut impl ParseContext,
-    ) -> Result<Result<ForeignColumnDeclaration, ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<Option<ForeignColumnDeclaration>, AnalysisError> {
         let AlterDefinition::Column(column, options) = c.definition() else {
             return AnalysisError::raise_unexpected_none("added column");
         };
         let name = ColumnName::from(column.name().as_str());
         if self.table.columns().get_column_def(&name).is_some() {
             if c.missing_ok() {
-                return Ok(Ok(ForeignColumnDeclaration::Skipped(ForeignAction::skip(
-                    name,
-                ))));
+                return Ok(Some(ForeignColumnDeclaration::Skipped(
+                    ForeignAction::skip(name),
+                )));
             }
             return self.reject(context, ForeignAlterProblem::duplicate_column(&name));
         }
@@ -1394,7 +1392,7 @@ impl ForeignAlterAnalysis {
             return self.reject(context, ForeignAlterProblem::column_type(&name));
         }
         self.table.declare_column(&name, &declaration, options);
-        Ok(Ok(ForeignColumnDeclaration::Declared(declaration)))
+        Ok(Some(ForeignColumnDeclaration::Declared(declaration)))
     }
 }
 
@@ -1453,7 +1451,7 @@ impl ForeignAlterAnalysis {
             )?);
         }
         self.table.finish_column(&def, &[])?;
-        Ok(Ok(ForeignAction::add(declaration, &def, options, checks)))
+        Ok(Some(ForeignAction::add(declaration, &def, options, checks)))
     }
 }
 
@@ -1517,7 +1515,7 @@ impl ForeignAlterAnalysis {
     ) -> ActionResult {
         let binding = self.table.columns().get_column_def(&name);
         if ColumnDrop::skips_missing(binding, c.missing_ok()) {
-            return Ok(Ok(ForeignAction::skip(name)));
+            return Ok(Some(ForeignAction::skip(name)));
         }
         if binding.is_none() {
             return self.reject(context, ForeignAlterProblem::missing_column(&name));
@@ -1554,7 +1552,7 @@ impl ForeignAlterAnalysis {
             return self.reject(context, ForeignAlterProblem::dependents(&name));
         };
         self.table.remove_columns(&names)?;
-        Ok(Ok(ForeignAction::drop_columns(names, removals)))
+        Ok(Some(ForeignAction::drop_columns(names, removals)))
     }
 }
 

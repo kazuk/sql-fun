@@ -253,12 +253,12 @@ impl AlterColumnAttributes {
             return report_and_reject(context, target_name, ForeignAlterProblem::attribute(&name));
         }
         if change.skips_missing_expression() {
-            return Ok(Ok(ForeignAction::skip(name)));
+            return Ok(Some(ForeignAction::skip(name)));
         }
         if let Some(value) = action.not_null_value() {
-            return Ok(Ok(ForeignAction::nullability(name, value)));
+            return Ok(Some(ForeignAction::nullability(name, value)));
         }
-        Ok(Ok(ForeignAction::setting(
+        Ok(Some(ForeignAction::setting(
             AlterObjSubCommand::column_attributes(&change),
         )))
     }

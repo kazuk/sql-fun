@@ -50,14 +50,15 @@ impl TextSearchParserDefinition {
         &self.name
     }
 
-    /// Exact callback identities, in declaration-role order.
-    pub fn callbacks(&self) -> impl Iterator<Item = &OwnershipIdentity> {
-        self.callbacks.values()
+    pub(crate) const fn callback_bindings(
+        &self,
+    ) -> &BTreeMap<TextSearchParserCallbackKind, OwnershipIdentity> {
+        &self.callbacks
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum TextSearchParserCallbackKind {
+pub(crate) enum TextSearchParserCallbackKind {
     Start,
     GetToken,
     End,

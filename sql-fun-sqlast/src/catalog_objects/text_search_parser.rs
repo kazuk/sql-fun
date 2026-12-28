@@ -1,8 +1,14 @@
 //! Installed PostgreSQL text search parsers.
 
+use std::collections::BTreeMap;
+
 use crate::{
+    context::ParseContext,
     names::FullName,
-    sem::{OwnershipIdentity, TextSearchParserDefinition, TextSearchParserId},
+    sem::{
+        OwnershipIdentity, TextSearchParserCallbackKind, TextSearchParserDefinition,
+        TextSearchParserId,
+    },
 };
 
 /// A text search parser installed in the catalog.
@@ -10,15 +16,18 @@ use crate::{
 pub struct TextSearchParser {
     id: TextSearchParserId,
     name: FullName,
-    definition: TextSearchParserDefinition,
+    callbacks: BTreeMap<TextSearchParserCallbackKind, OwnershipIdentity>,
 }
 
 impl TextSearchParser {
-    pub(crate) fn from_definition(definition: &TextSearchParserDefinition) -> Self {
+    pub(crate) fn from_definition(
+        definition: &TextSearchParserDefinition,
+        _context: &impl ParseContext,
+    ) -> Self {
         Self {
             id: TextSearchParserId::allocate(),
             name: definition.name().clone(),
-            definition: definition.clone(),
+            callbacks: definition.callback_bindings().clone(),
         }
     }
 
@@ -39,6 +48,6 @@ impl TextSearchParser {
 
     /// Exact callback identities, in declaration-role order.
     pub fn callbacks(&self) -> impl Iterator<Item = &OwnershipIdentity> {
-        self.definition.callbacks()
+        self.callbacks.values()
     }
 }

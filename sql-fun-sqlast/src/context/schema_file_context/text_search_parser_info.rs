@@ -36,7 +36,7 @@ impl TextSearchParserInfoRead for SchemaCatalog {
 
 impl TextSearchParserInfoWrite for SchemaFileContext {
     fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
-        let parser = TextSearchParser::from_definition(definition);
+        let parser = TextSearchParser::from_definition(definition, &self);
         let name = parser.name();
         self.inner.catalog.text_search_parsers.insert(&parser);
         // Keep exact routine bindings in the analysis graph. PostgreSQL omits

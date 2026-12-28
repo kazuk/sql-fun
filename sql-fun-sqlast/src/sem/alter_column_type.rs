@@ -148,6 +148,24 @@ impl<'a> ColumnTypeScope<'a> {
     }
 }
 impl AlterColumnType {
+    pub(super) fn visit_references(
+        &self,
+        visitor: &mut impl SemanticVisitor,
+        relation: Option<(&FullName, bool)>,
+        table: Option<TableId>,
+    ) -> Result<(), AnalysisError> {
+        if self.original().is_some() {
+            visitor.schema_relation_column(relation, table, self.column())?;
+        }
+        if let Some(target) = self.value().target() {
+            visitor.schema_type(target)?;
+        }
+        if let Some(expression) = self.value().expression() {
+            expression.visit(visitor)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn stage_foreign(
         columns: &ColumnCollection,
         relation: &FullName,

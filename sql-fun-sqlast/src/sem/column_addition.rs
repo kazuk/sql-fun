@@ -12,7 +12,7 @@ use crate::{
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
         Constraint, ConstraintNames, CreateIndex, ForeignKeyIndexScope, Kind, SemAst,
-        SourcePathWithSpan,
+        SemanticVisitor, SourcePathWithSpan,
         alter_table::IndexAdoptions,
         create_index::IndexAdoptionRejection,
         create_table::GeneratedSequences,
@@ -32,6 +32,19 @@ pub struct ColumnAddition {
 }
 
 impl ColumnAddition {
+    pub(super) fn visit_references(
+        &self,
+        visitor: &mut impl SemanticVisitor,
+    ) -> Result<(), AnalysisError> {
+        if let Some(definition) = self.definition() {
+            definition.visit_references(visitor)?;
+        }
+        for constraint in self.constraints() {
+            constraint.visit_references(visitor)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn is_ast_relation(ast: &AstAlterRelation) -> bool {
         ast.commands()
             .iter()

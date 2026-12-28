@@ -1,5 +1,7 @@
 use crate::{
-    cte_catalog::CteName,
+    cte_catalog::{
+        CteCatalog, CteCatalogCheckErrorCollection, CteCatalogError, CteCatalogReference, CteName,
+    },
     placehlodered_sql::{ParameterName, PlaceholderTypeHint},
 };
 use std::collections::{HashMap, hash_map::Entry};
@@ -187,6 +189,32 @@ impl CteParameterCollection {
         }
     }
 
+    pub(super) fn append_dependencies(
+        &mut self,
+        references: &[CteCatalogReference],
+        catalog: &CteCatalog<'_>,
+        renames: &ParameterRenameCollection,
+    ) -> Result<(), CteCatalogError> {
+        for cte in references {
+            let Some(cte_def) = catalog.get_cte(cte.cte_name()) else {
+                CteCatalogError::raise_cte_not_found(cte.cte_name())?;
+                #[allow(
+                    unreachable_code,
+                    reason = "Rust 1.100 recognizes the preceding Infallible result"
+                )]
+                CteCatalogError::never()
+            };
+            for (parameter_name, binding) in cte_def.try_get_parameters()? {
+                if let Some(rename) = renames.get_with(cte.cte_name(), parameter_name) {
+                    self.push_binding_with_rename(rename, binding);
+                } else {
+                    self.push_binding(parameter_name, binding);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// return true when parameter exists
     #[must_use]
     pub fn exists(&self, parameter_name: &ParameterName) -> bool {
@@ -246,6 +274,33 @@ impl From<HashMap<String, Vec<CteParameterRename>>> for ParameterRenameCollectio
 }
 
 impl ParameterRenameCollection {
+    pub(super) fn validate(
+        &self,
+        catalog: &CteCatalog<'_>,
+        errors: &mut CteCatalogCheckErrorCollection<'_>,
+    ) -> Result<(), CteCatalogError> {
+        for (_param_name, rename_defs) in self.iter() {
+            for rename_def in rename_defs {
+                if let Some(cte) = catalog.get_cte(rename_def.cte_name()) {
+                    let Some(params) = cte.get_parameters() else {
+                        CteCatalogError::unexpected_parameter_collection_not_exist()?;
+                        #[allow(
+                            unreachable_code,
+                            reason = "Rust 1.100 recognizes the preceding Infallible result"
+                        )]
+                        CteCatalogError::never()
+                    };
+                    if !params.exists(rename_def.parameter_name()) {
+                        errors.push_parameter_not_found(rename_def);
+                    }
+                } else {
+                    errors.push_undefined_entry_reference(rename_def.cte_name());
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// get parameter rename by parameter name
     #[must_use]
     pub fn get(&self, param_name: &ParameterName) -> Option<&Vec<CteParameterRename>> {

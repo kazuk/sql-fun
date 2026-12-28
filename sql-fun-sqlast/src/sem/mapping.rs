@@ -129,26 +129,39 @@ impl MappingState {
         dictionaries: &[DictionaryBinding],
     ) -> Result<(), MappingFailure> {
         if operation.replaces_dictionary() {
-            for (token, list) in &mut self.entries {
-                if tokens.is_empty() || tokens.contains(token) {
-                    for dictionary in list {
-                        if dictionary.id == dictionaries[0].id {
-                            dictionary.clone_from(&dictionaries[1]);
-                        }
-                    }
-                }
-            }
+            self.replace_dictionaries(tokens, dictionaries);
             return Ok(());
         }
-        for token in tokens {
-            operation.check_token(token, self.entries.contains_key(token))?;
-        }
+        self.validate_tokens(operation, tokens)?;
         for token in tokens {
             if dictionaries.is_empty() {
                 self.entries.remove(token);
             } else {
                 self.entries.insert(token.clone(), dictionaries.to_vec());
             }
+        }
+        Ok(())
+    }
+
+    fn replace_dictionaries(&mut self, tokens: &[String], dictionaries: &[DictionaryBinding]) {
+        for (token, list) in &mut self.entries {
+            if tokens.is_empty() || tokens.contains(token) {
+                for dictionary in list {
+                    if dictionary.id == dictionaries[0].id {
+                        dictionary.clone_from(&dictionaries[1]);
+                    }
+                }
+            }
+        }
+    }
+
+    fn validate_tokens(
+        &self,
+        operation: MappingOperation,
+        tokens: &[String],
+    ) -> Result<(), MappingFailure> {
+        for token in tokens {
+            operation.check_token(token, self.entries.contains_key(token))?;
         }
         Ok(())
     }

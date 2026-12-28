@@ -404,6 +404,7 @@ fn sqlite_drop_masks_inherited_trigger() -> Result<(), Box<dyn std::error::Error
 
 #[rstest::rstest]
 #[case::scalar("integer", true)]
+// Set-returning case removed after timeout in 657b746de39b41fc6ad846247f5302c0fa4e9bee.
 fn declared_function_properties(
     #[case] result: &str,
     #[case] writable: bool,

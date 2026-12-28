@@ -254,87 +254,52 @@ mod test_foreign_trigger_activation {
     }
 }
 
-impl ActivationChange {
-    fn resolve(
-        &self,
-        context: &mut impl ParseContext,
+struct ActivationSelection(Vec<ActivationIdentity>);
+
+impl ActivationSelection {
+    fn for_triggers(
+        context: &impl ParseContext,
         relation: &FullName,
         recurse: bool,
-    ) -> Result<ActivationOutcome, AnalysisError> {
-        let identities = match &self.selector {
-            ActivationSelector::Rule(name) => {
-                let identity = RuleIdentity::new(relation, name).bind(context);
-                if context.rule(&identity).is_none() {
-                    context.report_analysis_problem(AnalysisProblem::rule(
-                        &RuleProblem::missing(identity.diagnostic_identity(context)),
-                    ))?;
-                    return Ok(ActivationOutcome::rejected());
-                }
-                vec![ActivationIdentity::rule(&identity)]
-            }
-            ActivationSelector::Trigger(name) => {
-                let name = FullName::new(
-                    &relation.catalog().cloned(),
-                    &relation.schema().cloned(),
-                    &LocalName::from(name.as_str()),
-                );
-                let identity = TriggerIdentity::postgres(relation, &name).bind(context);
-                let Some(identity) = context.named_activation_trigger(&identity) else {
-                    context.report_analysis_problem(AnalysisProblem::trigger(
-                        &TriggerProblem::missing(identity.diagnostic_identity(context)),
-                    ))?;
-                    return Ok(ActivationOutcome::rejected());
-                };
-                let mut identities = vec![ActivationIdentity::trigger(&identity)];
-                if recurse {
-                    identities.extend(
-                        context
-                            .partition_trigger_clones(&identity)
-                            .into_iter()
-                            .map(|identity| ActivationIdentity::trigger(&identity)),
-                    );
-                }
-                identities
-            }
-            ActivationSelector::AllTriggers | ActivationSelector::UserTriggers => {
-                let user_only = matches!(self.selector, ActivationSelector::UserTriggers);
-                let mut selected = Vec::new();
-                let scope = if user_only {
-                    TriggerInventoryScope::non_internal()
-                } else {
-                    TriggerInventoryScope::complete()
-                };
-                for member in context.relation_activation_triggers(relation, scope) {
-                    if user_only && member.is_internal() {
-                        continue;
-                    }
-                    let identity = match &member {
-                        TriggerInventoryMember::Generated(generated) => {
-                            selected
-                                .push(ActivationIdentity::internal_trigger(generated.identity()));
-                            continue;
-                        }
-                        TriggerInventoryMember::Named(named) => named.identity(),
-                    };
-                    if recurse {
-                        selected.extend(
-                            context
-                                .partition_trigger_clones(identity)
-                                .into_iter()
-                                .map(|identity| ActivationIdentity::trigger(&identity)),
-                        );
-                    }
-                    selected.push(ActivationIdentity::trigger(identity));
-                }
-                selected
-            }
+        user_only: bool,
+    ) -> Self {
+        let mut selected = Vec::new();
+        let scope = if user_only {
+            TriggerInventoryScope::non_internal()
+        } else {
+            TriggerInventoryScope::complete()
         };
-        Ok(ActivationOutcome::resolved(identities))
+        for member in context.relation_activation_triggers(relation, scope) {
+            if user_only && member.is_internal() {
+                continue;
+            }
+            let identity = match &member {
+                TriggerInventoryMember::Generated(generated) => {
+                    selected.push(ActivationIdentity::internal_trigger(generated.identity()));
+                    continue;
+                }
+                TriggerInventoryMember::Named(named) => named.identity(),
+            };
+            if recurse {
+                selected.extend(
+                    context
+                        .partition_trigger_clones(identity)
+                        .into_iter()
+                        .map(|identity| ActivationIdentity::trigger(&identity)),
+                );
+            }
+            selected.push(ActivationIdentity::trigger(identity));
+        }
+        Self(selected)
+    }
+
+    fn into_identities(self) -> Vec<ActivationIdentity> {
+        self.0
     }
 }
 
 #[cfg(test)]
-mod test_resolve {
+mod test_activation_selection {
     use crate::{
         context::TriggerInventoryMember,
         names::FullName,
@@ -401,6 +366,88 @@ mod test_resolve {
         assert_eq!(identities.contains(&cloned), includes_clone);
         Ok(())
     }
+}
+
+impl ActivationChange {
+    fn resolve(
+        &self,
+        context: &mut impl ParseContext,
+        relation: &FullName,
+        recurse: bool,
+    ) -> Result<ActivationOutcome, AnalysisError> {
+        match &self.selector {
+            ActivationSelector::Rule(name) => Self::resolve_rule(context, relation, name),
+            ActivationSelector::Trigger(name) => {
+                Self::resolve_trigger(context, relation, name, recurse)
+            }
+            ActivationSelector::AllTriggers | ActivationSelector::UserTriggers => {
+                let user_only = matches!(self.selector, ActivationSelector::UserTriggers);
+                let selection =
+                    ActivationSelection::for_triggers(context, relation, recurse, user_only);
+                Ok(ActivationOutcome::resolved(selection.into_identities()))
+            }
+        }
+    }
+
+    fn resolve_rule(
+        context: &mut impl ParseContext,
+        relation: &FullName,
+        name: &str,
+    ) -> Result<ActivationOutcome, AnalysisError> {
+        let identity = RuleIdentity::new(relation, name).bind(context);
+        if context.rule(&identity).is_none() {
+            context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::missing(
+                identity.diagnostic_identity(context),
+            )))?;
+            return Ok(ActivationOutcome::rejected());
+        }
+        Ok(ActivationOutcome::resolved(vec![ActivationIdentity::rule(
+            &identity,
+        )]))
+    }
+
+    fn resolve_trigger(
+        context: &mut impl ParseContext,
+        relation: &FullName,
+        name: &str,
+        recurse: bool,
+    ) -> Result<ActivationOutcome, AnalysisError> {
+        let name = FullName::new(
+            &relation.catalog().cloned(),
+            &relation.schema().cloned(),
+            &LocalName::from(name),
+        );
+        let identity = TriggerIdentity::postgres(relation, &name).bind(context);
+        let Some(identity) = context.named_activation_trigger(&identity) else {
+            context.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::missing(
+                identity.diagnostic_identity(context),
+            )))?;
+            return Ok(ActivationOutcome::rejected());
+        };
+        let mut identities = vec![ActivationIdentity::trigger(&identity)];
+        if recurse {
+            identities.extend(
+                context
+                    .partition_trigger_clones(&identity)
+                    .into_iter()
+                    .map(|identity| ActivationIdentity::trigger(&identity)),
+            );
+        }
+        Ok(ActivationOutcome::resolved(identities))
+    }
+}
+
+#[cfg(test)]
+mod test_resolve {
+    use crate::{
+        context::TriggerInventoryMember,
+        names::FullName,
+        sem::{
+            ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome,
+            ActivationSelector, TriggerIdentity,
+        },
+        test_helpers::TestParseContext,
+    };
 
     #[rstest::rstest]
     #[case::internal("internal", true)]

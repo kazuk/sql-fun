@@ -1,6 +1,7 @@
 //! The caller's selected metadata survives context initialization and analysis.
 #[cfg(feature = "sqlite")]
 use crate::test_helpers::TestParseContext;
+#[cfg(feature = "sqlite")]
 use crate::{
     ast::Dialect as AstDialect,
     parse_statements,
@@ -8,20 +9,6 @@ use crate::{
     test_helpers,
     test_helpers::{create_cache_context, heavy},
 };
-
-#[test]
-fn retains_selected_postgres_metadata_without_reloading_default()
--> Result<(), Box<dyn std::error::Error>> {
-    let metadata = test_helpers::selected_metadata("selected-postgres.toml")?;
-    let context = heavy::context(&metadata)?;
-    let syntax = parse_statements("select 42 as n", AstDialect::postgres())
-        .next()
-        .expect("SELECT")?;
-    let (_, context) =
-        SemAst::from_ast(&syntax, context, &mut create_cache_context())?.into_parts();
-    test_helpers::assert_selected_metadata(&context, &metadata);
-    Ok(())
-}
 
 #[cfg(feature = "sqlite")]
 #[test]

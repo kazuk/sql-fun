@@ -254,45 +254,10 @@ impl<'a> CteCatalogEntry<'a> {
         }
 
         let mut errors = CteCatalogCheckErrorCollection::default();
-        for (_param_name, rename_defs) in self.renames.iter() {
-            for rename_def in rename_defs {
-                if let Some(cte) = catalog.get_cte(rename_def.cte_name()) {
-                    let Some(params) = cte.get_parameters() else {
-                        CteCatalogError::unexpected_parameter_collection_not_exist()?;
-                        #[allow(
-                            unreachable_code,
-                            reason = "Rust 1.100 recognizes the preceding Infallible result"
-                        )]
-                        CteCatalogError::never()
-                    };
-                    if !params.exists(rename_def.parameter_name()) {
-                        errors.push_parameter_not_found(rename_def);
-                    }
-                } else {
-                    errors.push_undefined_entry_reference(rename_def.cte_name());
-                }
-            }
-        }
+        self.renames.validate(catalog, &mut errors)?;
         self.push_errors(errors);
 
-        for cte in &self.with {
-            let Some(cte_def) = catalog.get_cte(cte.cte_name()) else {
-                CteCatalogError::raise_cte_not_found(cte.cte_name())?;
-                #[allow(
-                    unreachable_code,
-                    reason = "Rust 1.100 recognizes the preceding Infallible result"
-                )]
-                CteCatalogError::never()
-            };
-
-            for (parameter_name, binding) in cte_def.try_get_parameters()? {
-                if let Some(rename) = self.renames.get_with(cte.cte_name(), parameter_name) {
-                    result.push_binding_with_rename(rename, binding);
-                } else {
-                    result.push_binding(parameter_name, binding);
-                }
-            }
-        }
+        result.append_dependencies(&self.with, catalog, &self.renames)?;
 
         Ok(result)
     }

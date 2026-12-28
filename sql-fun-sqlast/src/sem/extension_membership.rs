@@ -148,126 +148,48 @@ impl ExtensionMembershipChange {
         ast: &AstMembership,
         context: &mut impl ParseContext,
     ) -> Result<OwnershipLookup, AnalysisError> {
-        let kind = ast.kind();
-        match kind {
+        match ast.kind() {
             ObjectKind::TRANSFORM => {
                 let (ty, language) = ast.transform_target().expect("transform target");
-                return TransformIdentity::lookup(ty, language, context);
+                TransformIdentity::lookup(ty, language, context)
             }
-            ObjectKind::CAST => return Self::resolve_cast(ast, context),
-            ObjectKind::DOMAIN | ObjectKind::TYPE => return Self::resolve_type(ast, context),
-            ObjectKind::TABLE => return Self::resolve_relation(ast, context, Kind::Table),
-            ObjectKind::FOREIGN_TABLE => {
-                return Self::resolve_relation(ast, context, Kind::ForeignTable);
-            }
-            ObjectKind::VIEW => return Self::resolve_relation(ast, context, Kind::View),
+            ObjectKind::CAST => Self::resolve_cast(ast, context),
+            ObjectKind::DOMAIN | ObjectKind::TYPE => Self::resolve_type(ast, context),
+            ObjectKind::TABLE => Self::resolve_relation(ast, context, Kind::Table),
+            ObjectKind::FOREIGN_TABLE => Self::resolve_relation(ast, context, Kind::ForeignTable),
+            ObjectKind::VIEW => Self::resolve_relation(ast, context, Kind::View),
             ObjectKind::MATERIALIZED_VIEW => {
-                return Self::resolve_relation(ast, context, Kind::MaterializedView);
+                Self::resolve_relation(ast, context, Kind::MaterializedView)
             }
-            ObjectKind::SEQUENCE => return Self::resolve_relation(ast, context, Kind::Sequence),
-            ObjectKind::OPERATOR_FAMILY => {
-                let (name, method) = ast.access_method_target().expect("operator family target");
-                let identity = |name| OwnershipIdentity::with_access_method(kind, name, method);
-                return Ok(
-                    if let Some(key) = OperatorFamilyKey::resolve(name, method, context)? {
-                        OwnershipLookup::resolved(&identity(key.name()))
-                    } else {
-                        OwnershipLookup::not_found(&identity(&FullName::from_ast_name(name)?))
-                    },
-                );
-            }
-            ObjectKind::OPERATOR_CLASS => {
-                let (name, method) = ast.access_method_target().expect("operator class target");
-                let name = FullName::from_ast_name(name)?;
-                let lookup = context.lookup_operator_class(&name, method);
-                return Ok(Self::from_name_lookup(&lookup, |name| {
-                    context.operator_class_id(name, method).map_or_else(
-                        || OwnershipIdentity::with_access_method(kind, name, method),
-                        OwnershipIdentity::OperatorClass,
-                    )
-                }));
-            }
-            ObjectKind::EVENT_TRIGGER => {
-                let target = ast.object_target().expect("event trigger target");
-                let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
-                let identity = OwnershipIdentity::named(kind, &name);
-                return Ok(
-                    if name.schema().is_none()
-                        && context.event_trigger(name.name().as_str()).is_some()
-                    {
-                        OwnershipLookup::resolved(&identity)
-                    } else {
-                        OwnershipLookup::not_found(&identity)
-                    },
-                );
-            }
-            ObjectKind::ACCESS_METHOD => {
-                let target = ast.object_target().expect("access method target");
-                let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
-                let identity = OwnershipIdentity::named(kind, &name);
-                return Ok(if context.access_method(name.name().as_str()).is_some() {
-                    OwnershipLookup::resolved(&identity)
-                } else {
-                    OwnershipLookup::not_found(&identity)
-                });
-            }
-            ObjectKind::LANGUAGE => {
-                let target = ast.object_target().expect("language target");
-                let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
-                return Ok(LanguageDefinition::resolve(&name, context));
-            }
-            ObjectKind::CONVERSION => {
-                return Ok(Self::resolve_catalog_member(ast, context, |name| {
-                    context
-                        .conversion(name)
-                        .map(|item| OwnershipIdentity::Conversion(item.id()))
-                }));
-            }
+            ObjectKind::SEQUENCE => Self::resolve_relation(ast, context, Kind::Sequence),
+            ObjectKind::OPERATOR_FAMILY => Self::resolve_operator_family(ast, context),
+            ObjectKind::OPERATOR_CLASS => Self::resolve_operator_class(ast, context),
+            ObjectKind::EVENT_TRIGGER => Self::resolve_event_trigger(ast, context),
+            ObjectKind::ACCESS_METHOD => Self::resolve_access_method(ast, context),
+            ObjectKind::LANGUAGE => Self::resolve_language(ast, context),
+            ObjectKind::CONVERSION => Ok(Self::resolve_catalog_member(ast, context, |name| {
+                context
+                    .conversion(name)
+                    .map(|item| OwnershipIdentity::Conversion(item.id()))
+            })),
             ObjectKind::TEXT_SEARCH_TEMPLATE => {
-                return Ok(Self::resolve_catalog_member(ast, context, |name| {
+                Ok(Self::resolve_catalog_member(ast, context, |name| {
                     context
                         .text_search_template(name)
                         .map(|item| OwnershipIdentity::text_search_template(item.id()))
-                }));
+                }))
             }
             ObjectKind::TEXT_SEARCH_CONFIGURATION | ObjectKind::TEXT_SEARCH_DICTIONARY => {
-                let target = ast.object_target().expect("text search target");
-                let name = postgres_local_name(target.name(), context);
-                if let Ok(name) = &name
-                    && let Some(member) = expand_search_path_inst(context, name, |key| {
-                        if ast.kind() == ObjectKind::TEXT_SEARCH_CONFIGURATION {
-                            context.text_search_configuration(key).map(|definition| {
-                                OwnershipIdentity::TextSearchConfiguration(definition.id())
-                            })
-                        } else {
-                            context.text_search_dictionary(key).map(|definition| {
-                                OwnershipIdentity::TextSearchDictionary(definition.id())
-                            })
-                        }
-                    })
-                {
-                    return Ok(OwnershipLookup::resolved(&member));
-                }
-                return Ok(OwnershipLookup::not_found(&OwnershipIdentity::named(
-                    ast.kind(),
-                    &name.unwrap_or_else(|_| FullName::from_local_name(&target.name().join("."))),
-                )));
+                Ok(Self::resolve_text_search(ast, context))
             }
             ObjectKind::TEXT_SEARCH_PARSER => {
-                return Ok(Self::resolve_catalog_member(ast, context, |name| {
+                Ok(Self::resolve_catalog_member(ast, context, |name| {
                     context
                         .text_search_parser(name)
                         .map(|item| OwnershipIdentity::text_search_parser(item.id()))
-                }));
+                }))
             }
-            ObjectKind::COLLATION => {
-                let target = ast.object_target().expect("collation target");
-                let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
-                let lookup = context.lookup_collation(&name);
-                return Ok(Self::from_name_lookup(&lookup, |name| {
-                    OwnershipIdentity::named(kind, name)
-                }));
-            }
+            ObjectKind::COLLATION => Self::resolve_collation(ast, context),
             ObjectKind::AGGREGATE
             | ObjectKind::FOREIGN_DATA_WRAPPER
             | ObjectKind::FOREIGN_SERVER
@@ -275,9 +197,121 @@ impl ExtensionMembershipChange {
             | ObjectKind::OPERATOR
             | ObjectKind::PROCEDURE
             | ObjectKind::ROUTINE
-            | ObjectKind::SCHEMA => {}
+            | ObjectKind::SCHEMA => Self::resolve_named_target(ast, context),
             _ => todo!("extension membership object resolution (#1189)"),
         }
+    }
+
+    fn resolve_operator_family(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let (name, method) = ast.access_method_target().expect("operator family target");
+        let identity = |name| OwnershipIdentity::with_access_method(ast.kind(), name, method);
+        Ok(
+            if let Some(key) = OperatorFamilyKey::resolve(name, method, context)? {
+                OwnershipLookup::resolved(&identity(key.name()))
+            } else {
+                OwnershipLookup::not_found(&identity(&FullName::from_ast_name(name)?))
+            },
+        )
+    }
+
+    fn resolve_operator_class(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let (name, method) = ast.access_method_target().expect("operator class target");
+        let name = FullName::from_ast_name(name)?;
+        let lookup = context.lookup_operator_class(&name, method);
+        Ok(Self::from_name_lookup(&lookup, |name| {
+            context.operator_class_id(name, method).map_or_else(
+                || OwnershipIdentity::with_access_method(ast.kind(), name, method),
+                OwnershipIdentity::OperatorClass,
+            )
+        }))
+    }
+
+    fn resolve_event_trigger(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let target = ast.object_target().expect("event trigger target");
+        let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
+        let identity = OwnershipIdentity::named(ast.kind(), &name);
+        Ok(
+            if name.schema().is_none() && context.event_trigger(name.name().as_str()).is_some() {
+                OwnershipLookup::resolved(&identity)
+            } else {
+                OwnershipLookup::not_found(&identity)
+            },
+        )
+    }
+
+    fn resolve_access_method(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let target = ast.object_target().expect("access method target");
+        let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
+        let identity = OwnershipIdentity::named(ast.kind(), &name);
+        Ok(if context.access_method(name.name().as_str()).is_some() {
+            OwnershipLookup::resolved(&identity)
+        } else {
+            OwnershipLookup::not_found(&identity)
+        })
+    }
+
+    fn resolve_language(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let target = ast.object_target().expect("language target");
+        let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
+        Ok(LanguageDefinition::resolve(&name, context))
+    }
+
+    fn resolve_text_search(ast: &AstMembership, context: &impl ParseContext) -> OwnershipLookup {
+        let target = ast.object_target().expect("text search target");
+        let name = postgres_local_name(target.name(), context);
+        if let Ok(name) = &name
+            && let Some(member) = expand_search_path_inst(context, name, |key| {
+                if ast.kind() == ObjectKind::TEXT_SEARCH_CONFIGURATION {
+                    context.text_search_configuration(key).map(|definition| {
+                        OwnershipIdentity::TextSearchConfiguration(definition.id())
+                    })
+                } else {
+                    context
+                        .text_search_dictionary(key)
+                        .map(|definition| OwnershipIdentity::TextSearchDictionary(definition.id()))
+                }
+            })
+        {
+            return OwnershipLookup::resolved(&member);
+        }
+        OwnershipLookup::not_found(&OwnershipIdentity::named(
+            ast.kind(),
+            &name.unwrap_or_else(|_| FullName::from_local_name(&target.name().join("."))),
+        ))
+    }
+
+    fn resolve_collation(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let target = ast.object_target().expect("collation target");
+        let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
+        let lookup = context.lookup_collation(&name);
+        Ok(Self::from_name_lookup(&lookup, |name| {
+            OwnershipIdentity::named(ast.kind(), name)
+        }))
+    }
+
+    fn resolve_named_target(
+        ast: &AstMembership,
+        context: &mut impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let kind = ast.kind();
         let target = ast
             .object_target()
             .expect("named or signature-based membership target");

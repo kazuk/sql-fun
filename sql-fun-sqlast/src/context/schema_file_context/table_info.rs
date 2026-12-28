@@ -548,20 +548,21 @@ impl SchemaFileContext {
     ) -> Result<bool, AlterTableApplicationError> {
         let mut applied = false;
         for adoption in statement.adoptions().entries() {
-            let original = adoption.original();
             let destination = adoption.destination();
-            let index = self
-                .get_index_impl(original)
-                .ok_or_else(|| AnalysisError::unexpected_input_error("adopted index"))?
+            let original_index = self
+                .get_index_by_id(adoption.id())
+                .ok_or_else(|| AnalysisError::unexpected_input_error("adopted index"))?;
+            let original = original_index.name().clone();
+            let index = original_index
                 .clone()
                 .for_adoption(destination, adoption.deferrable());
-            if original == destination {
+            if &original == destination {
                 self.store_updated_index(&index)?;
             } else {
                 if !self.permits_relation_creation(destination, Kind::index(), false, false)? {
                     return Err(AlterTableApplicationError::Rejected);
                 }
-                self.apply_index_rename(original, &index)?;
+                self.apply_index_rename(&original, &index)?;
             }
             applied = true;
         }

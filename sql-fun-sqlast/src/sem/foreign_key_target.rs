@@ -2,6 +2,7 @@
 
 use crate::{
     ast::Dialect,
+    catalog_objects::Index,
     context::ParseContext,
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
@@ -115,11 +116,11 @@ impl<'a> ForeignKeyIndexScope<'a> {
         self
     }
 
-    fn replaces_index(&self, index: &NamesFullName) -> bool {
-        CreateIndex::contains_name(self.indexes, index)
+    fn replaces_index(&self, index: &Index) -> bool {
+        CreateIndex::contains_name(self.indexes, index.name())
             || self
                 .adoptions
-                .is_some_and(|adoptions| adoptions.contains_source(index))
+                .is_some_and(|adoptions| adoptions.contains_source(index.id()))
     }
 }
 
@@ -348,7 +349,7 @@ impl ForeignKeyTarget {
         let existing = context.indexes_for_table_id(id);
         let candidates = existing
             .into_iter()
-            .filter(|index| !local || !scope.replaces_index(index.name()))
+            .filter(|index| !local || !scope.replaces_index(index))
             .filter_map(|index| index.foreign_key_candidate(columns, primary))
             .chain(
                 scope

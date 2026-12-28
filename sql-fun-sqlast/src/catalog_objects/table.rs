@@ -135,11 +135,11 @@ pub(crate) trait TableDeclaration: GetSourcePathWithSpan {
     fn permits_generated_sequence_creation(
         &self,
         context: &mut impl ParseContext,
-        indexes: &[CreateIndex],
+        is_index_name: impl Fn(&FullName) -> bool,
     ) -> Result<bool, AnalysisError> {
         self.sequence_view().permits_creation(
             context,
-            indexes,
+            is_index_name,
             self.name(),
             self.temporary(),
             self.get_source_path_with_span(),
@@ -1798,9 +1798,9 @@ impl Table {
     pub(crate) fn permits_generated_sequence_creation(
         &self,
         context: &mut impl ParseContext,
-        indexes: &[CreateIndex],
+        is_index_name: impl Fn(&FullName) -> bool,
     ) -> Result<bool, AnalysisError> {
-        TableDeclaration::permits_generated_sequence_creation(self, context, indexes)
+        TableDeclaration::permits_generated_sequence_creation(self, context, is_index_name)
     }
     pub(crate) fn has_constraint_name(&self, name: &str) -> bool {
         self.constraint(name).is_some() || self.columns.has_check_name(name)

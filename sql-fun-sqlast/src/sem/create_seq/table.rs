@@ -1,9 +1,9 @@
 use crate::{
     catalog_objects::Sequence,
     context::{ParseContext, SequenceInfoRead},
-    names::TableName,
+    names::{FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, CreateSequence, GeneratedSequence, Kind,
+        AnalysisError, AnalysisProblem, CreateSequence, GeneratedSequence, Kind,
         SourcePathWithSpan, problem::CreationProblem,
     },
 };
@@ -20,7 +20,7 @@ impl<'a> GeneratedSequenceView<'a> {
     pub(crate) fn permits_creation(
         self,
         context: &mut impl ParseContext,
-        indexes: &[CreateIndex],
+        is_index_name: impl Fn(&FullName) -> bool,
         name: &TableName,
         temporary: bool,
         source: &SourcePathWithSpan,
@@ -56,7 +56,7 @@ impl<'a> GeneratedSequenceView<'a> {
             )? {
                 return Ok(false);
             }
-            if CreateIndex::contains_name(indexes, sequence.name()) {
+            if is_index_name(sequence.name()) {
                 context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
                     sequence.name(),
                     Kind::index(),

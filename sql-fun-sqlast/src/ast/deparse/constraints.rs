@@ -148,6 +148,71 @@ impl TableConstraint {
         }
     }
 
+    fn emit_table_key_target(
+        &self,
+        writer: &mut SqlWriter,
+        node: &str,
+        index_node: &str,
+        missing_message: &str,
+    ) -> Result<(), DeparseError> {
+        if let Some(index_name) = &self.extras.index_name {
+            writer.postgres_only(index_node)?;
+            if !self.keys.is_empty() || !self.order.is_empty() {
+                return writer.invalid(
+                    index_node,
+                    "an existing index target cannot have a key list",
+                );
+            }
+            writer.sql(" USING INDEX ");
+            writer.ident(index_name)?;
+        } else if !self.keys.is_empty() || !self.order.is_empty() {
+            writer.sql(" (");
+            self.emit_keys(writer)?;
+            writer.sql(")");
+        } else {
+            return writer.invalid(node, missing_message);
+        }
+        Ok(())
+    }
+
+    fn emit_primary_deferrability(
+        &self,
+        deferrable: Option<&Deferrable>,
+        writer: &mut SqlWriter,
+    ) -> Result<(), DeparseError> {
+        if !self.extras.deferrable
+            && !self.extras.initially_deferred
+            && let Some(deferrable) = deferrable
+        {
+            writer.postgres_only("constraint deferrability")?;
+            writer.sql(" DEFERRABLE");
+            if deferrable.is_initially_deferred() {
+                writer.sql(" INITIALLY DEFERRED");
+            }
+        }
+        Ok(())
+    }
+
+    fn emit_primary_auto_increment(
+        &self,
+        column_context: bool,
+        writer: &mut SqlWriter,
+    ) -> Result<(), DeparseError> {
+        if self.auto_increment {
+            if !column_context {
+                return writer.invalid(
+                    "AUTOINCREMENT",
+                    "SQLite AUTOINCREMENT is only valid on a column primary key",
+                );
+            }
+            if writer.is_postgres() {
+                return writer.invalid("AUTOINCREMENT", "SQLite-only column constraint");
+            }
+            writer.sql(" AUTOINCREMENT");
+        }
+        Ok(())
+    }
+
     fn emit_inline_primary_order(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.order.len() > 1 {
             return writer.invalid(
@@ -297,47 +362,17 @@ impl ColumnConstraint {
                 );
             }
             owner.emit_inline_primary_order(writer)?;
-        } else if let Some(index_name) = &owner.extras.index_name {
-            writer.postgres_only("PRIMARY KEY USING INDEX")?;
-            if !owner.keys.is_empty() || !owner.order.is_empty() {
-                return writer.invalid(
-                    "PRIMARY KEY USING INDEX",
-                    "an existing index target cannot have a key list",
-                );
-            }
-            writer.sql(" USING INDEX ");
-            writer.ident(index_name)?;
-        } else if !owner.keys.is_empty() || !owner.order.is_empty() {
-            writer.sql(" (");
-            owner.emit_keys(writer)?;
-            writer.sql(")");
         } else {
-            return writer.invalid("PRIMARY KEY", "table primary key requires at least one key");
+            owner.emit_table_key_target(
+                writer,
+                "PRIMARY KEY",
+                "PRIMARY KEY USING INDEX",
+                "table primary key requires at least one key",
+            )?;
         }
         ConflictClause::emit_constraint_clause(conflict, writer)?;
-        if !owner.extras.deferrable
-            && !owner.extras.initially_deferred
-            && let Some(deferrable) = deferrable
-        {
-            writer.postgres_only("constraint deferrability")?;
-            writer.sql(" DEFERRABLE");
-            if deferrable.is_initially_deferred() {
-                writer.sql(" INITIALLY DEFERRED");
-            }
-        }
-        if owner.auto_increment {
-            if !column_context {
-                return writer.invalid(
-                    "AUTOINCREMENT",
-                    "SQLite AUTOINCREMENT is only valid on a column primary key",
-                );
-            }
-            if writer.is_postgres() {
-                return writer.invalid("AUTOINCREMENT", "SQLite-only column constraint");
-            }
-            writer.sql(" AUTOINCREMENT");
-        }
-        Ok(())
+        owner.emit_primary_deferrability(deferrable, writer)?;
+        owner.emit_primary_auto_increment(column_context, writer)
     }
 
     fn emit_unique(
@@ -355,25 +390,13 @@ impl ColumnConstraint {
             if !owner.keys.is_empty() || !owner.order.is_empty() {
                 return writer.invalid("UNIQUE", "inline UNIQUE cannot have a key list");
             }
-        } else if let Some(index_name) = &owner.extras.index_name {
-            writer.postgres_only("UNIQUE USING INDEX")?;
-            if !owner.keys.is_empty() || !owner.order.is_empty() {
-                return writer.invalid(
-                    "UNIQUE USING INDEX",
-                    "an existing index target cannot have a key list",
-                );
-            }
-            writer.sql(" USING INDEX ");
-            writer.ident(index_name)?;
-        } else if !owner.keys.is_empty() || !owner.order.is_empty() {
-            writer.sql(" (");
-            owner.emit_keys(writer)?;
-            writer.sql(")");
         } else {
-            return writer.invalid(
+            owner.emit_table_key_target(
+                writer,
                 "UNIQUE",
+                "UNIQUE USING INDEX",
                 "table UNIQUE constraint requires at least one key",
-            );
+            )?;
         }
         ConflictClause::emit_constraint_clause(conflict, writer)
     }

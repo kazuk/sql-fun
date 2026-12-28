@@ -58,25 +58,23 @@ impl TablespaceCatalog {
     pub(in crate::context) fn apply(
         &mut self,
         statement: &TablespaceChange,
+        space: Option<Tablespace>,
         source: Option<SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         let name = statement.name().to_owned();
         match statement.update() {
-            Some(TablespaceUpdate::Store(space)) => {
-                let mut space = space.clone();
-                if self.get(&name).is_some() {
-                    space.record_alteration(source);
-                } else {
-                    space.record_creation(source);
-                }
+            Some(TablespaceUpdate::Create(_) | TablespaceUpdate::Options(_)) => {
+                let Some(space) = space else {
+                    return AnalysisError::raise_unexpected_none("tablespace catalog update");
+                };
                 self.0.insert(&name, space);
             }
-            Some(TablespaceUpdate::Rename(space)) => {
-                let new_name = space.name().to_owned();
-                self.0.rekey(&name, &new_name)?;
-                let mut space = space.clone();
-                space.record_alteration(source);
-                self.0.insert(&new_name, space);
+            Some(TablespaceUpdate::Rename(new_name)) => {
+                let Some(space) = space else {
+                    return AnalysisError::raise_unexpected_none("tablespace catalog rename");
+                };
+                self.0.rekey(&name, new_name)?;
+                self.0.insert(new_name, space);
             }
             Some(TablespaceUpdate::Drop) => {
                 if let Some(space) = self.0.get(&name).cloned() {

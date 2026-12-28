@@ -2,9 +2,11 @@
 
 use crate::{
     catalog_objects::{Index, Table, View},
-    context::{BaseParseContext, dependency::DependencyIdentity},
+    context::{BaseParseContext, ParseContext, dependency::DependencyIdentity},
     names::FullName,
-    sem::{OwnerSpecification, SourcePathWithSpan},
+    sem::{
+        AnalysisError, OwnerSpecification, SourcePathWithSpan, TablespaceChange, TablespaceUpdate,
+    },
 };
 use std::{
     collections::BTreeMap,
@@ -44,6 +46,52 @@ pub struct Tablespace {
 }
 
 impl Tablespace {
+    pub(crate) fn from_change(
+        change: &TablespaceChange,
+        context: &impl ParseContext,
+    ) -> Result<Option<Self>, AnalysisError> {
+        let source = context.get_source_path_with_span().cloned();
+        let space = match change.update() {
+            Some(TablespaceUpdate::Create(create)) => {
+                let mut space = Self::new(change.name(), create.owner().clone(), create.location());
+                space.options.clone_from(create.options());
+                space.record_creation(source);
+                space
+            }
+            Some(TablespaceUpdate::Options(options)) => {
+                let mut space = Self::resolved_change_target(change, context)?;
+                for (name, value) in options.set() {
+                    space.set_option(name, value.clone());
+                }
+                for name in options.reset() {
+                    space.reset_option(name);
+                }
+                space.record_alteration(source);
+                space
+            }
+            Some(TablespaceUpdate::Rename(name)) => {
+                let mut space = Self::resolved_change_target(change, context)?;
+                space.rename(name);
+                space.record_alteration(source);
+                space
+            }
+            Some(TablespaceUpdate::Drop) | None => return Ok(None),
+        };
+        Ok(Some(space))
+    }
+
+    fn resolved_change_target(
+        change: &TablespaceChange,
+        context: &impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        if let Some(id) = change.target()
+            && let Some(space) = context.tablespace_by_id(id)
+        {
+            return Ok(space.clone());
+        }
+        AnalysisError::raise_unexpected_none("resolved tablespace")
+    }
+
     pub(crate) fn builtin(id: TablespaceId, name: &str) -> Self {
         Self {
             id,

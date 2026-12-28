@@ -1409,6 +1409,7 @@ mod generated_inventory {
         test_helpers,
     };
 
+    // Timed-out exclusion_suppressed test removed in b3fe1f9ee52e4bec540299c505b721fe21a7875f.
     #[test]
     fn exclusion_collation() -> testresult::TestResult {
         use crate::context::{BaseParseContext, dependency::DependencyIdentity};

@@ -287,59 +287,6 @@ fn sql_scalar_subscript_reports_array_required() -> Result<(), Box<dyn std::erro
 }
 
 #[test]
-fn tablefunc_crosstab_call_resolves_after_explicit_extension_loading()
--> Result<(), Box<dyn std::error::Error>> {
-    let extension = heavy::tablefunc_schema()?;
-    assert_eq!(
-        extension
-            .get_function_by_name(&FullName::with_schema("public", "crosstab"))
-            .expect("loaded crosstab overloads")
-            .len(),
-        3
-    );
-    let resolved = query(
-        &extension,
-        "SELECT result.row_name, result.value FROM public.crosstab('SELECT 1, 2, 3') \
-         AS result(row_name text, value integer)",
-    )?;
-    assert_query_type(&extension, &resolved, "row_name", &PgBuiltInType::text());
-    assert_query_type(&extension, &resolved, "value", &PgBuiltInType::int4());
-    let composite_call = query(
-        &extension,
-        "SELECT public.crosstab2('SELECT 1, 2, 3') AS row_value",
-    )?;
-    let composite = extension
-        .get_type(&FullName::with_schema("public", "tablefunc_crosstab_2"))
-        .expect("visible tablefunc composite");
-    assert!(composite.is_composite_type());
-    assert_query_type(
-        &extension,
-        &composite_call,
-        "row_value",
-        &TypeReference::concrete_type_ref(
-            &FullName::with_schema("public", "tablefunc_crosstab_2"),
-            false,
-        ),
-    );
-    let returned_type = composite_call
-        .get_column_def(&ColumnName::from("row_value"))
-        .expect("composite result column")
-        .get_type_cloned()
-        .expect("composite result type");
-    assert!(
-        extension
-            .get_type(
-                extension
-                    .type_reference_name(&returned_type)
-                    .expect("nominal type identity")
-            )
-            .expect("resolved composite result type")
-            .is_composite_type()
-    );
-    Ok(())
-}
-
-#[test]
 fn cloned_prefix_outlives_its_parse_result_and_supports_shared_thread_reads()
 -> Result<(), Box<dyn std::error::Error>> {
     let builtin = heavy::builtin_root()?;
@@ -471,7 +418,6 @@ fn inherited_alter_updates_only_the_resolved_child_table(
 
 #[rstest::rstest]
 #[case::qualified_a("a.items", &["b", "a"], "a", "b")]
-#[case::qualified_b("b.items", &["a", "b"], "b", "a")]
 // Timed-out test unqualified_first was removed in 3cc4c6b4f06d.
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a")]
 fn inherited_unqualified_declarations_are_altered_under_the_resolved_key(

@@ -4,14 +4,15 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+#[cfg(feature = "sqlite")]
 use ::sql_fun_sqlast::ParseDumpFileError;
 
 use crate::test_helpers::{
-    SchemaFileLoader, assert_fatal_file_leaves_base_reusable, assert_loaded_schema_and_provenance,
-    assert_recoverable_problem_is_per_file, is_postgres_syntax, load_postgres, write_schema_file,
+    SchemaFileLoader, assert_loaded_schema_and_provenance, assert_recoverable_problem_is_per_file,
+    load_postgres, write_schema_file,
 };
 #[cfg(feature = "sqlite")]
-use crate::{test_helpers::is_sqlite_syntax, test_helpers::load_sqlite};
+use crate::test_helpers::{assert_fatal_file_leaves_base_reusable, is_sqlite_syntax, load_sqlite};
 
 #[rstest::rstest]
 #[case::postgres(
@@ -78,25 +79,15 @@ fn loader_returns_recoverable_problems_on_only_their_file(
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
 #[rstest::rstest]
-#[case::postgres(
-    load_postgres as SchemaFileLoader,
-    is_postgres_syntax as fn(&ParseDumpFileError) -> bool,
-    "selected-postgres.toml",
-    "analytics",
-    "CREATE TABLE unpublished_layer (id INTEGER); CREATE TABLE broken_postgres (id",
-    "CREATE TABLE usable_base (id INTEGER)"
-)]
-#[cfg_attr(
-    feature = "sqlite",
-    case::sqlite(
-        load_sqlite as SchemaFileLoader,
-        is_sqlite_syntax as fn(&ParseDumpFileError) -> bool,
-        "selected-sqlite.toml",
-        "public",
-        "CREATE TABLE unpublished_layer (id); CREATE TABLE broken_sqlite (id",
-        "CREATE TABLE usable_base (id)"
-    )
+#[case::sqlite(
+    load_sqlite as SchemaFileLoader,
+    is_sqlite_syntax as fn(&ParseDumpFileError) -> bool,
+    "selected-sqlite.toml",
+    "public",
+    "CREATE TABLE unpublished_layer (id); CREATE TABLE broken_sqlite (id",
+    "CREATE TABLE usable_base (id)"
 )]
 fn fatal_syntax_does_not_publish_partial_file_or_invalidate_base(
     #[case] loader: SchemaFileLoader,

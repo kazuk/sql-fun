@@ -8,7 +8,7 @@ use crate::test_helpers::heavy;
 
 #[rstest::rstest]
 #[case::literal("select 1 as n")]
-// Row case removed after timeout in 629b34a7c87ca57252ea998c45b35286e22bd13c.
+// Row case removed after timeout in 31806f506ddf58f06345d24b83c0184014cc8e0c.
 #[case::document("select json_object('x': 1)")]
 // Timed-out test invalid_star_diagnostic was removed in 7b7b8fa82883214e61c9f7676f3c0f2c9e9981fe.
 fn supported_select_reaches_public_resolution(#[case] sql: &str) {

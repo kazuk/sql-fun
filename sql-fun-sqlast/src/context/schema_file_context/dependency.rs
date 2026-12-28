@@ -2456,7 +2456,7 @@ mod type_dependency_tests {
         Ok(())
     }
 
-    // Type cascade test removed after timeout in 7eaa3df3826dd4beecfbd81a5864e4fdab1bf0ee.
+    // Type cascade test removed after timeout in 14abee74c21de3eac2e13d18e401770499cc0088.
 
     #[test]
     fn cast_dependencies_distinguish_direction_and_array_from_element() -> testresult::TestResult {

@@ -1509,7 +1509,7 @@ mod generated_inventory {
         Ok(())
     }
 
-    // exclusion_renames removed after timeout in 2aa7caf83ad98d43ecae145c1ff2e16dbdc27240.
+    // exclusion_renames removed after timeout in a4cffad0a0b55f8b27ec2a9a09ecd0ada0be05c7.
 
     #[test]
     fn exclusion_lifecycle() -> testresult::TestResult {

@@ -88,10 +88,7 @@ impl SqlEmit for Index {
             writer.sql(" TABLESPACE ");
             writer.ident(&self.tablespace)?;
         }
-        if let Some(predicate) = &self.predicate {
-            writer.sql(" WHERE ");
-            predicate.emit(writer)?;
-        }
+        writer.where_clause(self.predicate.as_ref())?;
         Ok(())
     }
 }

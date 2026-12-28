@@ -12,7 +12,11 @@ mod statement_simple;
 #[cfg(test)]
 mod tests;
 
-use crate::{ast::Dialect, identifier::QuotedIdentifier, names::FullName};
+use crate::{
+    ast::{Dialect, Expr},
+    identifier::QuotedIdentifier,
+    names::FullName,
+};
 
 /// A rejected SQL rendering request.
 ///
@@ -138,6 +142,16 @@ impl SqlWriter {
             self.sql(&value.replace('\'', "''"));
         }
         self.sql("'");
+        Ok(())
+    }
+    pub(in crate::ast) fn where_clause(
+        &mut self,
+        predicate: Option<&Expr>,
+    ) -> Result<(), DeparseError> {
+        if let Some(predicate) = predicate {
+            self.sql(" WHERE ");
+            predicate.emit(self)?;
+        }
         Ok(())
     }
     pub(in crate::ast) fn list<T: SqlEmit>(

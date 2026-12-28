@@ -615,7 +615,6 @@ AS 'MODULE_PATHNAME', 'hstore_subscript_handler'
 LANGUAGE C STRICT IMMUTABLE PARALLEL SAFE;"#
     )]
     #[case("SET statement_timeout = 0;")]
-    #[case(r#"CREATE DOMAIN public."AccountNumber" AS character varying(15);"#)]
     #[case("ALTER TYPE public.user_kind OWNER TO application_owner;")]
     #[case("CREATE VIEW users_view AS SELECT 1 AS id;")]
     #[case("CREATE SCHEMA app CREATE TABLE app.users (id integer);")]

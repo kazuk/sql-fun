@@ -138,19 +138,12 @@ struct RunReport {
     snapshots: Vec<Case>,
 }
 
-fn finish(
-    report: &RunReport,
-    junit: Option<&std::path::Path>,
-    testing: bool,
-    color: bool,
-) -> Result<ExitCode, ::anyhow::Error> {
-    let cases = &report.cases;
-    // Console errors must not prevent the requested report from being written.
-    let console = (|| {
-        for case in report.preconditions.values().chain(&report.snapshots) {
+impl RunReport {
+    fn print(&self, testing: bool, color: bool) -> std::io::Result<()> {
+        for case in self.preconditions.values().chain(&self.snapshots) {
             case.print(color)?;
         }
-        for case in cases {
+        for case in &self.cases {
             if testing {
                 case.print(color)?;
             } else {
@@ -159,13 +152,14 @@ fn finish(
         }
         if testing {
             use std::io::Write;
-            let passed = cases
+            let passed = self
+                .cases
                 .iter()
-                .chain(&report.snapshots)
+                .chain(&self.snapshots)
                 .filter(|case| case.passed())
                 .count();
-            let skipped = cases.iter().filter(|case| case.skipped()).count();
-            let total = cases.len() + report.snapshots.len();
+            let skipped = self.cases.iter().filter(|case| case.skipped()).count();
+            let total = self.cases.len() + self.snapshots.len();
             let failed = total - passed - skipped;
             let mut output = std::io::stdout().lock();
             write!(
@@ -177,15 +171,40 @@ fn finish(
             }
             writeln!(output)?;
         }
-        if let Some(issue) = &report.lint_issue {
+        if let Some(issue) = &self.lint_issue {
             issue.print()?;
         }
-        Ok::<(), std::io::Error>(())
-    })();
+        Ok(())
+    }
+
+    fn exit_code(&self) -> ExitCode {
+        if self.lint_issue.is_none()
+            && self
+                .cases
+                .iter()
+                .all(|case| case.passed() || case.skipped())
+            && self.preconditions.values().all(Case::passed)
+            && self.snapshots.iter().all(Case::passed)
+        {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn finish(
+    report: &RunReport,
+    junit: Option<&std::path::Path>,
+    testing: bool,
+    color: bool,
+) -> Result<ExitCode, ::anyhow::Error> {
+    // Console errors must not prevent the requested report from being written.
+    let console = report.print(testing, color);
     if let Some(path) = junit {
         report::write_report(
             path,
-            cases,
+            &report.cases,
             report.lint_issue.as_ref(),
             &report.preconditions,
             &report.snapshots,
@@ -193,17 +212,7 @@ fn finish(
         .with_context(|| format!("cannot write JUnit report {}", path.display()))?;
     }
     console?;
-    Ok(
-        if report.lint_issue.is_none()
-            && cases.iter().all(|case| case.passed() || case.skipped())
-            && report.preconditions.values().all(Case::passed)
-            && report.snapshots.iter().all(Case::passed)
-        {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        },
-    )
+    Ok(report.exit_code())
 }
 
 async fn execute(

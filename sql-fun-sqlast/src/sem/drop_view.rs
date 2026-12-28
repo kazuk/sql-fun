@@ -346,7 +346,7 @@ mod test_sqlite {
         let definition = definition.unwrap();
         assert!(!definition.is_materialized());
         let definition = CreateView::new(
-            definition.ordinary_name().unwrap(),
+            &FullName::with_schema("main", "v"),
             definition.query(),
             false,
         );

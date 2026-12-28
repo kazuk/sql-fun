@@ -1,6 +1,7 @@
 //! Installed PostgreSQL text search templates.
 
 use crate::{
+    context::ParseContext,
     names::FullName,
     sem::{OwnershipIdentity, TextSearchTemplateDefinition, TextSearchTemplateId},
 };
@@ -10,15 +11,20 @@ use crate::{
 pub struct TextSearchTemplate {
     id: TextSearchTemplateId,
     name: FullName,
-    definition: TextSearchTemplateDefinition,
+    init: Option<OwnershipIdentity>,
+    lexize: OwnershipIdentity,
 }
 
 impl TextSearchTemplate {
-    pub(crate) fn from_definition(definition: &TextSearchTemplateDefinition) -> Self {
+    pub(crate) fn from_definition(
+        definition: &TextSearchTemplateDefinition,
+        _context: &impl ParseContext,
+    ) -> Self {
         Self {
             id: TextSearchTemplateId::allocate(),
             name: definition.name().clone(),
-            definition: definition.clone(),
+            init: definition.init_binding().cloned(),
+            lexize: definition.lexize_binding().clone(),
         }
     }
 
@@ -40,17 +46,20 @@ impl TextSearchTemplate {
     /// Qualified initializer name, if specified.
     #[must_use]
     pub const fn init(&self) -> Option<&FullName> {
-        self.definition.init()
+        match &self.init {
+            Some(identity) => identity.legacy_name(),
+            None => None,
+        }
     }
 
     /// Qualified lexizer name.
     #[must_use]
     pub const fn lexize(&self) -> &FullName {
-        self.definition.lexize()
+        self.lexize.routine_name()
     }
 
     /// Exact callback identities, in initializer then lexizer order.
     pub(crate) fn callbacks(&self) -> impl Iterator<Item = &OwnershipIdentity> {
-        self.definition.callbacks()
+        self.init.iter().chain(std::iter::once(&self.lexize))
     }
 }

@@ -755,7 +755,7 @@ impl crate::context::AccessMethodInfoWrite for TestParseContext {
 
 impl crate::context::TextSearchTemplateInfoWrite for TestParseContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
-        let template = TextSearchTemplate::from_definition(definition);
+        let template = TextSearchTemplate::from_definition(definition, &self);
         self.text_search_templates
             .insert(template.name().clone(), template);
         self

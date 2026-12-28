@@ -60,7 +60,7 @@ impl GeneratedColumnConstraint {
             previous.mode().cloned(),
             &scope,
         )?;
-        Ok(Ok(ForeignAction::generation(name, generation)))
+        Ok(Some(ForeignAction::generation(name, generation)))
     }
 }
 impl GeneratedColumnConstraint {

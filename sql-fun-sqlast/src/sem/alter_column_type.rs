@@ -184,7 +184,7 @@ impl AlterColumnType {
             );
         }
 
-        Ok(Ok(ForeignAction::column_type(change)))
+        Ok(Some(ForeignAction::column_type(change)))
     }
 }
 impl AlterColumnType {

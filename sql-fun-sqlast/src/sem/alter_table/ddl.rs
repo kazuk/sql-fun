@@ -58,7 +58,7 @@ impl AlterObjSubCommand {
                 ForeignAlterProblem::default_value(&name),
             );
         };
-        Ok(Ok(ForeignAction::column_default(name, default)))
+        Ok(Some(ForeignAction::column_default(name, default)))
     }
 }
 impl AlterObjSubCommand {

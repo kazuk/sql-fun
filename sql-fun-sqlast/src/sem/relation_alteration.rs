@@ -19,9 +19,9 @@ use crate::{
         ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint,
         AlterForeignTable, AlterIndex, AlterObjSubCommand, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction, ColumnDrop,
-        ColumnRename, Constraint, EngineFeatureValidation, ForeignAlterProblem, IndexAlteration,
-        Kind, OwnerSpecification, ReplicaIdentityChange, ResolutionFailure, RowSecurityChange,
-        SemAst, SourcePathWithSpan, TablespaceReference, ViewAlterRejection,
+        ColumnRename, Constraint, EngineFeatureValidation, IndexAlteration, Kind,
+        OwnerSpecification, ReplicaIdentityChange, ResolutionFailure, RowSecurityChange, SemAst,
+        SourcePathWithSpan, TablespaceReference, ViewAlterRejection,
         alter_index::IndexTarget,
         alter_table::IndexAdoptions,
         problem::{IndexProblem, ViewProblem},
@@ -147,11 +147,8 @@ impl<'a> TableAlterRequest<'a> {
                     match plan.stage(self, context, actions.descendants_mut()) {
                         Ok(()) => {}
                         Err(AlterTableApplicationError::Rejected) => {
-                            change = AlterForeignTable::Reject(
-                                table.name().clone(),
-                                Some(table.id()),
-                                ForeignAlterProblem::invalid_action(),
-                            )
+                            change =
+                                AlterForeignTable::Reject(table.name().clone(), Some(table.id()))
                         }
                         Err(AlterTableApplicationError::Fatal(error)) => return Err(error),
                     }

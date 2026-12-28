@@ -277,7 +277,7 @@ impl ::sql_fun_client::CompleteResponse for ObservedContext {
 #[rstest::rstest]
 #[case::ordinary_default(1024, None, true)]
 // Timed-out raised_limit case removed in ab50257636329c1fd9bd221d5952e9810a7772ea.
-// Timed-out oversized_default case removed in 820efdead784f597f9a19d79003693420c32d4a7.
+// Timed-out oversized_default case removed in 9e7a4818e146f13abf0f8720ac4d75027a38da82.
 #[case::lowered_limit(1024, Some(64), false)]
 #[tokio::test]
 async fn configured_receive_limit_controls_response_delivery(

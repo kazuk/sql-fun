@@ -18,9 +18,9 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, CascadeRemoval,
-        CascadeTarget, CreateRule, CreateTableAs, CreateView, DropView, ExtensionMembershipChange,
-        Kind, OwnershipIdentity, ResultColumnCollection, SourcePathWithSpan, TypeReference,
-        ViewDropCause, ViewId, problem::CreationProblem,
+        CascadeTarget, ColumnRename, CreateRule, CreateTableAs, CreateView, DropView,
+        ExtensionMembershipChange, Kind, OwnershipIdentity, ResultColumnCollection,
+        SourcePathWithSpan, TypeReference, ViewDropCause, ViewId, problem::CreationProblem,
     },
 };
 use std::sync::Arc;
@@ -600,6 +600,24 @@ impl ViewInfoRead for SchemaCatalog {
 }
 
 impl SchemaCatalog {
+    fn apply_view_extension_dependency(&mut self, id: ViewId, command: &AlterObjSubCommand) {
+        match command {
+            AlterObjSubCommand::DependsOnExtension(extension) => {
+                self.register_dependency(
+                    DependencyIdentity::Extension(extension.clone()),
+                    DependentView::registration(id, DependencyKind::Owned),
+                );
+            }
+            AlterObjSubCommand::NoDependsOnExtension(extension) => {
+                self.unregister_dependency(
+                    &DependencyIdentity::Extension(extension.clone()),
+                    &DependencyIdentity::View(id),
+                );
+            }
+            _ => (),
+        }
+    }
+
     fn view_hidden(&self, key: &FullName) -> bool {
         self.renamed_relations.contains(key)
             || self
@@ -610,6 +628,27 @@ impl SchemaCatalog {
 }
 
 impl SchemaFileContext {
+    fn apply_view_column_rename(
+        &mut self,
+        id: ViewId,
+        rename: &ColumnRename,
+    ) -> Result<(), AnalysisError> {
+        let updates = RenameUpdates::prepare_column(self, rename)?;
+        let sequences = self.sequences_owned_by(rename.table());
+        updates.commit(&mut self.inner.catalog);
+        self.inner.catalog.rekey_dependency_target(
+            &DependencyIdentity::ViewColumn(id, rename.requested().clone()),
+            &DependencyIdentity::ViewColumn(id, rename.destination().clone()),
+        );
+        for mut sequence in sequences {
+            if sequence.owning_column() == Some(rename.requested()) {
+                sequence.rename_owning_column(rename.destination());
+                self.store_owned_sequence_update(&sequence);
+            }
+        }
+        Ok(())
+    }
+
     fn permits_view_replacement(
         &mut self,
         name: &FullName,
@@ -686,35 +725,11 @@ impl ViewInfoWrite for SchemaFileContext {
                 self.relocate_view(&key, destination, &view)?;
                 return Ok(self);
             }
-            match command {
-                AlterObjSubCommand::DependsOnExtension(extension) => {
-                    self.inner.catalog.register_dependency(
-                        DependencyIdentity::Extension(extension.clone()),
-                        DependentView::registration(id, DependencyKind::Owned),
-                    );
-                }
-                AlterObjSubCommand::NoDependsOnExtension(extension) => {
-                    self.inner.catalog.unregister_dependency(
-                        &DependencyIdentity::Extension(extension.clone()),
-                        &DependencyIdentity::View(id),
-                    );
-                }
-                _ => (),
-            }
+            self.inner
+                .catalog
+                .apply_view_extension_dependency(id, command);
             if let Some(rename) = command.column_rename_change() {
-                let updates = RenameUpdates::prepare_column(&self, rename)?;
-                let sequences = self.sequences_owned_by(rename.table());
-                updates.commit(&mut self.inner.catalog);
-                self.inner.catalog.rekey_dependency_target(
-                    &DependencyIdentity::ViewColumn(id, rename.requested().clone()),
-                    &DependencyIdentity::ViewColumn(id, rename.destination().clone()),
-                );
-                for mut sequence in sequences {
-                    if sequence.owning_column() == Some(rename.requested()) {
-                        sequence.rename_owning_column(rename.destination());
-                        self.store_owned_sequence_update(&sequence);
-                    }
-                }
+                self.apply_view_column_rename(id, rename)?;
             }
         }
         self.inner.catalog.store_view(&key, &view)?;

@@ -468,7 +468,7 @@ mod test_modifier_capable_results_have_an_explicit_semantic_boundary {
             .into_select_statemtnt()
             .unwrap();
         let name = FullName::with_schema("public", "sized_view");
-        let view = CreateView::new(&name, &query, &[], &None, false);
+        let view = CreateView::new(&name, &query, false);
         context.set_get_view_impl_result(&name, &Some(View::from(&view)));
         let unresolved = test_helpers::resolve_postgres(r#"CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO sized_view DO INSTEAD SELECT id FROM sized"#, &mut context).unwrap();
         assert!(matches!(

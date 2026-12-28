@@ -139,10 +139,7 @@ fn view_output_is_fixed_but_binding_and_lineage_follow_column() -> testresult::T
         vec![ColumnName::from("a"), ColumnName::from("alias")]
     );
     assert_eq!(
-        view.ordinary_definition()
-            .unwrap()
-            .column_lineage()
-            .source_column(0),
+        view.column_lineage().unwrap().source_column(0),
         Some(&ColumnName::from("c"))
     );
     let result = apply_ownership_sql(context, "SELECT a, alias FROM v")?;

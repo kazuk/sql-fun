@@ -58,7 +58,7 @@ pub(crate) fn catalog(dialect: Dialect) -> TestParseContext {
     .unwrap();
     let query = statement.into_select_statemtnt().unwrap();
     let view_name = FullName::with_schema(schema, "item_view");
-    let view = CreateView::new(&view_name, &query, &[], &None, false);
+    let view = CreateView::new(&view_name, &query, false);
     context.set_get_view_impl_result(&view_name, &Some(View::from(&view)));
     let materialized_name = FullName::with_schema(schema, "item_matview");
     let materialized = CreateTableAs::new(&materialized_name, &SemAst::select(&query), true);

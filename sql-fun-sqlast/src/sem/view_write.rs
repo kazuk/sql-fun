@@ -8,7 +8,7 @@ use crate::{
     catalog_objects::{Rule, Trigger, View},
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
-        AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference, CreateView,
+        AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference,
         InsertConflict, ParseContext, ResolutionFailure, SelectStatement, SemScalarExpr,
         TriggerEvent as SemTriggerEvent, TriggerGranularity, TriggerIdentity, TriggerTiming,
         ViewId, ViewInsertSupport, ViewUpdateSupport, problem::ViewProblem,
@@ -161,7 +161,7 @@ impl ViewWriteSupport {
 struct EvaluationView<'a> {
     name: FullName,
     id: ViewId,
-    definition: &'a CreateView,
+    definition: &'a View,
     source: Option<FullName>,
     projections: Vec<(ColumnDefinition, Option<ColumnName>)>,
     expressions: Vec<(ColumnName, SemScalarExpr)>,
@@ -174,6 +174,7 @@ impl<'a> EvaluationView<'a> {
     ) -> Vec<&'c Rule> {
         self.definition
             .rules()
+            .expect("ordinary view")
             .resolve(context)
             .into_iter()
             .filter(|rule| rule.event().write_event() == Some(event))
@@ -182,6 +183,7 @@ impl<'a> EvaluationView<'a> {
     fn has_conflict_rules(&self, context: &impl ParseContext) -> bool {
         self.definition
             .rules()
+            .expect("ordinary view")
             .resolve(context)
             .into_iter()
             .any(Rule::blocks_insert_on_conflict)
@@ -193,6 +195,7 @@ impl<'a> EvaluationView<'a> {
     ) -> Vec<&'c Trigger> {
         self.definition
             .triggers()
+            .expect("ordinary view")
             .resolve(context, &self.name)
             .into_iter()
             .filter(|trigger| {
@@ -207,17 +210,18 @@ impl<'a> EvaluationView<'a> {
     }
     fn load(context: &'a impl ParseContext, name: &FullName) -> Result<Self, ResolutionFailure> {
         let view = lookup_bound_view(context, name)?.ok_or_else(|| missing_definition(name))?;
-        let definition = view
-            .ordinary_definition()
-            .ok_or_else(|| missing_definition(name))?;
-        for identity in definition.rules().identities() {
+        if view.is_materialized() {
+            return Err(missing_definition(name));
+        }
+        let definition = view;
+        for identity in definition.rules().expect("ordinary view").identities() {
             if context.rule(identity).is_none()
                 && !matches!(context.rule_entry(identity), Some(None))
             {
                 return Err(missing_definition(identity.name()));
             }
         }
-        for trigger in definition.triggers().names() {
+        for trigger in definition.triggers().expect("ordinary view").names() {
             let identity = if Dialect::from(context.metadata()) == Dialect::sqlite() {
                 TriggerIdentity::sqlite(trigger)
             } else {
@@ -230,6 +234,7 @@ impl<'a> EvaluationView<'a> {
         let source = automatic_view_source(context, definition.query())?;
         let projections = definition
             .column_lineage()
+            .expect("ordinary view")
             .project(definition.result_columns());
         Ok(Self {
             name: name.clone(),

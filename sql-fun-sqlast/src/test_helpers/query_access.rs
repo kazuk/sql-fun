@@ -102,7 +102,7 @@ pub(crate) fn object_context() -> TestParseContext {
     let query = pair.ast().select_statement().unwrap().clone();
     context = pair.into_context();
     let name = FullName::with_schema("public", "v");
-    let view = CreateView::new(&name, &query, &[], &None, false);
+    let view = CreateView::new(&name, &query, false);
     context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     let name = FullName::with_schema("public", "m");
     let materialized = CreateTableAs::new(&name, &SemAst::select(&query), true);

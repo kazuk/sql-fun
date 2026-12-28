@@ -6,7 +6,7 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateTableAs,
+        AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem,
         IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId,
         problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
     },
@@ -509,7 +509,7 @@ impl ReplicaIdentityTarget for Table {
     }
 }
 
-impl ReplicaIdentityTarget for CreateTableAs {
+impl ReplicaIdentityTarget for View {
     fn accepts(&self, spelling: AlterRelationKind) -> bool {
         matches!(
             spelling,
@@ -547,9 +547,9 @@ fn relation_behavior<'a>(
         }
         Some(Kind::MaterializedView) => {
             if let Some(view) = context.get_view_impl(name)
-                && let Some(definition) = view.materialized_definition()
+                && view.is_materialized()
             {
-                return definition;
+                return view;
             }
         }
         Some(

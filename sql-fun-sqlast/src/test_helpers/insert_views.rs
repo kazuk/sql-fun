@@ -37,7 +37,7 @@ pub(crate) fn analyze(
     .unwrap();
     let query = view.into_select_statemtnt().unwrap();
     let name = FullName::with_schema("public", "writable_items");
-    let view = CreateView::new(&name, &query, &[], &None, false);
+    let view = CreateView::new(&name, &query, false);
     context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     let columns = if all_columns {
         vec![ColumnName::from("id"), ColumnName::from("label")]
@@ -59,7 +59,7 @@ pub(crate) fn analyze(
         ViewInsertSupport::writable(
             &columns
                 .iter()
-                .map(|name| view.get_column_def(name).unwrap())
+                .map(|name| view.query().get_result_column_def(name).unwrap())
                 .collect::<Vec<_>>(),
             false,
             false,
@@ -68,7 +68,7 @@ pub(crate) fn analyze(
         ViewInsertSupport::writable(
             &columns
                 .iter()
-                .map(|name| view.get_column_def(name).unwrap())
+                .map(|name| view.query().get_result_column_def(name).unwrap())
                 .collect::<Vec<_>>(),
             true,
             dialect == Dialect::postgres(),

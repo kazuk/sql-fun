@@ -248,7 +248,7 @@ CREATE TABLE "b.b"."t.x"(id bigint NOT NULL);
         .into_select_statemtnt()
         .unwrap();
         let name = FullName::with_schema(schema, name);
-        let view = CreateView::new(&name, &query, &[], &None, false);
+        let view = CreateView::new(&name, &query, false);
         context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     }
     assert!(

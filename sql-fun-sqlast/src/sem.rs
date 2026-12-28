@@ -418,10 +418,12 @@ pub(crate) use self::{
     table_expression::{DependencyExpression, TableExpression},
     tablespace::{TablespaceCreation, TablespaceOptionsChange, TablespaceUpdate},
     traversal::{
-        ColumnReferenceKind, RelationRenamer, SemanticVisitor, SemanticVisitorMut, TypeReferences,
+        ColumnReferenceKind, ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut,
+        TypeReferences,
     },
     type_system::ArgumentBindingCollection,
     update_statement::{UpdateAssignmentCollection, UpdateDestination, UpdatePredicate},
+    view_write::automatic_view_source,
     wildcard_expansion::{
         WildcardQualifier, WildcardQualifiers, WildcardRowsFunction, WildcardRowsProjection,
         WildcardRowsSource, WildcardRowsSources, WildcardSourceProjection, WildcardTypedRecord,
@@ -615,7 +617,7 @@ pub enum SemAst {
     /// `alter sequence` statement
     AlterSequence(AlterSequence),
     /// Analyzed ALTER INDEX, including rejected and skipped alterations.
-    AlterIndex(AlterIndex),
+    AlterIndex(Box<AlterIndex>),
 
     /// `alter table` statement
     AlterTable(AlterTable),
@@ -944,10 +946,10 @@ impl SemAst {
         Self::AlterView(view.clone())
     }
     pub(crate) fn alter_index(index: &AlterIndex) -> Self {
-        Self::AlterIndex(index.clone())
+        Self::AlterIndex(Box::new(index.clone()))
     }
     /// Inspect the completed ALTER INDEX analysis.
-    pub const fn as_alter_index(&self) -> Option<&AlterIndex> {
+    pub fn as_alter_index(&self) -> Option<&AlterIndex> {
         if let Self::AlterIndex(index) = self {
             Some(index)
         } else {

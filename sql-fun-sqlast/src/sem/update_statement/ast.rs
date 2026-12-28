@@ -385,11 +385,14 @@ mod test_respects_update_capabilities {
         .into_select_statemtnt()
         .unwrap();
         let name = FullName::with_schema("public", "writable_items");
-        let view = CreateView::new(&name, &view_query, &[], &None, false);
+        let view = CreateView::new(&name, &view_query, false);
         context.set_get_view_impl_result(&name, &Some(View::from(&view)));
         let support = if writable {
             ViewUpdateSupport::writable(
-                &[view.get_column_def(&ColumnName::from("id")).unwrap()],
+                &[view
+                    .query()
+                    .get_result_column_def(&ColumnName::from("id"))
+                    .unwrap()],
                 returning,
             )
         } else {

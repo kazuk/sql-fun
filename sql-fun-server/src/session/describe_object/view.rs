@@ -20,17 +20,13 @@ use ::sql_fun_sqlast::{
         dependency::{DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName},
-    sem::{
-        AlterView, CreateTableAs, CreateView, SemScalarExpr, SourcePathWithSpan, ViewCheckOption,
-        ViewOption,
-    },
+    sem::{AlterView, SemScalarExpr, SourcePathWithSpan, ViewCheckOption, ViewOption},
 };
 
 pub(super) struct ViewTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     name: &'a FullName,
     view: &'a View,
-    definition: &'a CreateView,
 }
 
 impl<'a> ViewTarget<'a> {
@@ -39,16 +35,19 @@ impl<'a> ViewTarget<'a> {
         name: &'a FullName,
         view: &'a View,
     ) -> Option<Self> {
+        if view.is_materialized() {
+            return None;
+        }
         Some(Self {
             catalog,
             name,
             view,
-            definition: view.ordinary_definition()?,
         })
     }
     fn rule_references(&self) -> Vec<DescribeReference> {
-        self.definition
+        self.view
             .rules()
+            .expect("ordinary view")
             .resolve(self.catalog)
             .into_iter()
             .map(|rule| {
@@ -63,8 +62,9 @@ impl<'a> ViewTarget<'a> {
     }
 
     fn trigger_references(&self) -> Vec<DescribeReference> {
-        self.definition
+        self.view
             .triggers()
+            .expect("ordinary view")
             .resolve(self.catalog, self.name)
             .into_iter()
             .map(|trigger| {
@@ -92,27 +92,28 @@ impl DescribeTarget for ViewTarget<'_> {
     type Children = DescribeViewQuery;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        creation(self.definition.creation_location())
+        creation(self.view.creation_location())
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-        alterations(self.definition.alter_statements())
+        alterations(self.view.alter_statements())
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let options = self
-            .definition
+            .view
             .options()
+            .expect("ordinary view")
             .iter()
             .map(view_option)
             .collect::<Result<_, _>>()?;
-        let check = match self.definition.check_option() {
+        let check = match self.view.check_option().expect("ordinary view") {
             ViewCheckOption::None => DescribeViewCheckOption::None,
             ViewCheckOption::Local => DescribeViewCheckOption::Local,
             ViewCheckOption::Cascaded => DescribeViewCheckOption::Cascaded,
         };
         let privilege_declarations = self
-            .definition
+            .view
             .privilege_declarations()
             .iter()
             .map(privilege::declaration)
@@ -143,16 +144,14 @@ impl DescribeTarget for ViewTarget<'_> {
 pub(super) struct MaterializedViewTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     view: &'a View,
-    definition: &'a CreateTableAs,
 }
 
 impl<'a> MaterializedViewTarget<'a> {
     pub(super) fn new(catalog: &'a dyn BaseParseContext, view: &'a View) -> Option<Self> {
-        Some(Self {
-            catalog,
-            view,
-            definition: view.materialized_definition()?,
-        })
+        if !view.is_materialized() {
+            return None;
+        }
+        Some(Self { catalog, view })
     }
 }
 
@@ -161,15 +160,15 @@ impl DescribeTarget for MaterializedViewTarget<'_> {
     type Children = DescribeViewQuery;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        creation(self.definition.creation_location())
+        creation(self.view.creation_location())
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-        alterations(self.definition.alter_statements())
+        alterations(self.view.alter_statements())
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
-        let definition = self.definition;
+        let definition = self.view;
         let method = if let Some(name) = definition.access_method() {
             reference(
                 self.catalog,
@@ -185,10 +184,12 @@ impl DescribeTarget for MaterializedViewTarget<'_> {
             .collect();
         Ok(DescribeMetadata::Present(
             DescribeMaterializedViewAttributes::new(
-                definition.if_not_exists(),
+                definition
+                    .materialized_if_not_exists()
+                    .expect("materialized view"),
                 method,
                 view_owner(self.view),
-                replica_identity(definition.replica_identity()),
+                replica_identity(definition.replica_identity().expect("materialized view")),
                 privileges,
             ),
         ))
@@ -282,9 +283,10 @@ pub(super) fn describe_query(
                 .as_ref()
                 .map(|value| type_reference(catalog, value, None));
             let name = column.column_name().as_ref();
-            let default = match (name, view.ordinary_definition()) {
-                (Some(name), Some(view)) => view.column_default(name),
-                _ => None,
+            let default = if let Some(name) = name {
+                view.column_default(name)
+            } else {
+                None
             };
             Ok(DescribeViewColumn::new(
                 name.map(ColumnName::as_str),

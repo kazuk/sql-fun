@@ -292,14 +292,17 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
     );
     let view = context
         .get_view_impl(&test_helpers::table_rename_name("preserved"))
-        .unwrap()
-        .ordinary_definition()
         .unwrap();
+    assert!(!view.is_materialized());
+    assert!(
+        !parent
+            .get_view_impl(&test_helpers::table_rename_name("preserved"))
+            .unwrap()
+            .is_materialized()
+    );
     let creation = view.creation_location().expect("original view declaration");
     let original = parent
         .get_view_impl(&test_helpers::table_rename_name("preserved"))
-        .unwrap()
-        .ordinary_definition()
         .unwrap()
         .creation_location()
         .unwrap();
@@ -357,9 +360,8 @@ fn sqlite_case_insensitive_rename_survives_layers_and_repeated_renames() -> test
     let view = result
         .context()
         .get_view_impl(&NamesFullName::with_schema("main", "preserved"))
-        .unwrap()
-        .ordinary_definition()
         .unwrap();
+    assert!(!view.is_materialized());
     let metadata = QueryMetadata::from_statement(result.context(), &SemAst::select(view.query()))?;
     assert_eq!(
         metadata.relations(),

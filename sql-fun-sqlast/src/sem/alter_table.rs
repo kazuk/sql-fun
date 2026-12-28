@@ -13,7 +13,7 @@ use crate::{
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{AlterRelation as AstAlterRelation, Dialect, Statement, StatementNode},
-    catalog_objects::{Table, TablespaceId},
+    catalog_objects::{Table, TablespaceId, View},
     context::{AlterTableApplicationError, GetSourcePathWithSpan, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -21,10 +21,10 @@ use crate::{
         AlterColumnType, AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition,
         ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome, ColumnRename,
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
-        CreateView, DefaultColumnConstraint, IndexStorageChange, Kind, OwnerSpecification,
-        ParseContext, ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange,
-        RowSecurityOutcome, SemScalarExpr, SemanticVisitor, SourcePathWithSpan, TableAlterRequest,
-        TablespaceReference, ViewId,
+        DefaultColumnConstraint, IndexStorageChange, Kind, OwnerSpecification, ParseContext,
+        ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange, RowSecurityOutcome,
+        SemScalarExpr, SemanticVisitor, SourcePathWithSpan, TableAlterRequest, TablespaceReference,
+        ViewId,
         problem::{CreationProblem, ViewProblem},
     },
 };
@@ -1420,7 +1420,7 @@ impl AlterObjSubCommand {
     pub(crate) fn validate_for_view(
         &self,
         context: &mut impl ParseContext,
-        view: &CreateView,
+        view: &View,
     ) -> Result<bool, AnalysisError> {
         let name = match self {
             Self::SetColumnDefault(name, _) | Self::DropColumnDefault(name) => name,
@@ -1432,23 +1432,11 @@ impl AlterObjSubCommand {
             return Ok(true);
         }
         context.report_analysis_problem(AnalysisProblem::view(
-            &ViewProblem::unknown_default_column(view.name(), name.as_str()),
+            &ViewProblem::unknown_default_column(
+                view.ordinary_name().expect("ordinary view"),
+                name.as_str(),
+            ),
         ))?;
         Ok(false)
-    }
-    pub(crate) fn apply_to_view(&self, view: &mut CreateView) {
-        match self {
-            Self::RenameTo(destination) => view.relocate(destination.full_name()),
-            Self::RenameColumn(rename) => view.rename_output(rename),
-            Self::Storage(change) => view.apply_options(change),
-            Self::ChangeOwner(owner) => view.change_owner(owner),
-            Self::SetColumnDefault(name, value) => view
-                .change_column_default(name, Some(value))
-                .expect("validated default column"),
-            Self::DropColumnDefault(name) => view
-                .change_column_default(name, None)
-                .expect("validated default column"),
-            _ => todo!(),
-        }
     }
 }

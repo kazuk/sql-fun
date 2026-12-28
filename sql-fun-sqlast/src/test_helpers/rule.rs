@@ -47,7 +47,7 @@ pub(crate) fn catalog() -> TestParseContext {
         .into_select_statemtnt()
         .unwrap();
     let name = FullName::with_schema("public", "item_view");
-    let view = CreateView::new(&name, &query, &[], &None, false);
+    let view = CreateView::new(&name, &query, false);
     context.set_get_view_impl_result(&name, &Some(View::from(&view)));
     context
 }

@@ -158,7 +158,7 @@ mod test_analyze_range_var_node_table {
         let simple_query =
             SelectStatementNode::new(&result_columns, &with_clause, &from_clause, &None);
         let query = SelectStatement::simple(&simple_query);
-        let create_view = CreateView::new(&table_full_name, &query, &[], &None, false);
+        let create_view = CreateView::new(&table_full_name, &query, false);
         let view_def = View::from(&create_view);
         test_context.set_get_table_impl_result(&table_full_name, &None);
         test_context.set_get_view_impl_result(&table_full_name, &Some(view_def));
@@ -185,7 +185,7 @@ mod test_action_lookup_retains_the_first_relation_on_the_search_path {
             .into_select_statemtnt()
             .unwrap();
         let name = FullName::with_schema("pg_catalog", "items");
-        let view = CreateView::new(&name, &query, &[], &None, false);
+        let view = CreateView::new(&name, &query, false);
         let view = View::from(&view);
         let id = view.id();
         context.set_get_view_impl_result(&name, &Some(view));

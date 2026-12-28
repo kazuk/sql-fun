@@ -18,7 +18,7 @@ use crate::{
 pub struct ConversionId(u64);
 
 impl ConversionId {
-    fn allocate() -> Self {
+    pub(crate) fn allocate() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut current = NEXT.load(Ordering::Relaxed);
@@ -34,10 +34,9 @@ impl ConversionId {
     }
 }
 
-/// Catalog definition of a PostgreSQL encoding conversion.
+/// Analyzed declaration of a PostgreSQL encoding conversion.
 #[derive(Clone, Debug)]
 pub struct ConversionDefinition {
-    id: ConversionId,
     name: FullName,
     encodings: EncodingPair,
     callback: Vec<String>,
@@ -45,14 +44,6 @@ pub struct ConversionDefinition {
 }
 
 impl ConversionDefinition {
-    pub(crate) const fn id(&self) -> ConversionId {
-        self.id
-    }
-
-    pub(crate) fn set_catalog_name(&mut self, name: FullName) {
-        self.name = name;
-    }
-
     /// Qualified conversion name.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -66,17 +57,6 @@ impl ConversionDefinition {
     /// Callback identifier components as written, without routine resolution.
     pub fn callback(&self) -> &[String] {
         &self.callback
-    }
-
-    pub(crate) fn default_key(&self) -> Option<DefaultConversionKey> {
-        if self.is_default() {
-            Some(DefaultConversionKey::new(
-                self.name.schema().expect("qualified conversion"),
-                self.encodings,
-            ))
-        } else {
-            None
-        }
     }
 
     /// Whether the conversion occupies its schema's default slot.
@@ -157,7 +137,6 @@ impl CreateConversion {
             .and_then(|(name, encodings)| {
                 check_duplicate(&name, encodings, syntax.is_default(), context)?;
                 Ok(ConversionDefinition {
-                    id: ConversionId::allocate(),
                     name,
                     encodings,
                     callback: syntax.function().parts().to_vec(),

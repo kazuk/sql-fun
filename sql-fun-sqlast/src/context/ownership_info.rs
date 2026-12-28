@@ -17,7 +17,8 @@ pub trait RoleInfoRead {
         self.role_by_name(name)
     }
 
-    /// Missing roles remain missing; implementations must not fabricate a role.
+    /// A successful lookup binds the exact supplied name. Missing roles remain
+    /// missing; implementations must not fabricate a role.
     fn role_by_name(&self, _name: &str) -> Option<&Role> {
         None
     }

@@ -1314,8 +1314,8 @@ impl ParseContext for TestParseContext {
         operation(self)
     }
     fn insert_role(&mut self, role: &Role) {
-        let role = CatalogRole::from_definition(role, self);
-        self.ownership.insert_role(&role);
+        let installed = CatalogRole::from_definition(role, self);
+        self.ownership.insert_role(role.name(), &installed);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
         let Some(member) = change.member().filter(|_| change.applicable()) else {

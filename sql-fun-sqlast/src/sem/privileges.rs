@@ -264,8 +264,8 @@ impl PrivilegeRole {
                 let Some(name) = ast.name() else {
                     return Self::Public;
                 };
-                if let Some(role) = context.role_by_name(name) {
-                    OwnerSpecification::resolved_named(role.name())
+                if context.role_by_name(name).is_some() {
+                    OwnerSpecification::resolved_named(name)
                 } else {
                     OwnerSpecification::named(name)
                 }

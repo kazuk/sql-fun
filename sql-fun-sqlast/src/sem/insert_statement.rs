@@ -574,6 +574,17 @@ impl InsertConflict {
     pub fn inference(&self) -> &[SemScalarExpr] {
         &self.inference
     }
+    pub(crate) fn inference_columns(&self) -> Option<Vec<ColumnName>> {
+        let mut columns = Vec::new();
+        for expression in &self.inference {
+            let name = expression.index_column_name()?;
+            if !columns.contains(name) {
+                columns.push(name.clone());
+            }
+        }
+        Some(columns)
+    }
+
     /// Catalog lookup outcomes for each inference expression, in source order.
     pub fn modifiers(&self) -> &[InsertInferenceModifiers] {
         &self.modifiers

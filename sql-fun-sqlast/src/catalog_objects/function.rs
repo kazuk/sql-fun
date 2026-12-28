@@ -13,6 +13,29 @@ use crate::{
     },
 };
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BuiltinFunctionProperties {
+    aggregate: bool,
+    returns_set: bool,
+}
+
+impl BuiltinFunctionProperties {
+    pub(crate) const fn new(aggregate: bool, returns_set: bool) -> Self {
+        Self {
+            aggregate,
+            returns_set,
+        }
+    }
+
+    pub(crate) const fn aggregate(&self) -> bool {
+        self.aggregate
+    }
+
+    const fn returns_set(&self) -> bool {
+        self.returns_set
+    }
+}
+
 /// A function or procedure in the routine catalog.
 #[derive(Debug, Clone)]
 pub struct Function {
@@ -27,7 +50,7 @@ pub struct Function {
     name: FullName,
     overloads: FunctionOverloadCollection,
     returning_columdef: Option<ColumnCollection>,
-    builtin_properties: Option<(bool, bool)>,
+    builtin_properties: Option<BuiltinFunctionProperties>,
     aggregate_support: Option<Box<AggregateSupport>>,
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
     replace: bool,
@@ -103,18 +126,21 @@ impl Function {
         candidate: &CreateFunction,
         existing: &'a [Self],
         pending: &'a [CreateFunction],
-    ) -> Option<PreviousDeclaration<'a>> {
-        for previous in existing {
-            if candidate
-                .overloads()
-                .same_first_identity_signature(&previous.overloads)
-            {
-                return Some(PreviousDeclaration::installed(previous));
-            }
+    ) -> Option<&'a dyn FunctionDeclaration> {
+        if let Some(previous) = Self::find_declaration(candidate, existing) {
+            return Some(previous);
         }
-        candidate
-            .previous_definition(pending, &[], |routine| routine)
-            .map(PreviousDeclaration::pending)
+        Self::find_declaration(candidate, pending)
+            .map(|previous| previous as &dyn FunctionDeclaration)
+    }
+
+    fn find_declaration<'a, T: FunctionDeclaration>(
+        candidate: &CreateFunction,
+        declarations: &'a [T],
+    ) -> Option<&'a T> {
+        declarations
+            .iter()
+            .find(|previous| previous.matches_signature(candidate))
     }
 
     /// Whether the declaration requested replacement of an existing routine.
@@ -337,18 +363,25 @@ impl Function {
     }
 
     pub(crate) const fn set_builtin_properties(&mut self, aggregate: bool, returns_set: bool) {
-        self.builtin_properties = Some((aggregate, returns_set));
+        self.builtin_properties = Some(BuiltinFunctionProperties::new(aggregate, returns_set));
     }
 
     pub(crate) const fn catalog_aggregate(&self) -> bool {
-        matches!(self.builtin_properties, Some((true, _)))
+        if let Some(properties) = &self.builtin_properties {
+            properties.aggregate()
+        } else {
+            false
+        }
     }
 
     /// Whether the catalog models a set or table result.
     #[must_use]
-    pub fn catalog_returns_set(&self) -> bool {
-        self.builtin_properties
-            .map_or_else(|| self.is_table_function(), |(_, returns_set)| returns_set)
+    pub const fn catalog_returns_set(&self) -> bool {
+        if let Some(properties) = &self.builtin_properties {
+            properties.returns_set()
+        } else {
+            self.is_table_function()
+        }
     }
 
     pub(crate) fn is_ordinary_scalar_cast_function(&self, context: &impl ParseContext) -> bool {
@@ -415,36 +448,65 @@ impl Function {
     }
 }
 
-pub(crate) enum PreviousDeclaration<'a> {
-    Installed(&'a Function),
-    Pending(&'a CreateFunction),
+pub(crate) trait FunctionDeclaration {
+    fn kind(&self) -> ObjectKind;
+    fn aggregate(&self) -> bool;
+    fn result_columns_for_replacement(&self) -> Option<&ColumnCollection>;
+    fn declared_overloads(&self) -> &FunctionOverloadCollection;
+    fn language_dependency(&self) -> Option<&FullName>;
+
+    fn matches_signature(&self, candidate: &CreateFunction) -> bool {
+        self.declared_overloads()
+            .same_first_identity_signature(candidate.overloads())
+    }
+
+    fn can_be_replaced_by(&self, candidate: &CreateFunction) -> bool {
+        self.kind() == candidate.object_kind()
+            && self.aggregate() == candidate.catalog_aggregate()
+            && self.result_columns_for_replacement() == candidate.raw_result_columns()
+            && self
+                .declared_overloads()
+                .get_at(0)
+                .map(OverloadVariant::ret_type)
+                == candidate
+                    .overloads()
+                    .get_at(0)
+                    .map(OverloadVariant::ret_type)
+    }
 }
 
-impl<'a> PreviousDeclaration<'a> {
-    const fn installed(previous: &'a Function) -> Self {
-        Self::Installed(previous)
+impl FunctionDeclaration for Function {
+    fn kind(&self) -> ObjectKind {
+        self.object_kind()
     }
-
-    const fn pending(previous: &'a CreateFunction) -> Self {
-        Self::Pending(previous)
+    fn aggregate(&self) -> bool {
+        self.catalog_aggregate()
     }
-
-    pub(crate) fn can_be_replaced_by(&self, candidate: &CreateFunction) -> bool {
-        match self {
-            Self::Installed(previous) => candidate.can_replace_parts(
-                previous.object_kind,
-                previous.catalog_aggregate(),
-                previous.returning_columdef.as_ref(),
-                &previous.overloads,
-            ),
-            Self::Pending(previous) => candidate.can_replace(previous),
-        }
+    fn result_columns_for_replacement(&self) -> Option<&ColumnCollection> {
+        self.returning_columdef.as_ref()
     }
+    fn declared_overloads(&self) -> &FunctionOverloadCollection {
+        self.overloads()
+    }
+    fn language_dependency(&self) -> Option<&FullName> {
+        Self::language_dependency(self)
+    }
+}
 
-    pub(crate) fn language_dependency(&self) -> Option<&FullName> {
-        match self {
-            Self::Installed(previous) => previous.language_dependency(),
-            Self::Pending(previous) => previous.language_dependency(),
-        }
+impl FunctionDeclaration for CreateFunction {
+    fn kind(&self) -> ObjectKind {
+        self.object_kind()
+    }
+    fn aggregate(&self) -> bool {
+        self.catalog_aggregate()
+    }
+    fn result_columns_for_replacement(&self) -> Option<&ColumnCollection> {
+        self.raw_result_columns()
+    }
+    fn declared_overloads(&self) -> &FunctionOverloadCollection {
+        self.overloads()
+    }
+    fn language_dependency(&self) -> Option<&FullName> {
+        Self::language_dependency(self)
     }
 }

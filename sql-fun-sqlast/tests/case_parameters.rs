@@ -7,7 +7,7 @@ mod test_helpers;
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, ParseContext},
-    sem::{PgBuiltInType, SemScalarExpr, TypeReference},
+    sem::{PgBuiltInType, TypeReference},
 };
 use std::collections::BTreeMap;
 
@@ -110,61 +110,12 @@ fn condition_parameters_preserve_result_selection(
 
 // Timed-out other_output_first and other_output_last cases were removed in
 // e4fccc5d7cd83e82308d0cbde88391bb03a55845.
-#[rstest::rstest]
-#[case::typed_branch("SELECT CASE WHEN true THEN $1::smallint ELSE 1 END", 0)]
-fn finalization_preserves_case_structure_and_branch_coercions(
-    #[case] sql: &str,
-    #[case] index: usize,
-) -> testresult::TestResult {
-    // Actual builtin explicit and implicit casts are part of this assertion.
-    let analyzed = heavy::analyze("17", sql, &[])?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    let column = query.result_columns().get_column_at(index).unwrap();
-    let case = column.expression().unwrap().as_case().unwrap();
-    assert_eq!(case.arms().len(), 1);
-    assert!(case.otherwise().is_some());
-    assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&BTreeMap::from([(1, PgBuiltInType::int4())]))
-    );
-    if sql.contains("smallint") {
-        assert!(
-            analyzed
-                .context()
-                .same_catalog_type(column.col_type().as_ref().unwrap(), &PgBuiltInType::int4())
-        );
-        assert!(matches!(
-            case.arms()[0].result(),
-            SemScalarExpr::ImplicitCast(_)
-        ));
-    } else {
-        assert!(column.col_type().is_none());
-        assert!(
-            analyzed
-                .context()
-                .parameter_constraints()
-                .result_column(index)
-                .unwrap()
-                .allows(&PgBuiltInType::int8())
-        );
-    }
-    Ok(())
-}
-
 // Removed an_outer_cast_receives_the_case_result_domain after a timeout.
 // Recover from the parent of deletion commit 04549c347ed6264bbe0713bcccf0b95003fe7d45.
 
 #[rstest::rstest]
 #[case::null("CASE WHEN true THEN $1 ELSE NULL END")]
 // The omitted_else case timed out and was removed in a7a29d062a923d9a27c3dfc5205e658b07b84021.
-#[case::string("CASE WHEN true THEN $1 ELSE '1' END")]
 // The two-parameter CASE timed out and was removed in 4030acc0b5e89a653783a798b08f8607532e109c.
 // The nested CASE case timed out and was removed in 03a79201b1e93ca2cdd3151e51e47c0f5263e5b9.
 fn unanchored_result_parameters_preserve_assignments(

@@ -46,8 +46,13 @@ impl TextSearchConfiguration {
         self.protected = builtin && *name == FullName::with_schema("pg_catalog", "simple");
     }
 
-    pub(crate) const fn preserve_protection(&mut self, previous: &Self) {
-        self.protected = previous.protected;
+    pub(crate) fn updated_from_definition(
+        &self,
+        definition: &TextSearchConfigurationDefinition,
+    ) -> Self {
+        let mut updated = self.clone();
+        updated.mappings = definition.mappings().clone();
+        updated
     }
 
     pub(crate) const fn with_mappings(

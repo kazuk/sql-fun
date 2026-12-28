@@ -1,6 +1,7 @@
 use crate::{SqlFunArgsBuilder, SqlFunArgsBuilderError};
 use std::{collections::HashMap, path::PathBuf};
 
+/// Retains logging configuration for use and transfer between processes.
 #[derive(
     clap::Args, Debug, serde::Serialize, serde::Deserialize, Clone, derive_builder::Builder,
 )]
@@ -48,6 +49,7 @@ impl LoggingArgs {
     const SQL_FUN_LOG_LEVEL: &str = "SQL_FUN_LOG_LEVEL";
     const SQL_FUN_LOG_FILE: &str = "SQL_FUN_LOG_FILE";
 
+    /// Imports logging settings from the supplied map, not the process environment.
     pub(crate) fn apply_envs(builder: &mut SqlFunArgsBuilder, envs: &HashMap<String, String>) {
         if let Some(value) = envs.get(Self::SQL_FUN_LOG_LEVEL) {
             builder.log_level(value);
@@ -57,6 +59,10 @@ impl LoggingArgs {
         }
     }
 
+    /// Adds logging settings to a map for transfer to another process.
+    ///
+    /// If no log file is configured, no file entry is inserted; an existing
+    /// entry is left unchanged.
     pub fn get_envs(&self, envs: &mut HashMap<String, String>) {
         if let Some(log_file) = &self.log_file {
             envs.insert(
@@ -67,6 +73,7 @@ impl LoggingArgs {
         envs.insert(Self::SQL_FUN_LOG_LEVEL.to_string(), self.log_level.clone());
     }
 
+    /// Updates the retained log level without reconfiguring the active tracing subscriber.
     #[tracing::instrument(skip(self))]
     pub fn set_log_level(&mut self, log_level: &str) {
         tracing::info!("set log level {log_level}");

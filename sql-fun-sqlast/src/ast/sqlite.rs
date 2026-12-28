@@ -794,44 +794,58 @@ fn decode_sqlite_type_name_parts(
             break;
         }
 
-        let quote = sqlite_type_quote(bytes[cursor]);
-        let name = if quote.is_some() {
-            let start = cursor;
-            cursor = sqlite_quoted_name_end(bytes, start)?;
-            ::turso_parser::ast::Name::from_string(&raw[start..cursor])
-                .as_str()
-                .to_owned()
-        } else {
-            let start = cursor;
-            while cursor < bytes.len()
-                && !bytes[cursor].is_ascii_whitespace()
-                && sqlite_type_quote(bytes[cursor]).is_none()
-                && bytes.get(cursor..cursor + 2) != Some(b"/*")
-                && bytes.get(cursor..cursor + 2) != Some(b"--")
-            {
-                cursor += 1;
-            }
-            raw[start..cursor].to_owned()
-        };
-
-        for trivia in &leading_trivia {
-            if let SqliteTypeNameTrivia::Whitespace(whitespace) = trivia {
-                decoded.push_str(whitespace);
-            }
-        }
-        decoded.push_str(&name);
-        parts.push(SqliteTypeNamePart {
-            name,
-            quote,
-            leading_trivia,
-            trailing_trivia: Vec::new(),
-        });
+        let part = SqliteTypeNamePart::parse(raw, &mut cursor, leading_trivia)?;
+        part.append_decoded(&mut decoded);
+        parts.push(part);
     }
 
     if parts.is_empty() {
         return AnalysisError::raise_unexpected_input("empty SQLite type name");
     }
     Ok((decoded, parts))
+}
+
+impl SqliteTypeNamePart {
+    fn parse(
+        raw: &str,
+        cursor: &mut usize,
+        leading_trivia: Vec<SqliteTypeNameTrivia>,
+    ) -> Result<Self, AnalysisError> {
+        let bytes = raw.as_bytes();
+        let quote = sqlite_type_quote(bytes[*cursor]);
+        let start = *cursor;
+        let name = if quote.is_some() {
+            *cursor = sqlite_quoted_name_end(bytes, start)?;
+            ::turso_parser::ast::Name::from_string(&raw[start..*cursor])
+                .as_str()
+                .to_owned()
+        } else {
+            while *cursor < bytes.len()
+                && !bytes[*cursor].is_ascii_whitespace()
+                && sqlite_type_quote(bytes[*cursor]).is_none()
+                && bytes.get(*cursor..*cursor + 2) != Some(b"/*")
+                && bytes.get(*cursor..*cursor + 2) != Some(b"--")
+            {
+                *cursor += 1;
+            }
+            raw[start..*cursor].to_owned()
+        };
+        Ok(Self {
+            name,
+            quote,
+            leading_trivia,
+            trailing_trivia: Vec::new(),
+        })
+    }
+
+    fn append_decoded(&self, decoded: &mut String) {
+        for trivia in &self.leading_trivia {
+            if let SqliteTypeNameTrivia::Whitespace(whitespace) = trivia {
+                decoded.push_str(whitespace);
+            }
+        }
+        decoded.push_str(&self.name);
+    }
 }
 
 #[cfg(feature = "workaround_turso_9791")]

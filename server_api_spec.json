@@ -13631,7 +13631,7 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "description": "Always partial because the catalog retains only the wrapper binding.",
+                  "description": "Partial when the wrapper is visible; otherwise its attributes are not retained.",
                   "$ref": "#/$defs/DescribeMetadata33"
                 },
                 "children": {

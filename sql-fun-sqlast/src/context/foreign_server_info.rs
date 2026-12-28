@@ -61,10 +61,6 @@ impl ForeignServerBinding {
     pub fn name(&self) -> &str {
         self.definition.name()
     }
-    /// Resolved wrapper name.
-    pub fn wrapper(&self) -> &str {
-        self.definition.wrapper()
-    }
 }
 
 /// Database-wide foreign server lookup.

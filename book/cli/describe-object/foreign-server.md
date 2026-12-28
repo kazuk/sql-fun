@@ -5,9 +5,11 @@ For a PostgreSQL server named `"My.Server"`, copy the ID from
 `sql-fun describe-object 'foreign-server:My%2EServer'`. Server names are
 database-wide. A dot inside the name stays encoded in the ID.
 
-The `definition.attributes.status` field is always `partial`.
-Read `definition.attributes.value.wrapper` for the resolved foreign data
-wrapper name. The catalog does not retain server OPTIONS, TYPE, VERSION,
+When the referenced wrapper is visible in the selected context,
+`definition.attributes.status` is `partial` and
+`definition.attributes.value.wrapper` gives its current name. When the wrapper
+is unavailable in that context, the status is `not_retained` and no value is
+returned. The catalog does not retain server OPTIONS, TYPE, VERSION,
 or CREATE and ALTER locations. Omitted options do not imply that the server
 was declared without options. Servers have no child definitions. Direct
 dependencies can link to the wrapper. User mappings are not reported as

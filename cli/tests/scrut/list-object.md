@@ -25,8 +25,8 @@ type:public.entries
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > resource_id=$("$SQL_FUN_BIN" list-object --kind schema --json | jq -r '.[0].resource_id')
 > "$SQL_FUN_BIN" describe-object "$resource_id" |
->   jq -c '[.resource_id, .definition.attributes.value.name, .definition.children.value]'
-["schema:empty","empty",[]]
+>   jq -c '[.resource_id, .definition.attributes.value.name, .definition.children.status]'
+["schema:empty","empty","absent"]
 ```
 
 ```scrut

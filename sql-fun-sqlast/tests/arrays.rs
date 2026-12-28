@@ -198,7 +198,7 @@ fn anonymous_record_arrays_keep_their_element_fields(
     Ok(())
 }
 
-// Timed-out anonymous record parameter test removed in b581166fb689adcf91baa2659814e3c40352bc78.
+// Timed-out anonymous record parameter test removed in 762d9a547512bc2ef6cde95584c9e33dacef5ba3.
 
 // Removed public_array_parameter_domains_do_not_select_an_untyped_prepare_signature
 // after a standard timeout; restore from 0577691ebd1a0ac31c11fdeac28c0e218f470319.

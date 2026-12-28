@@ -76,7 +76,7 @@ fn initialization_diagnoses_a_configured_datasource_version_outside_the_selectio
     assert!(String::from_utf8_lossy(&result.stderr).contains("configured PostgreSQL 18"));
 }
 
-// Timed-out test removed in ddac392342e183e790dd25c72507fecc18924f5b.
+// Timed-out test removed in b8a8c661b1418e0921b5ccdebd44e3dec3849f3d.
 #[test]
 fn environment_home_is_not_consent_to_noninteractive_setup() {
     let project = InitializedProject::new();

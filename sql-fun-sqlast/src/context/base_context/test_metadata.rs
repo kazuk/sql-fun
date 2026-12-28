@@ -10,6 +10,8 @@ use crate::{
     test_helpers::{create_cache_context, heavy},
 };
 
+// Timed-out retains_selected_postgres_metadata_without_reloading_default removed in
+// f4fa925a2cecc8e7da25a063df21d056442b903b.
 #[cfg(feature = "sqlite")]
 #[test]
 fn retains_selected_sqlite_metadata_through_group_resolution()

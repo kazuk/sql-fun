@@ -26,9 +26,9 @@ Read `name` and optional `target` as component arrays. The `timing`
 is before, after or instead_of. The `granularity` is row or statement.
 The optional `activation` is ordinary, disabled, replica or always.
 Check `has_predicate` for WHEN and `flags.temporary` for temporary status.
-When present, `function` gives `name` components and string `arguments`. A `constraint` records
-optional referenced `relation` components, `deferrable` and the initial
-timing flag `initially_deferred`.
+When present, `function` gives `name` components and string `arguments`. A
+`constraint` records optional referenced `relation` components, `deferrable`
+and the initial timing flag `initially_deferred`.
 
 Each entry in `events` has a `kind` (insert, delete, update or truncate)
 and `columns` with `name` and `resolved`. Entries in `transitions` give

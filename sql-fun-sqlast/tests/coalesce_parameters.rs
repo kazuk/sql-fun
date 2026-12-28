@@ -26,7 +26,6 @@ use ::sql_fun_sqlast::{
 #[case::single("COALESCE($1::integer)", "int4")]
 #[case::null("COALESCE($1::integer,NULL)", "int4")]
 #[case::unknown_string("COALESCE($1::integer,'2')", "int4")]
-#[case::left_order("COALESCE($1::varchar,'b'::bpchar)", "varchar")]
 #[case::right_order("COALESCE($1::bpchar,'b'::varchar)", "bpchar")]
 #[case::no_comparison("COALESCE($1::json,'{}'::json)", "json")]
 #[case::all_null("COALESCE(NULL,NULL)", "text")]

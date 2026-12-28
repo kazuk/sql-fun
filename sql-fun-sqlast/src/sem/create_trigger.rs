@@ -372,6 +372,21 @@ pub enum TriggerEvent {
     Truncate,
 }
 impl TriggerEvent {
+    fn visit_column_references<V: SemanticVisitor>(
+        &self,
+        target: Option<&TriggerRelation>,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        for column in self.columns() {
+            if column.found()
+                && let Some(target) = target
+            {
+                target.visit_column(column.name(), visitor)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename) {
         if let Self::Update(columns) = self {
             for column in columns {
@@ -444,6 +459,16 @@ pub enum TriggerBody {
     Commands(Vec<SemAst>),
 }
 impl TriggerBody {
+    fn visit_references<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if let Some(function) = self.function_reference() {
+            visitor.schema_function(function.name())?;
+        }
+        for statement in self.statements() {
+            statement.visit_references(visitor)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn rename_relation(
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
@@ -489,6 +514,16 @@ pub struct TriggerConstraint {
     initially_deferred: bool,
 }
 impl TriggerConstraint {
+    fn visit_relation_reference<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        if let Some(relation) = &self.relation {
+            relation.visit(visitor)?;
+        }
+        Ok(())
+    }
+
     pub(crate) const fn new(
         relation: Option<TriggerRelation>,
         deferrable: bool,
@@ -581,19 +616,11 @@ pub(crate) fn visit_trigger_references<V: SemanticVisitor>(
     if let Some(target) = target {
         target.visit(visitor)?;
     }
-    if let Some(constraint) = constraint
-        && let Some(relation) = &constraint.relation
-    {
-        relation.visit(visitor)?;
+    if let Some(constraint) = constraint {
+        constraint.visit_relation_reference(visitor)?;
     }
     for event in events {
-        for column in event.columns() {
-            if column.found()
-                && let Some(target) = target
-            {
-                target.visit_column(column.name(), visitor)?;
-            }
-        }
+        event.visit_column_references(target, visitor)?;
     }
     visit_trigger_program_references(predicate, body, visitor)
 }
@@ -606,13 +633,7 @@ pub(crate) fn visit_trigger_program_references<V: SemanticVisitor>(
     if let Some(predicate) = predicate {
         predicate.visit(visitor)?;
     }
-    if let Some(function) = body.function_reference() {
-        visitor.schema_function(function.name())?;
-    }
-    for statement in body.statements() {
-        statement.visit_references(visitor)?;
-    }
-    Ok(())
+    body.visit_references(visitor)
 }
 
 impl CreateTrigger {

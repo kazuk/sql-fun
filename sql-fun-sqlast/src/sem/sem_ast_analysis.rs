@@ -615,7 +615,7 @@ AS 'MODULE_PATHNAME', 'hstore_subscript_handler'
 LANGUAGE C STRICT IMMUTABLE PARALLEL SAFE;"#
     )]
     #[case("SET statement_timeout = 0;")]
-    // Timed-out CREATE DOMAIN case removed in 531fc848a75ac3b7625ee70968ba3b9f0ca14716.
+    // Timed-out CREATE DOMAIN case removed in 9da2dd3fcbd67a4cdcb8abf33b552c0c0eceacbe.
     #[case("ALTER TYPE public.user_kind OWNER TO application_owner;")]
     #[case("CREATE VIEW users_view AS SELECT 1 AS id;")]
     #[case("CREATE SCHEMA app CREATE TABLE app.users (id integer);")]

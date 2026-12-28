@@ -17,7 +17,7 @@ use crate::test_helpers::heavy;
 // Timed-out order_right case removed in ed15dc05749fcbfa151a5b45e0d37e9888a1144e.
 #[case::typed_null("least(NULL::integer,NULL)")]
 #[case::preferred("greatest(1::numeric,2::float8,3::int4)")]
-// Timed-out multirange case removed in 640cde2429f34d070e12e0cba5dd5b8da36e7b1c.
+// Timed-out multirange case removed in c15c6d8c4f6aceaf35f9d5a79fa833dfa183368b.
 #[case::vector("greatest(NULL::int2vector,NULL::int2vector)")]
 #[case::arrays("greatest('{1}'::int4[],'{2}'::int8[])")]
 #[case::nested("least(greatest(1,NULL),2.5)")]

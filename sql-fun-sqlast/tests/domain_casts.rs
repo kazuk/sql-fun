@@ -72,14 +72,25 @@ fn explicit_cast_retains_domain_binding(
 }
 
 #[rstest::rstest]
-#[case::invalid("true::information_schema.time_stamp", "explicit_cast_not_defined")]
-#[case::invalid_array(
+#[case::invalid_17(
+    "17",
+    "true::information_schema.time_stamp",
+    "explicit_cast_not_defined"
+)]
+#[case::invalid_array_17(
+    "17",
     "NULL::boolean[]::information_schema.time_stamp[]",
     "explicit_cast_not_defined"
 )]
-#[case::missing("1::public.no_such_domain", "parameter_constraint")]
+#[case::invalid_array_18(
+    "18",
+    "NULL::boolean[]::information_schema.time_stamp[]",
+    "explicit_cast_not_defined"
+)]
+#[case::missing_17("17", "1::public.no_such_domain", "parameter_constraint")]
+#[case::missing_18("18", "1::public.no_such_domain", "parameter_constraint")]
 fn invalid_cast_keeps_target_lookup_and_argument(
-    #[values("17", "18")] version: &str,
+    #[case] version: &str,
     #[case] expression: &str,
     #[case] code: &str,
 ) -> testresult::TestResult {

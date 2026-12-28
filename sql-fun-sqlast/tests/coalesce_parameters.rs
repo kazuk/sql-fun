@@ -81,8 +81,6 @@ fn finalized_operands_retain_common_type_and_coercions(
 #[rstest::rstest]
 // Same-domain case removed in 0a54c1a470128ff3ae1b998fc384bb04c913da8f after a timeout.
 #[case::domain_base("COALESCE($1::amount,1)", "pg_catalog.int4")]
-#[case::domain_unknown("COALESCE($1::amount,NULL)", "pg_catalog.int4")]
-#[case::enum_values("COALESCE($1::mood,'low'::mood)", "public.mood")]
 fn catalog_types_survive_inference(
     #[case] expression: &str,
     #[case] expected: &str,

@@ -3,18 +3,14 @@ mod tags;
 
 pub use self::event::EventTriggerEvent;
 
-use crate::{
-    ast::Change,
-    sem::{EventTriggerAction, EventTriggerMode, OwnerSpecification},
-};
+use crate::{ast::Change, sem::EventTriggerAction};
 use ::sql_fun_core::analysis_problem::{AnalysisProblem, TriggerProblem};
 
 use crate::{
     AstAndContextPair,
     ast::{EventTrigger, ObjectKind},
-    catalog_objects::EventTrigger as InstalledEventTrigger,
     context::{
-        ParseContext,
+        ParseContext, RoutineId,
         dependency::{
             DependencyDropAnalysis, DependencyIdentity, DependencyRemovalPlan,
             DependencyRemovalSource,
@@ -28,51 +24,16 @@ use crate::{
     },
 };
 
-/// Validated event trigger declaration or pre-change snapshot.
+/// Validated event trigger declaration.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventTriggerDefinition {
     name: String,
     event: EventTriggerEvent,
     tags: Option<Vec<String>>,
-    mode: EventTriggerMode,
-    owner: Option<OwnerSpecification>,
-    function: OwnershipIdentity,
+    function: RoutineId,
 }
 
 impl EventTriggerDefinition {
-    fn snapshot(trigger: &InstalledEventTrigger) -> Self {
-        Self {
-            name: trigger.name().to_owned(),
-            event: trigger.event(),
-            tags: trigger.tags().map(<[String]>::to_vec),
-            mode: trigger.mode(),
-            owner: trigger.owner().cloned(),
-            function: trigger.function().clone(),
-        }
-    }
-
-    /// Current enablement, including any inherited ALTER.
-    #[must_use]
-    pub const fn mode(&self) -> EventTriggerMode {
-        self.mode
-    }
-    /// Explicit owner, if specified.
-    #[must_use]
-    pub const fn owner(&self) -> Option<&OwnerSpecification> {
-        self.owner.as_ref()
-    }
-    fn rename(&mut self, name: &str) {
-        name.clone_into(&mut self.name);
-    }
-
-    const fn change_mode(&mut self, mode: EventTriggerMode) {
-        self.mode = mode;
-    }
-
-    pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
-        self.owner = Some(owner.clone());
-    }
-
     /// Database-wide identifier.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -93,8 +54,8 @@ impl EventTriggerDefinition {
 
     /// The exact zero-input routine bound during analysis.
     #[must_use]
-    pub const fn function(&self) -> &OwnershipIdentity {
-        &self.function
+    pub const fn function(&self) -> RoutineId {
+        self.function
     }
 }
 
@@ -103,7 +64,7 @@ impl EventTriggerDefinition {
 pub struct EventTriggerChange {
     name: String,
     action: EventTriggerAction,
-    target: Option<EventTriggerDefinition>,
+    target_resolved: bool,
     problem: Option<TriggerProblem>,
     removals: Option<DependencyRemovalPlan>,
     source: Option<SourcePathWithSpan>,
@@ -120,10 +81,10 @@ impl EventTriggerChange {
     pub const fn action(&self) -> &EventTriggerAction {
         &self.action
     }
-    /// Binding before application.
+    /// Whether the target was found during analysis.
     #[must_use]
-    pub const fn target(&self) -> Option<&EventTriggerDefinition> {
-        self.target.as_ref()
+    pub const fn target_resolved(&self) -> bool {
+        self.target_resolved
     }
     /// Reason for rejection, absent on an IF EXISTS miss.
     #[must_use]
@@ -133,7 +94,7 @@ impl EventTriggerChange {
     /// Whether this request changes a resolved object.
     #[must_use]
     pub const fn is_applicable(&self) -> bool {
-        self.target.is_some() && self.problem.is_none()
+        self.target_resolved && self.problem.is_none()
     }
 
     pub(crate) fn analyze(
@@ -143,9 +104,7 @@ impl EventTriggerChange {
         let mut statement = Self {
             name: syntax.name().to_owned(),
             action: syntax.action().clone(),
-            target: context
-                .event_trigger(syntax.name())
-                .map(EventTriggerDefinition::snapshot),
+            target_resolved: context.event_trigger(syntax.name()).is_some(),
             problem: None,
             source: context.get_source_path_with_span().cloned(),
             removals: None,
@@ -181,7 +140,7 @@ impl EventTriggerChange {
         context: &impl ParseContext,
     ) -> Result<Option<TriggerProblem>, AnalysisError> {
         let object = FullName::from_local_name(self.name());
-        if self.target.is_none() {
+        if !self.target_resolved {
             if matches!(&self.action, EventTriggerAction::Drop(options) if options.if_exists()) {
                 return Ok(None);
             }
@@ -242,16 +201,13 @@ impl EventTriggerChange {
     }
 
     fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
-        let (Some(target), None) = (self.target(), self.problem()) else {
+        if !self.is_applicable() {
             return Ok(());
-        };
-        let mut updated = target.clone();
-        match &self.action {
-            EventTriggerAction::Mode(mode) => updated.change_mode(*mode),
-            EventTriggerAction::Rename(name) => updated.rename(name),
-            EventTriggerAction::Drop(_) => return context.remove_event_trigger(self),
         }
-        context.replace_event_trigger(target.name(), &updated)
+        match &self.action {
+            EventTriggerAction::Drop(_) => context.remove_event_trigger(self),
+            _ => context.apply_event_trigger_change(self),
+        }
     }
 
     pub(crate) fn analyze_and_apply<C: ParseContext>(
@@ -341,28 +297,26 @@ impl CreateEventTrigger {
                 "event trigger already exists",
             ));
         }
-        let (function, routine_problem) =
+        let (resolved, routine_problem) =
             resolve_routine(syntax.function().parts(), &target, context);
         problems.extend(routine_problem);
         for problem in &problems {
             context.report_analysis_problem(AnalysisProblem::trigger(problem))?;
         }
-        let applicability = match (event_definition, &function) {
-            (Ok((event, tags)), Some(function)) if problems.is_empty() => {
+        let applicability = match (event_definition, &resolved) {
+            (Ok((event, tags)), Some((_, function))) if problems.is_empty() => {
                 Ok(EventTriggerDefinition {
                     name: syntax.name().to_owned(),
                     event,
                     tags: tags.map(<[String]>::to_vec),
-                    mode: EventTriggerMode::Origin,
-                    owner: None,
-                    function: function.clone(),
+                    function: *function,
                 })
             }
             _ => Err(problems),
         };
         Ok(Self {
             name: syntax.name().to_owned(),
-            function,
+            function: resolved.map(|(identity, _)| identity),
             applicability,
         })
     }
@@ -386,7 +340,10 @@ fn resolve_routine(
     parts: &[String],
     target: &FullName,
     context: &impl ParseContext,
-) -> (Option<OwnershipIdentity>, Option<TriggerProblem>) {
+) -> (
+    Option<(OwnershipIdentity, RoutineId)>,
+    Option<TriggerProblem>,
+) {
     let resolved = match postgres_local_name(parts, context) {
         Ok(name) => context.find_exact_function(&name, &[]),
         Err(_) => None,
@@ -418,5 +375,5 @@ fn resolve_routine(
             ),
         ))
     };
-    (Some(identity), problem)
+    (Some((identity, routine.routine_id())), problem)
 }

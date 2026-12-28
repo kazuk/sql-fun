@@ -875,13 +875,11 @@ impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constrain
 }
 
 impl crate::context::EventTriggerInfoWrite for TestParseContext {
-    fn replace_event_trigger(
+    fn apply_event_trigger_change(
         &mut self,
-        old: &str,
-        definition: &EventTriggerDefinition,
+        change: &EventTriggerChange,
     ) -> Result<(), AnalysisError> {
-        let trigger = EventTrigger::from_definition(definition, self);
-        self.event_triggers.replace(old, &trigger)
+        self.event_triggers.apply_change(change)
     }
     fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError> {
         self.event_triggers
@@ -890,7 +888,7 @@ impl crate::context::EventTriggerInfoWrite for TestParseContext {
     }
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
         let trigger = EventTrigger::from_definition(definition, self);
-        self.event_triggers.register(&trigger);
+        self.event_triggers.register(definition.name(), &trigger);
     }
 }
 

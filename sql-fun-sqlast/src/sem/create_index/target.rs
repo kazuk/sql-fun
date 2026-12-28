@@ -88,15 +88,20 @@ impl IndexTargetBinding {
             Kind::Table => context
                 .get_table_impl(name)
                 .map(|table| table as &dyn IndexTargetBehavior),
-            Kind::MaterializedView => {
-                let view = context.get_view_impl(name)?;
-                if !view.is_materialized() {
-                    return None;
-                }
-                Some(view)
-            }
+            Kind::MaterializedView => Self::materialized_view_behavior(context, name),
             _ => None,
         }
+    }
+
+    fn materialized_view_behavior<'a>(
+        context: &'a impl ParseContext,
+        name: &FullName,
+    ) -> Option<&'a dyn IndexTargetBehavior> {
+        let view = context.get_view_impl(name)?;
+        if !view.is_materialized() {
+            return None;
+        }
+        Some(view)
     }
 
     pub(crate) fn report_rejection(

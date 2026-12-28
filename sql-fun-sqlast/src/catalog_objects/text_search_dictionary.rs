@@ -8,41 +8,46 @@ use crate::{
 
 /// A text search dictionary installed in the catalog.
 #[derive(Clone, Debug)]
-pub struct TextSearchDictionary(TextSearchDictionaryDefinition);
+pub struct TextSearchDictionary {
+    id: TextSearchDictionaryId,
+    name: FullName,
+    template_id: TextSearchTemplateId,
+}
 
 impl TextSearchDictionary {
     pub(crate) fn from_definition(
         definition: &TextSearchDictionaryDefinition,
-        _context: &impl ParseContext,
+        context: &impl ParseContext,
     ) -> Self {
-        Self(definition.clone())
+        context
+            .text_search_template_by_id(definition.template_id())
+            .expect("missing text search template for dictionary");
+        Self {
+            id: definition.id(),
+            name: definition.name().clone(),
+            template_id: definition.template_id(),
+        }
     }
 
     /// Identity of this creation across catalog layers and schema renames.
     #[must_use]
     pub const fn id(&self) -> TextSearchDictionaryId {
-        self.0.id()
+        self.id
     }
 
     /// Current qualified dictionary name.
     #[must_use]
     pub const fn name(&self) -> &FullName {
-        self.0.name()
+        &self.name
     }
 
     /// Identity of the resolved template creation.
     #[must_use]
     pub const fn template_id(&self) -> TextSearchTemplateId {
-        self.0.template_id()
-    }
-
-    /// Qualified template name captured when the declaration was analyzed.
-    #[must_use]
-    pub const fn template(&self) -> &FullName {
-        self.0.template()
+        self.template_id
     }
 
     pub(crate) fn set_catalog_name(&mut self, name: FullName) {
-        self.0.set_catalog_name(name);
+        self.name = name;
     }
 }

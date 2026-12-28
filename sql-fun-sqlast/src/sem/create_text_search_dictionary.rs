@@ -42,7 +42,6 @@ impl TextSearchDictionaryId {
 pub struct TextSearchDictionaryDefinition {
     id: TextSearchDictionaryId,
     name: FullName,
-    template: FullName,
     template_id: TextSearchTemplateId,
 }
 
@@ -50,10 +49,6 @@ impl TextSearchDictionaryDefinition {
     /// Identity of this creation across catalog layers and schema renames.
     pub const fn id(&self) -> TextSearchDictionaryId {
         self.id
-    }
-
-    pub(crate) fn set_catalog_name(&mut self, name: FullName) {
-        self.name = name;
     }
 
     /// Qualified dictionary name.
@@ -64,11 +59,6 @@ impl TextSearchDictionaryDefinition {
     /// Identity of the resolved template creation.
     pub const fn template_id(&self) -> TextSearchTemplateId {
         self.template_id
-    }
-
-    /// Qualified template name captured when the declaration was analyzed.
-    pub const fn template(&self) -> &FullName {
-        &self.template
     }
 }
 
@@ -169,7 +159,7 @@ impl CreateTextSearchDictionary {
 mod applicability_tests {
     use crate::{
         ast::Dialect,
-        context::{ParseContext, TextSearchDictionaryInfoRead},
+        context::{ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead},
         names::FullName,
         parse_statements,
         sem::{AnalysisProblem, SemAst, TextSearchDictionaryFailure, TypeReference},
@@ -259,7 +249,10 @@ mod applicability_tests {
             assert_eq!(
                 context
                     .text_search_dictionary(&target)
-                    .map(|definition| definition.template()),
+                    .map(|definition| context
+                        .text_search_template_by_id(definition.template_id())
+                        .unwrap()
+                        .name()),
                 published
                     .map(|name| FullName::with_schema("public", name))
                     .as_ref(),
@@ -318,7 +311,6 @@ fn resolve_definition(
     Ok(TextSearchDictionaryDefinition {
         id: TextSearchDictionaryId::allocate(),
         name,
-        template: template.name().clone(),
         template_id: template.id(),
     })
 }
@@ -408,7 +400,7 @@ impl TextSearchDictionaryFailure {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ParseContext, TextSearchDictionaryInfoRead},
+        context::{ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead},
         names::FullName,
         sem::TypeReference,
         test_helpers,
@@ -447,7 +439,15 @@ mod tests {
         assert_eq!(child.problems().len(), 2);
         let existing = FullName::with_schema("public", "existing");
         assert_eq!(
-            child.text_search_dictionary(&existing).unwrap().template(),
+            child
+                .text_search_template_by_id(
+                    child
+                        .text_search_dictionary(&existing)
+                        .unwrap()
+                        .template_id()
+                )
+                .unwrap()
+                .name(),
             &FullName::with_schema("Search", "Chosen")
         );
         assert!(
@@ -457,12 +457,17 @@ mod tests {
         );
         let distinct = FullName::with_schema("Search", "distinct_name");
         assert!(parent.text_search_dictionary(&distinct).is_none());
+        let child = child.freeze();
         assert_eq!(
             child
-                .freeze()
-                .text_search_dictionary(&distinct)
+                .text_search_template_by_id(
+                    child
+                        .text_search_dictionary(&distinct)
+                        .unwrap()
+                        .template_id()
+                )
                 .unwrap()
-                .template(),
+                .name(),
             &FullName::with_schema("public", "Chosen")
         );
         Ok(())

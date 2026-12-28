@@ -675,23 +675,7 @@ impl CreateTable {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let postgres = context.dialect() == AstDialect::postgres();
-        for definition in ast.constraints() {
-            if let Some(name) = definition.name() {
-                LocalName::from(name.as_str()).lint_identifier_length(context)?;
-            }
-            if let Some(mut constraint) = Constraint::from_ast_not_null(
-                definition,
-                context,
-                self.name(),
-                Some(self.declared_columns()),
-            )? {
-                if let Constraint::NotNull(value, _) = &mut constraint {
-                    value.mark_validated();
-                }
-                self.apply_not_null_constraint(&constraint);
-                self.record_declared_constraint(&constraint)?;
-            }
-        }
+        self.resolve_declared_not_null(ast, context)?;
         let mut effective: Vec<(DeclaredKey<'_>, Constraint)> = Vec::new();
         for declaration in DeclaredKey::ordered(ast, postgres) {
             let key = declaration.resolve(self, context)?;
@@ -711,6 +695,43 @@ impl CreateTable {
                 effective.push((declaration, key));
             }
         }
+        self.resolve_declared_exclusions(ast, context)?;
+        for (_, key) in effective {
+            self.record_declared_constraint(&key)?;
+        }
+        Ok(())
+    }
+
+    fn resolve_declared_not_null(
+        &mut self,
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        for definition in ast.constraints() {
+            if let Some(name) = definition.name() {
+                LocalName::from(name.as_str()).lint_identifier_length(context)?;
+            }
+            if let Some(mut constraint) = Constraint::from_ast_not_null(
+                definition,
+                context,
+                self.name(),
+                Some(self.declared_columns()),
+            )? {
+                if let Constraint::NotNull(value, _) = &mut constraint {
+                    value.mark_validated();
+                }
+                self.apply_not_null_constraint(&constraint);
+                self.record_declared_constraint(&constraint)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_declared_exclusions(
+        &mut self,
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
         for definition in ast.constraints() {
             if matches!(definition.constraint(), AstColumnConstraint::Exclusion) {
                 let scope = ScalarAnalysisContext::declared_table(
@@ -727,9 +748,6 @@ impl CreateTable {
                 )?;
                 self.record_declared_constraint(&Constraint::Exclusion(Box::new(exclusion)))?;
             }
-        }
-        for (_, key) in effective {
-            self.record_declared_constraint(&key)?;
         }
         Ok(())
     }

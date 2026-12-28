@@ -1,5 +1,9 @@
-use crate::sem::{OperatorClassId, SourcePathWithSpan};
 use std::collections::HashMap;
+
+use crate::{
+    catalog_objects::OperatorFamily,
+    sem::{MemberObject, MemberOwner, OperatorClassId, SourcePathWithSpan},
+};
 
 use crate::{
     context::{
@@ -7,10 +11,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, CascadeRemoval, CascadeTarget, OperatorIdentity,
-        operator_family::{
-            FamilySlot, MemberObject, MemberOwner, OperatorFamily, OperatorFamilyKey,
-        },
+        AnalysisError, CascadeRemoval, CascadeTarget, FamilySlot, OperatorFamilyKey,
+        OperatorIdentity,
     },
 };
 
@@ -79,7 +81,7 @@ impl FamilyRemoval {
 
 impl OperatorFamily {
     pub(crate) fn remove_class_members(&mut self, class: &FullName, id: Option<OperatorClassId>) {
-        self.members.retain(|_, member| match &member.owner {
+        self.members.retain(|_, member| match member.owner() {
             MemberOwner::Class(owner) => id.is_some() || owner.as_ref() != class,
             MemberOwner::BoundClass(owner) => id != Some(*owner),
             _ => true,
@@ -89,19 +91,19 @@ impl OperatorFamily {
     pub(crate) fn sort_families(&self) -> impl Iterator<Item = &OperatorFamilyKey> {
         self.members
             .values()
-            .filter_map(|member| member.order_family.as_deref())
+            .filter_map(|member| member.order_family())
     }
 
     pub(crate) fn remove_sort_members(&mut self, sort_family: &OperatorFamilyKey) {
         self.members
-            .retain(|_, member| member.order_family.as_deref() != Some(sort_family));
+            .retain(|_, member| member.order_family() != Some(sort_family));
     }
 
     pub(crate) fn removal_registrations(&self) -> Vec<FamilyRemoval> {
         let mut by_operator = HashMap::new();
         let mut by_class: HashMap<DependencyIdentity, Vec<&FamilySlot>> = HashMap::new();
         for (slot, member) in &self.members {
-            let class = match &member.owner {
+            let class = match member.owner() {
                 MemberOwner::Class(name) => Some(DependencyIdentity::OperatorClass(
                     name.as_ref().clone(),
                     self.key.method().to_owned(),
@@ -112,10 +114,10 @@ impl OperatorFamily {
             if let Some(class) = &class {
                 by_class.entry(class.clone()).or_default().push(slot);
             }
-            let MemberObject::Operator(name) = &member.object else {
+            let MemberObject::Operator(name) = member.object() else {
                 continue;
             };
-            let operator = OperatorIdentity::bound(name, Some(&slot.left), &slot.right);
+            let operator = OperatorIdentity::bound(name, Some(slot.left()), slot.right());
             let registration =
                 by_operator
                     .entry(operator.clone())

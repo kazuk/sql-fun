@@ -26,6 +26,7 @@ use ::sql_fun_sqlast::{
 #[case::single("COALESCE($1::integer)", "int4")]
 #[case::null("COALESCE($1::integer,NULL)", "int4")]
 #[case::unknown_string("COALESCE($1::integer,'2')", "int4")]
+// Timed-out left_order case removed in 11834e118c02f559e0d0dd335c6e2eef269e3235.
 #[case::right_order("COALESCE($1::bpchar,'b'::varchar)", "bpchar")]
 #[case::no_comparison("COALESCE($1::json,'{}'::json)", "json")]
 #[case::all_null("COALESCE(NULL,NULL)", "text")]

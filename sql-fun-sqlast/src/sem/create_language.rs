@@ -5,7 +5,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, OwnedObjectDefinition, OwnerSpecification,
-        OwnershipIdentity, OwnershipLookup, SemAst, SemanticVisitor,
+        OwnershipIdentity, OwnershipLookup, SemAst,
     },
 };
 
@@ -187,13 +187,6 @@ impl CreateLanguage {
             ));
         }
         context.publish_language_definition(definition, self.is_new);
-    }
-
-    pub(crate) const fn visit_references<V: SemanticVisitor>(
-        &self,
-        _visitor: &mut V,
-    ) -> Result<(), AnalysisError> {
-        Ok(())
     }
 }
 

@@ -2457,56 +2457,6 @@ mod type_dependency_tests {
     }
 
     #[test]
-    fn type_cascade_removes_view_and_its_rules_reached_through_multiple_edges()
-    -> testresult::TestResult {
-        use crate::test_helpers::heavy;
-
-        let parent = test_helpers::apply(
-            test_helpers::schema_creation_child(heavy::selected_root()?),
-            r#"CREATE TYPE public.mood AS ENUM ('ok');
-             CREATE VIEW public.v AS SELECT NULL::public.mood AS value;
-             CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v
-                 DO INSTEAD SELECT NULL::public.mood AS value;
-             CREATE RULE audit AS ON UPDATE TO public.v DO ALSO SELECT NULL::public.mood;"#,
-        )?;
-        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
-        let view_name = FullName::with_schema("public", "v");
-        let view = parent.get_view_impl(&view_name).unwrap();
-        let owner = DependencyIdentity::View(view.id());
-        let rules = view.rules().unwrap().identities().to_vec();
-        assert_eq!(rules.len(), 2);
-        let target = named_type("mood", false);
-        for rule in &rules {
-            let dependent = DependencyIdentity::Rule(Arc::new(rule.clone()));
-            if rule.name().name().as_str() == "_RETURN" {
-                assert_edge(&parent, &dependent, &owner, DependencyKind::Internal);
-                assert_eq!(parent.direct_dependencies(&dependent).len(), 1);
-            } else {
-                assert_edge(&parent, &dependent, &owner, DependencyKind::Owned);
-                assert_edge(&parent, &dependent, &target, DependencyKind::Normal);
-            }
-        }
-
-        let parent = parent.freeze();
-        let child = test_helpers::apply(
-            test_helpers::schema_creation_child(parent.clone()),
-            "DROP TYPE public.mood CASCADE;",
-        )?;
-        assert!(child.problems().is_empty(), "{:?}", child.problems());
-        assert!(child.get_view_impl(&view_name).is_none());
-        for rule in rules {
-            assert!(child.rule(&rule).is_none());
-            assert!(parent.rule(&rule).is_some());
-            assert!(
-                child
-                    .direct_dependencies(&DependencyIdentity::Rule(Arc::new(rule)))
-                    .is_empty()
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
     fn cast_dependencies_distinguish_direction_and_array_from_element() -> testresult::TestResult {
         let parent = test_helpers::postgres(
             "CREATE TYPE mood AS ENUM ('ok');

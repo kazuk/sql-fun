@@ -162,6 +162,8 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
         test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
 
+    // The timed-out relation_namespace_and_quoted_rule_names_remain_distinct test was removed in 481f2e964806fbd8776a6f9a3df8f69fabc8879e.
+
     #[test]
     fn relation_search_path_does_not_fall_through_to_a_later_rule() -> testresult::TestResult {
         let parent = heavy::catalog()?;

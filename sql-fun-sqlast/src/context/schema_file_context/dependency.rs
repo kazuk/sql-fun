@@ -2296,6 +2296,7 @@ mod type_dependency_tests {
     #[case::table_restrict("DROP TABLE public.t RESTRICT")]
     #[case::table_cascade("DROP TABLE public.t CASCADE")]
     #[case::explicit("DROP TRIGGER audit ON public.t")]
+    // The timed-out type_cascade case was removed in ba42ed74b4328cb2b4d6fee367cb8ad8ad1336ec.
     fn trigger_removal_clears_inherited_edges(#[case] removal: &str) -> testresult::TestResult {
         use crate::{
             ast::ObjectKind,

@@ -691,7 +691,7 @@ impl AdditionAnalysis {
             return Ok(None);
         };
         let primary_key = matches!(syntax.constraint(), AstColumnConstraint::PrimaryKey(..));
-        let reason = if self.adopted_indexes.contains_source(&original) {
+        let reason = if self.adopted_indexes.contains_source(index.id()) {
             Some(IndexAdoptionRejection::RepeatedSource)
         } else {
             index.adoption_rejection(table, primary_key, context)
@@ -718,7 +718,7 @@ impl AdditionAnalysis {
             &LocalName::from(name),
         );
         self.adopted_indexes
-            .push(&original, &destination, deferrable);
+            .push(index.id(), &original, &destination, deferrable);
         Ok(Some(constraint))
     }
 
@@ -727,6 +727,7 @@ impl AdditionAnalysis {
         context: &mut impl ParseContext,
         source: &SourcePathWithSpan,
     ) -> Result<(), AnalysisError> {
+        // Adoption candidates were collected during resolution before new indexes were appended.
         let names = self
             .adopted_indexes
             .destinations()
@@ -805,7 +806,10 @@ impl AdditionAnalysis {
         }
         if let Some(table) = &mut self.staged {
             table.retain_generated_sequences(sequences.clone());
-            self.applicable &= table.permits_generated_sequence_creation(context, &self.indexes)?;
+            self.applicable &= table.permits_generated_sequence_creation(context, |name| {
+                CreateIndex::contains_name(&self.indexes, name)
+                    || self.adopted_indexes.contains_destination(name)
+            })?;
         }
         Ok(SemAst::alter_table(&AlterTable::column_additions(
             &self.requested,

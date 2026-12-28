@@ -173,14 +173,15 @@ pub struct AlterTable {
 
 #[derive(Debug, Clone)]
 pub(crate) struct IndexAdoption {
+    id: IndexId,
     original: FullName,
     destination: FullName,
     deferrable: bool,
 }
 
 impl IndexAdoption {
-    pub(crate) const fn original(&self) -> &FullName {
-        &self.original
+    pub(crate) const fn id(&self) -> IndexId {
+        self.id
     }
     pub(crate) const fn destination(&self) -> &FullName {
         &self.destination
@@ -211,22 +212,33 @@ impl IndexAdoptions {
             if primary.is_some_and(|name| name != adoption.destination().name().as_str()) {
                 return None;
             }
-            let index = context.get_index_impl(adoption.original())?;
+            let index = context.get_index_by_id(adoption.id())?;
             let candidate = index.foreign_key_candidate(columns, None)?;
             Some(candidate.adopted(adoption.destination(), adoption.deferrable()))
         })
     }
 
-    pub(crate) fn push(&mut self, original: &FullName, destination: &FullName, deferrable: bool) {
+    pub(crate) fn push(
+        &mut self,
+        id: IndexId,
+        original: &FullName,
+        destination: &FullName,
+        deferrable: bool,
+    ) {
         self.0.push(IndexAdoption {
+            id,
             original: original.clone(),
             destination: destination.clone(),
             deferrable,
         });
     }
 
-    pub(crate) fn contains_source(&self, name: &FullName) -> bool {
-        self.0.iter().any(|adoption| &adoption.original == name)
+    pub(crate) fn contains_source(&self, id: IndexId) -> bool {
+        self.0.iter().any(|adoption| adoption.id == id)
+    }
+
+    pub(crate) fn contains_destination(&self, name: &FullName) -> bool {
+        self.0.iter().any(|adoption| &adoption.destination == name)
     }
 
     pub(crate) fn contains_constraint(&self, name: &str) -> bool {

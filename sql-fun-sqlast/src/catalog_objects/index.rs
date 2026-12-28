@@ -17,7 +17,6 @@ use crate::{
 pub struct Index {
     partition_parent: Option<IndexId>,
     id: IndexId,
-    if_not_exists: bool,
     access_method: String,
     tablespace: Option<String>,
     source_tablespace: Option<TablespaceReference>,
@@ -30,7 +29,6 @@ pub struct Index {
     unique: bool,
     constraint_owned: bool,
     deferrable: bool,
-    applicable: bool,
     predicate: Option<SemScalarExpr>,
     nondefault_key_modifiers: bool,
     nulls_not_distinct: bool,
@@ -51,12 +49,6 @@ impl Index {
         self.resolved_tablespace = Some(tablespace);
     }
 
-    /// Whether the creation statement specified IF NOT EXISTS.
-    #[must_use]
-    pub const fn if_not_exists(&self) -> bool {
-        self.if_not_exists
-    }
-
     /// Explicitly declared tablespace, if supplied by the creating SQL.
     #[must_use]
     pub fn tablespace(&self) -> Option<&str> {
@@ -67,7 +59,6 @@ impl Index {
         Self {
             partition_parent: dto.partition_parent().copied(),
             id: dto.id(),
-            if_not_exists: dto.if_not_exists(),
             access_method: dto.access_method().to_owned(),
             tablespace: dto.tablespace().map(str::to_owned),
             source_tablespace: dto.catalog_resolved_tablespace().cloned(),
@@ -83,7 +74,6 @@ impl Index {
             unique: dto.is_unique(),
             constraint_owned: dto.owning_constraint().is_some(),
             deferrable: dto.is_deferrable(),
-            applicable: dto.is_applicable(),
             predicate: dto.predicate().cloned(),
             nondefault_key_modifiers: dto.catalog_nondefault_key_modifiers(),
             nulls_not_distinct: dto.catalog_nulls_not_distinct(),
@@ -121,7 +111,15 @@ impl Index {
     }
     pub(crate) fn apply_alteration(&mut self, statement: &AlterIndex) {
         for operation in statement.operations() {
-            operation.apply(self);
+            if let Some(change) = operation.storage_change() {
+                for (name, value) in change.effects() {
+                    self.apply_storage_effect(name, value);
+                }
+            } else if let Some(change) = operation.statistics_change()
+                && let Some(target) = change.effective_target()
+            {
+                self.apply_statistics(change.column(), target);
+            }
         }
         if let Some(destination) = statement.rename_destination() {
             self.name = destination.clone();
@@ -529,10 +527,6 @@ impl Index {
             None
         }
     }
-    /// Whether analyzed elements permit catalog application.
-    pub const fn is_applicable(&self) -> bool {
-        self.applicable
-    }
     /// Completed lookup of the indexed relation.
     pub const fn target(&self) -> &IndexTargetBinding {
         &self.target
@@ -565,7 +559,7 @@ impl Index {
         &self,
         conflict: &InsertConflict,
     ) -> Result<Option<bool>, AnalysisError> {
-        if !self.applicable || !self.unique {
+        if !self.unique {
             return Ok(Some(false));
         }
         self.key_columns
@@ -582,11 +576,16 @@ impl IndexStorageTarget for Index {
         parameter: &IndexStorageParameter,
         reset: bool,
     ) -> Result<(), IndexProblemKind> {
-        IndexStorageValue::apply_parameter(
-            &mut self.storage_parameters,
-            &self.access_method,
-            parameter,
-            reset,
-        )
+        if reset {
+            self.apply_storage_effect(parameter.name(), None);
+        } else {
+            let value = IndexStorageValue::parse(
+                self.access_method(),
+                parameter.name(),
+                parameter.value().unwrap_or("true"),
+            )?;
+            self.apply_storage_effect(parameter.name(), Some(&value));
+        }
+        Ok(())
     }
 }

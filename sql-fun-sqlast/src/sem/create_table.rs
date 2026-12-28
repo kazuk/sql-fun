@@ -1522,7 +1522,9 @@ impl CreateTable {
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        TableDeclaration::permits_generated_sequence_creation(self, context, indexes)
+        TableDeclaration::permits_generated_sequence_creation(self, context, |name| {
+            CreateIndex::contains_name(indexes, name)
+        })
     }
 
     pub(crate) fn retained_primary_key_identity(&self) -> Option<&str> {

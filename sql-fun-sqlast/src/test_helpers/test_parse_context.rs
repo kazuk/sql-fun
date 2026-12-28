@@ -1516,6 +1516,9 @@ impl ParseContext for TestParseContext {
         Ok(self)
     }
     fn apply_create_index(self, _create_index: &CreateIndex) -> Result<Self, AnalysisError> {
+        if !_create_index.is_applicable() {
+            return Ok(self);
+        }
         let mut context = self;
         let mut index = _create_index.clone();
         index.bind_pending_table(&context);

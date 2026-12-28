@@ -163,10 +163,10 @@ impl IndexStorageChange {
         problems
     }
 
-    pub(crate) fn apply(&self, index: &mut Index) {
-        for (name, value) in &self.effects {
-            index.apply_storage_effect(name, value.as_ref());
-        }
+    pub(crate) fn effects(&self) -> impl Iterator<Item = (&str, Option<&IndexStorageValue>)> {
+        self.effects
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_ref()))
     }
 
     pub(crate) fn evaluate_parameters(
@@ -309,17 +309,6 @@ impl IndexAlteration {
             Self::Rename(_) => unreachable!("standalone rename"),
         }
     }
-    pub(crate) fn apply(&self, index: &mut Index) {
-        match self {
-            Self::Storage(change) => change.apply(index),
-            Self::Statistics(change) => {
-                if let Some(target) = change.effective_target() {
-                    index.apply_statistics(change.column(), target);
-                }
-            }
-            Self::Rename(_) => {}
-        }
-    }
 }
 
 /// A completed ALTER INDEX analysis with its resolved operations.
@@ -328,7 +317,6 @@ pub struct AlterIndex {
     target: IndexTarget,
     if_exists: bool,
     operations: Vec<IndexAlteration>,
-    problems: Vec<IndexProblem>,
     applicable: bool,
     rename_destination: Option<FullName>,
 }
@@ -358,34 +346,28 @@ impl AlterIndex {
             None
         };
         let mut operations = operations.to_vec();
-        let mut problems = Vec::new();
+        let mut applicable = candidate.is_some();
         if let Some(index) = &mut candidate {
             for operation in &mut operations {
-                problems.extend(operation.evaluate(index));
+                for problem in operation.evaluate(index) {
+                    applicable &= problem.is_warning();
+                    context.report_analysis_problem(AnalysisProblem::index(&problem))?;
+                }
             }
         } else if !target.is_missing() {
             let Some(name) = target.relation_name() else {
                 return AnalysisError::raise_unexpected_none("visible index target");
             };
-            problems.push(IndexProblem::target(name, IndexProblemKind::wrong_kind()));
+            let problem = IndexProblem::target(name, IndexProblemKind::wrong_kind());
+            context.report_analysis_problem(AnalysisProblem::index(&problem))?;
         } else if !if_exists {
-            problems.push(IndexProblem::target(
-                requested,
-                IndexProblemKind::missing_target(),
-            ));
-        }
-        let mut applicable = candidate.is_some();
-        for problem in &problems {
-            if !problem.is_warning() {
-                applicable = false;
-            }
-            context.report_analysis_problem(AnalysisProblem::index(problem))?;
+            let problem = IndexProblem::target(requested, IndexProblemKind::missing_target());
+            context.report_analysis_problem(AnalysisProblem::index(&problem))?;
         }
         Ok(Self {
             target,
             if_exists,
             operations,
-            problems,
             applicable,
             rename_destination: None,
         })
@@ -403,7 +385,6 @@ impl AlterIndex {
             target,
             if_exists,
             operations: vec![IndexAlteration::Rename(local.clone())],
-            problems: Vec::new(),
             applicable: false,
             rename_destination: None,
         };
@@ -414,14 +395,12 @@ impl AlterIndex {
                     IndexProblemKind::missing_target(),
                 );
                 context.report_analysis_problem(AnalysisProblem::index(&problem))?;
-                statement.problems.push(problem);
             }
             return Ok(statement);
         };
         let Some(index) = statement.target.index_name() else {
             let problem = IndexProblem::target(original, IndexProblemKind::wrong_kind());
             context.report_analysis_problem(AnalysisProblem::index(&problem))?;
-            statement.problems.push(problem);
             return Ok(statement);
         };
         let Some(definition) = context.get_index_impl(index).cloned() else {
@@ -545,14 +524,15 @@ mod test_resolve_applicability {
             )],
         )?;
         // Simulate a diagnostic policy discarding delivery, after semantic validation.
-        assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
+        let problems = context.analysis_state_mut().take_problems();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(
+            problems[0].index_problem().unwrap().kind(),
+            IndexProblemKind::invalid_value()
+        );
         context.finish_analysis(Ok(()))?;
         assert!(context.problems().is_empty());
         assert!(!statement.is_applicable());
-        assert_eq!(
-            statement.problems()[0].kind(),
-            IndexProblemKind::invalid_value()
-        );
         let context = context.apply_alter_index(&statement)?;
         assert_eq!(test_helpers::fillfactor(&context), None);
         assert!(
@@ -578,10 +558,6 @@ impl AlterIndex {
     /// Retained operations in application order.
     pub fn operations(&self) -> &[IndexAlteration] {
         &self.operations
-    }
-    /// Validation outcomes, including non-fatal warnings.
-    pub fn problems(&self) -> &[IndexProblem] {
-        &self.problems
     }
     /// Whether validation permits this statement to change the catalog.
     pub const fn is_applicable(&self) -> bool {

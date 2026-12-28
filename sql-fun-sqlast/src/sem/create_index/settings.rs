@@ -84,7 +84,7 @@ impl IndexStorageValue {
             _ => Err(IndexProblemKind::unknown_parameter()),
         }
     }
-    pub(crate) fn apply_parameter(
+    fn apply_parameter(
         settings: &mut std::collections::BTreeMap<String, Self>,
         method: &str,
         parameter: &IndexStorageParameter,

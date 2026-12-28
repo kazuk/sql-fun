@@ -47,7 +47,11 @@ fn applies_storage_parameters(
 ) -> testresult::TestResult {
     let result = test_helpers::alter(test_helpers::alter_index_catalog()?, command)?;
     let statement = result.ast().as_alter_index().expect("ALTER INDEX");
-    assert!(statement.is_applicable(), "{:?}", statement.problems());
+    assert!(
+        statement.is_applicable(),
+        "{:?}",
+        result.context().problems()
+    );
     assert!(!statement.is_skipped());
     assert_eq!(
         statement.target().requested(),
@@ -143,18 +147,21 @@ fn rejects_without_changing_the_catalog(
         statement.target().index_name(),
         Some(&test_helpers::index_name())
     );
-    assert_eq!(statement.problems().len(), 1);
-    assert_eq!(statement.problems()[0].kind(), kind);
-    assert!(!statement.problems()[0].is_warning());
-    assert!(!statement.operations().is_empty());
     assert_eq!(result.context().problems().len(), 1);
     assert_eq!(
         result.context().problems()[0]
             .index_problem()
-            .expect("structured problem")
+            .unwrap()
             .kind(),
         kind
     );
+    assert!(
+        !result.context().problems()[0]
+            .index_problem()
+            .unwrap()
+            .is_warning()
+    );
+    assert!(!statement.operations().is_empty());
     let index = test_helpers::alter_index_index(result.context());
     assert!(index.storage_parameter("fillfactor").is_none());
     assert!(index.statistics_target(2).is_none());
@@ -221,12 +228,11 @@ fn reset_values_retain_failure_and_leave_existing_settings_unchanged(
     let result = test_helpers::alter(original.into_context(), command)?;
     let statement = result.ast().as_alter_index().expect("retained ALTER INDEX");
     assert!(!statement.is_applicable());
-    assert_eq!(statement.problems().len(), 1);
-    let problem = &statement.problems()[0];
+    assert_eq!(result.context().problems().len(), 1);
+    let problem = result.context().problems()[0].index_problem().unwrap();
     assert_eq!(problem.kind(), IndexProblemKind::reset_value());
     assert!(!problem.is_warning());
     assert!(problem.value().is_some());
-    assert_eq!(result.context().problems().len(), 1);
     assert_eq!(test_helpers::fillfactor(result.context()), Some(65));
     assert_eq!(
         test_helpers::deduplicate(test_helpers::alter_index_index(result.context())),
@@ -248,7 +254,6 @@ fn namespaced_resets_preserve_existing_settings(#[case] command: &str) -> testre
     let result = test_helpers::alter(original.into_context(), command)?;
     let statement = result.ast().as_alter_index().expect("retained ALTER INDEX");
     assert!(statement.is_applicable());
-    assert!(statement.problems().is_empty());
     assert!(result.context().problems().is_empty());
     let change = statement.operations()[0].storage_change().unwrap();
     assert!(change.is_reset());
@@ -323,12 +328,18 @@ fn retains_target_failure_and_skip_outcomes(
             Some(&FullName::with_schema("public", "items"))
         );
         assert_eq!(
-            statement.problems()[0].kind(),
+            result.context().problems()[0]
+                .index_problem()
+                .unwrap()
+                .kind(),
             IndexProblemKind::wrong_kind()
         );
     } else if !if_exists {
         assert_eq!(
-            statement.problems()[0].kind(),
+            result.context().problems()[0]
+                .index_problem()
+                .unwrap()
+                .kind(),
             IndexProblemKind::missing_target()
         );
     }
@@ -487,7 +498,10 @@ fn altered_unique_partial_index_remains_an_insert_conflict_arbiter() -> testresu
     // The included-column boundary also survives the replacement.
     let result = test_helpers::alter(result.into_context(), "ALTER COLUMN 3 SET STATISTICS 50")?;
     assert_eq!(
-        result.ast().as_alter_index().unwrap().problems()[0].kind(),
+        result.context().problems()[0]
+            .index_problem()
+            .unwrap()
+            .kind(),
         IndexProblemKind::included_column()
     );
     Ok(())
@@ -505,7 +519,7 @@ fn retained_options_and_rendered_diagnostics_describe_the_rejected_statement()
     assert_eq!(storage.parameters()[0].name(), "fillfactor");
     assert_eq!(storage.parameters()[0].value(), Some("70"));
     assert_eq!(storage.parameters()[0].namespace(), None);
-    let problem = &statement.problems()[0];
+    let problem = result.context().problems()[0].index_problem().unwrap();
     assert_eq!(
         problem.name().as_str(),
         test_helpers::index_name().to_string()

@@ -7,7 +7,10 @@ use crate::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
     },
-    sem::{AnalysisError, OwnerSpecification, SourcePathWithSpan},
+    sem::{
+        AnalysisError, EventTriggerAction, EventTriggerChange, OwnerSpecification,
+        SourcePathWithSpan,
+    },
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -70,9 +73,9 @@ impl EventTriggerCatalog {
         Some(&self.0.get(&name.to_owned())?.definition)
     }
 
-    pub(crate) fn register(&mut self, definition: &EventTrigger) {
+    pub(crate) fn register(&mut self, name: &str, definition: &EventTrigger) {
         self.0.insert(
-            &definition.name().to_owned(),
+            &name.to_owned(),
             EventTriggerBinding {
                 id: EventTriggerId::allocate(),
                 definition: definition.clone(),
@@ -80,24 +83,24 @@ impl EventTriggerCatalog {
         );
     }
 
-    pub(crate) fn replace(
+    pub(crate) fn apply_change(
         &mut self,
-        old: &str,
-        definition: &EventTrigger,
+        change: &EventTriggerChange,
     ) -> Result<(), AnalysisError> {
-        let old = old.to_owned();
-        let new = definition.name().to_owned();
-        if old != new {
-            self.0.rekey(&old, &new)?;
-        }
-        let binding = self.0.get(&new).ok_or(RekeyError::MissingSource)?;
-        self.0.insert(
-            &new,
-            EventTriggerBinding {
-                id: binding.id,
-                definition: definition.clone(),
-            },
-        );
+        let old = change.name().to_owned();
+        let mut binding = self.0.get(&old).cloned().ok_or(RekeyError::MissingSource)?;
+        let new = match change.action() {
+            EventTriggerAction::Mode(mode) => {
+                binding.definition.change_mode(*mode);
+                old.clone()
+            }
+            EventTriggerAction::Rename(name) => {
+                self.0.rekey(&old, name)?;
+                name.clone()
+            }
+            EventTriggerAction::Drop(_) => unreachable!("drop uses the removal plan"),
+        };
+        self.0.insert(&new, binding);
         Ok(())
     }
 
@@ -127,9 +130,8 @@ impl EventTriggerCatalog {
 impl EventTriggerCatalog {
     pub(in crate::context) fn binding_id(&self, name: &str) -> EventTriggerId {
         let id = self.0.get(&name.to_owned()).unwrap().id;
-        let (key, binding) = self.0.by_id(id).unwrap();
+        let (key, _) = self.0.by_id(id).unwrap();
         assert_eq!(key, name);
-        assert_eq!(binding.definition.name(), name);
         id
     }
 

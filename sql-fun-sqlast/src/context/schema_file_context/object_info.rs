@@ -537,9 +537,9 @@ impl SchemaFileContext {
         ))
     }
     fn event_trigger_member(&self, name: &FullName) -> Option<DependencyRegistration> {
-        let trigger = self.event_trigger(name.name().as_str())?;
+        self.event_trigger(name.name().as_str())?;
         Some(DependentEventTrigger::registration(
-            trigger.name(),
+            name.name().as_str(),
             DependencyKind::ExtensionMember,
         ))
     }

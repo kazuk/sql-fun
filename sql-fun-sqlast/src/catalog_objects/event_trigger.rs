@@ -1,16 +1,17 @@
 //! Installed event triggers.
 use crate::{
-    context::ParseContext,
-    sem::{
-        EventTriggerDefinition, EventTriggerEvent, EventTriggerMode, OwnerSpecification,
-        OwnershipIdentity,
-    },
+    context::{ParseContext, RoutineId},
+    sem::{EventTriggerDefinition, EventTriggerEvent, EventTriggerMode, OwnerSpecification},
 };
 
 /// An event trigger installed in the database.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventTrigger {
-    definition: EventTriggerDefinition,
+    event: EventTriggerEvent,
+    tags: Option<Vec<String>>,
+    mode: EventTriggerMode,
+    owner: Option<OwnerSpecification>,
+    function: RoutineId,
 }
 
 impl EventTrigger {
@@ -19,47 +20,49 @@ impl EventTrigger {
         _context: &impl ParseContext,
     ) -> Self {
         Self {
-            definition: definition.clone(),
+            event: definition.event(),
+            tags: definition.tags().map(<[String]>::to_vec),
+            mode: EventTriggerMode::Origin,
+            owner: None,
+            function: definition.function(),
         }
     }
 
     pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
-        self.definition.change_owner(owner);
+        self.owner = Some(owner.clone());
+    }
+
+    pub(crate) const fn change_mode(&mut self, mode: EventTriggerMode) {
+        self.mode = mode;
     }
 
     /// Current enablement, including any inherited ALTER.
     #[must_use]
     pub const fn mode(&self) -> EventTriggerMode {
-        self.definition.mode()
+        self.mode
     }
 
     /// Explicit owner, if specified.
     #[must_use]
     pub const fn owner(&self) -> Option<&OwnerSpecification> {
-        self.definition.owner()
-    }
-
-    /// Database-wide identifier.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        self.definition.name()
+        self.owner.as_ref()
     }
 
     /// Event selected by the declaration.
     #[must_use]
     pub const fn event(&self) -> EventTriggerEvent {
-        self.definition.event()
+        self.event
     }
 
     /// Written TAG values in declaration order, when a filter is present.
     #[must_use]
     pub fn tags(&self) -> Option<&[String]> {
-        self.definition.tags()
+        self.tags.as_deref()
     }
 
-    /// The exact zero-input routine bound during analysis.
+    /// The selected zero-input routine's stable catalog identity.
     #[must_use]
-    pub const fn function(&self) -> &OwnershipIdentity {
-        self.definition.function()
+    pub const fn function(&self) -> RoutineId {
+        self.function
     }
 }

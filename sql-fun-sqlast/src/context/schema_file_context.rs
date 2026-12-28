@@ -2633,8 +2633,8 @@ impl crate::context::TablespaceInfoWrite for SchemaFileContext {
 impl ParseContext for SchemaFileContext {
     fn install_collation(mut self, definition: &CollationDefinition) -> Self {
         let collation = Collation::from_definition(definition, &self);
+        let name = collation.qualified_name();
         self.inner.catalog.collations.install(collation);
-        let name = definition.qualified_name();
         self.inner.catalog.register_namespace(
             &name,
             dependency::DependentCollation::registration(&name, DependencyKind::Normal),

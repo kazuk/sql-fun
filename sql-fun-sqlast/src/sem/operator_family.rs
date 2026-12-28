@@ -3,24 +3,20 @@
 mod alter;
 mod drop;
 mod member;
-mod removal;
 mod seed;
 
 pub use self::{alter::AlterOperatorFamily, drop::DropOperatorFamily};
-pub(crate) use self::{
-    member::resolve_family_member, removal::FamilyRemoval, seed::load as load_operator_families,
-};
+pub(crate) use self::{member::resolve_family_member, seed::load as load_operator_families};
 use crate::sem::OperatorClassId;
 
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     ast::{CreateOperatorFamily as Syntax, Name},
-    catalog_objects::OperatorClass,
     context::{BaseParseContext, ParseContext},
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodKind, AnalysisError, AnalysisProblem, OperatorIdentity, TypeReference,
+        AccessMethodKind, AnalysisError, AnalysisProblem, TypeReference,
         search_path::{postgres_creation_schema, search_schemas},
     },
 };
@@ -96,60 +92,19 @@ impl OperatorFamily {
         }
     }
 
-    pub(crate) fn remove_slots(&mut self, slots: &[FamilySlot]) {
-        for slot in slots {
-            self.members.remove(slot);
-        }
+    pub(crate) const fn from_parts(
+        key: OperatorFamilyKey,
+        members: HashMap<FamilySlot, FamilyMember>,
+    ) -> Self {
+        Self { key, members }
     }
 
-    pub(crate) fn rekey(&mut self, key: OperatorFamilyKey) {
-        self.key = key;
+    pub(crate) const fn parts(&self) -> (&OperatorFamilyKey, &HashMap<FamilySlot, FamilyMember>) {
+        (&self.key, &self.members)
     }
 
-    pub(crate) fn rename_member_operator(&mut self, old: &OperatorName, new: &OperatorName) {
-        for member in self.members.values_mut() {
-            if let MemberObject::Operator(name) = &mut member.object
-                && name == old
-            {
-                name.clone_from(new);
-            }
-        }
-    }
-
-    /// All effective slots, regardless of class ownership.
-    pub fn members(&self) -> impl Iterator<Item = OperatorFamilyMember<'_>> {
-        self.members
-            .iter()
-            .map(|(slot, member)| OperatorFamilyMember { slot, member })
-    }
-
-    /// Members attributed to this exact class within its family.
-    pub fn class_members<'a>(
-        &'a self,
-        class: &OperatorClass,
-    ) -> impl Iterator<Item = OperatorFamilyMember<'a>> {
-        let name = class.qualified_name();
-        let matches_family = class.belongs_to(&self.key);
-        self.members.iter().filter_map(move |(slot, member)| {
-            if matches_family
-                && match &member.owner {
-                    MemberOwner::Class(owner) => **owner == name && class.id().is_none(),
-                    MemberOwner::BoundClass(id) => class.id() == Some(*id),
-                    _ => false,
-                }
-            {
-                Some(OperatorFamilyMember { slot, member })
-            } else {
-                None
-            }
-        })
-    }
-
-    /// Whether every member has explicit ownership information.
-    pub fn has_complete_ownership(&self) -> bool {
-        self.members
-            .values()
-            .all(|member| member.owner != MemberOwner::Builtin)
+    pub(crate) fn into_parts(self) -> (OperatorFamilyKey, HashMap<FamilySlot, FamilyMember>) {
+        (self.key, self.members)
     }
 
     pub(crate) fn new(key: OperatorFamilyKey) -> Self {
@@ -159,69 +114,8 @@ impl OperatorFamily {
         }
     }
 
-    pub(crate) fn is_system_required(&self) -> bool {
-        // A whole-family drop also removes its slots. Extracted user families
-        // can share the seed catalog, but cannot own bootstrap slots.
-        self.members
-            .values()
-            .any(|member| matches!(member.owner, MemberOwner::Builtin))
-    }
-
-    /// PostgreSQL operator slots use the operator's declared operand types.
-    /// Concrete expression types never replace polymorphic keys here.
-    pub(crate) fn operator_members(
-        &self,
-    ) -> impl Iterator<Item = (OperatorIdentity, Option<i32>)> + '_ {
-        self.members.iter().filter_map(|(slot, member)| {
-            let MemberObject::Operator(name) = &member.object else {
-                return None;
-            };
-            let search = if member.order_family.is_none() {
-                Some(slot.number)
-            } else {
-                None
-            };
-            Some((
-                OperatorIdentity::bound(name, Some(&slot.left), &slot.right),
-                search,
-            ))
-        })
-    }
-
     pub(crate) fn publish_validated_member(&mut self, slot: FamilySlot, member: FamilyMember) {
         self.members.insert(slot, member);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_slot(&self, slot: &FamilySlot) -> bool {
-        self.members.contains_key(slot)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn member_count(&self) -> usize {
-        self.members.len()
-    }
-
-    pub(crate) fn operator_at(
-        &self,
-        strategy: OperatorFamilyStrategy,
-        input: &TypeReference,
-    ) -> Option<OperatorIdentity> {
-        let input_ref = Arc::new(input.clone());
-        let slot = FamilySlot {
-            kind: MemberKind::Operator,
-            number: strategy.0,
-            left: Arc::clone(&input_ref),
-            right: input_ref,
-        };
-        let MemberObject::Operator(name) = &self.members.get(&slot)?.object else {
-            return None;
-        };
-        Some(OperatorIdentity::from_signature(
-            name.clone(),
-            Some(input.clone()),
-            input.clone(),
-        ))
     }
 
     pub(crate) fn insert(&mut self, slot: FamilySlot, member: FamilyMember) -> Result<(), String> {
@@ -279,12 +173,53 @@ pub(crate) struct FamilySlot {
     right: Arc<TypeReference>,
 }
 
+impl FamilySlot {
+    pub(crate) fn for_strategy(strategy: OperatorFamilyStrategy, input: &TypeReference) -> Self {
+        let input = Arc::new(input.clone());
+        Self {
+            kind: MemberKind::Operator,
+            number: strategy.0,
+            left: Arc::clone(&input),
+            right: input,
+        }
+    }
+
+    pub(crate) const fn number(&self) -> i32 {
+        self.number
+    }
+    pub(crate) fn left(&self) -> &TypeReference {
+        &self.left
+    }
+    pub(crate) fn right(&self) -> &TypeReference {
+        &self.right
+    }
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct FamilyMember {
     object: MemberObject,
     order_family: Option<Box<OperatorFamilyKey>>,
     owner: MemberOwner,
+}
+
+impl FamilyMember {
+    pub(crate) const fn object(&self) -> &MemberObject {
+        &self.object
+    }
+    pub(crate) const fn owner(&self) -> &MemberOwner {
+        &self.owner
+    }
+    pub(crate) fn order_family(&self) -> Option<&OperatorFamilyKey> {
+        self.order_family.as_deref()
+    }
+    pub(crate) fn rename_operator(&mut self, old: &OperatorName, new: &OperatorName) {
+        if let MemberObject::Operator(name) = &mut self.object
+            && name == old
+        {
+            name.clone_from(new);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -406,7 +341,11 @@ pub struct OperatorFamilyMember<'a> {
     member: &'a FamilyMember,
 }
 
-impl OperatorFamilyMember<'_> {
+impl<'a> OperatorFamilyMember<'a> {
+    pub(crate) const fn new(slot: &'a FamilySlot, member: &'a FamilyMember) -> Self {
+        Self { slot, member }
+    }
+
     /// Strategy or support number.
     pub const fn number(&self) -> i32 {
         self.slot.number

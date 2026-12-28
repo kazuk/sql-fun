@@ -53,23 +53,21 @@ impl DescribeExtensionAttributes {
     }
 }
 
-/// Options explicitly recorded for CREATE EXTENSION.
+/// Indicates that a SQL declaration was retained for this installation.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
-pub struct DescribeExtensionDeclaration {
-    /// Explicit SCHEMA clause.
-    schema: Option<String>,
-    /// Whether IF NOT EXISTS was specified.
-    if_not_exists: bool,
-}
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeExtensionDeclaration {}
 
 impl DescribeExtensionDeclaration {
-    /// Construct the SQL declaration options.
+    /// Construct a retained declaration marker.
     #[must_use]
-    pub const fn new(schema: Option<String>, if_not_exists: bool) -> Self {
-        Self {
-            schema,
-            if_not_exists,
-        }
+    pub const fn new() -> Self {
+        Self {}
+    }
+}
+
+impl Default for DescribeExtensionDeclaration {
+    fn default() -> Self {
+        Self::new()
     }
 }

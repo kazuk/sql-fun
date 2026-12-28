@@ -46,9 +46,10 @@ impl DescribeTarget for ExtensionTarget<'_> {
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
-        let declaration = self.extension.declaration().map(|sql| {
-            DescribeExtensionDeclaration::new(sql.schema().map(str::to_owned), sql.if_not_exists())
-        });
+        let declaration = self
+            .extension
+            .declaration()
+            .map(|_| DescribeExtensionDeclaration::new());
         Ok(DescribeMetadata::Partial(DescribeExtensionAttributes::new(
             self.extension.schema().map(str::to_owned),
             declaration,

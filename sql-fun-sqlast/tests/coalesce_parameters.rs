@@ -81,6 +81,7 @@ fn finalized_operands_retain_common_type_and_coercions(
 #[rstest::rstest]
 // Same-domain case removed in 0a54c1a470128ff3ae1b998fc384bb04c913da8f after a timeout.
 #[case::domain_base("COALESCE($1::amount,1)", "pg_catalog.int4")]
+// The domain_unknown and enum_values cases timed out and were removed in 797230d8b048955ae38e5cb0951c13f3a6d5f288.
 fn catalog_types_survive_inference(
     #[case] expression: &str,
     #[case] expected: &str,

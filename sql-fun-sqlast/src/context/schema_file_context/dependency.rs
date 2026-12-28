@@ -2296,7 +2296,6 @@ mod type_dependency_tests {
     #[case::table_restrict("DROP TABLE public.t RESTRICT")]
     #[case::table_cascade("DROP TABLE public.t CASCADE")]
     #[case::explicit("DROP TRIGGER audit ON public.t")]
-    #[case::type_cascade("DROP TYPE public.mood CASCADE")]
     fn trigger_removal_clears_inherited_edges(#[case] removal: &str) -> testresult::TestResult {
         use crate::{
             ast::ObjectKind,

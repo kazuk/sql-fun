@@ -717,9 +717,8 @@ impl AdditionAnalysis {
             &original.schema().cloned(),
             &LocalName::from(name),
         );
-        self.indexes
-            .push(index.for_adoption(&destination, deferrable));
-        self.adopted_indexes.push(&original, &destination);
+        self.adopted_indexes
+            .push(&original, &destination, deferrable);
         Ok(Some(constraint))
     }
 
@@ -728,15 +727,20 @@ impl AdditionAnalysis {
         context: &mut impl ParseContext,
         source: &SourcePathWithSpan,
     ) -> Result<(), AnalysisError> {
-        for (position, index) in self.indexes.iter().enumerate() {
-            if !self.adopted_indexes.reuses_index_name(index.name()) {
+        let names = self
+            .adopted_indexes
+            .destinations()
+            .chain(self.indexes.iter().map(CreateIndex::name));
+        let mut seen = std::collections::HashSet::new();
+        for name in names {
+            if !self.adopted_indexes.reuses_index_name(name) {
                 self.applicable &=
-                    context.permits_relation_creation(index.name(), Kind::index(), false, false)?;
+                    context.permits_relation_creation(name, Kind::index(), false, false)?;
             }
-            if CreateIndex::contains_name(&self.indexes[..position], index.name()) {
+            if !seen.insert(name) {
                 self.applicable = false;
                 context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
-                    index.name(),
+                    name,
                     Kind::index(),
                     Kind::index(),
                     source.span(),

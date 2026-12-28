@@ -1497,11 +1497,21 @@ impl ParseContext for TestParseContext {
     }
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
-        if let Some(replacement) = index.replacement() {
-            self.create_indexes
-                .retain(|existing| existing.name() != replacement.name());
-            self.create_indexes
-                .push(Index::from_create_index(replacement.clone(), &self));
+        if index.is_applicable() {
+            let target = index
+                .target()
+                .index_name()
+                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            let position = self
+                .create_indexes
+                .iter()
+                .position(|item| item.name() == target)
+                .ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("applicable index definition")
+                })?;
+            let mut replacement = self.create_indexes[position].clone();
+            replacement.apply_alteration(index);
+            self.create_indexes[position] = replacement;
         }
         Ok(self)
     }
@@ -1511,7 +1521,7 @@ impl ParseContext for TestParseContext {
         index.bind_pending_table(&context);
         context
             .create_indexes
-            .push(Index::from_create_index(index, &context));
+            .push(Index::from_create_index(&index, &context));
         Ok(context)
     }
 }

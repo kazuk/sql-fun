@@ -3070,21 +3070,22 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
-        if let Some(replacement) = index.replacement() {
-            let mut replacement = Index::from_create_index(replacement.clone(), &self);
+        if index.is_applicable() {
             let original = index
                 .target()
                 .index_name()
                 .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            let mut replacement = self
+                .get_index_impl(original)
+                .ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("applicable index definition")
+                })?
+                .clone();
+            replacement.apply_alteration(index);
             replacement.record_alteration(self.get_source_path_with_span());
-            if original != replacement.name() {
+            if index.rename_destination().is_some() {
                 self.apply_index_rename(original, &replacement)?;
             } else {
-                if let Some(previous) = self.get_index_impl(original)
-                    && let Some(tablespace) = previous.resolved_tablespace()
-                {
-                    replacement.set_resolved_tablespace(tablespace);
-                }
                 self.inner.catalog.store_index(&replacement);
             }
         }
@@ -3107,8 +3108,9 @@ impl ParseContext for SchemaFileContext {
         if !index.bind_pending_table(&self) {
             return AnalysisError::raise_unexpected_none("index target table");
         }
+        let mut index = Index::from_create_index(&index, &self);
         index.record_creation(self.get_source_path_with_span());
-        self.store_created_index(&Index::from_create_index(index, &self))?;
+        self.store_created_index(&index)?;
         Ok(self)
     }
 }

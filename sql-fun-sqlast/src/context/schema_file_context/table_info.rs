@@ -508,11 +508,7 @@ impl SchemaFileContext {
         table: &FullName,
     ) -> Result<Vec<CreateIndex>, AlterTableApplicationError> {
         let candidates: Vec<_> = if let Some(indexes) = statement.addition_indexes() {
-            indexes
-                .iter()
-                .filter(|index| statement.adoption_source(index.name()).is_none())
-                .cloned()
-                .collect()
+            indexes.to_vec()
         } else {
             statement
                 .implicit_indexes()
@@ -550,21 +546,22 @@ impl SchemaFileContext {
         &mut self,
         statement: &AlterTable,
     ) -> Result<bool, AlterTableApplicationError> {
-        let Some(indexes) = statement.addition_indexes() else {
-            return Ok(false);
-        };
         let mut applied = false;
-        for index in indexes {
-            let Some(original) = statement.adoption_source(index.name()) else {
-                continue;
-            };
-            if original == index.name() {
-                self.store_updated_index(&Index::from_create_index(index.clone(), self))?;
+        for adoption in statement.adoptions().entries() {
+            let original = adoption.original();
+            let destination = adoption.destination();
+            let index = self
+                .get_index_impl(original)
+                .ok_or_else(|| AnalysisError::unexpected_input_error("adopted index"))?
+                .clone()
+                .for_adoption(destination, adoption.deferrable());
+            if original == destination {
+                self.store_updated_index(&index)?;
             } else {
-                if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
+                if !self.permits_relation_creation(destination, Kind::index(), false, false)? {
                     return Err(AlterTableApplicationError::Rejected);
                 }
-                self.apply_index_rename(original, &Index::from_create_index(index.clone(), self))?;
+                self.apply_index_rename(original, &index)?;
             }
             applied = true;
         }
@@ -1605,10 +1602,12 @@ impl SchemaFileContext {
                     .index_name_by_id(index.id())
                     .cloned()
                     .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?;
-                self.apply_index_rename(
-                    &original,
-                    &Index::from_create_index(index.as_ref().clone(), self),
-                )?;
+                let replacement = self
+                    .get_index_impl(&original)
+                    .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?
+                    .clone()
+                    .with_name(index.destination());
+                self.apply_index_rename(&original, &replacement)?;
             } else {
                 for id in tables {
                     self.rename_constraint_owner(alter_table, id, old, new)?;
@@ -1712,9 +1711,10 @@ impl SchemaFileContext {
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
         }
-        for mut index in indexes {
+        for index in indexes {
+            let mut index = Index::from_create_index(&index, self);
             index.record_creation(Some(alter_table.get_source_path_with_span()));
-            self.store_created_index(&Index::from_create_index(index, self))?;
+            self.store_created_index(&index)?;
         }
         for sequence in alter_table.addition_sequences() {
             let installed = Sequence::from_create_sequence(sequence, self);

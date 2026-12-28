@@ -21,7 +21,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
-        SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan,
+        SemanticVisitor, SemanticVisitorMut,
         problem::IndexProblemKind,
         traversal::{ColumnReferenceKind, ColumnRenamer, RelationRenamer, optional},
     },
@@ -228,7 +228,7 @@ impl IndexElementWithOrder {
 pub struct IndexElementCollection(Vec<IndexElementWithOrder>);
 
 impl IndexElementCollection {
-    fn matches_partition(&self, other: &Self) -> bool {
+    pub(crate) fn matches_partition(&self, other: &Self) -> bool {
         self.0.len() == other.0.len()
             && self.0.iter().zip(&other.0).all(|(a, b)| {
                 a.order == b.order
@@ -243,7 +243,7 @@ impl IndexElementCollection {
             })
     }
 
-    fn visit_references<V: SemanticVisitor>(
+    pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         target: &IndexTargetBinding,
         visitor: &mut V,
@@ -254,7 +254,7 @@ impl IndexElementCollection {
         Ok(())
     }
 
-    fn rename_relation(
+    pub(crate) fn rename_relation(
         &mut self,
         old: &TableName,
         new: &TableName,
@@ -264,6 +264,89 @@ impl IndexElementCollection {
             column.element.rename_relation(old, new, visitor)?;
         }
         Ok(())
+    }
+
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &IndexElementWithOrder> {
+        self.0.iter()
+    }
+
+    pub(crate) fn key_column_names(&self) -> impl Iterator<Item = &ColumnName> {
+        self.0.iter().filter_map(|key| key.element.column_name())
+    }
+
+    pub(crate) fn has_expression_keys(&self) -> bool {
+        self.key_column_names().count() != self.0.len()
+    }
+
+    pub(crate) fn supports_foreign_key(&self, columns: &[ColumnName]) -> bool {
+        !columns.is_empty()
+            && self.0.len() == columns.len()
+            && columns.iter().enumerate().all(|(position, column)| {
+                !columns[..position].contains(column)
+                    && self.key_column_names().any(|name| name == column)
+            })
+    }
+
+    pub(crate) fn statistics_column_problem(
+        &self,
+        include: &Self,
+        column: i32,
+    ) -> Option<IndexProblemKind> {
+        let position = usize::try_from(column - 1).ok()?;
+        if let Some(element) = self.0.get(position) {
+            if element.element.is_expression() {
+                None
+            } else {
+                Some(IndexProblemKind::non_expression_column())
+            }
+        } else if position < self.0.len() + include.0.len() {
+            Some(IndexProblemKind::included_column())
+        } else {
+            Some(IndexProblemKind::invalid_column())
+        }
+    }
+
+    pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
+        for entry in &mut self.0 {
+            entry.element.rename_column(rename)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn rebind_partition(
+        &mut self,
+        child: &Table,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        for entry in &mut self.0 {
+            if let Some(name) = entry.element.column_name() {
+                entry.element = IndexElement::ColumnName(name.clone());
+            } else if let IndexElement::Expr(expr) = &mut entry.element {
+                child.rebind_partition_expression(expr, context)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn operator_class_dependencies<'a>(
+        &'a self,
+        method: &'a str,
+    ) -> impl Iterator<Item = DependencyIdentity> + 'a {
+        self.0
+            .iter()
+            .filter_map(|key| key.operator_class.as_ref()?.dependency(method))
+    }
+
+    pub(crate) fn depends_on_column(
+        &self,
+        context: &impl ParseContext,
+        change: &mut ColumnDrop,
+    ) -> Result<bool, AnalysisError> {
+        let mut affected = false;
+        for entry in &self.0 {
+            affected |= entry.element.depends_on_column(context, change)?;
+        }
+        Ok(affected)
     }
 
     pub fn from_column_names(column_names: &IVec<ColumnName>) -> Self {
@@ -385,7 +468,6 @@ pub struct CreateIndex {
     tablespace: Option<String>,
     resolved_tablespace: Option<TablespaceReference>,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
-    statistics: std::collections::BTreeMap<i32, i32>,
 
     name: FullName,
     target: IndexTargetBinding,
@@ -398,9 +480,6 @@ pub struct CreateIndex {
     predicate: Option<SemScalarExpr>,
     nondefault_key_modifiers: bool,
     nulls_not_distinct: bool,
-    creation_location: Option<SourcePathWithSpan>,
-    applied_alter_locations: Vec<SourcePathWithSpan>,
-    alter_history_complete: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -410,7 +489,23 @@ pub(crate) struct ForeignKeyCandidate<'a> {
     immediate: bool,
 }
 
-impl ForeignKeyCandidate<'_> {
+impl<'a> ForeignKeyCandidate<'a> {
+    pub(crate) const fn new(name: &'a FullName, id: IndexId, immediate: bool) -> Self {
+        Self {
+            name,
+            id,
+            immediate,
+        }
+    }
+
+    pub(crate) const fn adopted(self, destination: &'a FullName, deferrable: bool) -> Self {
+        Self {
+            name: destination,
+            id: self.id,
+            immediate: !deferrable,
+        }
+    }
+
     pub(super) const fn name(&self) -> &FullName {
         self.name
     }
@@ -423,6 +518,22 @@ impl ForeignKeyCandidate<'_> {
 }
 
 impl CreateIndex {
+    pub(crate) const fn catalog_key_columns(&self) -> &IndexElementCollection {
+        &self.key_columns
+    }
+    pub(crate) const fn catalog_include_columns(&self) -> &IndexElementCollection {
+        &self.include_columns
+    }
+    pub(crate) const fn catalog_resolved_tablespace(&self) -> Option<&TablespaceReference> {
+        self.resolved_tablespace.as_ref()
+    }
+    pub(crate) const fn catalog_nondefault_key_modifiers(&self) -> bool {
+        self.nondefault_key_modifiers
+    }
+    pub(crate) const fn catalog_nulls_not_distinct(&self) -> bool {
+        self.nulls_not_distinct
+    }
+
     /// The tablespace explicitly selected for this index.
     #[must_use]
     pub fn tablespace(&self) -> Option<&str> {
@@ -520,128 +631,10 @@ impl CreateIndex {
     pub(crate) const fn attach_to_index(&mut self, parent: IndexId) {
         self.partition_parent = Some(parent);
     }
-    pub(crate) const fn detach_index(&mut self) {
-        self.partition_parent = None;
-    }
-    pub(crate) fn matches_partition_index(&self, other: &Self) -> bool {
-        self.partition_parent.is_none()
-            && self.access_method == other.access_method
-            && self.unique == other.unique
-            && self.constraint_owned == other.constraint_owned
-            && self.deferrable == other.deferrable
-            && self.nulls_not_distinct == other.nulls_not_distinct
-            && self.predicate == other.predicate
-            && self.key_columns.matches_partition(&other.key_columns)
-            && self
-                .include_columns
-                .matches_partition(&other.include_columns)
-    }
-    pub(crate) fn for_partition(
-        &self,
-        child: &Table,
-        name: &FullName,
-        context: &mut impl ParseContext,
-    ) -> Result<Self, AnalysisError> {
-        let mut copy = self.clone().with_name(name);
-        copy.target = IndexTargetBinding::table(child.name(), child.is_partitioned());
-        copy.target.bind_table(child.id());
-        copy.id = IndexId::next();
-        copy.partition_parent = Some(self.id);
-        copy.resolved_tablespace = None;
-        copy.tablespace = None;
-        copy.applied_alter_locations.clear();
-        for entry in copy
-            .key_columns
-            .0
-            .iter_mut()
-            .chain(&mut copy.include_columns.0)
-        {
-            if let Some(name) = entry.element.column_name() {
-                entry.element = IndexElement::ColumnName(name.clone());
-            } else if let IndexElement::Expr(expr) = &mut entry.element {
-                child.rebind_partition_expression(expr, context)?;
-            }
-        }
-        if let Some(expr) = &mut copy.predicate {
-            child.rebind_partition_expression(expr, context)?;
-        }
-        Ok(copy)
-    }
 
     /// Direct parent of this partition index.
     pub const fn partition_parent(&self) -> Option<&IndexId> {
         self.partition_parent.as_ref()
-    }
-    /// Source of the statement that established this index.
-    #[must_use]
-    pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
-        self.creation_location.as_ref()
-    }
-
-    /// Retained ALTER INDEX locations in application order.
-    #[must_use]
-    pub fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
-        &self.applied_alter_locations
-    }
-
-    /// Whether the catalog recorded a location for every applied ALTER INDEX.
-    #[must_use]
-    pub const fn alter_history_complete(&self) -> bool {
-        self.alter_history_complete
-    }
-
-    pub(crate) fn record_creation(&mut self, source: Option<&SourcePathWithSpan>) {
-        self.creation_location = source.cloned();
-        self.applied_alter_locations.clear();
-        self.alter_history_complete = true;
-    }
-
-    pub(crate) fn record_alteration(&mut self, source: Option<&SourcePathWithSpan>) {
-        if let Some(source) = source {
-            self.applied_alter_locations.push(source.clone());
-        } else {
-            self.alter_history_complete = false;
-        }
-    }
-}
-
-#[cfg(test)]
-mod test_provenance {
-    use crate::{
-        StringSpan,
-        names::{FullName, TableName},
-        sem::{CreateIndex, IndexElementCollection, SourcePathWithSpan},
-    };
-
-    #[test]
-    fn history_keeps_known_locations_when_some_history_is_unavailable() {
-        let name = FullName::with_schema("public", "idx");
-        let mut index = CreateIndex::new(
-            &name,
-            &TableName::from(FullName::with_schema("public", "items")),
-            &IndexElementCollection::default(),
-        );
-        let source = SourcePathWithSpan::new("schema.sql", &StringSpan::new(10, 40));
-
-        assert!(index.creation_location().is_none());
-        assert!(!index.alter_history_complete());
-        index.record_alteration(Some(&source));
-        assert!(!index.alter_history_complete());
-        assert_eq!(index.applied_alter_locations().len(), 1);
-
-        index.record_creation(None);
-        assert!(index.creation_location().is_none());
-        assert!(index.alter_history_complete());
-        assert!(index.applied_alter_locations().is_empty());
-
-        index.record_alteration(None);
-        index.record_alteration(Some(&source));
-        assert!(!index.alter_history_complete());
-        let [retained] = index.applied_alter_locations() else {
-            panic!("expected the one retained alteration");
-        };
-        assert_eq!(retained.source_path(), source.source_path());
-        assert_eq!(retained.span().offset(), source.span().offset());
     }
 }
 
@@ -674,14 +667,8 @@ impl CreateIndex {
                 .view_id()
                 .is_some_and(|id| rename.matches_view_id(id))
         {
-            for column in self
-                .key_columns
-                .0
-                .iter_mut()
-                .chain(self.include_columns.0.iter_mut())
-            {
-                column.element.rename_column(rename)?;
-            }
+            self.key_columns.rename_column(rename)?;
+            self.include_columns.rename_column(rename)?;
             optional(&mut self.predicate, &mut ColumnRenamer::new(rename))?;
         }
         Ok(())
@@ -697,15 +684,6 @@ impl CreateIndex {
         self.include_columns
             .rename_relation(old, new, &mut visitor)?;
         optional(&mut self.predicate, &mut visitor)
-    }
-
-    pub(crate) fn operator_class_dependencies(
-        &self,
-    ) -> impl Iterator<Item = DependencyIdentity> + '_ {
-        self.key_columns
-            .0
-            .iter()
-            .filter_map(|key| key.operator_class.as_ref()?.dependency(&self.access_method))
     }
 
     #[cfg(test)]
@@ -725,19 +703,6 @@ impl CreateIndex {
         self.id
     }
 
-    /// SQL-visible name, absent when PostgreSQL would generate the name.
-    pub fn sql_name(&self) -> Option<&FullName> {
-        if self.is_unnamed_key() {
-            None
-        } else {
-            Some(self.name())
-        }
-    }
-
-    pub(crate) fn is_unnamed_key(&self) -> bool {
-        self.constraint_owned && self.name.name().as_str().starts_with('\0')
-    }
-
     pub(crate) fn set_access_method(&mut self, method: &str) {
         self.access_method = if method.is_empty() {
             "btree".to_owned()
@@ -749,33 +714,6 @@ impl CreateIndex {
     pub fn storage_parameter(&self, name: &str) -> Option<&IndexStorageValue> {
         self.storage_parameters.get(name)
     }
-    /// Explicit expression-column statistics target; None means the system default.
-    pub fn statistics_target(&self, column: i32) -> Option<i32> {
-        self.statistics.get(&column).copied()
-    }
-    pub(crate) fn apply_statistics(&mut self, column: i32, target: i32) {
-        if target == -1 {
-            self.statistics.remove(&column);
-        } else {
-            self.statistics.insert(column, target);
-        }
-    }
-    pub(crate) fn statistics_column_problem(&self, column: i32) -> Option<IndexProblemKind> {
-        use crate::sem::problem::IndexProblemKind;
-        let position = usize::try_from(column - 1).ok()?;
-        if let Some(element) = self.key_columns.0.get(position) {
-            if element.element.is_expression() {
-                None
-            } else {
-                Some(IndexProblemKind::non_expression_column())
-            }
-        } else if position < self.key_columns.0.len() + self.include_columns.0.len() {
-            Some(IndexProblemKind::included_column())
-        } else {
-            Some(IndexProblemKind::invalid_column())
-        }
-    }
-
     pub(crate) const fn mark_constraint_owned(&mut self) {
         self.constraint_owned = true;
     }
@@ -788,100 +726,12 @@ impl CreateIndex {
     }
 
     pub(crate) fn key_column_names(&self) -> impl Iterator<Item = &ColumnName> {
-        self.key_columns
-            .0
-            .iter()
-            .filter_map(|key| key.element.column_name())
+        self.key_columns.key_column_names()
     }
 
     /// Whether this index enforces uniqueness.
     pub const fn is_unique(&self) -> bool {
         self.unique
-    }
-
-    pub(crate) const fn is_partial(&self) -> bool {
-        self.predicate.is_some()
-    }
-
-    pub(crate) fn adoption_rejection(
-        &self,
-        table: &Table,
-        primary_key: bool,
-        context: &impl ParseContext,
-    ) -> Option<IndexAdoptionRejection> {
-        if table.is_partitioned() {
-            Some(IndexAdoptionRejection::PartitionedTable)
-        } else if self.owning_constraint().is_some() {
-            Some(IndexAdoptionRejection::AlreadyOwned)
-        } else if self.target().table_id() != Some(table.id()) {
-            Some(IndexAdoptionRejection::WrongTable)
-        } else if !self.is_unique() {
-            Some(IndexAdoptionRejection::Nonunique)
-        } else if self.has_expression_keys() {
-            Some(IndexAdoptionRejection::ExpressionKeys)
-        } else if self.has_repeated_key_columns() {
-            Some(IndexAdoptionRejection::RepeatedColumn)
-        } else if self.is_partial() {
-            Some(IndexAdoptionRejection::Partial)
-        } else if self.access_method() != "btree" {
-            Some(IndexAdoptionRejection::NonBtree)
-        } else if self.nondefault_key_modifiers {
-            Some(IndexAdoptionRejection::NondefaultModifiers)
-        } else if primary_key
-            && self.nulls_not_distinct
-            && context
-                .postgres_version()
-                .is_some_and(|version| version.major() >= 16)
-        {
-            Some(IndexAdoptionRejection::NullsNotDistinctPrimaryKey)
-        } else {
-            None
-        }
-    }
-
-    fn has_repeated_key_columns(&self) -> bool {
-        let mut seen = std::collections::HashSet::new();
-        self.key_column_names().any(|name| !seen.insert(name))
-    }
-
-    pub(crate) fn has_expression_keys(&self) -> bool {
-        self.key_column_names().count() != self.key_columns.0.len()
-    }
-}
-
-#[cfg(test)]
-mod metadata_tests {
-    use crate::{
-        names::{ColumnName, FullName, TableName},
-        sem::{
-            CreateIndex, IndexElement, IndexElementCollection, IndexElementWithOrder,
-            ScalarConstExpr, SemScalarExpr, SortOrder,
-        },
-    };
-
-    #[test]
-    fn metadata_separates_keys_includes_and_predicates() {
-        let name = FullName::with_schema("public", "items");
-        let table = TableName::from(name.clone());
-        let key = ColumnName::from("id");
-        let mut keys = IndexElementCollection::from_column_names(&vec![key.clone()].into());
-        let includes =
-            IndexElementCollection::from_column_names(&vec![ColumnName::from("payload")].into());
-        let expression = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));
-        let mut index = CreateIndex::new_with_include_column(&name, &table, &keys, &includes);
-        assert!(index.is_unique());
-        assert!(!index.is_partial());
-        assert!(!index.has_expression_keys());
-        assert_eq!(index.key_column_names().collect::<Vec<_>>(), [&key]);
-        keys.push(IndexElementWithOrder::new(
-            &IndexElement::from(&expression),
-            SortOrder::Asc,
-            &None,
-        ));
-        index = CreateIndex::new(&name, &table, &keys);
-        index.set_predicate(Some(expression));
-        assert!(index.is_partial());
-        assert!(index.has_expression_keys());
     }
 }
 
@@ -898,12 +748,7 @@ impl CreateIndex {
         self.unique
             && self.access_method == "btree"
             && self.predicate.is_none()
-            && !columns.is_empty()
-            && self.key_columns.0.len() == columns.len()
-            && columns.iter().enumerate().all(|(position, column)| {
-                !columns[..position].contains(column)
-                    && self.key_column_names().any(|name| name == column)
-            })
+            && self.key_columns.supports_foreign_key(columns)
     }
 
     /// Whether the catalog index is deferrable.
@@ -931,13 +776,6 @@ impl CreateIndex {
         self.storage_parameters
             .iter()
             .map(|(name, value)| (name.as_str(), value))
-    }
-
-    /// Retained statistics settings keyed by one-based index column number.
-    pub fn statistics_targets(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
-        self.statistics
-            .iter()
-            .map(|(&column, &target)| (column, target))
     }
 
     /// Name of the constraint that owns this index.
@@ -1019,7 +857,6 @@ impl CreateIndex {
             tablespace: None,
             resolved_tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
-            statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
             target: target.clone(),
             key_columns: keys.clone(),
@@ -1031,9 +868,6 @@ impl CreateIndex {
             predicate: None,
             nondefault_key_modifiers: false,
             nulls_not_distinct: false,
-            creation_location: None,
-            applied_alter_locations: Vec::new(),
-            alter_history_complete: false,
         }
     }
     /// Create an index with its qualified catalog identity and resolved target table.
@@ -1056,7 +890,6 @@ impl CreateIndex {
             tablespace: None,
             resolved_tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
-            statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
             target: IndexTargetBinding::table(table, false),
             key_columns: key_columns.clone(),
@@ -1068,9 +901,6 @@ impl CreateIndex {
             predicate: None,
             nondefault_key_modifiers: false,
             nulls_not_distinct: false,
-            creation_location: None,
-            applied_alter_locations: Vec::new(),
-            alter_history_complete: false,
         }
     }
 }
@@ -1119,7 +949,6 @@ impl CreateIndex {
             tablespace: None,
             resolved_tablespace: None,
             storage_parameters: std::collections::BTreeMap::new(),
-            statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
             target: IndexTargetBinding::table(table, false),
             key_columns: key_columns.clone(),
@@ -1131,9 +960,6 @@ impl CreateIndex {
             predicate: None,
             nondefault_key_modifiers: false,
             nulls_not_distinct: false,
-            creation_location: None,
-            applied_alter_locations: Vec::new(),
-            alter_history_complete: false,
         }
     }
 }
@@ -1183,15 +1009,8 @@ impl CreateIndex {
         if !self.belongs_to(context, change.table()) {
             return Ok(false);
         }
-        let mut affected = false;
-        for element in self
-            .key_columns
-            .0
-            .iter()
-            .chain(self.include_columns.0.iter())
-        {
-            affected |= element.element.depends_on_column(context, change)?;
-        }
+        let mut affected = self.key_columns.depends_on_column(context, change)?;
+        affected |= self.include_columns.depends_on_column(context, change)?;
         if let Some(predicate) = &self.predicate {
             affected |= change.expression_dependency(context, predicate)?;
         }

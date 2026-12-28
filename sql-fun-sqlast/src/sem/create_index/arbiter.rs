@@ -1,18 +1,16 @@
 use crate::{
     names::ColumnName,
-    sem::{AnalysisError, CreateIndex, InsertConflict, SemScalarExpr},
+    sem::{AnalysisError, IndexElementCollection, InsertConflict, SemScalarExpr},
 };
 
-impl CreateIndex {
+impl IndexElementCollection {
     pub(crate) fn matches_inference(
         &self,
         conflict: &InsertConflict,
+        predicate: Option<&SemScalarExpr>,
     ) -> Result<Option<bool>, AnalysisError> {
-        if !self.is_applicable() || !self.unique {
-            return Ok(Some(false));
-        }
         let mut keys = Vec::new();
-        for key in &self.key_columns.0 {
+        for key in &self.0 {
             let expression = key.element.comparison_key()?;
             if !keys.contains(&expression) {
                 keys.push(expression);
@@ -28,7 +26,7 @@ impl CreateIndex {
         if keys.len() != inferred.len() || !keys.iter().all(|key| inferred.contains(key)) {
             return Ok(Some(false));
         }
-        if let Some(predicate) = &self.predicate {
+        if let Some(predicate) = predicate {
             let Some(inferred) = conflict.predicate() else {
                 return Ok(Some(false));
             };

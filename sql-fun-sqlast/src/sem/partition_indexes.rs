@@ -46,7 +46,6 @@ impl PartitionIndexPlan {
             .collect();
         let declared: Vec<_> = declared
             .iter()
-            .cloned()
             .map(|index| Index::from_create_index(index, context))
             .collect();
         let mut plan = Self::default();

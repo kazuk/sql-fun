@@ -16,8 +16,8 @@ use crate::{
     names::{ColumnName, ConstraintName, FullName, LocalName, TableName},
     sem::{
         AlterIndex, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, Constraint, CreateIndex,
-        ForeignTableId, SemAst, SemanticVisitor, SourcePathWithSpan, TableId,
+        ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, Constraint, ForeignTableId,
+        IndexRename, SemAst, SemanticVisitor, SourcePathWithSpan, TableId,
         problem::AlterColumnProblem,
     },
 };
@@ -725,7 +725,7 @@ impl AlterConstraint {
         id: TableId,
         old: &ConstraintName,
         new: &ConstraintName,
-    ) -> Result<Option<CreateIndex>, AnalysisError> {
+    ) -> Result<Option<IndexRename>, AnalysisError> {
         let owner = DependencyIdentity::Constraint(id, old.clone());
         let Some(definition) = context
             .registered_dependents(&owner)
@@ -737,10 +737,10 @@ impl AlterConstraint {
         else {
             return AnalysisError::raise_unexpected_none("constraint index");
         };
-        AlterIndex::prepare_rename(
-            context,
-            definition.for_alter_analysis(),
-            &LocalName::from(new.as_str()),
+        let definition = definition.clone();
+        Ok(
+            AlterIndex::prepare_rename(context, &definition, &LocalName::from(new.as_str()))?
+                .map(|destination| IndexRename::new(definition.id(), &destination)),
         )
     }
 }

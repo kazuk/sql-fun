@@ -11,42 +11,85 @@ use ::sql_fun_sqlast::{
 };
 
 #[rstest::rstest]
-#[case::identity(
+#[case::identity_17(
+    "17",
     "1::information_schema.cardinal_number",
     "information_schema.cardinal_number"
 )]
-#[case::smallint(
+#[case::identity_18(
+    "18",
+    "1::information_schema.cardinal_number",
+    "information_schema.cardinal_number"
+)]
+#[case::smallint_17(
+    "17",
     "1::smallint::information_schema.cardinal_number",
     "information_schema.cardinal_number"
 )]
-#[case::bigint(
+#[case::smallint_18(
+    "18",
+    "1::smallint::information_schema.cardinal_number",
+    "information_schema.cardinal_number"
+)]
+#[case::bigint_18(
+    "18",
     "1::bigint::information_schema.cardinal_number",
     "information_schema.cardinal_number"
 )]
-#[case::string_io(
+#[case::string_io_17(
+    "17",
     "1::bigint::information_schema.character_data",
     "information_schema.character_data"
 )]
-#[case::identifier(
+#[case::string_io_18(
+    "18",
+    "1::bigint::information_schema.character_data",
+    "information_schema.character_data"
+)]
+#[case::identifier_17(
+    "17",
     "1::smallint::information_schema.sql_identifier",
     "information_schema.sql_identifier"
 )]
-#[case::timestamp(
+#[case::identifier_18(
+    "18",
+    "1::smallint::information_schema.sql_identifier",
+    "information_schema.sql_identifier"
+)]
+#[case::timestamp_17(
+    "17",
     "NULL::timestamptz::information_schema.time_stamp",
     "information_schema.time_stamp"
 )]
-#[case::null(
+#[case::timestamp_18(
+    "18",
+    "NULL::timestamptz::information_schema.time_stamp",
+    "information_schema.time_stamp"
+)]
+#[case::null_17(
+    "17",
     "NULL::information_schema.cardinal_number",
     "information_schema.cardinal_number"
 )]
-#[case::source_domain("1::public.amount::bigint", "pg_catalog.int8")]
-#[case::same_domain("1::public.amount::public.amount", "public.amount")]
-#[case::nested("1::public.nested_amount", "public.nested_amount")]
-#[case::empty_array("ARRAY[]::public.amounts", "public.amounts")]
-#[case::array_domain("ARRAY[1]::public.amounts", "public.amounts")]
-#[case::domain_elements("ARRAY[1]::public.amount[]", "public.amount[]")]
+#[case::null_18(
+    "18",
+    "NULL::information_schema.cardinal_number",
+    "information_schema.cardinal_number"
+)]
+#[case::source_domain_17("17", "1::public.amount::bigint", "pg_catalog.int8")]
+#[case::source_domain_18("18", "1::public.amount::bigint", "pg_catalog.int8")]
+#[case::same_domain_17("17", "1::public.amount::public.amount", "public.amount")]
+#[case::same_domain_18("18", "1::public.amount::public.amount", "public.amount")]
+#[case::nested_17("17", "1::public.nested_amount", "public.nested_amount")]
+#[case::nested_18("18", "1::public.nested_amount", "public.nested_amount")]
+#[case::empty_array_17("17", "ARRAY[]::public.amounts", "public.amounts")]
+#[case::empty_array_18("18", "ARRAY[]::public.amounts", "public.amounts")]
+#[case::array_domain_17("17", "ARRAY[1]::public.amounts", "public.amounts")]
+#[case::array_domain_18("18", "ARRAY[1]::public.amounts", "public.amounts")]
+#[case::domain_elements_17("17", "ARRAY[1]::public.amount[]", "public.amount[]")]
+#[case::domain_elements_18("18", "ARRAY[1]::public.amount[]", "public.amount[]")]
 fn explicit_cast_retains_domain_binding(
-    #[values("17", "18")] version: &str,
+    #[case] version: &str,
     #[case] expression: &str,
     #[case] target: &str,
 ) -> testresult::TestResult {

@@ -12,7 +12,7 @@ the owning table or view. For example, a trigger named `"log:id"` on
 SQLite triggers are schema-scoped. Their IDs use `!` in the parent position.
 
 The attributes show the trigger and target names as arrays of identifier
-components, firing time, row or statement granularity, creation options and
+components, firing time, row or statement granularity, temporary status and
 whether a WHEN condition exists. PostgreSQL descriptions also include the
 activation mode, function name and arguments, and applicable constraint
 settings. ALTER locations are not retained.
@@ -25,9 +25,8 @@ order. These summaries omit the SQL text of conditions and commands.
 Read `name` and optional `target` as component arrays. The `timing`
 is before, after or instead_of. The `granularity` is row or statement.
 The optional `activation` is ordinary, disabled, replica or always.
-Check `has_predicate` for WHEN and `flags.replaces`, `flags.if_not_exists`
-and `flags.temporary` for the creation clauses. When present, `function`
-gives `name` components and string `arguments`. A `constraint` records
+Check `has_predicate` for WHEN and `flags.temporary` for temporary status.
+When present, `function` gives `name` components and string `arguments`. A `constraint` records
 optional referenced `relation` components, `deferrable` and the initial
 timing flag `initially_deferred`.
 

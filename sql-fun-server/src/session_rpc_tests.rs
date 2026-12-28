@@ -2283,6 +2283,7 @@ async fn describe_trigger_by_listed_parent_and_name() {
         assert_eq!(result["creation"]["status"], "present");
         assert_eq!(result["alterations"]["status"], "not_retained");
         let attrs = &result["definition"]["attributes"]["value"];
+        assert_eq!(attrs["flags"], ::serde_json::json!({"temporary": false}));
         let event = &result["definition"]["children"]["value"]["events"][0];
         if id == "trigger:public.items:public.log%3Aid" {
             assert_eq!(attrs["timing"], "after");

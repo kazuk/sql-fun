@@ -239,6 +239,10 @@ emission effect before updating the witness. Do not mechanically regenerate it
 to make an unexplained failure pass. Formatting and ordinary unrelated source
 edits do not require witness updates.
 
+The #2034 extension membership refactor extracts eight resolution methods whose
+return types add eight `OwnershipLookup` uses. It preserves the existing producer
+branches and diagnostic classifications.
+
 The #820 import migration preserves the ownership conversion and all producer
 branches. The adapter now imports `crate::sem::OwnershipLookup` instead of
 repeating that path in its impl and parameter. The structural guard checks the

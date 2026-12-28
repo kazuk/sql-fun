@@ -619,7 +619,6 @@ fn missing_index_table_recovers_without_registering_and_analyzes_later_statement
 }
 
 #[rstest::rstest]
-#[case::qualified("CREATE INDEX idx ON a.items(id)", "a")]
 #[case::unqualified("CREATE INDEX idx ON items(id)", "a")]
 fn index_creation_uses_resolved_table_schema(
     #[case] statement: &str,

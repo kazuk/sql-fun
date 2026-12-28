@@ -204,7 +204,7 @@ impl CreateTableAs {
             }
             names.push(column.name());
         }
-        let mut table = CreateTable::new(
+        let table = CreateTable::new(
             &TableName::from(name.clone()),
             columns,
             CreateTableMode::from_if_not_exists(ast.if_not_exists()),
@@ -216,15 +216,28 @@ impl CreateTableAs {
         table_as.creation_location = Some(source.clone());
         table_as.access_method = method;
         table_as.tablespace.clone_from(ast.into().tablespace());
-        let context = if ast.materialized() {
-            if let Some(tablespace) = table_as.analyze_tablespace(&mut context)? {
-                context.apply_create_table_as(&table_as, tablespace)?
+        let context = table_as.apply(ast.materialized(), table, context)?;
+        Ok(AstAndContextPair::new(
+            SemAst::create_table_as(&table_as),
+            context,
+        ))
+    }
+
+    fn apply<TContext: ParseContext>(
+        &mut self,
+        materialized: bool,
+        mut table: CreateTable,
+        mut context: TContext,
+    ) -> Result<TContext, AnalysisError> {
+        let context = if materialized {
+            if let Some(tablespace) = self.analyze_tablespace(&mut context)? {
+                context.apply_create_table_as(self, tablespace)?
             } else {
                 context
             }
         } else {
-            table.retain_access_method(table_as.access_method.clone());
-            if let Some(name) = table_as.tablespace() {
+            table.retain_access_method(self.access_method.clone());
+            if let Some(name) = self.tablespace() {
                 table.set_tablespace(name);
             }
             table.bind_tablespace(&mut context)?;
@@ -234,9 +247,6 @@ impl CreateTableAs {
                 context
             }
         };
-        Ok(AstAndContextPair::new(
-            SemAst::create_table_as(&table_as),
-            context,
-        ))
+        Ok(context)
     }
 }

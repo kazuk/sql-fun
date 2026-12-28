@@ -6,7 +6,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, OwnerSpecification, SourcePathWithSpan, TablespaceChange,
-        TablespaceOptionsChange, TablespaceUpdate,
+        TablespaceCreation, TablespaceOptionsChange, TablespaceUpdate,
     },
 };
 use std::{
@@ -51,40 +51,66 @@ impl Tablespace {
         change: &TablespaceChange,
         context: &impl ParseContext,
     ) -> Result<Option<Self>, AnalysisError> {
-        let source = context.get_source_path_with_span().cloned();
-        let space = match change.update() {
+        match change.update() {
             Some(TablespaceUpdate::Create(create)) => {
-                let mut space = Self::new(change.name(), create.owner().clone(), create.location());
-                space.options.clone_from(create.options());
-                space.record_creation(source);
-                space
+                Ok(Some(Self::from_creation(change.name(), create, context)))
             }
             Some(TablespaceUpdate::Options(target, options)) => {
-                let mut space = Self::resolved_change_target(*target, context)?;
-                match options {
-                    TablespaceOptionsChange::Set(options) => {
-                        for (name, value) in options {
-                            space.set_option(name, value.clone());
-                        }
-                    }
-                    TablespaceOptionsChange::Reset(options) => {
-                        for name in options {
-                            space.reset_option(name);
-                        }
-                    }
-                }
-                space.record_alteration(source);
-                space
+                Self::from_options(*target, options, context).map(Some)
             }
             Some(TablespaceUpdate::Rename(target, name)) => {
-                let mut space = Self::resolved_change_target(*target, context)?;
-                space.rename(name);
-                space.record_alteration(source);
-                space
+                Self::from_rename(*target, name, context).map(Some)
             }
-            Some(TablespaceUpdate::Drop(_)) | None => return Ok(None),
-        };
-        Ok(Some(space))
+            Some(TablespaceUpdate::Drop(_)) | None => Ok(None),
+        }
+    }
+
+    fn from_creation(name: &str, create: &TablespaceCreation, context: &impl ParseContext) -> Self {
+        let mut space = Self::new(name, create.owner().clone(), create.location());
+        space.options.clone_from(create.options());
+        space.record_creation(context.get_source_path_with_span().cloned());
+        space
+    }
+
+    fn from_options(
+        target: TablespaceId,
+        options: &TablespaceOptionsChange,
+        context: &impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        let mut space = Self::resolved_change_target(target, context)?;
+        space.apply_options(options);
+        space.record_alteration(context.get_source_path_with_span().cloned());
+        Ok(space)
+    }
+
+    fn apply_options(&mut self, options: &TablespaceOptionsChange) {
+        match options {
+            TablespaceOptionsChange::Set(options) => self.set_options(options),
+            TablespaceOptionsChange::Reset(options) => self.reset_options(options),
+        }
+    }
+
+    fn set_options(&mut self, options: &BTreeMap<String, String>) {
+        for (name, value) in options {
+            self.set_option(name, value.clone());
+        }
+    }
+
+    fn reset_options(&mut self, options: &[String]) {
+        for name in options {
+            self.reset_option(name);
+        }
+    }
+
+    fn from_rename(
+        target: TablespaceId,
+        name: &str,
+        context: &impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        let mut space = Self::resolved_change_target(target, context)?;
+        space.rename(name);
+        space.record_alteration(context.get_source_path_with_span().cloned());
+        Ok(space)
     }
 
     fn resolved_change_target(

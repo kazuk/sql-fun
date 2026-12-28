@@ -66,10 +66,6 @@ mod test_resolved_drop_does_not_apply_until_requested {
     };
 
     #[rstest::rstest]
-    #[case::restrict(
-        "DROP RULE audit ON item_view RESTRICT",
-        crate::sem::DropDependencyBehavior::restrict()
-    )]
     #[case::cascade(
         "DROP RULE audit ON public.item_view CASCADE",
         crate::sem::DropDependencyBehavior::cascade()

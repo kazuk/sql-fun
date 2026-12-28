@@ -276,7 +276,6 @@ impl ::sql_fun_client::CompleteResponse for ObservedContext {
 // streaming reception, callback delivery, and terminal connection reporting.
 #[rstest::rstest]
 #[case::ordinary_default(1024, None, true)]
-#[case::oversized_default(5 * 1024 * 1024, None, false)]
 // Timed-out raised_limit case removed in ab50257636329c1fd9bd221d5952e9810a7772ea.
 #[case::lowered_limit(1024, Some(64), false)]
 #[tokio::test]

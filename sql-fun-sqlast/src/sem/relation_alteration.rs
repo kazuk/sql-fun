@@ -143,7 +143,7 @@ impl<'a> TableAlterRequest<'a> {
             if let AlterForeignTable::Apply(table, actions) = &mut change {
                 let id = DependencyIdentity::foreign_table(table.id());
                 if let Some(plan) = inheritance::Propagation::new(self.ast, id, context) {
-                    actions.publish(table, context)?;
+                    context.publish_foreign_table(table.id(), actions)?;
                     match plan.stage(self, context, actions.descendants_mut()) {
                         Ok(()) => {}
                         Err(AlterTableApplicationError::Rejected) => {
@@ -816,11 +816,8 @@ impl RelationAlteration {
             ));
         }
         if let Some(change) = AlterForeignTable::analyze(ast, &mut context)? {
-            if let AlterForeignTable::Apply(table, _) = &change
-                && (!table.parents().is_empty()
-                    || !context
-                        .inheritance_children(&DependencyIdentity::foreign_table(table.id()))
-                        .is_empty())
+            if let AlterForeignTable::Apply(table, actions) = &change
+                && actions.has_inheritance(table, &context)?
             {
                 let statement = context.execute_table_alter(
                     TableAlterRequest::new(ast, source, true).with_foreign(change),

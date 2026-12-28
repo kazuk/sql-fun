@@ -563,6 +563,17 @@ impl ColumnCollection {
             .flat_map(ColumnDefinition::expressions_mut)
     }
 
+    /// Mutates staged columns in place; discard them if the visitor fails.
+    pub(crate) fn walk_expressions(
+        &mut self,
+        visitor: &mut impl SemanticVisitorMut,
+    ) -> Result<(), AnalysisError> {
+        for column in &mut self.0 {
+            column.walk_expressions(visitor)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn named_columns(&self) -> impl Iterator<Item = (&ColumnName, &ColumnDefinition)> {
         self.0
             .iter()

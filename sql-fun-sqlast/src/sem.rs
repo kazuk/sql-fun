@@ -202,7 +202,7 @@ pub use self::{
     create_foreign_table::{
         AlterForeignTable, CreateForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem,
         ForeignOperation, ForeignOptionChange, ForeignTableDefinition, ForeignTableId,
-        MissingForeignServer,
+        ForeignTableTarget, MissingForeignServer,
     },
     create_function::{AggregateSupport, CreateFunction},
     create_index::{
@@ -369,6 +369,10 @@ pub(crate) use self::{
         ConstraintNames, ForeignKeyConstraint, InlineForeignKey, PartitionConstraints,
         PendingForeignKey, TableConstraintView, TableConstraints, TableForeignKey,
         UniqueConstraint,
+    },
+    create_foreign_table::{
+        DestinationRow, ForeignActionStep, ForeignChecks, ForeignColumnOptions,
+        bind_foreign_expressions,
     },
     create_index::{
         ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection, IndexTargetBehavior,

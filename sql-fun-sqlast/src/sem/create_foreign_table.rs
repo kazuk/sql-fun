@@ -1,20 +1,19 @@
 //! Foreign-table binding and catalog publication decisions.
 mod alter;
 pub(in crate::sem) use self::alter::ActionResult;
+pub(crate) use self::alter::ForeignActionStep;
 pub use self::alter::{
     AlterForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem, ForeignOperation,
-    ForeignOptionChange,
+    ForeignOptionChange, ForeignTableTarget,
 };
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
-    catalog_objects::Table,
     context::{ForeignServerId, ParseContext, dependency::DependencyIdentity},
     names::{AliasName, ColumnName, ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnDefinition,
-        ColumnRename, Constraint, ConstraintNames, CreateSequence, Kind, OwnerSpecification,
-        PartitionChange, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SourcePathWithSpan,
-        TablePartitionBound, TriggerReferences, TypeStorage,
+        ColumnRename, Constraint, ConstraintNames, CreateSequence, Kind, ScalarAnalysisContext,
+        SemScalarExpr, SemanticVisitor, TablePartitionBound,
         create_table::{GeneratedSequences, InheritedDeclarations, Relation},
     },
 };
@@ -72,32 +71,32 @@ pub struct ForeignTableDefinition {
     columns: ColumnCollection,
     parents: Vec<DependencyIdentity>,
     inherited: InheritedDeclarations,
-    inherited_alter_sources: Vec<SourcePathWithSpan>,
     like_sources: Vec<DependencyIdentity>,
     sequences: Vec<CreateSequence>,
     checks: ForeignChecks,
     options: Vec<FdwOption>,
-    owner: Option<OwnerSpecification>,
-    storage: Vec<(ColumnName, TypeStorage)>,
-    triggers: TriggerReferences,
     partition: Option<Box<Relation>>,
     column_options: ForeignColumnOptions,
 }
 impl ForeignTableDefinition {
-    pub(crate) fn record_inherited_alter(&mut self, source: &SourcePathWithSpan) {
-        source.append_distinct(&mut self.inherited_alter_sources);
+    pub(crate) const fn server_binding(&self) -> &Result<ForeignServerId, MissingForeignServer> {
+        &self.server
     }
-    pub(crate) fn inherited_alter_sources(&self) -> &[SourcePathWithSpan] {
-        &self.inherited_alter_sources
-    }
-
     pub(crate) const fn origins(&self) -> &InheritedDeclarations {
         &self.inherited
     }
-    pub(crate) fn set_origins(&mut self, origins: &InheritedDeclarations) {
-        self.inherited.clone_from(origins);
+    pub(crate) fn generated_sequences(&self) -> &[CreateSequence] {
+        &self.sequences
     }
-
+    pub(crate) const fn resolved_checks(&self) -> &ForeignChecks {
+        &self.checks
+    }
+    pub(crate) fn relation(&self) -> Option<&Relation> {
+        self.partition.as_deref()
+    }
+    pub(crate) const fn column_options_state(&self) -> &ForeignColumnOptions {
+        &self.column_options
+    }
     /// Direct partition parent, distinct from INHERITS parents.
     pub fn partition_parent(&self) -> Option<&DependencyIdentity> {
         self.partition.as_ref()?.parent_ids().first()
@@ -105,43 +104,6 @@ impl ForeignTableDefinition {
     /// Bound analyzed against the parent partition keys.
     pub fn partition_bound(&self) -> Option<TablePartitionBound<'_>> {
         self.partition.as_ref()?.partition_bound()
-    }
-    pub(crate) fn apply_partition(
-        &mut self,
-        change: &PartitionChange,
-        parent: &Table,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
-        if change.concurrent()
-            && let Some(mut check) = parent.foreign_detach_check(self, context)?
-        {
-            check.walk(&mut self.destination_row(None))?;
-            self.checks.items.push(check);
-        }
-        self.partition = change.membership();
-        Ok(())
-    }
-
-    /// Explicitly assigned owner.
-    pub const fn owner(&self) -> Option<&OwnerSpecification> {
-        self.owner.as_ref()
-    }
-    /// Explicit storage strategy for a column, absent for the type default.
-    pub fn column_storage(&self, name: &ColumnName) -> Option<TypeStorage> {
-        self.storage
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| *value)
-    }
-    /// Directly associated triggers.
-    pub const fn triggers(&self) -> &TriggerReferences {
-        &self.triggers
-    }
-    pub(crate) fn associate_trigger(&mut self, name: &FullName) {
-        self.triggers.associate(name);
-    }
-    pub(crate) fn dissociate_trigger(&mut self, name: &FullName) {
-        self.triggers.dissociate(name);
     }
 
     /// Logical relation identity.
@@ -167,9 +129,6 @@ impl ForeignTableDefinition {
     pub fn like_sources(&self) -> &[DependencyIdentity] {
         &self.like_sources
     }
-    pub(crate) fn sequences(&self) -> &[CreateSequence] {
-        &self.sequences
-    }
     /// Inheritance dependencies.
     pub fn parents(&self) -> &[DependencyIdentity] {
         &self.parents
@@ -178,39 +137,13 @@ impl ForeignTableDefinition {
     pub fn checks(&self) -> &[CheckConstraint] {
         &self.checks.items
     }
-    pub(crate) fn rename_check(&mut self, position: usize, new: &ConstraintName) {
-        self.inherited.rename_check(
-            &ConstraintName::from(self.checks.items[position].name()),
-            new,
-        );
-        self.checks.items[position].rename_constraint(new);
-    }
     /// Foreign server options declared for this relation.
     pub fn options(&self) -> &[FdwOption] {
         &self.options
     }
-    #[cfg(test)]
-    pub(crate) fn column_option_names(&self) -> impl Iterator<Item = &ColumnName> {
-        self.column_options.0.keys()
-    }
     /// Options for one column, empty when no options are declared.
     pub fn column_options(&self, name: &ColumnName) -> &[FdwOption] {
         self.column_options.for_column(name)
-    }
-    pub(crate) fn visit_references(
-        &self,
-        v: &mut impl SemanticVisitor,
-    ) -> Result<(), AnalysisError> {
-        self.columns.visit_references(v)?;
-        if let Some(partition) = &self.partition {
-            for value in partition.bound_values() {
-                value.visit(v)?;
-            }
-        }
-        for check in self.checks() {
-            check.expression().visit(v)?;
-        }
-        Ok(())
     }
 }
 
@@ -275,14 +208,10 @@ impl CreateForeignTable {
             columns: ColumnCollection::default(),
             parents: vec![],
             inherited: InheritedDeclarations::default(),
-            inherited_alter_sources: Vec::new(),
             like_sources: vec![],
             sequences: vec![],
             checks: ForeignChecks::default(),
             options: ast.options().to_vec(),
-            owner: None,
-            storage: Vec::new(),
-            triggers: Default::default(),
             partition: None,
             column_options: ForeignColumnOptions::default(),
         };
@@ -527,75 +456,81 @@ impl ForeignTableDefinition {
         Ok(())
     }
 
-    pub(in crate::sem) fn destination_row<'a>(
-        &self,
-        rename: Option<&'a ColumnRename>,
-    ) -> DestinationRow<'a> {
-        DestinationRow {
-            rename,
-            id: self.id,
-            alias: AliasName::from(self.name.name().as_str()),
-            columns: self.columns.check_scope_columns(),
-            valid: true,
-        }
-    }
-
     fn bind_expressions(
         &mut self,
         context: &mut impl ParseContext,
         failures: &mut Vec<ForeignAlterProblem>,
         rename: Option<&ColumnRename>,
     ) -> Result<(), AnalysisError> {
-        let mut row = self.destination_row(rename);
-        for check in &mut self.checks.items {
-            check.bind_foreign_row();
-            row.valid = true;
-            check.walk(&mut row)?;
-            if !row.valid {
-                check.disallow();
-            }
-        }
-        for expr in self.columns.expressions_mut() {
-            row.valid = true;
-            expr.edit().walk(&mut row)?;
-            if !row.valid {
-                failures.push(ForeignAlterProblem::expression());
-            }
-        }
-        self.validate_generated_columns(context, failures)?;
-        self.checks.merge_and_validate(failures);
-        Ok(())
+        bind_foreign_expressions(
+            self.id,
+            &self.name,
+            &mut self.columns,
+            &mut self.checks,
+            context,
+            failures,
+            rename,
+        )
     }
+}
 
-    fn validate_generated_columns(
-        &mut self,
-        context: &impl ParseContext,
-        failures: &mut Vec<ForeignAlterProblem>,
-    ) -> Result<(), AnalysisError> {
-        let mut invalid = Vec::new();
-        for (name, column) in self.columns.named_columns() {
-            if let Some(generated) = column.generated_constraint() {
-                let mut validation = GenerationScope {
-                    columns: &self.columns,
-                    context,
-                    valid: true,
-                };
-                generated.expression().visit(&mut validation)?;
-                if !validation.valid || !column.accepts_expression(context, generated.expression())
-                {
-                    invalid.push(name.clone());
-                }
+pub(crate) fn bind_foreign_expressions(
+    id: ForeignTableId,
+    name: &FullName,
+    columns: &mut ColumnCollection,
+    checks: &mut ForeignChecks,
+    context: &mut impl ParseContext,
+    failures: &mut Vec<ForeignAlterProblem>,
+    rename: Option<&ColumnRename>,
+) -> Result<(), AnalysisError> {
+    let mut row = DestinationRow::new(id, name, columns, rename);
+    for check in &mut checks.items {
+        check.bind_foreign_row();
+        row.valid = true;
+        check.walk(&mut row)?;
+        if !row.valid {
+            check.disallow();
+        }
+    }
+    for expr in columns.expressions_mut() {
+        row.valid = true;
+        expr.edit().walk(&mut row)?;
+        if !row.valid {
+            failures.push(ForeignAlterProblem::expression());
+        }
+    }
+    validate_generated_columns(columns, context, failures)?;
+    checks.merge_and_validate(failures);
+    Ok(())
+}
+
+fn validate_generated_columns(
+    columns: &mut ColumnCollection,
+    context: &impl ParseContext,
+    failures: &mut Vec<ForeignAlterProblem>,
+) -> Result<(), AnalysisError> {
+    let mut invalid = Vec::new();
+    for (name, column) in columns.named_columns() {
+        if let Some(generated) = column.generated_constraint() {
+            let mut validation = GenerationScope {
+                columns,
+                context,
+                valid: true,
+            };
+            generated.expression().visit(&mut validation)?;
+            if !validation.valid || !column.accepts_expression(context, generated.expression()) {
+                invalid.push(name.clone());
             }
         }
-        for name in invalid {
-            self.columns
-                .get_column_mut(&name)
-                .expect("generated column")
-                .reject_declaration();
-            failures.push(ForeignAlterProblem::generation(&name));
-        }
-        Ok(())
     }
+    for name in invalid {
+        columns
+            .get_column_mut(&name)
+            .expect("generated column")
+            .reject_declaration();
+        failures.push(ForeignAlterProblem::generation(&name));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -809,12 +744,41 @@ CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_c
 }
 
 /// Rebind references in copied expressions to the completed destination row.
-pub(in crate::sem) struct DestinationRow<'a> {
+pub(crate) struct DestinationRow<'a> {
     rename: Option<&'a ColumnRename>,
     id: ForeignTableId,
     alias: AliasName,
     columns: ColumnCollection,
     valid: bool,
+    bound_only: bool,
+}
+impl<'a> DestinationRow<'a> {
+    pub(crate) fn new(
+        id: ForeignTableId,
+        name: &FullName,
+        columns: &ColumnCollection,
+        rename: Option<&'a ColumnRename>,
+    ) -> Self {
+        Self {
+            rename,
+            id,
+            alias: AliasName::from(name.name().as_str()),
+            columns: columns.check_scope_columns(),
+            valid: true,
+            bound_only: false,
+        }
+    }
+
+    pub(crate) fn for_catalog(
+        id: ForeignTableId,
+        name: &FullName,
+        columns: &ColumnCollection,
+        rename: Option<&'a ColumnRename>,
+    ) -> Self {
+        let mut row = Self::new(id, name, columns, rename);
+        row.bound_only = true;
+        row
+    }
 }
 impl crate::sem::SemanticVisitorMut for DestinationRow<'_> {
     fn walk_source_column_values(&self) -> bool {
@@ -826,6 +790,12 @@ impl crate::sem::SemanticVisitorMut for DestinationRow<'_> {
     fn expression(&mut self, expr: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         use crate::sem::{ColumnReferenceExpr, SemScalarExpr, scalar_expr::SubQueryColumnRef};
         if let SemScalarExpr::ColumnRef(reference) = expr {
+            // Catalog application refreshes an existing binding; it does not resolve SQL names.
+            if self.bound_only
+                && !matches!(reference, ColumnReferenceExpr::ForeignColumn(id, _) if *id == self.id)
+            {
+                return Ok(());
+            }
             let mut name = reference.get_column_name();
             if let Some(rename) = self.rename
                 && rename.requested() == name
@@ -833,13 +803,18 @@ impl crate::sem::SemanticVisitorMut for DestinationRow<'_> {
                 name = rename.destination();
             }
             let definition = self.columns.get_column_def(name);
-            self.valid &= definition.is_some() && reference.get_column_def().is_some();
+            if !self.bound_only {
+                self.valid &= definition.is_some() && reference.get_column_def().is_some();
+            }
             *reference = ColumnReferenceExpr::ForeignColumn(
                 self.id,
                 SubQueryColumnRef::new(&self.alias, name, definition, false),
             );
         }
-        self.valid &= expr.check_references_resolved() && !matches!(expr, SemScalarExpr::Param(_));
+        if !self.bound_only {
+            self.valid &=
+                expr.check_references_resolved() && !matches!(expr, SemScalarExpr::Param(_));
+        }
         Ok(())
     }
 }
@@ -870,11 +845,53 @@ impl<C: ParseContext> SemanticVisitor for GenerationScope<'_, C> {
 
 /// Keep inherited checks separate until expression references use the destination row.
 #[derive(Clone, Debug, Default)]
-struct ForeignChecks {
+pub(crate) struct ForeignChecks {
     items: Vec<CheckConstraint>,
     inherited: usize,
 }
 impl ForeignChecks {
+    pub(crate) fn as_slice(&self) -> &[CheckConstraint] {
+        &self.items
+    }
+
+    pub(crate) fn get(&self, position: usize) -> Option<&CheckConstraint> {
+        self.items.get(position)
+    }
+    pub(crate) fn named_mut(&mut self, name: &str) -> Option<&mut CheckConstraint> {
+        self.items.iter_mut().find(|check| check.name() == name)
+    }
+
+    pub(crate) fn remove_named(&mut self, name: &str) -> bool {
+        let Some(index) = self.items.iter().position(|check| check.name() == name) else {
+            return false;
+        };
+        self.items.remove(index);
+        true
+    }
+
+    pub(crate) fn extend_resolved(&mut self, checks: &[CheckConstraint]) {
+        self.items.extend_from_slice(checks);
+    }
+
+    pub(crate) fn push_resolved(&mut self, check: CheckConstraint) {
+        self.items.push(check);
+    }
+
+    pub(crate) fn rename_at(&mut self, position: usize, new: &ConstraintName) -> ConstraintName {
+        let old = ConstraintName::from(self.items[position].name());
+        self.items[position].rename_constraint(new);
+        old
+    }
+
+    /// Mutates staged checks in place; discard them if rebinding fails.
+    pub(crate) fn rebind(&mut self, row: &mut DestinationRow<'_>) -> Result<(), AnalysisError> {
+        for check in &mut self.items {
+            check.bind_foreign_row();
+            check.walk(row)?;
+        }
+        Ok(())
+    }
+
     const fn finish_inheritance(&mut self) {
         self.inherited = self.items.len();
     }
@@ -934,33 +951,37 @@ impl ForeignChecks {
 }
 
 #[derive(Clone, Debug, Default)]
-struct ForeignColumnOptions(IndexMap<ColumnName, Vec<FdwOption>>);
+pub(crate) struct ForeignColumnOptions(IndexMap<ColumnName, Vec<FdwOption>>);
 
 impl ForeignColumnOptions {
-    fn for_column(&self, name: &ColumnName) -> &[FdwOption] {
+    #[cfg(test)]
+    pub(crate) fn names(&self) -> impl Iterator<Item = &ColumnName> {
+        self.0.keys()
+    }
+    pub(crate) fn for_column(&self, name: &ColumnName) -> &[FdwOption] {
         self.0.get(name).map_or(&[], Vec::as_slice)
     }
-    fn record(&mut self, name: &ColumnName, options: &[FdwOption]) {
+    pub(crate) fn record(&mut self, name: &ColumnName, options: &[FdwOption]) {
         if !options.is_empty() {
             self.0.insert(name.clone(), options.to_vec());
         }
     }
-    fn get_or_insert(&mut self, column: &ColumnName) -> &mut Vec<FdwOption> {
+    pub(crate) fn get_or_insert(&mut self, column: &ColumnName) -> &mut Vec<FdwOption> {
         self.0.entry(column.clone()).or_default()
     }
-    fn rename(&mut self, rename: &ColumnRename) {
+    pub(crate) fn rename(&mut self, rename: &ColumnRename) {
         if let Some(index) = self.0.get_index_of(rename.requested()) {
             self.0
                 .replace_index(index, rename.destination().clone())
                 .expect("validated column rename");
         }
     }
-    fn remove(&mut self, names: &[ColumnName]) {
+    pub(crate) fn remove(&mut self, names: &[ColumnName]) {
         for name in names {
             self.0.shift_remove(name);
         }
     }
-    fn remove_empty(&mut self, column: &ColumnName) {
+    pub(crate) fn remove_empty(&mut self, column: &ColumnName) {
         if self.0.get(column).is_some_and(Vec::is_empty) {
             self.0.shift_remove(column);
         }

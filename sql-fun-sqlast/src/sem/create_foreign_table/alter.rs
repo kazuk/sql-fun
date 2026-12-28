@@ -6,8 +6,9 @@ use crate::{
         AlterCommand, AlterDefinition, AlterOperation, AlterRelation, AlterRelationKind, FdwOption,
         GenericAction, GenericOption, PostgresAlterCommand, TableConstraint as AstConstraint,
     },
+    catalog_objects::ForeignTable,
     context::{
-        ForeignTableInfoWrite, ParseContext, SchemaFileContext,
+        ParseContext,
         dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName, SchemaName, TableName},
@@ -15,10 +16,9 @@ use crate::{
         ActivationChange, ActivationSelector, AlterColumnAttributes, AlterColumnType,
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnAttributeAction,
         ColumnDefinition, ColumnDrop, ColumnRename, DefaultColumnConstraint, DescendantChange,
-        ForeignTableDefinition, ForeignTableId, GeneratedColumnConstraint, InheritanceChange, Kind,
-        OwnerSpecification, RelationAlteration, ScalarAnalysisContext, SemScalarExpr,
-        SemanticVisitor, TypeStorage,
-        create_foreign_table::ForeignChecks,
+        ForeignTableId, GeneratedColumnConstraint, InheritanceChange, Kind, OwnerSpecification,
+        RelationAlteration, ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, TypeStorage,
+        create_foreign_table::{DestinationRow, ForeignChecks},
         relation_alteration::AlterPass,
         search_path::{expand_relation_search_path, postgres_creation_schema},
     },
@@ -26,14 +26,43 @@ use crate::{
 use ::sql_fun_core::IVec;
 use std::borrow::Cow;
 
+// Local state for resolving one ALTER against the visible catalog object.
+struct ForeignAlterAnalysis {
+    table: ForeignTable,
+}
+
+impl ForeignAlterAnalysis {
+    const fn id(&self) -> ForeignTableId {
+        self.table.id()
+    }
+
+    fn partition_parent(&self) -> Option<&DependencyIdentity> {
+        self.table.partition_parent()
+    }
+}
+
 /// One bound foreign-table option operation, scoped to the table or a column.
 #[derive(Clone, Debug)]
 pub enum ForeignOptionChange {
     /// Introduce an option.
     Add(Option<ColumnName>, FdwOption),
-    /// Replace an existing option.
+    /// Replace the option at its resolved declaration position.
+    Set(Option<ColumnName>, FdwOption, usize),
+    /// Remove the named option at its resolved declaration position.
+    Drop(Option<ColumnName>, String, usize),
+}
+
+impl ForeignOptionChange {
+    pub(crate) fn apply_all(changes: &[Self], table: &mut ForeignTable) {
+        for change in changes {
+            table.apply_option_change(change);
+        }
+    }
+}
+
+enum ForeignOptionRequest {
+    Add(Option<ColumnName>, FdwOption),
     Set(Option<ColumnName>, FdwOption),
-    /// Remove an existing option.
     Drop(Option<ColumnName>, String),
 }
 
@@ -42,81 +71,61 @@ trait ForeignOptionOperation {
         self,
         column: Option<ColumnName>,
         option: &GenericOption,
-    ) -> Result<ForeignOptionChange, ForeignAlterProblem>;
+    ) -> Result<ForeignOptionRequest, ForeignAlterProblem>;
 }
 impl ForeignOptionOperation for GenericAction {
     fn foreign_option(
         self,
         column: Option<ColumnName>,
         option: &GenericOption,
-    ) -> Result<ForeignOptionChange, ForeignAlterProblem> {
+    ) -> Result<ForeignOptionRequest, ForeignAlterProblem> {
         Ok(match self {
             Self::Add | Self::Unspecified => {
-                ForeignOptionChange::add(column, ForeignOptionChange::required_value(option)?)
+                ForeignOptionRequest::Add(column, ForeignOptionRequest::required_value(option)?)
             }
             Self::Set => {
-                ForeignOptionChange::set(column, ForeignOptionChange::required_value(option)?)
+                ForeignOptionRequest::Set(column, ForeignOptionRequest::required_value(option)?)
             }
-            Self::Drop => ForeignOptionChange::drop_option(column, option.name()),
+            Self::Drop => ForeignOptionRequest::Drop(column, option.name().to_owned()),
         })
     }
 }
-impl ForeignTableDefinition {
-    fn options_for(
-        &mut self,
-        column: &Option<ColumnName>,
-    ) -> Result<&mut Vec<FdwOption>, ForeignAlterProblem> {
-        let options = if let Some(column) = column {
-            if self.columns.get_column_def(column).is_none() {
-                return Err(ForeignAlterProblem::missing_column(column));
-            }
-            self.column_options.get_or_insert(column)
-        } else {
-            &mut self.options
-        };
-        Ok(options)
-    }
-}
-impl ForeignOptionChange {
+impl ForeignOptionRequest {
     fn required_value(option: &GenericOption) -> Result<FdwOption, ForeignAlterProblem> {
         option
             .fdw_option()
             .ok_or_else(|| ForeignAlterProblem::option_value(option.name()))
     }
-    const fn add(column: Option<ColumnName>, value: FdwOption) -> Self {
-        Self::Add(column, value)
-    }
-    const fn set(column: Option<ColumnName>, value: FdwOption) -> Self {
-        Self::Set(column, value)
-    }
-    fn drop_option(column: Option<ColumnName>, name: &str) -> Self {
-        Self::Drop(column, name.to_owned())
-    }
-    fn mutate(&self, options: &mut Vec<FdwOption>, name: &str) -> Result<(), ForeignAlterProblem> {
-        match (self, options.iter().position(|v| v.name() == name)) {
-            (Self::Add(_, value), None) => options.push(value.clone()),
-            (Self::Add(..), Some(_)) => return Err(ForeignAlterProblem::duplicate_option(name)),
-            (Self::Set(_, value), Some(i)) => options[i] = value.clone(),
-            (Self::Drop(..), Some(i)) => {
-                options.remove(i);
+
+    fn stage(
+        self,
+        table: &mut ForeignAlterAnalysis,
+    ) -> Result<ForeignOptionChange, ForeignAlterProblem> {
+        let (column, name) = match &self {
+            Self::Add(column, value) | Self::Set(column, value) => {
+                (column.clone(), value.name().to_owned())
             }
-            (_, None) => return Err(ForeignAlterProblem::missing_option(name)),
-        }
-        Ok(())
-    }
-    pub(super) fn apply(
-        &self,
-        table: &mut ForeignTableDefinition,
-    ) -> Result<(), ForeignAlterProblem> {
-        let (column, name) = match self {
-            Self::Add(c, v) | Self::Set(c, v) => (c, v.name()),
-            Self::Drop(c, n) => (c, n.as_str()),
+            Self::Drop(column, name) => (column.clone(), name.clone()),
         };
-        self.mutate(table.options_for(column)?, name)?;
-        if let Some(column) = column {
-            table.column_options.remove_empty(column);
+        if let Some(column) = &column
+            && table.table.columns().get_column_def(column).is_none()
+        {
+            return Err(ForeignAlterProblem::missing_column(column));
         }
-        Ok(())
+        let position = table.table.option_position(column.as_ref(), &name);
+        let change = match (self, position) {
+            (Self::Add(column, value), None) => ForeignOptionChange::Add(column, value),
+            (Self::Add(..), Some(_)) => return Err(ForeignAlterProblem::duplicate_option(&name)),
+            (Self::Set(column, value), Some(position)) => {
+                ForeignOptionChange::Set(column, value, position)
+            }
+            (Self::Drop(column, name), Some(position)) => {
+                ForeignOptionChange::Drop(column, name, position)
+            }
+            (_, None) => return Err(ForeignAlterProblem::missing_option(&name)),
+        };
+        table.table.apply_option_change(&change);
+        Ok(change)
     }
 }
 
@@ -137,8 +146,13 @@ pub enum ForeignAction {
     Activation(ActivationChange),
     /// Resolved owner assignment.
     Owner(OwnerSpecification),
-    /// Added column and its resolved declaration.
-    Add(Box<ColumnDefinition>),
+    /// Declared and resolved column, foreign options, and analyzed inline checks.
+    Add(
+        Box<ColumnDefinition>,
+        Box<ColumnDefinition>,
+        Vec<FdwOption>,
+        Vec<CheckConstraint>,
+    ),
     /// Removed column.
     Drop(Vec<ColumnName>, Vec<DependencyRegistration>),
     /// Previous and destination names for RENAME or SET SCHEMA.
@@ -149,16 +163,18 @@ pub enum ForeignAction {
     Type(Box<AlterColumnType>),
     /// A replacement default or DROP DEFAULT.
     Default(ColumnName, Option<Box<DefaultColumnConstraint>>),
-    /// Applied storage, statistics or column options.
+    /// Analyzed column attribute operation.
     Setting(Box<AlterObjSubCommand>),
+    /// Resolved column storage, or the type default when absent.
+    Storage(ColumnName, Option<TypeStorage>),
     /// Replacement generation expression.
     Generation(ColumnName, Box<GeneratedColumnConstraint>),
     /// Conditional constraint drop that found no matching constraint.
     SkipConstraint(String),
     /// Changed enforcement state.
     Enforcement(String, bool),
-    /// Required or optional column.
-    Nullability(ColumnName, bool),
+    /// Required or optional column, and whether children are excluded.
+    Nullability(ColumnName, bool, bool),
     /// Wrapper options in declaration order.
     Options(Vec<ForeignOptionChange>),
     /// Conditional column action that did not apply.
@@ -167,19 +183,150 @@ pub enum ForeignAction {
 
 /// Bound actions in SQL source order, after PostgreSQL pass ordering.
 #[derive(Clone, Debug)]
-pub struct ForeignActions(IVec<ForeignAction>, Vec<DescendantChange>);
+pub struct ForeignActions(
+    IVec<ForeignAction>,
+    Vec<DescendantChange>,
+    IVec<ForeignApplyStep>,
+);
+
+#[derive(Clone, Debug)]
+enum ForeignApplyStep {
+    Declare(usize),
+    Apply(usize),
+}
+
+pub(crate) enum ForeignActionStep<'a> {
+    Declare(&'a ColumnDefinition, &'a [FdwOption]),
+    Apply(&'a ForeignAction),
+}
+
+enum PendingForeignCommand<'a> {
+    Command(&'a AlterCommand),
+    AddColumn(&'a PostgresAlterCommand, Box<ColumnDefinition>),
+}
+
+enum ForeignColumnDeclaration {
+    Skipped(ForeignAction),
+    Declared(ColumnDefinition),
+}
 
 impl ForeignActions {
+    pub(crate) fn has_inheritance(
+        &self,
+        target: &ForeignTableTarget,
+        context: &impl ParseContext,
+    ) -> Result<bool, AnalysisError> {
+        let Some(table) = context.foreign_table(target.name()) else {
+            return AnalysisError::raise_unexpected_none("bound foreign table");
+        };
+        let mut parent_count = table.parents().len();
+        for step in &self.2 {
+            if let ForeignApplyStep::Apply(index) = step {
+                match &self.0[*index] {
+                    ForeignAction::Attach(_) => parent_count += 1,
+                    ForeignAction::Detach(_) => parent_count -= 1,
+                    _ => {}
+                }
+            }
+        }
+        Ok(parent_count != 0
+            || !context
+                .inheritance_children(&DependencyIdentity::foreign_table(target.id()))
+                .is_empty())
+    }
+
+    pub(crate) fn visit_steps(
+        &self,
+        mut visit: impl FnMut(ForeignActionStep<'_>) -> Result<(), AnalysisError>,
+    ) -> Result<(), AnalysisError> {
+        for step in &self.2 {
+            match step {
+                ForeignApplyStep::Declare(index) => {
+                    let ForeignAction::Add(declaration, _, options, _) = &self.0[*index] else {
+                        unreachable!("declared foreign column action");
+                    };
+                    visit(ForeignActionStep::Declare(declaration, options))?;
+                }
+                ForeignApplyStep::Apply(index) => visit(ForeignActionStep::Apply(&self.0[*index]))?,
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn visit_excluded_columns(
+        &self,
+        mut visit: impl FnMut(&ColumnName) -> Result<(), AnalysisError>,
+    ) -> Result<(), AnalysisError> {
+        for action in &self.0 {
+            if let ForeignAction::Nullability(name, true, true) = action {
+                visit(name)?;
+            }
+        }
+        Ok(())
+    }
     pub(crate) const fn descendants_mut(&mut self) -> &mut Vec<DescendantChange> {
         &mut self.1
     }
 
-    fn iter(&self) -> std::slice::Iter<'_, ForeignAction> {
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, ForeignAction> {
         self.0.iter()
     }
+    pub(crate) fn descendants(&self) -> &[DescendantChange] {
+        &self.1
+    }
+
+    fn exclude_required_children(&mut self, previous: &ForeignTable, staged: &mut ForeignTable) {
+        for action in &mut self.0 {
+            if let ForeignAction::Nullability(key, true, exclude_children) = action
+                && previous
+                    .columns()
+                    .get_column_def(key)
+                    .is_some_and(|column| column.is_not_null() != Some(true))
+                && let Some(column) = staged.columns_mut().get_column_mut(key)
+            {
+                column.exclude_required_children();
+                *exclude_children = true;
+            }
+        }
+    }
+
+    fn bind_new_expressions(&mut self, table: &ForeignTable) -> Result<(), AnalysisError> {
+        let rename = self.column_rename().cloned();
+        let mut row =
+            DestinationRow::new(table.id(), table.name(), table.columns(), rename.as_ref());
+        let mut actions = self.0.iter_mut().collect::<Vec<_>>();
+        for step in &self.2 {
+            match step {
+                ForeignApplyStep::Declare(index) => {
+                    let ForeignAction::Add(declaration, ..) = &mut *actions[*index] else {
+                        unreachable!("declared foreign column action");
+                    };
+                    declaration.walk_expressions(&mut row)?;
+                }
+                ForeignApplyStep::Apply(index) => match &mut *actions[*index] {
+                    ForeignAction::Check(check) => check.walk(&mut row)?,
+                    ForeignAction::Default(_, Some(default)) => {
+                        default.walk_expression(&mut row)?
+                    }
+                    ForeignAction::Generation(_, generation) => {
+                        generation.walk_expression(&mut row)?
+                    }
+                    ForeignAction::Add(_, column, _, checks) => {
+                        column.walk_expressions(&mut row)?;
+                        for check in checks {
+                            check.walk(&mut row)?;
+                        }
+                    }
+                    _ => {}
+                },
+            }
+        }
+        Ok(())
+    }
+
     fn partition_problem(
         &self,
-        table: &ForeignTableDefinition,
+        table: &ForeignAlterAnalysis,
         context: &mut impl ParseContext,
     ) -> Result<Option<ForeignAlterProblem>, AnalysisError> {
         let Some(parent) = table.partition_parent() else {
@@ -189,7 +336,8 @@ impl ForeignActions {
             return Ok(Some(ForeignAlterProblem::partition()));
         }
         if self.iter().any(ForeignAction::changes_inherited_constraint)
-            && let Some(reason) = InheritanceChange::validate_foreign(table, parent, true, context)?
+            && let Some(reason) =
+                InheritanceChange::validate_foreign(&table.table, parent, true, context)?
         {
             let DependencyIdentity::Table(id) = parent else {
                 return AnalysisError::raise_unexpected_input("invalid partition parent");
@@ -203,34 +351,56 @@ impl ForeignActions {
     }
     fn stage(
         ast: &AlterRelation,
-        table: &mut ForeignTableDefinition,
+        table: &mut ForeignAlterAnalysis,
         context: &mut impl ParseContext,
     ) -> Result<Result<Self, ForeignAlterProblem>, AnalysisError> {
         let mut commands = ast.commands().iter().enumerate().collect::<Vec<_>>();
         commands.sort_by_key(|(_, c)| AlterPass::postgres(c));
         let mut actions = Vec::new();
         let mut pending = Vec::new();
+        let mut steps = Vec::new();
         for (index, command) in commands {
             if let AlterCommand::Postgres(c) = command
                 && matches!(c.operation(), AlterOperation::AddColumn)
             {
                 match table.declare_field(c, context)? {
-                    Ok(Some(skip)) => actions.push((index, skip)),
-                    Ok(None) => pending.push((index, command)),
+                    Ok(ForeignColumnDeclaration::Skipped(skip)) => {
+                        actions.push((index, skip));
+                        steps.push(ForeignApplyStep::Apply(index));
+                    }
+                    Ok(ForeignColumnDeclaration::Declared(declaration)) => {
+                        pending.push((
+                            index,
+                            PendingForeignCommand::AddColumn(c, Box::new(declaration)),
+                        ));
+                        steps.push(ForeignApplyStep::Declare(index));
+                    }
                     Err(reason) => return Ok(Err(reason)),
                 }
             } else if AlterPass::postgres(command) < AlterPass::Declare {
                 match command.stage(table, context)? {
-                    Ok(action) => actions.push((index, action)),
+                    Ok(action) => {
+                        actions.push((index, action));
+                        steps.push(ForeignApplyStep::Apply(index));
+                    }
                     Err(reason) => return Ok(Err(reason)),
                 }
             } else {
-                pending.push((index, command));
+                pending.push((index, PendingForeignCommand::Command(command)));
             }
         }
         for (index, command) in pending {
-            match command.stage(table, context)? {
-                Ok(action) => actions.push((index, action)),
+            let result = match command {
+                PendingForeignCommand::Command(command) => command.stage(table, context)?,
+                PendingForeignCommand::AddColumn(command, declaration) => {
+                    table.finish_column(command, &declaration, context)?
+                }
+            };
+            match result {
+                Ok(action) => {
+                    actions.push((index, action));
+                    steps.push(ForeignApplyStep::Apply(index));
+                }
                 Err(reason) => return Ok(Err(reason)),
             }
         }
@@ -238,6 +408,7 @@ impl ForeignActions {
         Ok(Ok(Self(
             actions.into_iter().map(|(_, action)| action).collect(),
             Vec::new(),
+            steps.into(),
         )))
     }
 }
@@ -264,7 +435,7 @@ mod test_actions_retain_source_order {
         };
         let mut ordered = actions.iter();
         assert!(matches!(ordered.next(), Some(ForeignAction::Options(_))));
-        assert!(matches!(ordered.next(), Some(ForeignAction::Add(_))));
+        assert!(matches!(ordered.next(), Some(ForeignAction::Add(..))));
         assert!(ordered.next().is_none());
 
         Ok(())
@@ -272,42 +443,34 @@ mod test_actions_retain_source_order {
 }
 
 impl ForeignActions {
-    fn column_rename(&self) -> Option<&ColumnRename> {
+    pub(crate) fn column_rename(&self) -> Option<&ColumnRename> {
         self.iter().find_map(ForeignAction::column_rename)
-    }
-
-    pub(crate) fn publish(
-        &self,
-        table: &ForeignTableDefinition,
-        catalog: &mut SchemaFileContext,
-    ) -> Result<(), AnalysisError> {
-        for action in self.iter() {
-            if let Some(rename) = action.column_rename() {
-                catalog.rename_foreign_column(table.id(), rename)?;
-            }
-            if let Some((old, new)) = action.relocation() {
-                catalog.move_foreign_type(old, new)?;
-            }
-        }
-        catalog.register_foreign_table(table)?;
-        for action in self.iter() {
-            if let Some((names, removals)) = action.dropped_columns() {
-                catalog.remove_foreign_dependencies(table.id(), names, removals)?;
-            }
-            if let Some(change) = action.activation() {
-                catalog.activate_foreign_triggers(change)?;
-            }
-        }
-        catalog.publish_descendants(&self.1, None)?;
-        Ok(())
     }
 }
 
-/// Result of resolving and staging a foreign table change.
+/// Resolved foreign table targeted by an alteration.
+#[derive(Clone, Debug)]
+pub struct ForeignTableTarget {
+    id: ForeignTableId,
+    name: FullName,
+}
+
+impl ForeignTableTarget {
+    /// Stable identity of the resolved foreign table.
+    pub const fn id(&self) -> ForeignTableId {
+        self.id
+    }
+    /// Effective name of the resolved foreign table.
+    pub const fn name(&self) -> &FullName {
+        &self.name
+    }
+}
+
+/// Result of resolving a foreign table change.
 #[derive(Clone, Debug)]
 pub enum AlterForeignTable {
-    /// Complete replacement definition with its original identity.
-    Apply(Box<ForeignTableDefinition>, ForeignActions),
+    /// Resolved target and actions ready for catalog application.
+    Apply(ForeignTableTarget, ForeignActions),
     /// Missing target with IF EXISTS.
     Skip(FullName),
     /// Failed statement, with any bound target and the failure reason.
@@ -317,7 +480,7 @@ pub enum AlterForeignTable {
 impl AlterForeignTable {
     pub(crate) fn apply<T: ParseContext>(&self, mut context: T) -> Result<T, AnalysisError> {
         if let Self::Apply(table, actions) = self {
-            context.apply_foreign_table(table, actions)?;
+            context.apply_foreign_table(table.id(), actions)?;
         }
         Ok(context)
     }
@@ -377,8 +540,13 @@ impl AlterForeignTable {
         let Some(installed) = context.foreign_table(&name) else {
             return AnalysisError::raise_unexpected_none("foreign table definition");
         };
-        let mut table = installed.for_alter_analysis(&name);
-        let actions = match ForeignActions::stage(ast, &mut table, context)? {
+        let mut table = ForeignAlterAnalysis {
+            table: installed.clone(),
+        };
+        if table.table.name() != &name {
+            table.table.rebind_name(name.clone());
+        }
+        let mut actions = match ForeignActions::stage(ast, &mut table, context)? {
             Ok(actions) => actions,
             Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
         };
@@ -386,22 +554,14 @@ impl AlterForeignTable {
             ast,
             context,
             &DependencyIdentity::foreign_table(table.id()),
-        ) {
-            for action in actions.iter() {
-                if let ForeignAction::Nullability(key, true) = action
-                    && let Some(previous) = context.foreign_table(&name)
-                    && previous
-                        .columns()
-                        .get_column_def(key)
-                        .is_some_and(|c| c.is_not_null() != Some(true))
-                    && let Some(column) = table.columns.get_column_mut(key)
-                {
-                    column.exclude_required_children();
-                }
-            }
+        ) && let Some(previous) = context.foreign_table(&name)
+        {
+            actions.exclude_required_children(previous, &mut table.table);
         }
         let mut failures = Vec::new();
-        table.bind_expressions(context, &mut failures, actions.column_rename())?;
+        table
+            .table
+            .bind_for_alter_analysis(context, &mut failures, actions.column_rename())?;
         if let Some(problem) = failures.into_iter().next() {
             return Self::reject(context, name, Some(table.id()), problem);
         }
@@ -415,7 +575,14 @@ impl AlterForeignTable {
                 ForeignAlterProblem::invalid_action(),
             ));
         }
-        Ok(Self::Apply(Box::new(table), actions))
+        actions.bind_new_expressions(&table.table)?;
+        Ok(Self::Apply(
+            ForeignTableTarget {
+                id: table.id(),
+                name,
+            },
+            actions,
+        ))
     }
 }
 
@@ -512,21 +679,21 @@ impl AlterForeignTable {
 trait StageForeignCommand {
     fn stage(
         &self,
-        table: &mut ForeignTableDefinition,
+        table: &mut ForeignAlterAnalysis,
         context: &mut impl ParseContext,
     ) -> ActionResult;
 }
 impl StageForeignCommand for AlterCommand {
     fn stage(
         &self,
-        table: &mut ForeignTableDefinition,
+        table: &mut ForeignAlterAnalysis,
         context: &mut impl ParseContext,
     ) -> ActionResult {
         if self.changes_owner() {
             return table.change_owner(self, context);
         }
         if let Some(change) = ActivationChange::from_ast(self) {
-            return ForeignAction::activate(change, context, &table.name);
+            return ForeignAction::activate(change, context, table.table.name());
         }
         match self {
             Self::Rename(to) => table.move_to(FullName::from_ast_name(to)?, false, context),
@@ -538,7 +705,7 @@ impl StageForeignCommand for AlterCommand {
     }
 }
 
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn change_owner(
         &mut self,
         command: &AlterCommand,
@@ -552,46 +719,29 @@ impl ForeignTableDefinition {
         if !owner.can_apply() {
             return Ok(Err(ForeignAlterProblem::invalid_owner()));
         }
-        self.owner = Some(owner.clone());
+        self.table.set_owner(&owner);
         Ok(Ok(ForeignAction::owner(owner)))
     }
 
     fn move_to(&mut self, to: FullName, moving: bool, context: &impl ParseContext) -> ActionResult {
         let destination = if moving {
-            self.name
+            self.table
+                .name()
                 .replace_schema(&SchemaName::from(to.name().as_str()))
         } else {
-            FullName::new(&None, &self.name.schema().cloned(), to.name())
+            FullName::new(&None, &self.table.name().schema().cloned(), to.name())
         };
         if moving && postgres_creation_schema(context, destination.schema()).is_none() {
             return Ok(Err(ForeignAlterProblem::missing_schema(&destination)));
         }
-        if !(moving && self.name == destination)
+        if !(moving && self.table.name() == &destination)
             && (context.object_kind(&destination).is_some()
                 || context.get_type_impl(&destination).is_some())
         {
             return Ok(Err(ForeignAlterProblem::duplicate_relation(&destination)));
         }
-        let old = self.rebind_name(destination.clone());
+        let old = self.table.rebind_name(destination.clone());
         Ok(Ok(ForeignAction::relocate(old, destination)))
-    }
-
-    pub(crate) fn for_alter_analysis(&self, name: &FullName) -> Self {
-        let mut table = self.clone();
-        // A schema rename changes the catalog key but retains the original definition.
-        if table.name != *name {
-            table.rebind_name(name.clone());
-        }
-        table
-    }
-
-    fn rebind_name(&mut self, destination: FullName) -> FullName {
-        let old = std::mem::replace(&mut self.name, destination);
-        self.columns.rename_relation(
-            &TableName::from(old.clone()),
-            &TableName::from(self.name.clone()),
-        );
-        old
     }
 }
 
@@ -617,28 +767,21 @@ mod test_relation_rename_preserves_identity {
     }
 }
 
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn rename_field(&mut self, old: &str, new: &str) -> ActionResult {
-        let target = TableName::from(self.name.clone());
+        let target = TableName::from(self.table.name().clone());
         let old = ColumnName::from(old);
         let new = ColumnName::from(new);
-        let rename = ColumnRename::bind_columns(&target, Some(&self.columns), &old, &new, false)
-            .for_foreign(self.id);
+        let rename =
+            ColumnRename::bind_columns(&target, Some(self.table.columns()), &old, &new, false)
+                .for_foreign(self.table.id());
         if rename.source().is_none() {
             return Ok(Err(ForeignAlterProblem::missing_column(&old)));
         }
         if !rename.can_apply() {
             return Ok(Err(ForeignAlterProblem::duplicate_column(&new)));
         }
-        self.columns.rename_column(&rename);
-        self.inherited.rename(&rename);
-
-        self.column_options.rename(&rename);
-        for (name, _) in &mut self.storage {
-            if *name == old {
-                *name = new.clone();
-            }
-        }
+        self.table.rename_column(&rename);
         Ok(Ok(ForeignAction::rename(rename)))
     }
 }
@@ -650,7 +793,7 @@ impl ForeignAction {
     const fn changes_partition_structure(&self) -> bool {
         matches!(
             self,
-            Self::Add(_)
+            Self::Add(..)
                 | Self::Drop(..)
                 | Self::Type(_)
                 | Self::Rename(_)
@@ -661,21 +804,34 @@ impl ForeignAction {
     const fn changes_inherited_constraint(&self) -> bool {
         matches!(
             self,
-            Self::DropCheck(_) | Self::Enforcement(..) | Self::Nullability(_, false)
+            Self::DropCheck(_) | Self::Enforcement(..) | Self::Nullability(_, false, _)
         )
     }
 
     fn rename(rename: ColumnRename) -> Self {
         Self::Rename(Box::new(rename))
     }
-    fn add(column: &ColumnDefinition) -> Self {
-        Self::Add(Box::new(column.clone()))
+    fn add(
+        declaration: &ColumnDefinition,
+        column: &ColumnDefinition,
+        options: &[FdwOption],
+        checks: Vec<CheckConstraint>,
+    ) -> Self {
+        Self::Add(
+            Box::new(declaration.clone()),
+            Box::new(column.clone()),
+            options.to_vec(),
+            checks,
+        )
     }
     fn check(check: CheckConstraint) -> Self {
         Self::Check(Box::new(check))
     }
     pub(crate) fn setting(setting: AlterObjSubCommand) -> Self {
         Self::Setting(Box::new(setting))
+    }
+    const fn storage(name: ColumnName, storage: Option<TypeStorage>) -> Self {
+        Self::Storage(name, storage)
     }
     pub(crate) fn column_type(change: AlterColumnType) -> Self {
         Self::Type(Box::new(change))
@@ -690,7 +846,7 @@ impl ForeignAction {
         Self::Default(name, default)
     }
     pub(crate) const fn nullability(name: ColumnName, value: bool) -> Self {
-        Self::Nullability(name, value)
+        Self::Nullability(name, value, false)
     }
     pub(crate) const fn skip(name: ColumnName) -> Self {
         Self::Skip(name)
@@ -725,7 +881,7 @@ impl ForeignAction {
     const fn drop_columns(names: Vec<ColumnName>, removals: Vec<DependencyRegistration>) -> Self {
         Self::Drop(names, removals)
     }
-    fn relocation(&self) -> Option<(&FullName, &FullName)> {
+    pub(crate) fn relocation(&self) -> Option<(&FullName, &FullName)> {
         if let Self::Move(old, new) = self
             && old != new
         {
@@ -734,14 +890,14 @@ impl ForeignAction {
             None
         }
     }
-    fn dropped_columns(&self) -> Option<(&[ColumnName], &[DependencyRegistration])> {
+    pub(crate) fn dropped_columns(&self) -> Option<(&[ColumnName], &[DependencyRegistration])> {
         if let Self::Drop(names, removals) = self {
             Some((names, removals))
         } else {
             None
         }
     }
-    const fn activation(&self) -> Option<&ActivationChange> {
+    pub(crate) const fn activation(&self) -> Option<&ActivationChange> {
         if let Self::Activation(change) = self {
             Some(change)
         } else {
@@ -765,7 +921,7 @@ impl ForeignAction {
 }
 
 impl ForeignAction {
-    fn column_rename(&self) -> Option<&ColumnRename> {
+    pub(crate) fn column_rename(&self) -> Option<&ColumnRename> {
         if let Self::Rename(change) = self {
             Some(change)
         } else {
@@ -777,7 +933,7 @@ trait ForeignTableOperation {
     fn stage_foreign(
         self,
         c: &PostgresAlterCommand,
-        table: &mut ForeignTableDefinition,
+        table: &mut ForeignAlterAnalysis,
         context: &mut impl ParseContext,
     ) -> ActionResult;
 }
@@ -785,49 +941,49 @@ impl ForeignTableOperation for AlterOperation {
     fn stage_foreign(
         self,
         c: &PostgresAlterCommand,
-        table: &mut ForeignTableDefinition,
+        table: &mut ForeignAlterAnalysis,
         context: &mut impl ParseContext,
     ) -> ActionResult {
         let name = ColumnName::from(c.name().as_str());
+        let relation = table.table.name().clone();
         match self {
             Self::AddInherit => table.attach_parent(c, context),
             Self::DropInherit => table.detach_parent(c, context),
             Self::AddConstraint => table.add_check(c.definition(), context),
-            Self::AlterConstraint => table.checks.change_enforcement(c.definition()),
-            Self::DropConstraint | Self::ValidateConstraint => table.checks.change_named(c),
+            Self::AlterConstraint => table.change_enforcement(c.definition()),
+            Self::DropConstraint | Self::ValidateConstraint => table.change_named(c),
             Self::GenericOptions => ForeignOptionChange::apply_list(c, None, table),
             Self::AlterColumnGenericOptions => {
                 ForeignOptionChange::apply_list(c, Some(name), table)
             }
             Self::AlterColumnType => AlterColumnType::stage_foreign(
-                &mut table.columns,
-                &table.name,
+                table.table.columns_mut(),
+                &relation,
                 name,
                 c.definition(),
                 context,
             ),
             Self::ColumnDefault => AlterObjSubCommand::stage_foreign(
-                &mut table.columns,
-                &table.name,
+                table.table.columns_mut(),
+                &relation,
                 name,
                 c.definition(),
                 context,
             ),
             Self::SetExpression => GeneratedColumnConstraint::stage_foreign(
-                &mut table.columns,
-                &table.name,
+                table.table.columns_mut(),
+                &relation,
                 name,
                 c.definition(),
                 context,
             ),
-            Self::AddColumn => table.finish_column(c, context),
             Self::DropColumn => table.drop_field(name, c, context),
             Self::SetStorage => table.set_storage(name, c, context),
             Self::SetCompression => Ok(Err(ForeignAlterProblem::compression())),
             _ if ColumnAttributeAction::is_ast_operation(&c.operation()) => {
                 AlterColumnAttributes::stage_foreign(
-                    &mut table.columns,
-                    &table.name,
+                    table.table.columns_mut(),
+                    &relation,
                     name,
                     c,
                     context,
@@ -842,37 +998,33 @@ impl ForeignOptionChange {
     fn apply_list(
         c: &PostgresAlterCommand,
         column: Option<ColumnName>,
-        table: &mut ForeignTableDefinition,
+        table: &mut ForeignAlterAnalysis,
     ) -> ActionResult {
         let AlterDefinition::GenericOptions(options) = c.definition() else {
             return AnalysisError::raise_unexpected_none("foreign options");
         };
         let mut changes = Vec::new();
         for option in options {
-            let change = match option.action().foreign_option(column.clone(), option) {
-                Ok(v) => v,
-                Err(e) => return Ok(Err(e)),
+            let request = match option.action().foreign_option(column.clone(), option) {
+                Ok(value) => value,
+                Err(error) => return Ok(Err(error)),
             };
-            if let Err(e) = change.apply(table) {
-                return Ok(Err(e));
+            match request.stage(table) {
+                Ok(change) => changes.push(change),
+                Err(error) => return Ok(Err(error)),
             }
-            changes.push(change);
         }
 
         Ok(Ok(ForeignAction::options(changes)))
     }
 }
 
-impl ForeignChecks {
+impl ForeignAlterAnalysis {
     fn change_enforcement(&mut self, definition: &AlterDefinition) -> ActionResult {
         let AlterDefinition::ConstraintFlags(flags) = definition else {
             return AnalysisError::raise_unexpected_none("constraint flags");
         };
-        let Some(check) = self
-            .items
-            .iter_mut()
-            .find(|item| item.name() == flags.name())
-        else {
+        let Some(check) = self.table.checks_mut().named_mut(flags.name()) else {
             return Ok(Err(ForeignAlterProblem::missing_constraint(flags.name())));
         };
         let Some(enforced) = flags.enforced() else {
@@ -888,28 +1040,38 @@ impl ForeignChecks {
         )))
     }
     fn change_named(&mut self, c: &PostgresAlterCommand) -> ActionResult {
-        let Some(index) = self.items.iter().position(|check| check.name() == c.name()) else {
-            if c.missing_ok() {
-                return Ok(Ok(ForeignAction::skip_constraint(c.name().clone())));
-            }
-            return Ok(Err(ForeignAlterProblem::missing_constraint(c.name())));
-        };
         if matches!(c.operation(), AlterOperation::DropConstraint) {
-            self.items.remove(index);
-            Ok(Ok(ForeignAction::drop_check(c.name().clone())))
-        } else {
-            self.items[index].set_validated(true);
-            Ok(Ok(ForeignAction::validate(c.name().clone())))
+            if self.table.checks_mut().remove_named(c.name()) {
+                return Ok(Ok(ForeignAction::drop_check(c.name().clone())));
+            }
+        } else if let Some(check) = self.table.checks_mut().named_mut(c.name()) {
+            check.set_validated(true);
+            return Ok(Ok(ForeignAction::validate(c.name().clone())));
         }
+        if c.missing_ok() {
+            return Ok(Ok(ForeignAction::skip_constraint(c.name().clone())));
+        }
+        Ok(Err(ForeignAlterProblem::missing_constraint(c.name())))
     }
-    fn add(
+}
+
+fn analyze_foreign_check(
+    syntax: &AstConstraint,
+    context: &mut impl ParseContext,
+    scope: &ScalarAnalysisContext<'_>,
+    checks: &mut ForeignChecks,
+) -> Result<CheckConstraint, AnalysisError> {
+    let mut check = CheckConstraint::from_ast_expression(syntax, context, scope, true)?;
+    check.bind_foreign_row();
+    checks.add_analyzed(check, context)
+}
+
+impl ForeignChecks {
+    fn add_analyzed(
         &mut self,
-        syntax: &AstConstraint,
+        mut check: CheckConstraint,
         context: &mut impl ParseContext,
-        scope: &ScalarAnalysisContext<'_>,
     ) -> Result<CheckConstraint, AnalysisError> {
-        let mut check = CheckConstraint::from_ast_expression(syntax, context, scope, true)?;
-        check.bind_foreign_row();
         if !check.name().is_empty()
             && self
                 .items
@@ -919,7 +1081,7 @@ impl ForeignChecks {
             check.reject_duplicate_name(context)?;
             return Ok(check);
         }
-        self.items.push(check.clone());
+        self.push_resolved(check.clone());
         Ok(check)
     }
 }
@@ -943,7 +1105,7 @@ impl ForeignParent {
         Ok(Ok(Self { name, id }))
     }
 }
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn attach_parent(
         &mut self,
         command: &PostgresAlterCommand,
@@ -953,14 +1115,15 @@ impl ForeignTableDefinition {
             Ok(parent) => parent,
             Err(problem) => return Ok(Err(problem)),
         };
-        if self.parents.contains(&parent.id) {
+        if self.table.parents().contains(&parent.id) {
             return Ok(Err(ForeignAlterProblem::inheritance(&parent.name)));
         }
-        if let Some(reason) = InheritanceChange::validate_foreign(self, &parent.id, false, context)?
+        if let Some(reason) =
+            InheritanceChange::validate_foreign(&self.table, &parent.id, false, context)?
         {
             return Ok(Err(ForeignAlterProblem::parent(&parent.name, reason)));
         }
-        self.parents.push(parent.id.clone());
+        self.table.attach_parent(&parent.id);
         Ok(Ok(ForeignAction::attach(parent.id)))
     }
 }
@@ -985,7 +1148,7 @@ mod test_inherit_rejects_duplicate_parent {
         Ok(())
     }
 }
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn detach_parent(
         &mut self,
         command: &PostgresAlterCommand,
@@ -995,11 +1158,9 @@ impl ForeignTableDefinition {
             Ok(parent) => parent,
             Err(problem) => return Ok(Err(problem)),
         };
-        let Some(index) = self.parents.iter().position(|id| id == &parent.id) else {
+        let Some(removed) = self.table.detach_parent(&parent.id, context) else {
             return Ok(Err(ForeignAlterProblem::inheritance(&parent.name)));
         };
-        let removed = self.parents.remove(index);
-        self.inherited.retain_sources(&self.parents, context);
         Ok(Ok(ForeignAction::detach(removed)))
     }
 }
@@ -1027,7 +1188,7 @@ mod test_no_inherit_requires_existing_parent {
     }
 }
 
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn add_check(
         &mut self,
         definition: &AlterDefinition,
@@ -1039,13 +1200,13 @@ impl ForeignTableDefinition {
         if !syntax.is_check() {
             return Ok(Err(ForeignAlterProblem::constraint()));
         }
-        let target = TableName::from(self.name.clone());
+        let target = TableName::from(self.table.name().clone());
         let scope = ScalarAnalysisContext::declared_columns(
-            Cow::Owned(self.columns.check_scope_columns()),
+            Cow::Owned(self.table.columns().check_scope_columns()),
             &target,
             None,
         );
-        let check = self.checks.add(syntax, context, &scope)?;
+        let check = analyze_foreign_check(syntax, context, &scope, self.table.checks_mut())?;
         Ok(Ok(ForeignAction::check(check)))
     }
     fn set_storage(
@@ -1054,18 +1215,20 @@ impl ForeignTableDefinition {
         c: &PostgresAlterCommand,
         context: &mut impl ParseContext,
     ) -> ActionResult {
-        let Some(column) = self.columns.get_column_def(&name) else {
+        let Some(column) = self.table.columns().get_column_def(&name) else {
             return Ok(Err(ForeignAlterProblem::missing_column(&name)));
         };
-        let Some(change) = AlterObjSubCommand::column_setting(c, context, &self.name, column)?
+        let Some(change) =
+            AlterObjSubCommand::column_setting(c, context, self.table.name(), column)?
         else {
             return Ok(Err(ForeignAlterProblem::storage(&name)));
         };
         let AlterObjSubCommand::ColumnStorage(_, strategy) = &change else {
             return AnalysisError::raise_unexpected_none("storage strategy");
         };
-        self.storage.retain(|(key, _)| key != &name);
-        if !strategy.eq_ignore_ascii_case("default") {
+        let storage = if strategy.eq_ignore_ascii_case("default") {
+            None
+        } else {
             let Some(storage) = TypeStorage::parse(strategy) else {
                 return Ok(Err(ForeignAlterProblem::storage_type(strategy)));
             };
@@ -1079,9 +1242,10 @@ impl ForeignTableDefinition {
             {
                 return Ok(Err(ForeignAlterProblem::plain_storage(&name)));
             }
-            self.storage.push((name, storage));
-        }
-        Ok(Ok(ForeignAction::setting(change)))
+            Some(storage)
+        };
+        self.table.set_column_storage(&name, storage);
+        Ok(Ok(ForeignAction::storage(name, storage)))
     }
 }
 
@@ -1109,19 +1273,19 @@ mod test_storage_applies_to_the_bound_column {
     }
 }
 
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn declare_field(
         &mut self,
         c: &PostgresAlterCommand,
         context: &mut impl ParseContext,
-    ) -> Result<Result<Option<ForeignAction>, ForeignAlterProblem>, AnalysisError> {
+    ) -> Result<Result<ForeignColumnDeclaration, ForeignAlterProblem>, AnalysisError> {
         let AlterDefinition::Column(column, options) = c.definition() else {
             return AnalysisError::raise_unexpected_none("added column");
         };
         let name = ColumnName::from(column.name().as_str());
-        if self.columns.get_column_def(&name).is_some() {
+        if self.table.columns().get_column_def(&name).is_some() {
             return Ok(if c.missing_ok() {
-                Ok(Some(ForeignAction::skip(name)))
+                Ok(ForeignColumnDeclaration::Skipped(ForeignAction::skip(name)))
             } else {
                 Err(ForeignAlterProblem::duplicate_column(&name))
             });
@@ -1129,14 +1293,16 @@ impl ForeignTableDefinition {
         if let Some(key) = FdwOption::duplicate_names(options).next() {
             return Ok(Err(ForeignAlterProblem::duplicate_option(key)));
         }
-        let declaration =
-            ColumnDefinition::declare(column, context, &TableName::from(self.name.clone()))?;
+        let declaration = ColumnDefinition::declare(
+            column,
+            context,
+            &TableName::from(self.table.name().clone()),
+        )?;
         if declaration.get_type().is_none() {
             return Ok(Err(ForeignAlterProblem::column_type(&name)));
         }
-        self.columns.push(&declaration);
-        self.column_options.record(&name, options);
-        Ok(Ok(None))
+        self.table.declare_column(&name, &declaration, options);
+        Ok(Ok(ForeignColumnDeclaration::Declared(declaration)))
     }
 }
 
@@ -1161,33 +1327,46 @@ mod test_added_column_options_allow_set {
     }
 }
 
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn finish_column(
         &mut self,
         c: &PostgresAlterCommand,
+        declaration: &ColumnDefinition,
         context: &mut impl ParseContext,
     ) -> ActionResult {
-        let Some(column) = c.definition().as_column() else {
+        let AlterDefinition::Column(column, options) = c.definition() else {
             return AnalysisError::raise_unexpected_none("added column");
         };
         let name = ColumnName::from(column.name().as_str());
-        let target = TableName::from(self.name.clone());
+        let target = TableName::from(self.table.name().clone());
         let scope = ScalarAnalysisContext::declared_columns(
-            Cow::Owned(self.columns.check_scope_columns()),
+            Cow::Owned(self.table.columns().check_scope_columns()),
             &target,
             None,
         );
-        let Some(def) = self.columns.get_column_mut(&name) else {
+        {
+            let Some(def) = self.table.columns_mut().get_column_mut(&name) else {
+                return AnalysisError::raise_unexpected_none("staged column");
+            };
+            let permitted =
+                def.resolve_foreign_constraints(column, context, &target, &name, &scope)?;
+            if !permitted || !def.declaration_can_apply() {
+                return Ok(Err(ForeignAlterProblem::declaration(&name)));
+            }
+        }
+        let mut checks = Vec::new();
+        for check in column.constraints().iter().filter(|check| check.is_check()) {
+            checks.push(analyze_foreign_check(
+                check,
+                context,
+                &scope,
+                self.table.checks_mut(),
+            )?);
+        }
+        let Some(def) = self.table.columns().get_column_def(&name) else {
             return AnalysisError::raise_unexpected_none("staged column");
         };
-        let permitted = def.resolve_foreign_constraints(column, context, &target, &name, &scope)?;
-        if !permitted || !def.declaration_can_apply() {
-            return Ok(Err(ForeignAlterProblem::declaration(&name)));
-        }
-        for check in column.constraints().iter().filter(|check| check.is_check()) {
-            self.checks.add(check, context, &scope)?;
-        }
-        Ok(Ok(ForeignAction::add(def)))
+        Ok(Ok(ForeignAction::add(declaration, def, options, checks)))
     }
 }
 
@@ -1226,7 +1405,7 @@ impl ForeignColumnUses<'_> {
     }
 }
 impl ForeignChecks {
-    fn remove_referencing(
+    pub(crate) fn remove_referencing(
         &mut self,
         id: ForeignTableId,
         names: &[ColumnName],
@@ -1242,14 +1421,14 @@ impl ForeignChecks {
         Ok(())
     }
 }
-impl ForeignTableDefinition {
+impl ForeignAlterAnalysis {
     fn drop_field(
         &mut self,
         name: ColumnName,
         c: &PostgresAlterCommand,
         context: &impl ParseContext,
     ) -> ActionResult {
-        let binding = self.columns.get_column_def(&name);
+        let binding = self.table.columns().get_column_def(&name);
         if ColumnDrop::skips_missing(binding, c.missing_ok()) {
             return Ok(Ok(ForeignAction::skip(name)));
         }
@@ -1257,9 +1436,13 @@ impl ForeignTableDefinition {
             return Ok(Err(ForeignAlterProblem::missing_column(&name)));
         }
         let mut names = vec![name.clone()];
-        for (key, column) in self.columns.named_columns() {
+        for (key, column) in self.table.columns().named_columns() {
             if let Some(generation) = column.generated_constraint()
-                && ForeignColumnUses::in_expression(generation.expression(), self.id, &names)?
+                && ForeignColumnUses::in_expression(
+                    generation.expression(),
+                    self.table.id(),
+                    &names,
+                )?
             {
                 if !c.cascade() {
                     return Ok(Err(ForeignAlterProblem::dependent_generation(key, &name)));
@@ -1269,7 +1452,7 @@ impl ForeignTableDefinition {
         }
         let targets = names
             .iter()
-            .map(|key| DependencyIdentity::foreign_column(self.id, key))
+            .map(|key| DependencyIdentity::foreign_column(self.table.id(), key))
             .collect::<Vec<_>>();
         let Some(removals) = ColumnDrop::plan_columns(
             context,
@@ -1280,13 +1463,7 @@ impl ForeignTableDefinition {
         else {
             return Ok(Err(ForeignAlterProblem::dependents(&name)));
         };
-        self.checks.remove_referencing(self.id, &names)?;
-        for key in &names {
-            self.columns.remove_column(key);
-            self.inherited.remove(key);
-        }
-        self.column_options.remove(&names);
-        self.storage.retain(|(key, _)| !names.contains(key));
+        self.table.remove_columns(&names)?;
         Ok(Ok(ForeignAction::drop_columns(names, removals)))
     }
 }

@@ -347,11 +347,8 @@ impl AlterTable {
             return AnalysisError::raise_unexpected_input("statement and context dialects differ");
         }
         if let Some(change) = AlterForeignTable::analyze(relation, &mut context)? {
-            if let AlterForeignTable::Apply(table, _) = &change
-                && (!table.parents().is_empty()
-                    || !context
-                        .inheritance_children(&DependencyIdentity::foreign_table(table.id()))
-                        .is_empty())
+            if let AlterForeignTable::Apply(table, actions) = &change
+                && actions.has_inheritance(table, &context)?
             {
                 let source = context.get_source_path_with_span().cloned();
                 let statement = context.execute_table_alter(

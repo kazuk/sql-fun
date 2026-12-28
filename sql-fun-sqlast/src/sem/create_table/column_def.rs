@@ -228,6 +228,17 @@ impl ColumnDefinition {
             .chain(self.default.as_deref_mut())
     }
 
+    /// Mutates a staged column in place; discard it if the visitor fails.
+    pub(crate) fn walk_expressions(
+        &mut self,
+        visitor: &mut impl SemanticVisitorMut,
+    ) -> Result<(), AnalysisError> {
+        for expression in self.expressions_mut() {
+            expression.edit().walk(visitor)?;
+        }
+        Ok(())
+    }
+
     /// Effective retained default expression.
     pub fn default_expression(&self) -> Option<&SemScalarExpr> {
         self.retained_default().map(TableExpression::expression)

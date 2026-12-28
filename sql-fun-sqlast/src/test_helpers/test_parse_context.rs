@@ -14,14 +14,15 @@ use crate::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
         ConflictMasters, CursorBindings, DiagnosticContext, DictionaryCatalog, EventTriggerCatalog,
         ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ForeignTableBinding,
-        FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt,
-        IndexInfoRead, MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead,
-        OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext, ParserCatalog,
-        RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog,
-        SourceAccessService, TableInfoRead, TableInfoWrite, TextSearchParserDeletion,
-        TextSearchTemplateDeletion, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
-        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
-        ViewInfoWrite, WrapperCatalog, dependency::DependencyIdentity,
+        ForeignTableInfoRead, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
+        GetSourcePathWithSpanOpt, IndexInfoRead, MappingCatalog, MutSourcePathWithSpan,
+        OperatorInfoRead, OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext,
+        ParserCatalog, RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite,
+        ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
+        TextSearchParserDeletion, TextSearchTemplateDeletion, TransformCatalog,
+        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
+        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
+        dependency::DependencyIdentity,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -825,10 +826,20 @@ impl<Constraints> crate::context::ForeignTableInfoRead for TestContext<Constrain
 impl crate::context::ForeignTableInfoWrite for TestParseContext {
     fn apply_foreign_table(
         &mut self,
-        table: &ForeignTableDefinition,
-        _actions: &ForeignActions,
+        id: ForeignTableId,
+        actions: &ForeignActions,
     ) -> Result<(), AnalysisError> {
-        self.register_foreign_table(table)
+        let Some(binding) = ForeignTableInfoRead::foreign_table_binding(self, id) else {
+            return AnalysisError::raise_unexpected_none("bound foreign table");
+        };
+        let name = binding.name().clone();
+        let mut table = binding.definition().clone();
+        if table.name() != &name {
+            table.rebind_name(name.clone());
+        }
+        table.apply_actions(actions, self)?;
+        self.foreign_tables.insert(table.name().clone(), table);
+        Ok(())
     }
     fn register_foreign_table(
         &mut self,

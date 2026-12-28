@@ -4,7 +4,7 @@ use crate::{
         AlterDefinition, AlterOperation, ColumnConstraint as SyntaxConstraint, CommitAction, Expr,
         IndexExpression, PartitionBound, PartitionDatum, PostgresAlterCommand, Table, TableExtras,
     },
-    catalog_objects::Table as CatalogTable,
+    catalog_objects::{ForeignTable, Table as CatalogTable},
     context::{
         ParseContext,
         dependency::{DependencyIdentity, DependencyTargets},
@@ -14,7 +14,7 @@ use crate::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
         ColumnCollection, ColumnDefinition, ColumnReferenceExpr, ColumnRename, CommonType,
         Constraint, ConstraintNames, CreateTable, DeclarationCollation, DependencyExpression,
-        DistinctExpr, ForeignTableDefinition, ForeignTableId, IndexId, IndexStorageChange,
+        DestinationRow, DistinctExpr, ForeignTableId, IndexId, IndexStorageChange,
         IndexStorageParameter, OperatorClassId, PartitionIndexPlan, ScalarAnalysisContext,
         SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SourcePathWithSpan, TableExpression,
         TableId, TriggerGranularity, TriggerIdentity, TypeReference, WithTypmod,
@@ -1416,10 +1416,12 @@ impl InheritanceSource<'_> {
                 let binding = context
                     .foreign_table_binding(*id)
                     .expect("visible foreign child");
-                let table = binding.definition().for_alter_analysis(binding.name());
+                let table = binding.definition();
                 let mut check = parent.clone();
                 check.bind_foreign_row();
-                check.walk(&mut table.destination_row(None))?;
+                let mut row =
+                    DestinationRow::new(table.id(), binding.name(), table.columns(), None);
+                check.walk(&mut row)?;
                 Ok(check)
             }
             _ => unreachable!("inheritance child"),
@@ -1683,73 +1685,7 @@ impl PartitionChild {
         }
     }
 }
-impl ForeignTableDefinition {
-    pub(crate) fn detach_check_for_foreign(
-        &self,
-        parent: &CatalogTable,
-        context: &mut impl ParseContext,
-    ) -> Result<Option<CheckConstraint>, AnalysisError> {
-        let target = TableName::from(self.name().clone());
-        let scope = ScalarAnalysisContext::declared_columns(
-            Cow::Owned(self.columns().check_scope_columns()),
-            &target,
-            None,
-        );
-        parent.detach_check(
-            self.partition_bound(),
-            &scope,
-            None,
-            self.name(),
-            context,
-            |name| self.checks().iter().any(|check| check.name() == name),
-        )
-    }
 
-    pub(crate) fn validate_attachment(
-        &self,
-        parent: &CatalogTable,
-        context: &mut impl ParseContext,
-    ) -> Result<Option<String>, AnalysisError> {
-        if self.partition_parent().is_some()
-            || !self.parents().is_empty()
-            || !context
-                .inheritance_children(&DependencyIdentity::ForeignTable(self.id()))
-                .is_empty()
-        {
-            return Ok(Some("invalid partition attachment".into()));
-        }
-        if parent.has_foreign_keys() {
-            return Ok(Some(
-                "foreign key constraints are not supported on foreign tables".into(),
-            ));
-        }
-        if parent.temporary() {
-            return Ok(Some("incompatible partition persistence".into()));
-        }
-        if context
-            .indexes_for_table_id(parent.id())
-            .into_iter()
-            .any(|index| index.is_unique())
-        {
-            return Ok(Some(
-                "cannot attach foreign table to partitioned table with unique indexes".into(),
-            ));
-        }
-        if self
-            .columns()
-            .has_columns_absent_from(parent.declared_columns())
-        {
-            return Ok(Some("partition has additional columns".into()));
-        }
-        InheritanceChange::validate_foreign(
-            self,
-            &DependencyIdentity::Table(parent.id()),
-            true,
-            context,
-        )
-        .map(|p| p.map(|e| e.to_string()))
-    }
-}
 impl CreateTable {
     pub(super) fn inherit_partition_keys(
         &mut self,
@@ -2069,12 +2005,46 @@ impl<'a> InheritanceRow<'a> {
     }
 }
 
+impl<'a> InheritanceRow<'a> {
+    pub(crate) fn for_foreign(
+        name: &FullName,
+        columns: &'a ColumnCollection,
+        checks: &'a [CheckConstraint],
+    ) -> Self {
+        Self {
+            name: TableName::from(name.clone()),
+            columns,
+            temporary: false,
+            id: None,
+            checks: checks.iter().collect(),
+        }
+    }
+
+    pub(crate) fn validate_foreign(
+        &self,
+        id: ForeignTableId,
+        parent: &DependencyIdentity,
+        partition: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<InheritanceProblem>, AnalysisError> {
+        if Self::would_cycle(DependencyIdentity::foreign_table(id), parent, context) {
+            return Ok(Some(InheritanceProblem::cycle()));
+        }
+        self.validate(
+            parent,
+            partition,
+            if partition { Some(id) } else { None },
+            context,
+        )
+    }
+}
+
 impl InheritanceRow<'_> {
     pub(crate) fn validate(
         &self,
         id: &DependencyIdentity,
         partition: bool,
-        foreign_partition: Option<&ForeignTableDefinition>,
+        foreign_partition: Option<ForeignTableId>,
         context: &mut impl ParseContext,
     ) -> Result<Option<InheritanceProblem>, AnalysisError> {
         let (columns, mut checks): (_, Vec<_>) = match id {
@@ -2117,12 +2087,9 @@ impl InheritanceRow<'_> {
         if let Err(problem) = generations.compare_columns(&columns, self.columns, context) {
             return Ok(Some(problem));
         }
-        if let Some(table) = foreign_partition {
-            return self.validate_expressions(
-                generations,
-                checks,
-                &mut table.destination_row(None),
-            );
+        if let Some(id) = foreign_partition {
+            let mut row = DestinationRow::new(id, self.name.full_name(), self.columns, None);
+            return self.validate_expressions(generations, checks, &mut row);
         }
         let scope = ScalarAnalysisContext::declared_columns(
             Cow::Owned(self.columns.check_scope_columns()),
@@ -2391,29 +2358,15 @@ impl InheritanceChange {
         }
     }
     pub(crate) fn validate_foreign(
-        table: &ForeignTableDefinition,
+        table: &ForeignTable,
         parent: &DependencyIdentity,
         partition: bool,
         context: &mut impl ParseContext,
     ) -> Result<Option<InheritanceProblem>, AnalysisError> {
-        if InheritanceRow::would_cycle(
-            DependencyIdentity::foreign_table(table.id()),
-            parent,
-            context,
-        ) {
-            return Ok(Some(InheritanceProblem::cycle()));
-        }
-        InheritanceRow {
-            name: TableName::from(table.name().clone()),
-            columns: table.columns(),
-            temporary: false,
-            id: None,
-            checks: table.checks().iter().collect(),
-        }
-        .validate(
+        InheritanceRow::for_foreign(table.name(), table.columns(), table.checks()).validate_foreign(
+            table.id(),
             parent,
             partition,
-            if partition { Some(table) } else { None },
             context,
         )
     }

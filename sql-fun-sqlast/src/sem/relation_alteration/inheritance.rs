@@ -77,7 +77,7 @@ impl DescendantChange {
         let AlterForeignTable::Apply(table, actions) = &change else {
             return Err(AlterTableApplicationError::Rejected);
         };
-        actions.publish(table, context)?;
+        context.publish_foreign_table(table.id(), actions)?;
         Ok(Self::Foreign(Box::new(change)))
     }
 }
@@ -691,11 +691,66 @@ mod tests {
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].source_path(), cause.source_path());
         assert_eq!(history[0].span(), cause.span());
+        let inherited_source = history[0].clone();
         let sql = "ALTER FOREIGN TABLE f ADD extra text";
         let context = apply_located_ownership_sql(context, sql, sql)?;
+        let history = context
+            .foreign_table(&name("f"))
+            .unwrap()
+            .inherited_alter_sources();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].source_path(), inherited_source.source_path());
+        assert_eq!(history[0].span(), inherited_source.span());
         let leaf = context.get_table_impl(&name("d")).unwrap();
         assert_eq!(leaf.alter_statements().len(), 1);
         assert_eq!(leaf.foreign_alter_sources().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn foreign_only_not_null_remains_local() -> testresult::TestResult {
+        use crate::{
+            context::{BaseParseContext, ForeignTableInfoRead, SchemaFileContext},
+            names::{FullName, SchemaName},
+            sem::PgBuiltInType,
+            test_helpers::{TestParseContext, schema_postgres},
+        };
+
+        let mut inventory = TestParseContext::default().with_postgres_version("18");
+        inventory.set_search_path(&[SchemaName::from("public")]);
+        inventory.setup_type(PgBuiltInType::int4());
+        let base = inventory.freeze();
+        let context = SchemaFileContext::new(
+            std::path::Path::new("schema.sql"),
+            &base,
+            base.get_args(),
+            base.metadata(),
+        );
+        let context = schema_postgres(
+            "CREATE FOREIGN DATA WRAPPER w; CREATE SERVER srv FOREIGN DATA WRAPPER w;
+             CREATE FOREIGN TABLE f(i integer) SERVER srv;
+             CREATE TABLE child() INHERITS(f);
+             ALTER FOREIGN TABLE ONLY f ALTER COLUMN i SET NOT NULL;",
+            context,
+        )?;
+        let parent = context
+            .foreign_table(&FullName::with_schema("public", "f"))
+            .unwrap();
+        let column = parent
+            .columns()
+            .get_column_def(&ColumnName::from("i"))
+            .unwrap();
+        assert_eq!(column.is_not_null(), Some(true));
+        assert!(!column.has_inheritable_not_null());
+        let child = context.get_table_impl(&name("child")).unwrap();
+        assert_ne!(
+            child
+                .declared_columns()
+                .get_column_def(&ColumnName::from("i"))
+                .unwrap()
+                .is_not_null(),
+            Some(true)
+        );
         Ok(())
     }
 

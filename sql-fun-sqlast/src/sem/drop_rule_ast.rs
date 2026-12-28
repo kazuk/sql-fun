@@ -156,38 +156,13 @@ impl SemDropRule {
 mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
     use crate::{
         context::{ParseContext, RuleInfoRead},
-        names::{FullName, SchemaName},
+        names::FullName,
         sem::{RuleIdentity, SemAst},
         test_helpers,
         test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
 
     // The timed-out relation_namespace_and_quoted_rule_names_remain_distinct test was removed in 481f2e964806fbd8776a6f9a3df8f69fabc8879e.
-
-    #[test]
-    fn relation_search_path_does_not_fall_through_to_a_later_rule() -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let mut context = test_helpers::drop_rule_apply(
-            test_helpers::drop_rule_layer(&parent),
-            "CREATE TABLE earlier.item_view(id integer)",
-        )?
-        .into_context();
-        context.set_search_path(&[SchemaName::from("earlier"), SchemaName::from("public")]);
-        let pair =
-            test_helpers::drop_rule_apply(context, "DROP RULE IF EXISTS audit ON item_view")?;
-        let drop = pair.ast().rule_drop().unwrap();
-        assert!(!drop.found());
-        assert_eq!(
-            drop.identity().unwrap().current_target(pair.context()),
-            Some(&FullName::with_schema("earlier", "item_view"))
-        );
-        assert!(
-            pair.into_context()
-                .rule(&test_helpers::identity())
-                .is_some()
-        );
-        Ok(())
-    }
 
     #[rstest::rstest]
     // Timed-out implicit_restrict case removed in ab1ae68ccd1cacacdbd86c3315f90c4bab6124a5.

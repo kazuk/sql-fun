@@ -2,8 +2,8 @@
 
 use crate::{
     ast::{
-        Name as AstName, ObjectKind, ObjectTarget as AstObjectTarget, Role as AstRole,
-        TypeName as AstTypeName,
+        Name as AstName, ObjectArgument as AstObjectArgument, ObjectKind,
+        ObjectTarget as AstObjectTarget, Role as AstRole, TypeName as AstTypeName,
     },
     catalog_objects::Function,
     context::ParseContext,
@@ -654,29 +654,39 @@ impl RequestedIdentity {
                 None,
             )
         };
+        if let Some(method) = access_method {
+            let identity = OwnershipIdentity::with_access_method(kind, &name, method);
+            return Ok(Self::new(&identity, &[]));
+        }
+        if let Some(arguments) = &ast.argument_types() {
+            return Self::from_ast_arguments(kind, &name, arguments, context);
+        }
+        Ok(Self::new(&OwnershipIdentity::named(kind, &name), &[]))
+    }
+
+    fn from_ast_arguments(
+        kind: ObjectKind,
+        name: &FullName,
+        arguments: &[AstObjectArgument],
+        context: &impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
         let mut missing = Vec::new();
-        let identity = if let Some(method) = access_method {
-            OwnershipIdentity::with_access_method(kind, &name, method)
-        } else if let Some(arguments) = &ast.argument_types() {
-            let mut types = Vec::new();
-            for argument in arguments {
-                if argument.is_output_only() {
-                    continue;
-                }
-                if let Some(ty) = &argument.type_name() {
-                    let reference = OwnershipIdentity::argument_type_from_ast(ty, context)?;
-                    if reference.is_none() {
-                        missing.push(FullName::from_ast_name(ty.name())?);
-                    }
-                    types.push(reference);
-                } else {
-                    types.push(None);
-                }
+        let mut types = Vec::new();
+        for argument in arguments {
+            if argument.is_output_only() {
+                continue;
             }
-            OwnershipIdentity::with_arguments(kind, &name, &types)
-        } else {
-            OwnershipIdentity::named(kind, &name)
-        };
+            if let Some(ty) = &argument.type_name() {
+                let reference = OwnershipIdentity::argument_type_from_ast(ty, context)?;
+                if reference.is_none() {
+                    missing.push(FullName::from_ast_name(ty.name())?);
+                }
+                types.push(reference);
+            } else {
+                types.push(None);
+            }
+        }
+        let identity = OwnershipIdentity::with_arguments(kind, name, &types);
         Ok(Self::new(&identity, &missing))
     }
 }

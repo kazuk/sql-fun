@@ -13084,24 +13084,8 @@
               }
             },
             "DescribeExtensionDeclaration": {
-              "description": "Options explicitly recorded for CREATE EXTENSION.",
-              "type": "object",
-              "properties": {
-                "schema": {
-                  "description": "Explicit SCHEMA clause.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "if_not_exists": {
-                  "description": "Whether IF NOT EXISTS was specified.",
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "if_not_exists"
-              ]
+              "description": "Indicates that a SQL declaration was retained for this installation.",
+              "type": "object"
             },
             "DescribeExtensionDefinition": {
               "description": "Typed definition of an extension.",

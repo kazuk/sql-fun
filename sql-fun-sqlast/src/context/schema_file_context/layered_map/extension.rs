@@ -75,12 +75,17 @@ impl ExtensionCatalog {
             binding.schema.as_deref(),
         ))
     }
-    pub(in crate::context) fn create(&mut self, declaration: Extension) {
+    pub(in crate::context) fn create(
+        &mut self,
+        name: &str,
+        schema: Option<&str>,
+        declaration: Extension,
+    ) {
         self.0.insert(
-            &declaration.name().to_owned(),
+            &name.to_owned(),
             ExtensionBinding {
                 id: ExtensionId::allocate(),
-                schema: declaration.schema().map(str::to_owned),
+                schema: schema.map(str::to_owned),
                 declaration: Some(declaration),
             },
         );
@@ -144,10 +149,7 @@ mod tests {
         let catalog = &layer.catalog().extensions;
         let binding = catalog.0.by_id(id).unwrap().1;
         assert!(binding.schema.is_none());
-        assert_eq!(
-            binding.declaration.as_ref().unwrap().schema(),
-            Some("public")
-        );
+        assert!(binding.declaration.is_some());
         let mut count = 0;
         catalog.list(&mut |_, _| count += 1);
         assert_eq!(count, 1);
@@ -203,10 +205,7 @@ mod tests {
         assert!(map.get(&name).is_none());
         let (deleted, location) = map.deleted(&name).unwrap();
         assert_eq!(deleted.id, id);
-        let declaration = deleted.declaration.as_ref().unwrap();
-        assert_eq!(declaration.name(), name);
-        assert_eq!(declaration.schema(), Some("owned"));
-        assert!(!declaration.if_not_exists());
+        assert!(deleted.declaration.is_some());
         assert_eq!(deleted.schema.as_deref(), Some("owned"));
         let location = location.as_ref().unwrap();
         assert_eq!(location.source_path(), source.source_path());
@@ -240,7 +239,7 @@ mod tests {
         let layer = apply(layer, sql)?;
         assert_eq!(layer.problems().len(), problems);
         let binding = layer.catalog().extensions.0.by_id(id).unwrap().1;
-        assert_eq!(binding.declaration.as_ref().unwrap().schema(), None);
+        assert!(binding.declaration.is_some());
         assert_eq!(binding.schema.as_deref(), Some("other"));
         assert_eq!(layer.catalog().dependency_targets(&target), before);
         Ok(())

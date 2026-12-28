@@ -2929,7 +2929,10 @@ impl ParseContext for SchemaFileContext {
             return Ok(self);
         }
         let extension = Extension::from_create_extension(create_extension, &self);
-        self.inner.catalog.extensions.create(extension);
+        self.inner
+            .catalog
+            .extensions
+            .create(name, create_extension.schema(), extension);
         self.inner
             .catalog
             .register_installation_schema(name, create_extension.schema());
@@ -3197,7 +3200,7 @@ mod test_extension_record {
         let context =
             schema_layer(Path::new("extension.sql"), &root).apply_create_extension(&extension)?;
 
-        assert_eq!(
+        assert!(
             context
                 .inner
                 .catalog
@@ -3205,9 +3208,7 @@ mod test_extension_record {
                 .get(extension.name())
                 .unwrap()
                 .declaration()
-                .expect("local extension record")
-                .name(),
-            extension.name()
+                .is_some()
         );
         assert!(context.problems().is_empty());
         Ok(())

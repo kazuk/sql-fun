@@ -145,10 +145,7 @@ mod extension_definition_tests {
             "CREATE SCHEMA replacement; CREATE EXTENSION inherited WITH SCHEMA replacement;",
         )?;
         let definition = recreated.extension_definition("inherited").unwrap();
-        assert_eq!(
-            definition.declaration().unwrap().schema(),
-            Some("replacement")
-        );
+        assert!(definition.declaration().is_some());
         assert_eq!(definition.schema(), Some("replacement"));
         Ok(())
     }

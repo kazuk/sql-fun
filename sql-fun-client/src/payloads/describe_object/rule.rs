@@ -157,8 +157,6 @@ pub struct DescribeRuleAttributes {
     event: DescribeRuleEvent,
     /// Effective replication firing mode.
     activation: DescribeRuleActivation,
-    /// Whether the definition specified OR REPLACE.
-    replaces: bool,
     /// Whether actions replace the original operation.
     instead: bool,
     /// Whether the rule has a WHERE condition.
@@ -167,7 +165,7 @@ pub struct DescribeRuleAttributes {
     actions: Vec<DescribeRuleAction>,
 }
 impl DescribeRuleAttributes {
-    /// Start with an unconditional DO ALSO rule without OR REPLACE.
+    /// Start with an unconditional DO ALSO rule.
     #[must_use]
     pub fn new(
         parent: DescribeObjectReference,
@@ -181,18 +179,10 @@ impl DescribeRuleAttributes {
             name: name.to_owned(),
             event,
             activation,
-            replaces: false,
             instead: false,
             has_predicate: false,
             actions,
         }
-    }
-
-    /// Record whether the definition used OR REPLACE.
-    #[must_use]
-    pub const fn with_replaces(mut self, replaces: bool) -> Self {
-        self.replaces = replaces;
-        self
     }
 
     /// Record whether the actions replace the original operation.

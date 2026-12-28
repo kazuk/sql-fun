@@ -1000,8 +1000,12 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
             .clear_dependency_sources(&DependencyIdentity::Rule(Arc::new(identity.clone())));
         self.inner.catalog.rules.remove(&identity, source);
     }
-    fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {
-        let rule = Rule::from_definition(rule, &self);
+    fn register_rule_with_activation(
+        mut self,
+        rule: &CreateRule,
+        preserve: bool,
+    ) -> Result<Self, AnalysisError> {
+        let rule = Rule::from_registration(rule, &self, preserve);
         let identity = rule.identity().clone().bind_in_catalog(&self);
         self.inner
             .catalog

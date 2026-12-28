@@ -41,6 +41,7 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
 }
 
 // Timed-out test two_extensions was removed in 3cc4c6b4f06d.
+// Timed-out runtime_file_chain no_extension and one_extension cases were removed in 708cabde8.
 
 #[rstest::rstest]
 // Timed-out test unqualified was removed in 3cc4c6b4f06d.
@@ -229,6 +230,7 @@ fn array_item_reads_agree_across_context_layers(
 }
 
 #[rstest::rstest]
+// Timed-out integer case was removed in 708cabde8.
 #[case::qualified("pg_catalog.int4[]")]
 #[case::bounded("integer[3][4]")]
 fn sql_array_declarations_survive_schema_layers(

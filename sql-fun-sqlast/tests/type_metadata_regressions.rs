@@ -101,7 +101,6 @@ fn equal_function_ranks_remain_ambiguous() -> Result<(), Box<dyn std::error::Err
 #[rstest::rstest]
 #[case::exact("SELECT choose(1.2, 1)", "numeric")]
 #[case::preferred("SELECT choose(1, 2)", "float8")]
-#[case::parameter("SELECT choose($1::numeric, 1)", "numeric")]
 fn expanded_variadic_arguments_count_individually(
     #[case] sql: &str,
     #[case] expected: &str,

@@ -9,15 +9,14 @@ use crate::{
     identifier::CanonicalIdentifier,
     names::FullName,
     sem::{
-        ConversionId, ObjectPrivilegeDeclaration, OperatorClassId, RoleMembershipDeclaration,
-        TextSearchConfigurationId, TextSearchDictionaryId, TextSearchParserId,
-        TextSearchTemplateId, TypeReference,
+        ConversionId, ObjectPrivilegeDeclaration, OperatorClassId, TextSearchConfigurationId,
+        TextSearchDictionaryId, TextSearchParserId, TextSearchTemplateId, TypeReference,
     },
 };
 
 /// A role supplied by the analysis environment, independent of SQL spelling.
 #[derive(Clone, Debug)]
-pub struct Role(String, Vec<RoleMembershipDeclaration>);
+pub struct Role(String);
 impl PartialEq for Role {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0
@@ -31,20 +30,10 @@ impl std::hash::Hash for Role {
 }
 impl From<&str> for Role {
     fn from(name: &str) -> Self {
-        Self(name.to_owned(), Vec::new())
+        Self(name.to_owned())
     }
 }
 impl Role {
-    /// Role membership declarations in statement order.
-    #[must_use]
-    pub fn membership_declarations(&self) -> &[RoleMembershipDeclaration] {
-        &self.1
-    }
-
-    pub(crate) fn append_membership(&mut self, declaration: &RoleMembershipDeclaration) {
-        self.1.push(declaration.clone());
-    }
-
     /// Exact role name (SQL quoting has already been decoded).
     pub fn name(&self) -> &str {
         &self.0

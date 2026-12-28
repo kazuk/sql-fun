@@ -2806,8 +2806,11 @@ impl ParseContext for SchemaFileContext {
         Ok(result)
     }
     fn insert_role(&mut self, role: &Role) {
-        let role = CatalogRole::from_definition(role, self);
-        self.inner.catalog.ownership.insert_role(&role);
+        let installed = CatalogRole::from_definition(role, self);
+        self.inner
+            .catalog
+            .ownership
+            .insert_role(role.name(), &installed);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
         if let Some(OwnershipIdentity::ForeignDataWrapper(id)) = change.member()

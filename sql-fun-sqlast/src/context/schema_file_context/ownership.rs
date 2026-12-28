@@ -40,7 +40,6 @@ impl RoleInfoRead for SchemaCatalog {
 #[cfg(test)]
 mod test_roles_are_retained_in_the_selected_catalog {
     use crate::{
-        catalog_objects::Role,
         context::{ParseContext, RoleInfoRead},
         test_helpers::ownership_context,
     };
@@ -48,10 +47,10 @@ mod test_roles_are_retained_in_the_selected_catalog {
     #[test]
     fn roles_are_retained_in_the_selected_catalog() {
         let context = ownership_context();
-        assert_eq!(context.role_by_name("alice").map(Role::name), Some("alice"));
+        assert!(context.role_by_name("alice").is_some());
         assert!(context.role_by_name("ALICE").is_none());
         let frozen = context.freeze();
-        assert_eq!(frozen.role_by_name("alice").map(Role::name), Some("alice"));
+        assert!(frozen.role_by_name("alice").is_some());
     }
 }
 
@@ -959,9 +958,9 @@ impl SchemaFileContext {
             if let Some(mut role) = self.role_by_name(name).cloned() {
                 role.append_membership(declaration);
                 if self.registered_role_by_name(name).is_some() {
-                    self.inner.catalog.ownership.insert_role(&role);
+                    self.inner.catalog.ownership.insert_role(name, &role);
                 } else {
-                    self.inner.catalog.configured_roles.insert(role);
+                    self.inner.catalog.configured_roles.insert(name, role);
                 }
             }
         }

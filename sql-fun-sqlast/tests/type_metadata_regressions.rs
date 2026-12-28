@@ -101,6 +101,7 @@ fn equal_function_ranks_remain_ambiguous() -> Result<(), Box<dyn std::error::Err
 #[rstest::rstest]
 #[case::exact("SELECT choose(1.2, 1)", "numeric")]
 #[case::preferred("SELECT choose(1, 2)", "float8")]
+// Timed-out parameter case removed in e3dbae9c4d45c70d65ba44073ed5ba7b02798683.
 fn expanded_variadic_arguments_count_individually(
     #[case] sql: &str,
     #[case] expected: &str,

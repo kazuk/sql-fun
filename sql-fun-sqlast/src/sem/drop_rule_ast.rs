@@ -162,9 +162,9 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
         test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
     };
 
-    // The timed-out relation_namespace_and_quoted_rule_names_remain_distinct test was removed in 481f2e964806fbd8776a6f9a3df8f69fabc8879e.
+    // The timed-out relation_namespace_and_quoted_rule_names_remain_distinct test was removed in 23e535df8e1d40af8861c260e40a6812a03bed53.
 
-    // The timed-out relation_search_path_does_not_fall_through_to_a_later_rule test was removed in 28ceafbd921fd0dd8f105b89e13d1da19d263739.
+    // The timed-out relation_search_path_does_not_fall_through_to_a_later_rule test was removed in fc9f62b73d4cac9b0cff2389e1cfbd583e837b9d.
 
     #[rstest::rstest]
     // Timed-out implicit_restrict case removed in ab1ae68ccd1cacacdbd86c3315f90c4bab6124a5.

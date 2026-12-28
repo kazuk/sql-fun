@@ -541,11 +541,12 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > resource_id=$("$SQL_FUN_BIN" list-object --kind extension --json |
 >   jq -r '.[] | select(.resource_id == "extension:My%2EExt") | .resource_id')
 > "$SQL_FUN_BIN" describe-object "$resource_id" |
->   jq -r '.resource_id, .definition.kind,
->     .definition.attributes.value.declaration.if_not_exists'
+>   jq -cr '.resource_id, .definition.kind,
+>     .definition.attributes.value.schema, .definition.attributes.value.declaration'
 extension:My%2EExt
 Extension
-true
+public
+{}
 ```
 
 ## Describe a listed foreign data wrapper

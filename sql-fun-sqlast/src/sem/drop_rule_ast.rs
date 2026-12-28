@@ -215,6 +215,7 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
     }
 
     #[rstest::rstest]
+    // Timed-out implicit_restrict case removed in 8ef80ba47cd4839adc17b96b1a348763511c56aa.
     #[case::implicit_cascade("CASCADE", false)]
     #[case::explicit_restrict("RESTRICT", true)]
     #[case::explicit_cascade("CASCADE", true)]

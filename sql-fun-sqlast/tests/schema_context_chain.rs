@@ -619,6 +619,7 @@ fn missing_index_table_recovers_without_registering_and_analyzes_later_statement
 }
 
 #[rstest::rstest]
+// Timed-out test qualified was removed in ac55ca317a1d4a4c4716b440cbcdcc55bbd9e15d.
 #[case::unqualified("CREATE INDEX idx ON items(id)", "a")]
 fn index_creation_uses_resolved_table_schema(
     #[case] statement: &str,

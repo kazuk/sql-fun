@@ -3,7 +3,7 @@ mod tests;
 
 use crate::{
     ast::Dialect,
-    catalog_objects::OperatorClass,
+    catalog_objects::{Collation, OperatorClass},
     context::{BaseParseContext, ParseContext},
     names::FullName,
     sem::{
@@ -158,7 +158,7 @@ pub struct CollationDefinition {
 }
 
 impl CollationDefinition {
-    pub(crate) fn copy_as(&self, name: &FullName) -> Self {
+    pub(crate) fn from_collation(name: &FullName, collation: &Collation) -> Self {
         Self {
             schema: name
                 .schema()
@@ -166,7 +166,14 @@ impl CollationDefinition {
                 .as_str()
                 .into(),
             name: name.name().as_str().into(),
-            ..self.clone()
+            encoding: collation.encoding(),
+            provider: collation.provider().to_owned(),
+            deterministic: collation.deterministic(),
+            collate: collation.collate().clone(),
+            ctype: collation.ctype().clone(),
+            locale: collation.locale().clone(),
+            icu_rules: collation.icu_rules().clone(),
+            version: collation.version().clone(),
         }
     }
     pub(super) fn declared(
@@ -190,33 +197,6 @@ impl CollationDefinition {
             icu_rules: options.rules().clone(),
             version: options.version().clone(),
         }
-    }
-
-    pub(crate) fn is_system_required(&self, context: &impl BaseParseContext) -> bool {
-        if self.schema != "pg_catalog" {
-            return false;
-        }
-        // Verified against the pg_collation.dat bootstrap rows and transactional
-        // DROP COLLATION probes on PostgreSQL 15–19. Locale imports such as
-        // C.utf8 are created separately by initdb and can be dropped.
-        let introduced = match self.name.as_str() {
-            "default" | "C" | "POSIX" => return true,
-            "ucs_basic" | "unicode" => 16,
-            "pg_c_utf8" => 17,
-            "pg_unicode_fast" => 18,
-            _ => return false,
-        };
-        context
-            .postgres_version()
-            .is_some_and(|version| version.major() >= introduced)
-    }
-
-    pub(crate) fn matches_name(&self, name: &FullName) -> bool {
-        name.catalog().is_none()
-            && name
-                .schema()
-                .is_some_and(|schema| schema.as_str() == self.schema)
-            && name.name().as_str() == self.name
     }
 
     /// Retained `schema` catalog property.
@@ -258,10 +238,6 @@ impl CollationDefinition {
     /// Retained `version` catalog property.
     pub const fn version(&self) -> &Option<String> {
         &self.version
-    }
-    /// Exact schema-qualified catalog name, without display-string parsing.
-    pub fn qualified_name(&self) -> FullName {
-        FullName::with_schema(&self.schema, &self.name)
     }
 }
 

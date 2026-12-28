@@ -6,75 +6,123 @@ use crate::{
 
 /// An installed collation and its provider and locale properties.
 #[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize)]
-#[serde(transparent)]
-pub struct Collation(CollationDefinition);
+pub struct Collation {
+    schema: String,
+    name: String,
+    encoding: i32,
+    provider: String,
+    deterministic: bool,
+    collate: Option<String>,
+    ctype: Option<String>,
+    locale: Option<String>,
+    icu_rules: Option<String>,
+    version: Option<String>,
+}
 
 impl Collation {
     pub(crate) fn from_definition(
         definition: &CollationDefinition,
         _context: &impl ParseContext,
     ) -> Self {
-        Self(definition.clone())
+        Self {
+            schema: definition.schema().to_owned(),
+            name: definition.name().to_owned(),
+            encoding: definition.encoding(),
+            provider: definition.provider().to_owned(),
+            deterministic: definition.deterministic(),
+            collate: definition.collate().clone(),
+            ctype: definition.ctype().clone(),
+            locale: definition.locale().clone(),
+            icu_rules: definition.icu_rules().clone(),
+            version: definition.version().clone(),
+        }
     }
 
     pub(crate) fn copy_as(&self, name: &FullName) -> Self {
-        Self(self.0.copy_as(name))
+        Self {
+            schema: name
+                .schema()
+                .expect("qualified creation target")
+                .as_str()
+                .into(),
+            name: name.name().as_str().into(),
+            ..self.clone()
+        }
     }
 
     pub(crate) fn definition_for_copy(&self, name: &FullName) -> CollationDefinition {
-        self.0.copy_as(name)
+        CollationDefinition::from_collation(name, self)
     }
 
     pub(crate) fn is_system_required(&self, context: &impl BaseParseContext) -> bool {
-        self.0.is_system_required(context)
+        if self.schema != "pg_catalog" {
+            return false;
+        }
+        // Verified against the pg_collation.dat bootstrap rows and transactional
+        // DROP COLLATION probes on PostgreSQL 15–19. Locale imports such as
+        // C.utf8 are created separately by initdb and can be dropped.
+        let introduced = match self.name.as_str() {
+            "default" | "C" | "POSIX" => return true,
+            "ucs_basic" | "unicode" => 16,
+            "pg_c_utf8" => 17,
+            "pg_unicode_fast" => 18,
+            _ => return false,
+        };
+        context
+            .postgres_version()
+            .is_some_and(|version| version.major() >= introduced)
     }
 
     pub(crate) fn matches_name(&self, name: &FullName) -> bool {
-        self.0.matches_name(name)
+        name.catalog().is_none()
+            && name
+                .schema()
+                .is_some_and(|schema| schema.as_str() == self.schema)
+            && name.name().as_str() == self.name
     }
 
     /// Retained `schema` catalog property.
     pub fn schema(&self) -> &str {
-        self.0.schema()
+        &self.schema
     }
     /// Retained `name` catalog property.
     pub fn name(&self) -> &str {
-        self.0.name()
+        &self.name
     }
     /// Retained `encoding` catalog property.
     pub const fn encoding(&self) -> i32 {
-        self.0.encoding()
+        self.encoding
     }
     /// Retained `provider` catalog property.
     pub fn provider(&self) -> &str {
-        self.0.provider()
+        &self.provider
     }
     /// Retained `deterministic` catalog property.
     pub const fn deterministic(&self) -> bool {
-        self.0.deterministic()
+        self.deterministic
     }
     /// Retained `collate` catalog property.
     pub const fn collate(&self) -> &Option<String> {
-        self.0.collate()
+        &self.collate
     }
     /// Retained `ctype` catalog property.
     pub const fn ctype(&self) -> &Option<String> {
-        self.0.ctype()
+        &self.ctype
     }
     /// Retained `locale` catalog property.
     pub const fn locale(&self) -> &Option<String> {
-        self.0.locale()
+        &self.locale
     }
     /// Retained `icu_rules` catalog property.
     pub const fn icu_rules(&self) -> &Option<String> {
-        self.0.icu_rules()
+        &self.icu_rules
     }
     /// Retained `version` catalog property.
     pub const fn version(&self) -> &Option<String> {
-        self.0.version()
+        &self.version
     }
     /// Exact schema-qualified catalog name, without display-string parsing.
     pub fn qualified_name(&self) -> FullName {
-        self.0.qualified_name()
+        FullName::with_schema(&self.schema, &self.name)
     }
 }

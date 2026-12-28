@@ -39,29 +39,7 @@ impl ParameterSource {
         match &attribute.meta {
             Meta::Path(_) => (),
             Meta::List(_) => attribute.parse_nested_meta(|meta| {
-                if meta.path.is_ident("getter_prefix") {
-                    if getter_prefix.is_some() {
-                        return Err(meta.error("duplicate getter_prefix"));
-                    }
-                    let value: LitStr = meta.value()?.parse()?;
-                    let probe = format!("{}parameter", value.value());
-                    if !syn::parse_str::<Ident>(&probe).is_ok_and(|ident| ident == probe) {
-                        return Err(syn::Error::new_spanned(
-                            value,
-                            "getter_prefix must form a Rust identifier",
-                        ));
-                    }
-                    getter_prefix = Some(value.value());
-                } else if meta.path.is_ident("field_bind") {
-                    if field_bind.is_some() {
-                        return Err(meta.error("duplicate field_bind"));
-                    }
-                    let value: LitBool = meta.value()?.parse()?;
-                    field_bind = Some(value.value);
-                } else {
-                    return Err(meta.error("unknown parameter_source option"));
-                }
-                Ok(())
+                Self::parse_option(&meta, &mut getter_prefix, &mut field_bind)
             })?,
             Meta::NameValue(_) => {
                 return Err(syn::Error::new_spanned(
@@ -84,6 +62,85 @@ impl ParameterSource {
         })
     }
 
+    fn parse_option(
+        meta: &syn::meta::ParseNestedMeta<'_>,
+        getter_prefix: &mut Option<String>,
+        field_bind: &mut Option<bool>,
+    ) -> Result<(), syn::Error> {
+        if meta.path.is_ident("getter_prefix") {
+            if getter_prefix.is_some() {
+                return Err(meta.error("duplicate getter_prefix"));
+            }
+            let value: LitStr = meta.value()?.parse()?;
+            let probe = format!("{}parameter", value.value());
+            if !syn::parse_str::<Ident>(&probe).is_ok_and(|ident| ident == probe) {
+                return Err(syn::Error::new_spanned(
+                    value,
+                    "getter_prefix must form a Rust identifier",
+                ));
+            }
+            *getter_prefix = Some(value.value());
+        } else if meta.path.is_ident("field_bind") {
+            if field_bind.is_some() {
+                return Err(meta.error("duplicate field_bind"));
+            }
+            let value: LitBool = meta.value()?.parse()?;
+            *field_bind = Some(value.value);
+        } else {
+            return Err(meta.error("unknown parameter_source option"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_parameter_source_parse {
+    use crate::rust_syn::parameter_bindings::ParameterBindings;
+
+    #[rstest::rstest]
+    #[case(
+        "#[parameter_source(field_bind = \"yes\")] dto: Dto",
+        "expected boolean literal"
+    )]
+    #[case(
+        "#[parameter_source(unknown = true)] dto: Dto",
+        "unknown parameter_source option"
+    )]
+    #[case(
+        "#[parameter_source(field_bind = true, getter_prefix = \"get_\")] dto: Dto",
+        "mutually exclusive"
+    )]
+    #[case(
+        "#[parameter_source(getter_prefix = \"get_\", field_bind = true)] dto: Dto",
+        "mutually exclusive"
+    )]
+    #[case(
+        "#[parameter_source(field_bind = true, field_bind = false)] dto: Dto",
+        "duplicate field_bind"
+    )]
+    #[case(
+        "#[parameter_source(getter_prefix = \"\", getter_prefix = \"get_\")] dto: Dto",
+        "duplicate getter_prefix"
+    )]
+    #[case(
+        "#[parameter_source(getter_prefix = true)] dto: Dto",
+        "expected string literal"
+    )]
+    #[case(
+        "#[parameter_source(getter_prefix = \"bad-\")] dto: Dto",
+        "must form a Rust identifier"
+    )]
+    #[case("#[parameter_source = true] dto: Dto", "expected #[parameter_source]")]
+    fn rejects_invalid_source_options(#[case] inputs: &str, #[case] expected: &str) {
+        let signature = syn::parse_str::<syn::Signature>(&format!("fn query({inputs})")).unwrap();
+        let error = ParameterBindings::try_from(&signature)
+            .err()
+            .expect("invalid attribute");
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+}
+
+impl ParameterSource {
     fn expression(&self, name: &Ident) -> TokenStream {
         let source = &self.ident;
         if self.field_bind {
@@ -229,39 +286,6 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case(
-        "#[parameter_source(field_bind = \"yes\")] dto: Dto",
-        "expected boolean literal"
-    )]
-    #[case(
-        "#[parameter_source(unknown = true)] dto: Dto",
-        "unknown parameter_source option"
-    )]
-    #[case(
-        "#[parameter_source(field_bind = true, getter_prefix = \"get_\")] dto: Dto",
-        "mutually exclusive"
-    )]
-    #[case(
-        "#[parameter_source(getter_prefix = \"get_\", field_bind = true)] dto: Dto",
-        "mutually exclusive"
-    )]
-    #[case(
-        "#[parameter_source(field_bind = true, field_bind = false)] dto: Dto",
-        "duplicate field_bind"
-    )]
-    #[case(
-        "#[parameter_source(getter_prefix = \"\", getter_prefix = \"get_\")] dto: Dto",
-        "duplicate getter_prefix"
-    )]
-    #[case(
-        "#[parameter_source(getter_prefix = true)] dto: Dto",
-        "expected string literal"
-    )]
-    #[case(
-        "#[parameter_source(getter_prefix = \"bad-\")] dto: Dto",
-        "must form a Rust identifier"
-    )]
-    #[case("#[parameter_source = true] dto: Dto", "expected #[parameter_source]")]
     #[case(
         "#[parameter_source] #[parameter_source] dto: Dto",
         "only one parameter_source"

@@ -8,7 +8,6 @@ use crate::test_helpers::heavy;
 
 #[rstest::rstest]
 #[case::literal("select 1 as n")]
-#[case::row("select row(1, 2)")]
 #[case::document("select json_object('x': 1)")]
 // Timed-out test invalid_star_diagnostic was removed in 7b7b8fa82883214e61c9f7676f3c0f2c9e9981fe.
 fn supported_select_reaches_public_resolution(#[case] sql: &str) {

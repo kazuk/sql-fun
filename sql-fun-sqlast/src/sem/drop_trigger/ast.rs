@@ -64,6 +64,7 @@ mod test_from_ast {
 
     #[rstest::rstest]
     #[case::missing_trigger("DROP TRIGGER IF EXISTS missing ON item_view", true)]
+    // The timed-out missing_relation case was removed in 481f2e964806fbd8776a6f9a3df8f69fabc8879e.
     fn if_exists_retains_completed_absence_without_changing_associations(
         #[case] sql: &str,
         #[case] relation_found: bool,

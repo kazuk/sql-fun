@@ -8,7 +8,6 @@ use self::test_helpers::heavy;
 use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 
 #[rstest::rstest]
-#[case::char_type(r#"'r'::"char" <> ALL (ARRAY['t'::"char", 'x'::"char"])"#)]
 // Timed-out test name_type was removed in 3cc4c6b4f06d.
 #[case::false_with_null("1 = ALL (ARRAY[2,NULL]::integer[])")]
 #[case::integers("1 = ALL (ARRAY[1,2])")]

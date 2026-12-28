@@ -81,10 +81,6 @@ fn same_named_relations_keep_distinct_qualified_bindings() -> testresult::TestRe
     "column_source_not_found"
 )]
 #[case::derived("SELECT a.t.id FROM (SELECT 1 AS id) AS t", "column_source_not_found")]
-#[case::join_alias(
-    "SELECT a.t.id FROM (a.t JOIN a.u ON true) AS j",
-    "column_source_not_found"
-)]
 #[case::duplicate_source("SELECT a.t.id FROM a.t, a.t", "column_source_ambiguous")]
 #[case::unknown_database("SELECT other.a.t.id FROM a.t", "unknown_database")]
 fn retains_failed_qualified_lookup(

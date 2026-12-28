@@ -31,7 +31,9 @@ mod transform;
 mod trigger;
 mod user_mapping;
 mod view;
-pub(crate) use self::{table::TableDeclaration, view::ViewOwnerMatch};
+pub(crate) use self::{
+    function::BuiltinFunctionProperties, table::TableDeclaration, view::ViewOwnerMatch,
+};
 
 pub use self::{
     access_method::AccessMethod,

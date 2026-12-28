@@ -4,6 +4,7 @@ mod ddl;
 pub use self::aggregate::AggregateSupport;
 use crate::{
     ast::ObjectKind,
+    catalog_objects::BuiltinFunctionProperties,
     context::TypeId,
     names::FullName,
     sem::{
@@ -71,7 +72,7 @@ pub struct CreateFunction {
     name: FullName,
     overloads: FunctionOverloadCollection,
     returning_columdef: Option<ColumnCollection>,
-    builtin_properties: Option<(bool, bool)>,
+    builtin_properties: Option<BuiltinFunctionProperties>,
     aggregate_support: Option<Box<aggregate::AggregateSupport>>,
 }
 
@@ -142,7 +143,7 @@ impl CreateFunction {
     pub(crate) fn procedure_metadata(&self) -> Option<&ProcedureMetadata> {
         self.procedure.as_deref()
     }
-    pub(crate) const fn builtin_properties(&self) -> Option<(bool, bool)> {
+    pub(crate) const fn builtin_properties(&self) -> Option<BuiltinFunctionProperties> {
         self.builtin_properties
     }
     pub(crate) const fn raw_result_columns(&self) -> Option<&ColumnCollection> {
@@ -243,46 +244,6 @@ impl CreateFunction {
 }
 
 impl CreateFunction {
-    pub(crate) fn previous_definition<'a, T>(
-        &self,
-        existing: &'a [T],
-        pending: &'a [T],
-        definition: impl Fn(&T) -> &Self,
-    ) -> Option<&'a T> {
-        for definitions in [existing, pending] {
-            for previous in definitions {
-                if self.same_signature(definition(previous)) {
-                    return Some(previous);
-                }
-            }
-        }
-        None
-    }
-    fn same_signature(&self, other: &Self) -> bool {
-        self.overloads
-            .same_first_identity_signature(&other.overloads)
-    }
-    pub(crate) fn can_replace(&self, other: &Self) -> bool {
-        self.can_replace_parts(
-            other.object_kind,
-            other.catalog_aggregate(),
-            other.raw_result_columns(),
-            &other.overloads,
-        )
-    }
-    pub(crate) fn can_replace_parts(
-        &self,
-        kind: ObjectKind,
-        aggregate: bool,
-        columns: Option<&ColumnCollection>,
-        overloads: &FunctionOverloadCollection,
-    ) -> bool {
-        self.object_kind == kind
-            && self.catalog_aggregate() == aggregate
-            && self.returning_columdef.as_ref() == columns
-            && self.overloads.get_at(0).map(OverloadVariant::ret_type)
-                == overloads.get_at(0).map(OverloadVariant::ret_type)
-    }
     pub(crate) fn with_procedure_kind(mut self, procedure: bool) -> Self {
         if procedure {
             self.object_kind = ObjectKind::PROCEDURE;
@@ -309,11 +270,15 @@ impl CreateFunction {
     }
 
     pub(crate) const fn set_builtin_properties(&mut self, aggregate: bool, returns_set: bool) {
-        self.builtin_properties = Some((aggregate, returns_set));
+        self.builtin_properties = Some(BuiltinFunctionProperties::new(aggregate, returns_set));
     }
 
     pub(crate) const fn catalog_aggregate(&self) -> bool {
-        matches!(self.builtin_properties, Some((true, _)))
+        if let Some(properties) = &self.builtin_properties {
+            properties.aggregate()
+        } else {
+            false
+        }
     }
 
     /// Completed lookup for an explicitly declared language.

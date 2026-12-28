@@ -8,6 +8,36 @@ use ::sql_fun_sqlast::{
 
 use crate::SchemaLoadError;
 
+struct PreparedScript {
+    sql: String,
+    search_path: Vec<String>,
+}
+
+impl PreparedScript {
+    fn apply_dependencies(
+        &mut self,
+        settings: &ExtensionScriptSettings,
+        required_schemas: &HashMap<String, String>,
+    ) -> Result<(), SchemaLoadError> {
+        for name in settings.requires() {
+            let token = format!("@extschema:{name}@");
+            if let Some(schema) = required_schemas.get(name) {
+                if self.sql.contains(&token) {
+                    self.sql = self.sql.replace(&token, &substitution_identifier(schema)?);
+                }
+                if schema != "pg_catalog" {
+                    self.search_path.push(schema.clone());
+                }
+            } else if self.sql.contains(&token) {
+                return Err(SchemaLoadError::invalid(&format!(
+                    "missing installation schema for required extension {name}"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn prepare(
     text: &str,
     settings: &ExtensionScriptSettings,
@@ -34,27 +64,16 @@ pub(super) fn prepare(
     if !settings.relocatable() && sql.contains("@extschema@") {
         sql = sql.replace("@extschema@", &substitution_identifier(schema)?);
     }
-    let mut search_path = vec![schema.to_owned()];
-    for name in settings.requires() {
-        let token = format!("@extschema:{name}@");
-        if let Some(schema) = required_schemas.get(name) {
-            if sql.contains(&token) {
-                sql = sql.replace(&token, &substitution_identifier(schema)?);
-            }
-            if schema != "pg_catalog" {
-                search_path.push(schema.clone());
-            }
-        } else if sql.contains(&token) {
-            return Err(SchemaLoadError::invalid(&format!(
-                "missing installation schema for required extension {name}"
-            )));
-        }
-    }
+    let mut prepared = PreparedScript {
+        sql,
+        search_path: vec![schema.to_owned()],
+    };
+    prepared.apply_dependencies(settings, required_schemas)?;
     if let Some(pathname) = settings.module_pathname() {
-        sql = sql.replace("MODULE_PATHNAME", pathname);
+        prepared.sql = prepared.sql.replace("MODULE_PATHNAME", pathname);
     }
-    search_path.push("pg_temp".to_owned());
-    Ok((sql, search_path))
+    prepared.search_path.push("pg_temp".to_owned());
+    Ok((prepared.sql, prepared.search_path))
 }
 
 #[cfg(test)]

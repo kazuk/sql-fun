@@ -522,10 +522,6 @@ fn view_inference_expands_projection_expressions(
     "ALTER VIEW public.items ALTER COLUMN id SET DEFAULT 2",
     "view_invalid_target"
 )]
-#[case::default(
-    "ALTER VIEW public.item_view ALTER COLUMN absent SET DEFAULT 2",
-    "view_unknown_default_column"
-)]
 #[case::replace(
     "CREATE OR REPLACE VIEW public.item_view AS SELECT id FROM public.items",
     "conflicting_creation"

@@ -18,7 +18,7 @@ use crate::{
         CheckConstraint, ColumnConstraint, ColumnDefinition, Constraint, ConstraintNames,
         CreateTable, DropTable, EngineFeatureValidation, ExclusionConstraint,
         ForeignKeyColumnConstraint, ForeignKeyIndexScope, ForeignKeyTarget, Kind, QueryProblem,
-        ScalarAnalysisContext, SemAst, SourcePathWithSpan, TableDeclaration, TypeReference,
+        ScalarAnalysisContext, SemAst, SourcePathWithSpan, TypeReference,
         create_table::generated_sequences::GeneratedSequences,
         problem::CreationProblem,
         search_path::{DatabaseNameError, postgres_local_name},
@@ -709,7 +709,7 @@ impl CreateTable {
                     context,
                     self.name(),
                     &scope,
-                    Some(TableDeclaration::from_create_table(self)),
+                    Some(self),
                 )?;
                 self.record_declared_constraint(&Constraint::Exclusion(Box::new(exclusion)))?;
             }
@@ -828,7 +828,7 @@ impl CreateTable {
                 context,
                 &requested,
                 explicit.as_deref(),
-                TableDeclaration::from_create_table(self),
+                self,
                 true,
             )?;
             let referenced_column = match columns.as_deref() {
@@ -890,11 +890,9 @@ impl CreateTable {
         table: &mut Self,
     ) -> Result<(), AnalysisError> {
         for definition in ast.constraints() {
-            if let Some(constraint) = Constraint::from_ast_declared_foreign_key(
-                definition,
-                context,
-                TableDeclaration::from_create_table(table),
-            )? {
+            if let Some(constraint) =
+                Constraint::from_ast_declared_foreign_key(definition, context, table)?
+            {
                 table.record_declared_constraint(&constraint)?;
             }
         }

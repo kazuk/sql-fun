@@ -56,13 +56,7 @@ impl Constraint {
                 ScalarAnalysisContext::declared_table(row.declared_columns(), row.id(), table)
             })
             .unwrap_or_default();
-        let value = ExclusionConstraint::analyze(
-            ast,
-            context,
-            table,
-            &scope,
-            definition.map(TableDeclaration::from_catalog_table),
-        )?;
+        let value = ExclusionConstraint::analyze(ast, context, table, &scope, definition)?;
         Ok(Some(Self::Exclusion(Box::new(value))))
     }
 }
@@ -117,7 +111,7 @@ impl ExclusionConstraint {
         context: &mut impl ParseContext,
         table: &TableName,
         scope: &ScalarAnalysisContext<'_>,
-        definition: Option<TableDeclaration<'_>>,
+        definition: Option<&impl TableDeclaration>,
     ) -> Result<Self, AnalysisError> {
         let relation = table.full_name();
         let syntax = ast.exclusion_index(relation.name().as_str());
@@ -177,7 +171,7 @@ impl ExclusionConstraint {
 
     fn covers_partitions(
         context: &impl ParseContext,
-        table: TableDeclaration<'_>,
+        table: &impl TableDeclaration,
         index: &CreateIndex,
         operators: &[ExclusionOperator],
     ) -> bool {

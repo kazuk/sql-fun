@@ -32,6 +32,26 @@ use crate::{
     sem::{AnalysisError, ColumnRename, SemanticVisitor, SemanticVisitorMut, TableExpression},
 };
 
+pub(crate) struct ColumnConstraintCollection<'a>(&'a [ColumnConstraint]);
+
+impl<'a> ColumnConstraintCollection<'a> {
+    pub(crate) const fn new(constraints: &'a [ColumnConstraint]) -> Self {
+        Self(constraints)
+    }
+
+    pub(crate) fn find_inline_foreign_key(
+        &self,
+        name: Option<&str>,
+        slot: Option<usize>,
+    ) -> Option<&'a ColumnConstraint> {
+        self.0.iter().find(|entry| {
+            entry
+                .as_foreign_key()
+                .is_some_and(|key| key.matches_catalog_identity(name, slot))
+        })
+    }
+}
+
 /// common behavior for column constraints
 pub trait ColumnConstraintTrait {
     /// get kind of constraint

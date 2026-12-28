@@ -32,6 +32,14 @@ pub struct ForeignKeyColumnConstraint {
 }
 
 impl ForeignKeyColumnConstraint {
+    pub(crate) fn matches_catalog_identity(&self, name: Option<&str>, slot: Option<usize>) -> bool {
+        if let Some(slot) = slot {
+            self.catalog_slot() == Some(slot)
+        } else {
+            self.name() == name
+        }
+    }
+
     pub(crate) fn pending_sqlite_name(&self) -> Option<&FullName> {
         self.primary_key_table.pending_sqlite_name()
     }

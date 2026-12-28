@@ -112,9 +112,10 @@ impl TableGeneratedSequences {
         );
     }
 
-    pub(crate) fn retain_staged(&mut self, sequences: Vec<CreateSequence>) {
+    pub(crate) fn retain_staged(&mut self, sequences: &[CreateSequence]) {
         self.0 = sequences
-            .into_iter()
+            .iter()
+            .cloned()
             .map(GeneratedSequence::staged)
             .collect();
     }

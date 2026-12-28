@@ -1,13 +1,68 @@
 use crate::{
     ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
     catalog_objects::Table,
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnRename, ForeignKeyIndexScope, ForeignKeyTarget,
-        ImplicitChange, IndexId, SemanticVisitor, SupportingIndex, TableDeclaration, TableId,
+        AnalysisError, AnalysisProblem, ColumnRename, ForeignKeyColumnConstraint,
+        ForeignKeyIndexScope, ForeignKeyTarget, ImplicitChange, IndexId, SemanticVisitor,
+        SupportingIndex, TableDeclaration, TableId,
     },
 };
+
+pub(crate) struct PendingForeignKey<'a, I> {
+    target: &'a FullName,
+    identity: I,
+}
+
+impl<'a, I> PendingForeignKey<'a, I> {
+    pub(crate) const fn new(target: &'a FullName, identity: I) -> Self {
+        Self { target, identity }
+    }
+    pub(crate) const fn target(&self) -> &'a FullName {
+        self.target
+    }
+    pub(crate) const fn identity(&self) -> &I {
+        &self.identity
+    }
+}
+
+pub(crate) struct TableForeignKey<'a> {
+    identity: &'a ConstraintName,
+    key: &'a ForeignKeyConstraint,
+}
+
+impl<'a> TableForeignKey<'a> {
+    pub(crate) const fn new(identity: &'a ConstraintName, key: &'a ForeignKeyConstraint) -> Self {
+        Self { identity, key }
+    }
+    pub(crate) const fn identity(&self) -> &'a ConstraintName {
+        self.identity
+    }
+    pub(crate) const fn key(&self) -> &'a ForeignKeyConstraint {
+        self.key
+    }
+}
+
+pub(crate) struct InlineForeignKey<'a> {
+    identity: DependencyIdentity,
+    key: &'a ForeignKeyColumnConstraint,
+}
+
+impl<'a> InlineForeignKey<'a> {
+    pub(crate) const fn new(
+        identity: DependencyIdentity,
+        key: &'a ForeignKeyColumnConstraint,
+    ) -> Self {
+        Self { identity, key }
+    }
+    pub(crate) const fn identity(&self) -> &DependencyIdentity {
+        &self.identity
+    }
+    pub(crate) const fn key(&self) -> &'a ForeignKeyColumnConstraint {
+        self.key
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ForeignKeyConstraint {
@@ -330,7 +385,7 @@ impl ForeignKeyConstraint {
     pub(super) fn temporal_key_name(
         &self,
         context: &impl ParseContext,
-        pending_target: Option<TableDeclaration<'_>>,
+        pending_target: Option<&impl TableDeclaration>,
         primary_only: bool,
     ) -> Option<String> {
         let id = self.target_table_id()?;

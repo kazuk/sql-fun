@@ -286,7 +286,7 @@ impl Constraint {
             constraint.bind_index(definition.declared_columns(), context);
         }
         constraint.set_foreign_key_delete_columns(&Self::delete_columns_from_ast(ast));
-        constraint.bind_ast_temporal_foreign_key(ast, context, None)?;
+        constraint.bind_ast_temporal_foreign_key(ast, context, None::<&Table>)?;
         Ok(constraint)
     }
 }
@@ -413,7 +413,7 @@ impl Constraint {
         name: &str,
         keys: &[ColumnName],
     ) -> Result<Self, AnalysisError> {
-        Self::from_ast_foreign_reference_in(ast, context, table, name, keys, None)
+        Self::from_ast_foreign_reference_in(ast, context, table, name, keys, None::<&Table>)
     }
 
     pub(crate) fn from_ast_foreign_reference_in(
@@ -422,7 +422,7 @@ impl Constraint {
         table: &TableName,
         name: &str,
         keys: &[ColumnName],
-        pending: Option<TableDeclaration<'_>>,
+        pending: Option<&impl TableDeclaration>,
     ) -> Result<Self, AnalysisError> {
         #[cfg(feature = "sqlite")]
         for column in keys {
@@ -498,7 +498,7 @@ impl Constraint {
         &mut self,
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
-        pending: Option<TableDeclaration<'_>>,
+        pending: Option<&impl TableDeclaration>,
     ) -> Result<(), AnalysisError> {
         let Self::Foreign(key) = self else {
             return Ok(());
@@ -558,7 +558,7 @@ impl Constraint {
     pub(crate) fn from_ast_declared_foreign_key(
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
-        table: TableDeclaration<'_>,
+        table: &impl TableDeclaration,
     ) -> Result<Option<Self>, AnalysisError> {
         let result = Self::from_ast_column_foreign_key(
             ast.constraint(),
@@ -597,7 +597,7 @@ impl Constraint {
     pub(crate) fn from_ast_column_foreign_key(
         ast: &AstColumnConstraint,
         context: &mut impl ParseContext,
-        table: TableDeclaration<'_>,
+        table: &impl TableDeclaration,
         name: &str,
         keys: &[ColumnName],
     ) -> Result<Option<Self>, AnalysisError> {

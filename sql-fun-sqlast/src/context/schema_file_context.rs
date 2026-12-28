@@ -1199,26 +1199,26 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         family: &FamilyDefinition,
     ) -> Self {
         let installed = OperatorClass::from_definition(class, &self);
+        let name = installed.qualified_name();
+        let references: Vec<_> = installed.declared_type_references().cloned().collect();
         let id = self.inner.catalog.operator_classes.insert(installed);
         let dependent = DependencyIdentity::BoundOperatorClass(id);
         let action = Arc::new(DependentOperatorClass::new(dependent.clone()));
         let edge =
             DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action.clone());
-        for reference in class.declared_type_references() {
+        for reference in &references {
             self.inner
                 .catalog
                 .register_type_action(reference, edge.clone());
         }
-        self.inner
-            .catalog
-            .register_namespace(&class.qualified_name(), edge);
+        self.inner.catalog.register_namespace(&name, edge);
         self.register_dependency(
             DependencyIdentity::OperatorFamily(family.key().clone()),
             DependencyRegistration::new(dependent, DependencyKind::Owned, action),
         );
         self.record_extension_member(&OwnershipIdentity::OperatorClass(id));
         let mut family = family.clone();
-        family.bind_class_members(&class.qualified_name(), id);
+        family.bind_class_members(&name, id);
         self.publish_operator_family(&family)
     }
 

@@ -115,6 +115,15 @@ pub struct OperatorFamilyIdentity {
 }
 
 impl OperatorFamilyIdentity {
+    pub(crate) fn set_name(&mut self, name: &FullName) {
+        self.schema = name
+            .schema()
+            .expect("qualified operator family")
+            .as_str()
+            .to_owned();
+        self.name = name.name().as_str().to_owned();
+    }
+
     /// Retained `schema` catalog property.
     pub fn schema(&self) -> &str {
         &self.schema
@@ -333,8 +342,6 @@ impl OperatorClassId {
 /// Extracted operator class and its family/type/default relationships.
 #[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize)]
 pub struct OperatorClassDefinition {
-    #[serde(skip)]
-    id: Option<OperatorClassId>,
     schema: String,
     name: String,
     access_method: String,
@@ -349,20 +356,6 @@ pub struct OperatorClassDefinition {
 }
 
 impl OperatorClassDefinition {
-    pub(crate) const fn id(&self) -> Option<OperatorClassId> {
-        self.id
-    }
-
-    pub(crate) const fn bind(&mut self, id: OperatorClassId) {
-        self.id = Some(id);
-    }
-
-    pub(crate) const fn is_system_required(&self) -> bool {
-        // Deserialization skips declared_input. Only SQL declarations supply it.
-        // Every class loaded from a master is fixed, even outside pg_catalog.
-        self.declared_input.is_none()
-    }
-
     pub(crate) fn from_declaration(
         name: &FullName,
         family: &OperatorFamilyKey,
@@ -372,7 +365,6 @@ impl OperatorClassDefinition {
         context: &impl ParseContext,
     ) -> Self {
         Self {
-            id: None,
             schema: name
                 .schema()
                 .expect("class is qualified")
@@ -399,37 +391,12 @@ impl OperatorClassDefinition {
         }
     }
 
-    pub(crate) fn rename(&mut self, name: &FullName) {
-        self.schema = name
-            .schema()
-            .expect("qualified operator class")
-            .as_str()
-            .to_owned();
-        self.name = name.name().as_str().to_owned();
+    pub(crate) const fn declared_input(&self) -> &Option<TypeReference> {
+        &self.declared_input
     }
 
-    pub(crate) fn set_family(&mut self, family: &OperatorFamilyKey) {
-        self.family.schema = family
-            .name()
-            .schema()
-            .expect("qualified operator family")
-            .as_str()
-            .to_owned();
-        self.family.name = family.name().name().as_str().to_owned();
-    }
-
-    pub(crate) fn belongs_to(&self, key: &OperatorFamilyKey) -> bool {
-        self.family.access_method() == key.method() && self.family.qualified_name() == *key.name()
-    }
-
-    pub(crate) fn input_reference(&self) -> TypeReference {
-        self.declared_input
-            .clone()
-            .unwrap_or_else(|| self.input_type.type_reference())
-    }
-
-    pub(crate) fn declared_type_references(&self) -> impl Iterator<Item = &TypeReference> {
-        self.declared_input.iter().chain(&self.declared_storage)
+    pub(crate) const fn declared_storage(&self) -> &Option<TypeReference> {
+        &self.declared_storage
     }
 
     /// Retained `schema` catalog property.
@@ -459,10 +426,6 @@ impl OperatorClassDefinition {
     /// Retained `key_type` catalog property.
     pub const fn key_type(&self) -> &Option<CatalogTypeIdentity> {
         &self.key_type
-    }
-    /// Exact schema-qualified catalog name, without display-string parsing.
-    pub fn qualified_name(&self) -> FullName {
-        FullName::with_schema(&self.schema, &self.name)
     }
 }
 
@@ -548,39 +511,6 @@ impl OperatorClasses {
         } else {
             Some(OperatorClassRank::BinaryCoercible)
         }
-    }
-}
-
-#[cfg(test)]
-mod test_extracted_class_input {
-    use crate::{
-        names::FullName,
-        sem::{OperatorClassDefinition, TypeReference},
-    };
-
-    #[test]
-    fn uses_catalog_array_element_even_when_the_name_has_no_underscore() -> testresult::TestResult {
-        let class: OperatorClassDefinition = serde_json::from_value(serde_json::json!({
-            "schema": "public", "name": "widgets", "access_method": "btree",
-            "family": {"schema": "public", "name": "widgets", "access_method": "btree"},
-            "input_type": {
-                "schema": "public", "name": "array_catalog_name",
-                "array_element": {"schema": "public", "name": "widget"}
-            },
-            "default": true, "key_type": null
-        }))?;
-        assert_eq!(
-            class.input_reference(),
-            TypeReference::concrete_type_ref(&FullName::with_schema("public", "widget"), true,)
-        );
-        assert_ne!(
-            class.input_reference(),
-            TypeReference::concrete_type_ref(
-                &FullName::with_schema("public", "array_catalog_name"),
-                false,
-            )
-        );
-        Ok(())
     }
 }
 

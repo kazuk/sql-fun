@@ -41,8 +41,7 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
             return self;
         };
         let name = name.clone();
-        let mut definition = TextSearchConfiguration::from_definition(definition, &self);
-        definition.preserve_protection(previous);
+        let definition = previous.updated_from_definition(definition);
         let previous = previous.mappings().dictionaries();
         let catalog = &mut self.inner.catalog;
         catalog.update_configuration_dependencies(&definition, &previous);

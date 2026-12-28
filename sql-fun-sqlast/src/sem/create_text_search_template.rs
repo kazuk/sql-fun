@@ -49,21 +49,12 @@ impl TextSearchTemplateDefinition {
         &self.name
     }
 
-    /// Qualified initializer name, if specified. Its signature is fixed.
-    pub const fn init(&self) -> Option<&FullName> {
-        match &self.init {
-            Some(identity) => identity.legacy_name(),
-            None => None,
-        }
+    pub(crate) const fn init_binding(&self) -> Option<&OwnershipIdentity> {
+        self.init.as_ref()
     }
 
-    /// Qualified lexizer name. Its signature is fixed.
-    pub const fn lexize(&self) -> &FullName {
-        self.lexize.routine_name()
-    }
-
-    pub(crate) fn callbacks(&self) -> impl Iterator<Item = &OwnershipIdentity> {
-        self.init.iter().chain(std::iter::once(&self.lexize))
+    pub(crate) const fn lexize_binding(&self) -> &OwnershipIdentity {
+        &self.lexize
     }
 }
 

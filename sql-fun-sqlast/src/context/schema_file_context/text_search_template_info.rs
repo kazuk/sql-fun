@@ -39,7 +39,7 @@ impl TextSearchTemplateInfoRead for SchemaCatalog {
 
 impl TextSearchTemplateInfoWrite for SchemaFileContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
-        let template = TextSearchTemplate::from_definition(definition);
+        let template = TextSearchTemplate::from_definition(definition, &self);
         let name = template.name();
         self.inner.catalog.text_search_templates.insert(&template);
         // Keep exact routine bindings in the analysis graph. PostgreSQL omits

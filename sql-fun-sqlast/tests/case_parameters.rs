@@ -110,12 +110,14 @@ fn condition_parameters_preserve_result_selection(
 
 // Timed-out other_output_first and other_output_last cases were removed in
 // e4fccc5d7cd83e82308d0cbde88391bb03a55845.
+// Timed-out finalization typed_branch removed in 54c68abfbbeb5ed2c4b2c311c1cbf1f9d786de99.
 // Removed an_outer_cast_receives_the_case_result_domain after a timeout.
 // Recover from the parent of deletion commit 04549c347ed6264bbe0713bcccf0b95003fe7d45.
 
 #[rstest::rstest]
 #[case::null("CASE WHEN true THEN $1 ELSE NULL END")]
 // The omitted_else case timed out and was removed in a7a29d062a923d9a27c3dfc5205e658b07b84021.
+// Timed-out unanchored string case removed in 54c68abfbbeb5ed2c4b2c311c1cbf1f9d786de99.
 // The two-parameter CASE timed out and was removed in 4030acc0b5e89a653783a798b08f8607532e109c.
 // The nested CASE case timed out and was removed in 03a79201b1e93ca2cdd3151e51e47c0f5263e5b9.
 fn unanchored_result_parameters_preserve_assignments(

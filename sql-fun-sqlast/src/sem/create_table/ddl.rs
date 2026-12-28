@@ -554,34 +554,9 @@ impl CreateTable {
             if ast.is_partition() || ast.extras().of_type().is_some() {
                 continue;
             }
-            let declaration = if context.dialect() == AstDialect::postgres() {
-                column.without_foreign_keys()
-            } else {
-                column.clone()
-            };
-            let defer = context.dialect() == AstDialect::postgres()
-                && declaration
-                    .constraints()
-                    .iter()
-                    .any(|c| matches!(c.constraint(), AstColumnConstraint::Generated(..)))
-                && GeneratedSequences::integer_for_ast_column(&declaration, context).is_none();
-            let mut definition = if defer {
-                ColumnDefinition::declare(&declaration, context, name)?
-            } else {
-                ColumnDefinition::from_ast_serial(
-                    &declaration,
-                    context,
-                    &column_owner,
-                    ast.temporary(),
-                    &mut sequences,
-                )?
-            };
-            if context.dialect() == AstDialect::postgres()
-                && !sequences.stage_identity(context, name, ast.temporary(), &declaration)?
-            {
-                definition.reject_declaration();
-            }
-            if defer {
+            let (definition, deferred) =
+                Self::declare_column(ast, column, context, name, &column_owner, &mut sequences)?;
+            if let Some(declaration) = deferred {
                 pending.push((columns.len(), declaration));
             }
             columns.push(definition);
@@ -605,6 +580,45 @@ impl CreateTable {
         table.partition = ast.is_partition();
         table.retain_generated_sequences(sequences.into_sequences_at(source, table.id()));
         Ok(table)
+    }
+
+    fn declare_column(
+        ast: &AstTable,
+        column: &AstColumn,
+        context: &mut impl ParseContext,
+        name: &TableName,
+        column_owner: &TableName,
+        sequences: &mut GeneratedSequences,
+    ) -> Result<(ColumnDefinition, Option<AstColumn>), AnalysisError> {
+        let declaration = if context.dialect() == AstDialect::postgres() {
+            column.without_foreign_keys()
+        } else {
+            column.clone()
+        };
+        let defer = context.dialect() == AstDialect::postgres()
+            && declaration
+                .constraints()
+                .iter()
+                .any(|c| matches!(c.constraint(), AstColumnConstraint::Generated(..)))
+            && GeneratedSequences::integer_for_ast_column(&declaration, context).is_none();
+        let mut definition = if defer {
+            ColumnDefinition::declare(&declaration, context, name)?
+        } else {
+            ColumnDefinition::from_ast_serial(
+                &declaration,
+                context,
+                column_owner,
+                ast.temporary(),
+                sequences,
+            )?
+        };
+        if context.dialect() == AstDialect::postgres()
+            && !sequences.stage_identity(context, name, ast.temporary(), &declaration)?
+        {
+            definition.reject_declaration();
+        }
+        let deferred = if defer { Some(declaration) } else { None };
+        Ok((definition, deferred))
     }
 
     #[cfg(test)]

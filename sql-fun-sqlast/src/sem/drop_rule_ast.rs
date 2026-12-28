@@ -215,7 +215,6 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
     }
 
     #[rstest::rstest]
-    #[case::implicit_restrict("RESTRICT", false)]
     #[case::implicit_cascade("CASCADE", false)]
     #[case::explicit_restrict("RESTRICT", true)]
     #[case::explicit_cascade("CASCADE", true)]

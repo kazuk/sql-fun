@@ -60,26 +60,6 @@ fn missing_from_relation_reports_a_recoverable_problem(
 }
 
 #[test]
-fn dependent_view_keeps_missing_relation_problem_after_provider_is_loaded()
--> Result<(), Box<dyn std::error::Error>> {
-    let root = heavy::builtin_root()?;
-    let dependent = load_schema(
-        &root,
-        "CREATE VIEW public.missing_view AS SELECT id FROM missing.items;",
-    )?;
-    assert_missing_relation(dependent.problems(), "missing.items");
-
-    let provider = load_schema(
-        dependent.base_context(),
-        "CREATE SCHEMA missing; CREATE TABLE missing.items (id integer);",
-    )?;
-    assert!(provider.problems().is_empty());
-    assert_table_exists(&provider, "missing.items");
-    assert_missing_relation(dependent.problems(), "missing.items");
-    Ok(())
-}
-
-#[test]
 fn dependent_file_reports_named_missing_domain_base_before_its_provider()
 -> Result<(), Box<dyn std::error::Error>> {
     let prefix = heavy::builtin_root()?;

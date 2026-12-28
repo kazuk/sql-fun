@@ -577,29 +577,10 @@ impl FuncCallExpr {
                     "type {arg_def_type} not found in context"
                 ))?
             };
-            let needs_cast = if (common_input || arg_val_type != arg_def_type)
-                && arg.common_type_input() == Some(CommonType::unknown())
-            {
-                Some(true)
-            } else {
-                arg_val_type
-                    .implicit_match_context(&arg_def_type, context)
-                    .map(|cast| !cast.is_no_conversion() && arg_val_type != arg_def_type)
-            };
+            let needs_cast =
+                Self::needs_call_cast(context, &arg, &arg_val_type, &arg_def_type, common_input);
             if needs_cast == Some(true) {
-                let named = arg.as_named_argument();
-                let operand = named.map_or(&arg, |named| named.value());
-                let cast =
-                    SemScalarExpr::wrap_resolved_implicit_cast(context, &arg_def_type, operand)?;
-                arg = if let Some(named) = named {
-                    SemScalarExpr::named_argument(
-                        named.name(),
-                        &cast,
-                        &named.source_span().copied(),
-                    )
-                } else {
-                    cast
-                };
+                arg = Self::wrap_call_argument(context, &arg_def_type, &arg)?;
             } else if needs_cast.is_none() {
                 let t = DiagnosticType::new(&t.to_string());
                 context.report_analysis_problem(
@@ -610,6 +591,39 @@ impl FuncCallExpr {
             }
         }
         Ok(arg)
+    }
+
+    fn needs_call_cast(
+        context: &impl ParseContext,
+        arg: &SemScalarExpr,
+        arg_val_type: &TypeReference,
+        arg_def_type: &TypeReference,
+        common_input: bool,
+    ) -> Option<bool> {
+        if (common_input || arg_val_type != arg_def_type)
+            && arg.common_type_input() == Some(CommonType::unknown())
+        {
+            Some(true)
+        } else {
+            arg_val_type
+                .implicit_match_context(arg_def_type, context)
+                .map(|cast| !cast.is_no_conversion() && arg_val_type != arg_def_type)
+        }
+    }
+
+    fn wrap_call_argument(
+        context: &mut impl ParseContext,
+        target: &TypeReference,
+        arg: &SemScalarExpr,
+    ) -> Result<SemScalarExpr, AnalysisError> {
+        let named = arg.as_named_argument();
+        let operand = named.map_or(arg, |named| named.value());
+        let cast = SemScalarExpr::wrap_resolved_implicit_cast(context, target, operand)?;
+        Ok(if let Some(named) = named {
+            SemScalarExpr::named_argument(named.name(), &cast, &named.source_span().copied())
+        } else {
+            cast
+        })
     }
 }
 

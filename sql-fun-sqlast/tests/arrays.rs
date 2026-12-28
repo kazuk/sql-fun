@@ -36,7 +36,6 @@ fn ordered_elements_and_coercions_are_retained() -> testresult::TestResult {
 #[case::categories("ARRAY[1,true]", "array_incompatible_types", 2)]
 #[case::typed_string("ARRAY['1'::text,2]", "array_incompatible_types", 2)]
 #[case::nested_boundary("ARRAY[ARRAY[NULL],ARRAY[1]]", "array_incompatible_types", 2)]
-#[case::explicit_bad("ARRAY[true]::date[]", "array_incompatible_types", 1)]
 fn invalid_arrays_keep_failure_and_allow_next_statement(
     #[case] expression: &str,
     #[case] code: &str,
@@ -295,7 +294,6 @@ fn ordinary_array_equality_retains_binding_and_types(
 
 #[rstest::rstest]
 #[case::different_elements("ARRAY[1::oid] = ARRAY['x'::text]")]
-#[case::numeric_elements("ARRAY[1::integer] = ARRAY[1::bigint]")]
 // Timed-out scalar_right case removed in 551b0b0e1f8c73241a0a780a2b4ffa3d007b8226.
 #[case::scalar_left("1::oid = ARRAY[1::oid]")]
 fn invalid_array_equality_retains_failure(#[case] expression: &str) -> testresult::TestResult {

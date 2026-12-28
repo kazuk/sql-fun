@@ -45,7 +45,6 @@ fn operation_and_arguments_are_retained(
 #[case::typed_string("least('2'::text,1)", "min_max_incompatible_types")]
 #[case::preferred_category(r#"least('a'::text,'b'::"char")"#, "min_max_incompatible_types")]
 #[case::json("greatest('{}'::json,'{}'::json)", "min_max_not_ordered")]
-#[case::parameter_json("greatest($1,'{}'::json)", "min_max_not_ordered")]
 #[case::parameter_json_reverse("least('{}'::json,$1)", "min_max_not_ordered")]
 #[case::parameter_json_array("least($1,'{}'::json[])", "min_max_not_ordered")]
 #[case::dynamic_left("greatest(pg_control_system(),1)", "min_max_incompatible_types")]

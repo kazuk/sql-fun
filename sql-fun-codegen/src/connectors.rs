@@ -374,6 +374,71 @@ impl TokioPostgresCodeGenerator {
 }
 
 impl TokioPostgresCodeGenerator {
+    fn query_many_row_type(
+        signature: &syn::Signature,
+        handler_arg: &syn::PatType,
+    ) -> Result<syn::Type, SqlFunCodegenError> {
+        let syn::Type::Path(handler_type) = &*handler_arg.ty else {
+            return Err(syn::Error::new_spanned(
+                &handler_arg.ty,
+                "sql_query_many handler must be a generic type parameter",
+            )
+            .into());
+        };
+        let Some(handler_type) = handler_type.path.get_ident() else {
+            return Err(syn::Error::new_spanned(
+                &handler_arg.ty,
+                "sql_query_many handler must be a generic type parameter",
+            )
+            .into());
+        };
+        let Some(handler_generic) = signature.generics.params.iter().find_map(|parameter| {
+            let syn::GenericParam::Type(parameter) = parameter else {
+                return None;
+            };
+            if parameter.ident == *handler_type {
+                Some(parameter)
+            } else {
+                None
+            }
+        }) else {
+            return Err(syn::Error::new_spanned(
+                &handler_arg.ty,
+                "sql_query_many handler must be a generic type parameter",
+            )
+            .into());
+        };
+        let row_type =
+            if let Some(row_type) = Self::row_type_from_fn_bounds(&handler_generic.bounds) {
+                Some(row_type)
+            } else if let Some(where_clause) = signature.generics.where_clause.as_ref() {
+                where_clause.predicates.iter().find_map(|predicate| {
+                    let syn::WherePredicate::Type(predicate) = predicate else {
+                        return None;
+                    };
+                    let syn::Type::Path(bounded_type) = &predicate.bounded_ty else {
+                        return None;
+                    };
+                    if bounded_type.path.get_ident() == Some(handler_type) {
+                        Self::row_type_from_fn_bounds(&predicate.bounds)
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
+        let Some(row_type) = row_type else {
+            return Err(syn::Error::new_spanned(
+                handler_generic,
+                "sql_query_many handler must implement Fn(Collector, Row) -> Future",
+            )
+            .into());
+        };
+
+        Ok(row_type)
+    }
+
     fn query_many_arguments(
         spec: &QueryFunctionSpec,
     ) -> Result<(Ident, Ident, syn::Type), SqlFunCodegenError> {
@@ -399,63 +464,7 @@ impl TokioPostgresCodeGenerator {
         let syn::Pat::Ident(collector_pat) = &*collector_arg.pat else {
             return SqlFunCodegenError::require_identifier();
         };
-        let syn::Type::Path(handler_type) = &*handler_arg.ty else {
-            return Err(syn::Error::new_spanned(
-                &handler_arg.ty,
-                "sql_query_many handler must be a generic type parameter",
-            )
-            .into());
-        };
-        let Some(handler_type) = handler_type.path.get_ident() else {
-            return Err(syn::Error::new_spanned(
-                &handler_arg.ty,
-                "sql_query_many handler must be a generic type parameter",
-            )
-            .into());
-        };
-        let Some(handler_generic) = item_fn.sig().generics.params.iter().find_map(|parameter| {
-            let syn::GenericParam::Type(parameter) = parameter else {
-                return None;
-            };
-            if parameter.ident == *handler_type {
-                Some(parameter)
-            } else {
-                None
-            }
-        }) else {
-            return Err(syn::Error::new_spanned(
-                &handler_arg.ty,
-                "sql_query_many handler must be a generic type parameter",
-            )
-            .into());
-        };
-        let row_type =
-            if let Some(row_type) = Self::row_type_from_fn_bounds(&handler_generic.bounds) {
-                Some(row_type)
-            } else if let Some(where_clause) = item_fn.sig().generics.where_clause.as_ref() {
-                where_clause.predicates.iter().find_map(|predicate| {
-                    let syn::WherePredicate::Type(predicate) = predicate else {
-                        return None;
-                    };
-                    let syn::Type::Path(bounded_type) = &predicate.bounded_ty else {
-                        return None;
-                    };
-                    if bounded_type.path.get_ident() == Some(handler_type) {
-                        Self::row_type_from_fn_bounds(&predicate.bounds)
-                    } else {
-                        None
-                    }
-                })
-            } else {
-                None
-            };
-        let Some(row_type) = row_type else {
-            return Err(syn::Error::new_spanned(
-                handler_generic,
-                "sql_query_many handler must implement Fn(Collector, Row) -> Future",
-            )
-            .into());
-        };
+        let row_type = Self::query_many_row_type(item_fn.sig(), handler_arg)?;
 
         Ok((
             collector_pat.ident.clone(),

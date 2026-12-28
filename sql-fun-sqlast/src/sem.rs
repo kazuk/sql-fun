@@ -796,7 +796,7 @@ impl SemAst {
             Self::CreateSchema(schema) => schema.visit_references(visitor),
             Self::CreateRule(rule) => rule.visit_references(visitor),
             Self::CreateTrigger(trigger) => trigger.visit_references(visitor),
-            Self::CreateLanguage(language) => language.visit_references(visitor),
+            Self::CreateLanguage(_) => Ok(()),
             Self::EventTriggerChange(_) => Ok(()),
             Self::CreateEventTrigger(trigger) => trigger.visit_references(visitor),
             Self::CreateForeignDataWrapper(wrapper) => wrapper.visit_references(visitor),

@@ -40,14 +40,6 @@ pub struct ForeignTable {
 }
 
 impl ForeignTable {
-    pub(crate) const fn columns_mut(&mut self) -> &mut ColumnCollection {
-        &mut self.columns
-    }
-
-    pub(crate) const fn checks_mut(&mut self) -> &mut ForeignChecks {
-        &mut self.checks
-    }
-
     pub(crate) fn option_position(&self, column: Option<&ColumnName>, name: &str) -> Option<usize> {
         let options = if let Some(column) = column {
             self.column_options.for_column(column)
@@ -58,11 +50,11 @@ impl ForeignTable {
     }
 
     /// Analyzes an unpublished copy; discard it on failure or rejection.
-    pub(crate) fn bind_for_alter_analysis(
+    pub(crate) fn bind_for_alter_analysis<C: ParseContext>(
         &mut self,
-        context: &mut impl ParseContext,
-        failures: &mut Vec<ForeignAlterProblem>,
+        context: &mut C,
         rename: Option<&ColumnRename>,
+        report: &mut impl FnMut(&mut C, ForeignAlterProblem) -> Result<(), AnalysisError>,
     ) -> Result<(), AnalysisError> {
         bind_foreign_expressions(
             self.id,
@@ -70,9 +62,11 @@ impl ForeignTable {
             &mut self.columns,
             &mut self.checks,
             context,
-            failures,
             rename,
-        )
+            report,
+        )?;
+        self.refresh_check_positions();
+        Ok(())
     }
 
     /// Mutates an unpublished copy; discard it if applying a step fails.
@@ -83,7 +77,9 @@ impl ForeignTable {
     ) -> Result<(), AnalysisError> {
         actions.visit_steps(|step| self.apply_step(step, context))?;
         actions.visit_excluded_columns(|name| {
-            self.required_column(name)?.exclude_required_children();
+            if !self.exclude_required_children(name) {
+                return AnalysisError::raise_unexpected_none("bound foreign column");
+            }
             Ok(())
         })?;
         let mut row = DestinationRow::for_catalog(
@@ -94,7 +90,7 @@ impl ForeignTable {
         );
         self.checks.rebind(&mut row)?;
         self.columns.walk_expressions(&mut row)?;
-        self.check_positions = Self::check_positions(self.checks());
+        self.refresh_check_positions();
         Ok(())
     }
 
@@ -111,30 +107,17 @@ impl ForeignTable {
         }
     }
 
-    fn apply_action(
+    pub(crate) fn apply_action(
         &mut self,
         action: &ForeignAction,
         context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
         match action {
             ForeignAction::Attach(parent) => self.attach_parent(parent),
-            ForeignAction::Detach(parent) => {
-                if self.detach_parent(parent, context).is_none() {
-                    return AnalysisError::raise_unexpected_none("bound foreign parent");
-                }
-            }
-            ForeignAction::Check(check) => self.checks.push_resolved((**check).clone()),
-            ForeignAction::Validate(name) => {
-                let Some(check) = self.checks.named_mut(name) else {
-                    return AnalysisError::raise_unexpected_none("bound foreign check");
-                };
-                check.set_validated(true);
-            }
-            ForeignAction::DropCheck(name) => {
-                if !self.checks.remove_named(name) {
-                    return AnalysisError::raise_unexpected_none("bound foreign check");
-                }
-            }
+            ForeignAction::Detach(parent) => self.apply_detach(parent, context)?,
+            ForeignAction::Check(check) => self.add_check(check),
+            ForeignAction::Validate(name) => self.apply_validate(name)?,
+            ForeignAction::DropCheck(name) => self.apply_drop_check(name)?,
             ForeignAction::Owner(owner) => self.set_owner(owner),
             ForeignAction::Add(_, column, _, checks) => self.finish_column(column, checks)?,
             ForeignAction::Drop(names, _) => self.remove_columns(names)?,
@@ -154,20 +137,85 @@ impl ForeignTable {
                 self.apply_generation(name, generation)?
             }
             ForeignAction::Enforcement(name, enforced) => {
-                let Some(check) = self.checks.named_mut(name) else {
-                    return AnalysisError::raise_unexpected_none("bound foreign check");
-                };
-                check.set_enforcement(*enforced);
+                self.apply_enforcement(name, *enforced)?
             }
             ForeignAction::Nullability(name, required, _) => {
                 self.apply_nullability(name, *required)?;
             }
-            ForeignAction::Options(changes) => ForeignOptionChange::apply_all(changes, self),
+            ForeignAction::Options(changes) => self.apply_option_changes(changes),
             ForeignAction::Activation(_)
             | ForeignAction::SkipConstraint(_)
             | ForeignAction::Skip(_) => {}
         }
         Ok(())
+    }
+
+    fn apply_detach(
+        &mut self,
+        parent: &DependencyIdentity,
+        context: &impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self.detach_parent(parent, context).is_none() {
+            return AnalysisError::raise_unexpected_none("bound foreign parent");
+        }
+        Ok(())
+    }
+
+    fn add_check(&mut self, check: &CheckConstraint) {
+        self.checks.push_resolved(check.clone());
+        self.refresh_check_positions();
+    }
+
+    fn apply_validate(&mut self, name: &str) -> Result<(), AnalysisError> {
+        let Some(check) = self.checks.named_mut(name) else {
+            return AnalysisError::raise_unexpected_none("bound foreign check");
+        };
+        check.set_validated(true);
+        Ok(())
+    }
+
+    fn apply_drop_check(&mut self, name: &str) -> Result<(), AnalysisError> {
+        if !self.checks.remove_named(name) {
+            return AnalysisError::raise_unexpected_none("bound foreign check");
+        }
+        self.refresh_check_positions();
+        Ok(())
+    }
+
+    fn apply_enforcement(&mut self, name: &str, enforced: bool) -> Result<(), AnalysisError> {
+        let Some(check) = self.checks.named_mut(name) else {
+            return AnalysisError::raise_unexpected_none("bound foreign check");
+        };
+        check.set_enforcement(enforced);
+        Ok(())
+    }
+
+    fn apply_option_changes(&mut self, changes: &[ForeignOptionChange]) {
+        for change in changes {
+            self.apply_option_change(change);
+        }
+    }
+
+    pub(crate) fn exclude_required_children(&mut self, name: &ColumnName) -> bool {
+        let Some(column) = self.columns.get_column_mut(name) else {
+            return false;
+        };
+        column.exclude_required_children();
+        true
+    }
+
+    pub(crate) fn has_named_check(&self, name: &str) -> bool {
+        self.checks().iter().any(|check| check.name() == name)
+    }
+
+    pub(crate) fn add_analyzed_check(
+        &mut self,
+        check: CheckConstraint,
+        context: &mut impl ParseContext,
+    ) -> Result<CheckConstraint, AnalysisError> {
+        let check = self.checks.add_analyzed(check, context)?;
+        self.refresh_check_positions();
+        Ok(check)
     }
 
     fn apply_column_declaration(
@@ -182,7 +230,7 @@ impl ForeignTable {
         Ok(())
     }
 
-    fn finish_column(
+    pub(crate) fn finish_column(
         &mut self,
         column: &ColumnDefinition,
         checks: &[CheckConstraint],
@@ -192,6 +240,7 @@ impl ForeignTable {
         };
         *self.required_column(name)? = column.clone();
         self.checks.extend_resolved(checks);
+        self.refresh_check_positions();
         Ok(())
     }
 
@@ -283,6 +332,7 @@ impl ForeignTable {
         }
         self.column_options.remove(names);
         self.storage.retain(|(name, _)| !names.contains(name));
+        self.refresh_check_positions();
         Ok(())
     }
 
@@ -335,8 +385,11 @@ impl ForeignTable {
         }
     }
 
-    // Rebuild on definition installation and partition changes, which can
-    // materialize checks. Renames preserve declaration positions.
+    // Keep the index aligned when checks are added, removed, or materialized.
+    fn refresh_check_positions(&mut self) {
+        self.check_positions = Self::check_positions(self.checks());
+    }
+
     fn check_positions(
         checks: &[CheckConstraint],
     ) -> std::collections::HashMap<ConstraintName, usize> {
@@ -451,7 +504,7 @@ impl ForeignTable {
             self.checks.push_resolved(check);
         }
         self.partition = change.membership();
-        self.check_positions = Self::check_positions(self.checks());
+        self.refresh_check_positions();
         Ok(())
     }
     /// Explicitly assigned owner.

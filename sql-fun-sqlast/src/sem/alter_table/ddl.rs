@@ -17,7 +17,7 @@ use crate::{
         ForeignAlterProblem, FromClause, IndexStorageChange, IndexStorageParameter,
         OwnerSpecification, ResolutionFailure, ScalarAnalysisContext, SemScalarExpr,
         SourcePathWithSpan, TablespaceReference, ViewAlterRejection, WithClause,
-        create_foreign_table::ActionResult,
+        create_foreign_table::{ActionResult, report_and_reject},
         problem::{IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -25,14 +25,19 @@ use crate::{
 
 impl AlterObjSubCommand {
     pub(crate) fn stage_foreign(
-        columns: &mut ColumnCollection,
+        columns: &ColumnCollection,
         relation: &FullName,
+        target_name: &FullName,
         name: ColumnName,
         definition: &AstAlterDefinition,
         context: &mut impl ParseContext,
     ) -> ActionResult {
-        let Some(column) = columns.get_column_mut(&name) else {
-            return Ok(Err(ForeignAlterProblem::missing_column(&name)));
+        let Some(column) = columns.get_column_def(&name) else {
+            return report_and_reject(
+                context,
+                target_name,
+                ForeignAlterProblem::missing_column(&name),
+            );
         };
         let expr = if let AstAlterDefinition::Expression(expr) = definition {
             Some(expr)
@@ -46,8 +51,12 @@ impl AlterObjSubCommand {
             column,
             expr,
         )?;
-        let Some(default) = change.apply_default_to(column) else {
-            return Ok(Err(ForeignAlterProblem::default_value(&name)));
+        let Some(default) = change.into_column_default() else {
+            return report_and_reject(
+                context,
+                target_name,
+                ForeignAlterProblem::default_value(&name),
+            );
         };
         Ok(Ok(ForeignAction::column_default(name, default)))
     }
@@ -209,16 +218,12 @@ impl AlterObjSubCommand {
         Self::default_for_column(context, table, name, &column, expr)
     }
 
-    pub(crate) fn apply_default_to(
-        self,
-        column: &mut ColumnDefinition,
-    ) -> Option<Option<Box<DefaultColumnConstraint>>> {
+    pub(crate) fn into_column_default(self) -> Option<Option<Box<DefaultColumnConstraint>>> {
         let default = match self {
             Self::SetTableColumnDefault(value) => Some(value),
             Self::DropColumnDefault(_) => None,
             _ => return None,
         };
-        column.replace_default(default.as_deref().cloned());
         Some(default)
     }
 

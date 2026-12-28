@@ -1,7 +1,7 @@
 //! Foreign-table binding and catalog publication decisions.
 mod alter;
-pub(in crate::sem) use self::alter::ActionResult;
 pub(crate) use self::alter::ForeignActionStep;
+pub(in crate::sem) use self::alter::{ActionResult, report_and_reject};
 pub use self::alter::{
     AlterForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem, ForeignOperation,
     ForeignOptionChange, ForeignTableTarget,
@@ -450,16 +450,14 @@ impl ForeignTableDefinition {
                 }
             }
         }
-        let mut problems = Vec::new();
-        self.bind_expressions(context, &mut problems, None)?;
-        failures.extend(problems.iter().map(ToString::to_string));
+        self.bind_expressions(context, failures, None)?;
         Ok(())
     }
 
     fn bind_expressions(
         &mut self,
         context: &mut impl ParseContext,
-        failures: &mut Vec<ForeignAlterProblem>,
+        failures: &mut Vec<String>,
         rename: Option<&ColumnRename>,
     ) -> Result<(), AnalysisError> {
         bind_foreign_expressions(
@@ -468,20 +466,23 @@ impl ForeignTableDefinition {
             &mut self.columns,
             &mut self.checks,
             context,
-            failures,
             rename,
+            &mut |_, problem| {
+                failures.push(problem.to_string());
+                Ok(())
+            },
         )
     }
 }
 
-pub(crate) fn bind_foreign_expressions(
+pub(crate) fn bind_foreign_expressions<C: ParseContext>(
     id: ForeignTableId,
     name: &FullName,
     columns: &mut ColumnCollection,
     checks: &mut ForeignChecks,
-    context: &mut impl ParseContext,
-    failures: &mut Vec<ForeignAlterProblem>,
+    context: &mut C,
     rename: Option<&ColumnRename>,
+    report: &mut impl FnMut(&mut C, ForeignAlterProblem) -> Result<(), AnalysisError>,
 ) -> Result<(), AnalysisError> {
     let mut row = DestinationRow::new(id, name, columns, rename);
     for check in &mut checks.items {
@@ -496,18 +497,18 @@ pub(crate) fn bind_foreign_expressions(
         row.valid = true;
         expr.edit().walk(&mut row)?;
         if !row.valid {
-            failures.push(ForeignAlterProblem::expression());
+            report(context, ForeignAlterProblem::expression())?;
         }
     }
-    validate_generated_columns(columns, context, failures)?;
-    checks.merge_and_validate(failures);
+    validate_generated_columns(columns, context, report)?;
+    checks.merge_and_validate(context, report)?;
     Ok(())
 }
 
-fn validate_generated_columns(
+fn validate_generated_columns<C: ParseContext>(
     columns: &mut ColumnCollection,
-    context: &impl ParseContext,
-    failures: &mut Vec<ForeignAlterProblem>,
+    context: &mut C,
+    report: &mut impl FnMut(&mut C, ForeignAlterProblem) -> Result<(), AnalysisError>,
 ) -> Result<(), AnalysisError> {
     let mut invalid = Vec::new();
     for (name, column) in columns.named_columns() {
@@ -528,7 +529,7 @@ fn validate_generated_columns(
             .get_column_mut(&name)
             .expect("generated column")
             .reject_declaration();
-        failures.push(ForeignAlterProblem::generation(&name));
+        report(context, ForeignAlterProblem::generation(&name))?;
     }
     Ok(())
 }
@@ -921,13 +922,17 @@ impl ForeignChecks {
             );
         }
     }
-    fn merge_and_validate(&mut self, failures: &mut Vec<ForeignAlterProblem>) {
+    fn merge_and_validate<C: ParseContext>(
+        &mut self,
+        context: &mut C,
+        report: &mut impl FnMut(&mut C, ForeignAlterProblem) -> Result<(), AnalysisError>,
+    ) -> Result<(), AnalysisError> {
         let mut names = ConstraintNames::default();
         let mut duplicates = Vec::new();
         for index in 0..self.items.len() {
             let check = &self.items[index];
             if !check.can_apply() {
-                failures.push(ForeignAlterProblem::invalid_check(index + 1));
+                report(context, ForeignAlterProblem::invalid_check(index + 1))?;
                 continue;
             }
             if names.reserve(check.name()) {
@@ -939,7 +944,7 @@ impl ForeignChecks {
                     .any(|prior| prior.same_inherited_check(check))
             {
                 self.items[index].disallow();
-                failures.push(ForeignAlterProblem::conflicting_check(index + 1));
+                report(context, ForeignAlterProblem::conflicting_check(index + 1))?;
                 continue;
             }
             duplicates.push(index);
@@ -947,6 +952,7 @@ impl ForeignChecks {
         for index in duplicates.into_iter().rev() {
             self.items.remove(index);
         }
+        Ok(())
     }
 }
 

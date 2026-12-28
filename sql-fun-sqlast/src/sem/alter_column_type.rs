@@ -1,6 +1,9 @@
 //! Analyzed column type requests and assignment conversions, without catalog writes.
 
-use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
+use crate::sem::{
+    ForeignAction, ForeignAlterProblem,
+    create_foreign_table::{ActionResult, report_and_reject},
+};
 
 use crate::{
     ast::{
@@ -146,8 +149,9 @@ impl<'a> ColumnTypeScope<'a> {
 }
 impl AlterColumnType {
     pub(crate) fn stage_foreign(
-        columns: &mut ColumnCollection,
+        columns: &ColumnCollection,
         relation: &FullName,
+        target_name: &FullName,
         name: ColumnName,
         definition: &AstAlterDefinition,
         context: &mut impl ParseContext,
@@ -166,12 +170,19 @@ impl AlterColumnType {
             false,
         )?;
         if !change.is_valid() {
-            return Ok(Err(ForeignAlterProblem::type_change(&name)));
+            return report_and_reject(
+                context,
+                target_name,
+                ForeignAlterProblem::type_change(&name),
+            );
         }
-        let Some(column) = columns.get_column_mut(&name) else {
-            return Ok(Err(ForeignAlterProblem::missing_column(&name)));
-        };
-        column.apply_type_change(&change);
+        if columns.get_column_def(&name).is_none() {
+            return report_and_reject(
+                context,
+                target_name,
+                ForeignAlterProblem::missing_column(&name),
+            );
+        }
 
         Ok(Ok(ForeignAction::column_type(change)))
     }

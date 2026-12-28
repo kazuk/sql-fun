@@ -2551,6 +2551,13 @@ impl StatementNode {
 }
 
 #[cfg(test)]
+impl ColumnConstraint {
+    pub(crate) const fn test_primary_key() -> Self {
+        Self::PrimaryKey(None, None)
+    }
+}
+
+#[cfg(test)]
 impl TableConstraint {
     pub(crate) fn test_new(
         name: Option<&str>,
@@ -2565,6 +2572,11 @@ impl TableConstraint {
             order: Vec::new(),
             auto_increment: false,
         }
+    }
+
+    pub(crate) const fn test_with_auto_increment(mut self) -> Self {
+        self.auto_increment = true;
+        self
     }
 }
 

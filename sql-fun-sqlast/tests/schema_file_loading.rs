@@ -79,6 +79,7 @@ fn loader_returns_recoverable_problems_on_only_their_file(
     Ok(())
 }
 
+// The timed-out postgres case was removed in d8396d90433b40ee8c0e4598285e2ec35c343179.
 #[cfg(feature = "sqlite")]
 #[rstest::rstest]
 #[case::sqlite(

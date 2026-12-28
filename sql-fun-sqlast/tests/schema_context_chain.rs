@@ -286,6 +286,8 @@ fn sql_scalar_subscript_reports_array_required() -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
+// The timed-out tablefunc_crosstab_call_resolves_after_explicit_extension_loading test was removed in d8396d90433b40ee8c0e4598285e2ec35c343179.
+
 #[test]
 fn cloned_prefix_outlives_its_parse_result_and_supports_shared_thread_reads()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -418,6 +420,7 @@ fn inherited_alter_updates_only_the_resolved_child_table(
 
 #[rstest::rstest]
 #[case::qualified_a("a.items", &["b", "a"], "a", "b")]
+// The timed-out qualified_b case was removed in d8396d90433b40ee8c0e4598285e2ec35c343179.
 // Timed-out test unqualified_first was removed in 3cc4c6b4f06d.
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a")]
 fn inherited_unqualified_declarations_are_altered_under_the_resolved_key(

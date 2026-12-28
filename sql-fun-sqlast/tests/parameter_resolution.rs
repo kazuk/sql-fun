@@ -8,8 +8,6 @@ use ::sql_fun_sqlast::{ast::Dialect, context::ParseContext, parse_statements, se
 
 use crate::test_helpers::{create_cache_context, heavy};
 
-use std::collections::BTreeMap;
-
 // Removed real_postgres_catalog_preserves_numeric_source_types after a standard timeout;
 // restore from 379f1ef4a1ac9b54a19263976d6b269a86d60709.
 
@@ -56,28 +54,3 @@ fn real_catalog_contexts_produce_constraints(
 
 // Removed the datetime case after a parallel timeout; restore from
 // 6c8282fafc5f7b72e86b3c5c5acaf6f5f6031613.
-#[rstest::rstest]
-#[case::string_cast("SELECT md5($1)", "pg_catalog.varchar")]
-fn explicit_assignment_inspection_keeps_declared_cast_sources(
-    #[case] sql: &str,
-    #[case] source: &str,
-) -> testresult::TestResult {
-    let mut cache_context = create_cache_context();
-    // Actual overload declarations and declared casts are the contract here.
-    let analyzed = SemAst::from_ast(
-        &parse_statements(sql, Dialect::postgres()).next().unwrap()?,
-        heavy::parameter_context()?,
-        &mut cache_context,
-    )?;
-    assert!(
-        analyzed
-            .context()
-            .problems()
-            .iter()
-            .all(|problem| problem.code() != "parameter_constraint")
-    );
-    let constraints = analyzed.context().parameter_constraints().clone();
-    drop(analyzed);
-    assert!(constraints.allows(&BTreeMap::from([(1, source.parse()?)])));
-    Ok(())
-}

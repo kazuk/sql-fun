@@ -25,32 +25,20 @@ pub struct TextSearchConfigurationId(u64);
 #[derive(Clone, Debug)]
 pub struct TextSearchConfigurationDefinition {
     id: TextSearchConfigurationId,
-    protected: bool,
     mappings: MappingState,
 }
 
 impl TextSearchConfigurationDefinition {
-    pub(crate) fn for_snapshot(&self, name: &FullName, builtin: bool) -> Self {
-        let mut entry = self.clone();
-        entry.protected = builtin && *name == FullName::with_schema("pg_catalog", "simple");
-        entry
-    }
-
-    pub(crate) const fn is_protected(&self) -> bool {
-        self.protected
-    }
-
     /// Mapping facts retained for subsequent schema statements.
     pub const fn mappings(&self) -> &MappingState {
         &self.mappings
     }
 
-    pub(crate) const fn with_mappings(&self, mappings: MappingState) -> Self {
-        Self {
-            id: self.id,
-            protected: self.protected,
-            mappings,
-        }
+    pub(crate) const fn with_mappings(
+        id: TextSearchConfigurationId,
+        mappings: MappingState,
+    ) -> Self {
+        Self { id, mappings }
     }
 
     /// Stable across catalog layers until the configuration is removed.
@@ -286,7 +274,6 @@ fn finish_definition(
     }
     Ok(TextSearchConfigurationDefinition {
         id: TextSearchConfigurationId::allocate(),
-        protected: false,
         mappings,
     })
 }

@@ -2,41 +2,58 @@
 
 use crate::{
     context::ParseContext,
+    names::FullName,
     sem::{MappingState, TextSearchConfigurationDefinition, TextSearchConfigurationId},
 };
 
 /// A text search configuration installed under a separate catalog key.
 #[derive(Clone, Debug)]
-pub struct TextSearchConfiguration(TextSearchConfigurationDefinition);
+pub struct TextSearchConfiguration {
+    id: TextSearchConfigurationId,
+    protected: bool,
+    mappings: MappingState,
+}
 
 impl TextSearchConfiguration {
     pub(crate) fn from_definition(
         definition: &TextSearchConfigurationDefinition,
         _context: &impl ParseContext,
     ) -> Self {
-        Self(definition.clone())
+        Self {
+            id: definition.id(),
+            protected: false,
+            mappings: definition.mappings().clone(),
+        }
     }
 
     /// Identity of this creation across catalog layers and key changes.
     #[must_use]
     pub const fn id(&self) -> TextSearchConfigurationId {
-        self.0.id()
+        self.id
     }
 
     /// Ordered dictionary bindings retained for subsequent schema statements.
     #[must_use]
     pub const fn mappings(&self) -> &MappingState {
-        self.0.mappings()
+        &self.mappings
     }
 
     pub(crate) const fn is_protected(&self) -> bool {
-        self.0.is_protected()
+        self.protected
+    }
+
+    pub(crate) fn protect_snapshot(&mut self, name: &FullName, builtin: bool) {
+        self.protected = builtin && *name == FullName::with_schema("pg_catalog", "simple");
+    }
+
+    pub(crate) const fn preserve_protection(&mut self, previous: &Self) {
+        self.protected = previous.protected;
     }
 
     pub(crate) const fn with_mappings(
         &self,
         mappings: MappingState,
     ) -> TextSearchConfigurationDefinition {
-        self.0.with_mappings(mappings)
+        TextSearchConfigurationDefinition::with_mappings(self.id, mappings)
     }
 }

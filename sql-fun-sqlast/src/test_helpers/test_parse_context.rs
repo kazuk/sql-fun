@@ -775,9 +775,10 @@ impl crate::context::TextSearchConfigurationInfoWrite for TestParseContext {
         mut self,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
-        if let Some((name, _)) = self.text_search_configurations.by_id(definition.id()) {
+        if let Some((name, previous)) = self.text_search_configurations.by_id(definition.id()) {
             let name = name.clone();
-            let configuration = TextSearchConfiguration::from_definition(definition, &self);
+            let mut configuration = TextSearchConfiguration::from_definition(definition, &self);
+            configuration.preserve_protection(previous);
             self.text_search_configurations.insert(&name, configuration);
         }
         self

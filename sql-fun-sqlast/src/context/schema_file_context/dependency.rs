@@ -2293,6 +2293,7 @@ mod type_dependency_tests {
     }
 
     #[rstest::rstest]
+    // The timed-out table_restrict case was removed in c501e43ec943ccf810176bcd69ff8ef84e92d6a4.
     #[case::table_cascade("DROP TABLE public.t CASCADE")]
     #[case::explicit("DROP TRIGGER audit ON public.t")]
     // The timed-out type_cascade case was removed in ba42ed74b4328cb2b4d6fee367cb8ad8ad1336ec.
@@ -2352,6 +2353,8 @@ mod type_dependency_tests {
         assert_edge(&parent, &trigger, &target, DependencyKind::Normal);
         Ok(())
     }
+
+    // The timed-out routine_edge_removes_trigger_from_surviving_view test was removed in c501e43ec943ccf810176bcd69ff8ef84e92d6a4.
 
     #[test]
     fn trigger_replacement_refreshes_edges_after_rename() -> testresult::TestResult {

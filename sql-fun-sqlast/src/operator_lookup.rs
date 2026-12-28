@@ -462,7 +462,7 @@ mod test_search_registrations {
         Ok(())
     }
 
-    // Two timed-out operator lookup tests were removed in b25813ce90d663807bb74d7cdc7d6d56bb4601f7.
+    // Two timed-out operator lookup tests were removed in 326f13bbe04d6202952b1f9145b81526b2e13fe3.
 }
 
 impl<'a, C: ParseContext> OperatorLookupService<'a, C> {

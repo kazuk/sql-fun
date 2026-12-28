@@ -62,7 +62,7 @@ pub use self::{
     },
     foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite},
     frozen_base_context::FrozenBaseContext,
-    function_info::{FunctionInfoRead, FunctionInfoWrite},
+    function_info::{FunctionInfoRead, FunctionInfoWrite, RoutineId},
     index_info::IndexInfoRead,
     object_info::{ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead},
     operator_family_info::{

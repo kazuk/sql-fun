@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::{
     names::FullName,
     sem::{
@@ -5,6 +7,29 @@ use crate::{
         FunctionOverloadCollection, OverloadVariant,
     },
 };
+
+/// Identity of a routine overload in the selected catalog.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct RoutineId(u64);
+impl RoutineId {
+    /// Allocate an identity for one routine declaration in a catalog.
+    ///
+    /// IDs are process-local and should be retained for the lifetime of the declaration.
+    #[must_use]
+    pub fn allocate() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("routine identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return Self(previous),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
 
 /// get function definition
 pub trait FunctionInfoRead {
@@ -23,7 +48,9 @@ pub trait FunctionInfoRead {
     /// of aggregate/window classification and view row preservation.
     fn function_returns_set(&self, name: &FullName, overload: &OverloadVariant) -> bool;
 
-    /// get `CREATE FUNCTION` statement by function name
+    /// Get function overloads by name.
+    ///
+    /// Catalog providers must attach a stable routine ID to each overload.
     fn get_function_impl(&self, name: &FullName) -> Option<FunctionOverloadCollection>;
 }
 

@@ -2,7 +2,7 @@
 mod tests;
 
 use crate::{
-    context::{BaseParseContext, ParseContext},
+    context::{BaseParseContext, ParseContext, RoutineId},
     names::{ColumnName, FullName},
     sem::{
         ColumnCollection, CommonType, ExactFunction, OverloadVariant, PgBuiltInType, TypeReference,
@@ -162,6 +162,16 @@ impl FunctionOverloadCollection {
         Self {
             overloads: overloads.to_vec(),
         }
+    }
+
+    pub(crate) fn with_routine_id(&self, id: RoutineId) -> Self {
+        let overloads = self
+            .overloads
+            .iter()
+            .cloned()
+            .map(|overload| overload.with_routine_id(id))
+            .collect();
+        Self { overloads }
     }
 
     /// append item
@@ -678,6 +688,14 @@ impl FunctionOverloadCollection {
     ) -> Option<ExactFunction> {
         self.into_iter()
             .find(|overload| matches(&overload.identity_arguments()))
-            .map(|overload| ExactFunction::new(name, overload))
+            .map(|overload| {
+                ExactFunction::new(
+                    name,
+                    overload,
+                    overload
+                        .routine_id()
+                        .expect("catalog overload has no routine ID"),
+                )
+            })
     }
 }

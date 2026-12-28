@@ -266,6 +266,10 @@ Direct `analyze` and `test` inputs support this statement. Rendered SQL
 preserves the routine clauses, including explicit `NO` clauses, and the
 option names and values.
 
+A direct `DROP FOREIGN DATA WRAPPER` currently fails during statement analysis
+and does not remove the wrapper from the analysis catalog. See
+[#2044](https://github.com/kazuk/sql-fun/issues/2044).
+
 PostgreSQL [`DROP PROCEDURE`](statements/create-function.md#drop-procedure)
 removes selected overloads from subsequent analysis. A rejected target or
 dependency check leaves the entire list unchanged.
@@ -284,7 +288,9 @@ any extension that owns the wrapper.
 
 Direct `DROP FUNCTION` analysis does not yet check validator dependencies.
 It can allow a restricted drop or leave the wrapper and its servers in the
-catalog after a cascading drop. See [#1185](https://github.com/kazuk/sql-fun/issues/1185).
+catalog after a cascading drop. Describing a wrapper whose validator was
+removed this way causes the server to panic. See
+[#1185](https://github.com/kazuk/sql-fun/issues/1185).
 
 The default `RESTRICT` rejects removal when a view, materialized view, or
 index has a recorded dependency on the function overload. `CASCADE` removes

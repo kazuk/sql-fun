@@ -13421,7 +13421,7 @@
               ]
             },
             "DescribeForeignDataWrapperAttributes": {
-              "description": "Routine clauses and options of a foreign data wrapper.",
+              "description": "Installed routines and options of a foreign data wrapper.",
               "type": "object",
               "properties": {
                 "handler": {
@@ -13429,7 +13429,7 @@
                   "$ref": "#/$defs/DescribeFdwRoutine"
                 },
                 "validator": {
-                  "description": "Resolved validator name.",
+                  "description": "Current resolved validator name.",
                   "$ref": "#/$defs/DescribeFdwRoutine"
                 },
                 "options": {
@@ -13447,28 +13447,15 @@
               ]
             },
             "DescribeFdwRoutine": {
-              "description": "A wrapper routine clause.",
+              "description": "An installed wrapper routine.",
               "oneOf": [
                 {
-                  "description": "No clause was supplied.",
+                  "description": "No routine is installed.",
                   "type": "object",
                   "properties": {
                     "kind": {
                       "type": "string",
-                      "const": "omitted"
-                    }
-                  },
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "Explicit NO HANDLER or NO VALIDATOR.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "explicit_none"
+                      "const": "absent"
                     }
                   },
                   "required": [

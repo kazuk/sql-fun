@@ -384,6 +384,10 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::OwnershipInfoRead for $context {
+            fn routine_identity_by_id(&self, id: crate::context::RoutineId) -> Option<crate::sem::OwnershipIdentity> {
+                self.$catalog().routine_identity_by_id(id)
+            }
+
             fn large_object_privilege_declarations(
                 &self,
                 oid: u32,

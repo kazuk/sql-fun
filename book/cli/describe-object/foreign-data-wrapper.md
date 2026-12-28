@@ -6,10 +6,10 @@ For a PostgreSQL wrapper named `"My.W"`, copy the ID from
 database-wide. The encoded dot belongs to the name.
 
 In `definition.attributes.value`, a named handler preserves the identifiers
-as written, while a named validator gives the resolved function name.
+as written, while a named validator gives the function's current catalog name.
 Each `components` array keeps quoted names containing dots in a single entry.
-An omitted clause has kind `omitted`. An explicit `NO HANDLER` or
-`NO VALIDATOR` has kind `explicit_none`. Options retain declaration order
+A missing handler or validator has kind `absent`, whether the clause was
+omitted or explicitly specified as `NO`. Options retain declaration order
 and empty strings.
 
 The catalog does not retain CREATE or ALTER locations for wrappers.

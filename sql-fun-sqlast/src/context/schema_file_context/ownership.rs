@@ -2,8 +2,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Function, LargeObject, Role, Schema},
     context::{
-        FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead,
-        TableInfoRead, TypeInfoRead, ViewInfoRead,
+        FrozenCatalog, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, RoutineId,
+        SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -56,6 +56,10 @@ mod test_roles_are_retained_in_the_selected_catalog {
 }
 
 impl OwnershipInfoRead for SchemaCatalog {
+    fn routine_identity_by_id(&self, id: RoutineId) -> Option<OwnershipIdentity> {
+        self.functions.identity_by_id(id)
+    }
+
     fn large_object_privilege_declarations(&self, oid: u32) -> &[ObjectPrivilegeDeclaration] {
         self.large_objects.declarations(oid)
     }

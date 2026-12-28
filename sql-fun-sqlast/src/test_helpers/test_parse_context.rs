@@ -17,7 +17,7 @@ use crate::{
         ForeignTableInfoRead, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
         GetSourcePathWithSpanOpt, IndexInfoRead, MappingCatalog, MutSourcePathWithSpan,
         OperatorInfoRead, OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext,
-        ParserCatalog, RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite,
+        ParserCatalog, RoutineId, RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite,
         ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
         TextSearchParserDeletion, TextSearchTemplateDeletion, TransformCatalog,
         TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
@@ -1559,8 +1559,22 @@ impl TestParseContext {
         name: &FullName,
         overloads: &FunctionOverloadCollection,
     ) {
+        let mut bound = Vec::new();
+        for overload in overloads {
+            let mut existing_id = None;
+            if let Some(previous) = self.function_definitions.get(name) {
+                for candidate in previous {
+                    if candidate.identity_arguments() == overload.identity_arguments() {
+                        existing_id = candidate.routine_id();
+                        break;
+                    }
+                }
+            }
+            let id = existing_id.unwrap_or_else(RoutineId::allocate);
+            bound.push(overload.clone().with_routine_id(id));
+        }
         self.function_definitions
-            .insert(name.clone(), overloads.clone());
+            .insert(name.clone(), FunctionOverloadCollection::new(&bound));
     }
 
     pub(crate) fn setup_aggregate(&mut self, name: &str, overloads: &[OverloadVariant]) {
@@ -1694,6 +1708,21 @@ impl<Constraints: std::fmt::Debug> crate::context::RoleInfoRead for TestContext<
     }
 }
 impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestContext<Constraints> {
+    fn routine_identity_by_id(&self, id: RoutineId) -> Option<OwnershipIdentity> {
+        for (name, overloads) in &self.function_definitions {
+            for overload in overloads {
+                if overload.routine_id() == Some(id) {
+                    return Some(OwnershipIdentity::with_arguments(
+                        ObjectKind::FUNCTION,
+                        name,
+                        &overload.identity_arguments(),
+                    ));
+                }
+            }
+        }
+        None
+    }
+
     fn ownership_definitions(
         &self,
         kind: ObjectKind,

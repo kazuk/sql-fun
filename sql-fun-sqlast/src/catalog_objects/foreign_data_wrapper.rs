@@ -1,51 +1,62 @@
-#[cfg(test)]
-use crate::sem::OwnershipIdentity;
 use crate::{
     ast::FdwOption,
-    context::ParseContext,
+    context::{BaseParseContext, ParseContext, RoutineId},
     names::FullName,
-    sem::{CreateForeignDataWrapper, FdwRoutineBinding},
+    sem::CreateForeignDataWrapper,
 };
 
 /// An installed foreign data wrapper.
 #[derive(Debug, Clone)]
-pub struct ForeignDataWrapper(CreateForeignDataWrapper);
+pub struct ForeignDataWrapper {
+    name: String,
+    handler: Option<Vec<String>>,
+    validator: Option<RoutineId>,
+    options: Vec<FdwOption>,
+}
 
 impl ForeignDataWrapper {
     pub(crate) fn from_create_foreign_data_wrapper(
         dto: &CreateForeignDataWrapper,
         _context: &impl ParseContext,
     ) -> Self {
-        Self(dto.clone())
+        Self {
+            name: dto.name().to_owned(),
+            handler: dto.handler().map(<[String]>::to_vec),
+            validator: dto.validator_id(),
+            options: dto.options().to_vec(),
+        }
     }
 
     /// Returns the catalog name.
     pub fn name(&self) -> &str {
-        self.0.name()
+        &self.name
     }
 
-    /// Returns the handler name components.
+    /// Returns the opaque handler identifier.
     pub fn handler(&self) -> Option<&[String]> {
-        self.0.handler()
+        self.handler.as_deref()
     }
 
-    /// Returns the resolved validator name.
-    pub fn validator(&self) -> Option<&FullName> {
-        self.0.validator()
+    /// Returns the validator's current name in the selected catalog.
+    ///
+    /// Panics if a resolved validator is missing from that catalog.
+    pub fn validator(&self, context: &dyn BaseParseContext) -> Option<FullName> {
+        self.validator.map(|id| {
+            context
+                .routine_identity_by_id(id)
+                .expect("resolved validator missing from catalog")
+                .routine_name()
+                .clone()
+        })
     }
 
     #[cfg(test)]
-    pub(crate) fn validator_identity(&self) -> Option<&OwnershipIdentity> {
-        self.0.validator_identity()
-    }
-
-    /// Returns the routine bindings in declaration order.
-    pub fn routines(&self) -> &[FdwRoutineBinding] {
-        self.0.routines()
+    pub(crate) const fn validator_id(&self) -> Option<RoutineId> {
+        self.validator
     }
 
     /// Returns the wrapper options.
     pub fn options(&self) -> &[FdwOption] {
-        self.0.options()
+        &self.options
     }
 }

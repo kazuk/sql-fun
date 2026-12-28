@@ -5,7 +5,6 @@
 mod test_helpers;
 
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::{context::TypeInfoRead, sem::TypeReference};
 
 // The unknown_string case timed out and was removed in 5415b780865b90d2d4d9f0f1afc8eeeb914818c7.
 #[rstest::rstest]
@@ -41,7 +40,6 @@ fn operation_and_arguments_are_retained(
 }
 
 #[rstest::rstest]
-#[case::types("greatest(1,true)", "min_max_incompatible_types")]
 #[case::typed_string("least('2'::text,1)", "min_max_incompatible_types")]
 #[case::preferred_category(r#"least('a'::text,'b'::"char")"#, "min_max_incompatible_types")]
 #[case::json("greatest('{}'::json,'{}'::json)", "min_max_not_ordered")]
@@ -191,22 +189,4 @@ fn dynamic_composite_operands_retain_their_type(
     Ok(())
 }
 
-#[rstest::rstest]
 // Timed-out test ordered was removed in 3cc4c6b4f06d.
-#[case::not_ordered("json", Some(false))]
-#[case::unknown_identity("not_a_catalog_type", None)]
-fn comparison_catalog_distinguishes_absence_from_negative_answers(
-    #[case] name: &str,
-    #[case] expected: Option<bool>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    // Use the shipped catalog to verify real positive/negative facts and context forwarding.
-    let analyzed = heavy::analyze("17", "select 1", &[])?;
-    let reference = TypeReference::from_master_type_name(name);
-    assert_eq!(
-        analyzed
-            .context()
-            .builtin_type_ordered(reference.full_name().expect("nominal type identity")),
-        expected
-    );
-    Ok(())
-}

@@ -402,7 +402,6 @@ mod test_search_registrations {
         Ok(())
     }
 
-
     #[test]
     fn registration_keys_follow_schema_renames_without_mutating_the_parent()
     -> testresult::TestResult {
@@ -464,7 +463,6 @@ mod test_search_registrations {
     }
 
     // Two timed-out operator lookup tests were removed in b25813ce90d663807bb74d7cdc7d6d56bb4601f7.
-
 }
 
 impl<'a, C: ParseContext> OperatorLookupService<'a, C> {

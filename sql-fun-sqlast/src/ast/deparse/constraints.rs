@@ -212,7 +212,26 @@ impl TableConstraint {
         }
         Ok(())
     }
+}
 
+#[cfg(test)]
+mod test_emit_primary_auto_increment {
+    use crate::{
+        ast::{ColumnConstraint, Dialect, deparse::SqlWriter},
+        test_helpers::constraint,
+    };
+
+    #[test]
+    fn emits_inline_sqlite_autoincrement_primary_key() {
+        let value =
+            constraint(None, &[], ColumnConstraint::test_primary_key()).test_with_auto_increment();
+        let mut writer = SqlWriter::new(Dialect::sqlite());
+        value.emit_as_column(&mut writer).unwrap();
+        assert_eq!(writer.into_sql(), "PRIMARY KEY AUTOINCREMENT");
+    }
+}
+
+impl TableConstraint {
     fn emit_inline_primary_order(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.order.len() > 1 {
             return writer.invalid(
@@ -948,15 +967,6 @@ mod test_constraint_emit {
             render(&value, Dialect::postgres()).unwrap(),
             "CONSTRAINT \"unique constraint\" UNIQUE (\"second\", \"first\")"
         );
-    }
-
-    #[test]
-    fn emits_inline_sqlite_autoincrement_primary_key() {
-        let mut value = constraint(None, &[], ColumnConstraint::PrimaryKey(None, None));
-        value.auto_increment = true;
-        let mut writer = SqlWriter::new(Dialect::sqlite());
-        value.emit_as_column(&mut writer).unwrap();
-        assert_eq!(writer.sql, "PRIMARY KEY AUTOINCREMENT");
     }
 
     #[test]

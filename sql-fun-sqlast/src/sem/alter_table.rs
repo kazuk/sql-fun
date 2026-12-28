@@ -321,15 +321,7 @@ impl AlterTable {
         if self.analysis_rejected || self.is_no_op() || !self.passes.is_empty() {
             return Ok(());
         }
-        if self.addition_indexes.is_none() && self.implicit_indexes.is_empty() {
-            for command in &self.commands {
-                if let Some(constraint) = command.added_constraint() {
-                    for change in constraint.implicit_changes(&self.table)? {
-                        self.implicit_indexes.push(change.into_index());
-                    }
-                }
-            }
-        }
+        self.collect_implicit_indexes()?;
         let target = if let Some(id) = self.table_id() {
             context.get_table_by_id(id).map(|(_, table)| table)
         } else {
@@ -338,13 +330,24 @@ impl AlterTable {
         let Some(temporary) = target.map(Table::temporary) else {
             return Ok(());
         };
-        if let Some(indexes) = &mut self.addition_indexes {
-            for index in indexes {
-                self.analysis_rejected |= !index.bind_tablespace(temporary, context)?;
-            }
-        } else {
-            for index in &mut self.implicit_indexes {
-                self.analysis_rejected |= !index.bind_tablespace(temporary, context)?;
+        let indexes = self
+            .addition_indexes
+            .as_deref_mut()
+            .unwrap_or(&mut self.implicit_indexes);
+        for index in indexes {
+            self.analysis_rejected |= !index.bind_tablespace(temporary, context)?;
+        }
+        Ok(())
+    }
+
+    fn collect_implicit_indexes(&mut self) -> Result<(), AnalysisError> {
+        if self.addition_indexes.is_none() && self.implicit_indexes.is_empty() {
+            for command in &self.commands {
+                if let Some(constraint) = command.added_constraint() {
+                    for change in constraint.implicit_changes(&self.table)? {
+                        self.implicit_indexes.push(change.into_index());
+                    }
+                }
             }
         }
         Ok(())

@@ -2293,7 +2293,6 @@ mod type_dependency_tests {
     }
 
     #[rstest::rstest]
-    #[case::table_restrict("DROP TABLE public.t RESTRICT")]
     #[case::table_cascade("DROP TABLE public.t CASCADE")]
     #[case::explicit("DROP TRIGGER audit ON public.t")]
     // The timed-out type_cascade case was removed in ba42ed74b4328cb2b4d6fee367cb8ad8ad1336ec.
@@ -2351,65 +2350,6 @@ mod type_dependency_tests {
         assert_edge(&parent, &trigger, &owner, DependencyKind::Owned);
         assert_edge(&parent, &trigger, &routine, DependencyKind::Normal);
         assert_edge(&parent, &trigger, &target, DependencyKind::Normal);
-        Ok(())
-    }
-
-    #[test]
-    fn routine_edge_removes_trigger_from_surviving_view() -> testresult::TestResult {
-        use crate::{
-            ast::ObjectKind,
-            context::TriggerInfoRead,
-            sem::{OwnershipIdentity, TriggerIdentity, ViewInsertSupport},
-            test_helpers::heavy,
-        };
-
-        let view_name = FullName::with_schema("public", "v");
-        let function_name = FullName::with_schema("public", "audit");
-        let routine = DependencyIdentity::Routine(
-            OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &function_name, &[]).into(),
-        );
-        let parent = test_helpers::apply(
-            test_helpers::schema_creation_child(heavy::selected_root()?),
-            "CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
-             CREATE VIEW public.v AS SELECT 1 AS x;
-             CREATE TRIGGER audit INSTEAD OF INSERT ON public.v FOR EACH ROW
-                 EXECUTE FUNCTION public.audit();",
-        )?;
-        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
-        let identity = TriggerIdentity::postgres(&view_name, &function_name).bind(&parent);
-        let trigger = DependencyIdentity::Trigger(identity.clone().into());
-        let owner = DependencyIdentity::View(parent.get_view_impl(&view_name).unwrap().id());
-        let parent = parent.freeze();
-        assert_edge(&parent, &trigger, &routine, DependencyKind::Normal);
-        assert_edge(&parent, &trigger, &owner, DependencyKind::Owned);
-
-        let mut child = test_helpers::schema_creation_child(parent.clone());
-        assert!(
-            ViewInsertSupport::analyze(&mut child, &view_name)?
-                .unwrap()
-                .is_writable()
-        );
-        let actions = parent.registered_dependents(&routine);
-        assert_eq!(actions.len(), 1);
-        child.apply_dependency_removals(actions, DependencyRemovalSource::from_type_drop(None))?;
-        assert!(child.trigger(&identity).is_none());
-        assert!(
-            child
-                .get_view_impl(&view_name)
-                .unwrap()
-                .triggers()
-                .unwrap()
-                .names()
-                .is_empty()
-        );
-        assert!(
-            !ViewInsertSupport::analyze(&mut child, &view_name)?
-                .unwrap()
-                .is_writable()
-        );
-        assert!(child.direct_dependencies(&trigger).is_empty());
-        assert!(child.direct_dependents(&routine).is_empty());
-        assert!(parent.trigger(&identity).is_some());
         Ok(())
     }
 

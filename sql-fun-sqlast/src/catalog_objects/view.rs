@@ -8,8 +8,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, ColumnDefinition,
-        ColumnRename, ColumnRenamer, CreateTableAs, CreateView, IndexStorageChange, Kind,
-        ObjectPrivilegeDeclaration, OwnerSpecification, RelationRenamer, ReplicaIdentity,
+        ColumnRename, ColumnRenamer, CreateRule, CreateTableAs, CreateView, IndexStorageChange,
+        Kind, ObjectPrivilegeDeclaration, OwnerSpecification, RelationRenamer, ReplicaIdentity,
         ResultColumnCollection, RuleIdentity, RuleReferences, ScalarConstExpr, SelectStatement,
         SemAst, SemScalarExpr, SemanticVisitorMut, SourcePathWithSpan, TablespaceReference,
         TriggerReferences, ViewCheckOption, ViewColumnLineage, ViewOption, automatic_view_source,
@@ -75,6 +75,7 @@ struct OrdinaryView {
     rules: RuleReferences,
     alter_statements: Vec<AlterView>,
     owner: Option<OwnerSpecification>,
+    // Public DTO conversions can retain a declared kind distinct from the variant.
     materialized: bool,
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
 }
@@ -101,38 +102,38 @@ impl OrdinaryView {
         }
     }
 
-    pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+    const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
         self.creation_location.as_ref()
     }
 
-    pub fn alter_statements(&self) -> &[AlterView] {
+    fn alter_statements(&self) -> &[AlterView] {
         &self.alter_statements
     }
 
-    pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
+    fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
         &self.privilege_declarations
     }
 
-    pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
+    fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
         self.privilege_declarations.push(declaration.clone());
     }
 
-    pub(crate) fn relocate(&mut self, name: &FullName) {
+    fn relocate(&mut self, name: &FullName) {
         self.name.clone_from(name);
     }
 
-    pub(crate) fn rename_output(&mut self, rename: &ColumnRename) {
+    fn rename_output(&mut self, rename: &ColumnRename) {
         self.query.rename_view_output(rename);
         for (name, _) in &mut self.defaults {
             rename.rename_name(name);
         }
     }
 
-    pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
+    fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
         self.rename_column_with(rename, &mut ColumnRenamer::new(rename))
     }
 
-    pub(crate) fn rename_column_with(
+    fn rename_column_with(
         &mut self,
         rename: &ColumnRename,
         visitor: &mut impl SemanticVisitorMut,
@@ -145,11 +146,7 @@ impl OrdinaryView {
         Ok(())
     }
 
-    pub(crate) fn rename_relation(
-        &mut self,
-        old: &TableName,
-        new: &TableName,
-    ) -> Result<(), AnalysisError> {
+    fn rename_relation(&mut self, old: &TableName, new: &TableName) -> Result<(), AnalysisError> {
         let mut visitor = RelationRenamer::new(old, new);
         self.query.walk(&mut visitor)?;
         for (_, value) in &mut self.defaults {
@@ -158,41 +155,41 @@ impl OrdinaryView {
         Ok(())
     }
 
-    pub fn options(&self) -> &[ViewOption] {
+    fn options(&self) -> &[ViewOption] {
         &self.options
     }
 
-    pub const fn check_option(&self) -> ViewCheckOption {
+    const fn check_option(&self) -> ViewCheckOption {
         self.check_option
     }
 
-    pub(crate) fn walk_column_dependencies(
+    fn walk_column_dependencies(
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
         self.query.walk(visitor)
     }
 
-    pub(crate) fn column_defaults(&self) -> &[(ColumnName, SemScalarExpr)] {
+    fn column_defaults(&self) -> &[(ColumnName, SemScalarExpr)] {
         &self.defaults
     }
 
-    pub const fn query(&self) -> &SelectStatement {
+    const fn query(&self) -> &SelectStatement {
         &self.query
     }
 
-    pub const fn column_lineage(&self) -> &ViewColumnLineage {
+    const fn column_lineage(&self) -> &ViewColumnLineage {
         &self.lineage
     }
 
-    pub fn column_default(&self, column: &ColumnName) -> Option<&SemScalarExpr> {
+    fn column_default(&self, column: &ColumnName) -> Option<&SemScalarExpr> {
         self.defaults
             .iter()
             .find(|(name, _)| name == column)
             .map(|(_, value)| value)
     }
 
-    pub(crate) fn apply_column_default(&self, column: &mut ColumnDefinition) {
+    fn apply_column_default(&self, column: &mut ColumnDefinition) {
         if let Some(name) = column.name().as_ref()
             && let Some(value) = self.column_default(name)
         {
@@ -200,7 +197,7 @@ impl OrdinaryView {
         }
     }
 
-    pub(crate) fn change_column_default(
+    fn change_column_default(
         &mut self,
         name: &ColumnName,
         value: Option<&SemScalarExpr>,
@@ -218,19 +215,19 @@ impl OrdinaryView {
         Ok(())
     }
 
-    pub(crate) fn remove_column_default(&mut self, column: &ColumnName) {
+    fn remove_column_default(&mut self, column: &ColumnName) {
         self.defaults.retain(|(existing, _)| existing != column);
     }
 
-    pub(crate) const fn temporary(&self) -> bool {
+    const fn temporary(&self) -> bool {
         self.temporary
     }
 
-    pub(crate) const fn if_not_exists(&self) -> bool {
+    const fn if_not_exists(&self) -> bool {
         self.if_not_exists
     }
 
-    pub(crate) fn retain_relation_state(&mut self, previous: &Self) {
+    fn retain_relation_state(&mut self, previous: &Self) {
         self.privilege_declarations
             .clone_from(&previous.privilege_declarations);
         self.triggers = previous.triggers.clone();
@@ -240,55 +237,55 @@ impl OrdinaryView {
         self.alter_statements = previous.alter_statements.clone();
     }
 
-    pub const fn rules(&self) -> &RuleReferences {
+    const fn rules(&self) -> &RuleReferences {
         &self.rules
     }
 
-    pub(crate) fn associate_rule(&mut self, identity: &RuleIdentity) {
+    fn associate_rule(&mut self, identity: &RuleIdentity) {
         self.rules.associate(identity);
     }
 
-    pub(crate) fn dissociate_rule(&mut self, identity: &RuleIdentity) {
+    fn dissociate_rule(&mut self, identity: &RuleIdentity) {
         self.rules.dissociate(identity);
     }
 
-    pub const fn owner(&self) -> Option<&OwnerSpecification> {
+    const fn owner(&self) -> Option<&OwnerSpecification> {
         self.owner.as_ref()
     }
 
-    pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
+    fn change_owner(&mut self, owner: &OwnerSpecification) {
         self.owner = Some(owner.clone());
     }
 
-    pub const fn triggers(&self) -> &TriggerReferences {
+    const fn triggers(&self) -> &TriggerReferences {
         &self.triggers
     }
 
-    pub(crate) fn associate_trigger(&mut self, name: &FullName) {
+    fn associate_trigger(&mut self, name: &FullName) {
         self.triggers.associate(name);
     }
 
-    pub(crate) fn dissociate_trigger(&mut self, name: &FullName) {
+    fn dissociate_trigger(&mut self, name: &FullName) {
         self.triggers.dissociate(name);
     }
 
-    pub(crate) fn result_columns(&self) -> &ResultColumnCollection {
+    fn result_columns(&self) -> &ResultColumnCollection {
         self.query.result_columns()
     }
 
-    pub const fn name(&self) -> &FullName {
+    const fn name(&self) -> &FullName {
         &self.name
     }
 
-    pub fn get_column_def(&self, column_name: &ColumnName) -> Option<ColumnDefinition> {
+    fn get_column_def(&self, column_name: &ColumnName) -> Option<ColumnDefinition> {
         self.query.get_result_column_def(column_name)
     }
 
-    pub fn has_column(&self, column: &ColumnName) -> bool {
+    fn has_column(&self, column: &ColumnName) -> bool {
         self.query.has_column(column)
     }
 
-    pub fn apply_alter(
+    fn apply_alter(
         &mut self,
         _context: &mut impl ParseContext,
         alter_view: &AlterView,
@@ -305,11 +302,11 @@ impl OrdinaryView {
         Ok(true)
     }
 
-    pub const fn is_materialized(&self) -> bool {
+    const fn is_materialized(&self) -> bool {
         self.materialized
     }
 
-    pub(crate) fn apply_options(&mut self, change: &IndexStorageChange) {
+    fn apply_options(&mut self, change: &IndexStorageChange) {
         for parameter in change.parameters() {
             self.options.retain(|option| {
                 option.name() != parameter.name() || option.namespace() != parameter.namespace()
@@ -353,14 +350,16 @@ impl OrdinaryView {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct MaterializedView {
     if_not_exists: bool,
     name: FullName,
     query: Box<SemAst>,
+    // A CREATE TABLE AS DTO can also be passed to the public conversion.
     obj_type: Kind,
     access_method: Option<String>,
     tablespace: Option<String>,
+    // The creation-time reference remains distinct from the effective tablespace.
     resolved_tablespace: Option<TablespaceReference>,
     creation_location: Option<SourcePathWithSpan>,
     alter_statements: Vec<AlterView>,
@@ -368,6 +367,27 @@ struct MaterializedView {
     clustered_on: Option<String>,
     replica_identity: ReplicaIdentity,
     owner: Option<OwnerSpecification>,
+}
+
+// Include the retained declaration metadata in the existing debug representation.
+impl std::fmt::Debug for MaterializedView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MaterializedView")
+            .field("if_not_exists", &self.if_not_exists)
+            .field("name", &self.name)
+            .field("query", &self.query)
+            .field("obj_type", &self.obj_type)
+            .field("access_method", &self.access_method)
+            .field("tablespace", &self.tablespace)
+            .field("resolved_tablespace", &self.resolved_tablespace)
+            .field("creation_location", &self.creation_location)
+            .field("alter_statements", &self.alter_statements)
+            .field("privilege_declarations", &self.privilege_declarations)
+            .field("clustered_on", &self.clustered_on)
+            .field("replica_identity", &self.replica_identity)
+            .field("owner", &self.owner)
+            .finish()
+    }
 }
 
 impl MaterializedView {
@@ -617,11 +637,6 @@ impl View {
         self.ordinary_state().map(OrdinaryView::check_option)
     }
 
-    /// Whether the ordinary view's defining statement specified OR REPLACE.
-    pub fn ordinary_create_or_replace(&self) -> Option<bool> {
-        self.ordinary_state().map(|view| view.replace)
-    }
-
     /// Default declared on a column of an ordinary view.
     pub fn column_default(&self, column: &ColumnName) -> Option<&SemScalarExpr> {
         self.ordinary_state()?.column_default(column)
@@ -702,22 +717,6 @@ impl View {
         }
     }
 
-    /// Object kind recorded by the materialized view's creation statement.
-    pub fn materialized_declared_kind(&self) -> Option<Kind> {
-        match &self.definition {
-            ViewDefinition::View(_) => None,
-            ViewDefinition::MaterializedView(view) => Some(view.obj_type),
-        }
-    }
-
-    /// Tablespace reference resolved when the materialized view was created.
-    pub fn materialized_creation_tablespace(&self) -> Option<&TablespaceReference> {
-        match &self.definition {
-            ViewDefinition::View(_) => None,
-            ViewDefinition::MaterializedView(view) => view.resolved_tablespace.as_ref(),
-        }
-    }
-
     /// Retained query that defines the view.
     #[must_use]
     pub fn query(&self) -> &SelectStatement {
@@ -788,19 +787,35 @@ impl View {
         }
     }
 
-    pub(crate) fn with_rule_query(&self, query: &SelectStatement) -> Option<CreateView> {
-        if let ViewDefinition::View(view) = &self.definition {
-            Some(
-                CreateView::new(view.name(), query, view.is_materialized())
-                    .with_temporary(view.temporary())
-                    .with_if_not_exists(view.if_not_exists())
-                    .with_replace(true)
-                    .with_options(view.options(), view.check_option())
-                    .with_creation_location(view.creation_location()),
-            )
-        } else {
-            None
-        }
+    pub(crate) fn replace_select_rule(&self, rule: &CreateRule) -> Option<Self> {
+        let query = rule.actions().first()?.select_statement()?;
+        self.replace_query(query, rule.select_lineage())
+    }
+
+    pub(crate) fn replace_query(
+        &self,
+        query: &SelectStatement,
+        lineage: Option<&ViewColumnLineage>,
+    ) -> Option<Self> {
+        let mut replacement = self.clone();
+        let ViewDefinition::View(view) = &mut replacement.definition else {
+            return None;
+        };
+        view.query.clone_from(query);
+        view.lineage = lineage
+            .cloned()
+            .unwrap_or_else(|| ViewColumnLineage::from_query(query));
+        view.replace = true;
+        Some(replacement)
+    }
+
+    pub(crate) fn rule_creation_flags(&self) -> Option<(bool, bool, bool)> {
+        let view = self.ordinary_state()?;
+        Some((
+            view.temporary(),
+            view.if_not_exists(),
+            view.is_materialized(),
+        ))
     }
 
     /// Rule links of an ordinary view; materialized views cannot own user rules.

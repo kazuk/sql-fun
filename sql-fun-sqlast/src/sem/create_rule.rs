@@ -331,6 +331,10 @@ impl CreateRule {
     pub(crate) fn retain_select_lineage(&mut self, lineage: &ViewColumnLineage) {
         self.select_lineage = Some(lineage.clone());
     }
+
+    pub(crate) const fn select_lineage(&self) -> Option<&ViewColumnLineage> {
+        self.select_lineage.as_ref()
+    }
     pub(crate) fn for_registration(&self, identity: RuleIdentity) -> Self {
         Self {
             identity,
@@ -497,24 +501,13 @@ impl CreateRule {
             let Some(id) = self.identity.view_id() else {
                 return AnalysisError::raise_unexpected_none("SELECT rule owning view");
             };
-            let Some((_, view)) = context.get_view_by_id(id) else {
+            if context.get_view_by_id(id).is_none() {
                 context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
                     &target,
                 )))?;
                 return Ok(context);
-            };
-            let query = self.actions[0]
-                .select_statement()
-                .expect("validated SELECT rule action");
-            let view = view
-                .with_rule_query(query)
-                .expect("validated ordinary view");
-            let view = if let Some(lineage) = &self.select_lineage {
-                view.with_column_lineage(lineage)
-            } else {
-                view
-            };
-            let context = context.apply_create_view(&view)?;
+            }
+            let context = context.apply_select_rule_to_view(self)?;
             context.associate_rule(&target, &self.identity)?
         } else {
             context

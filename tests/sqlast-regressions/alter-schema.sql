@@ -1,7 +1,10 @@
 CREATE SCHEMA columnar;
 CREATE TABLE columnar.items(id integer NOT NULL);
+CREATE TABLE columnar.replacement(id integer);
+CREATE VIEW columnar.v AS SELECT id FROM columnar.items;
 CREATE UNIQUE INDEX items_ix ON columnar.items(id);
 CREATE COLLATION columnar.c (locale = 'C');
 ALTER SCHEMA columnar RENAME TO stage;
 ALTER SCHEMA stage RENAME TO columnar_internal;
 CREATE SCHEMA columnar;
+CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO columnar_internal.v DO INSTEAD SELECT id FROM columnar_internal.replacement;

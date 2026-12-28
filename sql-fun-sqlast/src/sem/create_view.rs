@@ -36,11 +36,6 @@ impl CreateView {
         self.creation_location.as_ref()
     }
 
-    pub(crate) fn with_creation_location(mut self, location: Option<&SourcePathWithSpan>) -> Self {
-        self.creation_location = location.cloned();
-        self
-    }
-
     /// View options from its defining declaration.
     pub fn options(&self) -> &[ViewOption] {
         &self.options

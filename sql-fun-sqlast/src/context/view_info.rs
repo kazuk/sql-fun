@@ -5,8 +5,8 @@ use crate::{
     context::dependency::{DependencyIdentity, DependencyRegistration},
     names::FullName,
     sem::{
-        AlterView, AnalysisError, CreateTableAs, CreateView, DropView, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
+        AlterView, AnalysisError, CreateRule, CreateTableAs, CreateView, DropView,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
     },
 };
 
@@ -93,6 +93,9 @@ where
 
     /// apply `create view` to current schema
     fn apply_create_view(self, create_view: &CreateView) -> Result<Self, AnalysisError>;
+
+    /// Apply the defining-query update of an analyzed SELECT rule.
+    fn apply_select_rule_to_view(self, rule: &CreateRule) -> Result<Self, AnalysisError>;
 
     /// apply `create table as` statement to current schema
     fn apply_create_table_as(

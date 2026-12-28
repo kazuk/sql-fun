@@ -20,6 +20,11 @@
     "expected": {"diagnostics": [], "columns": [{"name": "id", "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false}, "nullability": "not_null"}]}
   },
   {
+    "name": "view_rule_replacement_after_rename",
+    "sql": "SELECT id FROM columnar_internal.v",
+    "expected": {"diagnostics": [], "columns": [{"name": "id", "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false}, "nullability": "nullable"}]}
+  },
+  {
     "name": "old_name_starts_empty",
     "sql": "SELECT 1 AS result FROM columnar.items",
     "expected": {"diagnostics": ["relation_not_found"], "columns": [{"name": "result", "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false}, "nullability": "not_null"}]}

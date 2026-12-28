@@ -1377,7 +1377,7 @@ async fn describe_text_search_template_by_listed_id() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn describe_schema_inline_elements_and_membership() {
+async fn describe_schema_and_membership() {
     let project = trigger_project();
     let request = project.rpc_request(
         r"
@@ -1414,37 +1414,12 @@ async fn describe_schema_inline_elements_and_membership() {
         result["dependencies"]["value"][0]["resource_id"],
         "extension:sample"
     );
-    let children = &result["definition"]["children"];
-    assert_eq!(children["status"], "partial", "{reply}");
-    let elements = children["value"].as_array().unwrap();
-    assert_eq!(elements.len(), 6, "{reply}");
-    assert_eq!(elements[0]["kind"], "table");
-    assert_eq!(elements[1]["kind"], "unknown");
-    assert_eq!(elements[2]["kind"], "view");
-    assert_eq!(elements[3]["kind"], "index");
-    assert_eq!(elements[4]["kind"], "trigger");
-    assert_eq!(elements[5]["kind"], "privileges");
-    assert_eq!(
-        elements[2]["value"],
-        ::serde_json::json!(["bundle", "visible"]),
-        "{reply}"
+    assert_eq!(result["definition"]["children"]["status"], "absent");
+    assert!(
+        result["definition"]["attributes"]["value"]
+            .get("if_not_exists")
+            .is_none()
     );
-    assert_eq!(
-        elements[3]["value"],
-        ::serde_json::json!(["bundle", "ix"]),
-        "{reply}"
-    );
-    assert_eq!(
-        elements[4]["value"]["name"],
-        ::serde_json::json!(["bundle", "audit"]),
-        "{reply}"
-    );
-    assert_eq!(
-        elements[4]["value"]["relation"],
-        ::serde_json::json!(["bundle", "entries"]),
-        "{reply}"
-    );
-    assert_eq!(elements[5]["value"]["privileges"][0]["name"], "select");
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
@@ -1484,6 +1459,34 @@ async fn describe_schema_removed_comments_mask_the_parent() {
             );
         }
     }
+    let renamed_request = project.rpc_request(
+        r#"CREATE SCHEMA "old.name"; COMMENT ON SCHEMA "old.name" IS 'renamed comment';
+           ALTER SCHEMA "old.name" RENAME TO "new.name";"#,
+    );
+    let renamed = connection
+        .rpc("initialize_schema_context", &renamed_request)
+        .await;
+    let renamed_context = &renamed["result"]["context_handle"];
+    let reply = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle": renamed_context, "resource_id": "schema:new%2Ename"
+            }),
+        )
+        .await;
+    let attrs = &reply["result"]["definition"]["attributes"]["value"];
+    assert_eq!(attrs["name"], "new.name", "{reply}");
+    assert_eq!(attrs["comment"], "renamed comment", "{reply}");
+    let old = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle": renamed_context, "resource_id": "schema:old%2Ename"
+            }),
+        )
+        .await;
+    assert_eq!(old["error"]["code"], -32054, "{old}");
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
@@ -1537,24 +1540,18 @@ async fn describe_schema_by_listed_id() {
         let definition = &result["definition"];
         assert_eq!(definition["kind"], "Schema");
         let attrs = &definition["attributes"]["value"];
-        let children = &definition["children"]["value"];
+        assert_eq!(definition["children"]["status"], "absent");
+        assert!(attrs.get("if_not_exists").is_none());
         if source == base {
             assert_eq!(id, "schema:My%2ESchema");
             assert_eq!(attrs["name"], "My.Schema");
-            assert_eq!(attrs["if_not_exists"], true);
             assert!(attrs["owner"].is_null());
-            assert_eq!(children, &::serde_json::json!([]));
         } else {
             assert_eq!(id, "schema:my%2Eschema");
             assert_eq!(attrs["name"], "my.schema");
             assert_eq!(attrs["comment"], "sample");
-            assert_eq!(attrs["if_not_exists"], false);
             assert_eq!(attrs["owner"]["kind"], "session");
             assert_eq!(attrs["privileges"].as_array().unwrap().len(), 1);
-            assert_eq!(
-                children,
-                &::serde_json::json!([{"kind":"table","value":["entries"]},{"kind":"sequence","value":["counter"]}])
-            );
         }
         let parent_reply = connection
             .rpc(

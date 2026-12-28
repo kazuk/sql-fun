@@ -2961,7 +2961,7 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        let schema = Schema::from_create_schema(create_schema.clone(), &self);
+        let schema = Schema::from_create_schema(create_schema, &self);
         self.inner.catalog.schemas.insert(name, Some(schema));
         let identity =
             OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));

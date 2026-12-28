@@ -1,6 +1,7 @@
 use crate::{
     ast::ObjectKind,
     catalog_objects::{Function, Role, Schema},
+    context::RoutineId,
     names::FullName,
     sem::{ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnershipIdentity},
 };
@@ -46,6 +47,11 @@ pub trait OwnershipInfoRead {
 
     /// Retained schema DDL by exact global schema name.
     fn schema_definition(&self, _name: &str) -> Option<&Schema> {
+        None
+    }
+
+    /// Return the current identity of a visible routine overload.
+    fn routine_identity_by_id(&self, _id: RoutineId) -> Option<OwnershipIdentity> {
         None
     }
 

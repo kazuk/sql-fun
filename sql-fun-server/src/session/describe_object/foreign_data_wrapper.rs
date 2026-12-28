@@ -7,7 +7,6 @@ use crate::{
         resource_id::name_order,
     },
 };
-use ::sql_fun_core::analysis_problem::FdwRoutineKind;
 use ::sql_fun_server_api::payloads::{
     DescribeFdwOption, DescribeFdwRoutine, DescribeForeignDataWrapperAttributes, DescribeLocation,
     DescribeMetadata, DescribeReference,
@@ -40,24 +39,6 @@ impl<'a> ForeignDataWrapperTarget<'a> {
     }
 }
 
-impl ForeignDataWrapperTarget<'_> {
-    fn clause(&self, kind: FdwRoutineKind, name: Option<Vec<String>>) -> DescribeFdwRoutine {
-        if let Some(parts) = name {
-            return DescribeFdwRoutine::named(parts);
-        }
-        if self
-            .wrapper
-            .routines()
-            .iter()
-            .any(|binding| binding.kind() == kind)
-        {
-            DescribeFdwRoutine::explicit_none()
-        } else {
-            DescribeFdwRoutine::omitted()
-        }
-    }
-}
-
 impl DescribeTarget for ForeignDataWrapperTarget<'_> {
     type Attributes = DescribeForeignDataWrapperAttributes;
     type Children = ();
@@ -72,8 +53,8 @@ impl DescribeTarget for ForeignDataWrapperTarget<'_> {
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let handler = self.wrapper.handler().map(<[String]>::to_vec);
-        let validator = self.wrapper.validator().map(|name| {
-            let (catalog, schema, local) = name_order(name);
+        let validator = self.wrapper.validator(self.catalog).map(|name| {
+            let (catalog, schema, local) = name_order(&name);
             [catalog, schema, Some(local)]
                 .into_iter()
                 .flatten()
@@ -90,8 +71,8 @@ impl DescribeTarget for ForeignDataWrapperTarget<'_> {
             .collect();
         Ok(DescribeMetadata::Present(
             DescribeForeignDataWrapperAttributes::new(
-                self.clause(FdwRoutineKind::Handler, handler),
-                self.clause(FdwRoutineKind::Validator, validator),
+                handler.map_or_else(DescribeFdwRoutine::absent, DescribeFdwRoutine::named),
+                validator.map_or_else(DescribeFdwRoutine::absent, DescribeFdwRoutine::named),
                 options,
             ),
         ))

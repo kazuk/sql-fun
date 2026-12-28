@@ -1,7 +1,7 @@
 //! Installed functions and procedures.
 use crate::{
     ast::ObjectKind,
-    context::ParseContext,
+    context::{ParseContext, RoutineId},
     names::FullName,
     sem::{
         AggregateSupport, AlterFunction, AnalysisError, ArgumentBindingCollection,
@@ -84,6 +84,11 @@ impl Function {
             replace: definition.replace(),
             outcome: definition.outcome().clone(),
         }
+    }
+
+    pub(crate) fn with_routine_id(mut self, id: RoutineId) -> Self {
+        self.overloads = self.overloads.with_routine_id(id);
+        self
     }
 
     pub(crate) fn split_definitions(&self) -> Vec<Self> {

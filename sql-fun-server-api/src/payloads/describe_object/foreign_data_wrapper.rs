@@ -29,13 +29,13 @@ impl
     }
 }
 
-/// Routine clauses and options of a foreign data wrapper.
+/// Installed routines and options of a foreign data wrapper.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
 pub struct DescribeForeignDataWrapperAttributes {
     /// Written callback name without routine lookup.
     handler: DescribeFdwRoutine,
-    /// Resolved validator name.
+    /// Current resolved validator name.
     validator: DescribeFdwRoutine,
     /// Declared options in source order.
     options: Vec<DescribeFdwOption>,
@@ -57,15 +57,13 @@ impl DescribeForeignDataWrapperAttributes {
     }
 }
 
-/// A wrapper routine clause.
+/// An installed wrapper routine.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(tag = "kind", content = "components", rename_all = "snake_case")]
 pub enum DescribeFdwRoutine {
-    /// No clause was supplied.
-    Omitted,
-    /// Explicit NO HANDLER or NO VALIDATOR.
-    ExplicitNone,
+    /// No routine is installed.
+    Absent,
     /// Logical identifiers in qualification order.
     Named(Vec<String>),
 }
@@ -77,16 +75,10 @@ impl DescribeFdwRoutine {
         Self::Named(components)
     }
 
-    /// Represent an explicit NO HANDLER or NO VALIDATOR clause.
+    /// Represent an absent routine.
     #[must_use]
-    pub const fn explicit_none() -> Self {
-        Self::ExplicitNone
-    }
-
-    /// Represent an omitted routine clause.
-    #[must_use]
-    pub const fn omitted() -> Self {
-        Self::Omitted
+    pub const fn absent() -> Self {
+        Self::Absent
     }
 }
 

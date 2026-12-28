@@ -3,12 +3,12 @@ mod parse_util;
 use self::parse_util::{deserialize_braced_list, deserialize_braced_list_opt};
 use crate::{
     catalog_objects::Function,
-    context::{base_context::aggregate_info::builtin_aggregate, type_info::TypeMap},
+    context::{RoutineId, base_context::aggregate_info::builtin_aggregate, type_info::TypeMap},
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, ColumnCollection, ColumnDefinition, CompositeFieldCollection,
         CreateCompositeType, CreateFunction, FunctionOverloadCollection, FunctionParam,
-        OverloadVariant, TypeDefinition, TypeReference,
+        OverloadVariant, OwnershipIdentity, TypeDefinition, TypeReference,
     },
 };
 use std::{collections::HashMap, fs::File, io::BufReader, path::Path};
@@ -29,6 +29,8 @@ struct PgOverloadDefinition {
 
 #[derive(Debug, serde::Deserialize)]
 struct PgFunctionProto {
+    #[serde(skip, default = "RoutineId::allocate")]
+    id: RoutineId,
     args: Vec<String>,
     ret: String,
     is_strict: bool,
@@ -72,7 +74,7 @@ impl PgFunctionProto {
                 CreateCompositeType::from_fields(&fields),
             ));
         }
-        OverloadVariant::new(&Some(result), &params, self.is_strict, false)
+        OverloadVariant::new(&Some(result), &params, self.is_strict, false).with_routine_id(self.id)
     }
 }
 
@@ -179,7 +181,7 @@ impl PgFunctionProto {
 
 #[cfg(test)]
 mod test_function_properties {
-    use crate::context::base_context::builtin_fun::PgFunctionProto;
+    use crate::context::{RoutineId, base_context::builtin_fun::PgFunctionProto};
 
     #[rstest::rstest]
     #[case::scalar("f", false, true)]
@@ -192,6 +194,7 @@ mod test_function_properties {
         #[case] preserves_rows: bool,
     ) {
         let definition = PgFunctionProto {
+            id: RoutineId::allocate(),
             args: vec!["int4".to_owned()],
             ret: "int4".to_owned(),
             is_strict: false,
@@ -366,6 +369,7 @@ impl<'a> Iterator for PgFunctionArgIter<'a> {
 pub struct PgBuiltInFunctions {
     function_by_name: HashMap<String, Vec<PgFunctionProto>>,
     function_details: HashMap<String, Vec<PgFunctionDetail>>,
+    routine_names: HashMap<RoutineId, String>,
 }
 
 impl PgBuiltInFunctions {
@@ -455,6 +459,14 @@ impl PgBuiltInFunctions {
             .into_iter()
             .map(|v| (v.name, v.overloads.into_iter().map(|v| v.proto).collect()))
             .collect();
+        let routine_names = function_by_name
+            .iter()
+            .flat_map(|(name, overloads)| {
+                overloads
+                    .iter()
+                    .map(move |overload| (overload.id, name.clone()))
+            })
+            .collect();
         let function_details: Vec<PgFunctionDetail> =
             serde_json::from_reader(BufReader::new(File::open(details_path)?))?;
         let mut details_by_name: HashMap<String, Vec<PgFunctionDetail>> = HashMap::new();
@@ -467,7 +479,27 @@ impl PgBuiltInFunctions {
         Ok(Self {
             function_by_name,
             function_details: details_by_name,
+            routine_names,
         })
+    }
+
+    pub(super) fn routine_identity_by_id(
+        &self,
+        id: RoutineId,
+        types: &TypeMap,
+    ) -> Option<OwnershipIdentity> {
+        let name = FullName::with_schema("pg_catalog", self.routine_names.get(&id)?);
+        let function = self.find_function_by_name(&name, types)?;
+        let definition = function
+            .split_definitions()
+            .into_iter()
+            .find(|definition| {
+                definition
+                    .overloads()
+                    .get_at(0)
+                    .is_some_and(|overload| overload.routine_id() == Some(id))
+            })?;
+        Some(definition.ownership_identity(&name))
     }
 
     #[tracing::instrument(skip(self))]

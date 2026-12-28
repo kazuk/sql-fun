@@ -156,7 +156,7 @@ mod test_wrapper_catalog {
             .deleted(&key)
             .unwrap();
         assert_eq!(entry.id, old);
-        assert!(entry.definition.validator_identity().is_some());
+        assert!(entry.definition.validator_id().is_some());
         let location = source.as_ref().unwrap();
         assert_eq!(location.source_path(), std::path::Path::new("creation.sql"));
         assert_eq!(location.span().offset(), "-- drop\n".len());

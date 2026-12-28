@@ -29,7 +29,7 @@ use std::{
 };
 
 use crate::{
-    context::ParseContext,
+    context::{ParseContext, RoutineId},
     names::ColumnName,
     sem::{
         ColumnCollection, ColumnDefinition, CommonType, CreateCompositeType, OwnershipIdentity,
@@ -132,6 +132,8 @@ pub struct OverloadVariant {
     declaration_arguments: Option<Vec<Option<TypeReference>>>,
     #[serde(skip)]
     routine_identity: Option<std::sync::Arc<OwnershipIdentity>>,
+    #[serde(skip)]
+    routine_id: Option<RoutineId>,
 }
 
 // The selected declaration is local analysis provenance. The overload's
@@ -265,6 +267,17 @@ impl OverloadVariant {
         }
     }
 
+    /// Attach the identity of this overload in its catalog.
+    #[must_use]
+    pub const fn with_routine_id(mut self, id: RoutineId) -> Self {
+        self.routine_id = Some(id);
+        self
+    }
+
+    pub(crate) const fn routine_id(&self) -> Option<RoutineId> {
+        self.routine_id
+    }
+
     pub(crate) fn with_routine_identity(mut self, identity: OwnershipIdentity) -> Self {
         if identity.arguments().is_some_and(|arguments| {
             arguments
@@ -287,6 +300,7 @@ impl OverloadVariant {
     }
 
     fn retain_declaration(&mut self, declaration: &Self) {
+        self.routine_id = declaration.routine_id;
         if self.params != declaration.params {
             self.declaration_arguments = Some(declaration.declaration_arguments().into_owned());
         }
@@ -342,6 +356,7 @@ impl OverloadVariant {
             returns_not_null,
             declaration_arguments: None,
             routine_identity: None,
+            routine_id: None,
         }
     }
 
@@ -576,17 +591,23 @@ impl OverloadVariant {
 
 /// A resolved routine name and its exact overload.
 #[derive(Clone, Debug)]
-pub struct ExactFunction(FullName, OverloadVariant);
+pub struct ExactFunction(FullName, OverloadVariant, RoutineId);
 
 impl ExactFunction {
-    pub(crate) fn new(name: &FullName, overload: &OverloadVariant) -> Self {
-        Self(name.clone(), overload.clone())
+    pub(crate) fn new(name: &FullName, overload: &OverloadVariant, id: RoutineId) -> Self {
+        Self(name.clone(), overload.clone(), id)
     }
 
     /// Qualified routine name.
     #[must_use]
     pub const fn name(&self) -> &FullName {
         &self.0
+    }
+
+    /// Identity of the selected catalog routine.
+    #[must_use]
+    pub const fn routine_id(&self) -> RoutineId {
+        self.2
     }
 
     /// Matching overload.

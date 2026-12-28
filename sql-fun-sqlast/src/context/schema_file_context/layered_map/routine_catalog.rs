@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Function,
     context::{
-        FrozenBaseContext, OwnershipInfoRead,
+        FrozenBaseContext, OwnershipInfoRead, RoutineId,
         dependency::DependencyRemovalSource,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
@@ -11,29 +11,7 @@ use crate::{
     names::FullName,
     sem::{AnalysisError, OwnershipIdentity, RemovalCause, SourcePathWithSpan, TypeReference},
 };
-use std::{
-    collections::HashMap,
-    fmt,
-    sync::atomic::{AtomicU64, Ordering},
-};
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct RoutineId(u64);
-impl RoutineId {
-    fn allocate() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut current = NEXT.load(Ordering::Relaxed);
-        loop {
-            let next = current
-                .checked_add(1)
-                .expect("routine identity counter exhausted");
-            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
-                Err(observed) => current = observed,
-            }
-        }
-    }
-}
+use std::{collections::HashMap, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct RoutineKey(OwnershipIdentity);
@@ -187,14 +165,31 @@ impl RoutineCatalog {
     pub(in crate::context) fn insert(&mut self, name: &FullName, definition: &Function) {
         for definition in definition.split_definitions() {
             let key = RoutineKey(definition.ownership_identity(name));
-            let id = self
-                .map
-                .get(&key)
-                .map_or_else(RoutineId::allocate, IdentifiedDefinition::identity);
+            let id = self.insertion_id(&key, &definition);
             self.map.insert(&key, RoutineEntry { id, definition });
             self.add(&key, id);
         }
     }
+    fn insertion_id(&self, key: &RoutineKey, definition: &Function) -> RoutineId {
+        if let Some(entry) = self.map.get(key) {
+            return entry.identity();
+        }
+        if !self.has_binding(key) {
+            if let Some(overload) = definition.overloads().get_at(0)
+                && let Some(id) = overload.routine_id()
+            {
+                return id;
+            }
+            if let Some(builtin) = self.base().exact_routine_definition(&key.0)
+                && let Some(overload) = builtin.overloads().get_at(0)
+                && let Some(id) = overload.routine_id()
+            {
+                return id;
+            }
+        }
+        RoutineId::allocate()
+    }
+
     pub(in crate::context) fn move_binding(
         &mut self,
         from: &OwnershipIdentity,
@@ -259,6 +254,19 @@ impl RoutineCatalog {
                 Some(Slot::Masked | Slot::Dropped(..))
             )
     }
+    pub(in crate::context) fn identity_by_id(&self, id: RoutineId) -> Option<OwnershipIdentity> {
+        if let Some((key, _)) = self.map.by_id(id) {
+            return Some(key.0.clone());
+        }
+        let identity = self.base().routine_identity_by_id(id)?;
+        let key = RoutineKey(identity.clone());
+        if self.has_binding(&key) {
+            None
+        } else {
+            Some(identity)
+        }
+    }
+
     pub(in crate::context) fn definitions(&self, name: &FullName) -> Vec<Function> {
         let mut result = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -270,7 +278,7 @@ impl RoutineCatalog {
                         && let Some((key, entry)) = self.map.by_id(id)
                         && key.0.routine_name() == name
                     {
-                        result.push(entry.definition.clone());
+                        result.push(entry.definition.clone().with_routine_id(id));
                     }
                 }
             }

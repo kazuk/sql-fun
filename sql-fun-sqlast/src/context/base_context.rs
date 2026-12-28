@@ -29,7 +29,7 @@ use crate::{
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
-        IndexInfoRead, OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor,
+        IndexInfoRead, OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor, RoutineId,
         SearchPathRead, SequenceInfoRead, TableInfoRead, TextSearchParserDeletion,
         TextSearchTemplateDeletion, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
@@ -1031,6 +1031,10 @@ impl crate::context::RoleInfoRead for BaseContext {
     }
 }
 impl crate::context::OwnershipInfoRead for BaseContext {
+    fn routine_identity_by_id(&self, id: RoutineId) -> Option<OwnershipIdentity> {
+        self.functions.routine_identity_by_id(id, &self.types)
+    }
+
     fn schema_definition(&self, name: &str) -> Option<&Schema> {
         self.bootstrap_schemas.get(name)
     }

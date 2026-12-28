@@ -9,7 +9,7 @@ use ::sql_fun_core::analysis_problem::{
 use crate::{
     AstAndContextPair,
     ast::{FdwOption, FdwRoutineClause, ForeignDataWrapper, ObjectKind},
-    context::ParseContext,
+    context::{ParseContext, RoutineId},
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, SemAst, SemanticVisitor,
@@ -40,17 +40,14 @@ impl CreateForeignDataWrapper {
         self.routines.handler()
     }
 
-    /// Resolved validator with input types `text[], oid`.
-    #[must_use]
-    pub fn validator(&self) -> Option<&FullName> {
-        self.validator_identity()
-            .map(OwnershipIdentity::routine_name)
-    }
-
     /// Recorded outcomes for the routine clauses in source order.
     #[must_use]
     pub fn routines(&self) -> &[FdwRoutineBinding] {
         self.routines.as_slice()
+    }
+
+    pub(crate) fn validator_id(&self) -> Option<RoutineId> {
+        self.routines.validator_id()
     }
 
     pub(crate) fn validator_identity(&self) -> Option<&OwnershipIdentity> {
@@ -349,6 +346,10 @@ impl FdwRoutineBindings {
         self.outcomes().find_map(FdwRoutineOutcome::opaque_handler)
     }
 
+    fn validator_id(&self) -> Option<RoutineId> {
+        self.outcomes().find_map(FdwRoutineOutcome::validator_id)
+    }
+
     fn validator_identity(&self) -> Option<&OwnershipIdentity> {
         self.outcomes()
             .find_map(FdwRoutineOutcome::validator_identity)
@@ -399,7 +400,7 @@ pub enum FdwRoutineOutcome {
     /// Written internal callback identifier, without routine lookup.
     OpaqueHandler(Vec<String>),
     /// Exact validator overload selected by lookup.
-    Resolved(Box<OwnershipIdentity>),
+    Resolved(Box<OwnershipIdentity>, RoutineId),
 }
 
 impl FdwRoutineOutcome {
@@ -411,8 +412,16 @@ impl FdwRoutineOutcome {
         }
     }
 
+    const fn validator_id(&self) -> Option<RoutineId> {
+        if let Self::Resolved(_, id) = self {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+
     const fn validator_identity(&self) -> Option<&OwnershipIdentity> {
-        if let Self::Resolved(identity) = self {
+        if let Self::Resolved(identity, _) = self {
             Some(identity)
         } else {
             None
@@ -475,6 +484,7 @@ impl FdwRoutineOutcome {
             function.name(),
             &function.overload().identity_arguments(),
         );
-        (Self::Resolved(Box::new(identity)), None)
+        let id = function.routine_id();
+        (Self::Resolved(Box::new(identity), id), None)
     }
 }

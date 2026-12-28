@@ -204,7 +204,7 @@ pub(crate) use self::{
     domain_casts::{context as domain_casts_context, domain, operators, reference},
     drop_rule::{
         CREATE_AUDIT, active_count, apply as drop_rule_apply, identity, layer as drop_rule_layer,
-        statement as drop_rule_statement, table_rule_count,
+        statement as drop_rule_statement,
     },
     drop_rule_syntax::drop_rule as drop_rule_syntax_drop_rule,
     drop_syntax::postgres_drop_syntax,

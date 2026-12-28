@@ -2621,7 +2621,11 @@ impl crate::context::TablespaceInfoWrite for SchemaFileContext {
 
     fn apply_tablespace(mut self, statement: &TablespaceChange) -> Result<Self, AnalysisError> {
         let source = self.get_source_path_with_span().cloned();
-        self.inner.catalog.tablespaces.apply(statement, source)?;
+        let space = Tablespace::from_change(statement, &self)?;
+        self.inner
+            .catalog
+            .tablespaces
+            .apply(statement, space, source)?;
         Ok(self)
     }
 }

@@ -31,6 +31,7 @@ use ::sql_fun_sqlast::{
     "1::smallint::information_schema.cardinal_number",
     "information_schema.cardinal_number"
 )]
+// Timed-out bigint PostgreSQL 17 case removed in 6a97d707a9881e3b9830a27cfcda7c2638106382.
 #[case::bigint_18(
     "18",
     "1::bigint::information_schema.cardinal_number",

@@ -4,7 +4,7 @@ use crate::{
     AstAndContextPair, CacheContext,
     ast::{Expr as AstExpr, SyntaxValue as AstSyntaxValue, View as AstView},
     context::ParseContext,
-    names::{FullName, LocalName, ViewName},
+    names::{FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, CreateRule, CreateView, FromClause, Kind,
         ScalarAnalysisContext, ScalarConstExpr, SelectStatement, SemAst, SemScalarExpr,
@@ -87,7 +87,7 @@ impl CreateView {
         query.rename_columns(ast.aliases());
         let lineage = ViewColumnLineage::from_ast_query(ast.query(), &context, &query)?;
         let options = Self::from_ast_options(ast, &mut context)?;
-        let mut view = Self::new(&name, &query, &[], &None, ast.materialized())
+        let mut view = Self::new(&name, &query, ast.materialized())
             .with_if_not_exists(ast.if_not_exists())
             .with_replace(ast.replace())
             .with_temporary(ast.temporary())
@@ -95,11 +95,6 @@ impl CreateView {
             .with_options(&options, ViewCheckOption::from_ast(&ast.check_option()));
         view.creation_location = context.get_source_path_with_span().cloned();
         let replacement_rule = if ast.replace() {
-            if let Some(existing) = context.get_view(&ViewName::from_full_name(&name))
-                && let Some(references) = existing.rules()
-            {
-                view.retain_rule_references(references);
-            }
             CreateRule::replace_view_definition(&context, &name, &query)?
         } else {
             None

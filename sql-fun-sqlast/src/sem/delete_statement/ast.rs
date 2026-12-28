@@ -246,7 +246,7 @@ mod test_respects_delete_capabilities {
         .into_select_statemtnt()
         .unwrap();
         let name = FullName::with_schema("public", "writable_items");
-        let view = CreateView::new(&name, &view_query, &[], &None, false);
+        let view = CreateView::new(&name, &view_query, false);
         context.set_get_view_impl_result(&name, &Some(View::from(&view)));
         let support = if writable {
             ViewDeleteSupport::deletable(returning)

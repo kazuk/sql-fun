@@ -1,12 +1,11 @@
 //! Target binding and relation-dependent operations for indexes.
 
 use crate::{
-    catalog_objects::Table,
+    catalog_objects::{Table, View},
     context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AliasSpec, AnalysisError, AnalysisProblem, CreateTableAs, DataSource, Kind, TableId,
-        ViewId,
+        AliasSpec, AnalysisError, AnalysisProblem, DataSource, Kind, TableId, ViewId,
         problem::{IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },
@@ -90,7 +89,10 @@ impl IndexTargetBinding {
                 .get_table_impl(name)
                 .map(|table| table as &dyn IndexTargetBehavior),
             Kind::MaterializedView => {
-                let view = context.get_view_impl(name)?.materialized_definition()?;
+                let view = context.get_view_impl(name)?;
+                if !view.is_materialized() {
+                    return None;
+                }
                 Some(view)
             }
             _ => None,
@@ -260,7 +262,7 @@ impl IndexTargetBehavior for Table {
     }
 }
 
-impl IndexTargetBehavior for CreateTableAs {
+impl IndexTargetBehavior for View {
     fn prepare_index_rename(
         &self,
         old: &FullName,

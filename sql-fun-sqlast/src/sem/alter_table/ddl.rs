@@ -421,10 +421,7 @@ impl AlterView {
             .get_view_impl(&name)
             .expect("resolved ordinary view");
         let id = view.id();
-        let definition = view
-            .ordinary_definition()
-            .expect("ordinary definition")
-            .clone();
+        let definition = view.clone();
         let mut actions = Vec::new();
         for (position, command) in ast.commands().iter().enumerate() {
             let result = AlterObjSubCommand::from_ast_view_action(command, context);

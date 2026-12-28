@@ -310,11 +310,8 @@ mod tests {
         assert_eq!(retained.table_check_expressions().count(), 0);
         let original = parent.get_table_impl(&table).unwrap();
         assert_eq!(original.table_check_expressions().count(), 1);
-        let retained_view = child
-            .get_view_impl(&view)
-            .unwrap()
-            .ordinary_definition()
-            .unwrap();
+        let retained_view = child.get_view_impl(&view).unwrap();
+        assert!(!retained_view.is_materialized());
         assert!(matches!(retained_view.column_defaults(), [(column, _)] if column.as_str() == "y"));
         for rule in rules {
             let survives = rule.name().name().as_str() == "keep_rule";
@@ -333,11 +330,8 @@ mod tests {
             );
             assert!(child.get_operator_op(&name, OperatorKind::Binary).is_none());
         }
-        let original_view = parent
-            .get_view_impl(&view)
-            .unwrap()
-            .ordinary_definition()
-            .unwrap();
+        let original_view = parent.get_view_impl(&view).unwrap();
+        assert!(!original_view.is_materialized());
         assert_eq!(original_view.column_defaults().len(), 2);
         Ok(())
     }

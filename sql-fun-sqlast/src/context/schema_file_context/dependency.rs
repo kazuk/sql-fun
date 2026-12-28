@@ -1,6 +1,6 @@
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Index, Rule, Table, Type},
+    catalog_objects::{Index, Rule, Table, Type, View},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
         OperatorFamilyInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
@@ -26,11 +26,10 @@ use crate::{
     sem::{
         AccessMethodKind, AlterTable, AnalysisError, CascadeTarget, ColumnCollection,
         ColumnConstraint, ColumnDrop, ColumnReferenceKind, Constraint, ConstraintTarget,
-        CreateCompositeType, CreateTableAs, DropDependency, DropDependencyKind, DropFunction,
-        DropOperator, ExtensionMembershipChange, ForeignTableId, IndexId, OperatorFamilyKey,
-        OperatorIdentity, OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent, RuleIdentity,
-        SemanticVisitor, SequenceId, SourcePathWithSpan, TableId, TextSearchConfigurationId,
-        TypeReference, ViewId,
+        CreateCompositeType, DropDependency, DropDependencyKind, DropFunction, DropOperator,
+        ExtensionMembershipChange, ForeignTableId, IndexId, OperatorFamilyKey, OperatorIdentity,
+        OwnershipIdentity, OwnershipIdentityLegacy, RuleEvent, RuleIdentity, SemanticVisitor,
+        SequenceId, SourcePathWithSpan, TableId, TextSearchConfigurationId, TypeReference, ViewId,
     },
 };
 use std::{
@@ -447,7 +446,7 @@ mod test_routine_reference_registration {
         let snapshot = FullName::with_schema("public", "snapshot");
         let mut catalog = test_helpers::postgres("CREATE TABLE public.sampled(id integer);
              CREATE FUNCTION public.custom_sample(x integer, y text) RETURNS integer LANGUAGE sql AS 'SELECT x';")?
-            .apply_create_view(&CreateView::new(&view, &first, &[], &None, false))?;
+            .apply_create_view(&CreateView::new(&view, &first, false))?;
         let mut definition = CreateTableAs::new(&snapshot, &SemAst::select(&first), true);
         let tablespace = definition.analyze_tablespace(&mut catalog)?.unwrap();
         catalog = catalog.apply_create_table_as(&definition, tablespace)?;
@@ -466,9 +465,8 @@ mod test_routine_reference_registration {
             assert_eq!(edge.kind(), DependencyKind::Normal);
             assert!(catalog.direct_dependencies(dependent).contains(edge));
         }
-        catalog = catalog.apply_create_view(
-            &CreateView::new(&view, &second, &[], &None, false).with_replace(true),
-        )?;
+        catalog = catalog
+            .apply_create_view(&CreateView::new(&view, &second, false).with_replace(true))?;
         let remaining = catalog.direct_dependents(&custom);
         assert!(
             !catalog
@@ -482,9 +480,8 @@ mod test_routine_reference_registration {
         assert_eq!(updated.len(), 1);
         assert_eq!(updated[0].dependent(), &owner);
         assert!(catalog.direct_dependencies(&owner).contains(&updated[0]));
-        catalog = catalog.apply_create_view(
-            &CreateView::new(&view, &plain, &[], &None, false).with_replace(true),
-        )?;
+        catalog =
+            catalog.apply_create_view(&CreateView::new(&view, &plain, false).with_replace(true))?;
         assert!(catalog.direct_dependents(&bernoulli).is_empty());
         assert!(!catalog.direct_dependencies(&owner).contains(&updated[0]));
         catalog = test_helpers::apply(catalog, "DROP MATERIALIZED VIEW public.snapshot;")?;
@@ -3739,11 +3736,10 @@ mod test_collation_removal {
             "DROP EXTENSION defaults_probe CASCADE;",
         )?;
         assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
+        assert!(!cascaded.get_view_impl(&view).unwrap().is_materialized());
         assert!(
             cascaded
                 .get_view_impl(&view)
-                .unwrap()
-                .ordinary_definition()
                 .unwrap()
                 .column_defaults()
                 .is_empty()
@@ -4915,13 +4911,12 @@ pub(crate) trait IndexRenameTargetUpdate {
     fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError>;
 }
 
-impl IndexRenameTargetUpdate for CreateTableAs {
+impl IndexRenameTargetUpdate for View {
     fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError> {
-        let Some(view) = context.get_view_impl(name) else {
+        if context.get_view_impl(name).is_none() {
             return AnalysisError::raise_unexpected_none("renamed index materialized view");
-        };
-        let updated = view.updated_materialized(self);
-        context.inner.catalog.insert_view(name, &updated);
+        }
+        context.inner.catalog.insert_view(name, self);
         Ok(())
     }
 }

@@ -333,7 +333,7 @@ mod test_sqlite {
         context::ViewInfoRead,
         names::{FullName, SchemaName},
         parse_statements,
-        sem::{Kind, SemAst},
+        sem::{CreateView, Kind, SemAst},
         test_helpers::{TestParseContext, create_cache_context, sqlite_schema},
     };
 
@@ -344,7 +344,12 @@ mod test_sqlite {
             .get_view_impl(&FullName::with_schema("main", "v"))
             .cloned();
         let definition = definition.unwrap();
-        let definition = definition.ordinary_definition().unwrap();
+        assert!(!definition.is_materialized());
+        let definition = CreateView::new(
+            definition.ordinary_name().unwrap(),
+            definition.query(),
+            false,
+        );
 
         let oracle = rusqlite::Connection::open_in_memory()?;
         oracle.execute_batch(
@@ -358,14 +363,14 @@ mod test_sqlite {
                 context.setup_sqlite_attachment(SchemaName::from(schema));
                 context.set_get_view_impl_result(
                     &FullName::with_schema(schema, "v"),
-                    &Some(View::from(definition)),
+                    &Some(View::from(&definition)),
                 );
             }
             context.set_get_search_path_result(&["main", "zeta", "alpha"].map(SchemaName::from));
             context.setup_maintenance_table(&FullName::with_schema("temp", "blocked"));
             context.set_get_view_impl_result(
                 &FullName::with_schema("main", "blocked"),
-                &Some(View::from(definition)),
+                &Some(View::from(&definition)),
             );
 
             for (sql, expected) in [

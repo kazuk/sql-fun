@@ -265,12 +265,9 @@ impl SchemaCatalog {
         let id = view.id();
         let targets = self.semantic_dependency_targets(|visitor| view.query().visit(visitor))?;
         let mut defaults = Vec::new();
-        if let Some(definition) = view.ordinary_definition() {
-            for (column, expression) in definition.column_defaults() {
-                let targets =
-                    self.semantic_dependency_targets(|visitor| expression.visit(visitor))?;
-                defaults.push((column, targets));
-            }
+        for (column, expression) in view.column_defaults() {
+            let targets = self.semantic_dependency_targets(|visitor| expression.visit(visitor))?;
+            defaults.push((column, targets));
         }
 
         let previous_defaults: Vec<_> = self
@@ -801,19 +798,20 @@ impl ViewInfoWrite for SchemaFileContext {
 mod test_view_provenance {
     use crate::{
         StringSpan,
+        catalog_objects::View,
         context::{ParseContext, SchemaFileContext, ViewInfoRead},
         names::FullName,
-        sem::{AnalysisError, CreateView, QueryAccess, SourcePathWithSpan},
+        sem::{AnalysisError, QueryAccess, SourcePathWithSpan},
         test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
     use std::path::Path;
 
-    fn view(catalog: &impl ViewInfoRead) -> &CreateView {
-        catalog
+    fn view(catalog: &impl ViewInfoRead) -> &View {
+        let view = catalog
             .get_view_impl(&FullName::with_schema("public", "v"))
-            .expect("view")
-            .ordinary_definition()
-            .expect("ordinary view")
+            .expect("view");
+        assert!(!view.is_materialized());
+        view
     }
 
     fn apply(
@@ -885,12 +883,7 @@ mod test_view_provenance {
         assert_eq!(layer.get_view_impl(&name).expect("replaced view").id(), id);
         let (current_name, current_definition) = layer.get_view_by_id(id).expect("view by ID");
         assert_eq!(current_name, &name);
-        assert!(std::ptr::eq(
-            current_definition
-                .ordinary_definition()
-                .expect("ordinary view"),
-            view(&layer),
-        ));
+        assert!(std::ptr::eq(current_definition, view(&layer),));
         let effective = view(&layer);
         assert_location(
             effective.creation_location(),
@@ -989,11 +982,8 @@ mod test_view_provenance {
         let id = child.get_view_impl(&old).expect("inherited view").id();
         let rename = "ALTER VIEW public.v RENAME TO moved";
         let child = apply(child, rename, rename)?;
-        let moved_view = child
-            .get_view_impl(&moved)
-            .unwrap()
-            .ordinary_definition()
-            .unwrap();
+        let moved_view = child.get_view_impl(&moved).unwrap();
+        assert!(!moved_view.is_materialized());
         let [change] = moved_view.alter_statements() else {
             panic!("expected exactly one rename");
         };
@@ -1041,9 +1031,8 @@ mod test_view_provenance {
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
         let definition = catalog
             .get_view_impl(&FullName::with_schema("main", "v"))
-            .unwrap()
-            .ordinary_definition()
             .unwrap();
+        assert!(!definition.is_materialized());
         assert_location(
             definition.creation_location(),
             "column-rename.sql",
@@ -1192,16 +1181,7 @@ mod registered_view_drop_tests {
         let (key, view) = context.get_view_by_id(id).unwrap();
         assert_eq!(key, &name);
         assert!(view.has_column(&ColumnName::from("id")));
-        if let Some(definition) = view.ordinary_definition() {
-            assert!(definition.alter_statements().is_empty());
-        } else {
-            assert!(
-                view.materialized_definition()
-                    .unwrap()
-                    .alter_statements()
-                    .is_empty()
-            );
-        }
+        assert!(view.alter_statements().is_empty());
         let query = apply_ownership_sql(context, "SELECT id FROM public.v")?;
         assert!(query.context().problems().is_empty());
         Ok(())
@@ -1262,12 +1242,8 @@ mod registered_view_drop_tests {
             [AnalysisProblem::Tablespace(TablespaceProblem::Missing(name))] if name == "absent"
         ));
         let view = context.get_view_impl(&test_helpers::name("v")).unwrap();
-        assert!(
-            view.materialized_definition()
-                .unwrap()
-                .alter_statements()
-                .is_empty()
-        );
+        assert!(view.is_materialized());
+        assert!(view.alter_statements().is_empty());
         Ok(())
     }
 
@@ -1288,11 +1264,11 @@ mod registered_view_drop_tests {
         )?;
         assert_eq!(child.problems().len(), 3, "{:?}", child.problems());
         let view = child.get_view_impl(&test_helpers::name("v")).unwrap();
-        let definition = view.ordinary_definition().unwrap();
+        let definition = view;
         assert_eq!(definition.alter_statements().len(), 1);
-        assert_eq!(definition.options().len(), 2);
+        assert_eq!(definition.options().unwrap().len(), 2);
         assert!(matches!(
-            definition.check_option(),
+            definition.check_option().unwrap(),
             crate::sem::ViewCheckOption::Local
         ));
         Ok(())
@@ -1325,9 +1301,9 @@ mod registered_view_drop_tests {
         let view = context
             .get_view_impl(&test_helpers::name("report"))
             .unwrap();
-        let definition = view.materialized_definition().unwrap();
-        assert_eq!(definition.tablespace(), Some("final_space"));
-        assert_eq!(definition.alter_statements().len(), 7);
+        assert!(view.is_materialized());
+        assert_eq!(view.materialized_tablespace(), Some("final_space"));
+        assert_eq!(view.alter_statements().len(), 7);
         let mut context = apply_ownership_sql(
             context,
             "CREATE MATERIALIZED VIEW public.default_placement AS SELECT 1 AS id",
@@ -1344,10 +1320,8 @@ mod registered_view_drop_tests {
         assert!(context.problems().is_empty());
         let report = context
             .get_view_impl(&test_helpers::name("report"))
-            .unwrap()
-            .materialized_definition()
             .unwrap();
-        assert_eq!(report.tablespace(), Some("final_space"));
+        assert_eq!(report.materialized_tablespace(), Some("final_space"));
         assert_eq!(report.alter_statements().len(), 7);
         Ok(())
     }
@@ -1383,8 +1357,8 @@ mod registered_view_drop_tests {
         assert!(context.get_view_impl(&original).is_none());
         let (name, view) = context.get_view_by_id(id).unwrap();
         assert_eq!(name, &test_helpers::name("renamed"));
-        let definition = view.ordinary_definition().unwrap();
-        assert!(definition.options().is_empty());
+        let definition = view;
+        assert!(definition.options().unwrap().is_empty());
         assert_eq!(definition.alter_statements().len(), 5);
         let column = ColumnName::from("b");
         assert!(definition.column_default(&column).is_some());
@@ -1758,22 +1732,14 @@ mod registered_view_drop_tests {
         .into_context()
         .freeze();
         let mv = test_helpers::name("mv");
+        assert!(parent.get_view_impl(&mv).unwrap().is_materialized());
+        assert!(catalog.get_view_impl(&mv).unwrap().is_materialized());
         assert_eq!(
-            parent
-                .get_view_impl(&mv)
-                .unwrap()
-                .materialized_definition()
-                .unwrap()
-                .clustered_on(),
+            parent.get_view_impl(&mv).unwrap().clustered_on(),
             Some("mv_idx")
         );
         assert_eq!(
-            catalog
-                .get_view_impl(&mv)
-                .unwrap()
-                .materialized_definition()
-                .unwrap()
-                .clustered_on(),
+            catalog.get_view_impl(&mv).unwrap().clustered_on(),
             Some("mv_key")
         );
         let idx = test_helpers::name("mv_key");
@@ -1868,12 +1834,9 @@ mod registered_view_drop_tests {
                 .is_none()
         );
         assert_eq!(child.get_view_impl(&owner).unwrap().id(), id);
-        let columns = child
-            .get_view_impl(&owner)
-            .unwrap()
-            .ordinary_definition()
-            .unwrap()
-            .column_defaults();
+        assert!(!child.get_view_impl(&owner).unwrap().is_materialized());
+        assert!(!catalog.get_view_impl(&owner).unwrap().is_materialized());
+        let columns = child.get_view_impl(&owner).unwrap().column_defaults();
         assert_eq!(columns.len(), 1);
         assert_eq!(columns[0].0.as_str(), "c");
         for default in &defaults[..2] {
@@ -1889,8 +1852,6 @@ mod registered_view_drop_tests {
         assert_eq!(
             catalog
                 .get_view_impl(&owner)
-                .unwrap()
-                .ordinary_definition()
                 .unwrap()
                 .column_defaults()
                 .len(),
@@ -1952,11 +1913,10 @@ mod registered_view_drop_tests {
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert!(child.get_sequence_impl(&sequence).is_none());
+        assert!(!child.get_view_impl(&owner).unwrap().is_materialized());
         assert!(
             child
                 .get_view_impl(&owner)
-                .unwrap()
-                .ordinary_definition()
                 .unwrap()
                 .column_defaults()
                 .is_empty()
@@ -2379,12 +2339,17 @@ mod test_replacement_preserves_view_privileges {
             apply_ownership_sql(context, "CREATE OR REPLACE VIEW public.v AS SELECT 2 AS id")?;
         assert!(result.context().problems().is_empty());
         let name = FullName::with_schema("public", "v");
+        assert!(
+            !result
+                .context()
+                .get_view_impl(&name)
+                .unwrap()
+                .is_materialized()
+        );
         assert_eq!(
             result
                 .context()
                 .get_view_impl(&name)
-                .unwrap()
-                .ordinary_definition()
                 .unwrap()
                 .privilege_declarations()
                 .len(),

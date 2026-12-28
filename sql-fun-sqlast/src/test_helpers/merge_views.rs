@@ -35,7 +35,7 @@ pub(crate) fn install_view(context: &mut TestParseContext, materialized: bool) {
         let definition = CreateTableAs::new(&name, &SemAst::select(&query), true);
         View::from(&definition)
     } else {
-        let definition = CreateView::new(&name, &query, &[], &None, false);
+        let definition = CreateView::new(&name, &query, false);
         View::from(&definition)
     };
     context.set_get_view_impl_result(&name, &Some(view.clone()));

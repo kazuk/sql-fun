@@ -156,26 +156,6 @@ impl ViewSchema {
         context.set_search_path(&[]);
         context.freeze()
     }
-    pub fn detached_view_catalog(
-        &self,
-        name: &::sql_fun_sqlast::names::FullName,
-    ) -> Result<FrozenBaseContext, String> {
-        use ::sql_fun_sqlast::context::{BaseParseContext, ViewInfoWrite};
-
-        let view = self
-            .context()
-            .get_view(&::sql_fun_sqlast::names::ViewName::from_full_name(name))
-            .unwrap()
-            .ordinary_definition()
-            .unwrap();
-        let base = FrozenBaseContext::from(
-            BaseContext::new(&self.args, &self.metadata).map_err(|error| error.to_string())?,
-        );
-        SchemaFileContext::new(Path::new("detached.sql"), &base, &self.args, &self.metadata)
-            .apply_create_view(view)
-            .map(ParseContext::freeze)
-            .map_err(|error| error.to_string())
-    }
     pub fn query_problems_at(
         &self,
         base: &FrozenBaseContext,

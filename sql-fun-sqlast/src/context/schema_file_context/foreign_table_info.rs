@@ -108,10 +108,9 @@ mod test_rename_updates_view_source_but_keeps_output {
         )?;
         let view = FullName::with_schema("public", "v");
         let retained = context.get_view_impl(&view).unwrap();
+        assert!(!retained.is_materialized());
         assert_eq!(
             retained
-                .ordinary_definition()
-                .unwrap()
                 .query()
                 .result_columns()
                 .get_column_at(0)
@@ -123,11 +122,7 @@ mod test_rename_updates_view_source_but_keeps_output {
         );
         assert_eq!(retained.result_columns().names(), [ColumnName::from("i")]);
         assert_eq!(
-            retained
-                .ordinary_definition()
-                .unwrap()
-                .column_lineage()
-                .source_column(0),
+            retained.column_lineage().unwrap().source_column(0),
             Some(&ColumnName::from("n"))
         );
 

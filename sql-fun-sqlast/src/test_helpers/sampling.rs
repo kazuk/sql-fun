@@ -129,7 +129,7 @@ impl crate::sem::SemanticVisitorMut for Samples {
 pub(crate) fn with_views(mut context: TestParseContext) -> TestParseContext {
     let query = query("SELECT id,label FROM sampled", &mut context).unwrap();
     let ordinary = FullName::with_schema("public", "ordinary507");
-    let view = CreateView::new(&ordinary, &query, &[], &None, false);
+    let view = CreateView::new(&ordinary, &query, false);
     context.set_get_view_impl_result(&ordinary, &Some(View::from(&view)));
     let materialized = FullName::with_schema("public", "materialized507");
     let definition = CreateTableAs::new(&materialized, &SemAst::select(&query), true);

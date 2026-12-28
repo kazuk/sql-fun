@@ -2,10 +2,7 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::{
-        describe_object::{DescribeTarget, related_references},
-        resource_id::name_order,
-    },
+    session::describe_object::{DescribeTarget, related_references},
 };
 use ::sql_fun_server_api::payloads::{
     DescribeFdwOption, DescribeFdwRoutine, DescribeForeignDataWrapperAttributes, DescribeLocation,
@@ -53,14 +50,7 @@ impl DescribeTarget for ForeignDataWrapperTarget<'_> {
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let handler = self.wrapper.handler().map(<[String]>::to_vec);
-        let validator = self.wrapper.validator(self.catalog).map(|name| {
-            let (catalog, schema, local) = name_order(&name);
-            [catalog, schema, Some(local)]
-                .into_iter()
-                .flatten()
-                .map(str::to_owned)
-                .collect()
-        });
+        let validator = self.wrapper.validator().map(<[String]>::to_vec);
         let options = self
             .wrapper
             .options()

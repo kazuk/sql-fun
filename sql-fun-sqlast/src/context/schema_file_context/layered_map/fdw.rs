@@ -148,6 +148,19 @@ mod test_wrapper_catalog {
             apply_located_ownership_sql(layer, &format!("-- drop\n{statement};"), statement)?
                 .freeze();
         let next = child(removed);
+        if statement.starts_with("DROP FUNCTION") {
+            let wrapper = next.foreign_data_wrapper("w").unwrap();
+            assert_eq!(
+                wrapper.validator(),
+                Some(&["public".into(), "v".into()][..])
+            );
+            assert_eq!(next.foreign_data_wrapper_id("w"), Some(old));
+            assert!(next.foreign_server("old_server").is_some());
+            if let Some(parent) = parent {
+                assert_eq!(parent.foreign_data_wrapper_id("w"), Some(old));
+            }
+            return Ok(());
+        }
         let key = "w".to_owned();
         let (entry, source) = next
             .catalog()
@@ -156,7 +169,7 @@ mod test_wrapper_catalog {
             .deleted(&key)
             .unwrap();
         assert_eq!(entry.id, old);
-        assert!(entry.definition.validator_id().is_some());
+        assert!(entry.definition.validator().is_some());
         let location = source.as_ref().unwrap();
         assert_eq!(location.source_path(), std::path::Path::new("creation.sql"));
         assert_eq!(location.span().offset(), "-- drop\n".len());

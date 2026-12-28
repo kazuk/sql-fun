@@ -35,7 +35,7 @@ impl
 pub struct DescribeForeignDataWrapperAttributes {
     /// Written callback name without routine lookup.
     handler: DescribeFdwRoutine,
-    /// Current resolved validator name.
+    /// Written validator name without routine lookup.
     validator: DescribeFdwRoutine,
     /// Declared options in source order.
     options: Vec<DescribeFdwOption>,

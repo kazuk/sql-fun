@@ -559,7 +559,7 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   jq -r '.resource_id, .definition.kind, .definition.attributes.value.validator.kind'
 foreign-data-wrapper:My%2EW
 ForeignDataWrapper
-explicit_none
+absent
 ```
 
 ## Describe a listed foreign server

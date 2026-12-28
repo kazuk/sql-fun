@@ -50,10 +50,8 @@ pub trait OwnershipInfoRead {
         None
     }
 
-    /// Return the current identity of a visible routine overload.
-    fn routine_identity_by_id(&self, _id: RoutineId) -> Option<OwnershipIdentity> {
-        None
-    }
+    /// Return the current identity of a visible routine overload, or `None` if absent.
+    fn routine_identity_by_id(&self, id: RoutineId) -> Option<OwnershipIdentity>;
 
     /// Retained routine DDL, one definition per exact input signature.
     fn routine_definitions(&self, _name: &FullName) -> Vec<Function> {

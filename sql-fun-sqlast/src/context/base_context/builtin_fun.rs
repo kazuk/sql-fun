@@ -2,6 +2,7 @@ mod parse_util;
 
 use self::parse_util::{deserialize_braced_list, deserialize_braced_list_opt};
 use crate::{
+    ast::ObjectKind,
     catalog_objects::Function,
     context::{RoutineId, base_context::aggregate_info::builtin_aggregate, type_info::TypeMap},
     names::{ColumnName, FullName},
@@ -11,7 +12,7 @@ use crate::{
         OverloadVariant, OwnershipIdentity, TypeDefinition, TypeReference,
     },
 };
-use std::{collections::HashMap, fs::File, io::BufReader, path::Path};
+use std::{collections::HashMap, fs::File, io::BufReader, path::Path, sync::Arc};
 
 #[derive(Debug, serde::Deserialize)]
 struct PgFunctionDefinition {
@@ -367,9 +368,9 @@ impl<'a> Iterator for PgFunctionArgIter<'a> {
 #[derive(Debug)]
 /// Builtin function definitions loaded from the selected master files.
 pub struct PgBuiltInFunctions {
-    function_by_name: HashMap<String, Vec<PgFunctionProto>>,
+    function_by_name: HashMap<String, Vec<Arc<PgFunctionProto>>>,
     function_details: HashMap<String, Vec<PgFunctionDetail>>,
-    routine_names: HashMap<RoutineId, String>,
+    routines_by_id: HashMap<RoutineId, (String, Arc<PgFunctionProto>)>,
 }
 
 impl PgBuiltInFunctions {
@@ -455,16 +456,21 @@ impl PgBuiltInFunctions {
     ) -> Result<Self, AnalysisError> {
         let definitions: Vec<PgFunctionDefinition> =
             serde_json::from_reader(BufReader::new(File::open(path)?))?;
-        let function_by_name: HashMap<String, Vec<PgFunctionProto>> = definitions
+        let function_by_name: HashMap<String, Vec<Arc<PgFunctionProto>>> = definitions
             .into_iter()
-            .map(|v| (v.name, v.overloads.into_iter().map(|v| v.proto).collect()))
+            .map(|v| {
+                (
+                    v.name,
+                    v.overloads.into_iter().map(|v| Arc::new(v.proto)).collect(),
+                )
+            })
             .collect();
-        let routine_names = function_by_name
+        let routines_by_id = function_by_name
             .iter()
             .flat_map(|(name, overloads)| {
                 overloads
                     .iter()
-                    .map(move |overload| (overload.id, name.clone()))
+                    .map(move |overload| (overload.id, (name.clone(), Arc::clone(overload))))
             })
             .collect();
         let function_details: Vec<PgFunctionDetail> =
@@ -479,7 +485,7 @@ impl PgBuiltInFunctions {
         Ok(Self {
             function_by_name,
             function_details: details_by_name,
-            routine_names,
+            routines_by_id,
         })
     }
 
@@ -488,18 +494,19 @@ impl PgBuiltInFunctions {
         id: RoutineId,
         types: &TypeMap,
     ) -> Option<OwnershipIdentity> {
-        let name = FullName::with_schema("pg_catalog", self.routine_names.get(&id)?);
-        let function = self.find_function_by_name(&name, types)?;
-        let definition = function
-            .split_definitions()
-            .into_iter()
-            .find(|definition| {
-                definition
-                    .overloads()
-                    .get_at(0)
-                    .is_some_and(|overload| overload.routine_id() == Some(id))
-            })?;
-        Some(definition.ownership_identity(&name))
+        let (local_name, prototype) = self.routines_by_id.get(&id)?;
+        let name = FullName::with_schema("pg_catalog", local_name);
+        let details = self
+            .function_details
+            .get(local_name)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let overload = prototype.bind_variant(details, types);
+        Some(OwnershipIdentity::with_arguments(
+            ObjectKind::FUNCTION,
+            &name,
+            &overload.identity_arguments(),
+        ))
     }
 
     #[tracing::instrument(skip(self))]
@@ -516,7 +523,7 @@ impl PgBuiltInFunctions {
     fn bind_function(
         &self,
         local_name: &str,
-        func_def: &[PgFunctionProto],
+        func_def: &[Arc<PgFunctionProto>],
         types: &TypeMap,
     ) -> Function {
         let details = self

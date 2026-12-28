@@ -35,9 +35,7 @@
     "name": "wrong-qualified-signature",
     "sql": "CREATE FOREIGN DATA WRAPPER wrapper VALIDATOR pg_catalog.validator",
     "expected": {
-      "diagnostics": [
-        "foreign_data_wrapper_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -45,9 +43,7 @@
     "name": "procedure-as-validator",
     "sql": "CREATE FOREIGN DATA WRAPPER wrapper VALIDATOR public.proc_validator",
     "expected": {
-      "diagnostics": [
-        "foreign_data_wrapper_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -55,9 +51,7 @@
     "name": "missing-validator",
     "sql": "CREATE FOREIGN DATA WRAPPER wrapper VALIDATOR missing_validator",
     "expected": {
-      "diagnostics": [
-        "foreign_data_wrapper_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -129,9 +123,7 @@
     "name": "exact-procedure-shadows-function",
     "sql": "CREATE FOREIGN DATA WRAPPER wrapper VALIDATOR validator_shadow",
     "expected": {
-      "diagnostics": [
-        "foreign_data_wrapper_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -155,9 +147,7 @@
     "name": "validator-provider-restrict",
     "sql": "DROP EXTENSION validator_provider RESTRICT",
     "expected": {
-      "diagnostics": [
-        "drop_extension_dependency"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   }

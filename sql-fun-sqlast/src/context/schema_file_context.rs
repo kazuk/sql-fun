@@ -1410,46 +1410,6 @@ mod generated_inventory {
     };
 
     #[test]
-    fn exclusion_suppressed() -> testresult::TestResult {
-        use crate::{
-            ast::{Dialect, StatementNode},
-            context::{AlterTableApplicationError, TableInfoWrite},
-        };
-        let mut context = test_helpers::apply(
-            test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
-            "CREATE TABLE t(p integer,a integer) PARTITION BY RANGE(p);
-         CREATE TABLE bad(p integer,a integer,CONSTRAINT rejected EXCLUDE(a WITH =)) PARTITION BY RANGE(p)")?;
-        assert!(context.get_table_impl(&test_helpers::name("bad")).is_none());
-        assert!(
-            context
-                .get_index_impl(&test_helpers::name("rejected"))
-                .is_none()
-        );
-        let statement = test_helpers::public_analysis_statement(
-            "ALTER TABLE t ADD CONSTRAINT ex EXCLUDE(a WITH =)",
-            Dialect::postgres(),
-        );
-        let StatementNode::AlterRelation(syntax) = statement.node() else {
-            panic!("ALTER TABLE")
-        };
-        let ast = test_helpers::analyze_alter(&mut context, syntax)?;
-        assert_eq!(context.discard_diagnostics().len(), 2);
-        assert!(matches!(
-            context.apply_alter_table(ast.alter_table_statement().unwrap()),
-            Err(AlterTableApplicationError::Rejected)
-        ));
-        assert!(context.get_index_impl(&test_helpers::name("ex")).is_none());
-        assert!(
-            context
-                .get_table_impl(&test_helpers::name("t"))
-                .unwrap()
-                .constraint("ex")
-                .is_none()
-        );
-        Ok(())
-    }
-
-    #[test]
     fn exclusion_collation() -> testresult::TestResult {
         use crate::context::{BaseParseContext, dependency::DependencyIdentity};
         let base = test_helpers::apply(

@@ -1,12 +1,11 @@
 use crate::{
     AstAndContextPair,
-    ast::{CreateLanguage as Syntax, Name, ObjectKind},
+    ast::{CreateLanguage as Syntax, ObjectKind},
     context::ParseContext,
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, OwnedObjectDefinition, OwnerSpecification,
-        OwnershipIdentity, OwnershipLookup, SemAst, SemanticVisitor, TypeReference,
-        ownership::RequestedIdentity,
+        OwnershipIdentity, OwnershipLookup, SemAst, SemanticVisitor,
     },
 };
 
@@ -15,9 +14,9 @@ use crate::{
 pub struct LanguageDefinition {
     name: FullName,
     trusted: bool,
-    handler: OwnershipIdentity,
-    inline: Option<OwnershipIdentity>,
-    validator: Option<OwnershipIdentity>,
+    handler: Vec<String>,
+    inline: Option<Vec<String>>,
+    validator: Option<Vec<String>>,
 }
 
 impl LanguageDefinition {
@@ -33,28 +32,22 @@ impl LanguageDefinition {
         self.trusted
     }
 
-    /// The exact call handler.
+    /// The written call handler components.
     #[must_use]
-    pub const fn handler(&self) -> &OwnershipIdentity {
+    pub fn handler(&self) -> &[String] {
         &self.handler
     }
 
-    /// The exact inline handler, when declared.
+    /// The written inline handler components, when declared.
     #[must_use]
-    pub const fn inline(&self) -> Option<&OwnershipIdentity> {
-        self.inline.as_ref()
+    pub fn inline(&self) -> Option<&[String]> {
+        self.inline.as_deref()
     }
 
-    /// The exact validator, when declared.
+    /// The written validator components, when declared.
     #[must_use]
-    pub const fn validator(&self) -> Option<&OwnershipIdentity> {
-        self.validator.as_ref()
-    }
-
-    pub(crate) fn routine_dependencies(&self) -> impl Iterator<Item = &OwnershipIdentity> {
-        std::iter::once(&self.handler)
-            .chain(&self.inline)
-            .chain(&self.validator)
+    pub fn validator(&self) -> Option<&[String]> {
+        self.validator.as_deref()
     }
 
     pub(crate) fn is_system_required(name: &FullName) -> bool {
@@ -76,9 +69,9 @@ impl LanguageDefinition {
 pub struct CreateLanguage {
     name: FullName,
     trusted: bool,
-    handler: OwnershipLookup,
-    inline: Option<OwnershipLookup>,
-    validator: Option<OwnershipLookup>,
+    handler: Vec<String>,
+    inline: Option<Vec<String>>,
+    validator: Option<Vec<String>>,
     definition: Option<Box<LanguageDefinition>>,
     is_new: bool,
 }
@@ -96,22 +89,22 @@ impl CreateLanguage {
         self.trusted
     }
 
-    /// Call handler lookup outcome.
+    /// Written call handler components.
     #[must_use]
-    pub const fn handler(&self) -> &OwnershipLookup {
+    pub fn handler(&self) -> &[String] {
         &self.handler
     }
 
-    /// Inline handler lookup outcome, when specified.
+    /// Written inline handler components, when specified.
     #[must_use]
-    pub const fn inline(&self) -> Option<&OwnershipLookup> {
-        self.inline.as_ref()
+    pub fn inline(&self) -> Option<&[String]> {
+        self.inline.as_deref()
     }
 
-    /// Validator lookup outcome, when specified.
+    /// Written validator components, when specified.
     #[must_use]
-    pub const fn validator(&self) -> Option<&OwnershipLookup> {
-        self.validator.as_ref()
+    pub fn validator(&self) -> Option<&[String]> {
+        self.validator.as_deref()
     }
 
     /// Whether the declaration can update the current catalog.
@@ -126,55 +119,17 @@ impl CreateLanguage {
         self.definition.as_deref()
     }
 
-    fn routine_dependencies(&self) -> impl Iterator<Item = &OwnershipIdentity> {
-        std::iter::once(&self.handler)
-            .chain(&self.inline)
-            .chain(&self.validator)
-            .filter_map(OwnershipLookup::identity)
-    }
-
     pub(crate) fn analyze(
         syntax: &Syntax,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let name = FullName::from_local_name(syntax.name());
-        let handler = Self::resolve(syntax.handler(), "HANDLER", &[], context)?;
-        let inline = syntax
-            .inline()
-            .as_ref()
-            .map(|routine| {
-                Self::resolve(
-                    routine,
-                    "INLINE",
-                    &[Some(Self::pg_type("internal"))],
-                    context,
-                )
-            })
-            .transpose()?;
+        let handler = syntax.handler().parts().to_vec();
+        let inline = syntax.inline().as_ref().map(|name| name.parts().to_vec());
         let validator = syntax
             .validator()
             .as_ref()
-            .map(|routine| {
-                Self::resolve(routine, "VALIDATOR", &[Some(Self::pg_type("oid"))], context)
-            })
-            .transpose()?;
-        let valid_handler = if let Some(identity) = handler.identity() {
-            let valid = Self::handler_result(context, identity).is_some_and(|ty| {
-                ty.same_catalog_type(&Self::pg_type("language_handler"), context)
-            });
-            if !valid {
-                Self::report(
-                    context,
-                    format!(
-                        "{} must return language_handler",
-                        identity.display(context).expect("handler")
-                    ),
-                )?;
-            }
-            valid
-        } else {
-            false
-        };
+            .map(|name| name.parts().to_vec());
         let exists = LanguageDefinition::resolve(&name, context)
             .identity()
             .is_some();
@@ -182,29 +137,17 @@ impl CreateLanguage {
         if duplicate {
             Self::report(context, format!("language {name} already exists"))?;
         }
-        let applicable = valid_handler
-            && inline
-                .as_ref()
-                .is_none_or(|binding| binding.identity().is_some())
-            && validator
-                .as_ref()
-                .is_none_or(|binding| binding.identity().is_some())
-            && !duplicate;
-        let definition = handler.identity().filter(|_| applicable).map(|handler| {
-            Box::new(LanguageDefinition {
+        let definition = if duplicate {
+            None
+        } else {
+            Some(Box::new(LanguageDefinition {
                 name: name.clone(),
                 trusted: *syntax.trusted(),
                 handler: handler.clone(),
-                inline: match &inline {
-                    Some(binding) => binding.identity().cloned(),
-                    None => None,
-                },
-                validator: match &validator {
-                    Some(binding) => binding.identity().cloned(),
-                    None => None,
-                },
-            })
-        });
+                inline: inline.clone(),
+                validator: validator.clone(),
+            }))
+        };
         Ok(Self {
             name,
             trusted: *syntax.trusted(),
@@ -214,39 +157,6 @@ impl CreateLanguage {
             definition,
             is_new: !exists,
         })
-    }
-
-    fn handler_result(
-        context: &impl ParseContext,
-        identity: &OwnershipIdentity,
-    ) -> Option<TypeReference> {
-        let definition = context.exact_routine_definition(identity)?;
-        definition.overloads().get_at(0)?.ret_type().clone()
-    }
-
-    fn pg_type(name: &str) -> TypeReference {
-        TypeReference::from_full_name(FullName::with_schema("pg_catalog", name))
-    }
-
-    fn resolve(
-        routine: &Name,
-        clause: &str,
-        arguments: &[Option<TypeReference>],
-        context: &mut impl ParseContext,
-    ) -> Result<OwnershipLookup, AnalysisError> {
-        let name = FullName::from_ast_name(routine)?;
-        let identity = OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &name, arguments);
-        let lookup = RequestedIdentity::new(&identity, &[]).resolve_routine(context);
-        if lookup.identity().is_none() {
-            Self::report(
-                context,
-                format!(
-                    "could not resolve {clause} {}",
-                    identity.display(context).expect("routine")
-                ),
-            )?;
-        }
-        Ok(lookup)
     }
 
     fn report(context: &mut impl ParseContext, message: String) -> Result<(), AnalysisError> {
@@ -279,13 +189,10 @@ impl CreateLanguage {
         context.publish_language_definition(definition, self.is_new);
     }
 
-    pub(crate) fn visit_references<V: SemanticVisitor>(
+    pub(crate) const fn visit_references<V: SemanticVisitor>(
         &self,
-        visitor: &mut V,
+        _visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        for identity in self.routine_dependencies() {
-            visitor.schema_function(identity.routine_name())?;
-        }
         Ok(())
     }
 }
@@ -294,39 +201,38 @@ impl CreateLanguage {
 mod catalog_tests {
     use crate::{
         ast::ObjectKind,
-        context::{MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
+        context::{BaseParseContext, MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
         names::FullName,
-        sem::{CreateLanguage, OwnerSpecification, SemAst},
+        sem::{OwnerSpecification, SemAst},
         test_helpers::{TestParseContext, apply_ownership_sql, schema_layer, source_span},
     };
 
     #[test]
     fn only_applicable_declarations_publish_language_identities() -> testresult::TestResult {
-        let mut inventory = TestParseContext::default();
-        inventory.setup_type(CreateLanguage::pg_type("language_handler"));
+        let inventory = TestParseContext::default();
         let mut context = schema_layer(std::path::Path::new("language.sql"), &inventory.freeze());
         context.set_source_path_with_span(&source_span());
-        let context = apply_ownership_sql(
-            context,
-            "CREATE FUNCTION public.handler() RETURNS language_handler LANGUAGE c AS 'symbol';",
-        )?
-        .into_context();
-        let missing = "CREATE LANGUAGE sample HANDLER public.handler VALIDATOR public.missing;";
-        let failed = apply_ownership_sql(context, missing)?;
-        let SemAst::CreateLanguage(statement) = failed.ast() else {
+        let missing = "CREATE TRUSTED LANGUAGE sample HANDLER \"App\".\"Missing.Handler\" INLINE missing_inline VALIDATOR public.missing";
+        let created = apply_ownership_sql(context, missing)?;
+        let SemAst::CreateLanguage(statement) = created.ast() else {
             panic!("expected a language declaration");
         };
-        assert!(!statement.is_applicable());
-        assert!(statement.handler().identity().is_some());
-        assert!(statement.validator().unwrap().identity().is_none());
-
-        let name = FullName::from_local_name("sample");
-        let context = failed.into_context();
-        assert!(
-            context
-                .ownership_definitions(ObjectKind::LANGUAGE, &name)
-                .is_empty()
+        assert!(statement.is_applicable());
+        assert_eq!(statement.handler(), ["App", "Missing.Handler"]);
+        assert_eq!(
+            statement.inline(),
+            Some(["missing_inline".to_string()].as_slice())
         );
+        assert_eq!(
+            statement.validator(),
+            Some(["public".to_string(), "missing".to_string()].as_slice())
+        );
+        let name = FullName::from_local_name("sample");
+        let installed = created.into_context();
+        let language = installed.language_definition(&name).unwrap();
+        assert_eq!(language.handler(), ["App", "Missing.Handler"]);
+        assert!(language.is_trusted());
+        let context = installed;
         let created = apply_ownership_sql(
             context,
             "CREATE OR REPLACE TRUSTED LANGUAGE sample HANDLER public.handler;",
@@ -357,16 +263,16 @@ mod catalog_tests {
             panic!("expected a language declaration");
         };
         assert!(!statement.is_applicable());
-        let failed = apply_ownership_sql(
+        let missing_replacement = apply_ownership_sql(
             duplicate.into_context(),
             "CREATE OR REPLACE LANGUAGE sample HANDLER public.missing;",
         )?;
-        let SemAst::CreateLanguage(statement) = failed.ast() else {
+        let SemAst::CreateLanguage(statement) = missing_replacement.ast() else {
             panic!("expected a language declaration");
         };
-        assert!(!statement.is_applicable());
+        assert!(statement.is_applicable());
         let replaced = apply_ownership_sql(
-            failed.into_context(),
+            missing_replacement.into_context(),
             "CREATE OR REPLACE LANGUAGE sample HANDLER public.handler;",
         )?;
         let SemAst::CreateLanguage(statement) = replaced.ast() else {

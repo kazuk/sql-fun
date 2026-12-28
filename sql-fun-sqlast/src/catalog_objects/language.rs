@@ -1,14 +1,14 @@
 //! Installed procedural languages.
-use crate::{
-    context::ParseContext,
-    names::FullName,
-    sem::{LanguageDefinition, OwnershipIdentity},
-};
+use crate::{context::ParseContext, names::FullName, sem::LanguageDefinition};
 
 /// An installed PostgreSQL procedural language.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Language {
-    definition: LanguageDefinition,
+    name: FullName,
+    trusted: bool,
+    handler: Vec<String>,
+    inline: Option<Vec<String>>,
+    validator: Option<Vec<String>>,
 }
 
 impl Language {
@@ -17,41 +17,47 @@ impl Language {
         _context: &impl ParseContext,
     ) -> Self {
         Self {
-            definition: definition.clone(),
+            name: definition.name().clone(),
+            trusted: definition.is_trusted(),
+            handler: definition.handler().to_vec(),
+            inline: definition.inline().map(<[String]>::to_vec),
+            validator: definition.validator().map(<[String]>::to_vec),
         }
     }
 
     /// Database-wide language name.
     #[must_use]
     pub const fn name(&self) -> &FullName {
-        self.definition.name()
+        &self.name
     }
 
     /// Whether the language was declared TRUSTED.
     #[must_use]
     pub const fn is_trusted(&self) -> bool {
-        self.definition.is_trusted()
+        self.trusted
     }
 
-    /// The exact call handler.
+    /// Written call handler components.
     #[must_use]
-    pub const fn handler(&self) -> &OwnershipIdentity {
-        self.definition.handler()
+    pub fn handler(&self) -> &[String] {
+        &self.handler
     }
 
-    /// The exact inline handler, when declared.
+    /// Written inline handler components, when declared.
     #[must_use]
-    pub const fn inline(&self) -> Option<&OwnershipIdentity> {
-        self.definition.inline()
+    pub fn inline(&self) -> Option<&[String]> {
+        self.inline.as_deref()
     }
 
-    /// The exact validator, when declared.
+    /// Written validator components, when declared.
     #[must_use]
-    pub const fn validator(&self) -> Option<&OwnershipIdentity> {
-        self.definition.validator()
+    pub fn validator(&self) -> Option<&[String]> {
+        self.validator.as_deref()
     }
 
-    pub(crate) fn routine_dependencies(&self) -> impl Iterator<Item = &OwnershipIdentity> {
-        self.definition.routine_dependencies()
+    pub(crate) fn callback_dependencies(&self) -> impl Iterator<Item = &[String]> {
+        std::iter::once(self.handler())
+            .chain(self.inline())
+            .chain(self.validator())
     }
 }

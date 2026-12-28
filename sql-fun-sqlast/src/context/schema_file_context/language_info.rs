@@ -65,11 +65,8 @@ impl SchemaFileContext {
         catalog.clear_dependency_sources_matching(action.dependent(), |kind| {
             kind == DependencyKind::Normal
         });
-        for routine in language.routine_dependencies() {
-            catalog.register_dependency(
-                DependencyIdentity::Routine(Arc::new(routine.clone())),
-                action.clone(),
-            );
+        for routine in language.callback_dependencies() {
+            catalog.register_dependency(DependencyIdentity::opaque(routine), action.clone());
         }
     }
 }
@@ -85,8 +82,8 @@ mod tests {
         },
         names::FullName,
         sem::{
-            CreateFunction, CreateLanguage, OwnedObjectDefinition, OwnerSpecification,
-            OwnershipIdentity, PgBuiltInType,
+            CreateFunction, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
+            PgBuiltInType,
         },
         test_helpers::{
             apply_ownership_sql, graph, language_catalog as catalog, ownership_statement, routine,
@@ -106,9 +103,8 @@ mod tests {
         let invoke = routine(ObjectKind::PROCEDURE, "invoke", &[]);
         let definition = parent.language_definition(&name).unwrap();
         let original_handlers: Vec<_> = definition
-            .routine_dependencies()
-            .cloned()
-            .map(|id| DependencyIdentity::Routine(id.into()))
+            .callback_dependencies()
+            .map(DependencyIdentity::opaque)
             .collect();
         let language = DependencyIdentity::Language(name.clone());
         let outgoing = graph(&parent, &original_handlers);
@@ -117,22 +113,12 @@ mod tests {
         let mut child = apply_ownership_sql(child, "CREATE OR REPLACE LANGUAGE sample HANDLER public.second INLINE public.inline_b VALIDATOR public.validator_b")?.into_context();
         let changed = child.language_definition(&name).unwrap();
         assert!(!changed.is_trusted());
-        assert_eq!(
-            changed.handler().routine_name(),
-            &FullName::with_schema("public", "second")
-        );
-        assert_eq!(
-            changed.inline().unwrap().routine_name(),
-            &FullName::with_schema("public", "inline_b")
-        );
-        assert_eq!(
-            changed.validator().unwrap().routine_name(),
-            &FullName::with_schema("public", "validator_b")
-        );
+        assert_eq!(changed.handler(), ["public", "second"]);
+        assert_eq!(changed.inline().unwrap(), ["public", "inline_b"]);
+        assert_eq!(changed.validator().unwrap(), ["public", "validator_b"]);
         let new_handler_nodes: Vec<_> = changed
-            .routine_dependencies()
-            .cloned()
-            .map(|id| DependencyIdentity::Routine(id.into()))
+            .callback_dependencies()
+            .map(DependencyIdentity::opaque)
             .collect();
         for target in &new_handler_nodes {
             assert!(child.dependency_targets(&language).contains(target));
@@ -226,22 +212,6 @@ mod tests {
             .ret_type()
             .clone();
 
-        let StatementNode::CreateLanguage(ast) = ownership_statement(
-            "CREATE OR REPLACE LANGUAGE sample HANDLER public.first INLINE public.missing",
-        )?
-        else {
-            panic!("expected a language declaration");
-        };
-        child.begin_parameter_type_analysis();
-        let rejected = CreateLanguage::analyze(&ast, &mut child)?;
-        assert!(!rejected.is_applicable());
-        assert_eq!(child.analysis_state_mut().take_problems().len(), 1);
-        child.finish_analysis(Ok(()))?;
-        rejected.publish(&mut child);
-        assert_eq!(child.language_definition(&name), Some(&cleared));
-        assert_eq!(child.inner.catalog.languages.id(&name), Some(id));
-        assert_eq!(graph(&child, &nodes), before);
-
         let StatementNode::Function(ast) = ownership_statement(
             "CREATE OR REPLACE FUNCTION public.run() RETURNS integer LANGUAGE missing AS 'body'",
         )?
@@ -260,10 +230,8 @@ mod tests {
         child.finish_analysis(Ok(()))?;
         let mut child = child.apply_create_function(&rejected, false)?;
         assert!(child.problems().is_empty());
-        for sql in [
-            "CREATE OR REPLACE LANGUAGE sample HANDLER public.first INLINE public.missing",
-            "CREATE OR REPLACE FUNCTION public.run() RETURNS integer LANGUAGE missing AS 'body'",
-        ] {
+        {
+            let sql = "CREATE OR REPLACE FUNCTION public.run() RETURNS integer LANGUAGE missing AS 'body'";
             let count = child.problems().len();
             child = apply_ownership_sql(child, sql)?.into_context();
             assert_eq!(child.problems().len(), count + 1);
@@ -308,7 +276,7 @@ mod tests {
         let lang_owner = DependencyIdentity::Extension("lang_owner".into());
         let routine_owner = DependencyIdentity::Extension("routine_owner".into());
         let handler = routine(ObjectKind::FUNCTION, "first", &[]);
-        let handler_node = DependencyIdentity::Routine(handler.clone().into());
+        let handler_node = DependencyIdentity::opaque(&["public".into(), "first".into()]);
         let nodes = [
             language.clone(),
             run_node.clone(),
@@ -398,12 +366,8 @@ mod tests {
             apply_ownership_sql(dropped, "CREATE LANGUAGE sample HANDLER public.second")?
                 .into_context();
         assert_eq!(
-            recreated
-                .language_definition(&name)
-                .unwrap()
-                .handler()
-                .routine_name(),
-            &FullName::with_schema("public", "second")
+            recreated.language_definition(&name).unwrap().handler(),
+            ["public", "second"]
         );
         assert_ne!(recreated.inner.catalog.languages.id(&name).unwrap(), id);
         let mut count = 0;
@@ -413,8 +377,7 @@ mod tests {
         });
         assert_eq!(count, 1);
         assert_eq!(recreated.extension_membership(&member), None);
-        let second =
-            DependencyIdentity::Routine(routine(ObjectKind::FUNCTION, "second", &[]).into());
+        let second = DependencyIdentity::opaque(&["public".into(), "second".into()]);
         assert_eq!(
             recreated.dependency_targets(&language),
             std::slice::from_ref(&second)
@@ -429,6 +392,29 @@ mod tests {
                 .any(|edge| { edge.dependent() == &language })
         );
         assert!(recreated.registered_dependents(&language).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn dropping_callback_functions_does_not_remove_languages() -> testresult::TestResult {
+        let parent = catalog()?.freeze();
+        let name = FullName::from_local_name("sample");
+        let language = DependencyIdentity::Language(name.clone());
+        let callback = DependencyIdentity::opaque(&["public".into(), "first".into()]);
+        for mode in ["RESTRICT", "CASCADE"] {
+            let mut child = schema_layer(std::path::Path::new("drop-callback.sql"), &parent);
+            child.set_source_path_with_span(&source_span());
+            let sql = format!("DROP FUNCTION public.first() {mode}");
+            let child = apply_ownership_sql(child, &sql)?.into_context();
+            assert!(child.problems().is_empty());
+            assert!(child.language_definition(&name).is_some());
+            assert!(child.dependency_targets(&language).contains(&callback));
+            assert!(
+                child
+                    .exact_routine_definition(&routine(ObjectKind::FUNCTION, "first", &[]))
+                    .is_none()
+            );
+        }
         Ok(())
     }
 
@@ -468,22 +454,12 @@ mod tests {
         let id = child.inner.catalog.languages.id(&name).unwrap();
         let definition = child.language_definition(&name).unwrap().clone();
         assert!(definition.is_trusted());
-        assert_eq!(
-            definition.handler().routine_name(),
-            &FullName::with_schema("public", "first")
-        );
-        assert_eq!(
-            definition.inline().unwrap().routine_name(),
-            &FullName::with_schema("public", "inline_a")
-        );
-        assert_eq!(
-            definition.validator().unwrap().routine_name(),
-            &FullName::with_schema("public", "validator_a")
-        );
+        assert_eq!(definition.handler(), ["public", "first"]);
+        assert_eq!(definition.inline().unwrap(), ["public", "inline_a"]);
+        assert_eq!(definition.validator().unwrap(), ["public", "validator_a"]);
         let handlers = definition
-            .routine_dependencies()
-            .cloned()
-            .map(|identity| DependencyIdentity::Routine(identity.into()));
+            .callback_dependencies()
+            .map(DependencyIdentity::opaque);
         let nodes: Vec<_> = [language_node.clone(), extension_node.clone()]
             .into_iter()
             .chain(handlers)
@@ -501,10 +477,8 @@ mod tests {
             Some(&owner)
         );
         assert_eq!(child.extension_membership(&member), Some("lang_owner"));
-        for declaration in [
-            format!("CREATE OR REPLACE LANGUAGE {language} HANDLER public.run"),
-            format!("CREATE LANGUAGE {language} HANDLER public.second"),
-        ] {
+        {
+            let declaration = format!("CREATE LANGUAGE {language} HANDLER public.second");
             let count = child.problems().len();
             child = apply_ownership_sql(child, &declaration)?.into_context();
             assert_eq!(child.problems().len(), count + 1);
@@ -522,12 +496,8 @@ mod tests {
         let child = apply_ownership_sql(child, &replacement)?.into_context();
         assert_eq!(child.inner.catalog.languages.id(&name), Some(id));
         assert_eq!(
-            child
-                .language_definition(&name)
-                .unwrap()
-                .handler()
-                .routine_name(),
-            &FullName::with_schema("public", "second")
+            child.language_definition(&name).unwrap().handler(),
+            ["public", "second"]
         );
         let frozen = child.freeze();
         let descendant = schema_layer(std::path::Path::new("inherited.sql"), &frozen);
@@ -541,12 +511,8 @@ mod tests {
         );
         assert_eq!(descendant.extension_membership(&member), Some("lang_owner"));
         assert_eq!(
-            frozen
-                .language_definition(&name)
-                .unwrap()
-                .handler()
-                .routine_name(),
-            &FullName::with_schema("public", "second")
+            frozen.language_definition(&name).unwrap().handler(),
+            ["public", "second"]
         );
         assert!(parent.language_definition(&name).is_none());
         assert_eq!(

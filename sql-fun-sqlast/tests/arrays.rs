@@ -271,9 +271,9 @@ fn late_constraints_reach_array_results(
 
 #[rstest::rstest]
 #[case::constructor("SELECT ARRAY[1::oid] = ARRAY[1::oid]", &[], "_oid")]
-// Timed-out test catalog_shape was removed in 3d90792a4450539a54a4553c4cc395fdd0e9c3e3.
+// Timed-out test catalog_shape was removed in d6fb9206339bd94685c9757af564abb51ddef2bb.
 #[case::integers("SELECT ARRAY[1] = ARRAY[1]", &[], "_int4")]
-// Timed-out test empty was removed in 3d90792a4450539a54a4553c4cc395fdd0e9c3e3.
+// Timed-out test empty was removed in d6fb9206339bd94685c9757af564abb51ddef2bb.
 // Timed-out test case null_array was removed in 01ae6bbec159.
 fn ordinary_array_equality_retains_binding_and_types(
     #[case] sql: &str,

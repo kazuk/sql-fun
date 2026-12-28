@@ -170,7 +170,10 @@ mod tests {
             .unwrap();
         assert_eq!(deleted.id(), old_id);
         assert_eq!(deleted.name(), &name);
-        assert_eq!(deleted.template(), &shared);
+        assert_eq!(
+            deleted.template_id(),
+            parent.text_search_template(&shared).unwrap().id()
+        );
         let source = source.as_ref().unwrap();
         assert_eq!(source.source_path(), Path::new("creation.sql"));
         assert_eq!(
@@ -180,7 +183,15 @@ mod tests {
         assert!(removed.text_search_dictionary(&name).is_none());
         assert!(removed.text_search_template(&shared).is_some());
         assert_eq!(
-            removed.text_search_dictionary(&other).unwrap().template(),
+            removed
+                .text_search_template_by_id(
+                    removed
+                        .text_search_dictionary(&other)
+                        .unwrap()
+                        .template_id()
+                )
+                .unwrap()
+                .name(),
             &shared
         );
         assert_eq!(removed.extension_membership(&member), None);
@@ -201,7 +212,15 @@ mod tests {
         )?;
         assert_clean(&recreated);
         assert_eq!(
-            recreated.text_search_dictionary(&name).unwrap().template(),
+            recreated
+                .text_search_template_by_id(
+                    recreated
+                        .text_search_dictionary(&name)
+                        .unwrap()
+                        .template_id()
+                )
+                .unwrap()
+                .name(),
             &replacement
         );
         let replacement = DependencyIdentity::TextSearchTemplate(
@@ -243,7 +262,12 @@ mod tests {
         assert_visible(&recreated, &[other.clone(), name.clone()]);
 
         assert_eq!(
-            parent.text_search_dictionary(&name).unwrap().template(),
+            parent
+                .text_search_template_by_id(
+                    parent.text_search_dictionary(&name).unwrap().template_id()
+                )
+                .unwrap()
+                .name(),
             &shared
         );
         assert_eq!(
@@ -309,7 +333,12 @@ mod tests {
         assert_clean(&removed);
         assert_eq!(removed.extension_membership(&member), None);
         assert_eq!(
-            removed.text_search_dictionary(&name).unwrap().template(),
+            removed
+                .text_search_template_by_id(
+                    removed.text_search_dictionary(&name).unwrap().template_id()
+                )
+                .unwrap()
+                .name(),
             &shared
         );
         assert!(removed.direct_dependents(&dictionary).is_empty());
@@ -343,10 +372,10 @@ mod tests {
                 assert_eq!(
                     catalog
                         .text_search_dictionary(&name)
-                        .map(|item| item.template()),
+                        .map(|item| item.template_id()),
                     baseline
                         .text_search_dictionary(&name)
-                        .map(|item| item.template()),
+                        .map(|item| item.template_id()),
                 );
                 let Some(definition) = parent.text_search_dictionary(&name) else {
                     continue;

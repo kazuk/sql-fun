@@ -51,9 +51,7 @@ impl DescribeTarget for TextSearchDictionaryTarget<'_> {
         let template = self
             .catalog
             .text_search_template_by_id(self.dictionary.template_id())
-            .ok_or_else(|| {
-                JsonRpcError::describe_error(-32603, "missing text search template for dictionary")
-            })?;
+            .expect("missing text search template for dictionary");
         Ok(DescribeMetadata::Partial(
             DescribeTextSearchDictionaryAttributes::new(qualified_name(template.name())),
         ))

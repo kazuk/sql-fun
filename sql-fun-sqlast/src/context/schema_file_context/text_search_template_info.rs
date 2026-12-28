@@ -266,9 +266,14 @@ mod tests {
         assert_visible(&recreated, &[&other, &name], &[&other_dictionary]);
         assert_eq!(
             recreated
-                .text_search_dictionary(&other_dictionary)
+                .text_search_template_by_id(
+                    recreated
+                        .text_search_dictionary(&other_dictionary)
+                        .unwrap()
+                        .template_id()
+                )
                 .unwrap()
-                .template(),
+                .name(),
             &other,
         );
         assert_eq!(parent.extension_membership(&member), Some("template_owner"));
@@ -400,11 +405,7 @@ mod tests {
                         parent.text_search_dictionary(name).unwrap().id(),
                     );
                     (
-                        catalog
-                            .text_search_dictionary(name)
-                            .unwrap()
-                            .template()
-                            .clone(),
+                        catalog.text_search_dictionary(name).unwrap().template_id(),
                         catalog.extension_membership(&member).map(str::to_owned),
                     )
                 })

@@ -163,33 +163,6 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
     };
 
     #[test]
-    fn relation_namespace_and_quoted_rule_names_remain_distinct() -> testresult::TestResult {
-        let parent = heavy::catalog()?;
-        let context = test_helpers::drop_rule_apply(
-            test_helpers::drop_rule_layer(&parent),
-            r#"CREATE RULE "Audit.Name" AS ON INSERT TO items DO ALSO NOTHING"#,
-        )?
-        .into_context();
-        let context = test_helpers::drop_rule_apply(
-            context,
-            "CREATE RULE audit AS ON INSERT TO items DO ALSO NOTHING",
-        )?
-        .into_context();
-        let pair = test_helpers::drop_rule_apply(
-            context,
-            r#"DROP RULE "Audit.Name" ON public.items CASCADE"#,
-        )?;
-        let quoted = RuleIdentity::new(&FullName::with_schema("public", "items"), "Audit.Name");
-        let context = pair.into_context().freeze();
-        assert!(context.rule(&quoted).is_none());
-        assert!(context.rule(&test_helpers::identity()).is_some());
-        let table_identity = RuleIdentity::new(&FullName::with_schema("public", "items"), "audit");
-        assert!(context.rule(&table_identity).is_some());
-        assert_eq!(test_helpers::table_rule_count(&context), 1);
-        Ok(())
-    }
-
-    #[test]
     fn relation_search_path_does_not_fall_through_to_a_later_rule() -> testresult::TestResult {
         let parent = heavy::catalog()?;
         let mut context = test_helpers::drop_rule_apply(

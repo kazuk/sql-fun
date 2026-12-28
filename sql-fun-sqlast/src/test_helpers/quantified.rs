@@ -1,8 +1,12 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::Cast,
     context::SchemaFileContext,
-    names::SchemaName,
-    sem::{CreateDomain, PgBuiltInType, SemAst, TypeDefinition, TypeReference},
+    names::{OperatorName, SchemaName},
+    sem::{
+        BinaryOperatorDefinition, CastContext, CreateDomain, OperatorDefinition, PgBuiltInType,
+        SemAst, TypeDefinition, TypeReference,
+    },
     test_helpers::TestParseContext,
 };
 
@@ -19,6 +23,70 @@ pub(crate) fn context() -> TestParseContext {
     }
     context.setup_binary("=", "int4", "int4", "bool", true);
     context
+}
+
+pub(crate) fn coercion_context(
+    coercion: bool,
+    left_coercion: bool,
+    ambiguous: bool,
+) -> (
+    TestParseContext,
+    TypeReference,
+    TypeReference,
+    Vec<BinaryOperatorDefinition>,
+) {
+    let mut context = TestParseContext::default();
+    let source = PgBuiltInType::int4();
+    let target = if coercion || ambiguous {
+        PgBuiltInType::int8()
+    } else {
+        source.clone()
+    };
+    context.setup_type(source.clone());
+    context.set_get_implicit_cast_result(
+        &source,
+        &target,
+        Some(Cast::new(if coercion || ambiguous {
+            CastContext::implicit()
+        } else {
+            CastContext::no_conversion()
+        })),
+    );
+    let left_target = if left_coercion {
+        PgBuiltInType::int8()
+    } else {
+        source.clone()
+    };
+    if left_coercion {
+        context.set_get_implicit_cast_result(
+            &source,
+            &left_target,
+            Some(Cast::new(CastContext::implicit())),
+        );
+    }
+    let operator =
+        BinaryOperatorDefinition::new(&left_target, &target, &PgBuiltInType::bool(), true);
+    let definitions = if ambiguous {
+        let alternate = PgBuiltInType::numeric();
+        context.set_get_implicit_cast_result(
+            &source,
+            &alternate,
+            Some(Cast::new(CastContext::implicit())),
+        );
+        vec![
+            operator,
+            BinaryOperatorDefinition::new(&source, &alternate, &PgBuiltInType::bool(), true),
+        ]
+    } else {
+        vec![operator]
+    };
+    context.set_get_operator_op_result(
+        &OperatorName::new("="),
+        true,
+        true,
+        Some(&OperatorDefinition::binary(&definitions)),
+    );
+    (context, target, left_target, definitions)
 }
 
 pub(crate) fn domains() -> TestParseContext {

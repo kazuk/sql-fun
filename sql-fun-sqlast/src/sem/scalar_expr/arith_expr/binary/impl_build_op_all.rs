@@ -53,58 +53,10 @@ mod test_build_op_all {
         #[case] left_coercion: bool,
         #[case] ambiguous: bool,
     ) -> testresult::TestResult {
-        let mut context = TestParseContext::default();
+        let (mut context, target, left_target, definitions) =
+            test_helpers::quantified_coercion_context(coercion, left_coercion, ambiguous);
         let source = PgBuiltInType::int4();
-        let target = if coercion || ambiguous {
-            PgBuiltInType::int8()
-        } else {
-            source.clone()
-        };
-        context.setup_type(source.clone());
-        context.set_get_implicit_cast_result(
-            &source,
-            &target,
-            Some(Cast::new(if coercion || ambiguous {
-                CastContext::implicit()
-            } else {
-                CastContext::no_conversion()
-            })),
-        );
-        let left_target = if left_coercion {
-            PgBuiltInType::int8()
-        } else {
-            source.clone()
-        };
-        if left_coercion {
-            context.set_get_implicit_cast_result(
-                &source,
-                &left_target,
-                Some(Cast::new(CastContext::implicit())),
-            );
-        }
         let name = OperatorName::new("=");
-        let operator =
-            BinaryOperatorDefinition::new(&left_target, &target, &PgBuiltInType::bool(), true);
-        let definitions = if ambiguous {
-            let alternate = PgBuiltInType::numeric();
-            context.set_get_implicit_cast_result(
-                &source,
-                &alternate,
-                Some(Cast::new(CastContext::implicit())),
-            );
-            vec![
-                operator,
-                BinaryOperatorDefinition::new(&source, &alternate, &PgBuiltInType::bool(), true),
-            ]
-        } else {
-            vec![operator]
-        };
-        context.set_get_operator_op_result(
-            &name,
-            true,
-            true,
-            Some(&OperatorDefinition::binary(&definitions)),
-        );
         let left = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));
         let right = ArrayExpr::resolve(
             &mut context,
@@ -122,42 +74,42 @@ mod test_build_op_all {
                 encoded["Arith"]["UndefinedOperatorAll"]["rarg"],
                 ::serde_json::to_value(right)?
             );
-        } else {
-            assert!(context.reported_problems().is_empty());
-            assert_eq!(value.get_type(), Some(PgBuiltInType::bool()));
-            assert_eq!(value.is_not_null(), None);
-            let encoded = ::serde_json::to_value(value)?;
-            let encoded_call = &encoded["Arith"]["OpAllBinary"];
+            return Ok(());
+        }
+        assert!(context.reported_problems().is_empty());
+        assert_eq!(value.get_type(), Some(PgBuiltInType::bool()));
+        assert_eq!(value.is_not_null(), None);
+        let encoded = ::serde_json::to_value(value)?;
+        let encoded_call = &encoded["Arith"]["OpAllBinary"];
+        assert_eq!(
+            encoded_call["operator_def"],
+            ::serde_json::to_value(&definitions[0])?
+        );
+        let encoded_left = &encoded_call["left_arg"];
+        if left_coercion {
             assert_eq!(
-                encoded_call["operator_def"],
-                ::serde_json::to_value(&definitions[0])?
+                encoded_left["ImplicitCast"]["cast_target"],
+                ::serde_json::to_value(&left_target)?
             );
-            let encoded_left = &encoded_call["left_arg"];
-            if left_coercion {
-                assert_eq!(
-                    encoded_left["ImplicitCast"]["cast_target"],
-                    ::serde_json::to_value(&left_target)?
-                );
-                assert_eq!(
-                    encoded_left["ImplicitCast"]["value"],
-                    ::serde_json::to_value(&left)?
-                );
-            } else {
-                assert_eq!(encoded_left, &::serde_json::to_value(&left)?);
-            }
-            let encoded_right = &encoded_call["right_arg"];
-            if coercion {
-                assert_eq!(
-                    encoded_right["ImplicitCast"]["cast_target"],
-                    ::serde_json::to_value(target.array_type())?
-                );
-                assert_eq!(
-                    encoded_right["ImplicitCast"]["value"],
-                    ::serde_json::to_value(&right)?
-                );
-            } else {
-                assert_eq!(encoded_right, &::serde_json::to_value(right)?);
-            }
+            assert_eq!(
+                encoded_left["ImplicitCast"]["value"],
+                ::serde_json::to_value(&left)?
+            );
+        } else {
+            assert_eq!(encoded_left, &::serde_json::to_value(&left)?);
+        }
+        let encoded_right = &encoded_call["right_arg"];
+        if coercion {
+            assert_eq!(
+                encoded_right["ImplicitCast"]["cast_target"],
+                ::serde_json::to_value(target.array_type())?
+            );
+            assert_eq!(
+                encoded_right["ImplicitCast"]["value"],
+                ::serde_json::to_value(&right)?
+            );
+        } else {
+            assert_eq!(encoded_right, &::serde_json::to_value(right)?);
         }
         Ok(())
     }

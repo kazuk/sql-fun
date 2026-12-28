@@ -273,7 +273,9 @@ pub(crate) use self::{
         analyze as public_analysis_analyze, context as public_analysis_context,
         statement as public_analysis_statement,
     },
-    quantified::{context as quantified_context, domains},
+    quantified::{
+        coercion_context as quantified_coercion_context, context as quantified_context, domains,
+    },
     quantified_all::schema as quantified_all_schema,
     quantified_any::schema as quantified_any_schema,
     query::{

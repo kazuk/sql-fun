@@ -54,3 +54,5 @@ fn real_catalog_contexts_produce_constraints(
 
 // Removed the datetime case after a parallel timeout; restore from
 // 6c8282fafc5f7b72e86b3c5c5acaf6f5f6031613.
+// Timed-out explicit_assignment_inspection_keeps_declared_cast_sources::string_cast
+// removed in ce777dba52b8f82db5c28f2a1377e67b7e811ea5.

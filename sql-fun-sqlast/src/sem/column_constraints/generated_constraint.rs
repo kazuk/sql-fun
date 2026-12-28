@@ -5,7 +5,7 @@ use crate::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnConstraint, ColumnConstraintKind,
         ColumnConstraintTrait, ColumnRename, ForeignAction, ForeignAlterProblem, ParseContext,
         ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, TableExpression,
-        create_foreign_table::ActionResult,
+        create_foreign_table::{ActionResult, report_and_reject},
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -22,8 +22,9 @@ pub struct GeneratedColumnConstraint {
 
 impl GeneratedColumnConstraint {
     pub(crate) fn stage_foreign(
-        columns: &mut ColumnCollection,
+        columns: &ColumnCollection,
         relation: &FullName,
+        target_name: &FullName,
         name: ColumnName,
         definition: &AlterDefinition,
         context: &mut impl ParseContext,
@@ -37,11 +38,19 @@ impl GeneratedColumnConstraint {
             &target,
             None,
         );
-        let Some(column) = columns.get_column_mut(&name) else {
-            return Ok(Err(ForeignAlterProblem::missing_column(&name)));
+        let Some(column) = columns.get_column_def(&name) else {
+            return report_and_reject(
+                context,
+                target_name,
+                ForeignAlterProblem::missing_column(&name),
+            );
         };
         let Some(previous) = column.generated_constraint() else {
-            return Ok(Err(ForeignAlterProblem::not_generated(&name)));
+            return report_and_reject(
+                context,
+                target_name,
+                ForeignAlterProblem::not_generated(&name),
+            );
         };
         let generation = Self::resolve_in(
             context,
@@ -51,9 +60,6 @@ impl GeneratedColumnConstraint {
             previous.mode().cloned(),
             &scope,
         )?;
-        column.drop_generation_expression();
-        column.push_constraint(ColumnConstraint::generated(generation.clone()));
-
         Ok(Ok(ForeignAction::generation(name, generation)))
     }
 }

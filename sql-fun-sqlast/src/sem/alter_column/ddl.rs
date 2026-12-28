@@ -9,11 +9,12 @@ use crate::{
     },
     catalog_objects::Table,
     context::ParseContext,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName},
     sem::{
         AlterColumnAttributes, AlterObjSubCommand, AnalysisError, ColumnAttributeAction,
         ColumnAttributeBinding, ColumnAttributeOption, ColumnCollection, ColumnDefinition,
-        ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult,
+        ForeignAction, ForeignAlterProblem,
+        create_foreign_table::{ActionResult, report_and_reject},
         problem::AlterColumnProblem,
     },
 };
@@ -233,24 +234,27 @@ impl ColumnAttributeAction {
 
 impl AlterColumnAttributes {
     pub(crate) fn stage_foreign(
-        columns: &mut ColumnCollection,
-        relation: &FullName,
+        columns: &ColumnCollection,
+        target_name: &FullName,
         name: ColumnName,
         c: &AstPostgresAlterCommand,
         context: &mut impl ParseContext,
     ) -> ActionResult {
-        let Some(column) = columns.get_column_mut(&name) else {
-            return Ok(Err(ForeignAlterProblem::missing_column(&name)));
+        let Some(column) = columns.get_column_def(&name) else {
+            return report_and_reject(
+                context,
+                target_name,
+                ForeignAlterProblem::missing_column(&name),
+            );
         };
         let change = Self::analyze_column(c, None, Some(column), &name, context, false)?;
         let action = change.action();
         if !change.can_apply() {
-            return Ok(Err(ForeignAlterProblem::attribute(&name)));
+            return report_and_reject(context, target_name, ForeignAlterProblem::attribute(&name));
         }
         if change.skips_missing_expression() {
             return Ok(Ok(ForeignAction::skip(name)));
         }
-        action.apply(&TableName::from(relation.clone()), column);
         if let Some(value) = action.not_null_value() {
             return Ok(Ok(ForeignAction::nullability(name, value)));
         }

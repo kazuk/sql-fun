@@ -340,34 +340,18 @@ impl DescribeTriggerChildren {
     }
 }
 
-/// Options on the creating statement.
+/// Retained trigger flags.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters, Default)]
 pub struct DescribeTriggerFlags {
-    /// Whether OR REPLACE was specified.
-    replaces: bool,
-    /// Whether IF NOT EXISTS was specified.
-    if_not_exists: bool,
     /// Temporary.
     temporary: bool,
 }
 impl DescribeTriggerFlags {
-    /// Record OR REPLACE.
-    #[must_use]
-    pub const fn with_replaces(mut self, value: bool) -> Self {
-        self.replaces = value;
-        self
-    }
     /// Record temporary scope.
     #[must_use]
     pub const fn with_temporary(mut self, value: bool) -> Self {
         self.temporary = value;
-        self
-    }
-    /// Record IF NOT EXISTS.
-    #[must_use]
-    pub const fn with_if_not_exists(mut self, value: bool) -> Self {
-        self.if_not_exists = value;
         self
     }
 }
@@ -394,7 +378,7 @@ pub struct DescribeTriggerAttributes {
     activation: Option<DescribeTriggerActivation>,
     /// Whether a WHEN condition was specified.
     has_predicate: bool,
-    /// Options from the CREATE statement.
+    /// Retained trigger flags.
     flags: DescribeTriggerFlags,
 }
 impl DescribeTriggerAttributes {

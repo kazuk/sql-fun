@@ -9879,7 +9879,7 @@
                   "type": "boolean"
                 },
                 "flags": {
-                  "description": "Options from the CREATE statement.",
+                  "description": "Retained trigger flags.",
                   "$ref": "#/$defs/DescribeTriggerFlags"
                 }
               },
@@ -10004,25 +10004,15 @@
               ]
             },
             "DescribeTriggerFlags": {
-              "description": "Options on the creating statement.",
+              "description": "Retained trigger flags.",
               "type": "object",
               "properties": {
-                "replaces": {
-                  "description": "Whether OR REPLACE was specified.",
-                  "type": "boolean"
-                },
-                "if_not_exists": {
-                  "description": "Whether IF NOT EXISTS was specified.",
-                  "type": "boolean"
-                },
                 "temporary": {
                   "description": "Temporary.",
                   "type": "boolean"
                 }
               },
               "required": [
-                "replaces",
-                "if_not_exists",
                 "temporary"
               ]
             },

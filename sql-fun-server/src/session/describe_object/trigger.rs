@@ -93,10 +93,7 @@ impl DescribeTarget for TriggerTarget<'_> {
             ActivationMode::Replica => DescribeTriggerActivation::replica(),
             ActivationMode::Always => DescribeTriggerActivation::always(),
         });
-        let flags = DescribeTriggerFlags::default()
-            .with_replaces(trigger.replaces())
-            .with_if_not_exists(trigger.if_not_exists())
-            .with_temporary(trigger.temporary());
+        let flags = DescribeTriggerFlags::default().with_temporary(trigger.temporary());
         let attrs = DescribeTriggerAttributes::new(
             qualified_name(trigger.identity().name()),
             target,

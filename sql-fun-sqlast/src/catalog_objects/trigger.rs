@@ -25,8 +25,6 @@ pub struct Trigger {
     constraint: Option<TriggerConstraint>,
     transitions: Vec<TriggerTransition>,
     body: TriggerBody,
-    replace: bool,
-    if_not_exists: bool,
     temporary: bool,
     dependencies: TriggerDependencies,
     source: Option<SourcePathWithSpan>,
@@ -49,8 +47,6 @@ impl Trigger {
             constraint: definition.constraint().cloned(),
             transitions: definition.transitions().to_vec(),
             body: definition.body().clone(),
-            replace: definition.replaces(),
-            if_not_exists: definition.if_not_exists(),
             temporary: definition.temporary(),
             dependencies: definition.dependencies().clone(),
             source: definition.source().cloned(),
@@ -232,16 +228,6 @@ impl Trigger {
     #[must_use]
     pub const fn body(&self) -> &TriggerBody {
         &self.body
-    }
-    /// Whether this statement requests replacement.
-    #[must_use]
-    pub const fn replaces(&self) -> bool {
-        self.replace
-    }
-    /// Whether an existing identity is retained.
-    #[must_use]
-    pub const fn if_not_exists(&self) -> bool {
-        self.if_not_exists
     }
     /// Whether this is a SQLite TEMP trigger.
     #[must_use]

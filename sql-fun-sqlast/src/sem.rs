@@ -155,7 +155,7 @@ pub use self::{
     alter_seq::{
         AlterSequence, SequenceDependency, SequenceLookup, SequenceRename, SequenceSchemaMove,
     },
-    alter_table::{AlterTable, AlterView, ViewAlterRejection},
+    alter_table::{AlterTable, AlterView, IndexRename, ViewAlterRejection},
     analysis_state::AnalysisState,
     cast::{CastContext, CastDefinition, CastMethod, CreateCast, ResolvedCast},
     cast_resolution::CastResolution,
@@ -361,6 +361,7 @@ pub use self::{
     with_typmod::WithTypmod,
 };
 pub(crate) use self::{
+    alter_index::IndexStorageTarget,
     alter_table::AlterObjSubCommand,
     cast::CastFunction,
     column_constraints::ColumnConstraintView,
@@ -421,7 +422,7 @@ pub(crate) use self::{
     tablespace::{TablespaceCreation, TablespaceOptionsChange, TablespaceUpdate},
     traversal::{
         ColumnReferenceKind, ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut,
-        TypeReferences,
+        TypeReferences, optional,
     },
     type_system::ArgumentBindingCollection,
     update_statement::{UpdateAssignmentCollection, UpdateDestination, UpdatePredicate},

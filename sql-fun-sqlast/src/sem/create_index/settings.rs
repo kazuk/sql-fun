@@ -53,7 +53,7 @@ impl IndexStorageValue {
         }
     }
 
-    fn parse(method: &str, name: &str, value: &str) -> Result<Self, IndexProblemKind> {
+    pub(crate) fn parse(method: &str, name: &str, value: &str) -> Result<Self, IndexProblemKind> {
         let invalid = IndexProblemKind::invalid_value();
         match name {
             "fillfactor" => {
@@ -84,6 +84,25 @@ impl IndexStorageValue {
             _ => Err(IndexProblemKind::unknown_parameter()),
         }
     }
+    pub(crate) fn apply_parameter(
+        settings: &mut std::collections::BTreeMap<String, Self>,
+        method: &str,
+        parameter: &IndexStorageParameter,
+        reset: bool,
+    ) -> Result<(), IndexProblemKind> {
+        if reset {
+            // RESET of an unknown name is a successful no-op in PostgreSQL.
+            settings.remove(parameter.name());
+        } else {
+            let value = Self::parse(
+                method,
+                parameter.name(),
+                parameter.value().unwrap_or("true"),
+            )?;
+            settings.insert(parameter.name().to_owned(), value);
+        }
+        Ok(())
+    }
 }
 
 impl CreateIndex {
@@ -92,18 +111,11 @@ impl CreateIndex {
         parameter: &IndexStorageParameter,
         reset: bool,
     ) -> Result<(), IndexProblemKind> {
-        if reset {
-            // RESET of an unknown name is a successful no-op in PostgreSQL.
-            self.storage_parameters.remove(parameter.name());
-        } else {
-            let value = IndexStorageValue::parse(
-                self.access_method(),
-                parameter.name(),
-                parameter.value().unwrap_or("true"),
-            )?;
-            self.storage_parameters
-                .insert(parameter.name().to_owned(), value);
-        }
-        Ok(())
+        IndexStorageValue::apply_parameter(
+            &mut self.storage_parameters,
+            &self.access_method,
+            parameter,
+            reset,
+        )
     }
 }

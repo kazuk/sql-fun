@@ -352,6 +352,15 @@ impl ForeignKeyTarget {
             .filter_map(|index| index.foreign_key_candidate(columns, primary))
             .chain(
                 scope
+                    .adoptions
+                    .filter(|_| local)
+                    .into_iter()
+                    .flat_map(|adoptions| {
+                        adoptions.foreign_key_candidates(context, columns, primary)
+                    }),
+            )
+            .chain(
+                scope
                     .indexes
                     .iter()
                     .filter(|_| local)

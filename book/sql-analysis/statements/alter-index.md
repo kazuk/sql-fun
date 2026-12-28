@@ -45,8 +45,11 @@ For example, after `ALTER INDEX items RENAME TO products` on a view named
 `items`, subsequent statements see the view as `products`. Use
 `ALTER VIEW items RENAME TO products` to make the intended kind explicit.
 
-Other access-method storage parameters, `SET TABLESPACE`, extension
-dependencies, `ALL IN TABLESPACE`, and `ATTACH PARTITION` remain unimplemented.
+For a non-B-tree index, `SET (...)` or `RESET (...)` stops schema analysis
+with a panic. Support is tracked in [#658](https://github.com/kazuk/sql-fun/issues/658).
+
+`SET TABLESPACE`, extension dependencies, `ALL IN TABLESPACE`, and `ATTACH
+PARTITION` remain unimplemented.
 
 ## Dialect and engine-specific behavior
 

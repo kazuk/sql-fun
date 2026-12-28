@@ -393,7 +393,7 @@ mod test_sqlite_index_registration {
             }
             _ => declaration.with_bound_table(table),
         };
-        let index = Index::from_create_index(declaration, &context);
+        let index = Index::from_create_index(&declaration, &context);
         let error = context.store_created_index(&index).unwrap_err();
         assert!(error.to_string().ends_with(error_message), "{error}");
         assert!(context.get_index_impl(&index_name).is_none());

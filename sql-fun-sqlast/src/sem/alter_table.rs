@@ -21,10 +21,10 @@ use crate::{
         AlterColumnType, AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition,
         ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome, ColumnRename,
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
-        DefaultColumnConstraint, IndexStorageChange, Kind, OwnerSpecification, ParseContext,
-        ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange, RowSecurityOutcome,
-        SemScalarExpr, SemanticVisitor, SourcePathWithSpan, TableAlterRequest, TablespaceReference,
-        ViewId,
+        DefaultColumnConstraint, ForeignKeyCandidate, IndexStorageChange, Kind, OwnerSpecification,
+        ParseContext, ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange,
+        RowSecurityOutcome, SemScalarExpr, SemanticVisitor, SourcePathWithSpan, TableAlterRequest,
+        TablespaceReference, ViewId,
         problem::{CreationProblem, ViewProblem},
     },
 };
@@ -172,19 +172,56 @@ pub struct AlterTable {
 }
 
 #[derive(Debug, Clone)]
-struct IndexAdoption {
+pub(crate) struct IndexAdoption {
     original: FullName,
     destination: FullName,
+    deferrable: bool,
+}
+
+impl IndexAdoption {
+    pub(crate) const fn original(&self) -> &FullName {
+        &self.original
+    }
+    pub(crate) const fn destination(&self) -> &FullName {
+        &self.destination
+    }
+    pub(crate) const fn deferrable(&self) -> bool {
+        self.deferrable
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct IndexAdoptions(Vec<IndexAdoption>);
 
 impl IndexAdoptions {
-    pub(crate) fn push(&mut self, original: &FullName, destination: &FullName) {
+    pub(crate) fn entries(&self) -> &[IndexAdoption] {
+        &self.0
+    }
+    pub(crate) fn destinations(&self) -> impl Iterator<Item = &FullName> {
+        self.0.iter().map(IndexAdoption::destination)
+    }
+
+    pub(crate) fn foreign_key_candidates<'a>(
+        &'a self,
+        context: &'a impl ParseContext,
+        columns: &'a [ColumnName],
+        primary: Option<&'a str>,
+    ) -> impl Iterator<Item = ForeignKeyCandidate<'a>> {
+        self.0.iter().filter_map(move |adoption| {
+            if primary.is_some_and(|name| name != adoption.destination().name().as_str()) {
+                return None;
+            }
+            let index = context.get_index_impl(adoption.original())?;
+            let candidate = index.foreign_key_candidate(columns, None)?;
+            Some(candidate.adopted(adoption.destination(), adoption.deferrable()))
+        })
+    }
+
+    pub(crate) fn push(&mut self, original: &FullName, destination: &FullName, deferrable: bool) {
         self.0.push(IndexAdoption {
             original: original.clone(),
             destination: destination.clone(),
+            deferrable,
         });
     }
 
@@ -196,13 +233,6 @@ impl IndexAdoptions {
         self.0
             .iter()
             .any(|adoption| adoption.destination.name().as_str() == name)
-    }
-
-    fn source_for(&self, destination: &FullName) -> Option<&FullName> {
-        self.0
-            .iter()
-            .find(|adoption| &adoption.destination == destination)
-            .map(|adoption| &adoption.original)
     }
 
     pub(crate) fn reuses_index_name(&self, name: &FullName) -> bool {
@@ -298,9 +328,7 @@ impl AlterTable {
         };
         if let Some(indexes) = &mut self.addition_indexes {
             for index in indexes {
-                if self.adopted_indexes.source_for(index.name()).is_none() {
-                    self.analysis_rejected |= !index.bind_tablespace(temporary, context)?;
-                }
+                self.analysis_rejected |= !index.bind_tablespace(temporary, context)?;
             }
         } else {
             for index in &mut self.implicit_indexes {
@@ -317,8 +345,8 @@ impl AlterTable {
     pub(crate) fn addition_indexes(&self) -> Option<&[CreateIndex]> {
         self.addition_indexes.as_deref()
     }
-    pub(crate) fn adoption_source(&self, destination: &FullName) -> Option<&FullName> {
-        self.adopted_indexes.source_for(destination)
+    pub(crate) const fn adoptions(&self) -> &IndexAdoptions {
+        &self.adopted_indexes
     }
 
     pub(crate) fn addition_sequences(&self) -> &[CreateSequence] {
@@ -1034,10 +1062,34 @@ pub enum AlterObjSubCommand {
         ConstraintName,
         ConstraintName,
         Vec<DependencyIdentity>,
-        Option<Box<CreateIndex>>,
+        Option<Box<IndexRename>>,
     ),
     /// Analyzed removal, without schema-catalog application.
     DropColumn(Box<ColumnDrop>),
+}
+
+/// A resolved backing-index rename accompanying a constraint rename.
+#[derive(Debug, Clone)]
+pub struct IndexRename {
+    id: IndexId,
+    destination: FullName,
+}
+
+impl IndexRename {
+    pub(crate) fn new(id: IndexId, destination: &FullName) -> Self {
+        Self {
+            id,
+            destination: destination.clone(),
+        }
+    }
+
+    pub(crate) const fn id(&self) -> IndexId {
+        self.id
+    }
+
+    pub(crate) const fn destination(&self) -> &FullName {
+        &self.destination
+    }
 }
 
 impl AlterObjSubCommand {

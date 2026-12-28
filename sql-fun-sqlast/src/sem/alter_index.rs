@@ -3,9 +3,10 @@ mod ddl;
 mod tests;
 
 use crate::{
+    catalog_objects::Index,
     names::{ConstraintName, FullName, LocalName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, Kind, ParseContext,
+        AnalysisError, AnalysisProblem, CreateIndex, IndexStorageValue, Kind, ParseContext,
         problem::{CreationProblem, IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },
@@ -98,17 +99,41 @@ impl IndexStorageParameter {
     }
 }
 
+pub(crate) trait IndexStorageTarget {
+    fn name(&self) -> &FullName;
+    fn apply_storage_parameter(
+        &mut self,
+        parameter: &IndexStorageParameter,
+        reset: bool,
+    ) -> Result<(), IndexProblemKind>;
+}
+
+impl IndexStorageTarget for CreateIndex {
+    fn name(&self) -> &FullName {
+        self.name()
+    }
+    fn apply_storage_parameter(
+        &mut self,
+        parameter: &IndexStorageParameter,
+        reset: bool,
+    ) -> Result<(), IndexProblemKind> {
+        self.apply_storage_parameter(parameter, reset)
+    }
+}
+
 /// A retained SET or RESET parameter list.
 #[derive(Clone, Debug)]
 pub struct IndexStorageChange {
     reset: bool,
     parameters: Vec<IndexStorageParameter>,
+    effects: Vec<(String, Option<IndexStorageValue>)>,
 }
 impl IndexStorageChange {
     pub(crate) fn new(reset: bool, parameters: &[IndexStorageParameter]) -> Self {
         Self {
             reset,
             parameters: parameters.to_vec(),
+            effects: Vec::new(),
         }
     }
     /// Whether this is RESET rather than SET.
@@ -119,14 +144,35 @@ impl IndexStorageChange {
     pub fn parameters(&self) -> &[IndexStorageParameter] {
         &self.parameters
     }
-    pub(crate) fn evaluate(&self, index: &mut CreateIndex) -> Vec<IndexProblem> {
+    fn evaluate(&mut self, index: &mut Index) -> Vec<IndexProblem> {
         if index.access_method() != "btree" {
             todo!("ALTER INDEX storage settings for non-B-tree access methods");
         }
-        self.evaluate_parameters(index)
+        let problems = index.evaluate_storage_change(self);
+        self.effects = self
+            .parameters
+            .iter()
+            .filter(|p| p.namespace().is_none())
+            .map(|p| {
+                (
+                    p.name().to_owned(),
+                    index.storage_parameter(p.name()).cloned(),
+                )
+            })
+            .collect();
+        problems
     }
 
-    pub(crate) fn evaluate_parameters(&self, index: &mut CreateIndex) -> Vec<IndexProblem> {
+    pub(crate) fn apply(&self, index: &mut Index) {
+        for (name, value) in &self.effects {
+            index.apply_storage_effect(name, value.as_ref());
+        }
+    }
+
+    pub(crate) fn evaluate_parameters(
+        &self,
+        index: &mut impl IndexStorageTarget,
+    ) -> Vec<IndexProblem> {
         let mut problems = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for parameter in &self.parameters {
@@ -185,7 +231,7 @@ impl IndexStatisticsChange {
     pub const fn effective_target(&self) -> Option<i32> {
         self.effective
     }
-    fn evaluate(&mut self, index: &mut CreateIndex) -> Vec<IndexProblem> {
+    fn evaluate(&mut self, index: &mut Index) -> Vec<IndexProblem> {
         let invalid = if self.column <= 0 || self.column > 32767 {
             Some(IndexProblemKind::invalid_column())
         } else {
@@ -256,23 +302,35 @@ impl IndexAlteration {
             None
         }
     }
-    fn evaluate(&mut self, index: &mut CreateIndex) -> Vec<IndexProblem> {
+    fn evaluate(&mut self, index: &mut Index) -> Vec<IndexProblem> {
         match self {
             Self::Storage(change) => change.evaluate(index),
             Self::Statistics(change) => change.evaluate(index),
             Self::Rename(_) => unreachable!("standalone rename"),
         }
     }
+    pub(crate) fn apply(&self, index: &mut Index) {
+        match self {
+            Self::Storage(change) => change.apply(index),
+            Self::Statistics(change) => {
+                if let Some(target) = change.effective_target() {
+                    index.apply_statistics(change.column(), target);
+                }
+            }
+            Self::Rename(_) => {}
+        }
+    }
 }
 
-/// A completed ALTER INDEX analysis and its atomic catalog replacement, if applicable.
+/// A completed ALTER INDEX analysis with its resolved operations.
 #[derive(Clone, Debug)]
 pub struct AlterIndex {
     target: IndexTarget,
     if_exists: bool,
     operations: Vec<IndexAlteration>,
     problems: Vec<IndexProblem>,
-    replacement: Option<CreateIndex>,
+    applicable: bool,
+    rename_destination: Option<FullName>,
 }
 impl AlterIndex {
     pub(crate) fn resolve(
@@ -291,17 +349,17 @@ impl AlterIndex {
         {
             return AnalysisError::raise_unexpected_input("index rename must stand alone");
         }
-        let mut replacement = if let Some(name) = target.index_name() {
+        let mut candidate = if let Some(name) = target.index_name() {
             let Some(index) = context.get_index_impl(name) else {
                 return AnalysisError::raise_unexpected_none("resolved index definition");
             };
-            Some(index.for_alter_analysis())
+            Some(index.clone())
         } else {
             None
         };
         let mut operations = operations.to_vec();
         let mut problems = Vec::new();
-        if let Some(index) = &mut replacement {
+        if let Some(index) = &mut candidate {
             for operation in &mut operations {
                 problems.extend(operation.evaluate(index));
             }
@@ -316,9 +374,10 @@ impl AlterIndex {
                 IndexProblemKind::missing_target(),
             ));
         }
+        let mut applicable = candidate.is_some();
         for problem in &problems {
             if !problem.is_warning() {
-                replacement = None;
+                applicable = false;
             }
             context.report_analysis_problem(AnalysisProblem::index(problem))?;
         }
@@ -327,7 +386,8 @@ impl AlterIndex {
             if_exists,
             operations,
             problems,
-            replacement,
+            applicable,
+            rename_destination: None,
         })
     }
 }
@@ -344,7 +404,8 @@ impl AlterIndex {
             if_exists,
             operations: vec![IndexAlteration::Rename(local.clone())],
             problems: Vec::new(),
-            replacement: None,
+            applicable: false,
+            rename_destination: None,
         };
         let Some(original) = statement.target.relation_name() else {
             if !if_exists {
@@ -363,20 +424,18 @@ impl AlterIndex {
             statement.problems.push(problem);
             return Ok(statement);
         };
-        let Some(definition) = context
-            .get_index_impl(index)
-            .map(|index| index.for_alter_analysis())
-        else {
+        let Some(definition) = context.get_index_impl(index).cloned() else {
             return AnalysisError::raise_unexpected_none("resolved index definition");
         };
-        statement.replacement = Self::prepare_rename(context, definition, local)?;
+        statement.rename_destination = Self::prepare_rename(context, &definition, local)?;
+        statement.applicable = statement.rename_destination.is_some();
         Ok(statement)
     }
     pub(crate) fn prepare_rename(
         context: &mut impl ParseContext,
-        definition: CreateIndex,
+        definition: &Index,
         local: &LocalName,
-    ) -> Result<Option<CreateIndex>, AnalysisError> {
+    ) -> Result<Option<FullName>, AnalysisError> {
         let original = definition.name();
         let destination = FullName::new(
             &original.catalog().cloned(),
@@ -404,7 +463,7 @@ impl AlterIndex {
             ))?;
             return Ok(None);
         }
-        Ok(Some(definition.with_name(&destination)))
+        Ok(Some(destination))
     }
 }
 
@@ -439,8 +498,8 @@ mod test_rename_scope {
             matches!(statement.operations(), [IndexAlteration::Rename(name)] if name.as_str() == local)
         );
         assert_eq!(statement.is_applicable(), collision_namespace.is_none());
-        if let Some(replacement) = statement.replacement() {
-            assert_eq!(replacement.name(), &FullName::with_schema("app", local));
+        if let Some(destination) = statement.rename_destination() {
+            assert_eq!(destination, &FullName::with_schema("app", local));
             assert!(context.problems().is_empty());
         } else {
             let [problem] = context.problems() else {
@@ -524,16 +583,15 @@ impl AlterIndex {
     pub fn problems(&self) -> &[IndexProblem] {
         &self.problems
     }
-    /// Whether validation permits this statement's catalog replacement.
+    /// Whether validation permits this statement to change the catalog.
     pub const fn is_applicable(&self) -> bool {
-        self.replacement.is_some()
+        self.applicable
     }
     /// Whether an absent target was explicitly allowed by IF EXISTS.
     pub const fn is_skipped(&self) -> bool {
         self.if_exists && self.target.is_missing()
     }
-    /// Validated replacement. Application must publish this definition without repeating analysis.
-    pub const fn replacement(&self) -> Option<&CreateIndex> {
-        self.replacement.as_ref()
+    pub(crate) const fn rename_destination(&self) -> Option<&FullName> {
+        self.rename_destination.as_ref()
     }
 }

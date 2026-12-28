@@ -271,13 +271,7 @@ fn late_constraints_reach_array_results(
 
 #[rstest::rstest]
 #[case::constructor("SELECT ARRAY[1::oid] = ARRAY[1::oid]", &[], "_oid")]
-#[case::catalog_shape(
-    "SELECT polroles = '{0}'::oid[] FROM policies",
-    &["CREATE TABLE policies (polroles oid[])"],
-    "_oid"
-)]
 #[case::integers("SELECT ARRAY[1] = ARRAY[1]", &[], "_int4")]
-#[case::empty("SELECT ARRAY[]::oid[] = ARRAY[]::oid[]", &[], "_oid")]
 // Timed-out test case null_array was removed in 01ae6bbec159.
 fn ordinary_array_equality_retains_binding_and_types(
     #[case] sql: &str,

@@ -7,6 +7,8 @@ mod test_helpers;
 use crate::test_helpers::heavy;
 
 // The unknown_string case timed out and was removed in 5415b780865b90d2d4d9f0f1afc8eeeb914818c7.
+// The numeric_reverse, null_first, order_left, order_right, strings and range cases
+// timed out and were removed in 51672414dcda90730cdcd2111486837f181d0fed.
 #[rstest::rstest]
 #[case::single("greatest(1)")]
 // Timed-out test numeric was removed in 3cc4c6b4f06d.

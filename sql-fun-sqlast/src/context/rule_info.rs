@@ -79,7 +79,8 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     where
         Self: ParseContext,
     {
-        self.register_rule_with_activation(rule, false)
+        let installed = Rule::from_definition(rule, &self);
+        Ok(store_registered_rule(self, &installed))
     }
 
     /// Register a CREATE RULE while retaining an existing rule's activation.
@@ -87,21 +88,8 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     where
         Self: ParseContext,
     {
-        self.register_rule_with_activation(rule, true)
-    }
-
-    /// Register a rule, optionally preserving the previous activation mode.
-    fn register_rule_with_activation(
-        mut self,
-        rule: &CreateRule,
-        preserve: bool,
-    ) -> Result<Self, AnalysisError>
-    where
-        Self: ParseContext,
-    {
-        let installed = Rule::from_registration(rule, &self, preserve);
-        self.store_rule(rule.identity(), Some(&installed));
-        Ok(self)
+        let installed = Rule::from_replacement(rule, &self);
+        Ok(store_registered_rule(self, &installed))
     }
     /// Mask an identity. DDL must separately request target-link removal.
     fn cancel_rule(mut self, identity: &RuleIdentity) -> Result<Self, AnalysisError> {
@@ -143,6 +131,11 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
         identity.update_rule_link(&mut self, target, associate)?;
         Ok(self)
     }
+}
+
+fn store_registered_rule<C: RuleInfoWrite>(mut context: C, installed: &Rule) -> C {
+    context.store_rule(installed.identity(), Some(installed));
+    context
 }
 
 impl RuleIdentity {

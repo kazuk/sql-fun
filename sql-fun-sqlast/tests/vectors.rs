@@ -17,6 +17,7 @@ use ::sql_fun_sqlast::{
 #[case::assignment("'1 2'::oidvector::integer[]", "_int4")]
 #[case::scalar_unnest("unnest('1 2'::int2vector)", "int2")]
 #[case::oid_unnest("unnest('1 2'::oidvector)", "oid")]
+// The timed-out common_append case was removed in 58c72cc1be1faf82da96560690234613f5746bb9.
 #[case::common_cat("array_cat('1 2'::int2vector, ARRAY[3,4]::smallint[])", "_int2")]
 #[case::simple_identity("array_agg('1 2'::int2vector)", "int2vector")]
 #[case::vector_array("unnest(ARRAY['1 2'::int2vector])", "int2vector")]

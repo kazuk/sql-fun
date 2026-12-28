@@ -406,7 +406,7 @@ pub(crate) use self::{
         load_operator_families,
     },
     overload_rank::OverloadRank,
-    ownership::model_definitions,
+    ownership::{OwnedObjectDefinitions, model_definitions},
     parameter_constraints::{
         ConstraintGraph, ConstraintMemo, SignatureAlternative, array_cast_ranks,
     },

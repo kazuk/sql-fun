@@ -9,8 +9,9 @@ use crate::{
     names::{FullName, TableName},
     sem::{
         AlterOwner, AlterSequence, AnalysisError, ObjectPrivilegeChange,
-        ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
-        OwnershipIdentityLegacy, RoleMembershipDeclaration, model_definitions,
+        ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnedObjectDefinitions,
+        OwnerSpecification, OwnershipIdentity, OwnershipIdentityLegacy, RoleMembershipDeclaration,
+        model_definitions,
     },
 };
 
@@ -204,37 +205,30 @@ impl SchemaCatalog {
         name: &FullName,
     ) -> Vec<OwnedObjectDefinition> {
         let modeled = model_definitions(self, kind, name);
-        let mut definitions = self.ownership.definitions(kind, name);
-        if !modeled.is_empty() {
-            // Current-layer inventory overrides precede modeled/base snapshots.
-            // Mutable DDL is updated directly; immutable definitions retain only
-            // an ownership override, which must also survive freezing.
-            if definitions.is_empty() {
-                if kind == ObjectKind::TYPE
-                    && self
-                        .get_type_impl(name)
-                        .is_some_and(|definition| definition.is_builtin())
-                {
-                    let inherited = self.base.ownership_definitions(kind, name);
-                    if !inherited.is_empty() {
-                        return inherited;
-                    }
-                }
-                return modeled;
-            }
-            for definition in modeled {
-                if !OwnedObjectDefinition::contains_identity(&definitions, definition.identity()) {
-                    definitions.push(definition);
+        let mut definitions = OwnedObjectDefinitions::new(self.ownership.definitions(kind, name));
+        // Current-layer inventory overrides precede modeled/base snapshots.
+        // Mutable DDL is updated directly; immutable definitions retain only
+        // an ownership override, which must also survive freezing.
+        if !modeled.is_empty() && definitions.is_empty() {
+            if kind == ObjectKind::TYPE
+                && self
+                    .get_type_impl(name)
+                    .is_some_and(|definition| definition.is_builtin())
+            {
+                let inherited = self.base.ownership_definitions(kind, name);
+                if !inherited.is_empty() {
+                    return inherited;
                 }
             }
-            return definitions;
+            return modeled;
         }
-        for base in self.base.ownership_definitions(kind, name) {
-            if !OwnedObjectDefinition::contains_identity(&definitions, base.identity()) {
-                definitions.push(base);
-            }
-        }
-        definitions
+        let remaining = if modeled.is_empty() {
+            self.base.ownership_definitions(kind, name)
+        } else {
+            modeled
+        };
+        definitions.extend_missing(remaining);
+        definitions.into_vec()
     }
 }
 

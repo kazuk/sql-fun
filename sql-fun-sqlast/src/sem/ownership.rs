@@ -600,6 +600,38 @@ mod identity_display_tests {
     }
 }
 
+/// A priority-ordered ownership inventory that adds only missing identities.
+pub(crate) struct OwnedObjectDefinitions(Vec<OwnedObjectDefinition>);
+
+impl OwnedObjectDefinitions {
+    pub(crate) const fn new(definitions: Vec<OwnedObjectDefinition>) -> Self {
+        Self(definitions)
+    }
+
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn extend_missing(
+        &mut self,
+        definitions: impl IntoIterator<Item = OwnedObjectDefinition>,
+    ) {
+        for definition in definitions {
+            if !self
+                .0
+                .iter()
+                .any(|existing| existing.identity() == definition.identity())
+            {
+                self.0.push(definition);
+            }
+        }
+    }
+
+    pub(crate) fn into_vec(self) -> Vec<OwnedObjectDefinition> {
+        self.0
+    }
+}
+
 /// Minimal retained definition for catalog classes without a richer DDL model.
 /// Registration establishes existence; ALTER OWNER never registers an absent target.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -617,15 +649,6 @@ impl OwnedObjectDefinition {
 
     pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
         self.privilege_declarations.push(declaration.clone());
-    }
-
-    pub(crate) fn contains_identity(definitions: &[Self], identity: &OwnershipIdentity) -> bool {
-        for definition in definitions {
-            if definition.identity() == identity {
-                return true;
-            }
-        }
-        false
     }
 
     /// Retain a known existing definition and its known (or unknown) ownership.

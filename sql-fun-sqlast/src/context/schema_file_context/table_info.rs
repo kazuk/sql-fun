@@ -24,7 +24,7 @@ use crate::{
     sem::{
         ActivationOutcome, AlterForeignTable, AlterObjSubCommand, AlterTable, AnalysisError,
         AnalysisProblem, ColumnDropOutcome, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
-        DescendantChange, DropTable, ExtensionMembershipChange, ForeignTableId,
+        DescendantChange, DropTable, ExtensionMembershipChange, ForeignTableId, IndexRename,
         InheritedDeclarations, Kind, OwnershipIdentity, PartitionChange, PartitionChild,
         PartitionIndexAction, PartitionIndexPlan, SemAst, SourcePathWithSpan, TableAlterRequest,
         TableId, TriggerGranularity, TriggerIdentity, expand_relation_search_path,
@@ -1598,22 +1598,7 @@ impl SchemaFileContext {
         if let Some(AlterObjSubCommand::RenameConstraint(old, new, tables, index)) =
             alter_table.constraint_rename()
         {
-            if let Some(index) = index {
-                let original = self
-                    .index_name_by_id(index.id())
-                    .cloned()
-                    .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?;
-                let replacement = self
-                    .get_index_impl(&original)
-                    .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?
-                    .clone()
-                    .with_name(index.destination());
-                self.apply_index_rename(&original, &replacement)?;
-            } else {
-                for id in tables {
-                    self.rename_constraint_owner(alter_table, id, old, new)?;
-                }
-            }
+            self.apply_constraint_rename(alter_table, old, new, tables, index.as_deref())?;
             return Ok(());
         }
         if let Some(rename) = alter_table.column_rename_change() {
@@ -1687,13 +1672,51 @@ impl SchemaFileContext {
         if alter_table.adds_primary_key() {
             table.retain_primary_key_not_null_names(self, &key)?;
         }
-        let indexes = self.alter_indexes(alter_table, &key)?;
+        self.apply_alter_table_effects(alter_table, &key, &mut table, &previous_table)?;
+        Ok(())
+    }
+
+    fn apply_constraint_rename(
+        &mut self,
+        alter_table: &AlterTable,
+        old: &ConstraintName,
+        new: &ConstraintName,
+        tables: &[DependencyIdentity],
+        index: Option<&IndexRename>,
+    ) -> Result<(), AnalysisError> {
+        if let Some(index) = index {
+            let original = self
+                .index_name_by_id(index.id())
+                .cloned()
+                .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?;
+            let replacement = self
+                .get_index_impl(&original)
+                .ok_or_else(|| AnalysisError::unexpected_input_error("constraint index"))?
+                .clone()
+                .with_name(index.destination());
+            self.apply_index_rename(&original, &replacement)?;
+        } else {
+            for id in tables {
+                self.rename_constraint_owner(alter_table, id, old, new)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_alter_table_effects(
+        &mut self,
+        alter_table: &AlterTable,
+        key: &FullName,
+        table: &mut Table,
+        previous_table: &Table,
+    ) -> Result<(), AlterTableApplicationError> {
+        let indexes = self.alter_indexes(alter_table, key)?;
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
-            self.apply_partition_changes(&table, alter_table)?;
-            self.sync_associations(&table, Some(&previous_table));
-            self.sync_table_method(&table, previous_table.access_method());
+            self.apply_partition_changes(table, alter_table)?;
+            self.sync_associations(table, Some(previous_table));
+            self.sync_table_method(table, previous_table.access_method());
             self.inner.catalog.update_column_types(
                 table.id(),
                 previous_table.declared_columns(),
@@ -1702,8 +1725,8 @@ impl SchemaFileContext {
         }
         self.inner
             .catalog
-            .sync_table_expression_dependencies(&mut table, &previous_table)?;
-        self.inner.catalog.store_table(&key, &table);
+            .sync_table_expression_dependencies(table, previous_table)?;
+        self.inner.catalog.store_table(key, table);
         self.inner.catalog.sync_relation_tablespace(
             DependencyIdentity::Table(table.id()),
             previous_table.resolved_tablespace(),
@@ -1724,7 +1747,7 @@ impl SchemaFileContext {
                 .store_sequence(sequence.name(), &installed);
         }
         self.apply_registered_constraint_changes(alter_table, table.id())?;
-        self.register_new_foreign_keys(&table, Some(&previous_table));
+        self.register_new_foreign_keys(table, Some(previous_table));
         Ok(())
     }
 }

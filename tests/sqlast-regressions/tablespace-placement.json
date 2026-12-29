@@ -13,5 +13,25 @@
     "name": "default-tablespace-bulk-move",
     "sql": "ALTER MATERIALIZED VIEW ALL IN TABLESPACE pg_default SET TABLESPACE destination",
     "expected": { "diagnostics": [], "columns": [] }
+  },
+  {
+    "name": "index-set-tablespace",
+    "sql": "ALTER INDEX records_index SET TABLESPACE destination",
+    "expected": { "diagnostics": [], "columns": [] }
+  },
+  {
+    "name": "index-missing-destination",
+    "sql": "ALTER INDEX records_index SET TABLESPACE absent",
+    "expected": { "diagnostics": ["tablespace"], "columns": [] }
+  },
+  {
+    "name": "missing-index-if-exists",
+    "sql": "ALTER INDEX IF EXISTS absent_index SET TABLESPACE absent",
+    "expected": { "diagnostics": [], "columns": [] }
+  },
+  {
+    "name": "all-indexes-set-tablespace",
+    "sql": "ALTER INDEX ALL IN TABLESPACE archive SET TABLESPACE destination NOWAIT",
+    "expected": { "diagnostics": [], "columns": [] }
   }
 ]

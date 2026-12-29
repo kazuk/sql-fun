@@ -9,10 +9,11 @@ use crate::{
     sem::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, ColumnDefinition,
         ColumnRename, ColumnRenamer, CreateRule, CreateTableAs, CreateView, IndexStorageChange,
-        Kind, ObjectPrivilegeDeclaration, OwnerSpecification, RelationRenamer, ReplicaIdentity,
-        ResultColumnCollection, RuleIdentity, RuleReferences, ScalarConstExpr, SelectStatement,
-        SemAst, SemScalarExpr, SemanticVisitorMut, SourcePathWithSpan, TablespaceReference,
-        TriggerReferences, ViewCheckOption, ViewColumnLineage, ViewOption, automatic_view_source,
+        Kind, ObjectPrivilegeDeclaration, OwnerMatch, OwnerSpecification, RelationRenamer,
+        ReplicaIdentity, ResultColumnCollection, RuleIdentity, RuleReferences, ScalarConstExpr,
+        SelectStatement, SemAst, SemScalarExpr, SemanticVisitorMut, SourcePathWithSpan,
+        TablespaceReference, TriggerReferences, ViewCheckOption, ViewColumnLineage, ViewOption,
+        automatic_view_source,
     },
 };
 
@@ -466,12 +467,6 @@ impl MaterializedView {
     }
 }
 
-pub(crate) enum ViewOwnerMatch {
-    Matches,
-    DoesNotMatch,
-    Indeterminate,
-}
-
 impl View {
     /// Effective tablespace for an installed materialized view.
     #[must_use]
@@ -483,26 +478,8 @@ impl View {
         self.resolved_tablespace = Some(tablespace);
     }
 
-    pub(crate) fn matches_owners(&self, owners: &[OwnerSpecification]) -> ViewOwnerMatch {
-        if owners.is_empty() {
-            return ViewOwnerMatch::Matches;
-        }
-        let Some(specification) = self.owner() else {
-            return ViewOwnerMatch::Indeterminate;
-        };
-        let Some(owner) = specification.name() else {
-            return ViewOwnerMatch::Indeterminate;
-        };
-        if owners
-            .iter()
-            .any(|candidate| candidate.name() == Some(owner))
-        {
-            ViewOwnerMatch::Matches
-        } else if owners.iter().any(|candidate| candidate.name().is_none()) {
-            ViewOwnerMatch::Indeterminate
-        } else {
-            ViewOwnerMatch::DoesNotMatch
-        }
+    pub(crate) fn matches_owners(&self, owners: &[OwnerSpecification]) -> OwnerMatch {
+        OwnerSpecification::matches_filter(self.owner(), owners)
     }
 
     pub(crate) fn from_create_view(dto: &CreateView, _context: &impl ParseContext) -> Self {

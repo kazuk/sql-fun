@@ -19,8 +19,9 @@ The children contain ordered `keys` and `includes` lists. Entries distinguish
 column names supplied by a constraint, bound column references, and expression
 keys. Predicates and expression keys use the retained structured expression
 representation. Attributes and children are marked `partial` because some
-modifiers, including tablespaces, key collations, and operator classes, are
-outside the retained catalog definition. See
+modifiers, including key collations and operator classes, are not included in
+the description. The dependency list includes the current tablespace when it
+is known. See
 [CREATE INDEX](../../sql-analysis/statements/create-index.md#dialect-and-engine-specific-behavior).
 
 The creation location points to the statement that established the index.

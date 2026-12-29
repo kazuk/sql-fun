@@ -54,14 +54,14 @@ fn applies_storage_parameters(
     );
     assert!(!statement.is_skipped());
     assert_eq!(
-        statement.target().requested(),
+        statement.target().unwrap().requested(),
         &FullName::from_local_name("idx")
     );
     assert_eq!(
-        statement.target().index_name(),
+        statement.target().unwrap().index_name(),
         Some(&test_helpers::index_name())
     );
-    assert_eq!(statement.target().kind(), Some(Kind::index()));
+    assert_eq!(statement.target().unwrap().kind(), Some(Kind::index()));
     let change = statement.operations()[0]
         .storage_change()
         .expect("storage operation");
@@ -144,7 +144,7 @@ fn rejects_without_changing_the_catalog(
     assert!(!statement.is_applicable());
     assert!(!statement.is_skipped());
     assert_eq!(
-        statement.target().index_name(),
+        statement.target().unwrap().index_name(),
         Some(&test_helpers::index_name())
     );
     assert_eq!(result.context().problems().len(), 1);
@@ -307,13 +307,13 @@ fn retains_target_failure_and_skip_outcomes(
 ) -> testresult::TestResult {
     let result = test_helpers::alter_index_statement(test_helpers::alter_index_catalog()?, sql)?;
     let statement = result.ast().as_alter_index().unwrap();
-    assert_eq!(statement.target().is_missing(), missing);
+    assert_eq!(statement.target().unwrap().is_missing(), missing);
     assert_eq!(statement.if_exists(), if_exists);
     assert_eq!(statement.is_skipped(), missing && if_exists);
     assert!(!statement.is_applicable());
-    assert!(statement.target().index_name().is_none());
+    assert!(statement.target().unwrap().index_name().is_none());
     assert_eq!(
-        statement.target().kind(),
+        statement.target().unwrap().kind(),
         if missing { None } else { Some(Kind::table()) }
     );
     assert_eq!(statement.operations().len(), 1);
@@ -324,7 +324,7 @@ fn retains_target_failure_and_skip_outcomes(
     assert_eq!(test_helpers::fillfactor(result.context()), None);
     if !missing {
         assert_eq!(
-            statement.target().relation_name(),
+            statement.target().unwrap().relation_name(),
             Some(&FullName::with_schema("public", "items"))
         );
         assert_eq!(
@@ -364,7 +364,7 @@ fn respects_wrong_kind_search_path_shadowing_and_qualification() -> testresult::
         context,
         "ALTER INDEX IF EXISTS idx SET (fillfactor=70)",
     )?;
-    let target = result.ast().as_alter_index().unwrap().target();
+    let target = result.ast().as_alter_index().unwrap().target().unwrap();
     assert_eq!(target.kind(), Some(Kind::table()));
     assert_eq!(
         target.relation_name(),
@@ -383,7 +383,13 @@ fn respects_wrong_kind_search_path_shadowing_and_qualification() -> testresult::
         "ALTER INDEX b.idx SET (fillfactor=80)",
     )?;
     assert_eq!(
-        result.ast().as_alter_index().unwrap().target().index_name(),
+        result
+            .ast()
+            .as_alter_index()
+            .unwrap()
+            .target()
+            .unwrap()
+            .index_name(),
         Some(&FullName::with_schema("b", "idx"))
     );
     assert!(result.ast().as_alter_index().unwrap().is_applicable());
@@ -403,7 +409,13 @@ fn quoted_identity_and_catalog_layers_preserve_parent_and_sibling() -> testresul
     )?;
     let name = FullName::with_schema("a.b", "Mixed.Index");
     assert_eq!(
-        result.ast().as_alter_index().unwrap().target().index_name(),
+        result
+            .ast()
+            .as_alter_index()
+            .unwrap()
+            .target()
+            .unwrap()
+            .index_name(),
         Some(&name)
     );
     assert_eq!(test_helpers::named_fillfactor(&parent, &name), Some(65));
@@ -551,7 +563,7 @@ fn rename_moves_the_first_visible_index_within_its_schema() -> testresult::TestR
     let statement = result.ast().as_alter_index().unwrap();
     assert!(statement.is_applicable());
     assert_eq!(
-        statement.target().index_name(),
+        statement.target().unwrap().index_name(),
         Some(&FullName::with_schema("a", "idx")),
     );
     assert!(
@@ -574,7 +586,7 @@ fn rename_moves_the_first_visible_index_within_its_schema() -> testresult::TestR
     let statement = next.ast().as_alter_index().unwrap();
     assert!(statement.is_applicable());
     assert_eq!(
-        statement.target().index_name(),
+        statement.target().unwrap().index_name(),
         Some(&FullName::with_schema("b", "idx")),
     );
     Ok(())

@@ -524,9 +524,6 @@ impl CreateIndex {
     pub(crate) const fn catalog_include_columns(&self) -> &IndexElementCollection {
         &self.include_columns
     }
-    pub(crate) const fn catalog_resolved_tablespace(&self) -> Option<&TablespaceReference> {
-        self.resolved_tablespace.as_ref()
-    }
     pub(crate) const fn catalog_nondefault_key_modifiers(&self) -> bool {
         self.nondefault_key_modifiers
     }

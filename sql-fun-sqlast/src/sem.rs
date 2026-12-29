@@ -150,7 +150,7 @@ pub use self::{
     alter_function::{AlterFunction, FunctionVolatility, ParallelSafety},
     alter_index::{
         AlterIndex, IndexAlteration, IndexStatisticsChange, IndexStorageChange,
-        IndexStorageParameter, IndexTarget,
+        IndexStorageParameter, IndexTablespaceChange, IndexTablespaceMove, IndexTarget,
     },
     alter_owner::{AlterOwner, OwnershipArgumentFailure, OwnershipLookup},
     alter_procedure::{AlterProcedure, ProcedureAction, ProcedureAttribute, ProcedureSetting},
@@ -407,7 +407,7 @@ pub(crate) use self::{
     },
     operators::OperatorDependents,
     overload_rank::OverloadRank,
-    ownership::{OwnedObjectDefinitions, model_definitions},
+    ownership::{OwnedObjectDefinitions, OwnerMatch, model_definitions},
     parameter_constraints::{
         ConstraintGraph, ConstraintMemo, SignatureAlternative, array_cast_ranks,
     },

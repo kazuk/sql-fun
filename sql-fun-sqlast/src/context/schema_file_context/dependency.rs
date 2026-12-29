@@ -3375,7 +3375,7 @@ mod tests {
         )?;
         let statement = renamed.ast().as_alter_index().unwrap();
         assert!(statement.is_applicable());
-        assert_eq!(statement.target().index_name(), Some(&old));
+        assert_eq!(statement.target().unwrap().index_name(), Some(&old));
         let context = renamed.into_context();
         assert!(context.get_index(&old).is_none());
         assert!(context.object_kind(&old).is_none());

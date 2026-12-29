@@ -539,6 +539,18 @@ mod test_deparse_relation_rename {
     }
 }
 
+#[cfg(test)]
+mod test_deparse_index_tablespace {
+    use crate::test_helpers::assert_native_deparse_round_trip;
+
+    #[test]
+    fn preserves_bulk_options() {
+        assert_native_deparse_round_trip(
+            "ALTER INDEX ALL IN TABLESPACE archive OWNED BY alice, bob SET TABLESPACE destination NOWAIT",
+        );
+    }
+}
+
 impl SqlEmit for AlterRelationKind {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.sql(match self {

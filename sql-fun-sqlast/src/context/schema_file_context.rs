@@ -3024,8 +3024,25 @@ impl ParseContext for SchemaFileContext {
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
         if index.is_applicable() {
-            let original = index
+            if let Some(bulk) = index.bulk() {
+                let destination = bulk.destination().id().ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("bulk index tablespace destination")
+                })?;
+                for id in bulk.targets() {
+                    let mut replacement = self
+                        .get_index_by_id(*id)
+                        .ok_or_else(|| AnalysisError::unexpected_input_error("bulk index target"))?
+                        .clone();
+                    replacement.set_resolved_tablespace(destination);
+                    replacement.record_alteration(self.get_source_path_with_span());
+                    self.store_updated_index(&replacement)?;
+                }
+                return Ok(self);
+            }
+            let target = index
                 .target()
+                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            let original = target
                 .index_name()
                 .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
             let mut replacement = self
@@ -3039,7 +3056,7 @@ impl ParseContext for SchemaFileContext {
             if index.rename_destination().is_some() {
                 self.apply_index_rename(original, &replacement)?;
             } else {
-                self.inner.catalog.store_index(&replacement);
+                self.store_updated_index(&replacement)?;
             }
         }
         Ok(self)

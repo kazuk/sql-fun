@@ -49,7 +49,7 @@ pub use self::{
     index::Index,
     language::Language,
     large_object::LargeObject,
-    operator::Operator,
+    operator::{AmbiguousOperator, Operator, OperatorOperandIdentity, SelectedOperator},
     operator_class::OperatorClass,
     operator_family::OperatorFamily,
     role::Role,

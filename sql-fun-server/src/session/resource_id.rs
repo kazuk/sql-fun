@@ -5,6 +5,7 @@ use ::sql_fun_server_api::payloads::{
     encode_resource_component, encode_resource_name,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::OperatorOperandIdentity,
     context::{BaseParseContext, NamedCatalogKind},
     names::{CatalogName, FullName, SchemaName},
     sem::{FunctionParam, TypeReference},
@@ -92,6 +93,14 @@ impl TypeIdentity {
             }
         }
     }
+    pub(super) const fn operator_operand(&self) -> OperatorOperandIdentity<'_> {
+        match self {
+            Self::Absent => OperatorOperandIdentity::Absent,
+            Self::Named(name, array) => OperatorOperandIdentity::Named(name, *array),
+            Self::AnonymousRecord(array) => OperatorOperandIdentity::Unnamed(*array),
+        }
+    }
+
     pub(super) const fn is_absent(&self) -> bool {
         matches!(self, Self::Absent)
     }

@@ -55,10 +55,7 @@ use crate::{
 
 pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{
-    dependency::{
-        DependentOperator, DependentOperatorClass, DependentOperatorFamily,
-        IndexRenameTargetUpdate, OwnedIndex, table_dependency_targets,
-    },
+    dependency::{DependentOperator, DependentOperatorClass, DependentOperatorFamily, OwnedIndex},
     event_trigger_info::event_trigger_removal,
 };
 
@@ -154,6 +151,11 @@ impl std::ops::DerefMut for WritableCatalog {
     }
 }
 
+/// A staged edit to the relation that owns a renamed index.
+pub(crate) trait IndexRenameTargetUpdate {
+    fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError>;
+}
+
 /// Mutable schema layer built over an immutable base.
 ///
 /// Definitions and search-path changes belong to this layer. Consuming it with
@@ -162,6 +164,23 @@ impl std::ops::DerefMut for WritableCatalog {
 #[derive(Debug)]
 pub struct SchemaFileContext {
     inner: Box<SchemaFileContextInner>,
+}
+
+impl IndexRenameTargetUpdate for View {
+    fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError> {
+        if context.get_view_impl(name).is_none() {
+            return AnalysisError::raise_unexpected_none("renamed index materialized view");
+        }
+        context.inner.catalog.insert_view(name, self);
+        Ok(())
+    }
+}
+
+impl IndexRenameTargetUpdate for Table {
+    fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError> {
+        context.inner.catalog.store_table(name, self);
+        Ok(())
+    }
 }
 
 #[derive(Debug)]

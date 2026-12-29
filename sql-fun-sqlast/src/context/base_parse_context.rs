@@ -3,7 +3,7 @@ use crate::{
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
         TablespaceInfoRead, ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead,
-        ViewUpdateInfoRead, schema_file_context::table_dependency_targets,
+        ViewUpdateInfoRead,
     },
     sem::{OperatorKind, TableId},
 };
@@ -152,7 +152,7 @@ pub trait BaseParseContext:
     /// Returns None for an identity absent from this catalog layer and its parents.
     fn table_dependency_targets(&self, id: TableId) -> Option<Vec<DependencyIdentity>> {
         let (_, table) = self.get_table_by_id(id)?;
-        Some(table_dependency_targets(self, table))
+        Some(table.dependency_targets(self))
     }
 
     /// Bind a named type dependency to the visible declaration.

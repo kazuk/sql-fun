@@ -673,8 +673,17 @@ partitioned table. You can still change foreign table options.
 and retained constraints. Row triggers cloned from the parent are removed.
 A successful `CONCURRENTLY` operation completes the detach. A default
 partition prevents concurrent detach. For PostgreSQL 15–18, analysis retains
-a local CHECK for LIST and RANGE bounds. PostgreSQL 19 no
-longer generates that CHECK.
+a local CHECK for LIST and RANGE bounds. PostgreSQL 19 no longer generates
+that CHECK.
+
+For HASH bounds, analysis does not retain a CHECK. Older PostgreSQL minor
+releases did retain one. PostgreSQL corrected this behavior in the
+following releases: [14.20](https://www.postgresql.org/docs/14/release-14-20.html),
+[15.15](https://www.postgresql.org/docs/15/release-15-15.html),
+[16.11](https://www.postgresql.org/docs/16/release-16-11.html). The fix
+also appears in [17.7](https://www.postgresql.org/docs/17/release-17-7.html), and
+[18.1](https://www.postgresql.org/docs/18/release-18-1.html). sql-fun does
+not reproduce the retained CHECK from earlier affected minor releases.
 
 `DETACH PARTITION ... FINALIZE` records the operation and target in the
 parent's alteration history. Offline analysis does not simulate pending
@@ -688,7 +697,6 @@ The analysis-only capabilities above do not imply catalog application support.
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
 | DROP COLUMN | SQLite catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
-| DETACH PARTITION CONCURRENTLY | CHECK constraints for HASH partitions | [#1750](https://github.com/kazuk/sql-fun/issues/1750) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |
 
 ### Foreign tables

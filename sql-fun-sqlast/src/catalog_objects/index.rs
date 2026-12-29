@@ -4,10 +4,11 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterIndex, AnalysisError, ColumnDrop, ColumnRename, ColumnRenamer, Constraint,
-        CreateIndex, ForeignKeyCandidate, IndexAdoptionRejection, IndexElementCollection,
-        IndexElementWithOrder, IndexId, IndexStorageChange, IndexStorageParameter,
-        IndexStorageTarget, IndexStorageValue, IndexTargetBinding, InsertConflict, RelationRenamer,
-        SemScalarExpr, SemanticVisitor, SourcePathWithSpan, TablespaceReference, optional,
+        CreateIndex, ForeignKeyCandidate, IndexAdoptionRejection, IndexAlteration,
+        IndexElementCollection, IndexElementWithOrder, IndexId, IndexStorageChange,
+        IndexStorageParameter, IndexStorageTarget, IndexStorageValue, IndexTargetBinding,
+        InsertConflict, OwnerMatch, OwnerSpecification, RelationRenamer, SemScalarExpr,
+        SemanticVisitor, SourcePathWithSpan, optional,
         problem::{IndexProblem, IndexProblemKind},
     },
 };
@@ -18,8 +19,6 @@ pub struct Index {
     partition_parent: Option<IndexId>,
     id: IndexId,
     access_method: String,
-    tablespace: Option<String>,
-    source_tablespace: Option<TablespaceReference>,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
     statistics: std::collections::BTreeMap<i32, i32>,
     name: FullName,
@@ -39,6 +38,36 @@ pub struct Index {
 }
 
 impl Index {
+    pub(crate) fn matches_tablespace_move(
+        &self,
+        owners: &[OwnerSpecification],
+        context: &impl ParseContext,
+    ) -> OwnerMatch {
+        if self.name().schema().is_some_and(|schema| {
+            matches!(schema.as_str(), "pg_catalog" | "pg_toast")
+                || schema.as_str().starts_with("pg_temp_")
+                || schema.as_str().starts_with("pg_toast_temp_")
+        }) {
+            return OwnerMatch::DoesNotMatch;
+        }
+        let owner = if let Some(id) = self.target().table_id() {
+            let Some((_, table)) = context.get_table_by_id(id) else {
+                return OwnerMatch::Indeterminate;
+            };
+            if table.temporary() {
+                return OwnerMatch::DoesNotMatch;
+            }
+            table.owner()
+        } else if let Some(id) = self.target().view_id()
+            && let Some((_, view)) = context.get_view_by_id(id)
+        {
+            view.owner()
+        } else {
+            return OwnerMatch::Indeterminate;
+        };
+        OwnerSpecification::matches_filter(owner, owners)
+    }
+
     /// Effective tablespace for an installed PostgreSQL index.
     #[must_use]
     pub const fn resolved_tablespace(&self) -> Option<TablespaceId> {
@@ -49,19 +78,11 @@ impl Index {
         self.resolved_tablespace = Some(tablespace);
     }
 
-    /// Explicitly declared tablespace, if supplied by the creating SQL.
-    #[must_use]
-    pub fn tablespace(&self) -> Option<&str> {
-        self.tablespace.as_deref()
-    }
-
     pub(crate) fn from_create_index(dto: &CreateIndex, _context: &impl ParseContext) -> Self {
         Self {
             partition_parent: dto.partition_parent().copied(),
             id: dto.id(),
             access_method: dto.access_method().to_owned(),
-            tablespace: dto.tablespace().map(str::to_owned),
-            source_tablespace: dto.catalog_resolved_tablespace().cloned(),
             storage_parameters: dto
                 .storage_parameters()
                 .map(|(key, value)| (key.to_owned(), value.clone()))
@@ -111,7 +132,11 @@ impl Index {
     }
     pub(crate) fn apply_alteration(&mut self, statement: &AlterIndex) {
         for operation in statement.operations() {
-            if let Some(change) = operation.storage_change() {
+            if let IndexAlteration::SetTablespace(reference) = operation {
+                if let Some(id) = reference.id() {
+                    self.set_resolved_tablespace(id);
+                }
+            } else if let Some(change) = operation.storage_change() {
                 for (name, value) in change.effects() {
                     self.apply_storage_effect(name, value);
                 }
@@ -209,8 +234,6 @@ impl Index {
         copy.id = IndexId::next();
         copy.partition_parent = Some(self.id);
         copy.resolved_tablespace = None;
-        copy.source_tablespace = None;
-        copy.tablespace = None;
         copy.applied_alter_locations.clear();
         copy.key_columns.rebind_partition(child, context)?;
         copy.include_columns.rebind_partition(child, context)?;

@@ -30,8 +30,8 @@ outside the schema input.
 For partitioned tables, `ALTER TABLE ... SET TABLESPACE` changes the placement
 used for future partitions. Existing partitions retain their placement.
 Moving the parent to `pg_default` restores the database-default behavior for
-future partitions. Partitioned index moves are tracked in
-[#659](https://github.com/kazuk/sql-fun/issues/659).
+future partitions. Moving a partitioned index changes the placement used for
+future partition indexes without moving existing partition indexes.
 
 ## DROP TABLESPACE
 

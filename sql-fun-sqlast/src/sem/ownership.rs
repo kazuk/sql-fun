@@ -47,6 +47,11 @@ pub struct OwnerSpecification {
     kind: OwnerKind,
     role: Option<Role>,
 }
+pub(crate) enum OwnerMatch {
+    Matches,
+    DoesNotMatch,
+    Indeterminate,
+}
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 enum OwnerKind {
     Named(String),
@@ -85,6 +90,27 @@ impl OwnerKind {
 }
 
 impl OwnerSpecification {
+    pub(crate) fn matches_filter(owner: Option<&Self>, owners: &[Self]) -> OwnerMatch {
+        if owners.is_empty() {
+            return OwnerMatch::Matches;
+        }
+        let Some(owner) = owner else {
+            return OwnerMatch::Indeterminate;
+        };
+        let Some(name) = owner.name() else {
+            return OwnerMatch::Indeterminate;
+        };
+        if owners
+            .iter()
+            .any(|candidate| candidate.name() == Some(name))
+        {
+            OwnerMatch::Matches
+        } else if owners.iter().any(|candidate| candidate.name().is_none()) {
+            OwnerMatch::Indeterminate
+        } else {
+            OwnerMatch::DoesNotMatch
+        }
+    }
     /// An explicit named owner before lookup (or a missing named role afterwards).
     pub fn named(name: &str) -> Self {
         Self {

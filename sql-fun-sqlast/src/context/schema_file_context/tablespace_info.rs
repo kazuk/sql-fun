@@ -159,7 +159,10 @@ mod tests {
 mod tablespace_tests {
     use crate::{
         catalog_objects::TablespaceId,
-        context::{ParseContext, TableInfoRead, TablespaceInfoRead},
+        context::{
+            BaseParseContext, ParseContext, TableInfoRead, TablespaceInfoRead,
+            dependency::DependencyIdentity,
+        },
         test_helpers::{apply, heavy::postgres_root, name, postgres, schema_creation_child},
     };
 
@@ -325,6 +328,238 @@ mod tablespace_tests {
             assert_eq!(definition.resolved_tablespace(), Some(expected), "{index}");
         }
         assert!(context.problems().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn index_moves_update_membership_and_preserve_parent_layer() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+        let parent = postgres(
+            "CREATE TABLESPACE source_space LOCATION '/catalog-fixture';
+             CREATE TABLESPACE destination_space LOCATION '/catalog-fixture';
+             CREATE TABLE t (id int);
+             CREATE INDEX ix ON t (id) TABLESPACE source_space;",
+        )?
+        .freeze();
+        let source = parent.tablespace("source_space").unwrap().id();
+        let destination = parent.tablespace("destination_space").unwrap().id();
+        let child = apply(
+            schema_creation_child(parent.clone()),
+            "ALTER INDEX ix SET TABLESPACE destination_space;
+             ALTER INDEX ix SET (fillfactor = 75);
+             ALTER INDEX ix RENAME TO moved_ix;",
+        )?;
+        let index = child.get_index_impl(&name("moved_ix")).unwrap();
+        assert_eq!(index.resolved_tablespace(), Some(destination));
+        assert_eq!(
+            parent
+                .get_index_impl(&name("ix"))
+                .unwrap()
+                .resolved_tablespace(),
+            Some(source)
+        );
+        let identity = DependencyIdentity::Index(index.id());
+        assert!(
+            child
+                .direct_dependencies(&identity)
+                .iter()
+                .any(|edge| edge.target() == &DependencyIdentity::Tablespace(destination))
+        );
+        assert!(
+            !child
+                .direct_dependencies(&identity)
+                .iter()
+                .any(|edge| edge.target() == &DependencyIdentity::Tablespace(source))
+        );
+        assert!(child.problems().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn bulk_index_move_selects_current_members_and_is_atomic() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+        let initial = postgres(
+            "CREATE TABLESPACE source_space LOCATION '/catalog-fixture';
+             CREATE TABLESPACE destination_space LOCATION '/catalog-fixture';
+             CREATE TABLE t (id int);
+             CREATE INDEX ix1 ON t (id) TABLESPACE source_space;
+             CREATE INDEX ix2 ON t (id) TABLESPACE source_space;
+             CREATE INDEX other_ix ON t (id);",
+        )?
+        .freeze();
+        let destination = initial.tablespace("destination_space").unwrap().id();
+        let moved = apply(
+            schema_creation_child(initial),
+            "ALTER INDEX ALL IN TABLESPACE source_space SET TABLESPACE destination_space NOWAIT;",
+        )?;
+        for index in ["ix1", "ix2"] {
+            assert_eq!(
+                moved
+                    .get_index_impl(&name(index))
+                    .unwrap()
+                    .resolved_tablespace(),
+                Some(destination)
+            );
+        }
+        assert_eq!(
+            moved
+                .get_index_impl(&name("other_ix"))
+                .unwrap()
+                .resolved_tablespace(),
+            Some(TablespaceId::PG_DEFAULT)
+        );
+        assert!(moved.problems().is_empty());
+        let parent = moved.freeze();
+        let rejected = apply(
+            schema_creation_child(parent),
+            "ALTER INDEX ALL IN TABLESPACE destination_space SET TABLESPACE absent_space;",
+        )?;
+        for index in ["ix1", "ix2"] {
+            assert_eq!(
+                rejected
+                    .get_index_impl(&name(index))
+                    .unwrap()
+                    .resolved_tablespace(),
+                Some(destination)
+            );
+        }
+        assert!(!rejected.problems().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn bulk_index_owner_filter_uses_owning_table() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+        let context = postgres(
+            "CREATE TABLESPACE source_space LOCATION '/catalog-fixture';
+             CREATE TABLESPACE destination_space LOCATION '/catalog-fixture';
+             CREATE TABLE first_table (id int);
+             CREATE TABLE second_table (id int);
+             CREATE INDEX first_ix ON first_table (id) TABLESPACE source_space;
+             CREATE INDEX second_ix ON second_table (id) TABLESPACE source_space;
+             ALTER TABLE first_table OWNER TO alice;
+             ALTER TABLE second_table OWNER TO bob;
+             ALTER INDEX ALL IN TABLESPACE source_space OWNED BY alice SET TABLESPACE destination_space;",
+        )?;
+        let source = context.tablespace("source_space").unwrap().id();
+        let destination = context.tablespace("destination_space").unwrap().id();
+        assert_eq!(
+            context
+                .get_index_impl(&name("first_ix"))
+                .unwrap()
+                .resolved_tablespace(),
+            Some(destination)
+        );
+        assert_eq!(
+            context
+                .get_index_impl(&name("second_ix"))
+                .unwrap()
+                .resolved_tablespace(),
+            Some(source)
+        );
+        assert!(context.problems().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn moved_partitioned_index_sets_future_partition_placement() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+        let context = apply(
+            schema_creation_child(postgres_root("18")?),
+            "CREATE TABLESPACE archive LOCATION '/catalog-fixture';
+             CREATE TABLE parent (id integer) PARTITION BY RANGE (id);
+             CREATE INDEX parent_ix ON parent (id);
+             CREATE TABLE early PARTITION OF parent FOR VALUES FROM (0) TO (10);
+             ALTER INDEX parent_ix SET TABLESPACE archive;
+             CREATE TABLE late PARTITION OF parent FOR VALUES FROM (10) TO (20);",
+        )?;
+        let archive = context.tablespace("archive").unwrap().id();
+        for (table, expected) in [("early", TablespaceId::PG_DEFAULT), ("late", archive)] {
+            let table = context.get_table_impl(&name(table)).unwrap();
+            let indexes = context.indexes_for_table_id(table.id());
+            assert_eq!(indexes.len(), 1);
+            assert_eq!(indexes[0].resolved_tablespace(), Some(expected));
+        }
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        Ok(())
+    }
+
+    #[test]
+    fn bulk_move_includes_partitioned_and_constraint_indexes() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+        let context = apply(
+            schema_creation_child(postgres_root("18")?),
+            "CREATE TABLESPACE archive LOCATION '/catalog-fixture';
+             CREATE TABLE parent (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+             CREATE TABLE leaf PARTITION OF parent FOR VALUES FROM (0) TO (10);
+             ALTER INDEX ALL IN TABLESPACE pg_default SET TABLESPACE archive;",
+        )?;
+        let archive = context.tablespace("archive").unwrap().id();
+        for table in ["parent", "leaf"] {
+            let table = context.get_table_impl(&name(table)).unwrap();
+            let indexes = context.indexes_for_table_id(table.id());
+            assert_eq!(indexes.len(), 1);
+            assert_eq!(indexes[0].resolved_tablespace(), Some(archive));
+            assert_eq!(table.resolved_tablespace(), Some(TablespaceId::PG_DEFAULT));
+        }
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_bulk_index_owner_rejects_the_entire_move() -> testresult::TestResult {
+        use crate::{context::IndexInfoRead, test_helpers::apply_ownership_sql};
+        let context = postgres(
+            "CREATE TABLESPACE source_space LOCATION '/catalog-fixture';
+             CREATE TABLESPACE destination_space LOCATION '/catalog-fixture';
+             CREATE TABLE known_table (id int);
+             CREATE TABLE unknown_table (id int);
+             CREATE INDEX known_ix ON known_table (id) TABLESPACE source_space;
+             CREATE INDEX unknown_ix ON unknown_table (id) TABLESPACE source_space;
+             ALTER TABLE known_table OWNER TO alice;",
+        )?;
+        let result = apply_ownership_sql(
+            context,
+            "ALTER INDEX ALL IN TABLESPACE source_space OWNED BY alice SET TABLESPACE destination_space",
+        )?;
+        let statement = result.ast().as_alter_index().unwrap();
+        assert!(!statement.is_applicable());
+        assert_eq!(
+            statement.bulk().unwrap().indeterminate_owner(),
+            Some(&name("unknown_ix"))
+        );
+        let context = result.into_context();
+        let source = context.tablespace("source_space").unwrap().id();
+        for index in ["known_ix", "unknown_ix"] {
+            assert_eq!(
+                context
+                    .get_index_impl(&name(index))
+                    .unwrap()
+                    .resolved_tablespace(),
+                Some(source)
+            );
+        }
+        assert!(!context.problems().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_index_tablespace_commands_do_not_change_placement() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+        let context = postgres(
+            "CREATE TABLESPACE archive LOCATION '/catalog-fixture';
+             CREATE TABLE t (id int);
+             CREATE INDEX ix ON t (id);
+             ALTER INDEX ix SET TABLESPACE archive, SET TABLESPACE pg_default;",
+        )?;
+        assert_eq!(
+            context
+                .get_index_impl(&name("ix"))
+                .unwrap()
+                .resolved_tablespace(),
+            Some(TablespaceId::PG_DEFAULT)
+        );
+        assert!(!context.problems().is_empty());
         Ok(())
     }
 }

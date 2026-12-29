@@ -1496,8 +1496,10 @@ impl ParseContext for TestParseContext {
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
         if index.is_applicable() {
-            let target = index
+            let binding = index
                 .target()
+                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            let target = binding
                 .index_name()
                 .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
             let position = self

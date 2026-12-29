@@ -10,7 +10,7 @@ use crate::{
         AlterRelationKind as AstAlterRelationKind, ColumnConstraint as AstColumnConstraint,
         Dialect as AstDialect, Role as AstRole,
     },
-    catalog_objects::{TablespaceMember, View, ViewOwnerMatch},
+    catalog_objects::{TablespaceMember, View},
     context::{
         AlterTableApplicationError, ParseContext, SchemaFileContext, dependency::DependencyIdentity,
     },
@@ -19,7 +19,7 @@ use crate::{
         ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint,
         AlterForeignTable, AlterIndex, AlterObjSubCommand, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction, ColumnDrop,
-        ColumnRename, Constraint, EngineFeatureValidation, IndexAlteration, Kind,
+        ColumnRename, Constraint, EngineFeatureValidation, IndexAlteration, Kind, OwnerMatch,
         OwnerSpecification, ReplicaIdentityChange, ResolutionFailure, RowSecurityChange, SemAst,
         SourcePathWithSpan, TablespaceReference, ViewAlterRejection,
         alter_index::IndexTarget,
@@ -584,9 +584,9 @@ impl RelationAlteration {
                     return;
                 };
                 match view.matches_owners(&owners) {
-                    ViewOwnerMatch::Matches => targets.push(view.id()),
-                    ViewOwnerMatch::DoesNotMatch => {}
-                    ViewOwnerMatch::Indeterminate => indeterminate = Some(name.clone()),
+                    OwnerMatch::Matches => targets.push(view.id()),
+                    OwnerMatch::DoesNotMatch => {}
+                    OwnerMatch::Indeterminate => indeterminate = Some(name.clone()),
                 }
             });
             if let Some(name) = indeterminate {
@@ -1208,6 +1208,16 @@ impl RelationAlteration {
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
         let syntax_commands = ast.commands().as_slice();
+        if let [AstAlterCommand::MoveAllTablespace(roles, destination, nowait)] = syntax_commands {
+            let statement = AlterIndex::move_all_from_ast(
+                context,
+                name.name().as_str(),
+                destination,
+                roles,
+                *nowait,
+            )?;
+            return Ok(SemAst::alter_index(&statement));
+        }
         let target = IndexTarget::resolve(context, name);
         if let ([command @ AstAlterCommand::Rename(_)], Some(actual), Some(original)) =
             (syntax_commands, target.kind(), target.relation_name())
@@ -1270,7 +1280,11 @@ impl RelationAlteration {
     ) -> Result<SemAst, AnalysisError> {
         let mut operations = Vec::new();
         for command in ast.commands() {
-            operations.push(IndexAlteration::from_ast_command(command, context)?);
+            operations.push(IndexAlteration::from_ast_command(
+                command,
+                context,
+                target.index_name().is_some(),
+            )?);
         }
         let statement = AlterIndex::resolve(context, target, ast.if_exists(), &operations)?;
         Ok(SemAst::alter_index(&statement))

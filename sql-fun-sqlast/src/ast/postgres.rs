@@ -1096,12 +1096,11 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             syn::NodeKind::AlterTableMoveAllStmt => {
                 let move_all = statement_payload(value.as_alter_table_move_all_stmt())?;
-                if !matches!(
-                    move_all.get_objtype().as_inner(),
-                    Some(syn::ObjectType::ObjectMatview)
-                ) {
-                    return unexpected_statement();
-                }
+                let kind = match move_all.get_objtype().as_inner() {
+                    Some(syn::ObjectType::ObjectMatview) => AlterRelationKind::MaterializedView,
+                    Some(syn::ObjectType::ObjectIndex) => AlterRelationKind::Index,
+                    _ => return unexpected_statement(),
+                };
                 let mut roles = Vec::new();
                 for node in move_all.get_roles().as_inner().unwrap_or_default() {
                     roles.push(Role::try_from(&required(
@@ -1111,7 +1110,7 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 }
                 Ok(Self::alter_relation(AlterRelation {
                     name: Name::local(&move_all.get_orig_tablespacename()),
-                    kind: AlterRelationKind::MaterializedView,
+                    kind,
                     commands: vec![AlterCommand::MoveAllTablespace(
                         roles,
                         move_all.get_new_tablespacename(),

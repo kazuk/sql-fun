@@ -48,8 +48,21 @@ For example, after `ALTER INDEX items RENAME TO products` on a view named
 For a non-B-tree index, `SET (...)` or `RESET (...)` stops schema analysis
 with a panic. Support is tracked in [#658](https://github.com/kazuk/sql-fun/issues/658).
 
-`SET TABLESPACE`, extension dependencies, `ALL IN TABLESPACE`, and `ATTACH
-PARTITION` remain unimplemented.
+## Tablespace
+
+`ALTER INDEX [IF EXISTS] name SET TABLESPACE destination` updates the index's
+placement in the analysis catalog. The destination must exist. A missing index
+is skipped with `IF EXISTS`. Later statements see the updated placement.
+
+`ALTER INDEX ALL IN TABLESPACE source [OWNED BY role, ...] SET TABLESPACE
+destination [NOWAIT]` moves matching indexes in the catalog. Both tablespaces
+must exist, and neither may be `pg_global`. Temporary and system indexes are
+excluded. The owner filter uses the owning table or materialized view; if an
+owner cannot be determined, analysis reports a diagnostic and applies no move.
+Offline analysis does not acquire locks for `NOWAIT`, check live database
+permissions, or move physical files.
+
+Extension dependencies and `ATTACH PARTITION` remain unimplemented.
 
 ## Dialect and engine-specific behavior
 

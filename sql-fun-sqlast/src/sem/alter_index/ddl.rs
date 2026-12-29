@@ -4,21 +4,43 @@ use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterDefinition as AstAlterDefinition,
         AlterOperation as AstAlterOperation, Expr as AstExpr, Literal as AstLiteral,
-        Name as AstName, PostgresAlterCommand as AstPostgresAlterCommand,
+        Name as AstName, PostgresAlterCommand as AstPostgresAlterCommand, Role as AstRole,
         SyntaxOption as AstSyntaxOption, SyntaxValue as AstSyntaxValue, TypeName as AstTypeName,
     },
     context::ParseContext,
     names::FullName,
-    sem::{AnalysisError, IndexAlteration, IndexStorageParameter},
+    sem::{
+        AlterIndex, AnalysisError, IndexAlteration, IndexStorageParameter, IndexTablespaceChange,
+        OwnerSpecification,
+    },
 };
+
+impl AlterIndex {
+    pub(crate) fn move_all_from_ast(
+        context: &mut impl ParseContext,
+        source: &str,
+        destination: &str,
+        roles: &[AstRole],
+        nowait: bool,
+    ) -> Result<Self, AnalysisError> {
+        let owners = roles
+            .iter()
+            .map(|role| OwnerSpecification::from_ast(role, context))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::move_all(context, source, destination, owners, nowait)
+    }
+}
 
 impl IndexAlteration {
     pub(crate) fn from_ast_command(
         ast: &AstAlterCommand,
         context: &mut impl ParseContext,
+        target_resolved: bool,
     ) -> Result<Self, AnalysisError> {
         match ast {
-            AstAlterCommand::Postgres(command) => Self::from_ast_postgres_command(command, context),
+            AstAlterCommand::Postgres(command) => {
+                Self::from_ast_postgres_command(command, context, target_resolved)
+            }
             AstAlterCommand::Rename(name) => {
                 Ok(Self::Rename(FullName::from_ast_name(name)?.name().clone()))
             }
@@ -29,7 +51,12 @@ impl IndexAlteration {
     pub(crate) fn from_ast_postgres_command(
         ast: &AstPostgresAlterCommand,
         context: &mut impl ParseContext,
+        target_resolved: bool,
     ) -> Result<Self, AnalysisError> {
+        if matches!(ast.operation(), AstAlterOperation::SetTablespace) {
+            return IndexTablespaceChange::resolve(ast.name(), target_resolved, context)
+                .map(Self::SetTablespace);
+        }
         Self::from_ast_operation(&ast.operation(), context, ast.number(), ast.definition())
     }
 

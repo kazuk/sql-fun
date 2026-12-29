@@ -3,14 +3,16 @@ mod ddl;
 mod tests;
 
 use crate::{
-    catalog_objects::Index,
+    catalog_objects::{Index, TablespaceId, TablespaceMember},
     names::{ConstraintName, FullName, LocalName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, IndexStorageValue, Kind, ParseContext,
+        AnalysisError, AnalysisProblem, CreateIndex, IndexId, IndexStorageValue, Kind, OwnerMatch,
+        OwnerSpecification, ParseContext, TablespaceReference,
         problem::{CreationProblem, IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },
 };
+use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 /// Completed lookup of an ALTER INDEX target in the shared relation namespace.
 #[derive(Clone, Debug)]
@@ -278,6 +280,90 @@ pub enum IndexAlteration {
     Statistics(IndexStatisticsChange),
     /// Rename the index to this identifier within its current schema.
     Rename(LocalName),
+    /// Move the index to a requested tablespace.
+    SetTablespace(IndexTablespaceChange),
+}
+
+/// Requested index placement and its lookup, if the target was eligible.
+#[derive(Clone, Debug)]
+pub struct IndexTablespaceChange {
+    name: String,
+    reference: Option<TablespaceReference>,
+}
+
+impl IndexTablespaceChange {
+    pub(crate) fn resolve(
+        name: &str,
+        target_resolved: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        let reference = if target_resolved {
+            Some(TablespaceReference::destination(name, context)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            name: name.to_owned(),
+            reference,
+        })
+    }
+    /// Requested destination name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Lookup outcome, absent when target validation skipped destination lookup.
+    pub const fn reference(&self) -> Option<&TablespaceReference> {
+        self.reference.as_ref()
+    }
+    pub(crate) const fn id(&self) -> Option<TablespaceId> {
+        if let Some(reference) = &self.reference {
+            reference.id()
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_index_tablespace_change {
+    use crate::{sem::IndexAlteration, test_helpers};
+
+    #[test]
+    fn skipped_target_does_not_resolve_the_destination() -> testresult::TestResult {
+        let result = test_helpers::alter_index_statement(
+            test_helpers::alter_index_catalog()?,
+            "ALTER INDEX IF EXISTS absent SET TABLESPACE absent_space",
+        )?;
+        let statement = result.ast().as_alter_index().unwrap();
+        assert!(statement.is_skipped());
+        assert!(!statement.is_applicable());
+        let [IndexAlteration::SetTablespace(change)] = statement.operations() else {
+            panic!("expected tablespace change");
+        };
+        assert_eq!(change.name(), "absent_space");
+        assert!(change.reference().is_none());
+        assert!(result.context().problems().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn missing_destination_retains_failed_lookup() -> testresult::TestResult {
+        let context =
+            test_helpers::postgres("CREATE TABLE t (id int); CREATE INDEX ix ON t (id);")?;
+        let result = test_helpers::apply_ownership_sql(
+            context,
+            "ALTER INDEX ix SET TABLESPACE absent_space",
+        )?;
+        let statement = result.ast().as_alter_index().unwrap();
+        assert!(!statement.is_applicable());
+        let [IndexAlteration::SetTablespace(change)] = statement.operations() else {
+            panic!("expected tablespace change");
+        };
+        assert_eq!(change.name(), "absent_space");
+        assert!(change.reference().unwrap().id().is_none());
+        assert!(!result.context().problems().is_empty());
+        Ok(())
+    }
 }
 impl IndexAlteration {
     pub(crate) fn storage(reset: bool, parameters: &[IndexStorageParameter]) -> Self {
@@ -306,6 +392,7 @@ impl IndexAlteration {
         match self {
             Self::Storage(change) => change.evaluate(index),
             Self::Statistics(change) => change.evaluate(index),
+            Self::SetTablespace(_) => Vec::new(),
             Self::Rename(_) => unreachable!("standalone rename"),
         }
     }
@@ -314,13 +401,106 @@ impl IndexAlteration {
 /// A completed ALTER INDEX analysis with its resolved operations.
 #[derive(Clone, Debug)]
 pub struct AlterIndex {
-    target: IndexTarget,
+    target: Option<IndexTarget>,
+    bulk: Option<IndexTablespaceMove>,
     if_exists: bool,
     operations: Vec<IndexAlteration>,
     applicable: bool,
     rename_destination: Option<FullName>,
 }
+
+/// An analyzed bulk index tablespace change.
+#[derive(Clone, Debug)]
+pub struct IndexTablespaceMove {
+    source: TablespaceReference,
+    destination: TablespaceReference,
+    owners: Vec<OwnerSpecification>,
+    nowait: bool,
+    targets: Vec<IndexId>,
+    indeterminate_owner: Option<FullName>,
+}
+
+impl IndexTablespaceMove {
+    /// Selected index identities.
+    pub fn targets(&self) -> &[IndexId] {
+        &self.targets
+    }
+    /// Resolved destination tablespace.
+    pub const fn destination(&self) -> &TablespaceReference {
+        &self.destination
+    }
+    /// Resolved source tablespace.
+    pub const fn source(&self) -> &TablespaceReference {
+        &self.source
+    }
+    /// Owner filter.
+    pub fn owners(&self) -> &[OwnerSpecification] {
+        &self.owners
+    }
+    /// Whether NOWAIT was specified.
+    pub const fn nowait(&self) -> bool {
+        self.nowait
+    }
+    /// An index whose owner could not be compared with the filter.
+    pub const fn indeterminate_owner(&self) -> Option<&FullName> {
+        self.indeterminate_owner.as_ref()
+    }
+}
 impl AlterIndex {
+    pub(crate) fn move_all(
+        context: &mut impl ParseContext,
+        source_name: &str,
+        destination_name: &str,
+        owners: Vec<OwnerSpecification>,
+        nowait: bool,
+    ) -> Result<Self, AnalysisError> {
+        let source = TablespaceReference::destination(source_name, context)?;
+        let destination = TablespaceReference::destination(destination_name, context)?;
+        let mut applicable = source.id().is_some()
+            && destination.id().is_some()
+            && owners.iter().all(OwnerSpecification::can_apply);
+        let mut targets = Vec::new();
+        let mut indeterminate = None;
+        if applicable
+            && source.id() != destination.id()
+            && let Some(source_id) = source.id()
+            && let Some(space) = context.tablespace_by_id(source_id)
+        {
+            space.visit_members(context, &mut |member| {
+                let TablespaceMember::Index(index) = member else {
+                    return;
+                };
+                match index.matches_tablespace_move(&owners, context) {
+                    OwnerMatch::Matches => targets.push(index.id()),
+                    OwnerMatch::DoesNotMatch => {}
+                    OwnerMatch::Indeterminate => indeterminate = Some(index.name().clone()),
+                }
+            });
+        }
+        if let Some(name) = &indeterminate {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                QueryAnalysisStage::Analysis,
+                &format!("cannot determine owner for index {name}"),
+            ))?;
+            applicable = false;
+        }
+        Ok(Self {
+            target: None,
+            bulk: Some(IndexTablespaceMove {
+                source,
+                destination,
+                owners,
+                nowait,
+                targets,
+                indeterminate_owner: indeterminate,
+            }),
+            if_exists: false,
+            operations: Vec::new(),
+            applicable,
+            rename_destination: None,
+        })
+    }
+
     pub(crate) fn resolve(
         context: &mut impl ParseContext,
         target: IndexTarget,
@@ -348,7 +528,22 @@ impl AlterIndex {
         let mut operations = operations.to_vec();
         let mut applicable = candidate.is_some();
         if let Some(index) = &mut candidate {
+            if operations
+                .iter()
+                .filter(|operation| matches!(operation, IndexAlteration::SetTablespace(_)))
+                .count()
+                > 1
+            {
+                context.report_analysis_problem(AnalysisProblem::query_analysis(
+                    QueryAnalysisStage::Analysis,
+                    "cannot have multiple SET TABLESPACE subcommands",
+                ))?;
+                applicable = false;
+            }
             for operation in &mut operations {
+                if let IndexAlteration::SetTablespace(change) = operation {
+                    applicable &= change.id().is_some();
+                }
                 for problem in operation.evaluate(index) {
                     applicable &= problem.is_warning();
                     context.report_analysis_problem(AnalysisProblem::index(&problem))?;
@@ -365,7 +560,8 @@ impl AlterIndex {
             context.report_analysis_problem(AnalysisProblem::index(&problem))?;
         }
         Ok(Self {
-            target,
+            target: Some(target),
+            bulk: None,
             if_exists,
             operations,
             applicable,
@@ -382,23 +578,23 @@ impl AlterIndex {
         local: &LocalName,
     ) -> Result<Self, AnalysisError> {
         let mut statement = Self {
-            target,
+            target: Some(target),
+            bulk: None,
             if_exists,
             operations: vec![IndexAlteration::Rename(local.clone())],
             applicable: false,
             rename_destination: None,
         };
-        let Some(original) = statement.target.relation_name() else {
+        let target = statement.target.as_ref().expect("single-index target");
+        let Some(original) = target.relation_name() else {
             if !if_exists {
-                let problem = IndexProblem::target(
-                    statement.target.requested(),
-                    IndexProblemKind::missing_target(),
-                );
+                let problem =
+                    IndexProblem::target(target.requested(), IndexProblemKind::missing_target());
                 context.report_analysis_problem(AnalysisProblem::index(&problem))?;
             }
             return Ok(statement);
         };
-        let Some(index) = statement.target.index_name() else {
+        let Some(index) = target.index_name() else {
             let problem = IndexProblem::target(original, IndexProblemKind::wrong_kind());
             context.report_analysis_problem(AnalysisProblem::index(&problem))?;
             return Ok(statement);
@@ -472,7 +668,7 @@ mod test_rename_scope {
         let statement =
             AlterIndex::resolve_rename(&mut context, target, false, &LocalName::from(local))?;
 
-        assert_eq!(statement.target().index_name(), Some(&old));
+        assert_eq!(statement.target().unwrap().index_name(), Some(&old));
         assert!(
             matches!(statement.operations(), [IndexAlteration::Rename(name)] if name.as_str() == local)
         );
@@ -548,8 +744,12 @@ mod test_resolve_applicability {
 
 impl AlterIndex {
     /// Completed typed lookup outcome.
-    pub const fn target(&self) -> &IndexTarget {
-        &self.target
+    pub const fn target(&self) -> Option<&IndexTarget> {
+        self.target.as_ref()
+    }
+    /// Bulk move, when this statement does not target a single index.
+    pub const fn bulk(&self) -> Option<&IndexTablespaceMove> {
+        self.bulk.as_ref()
     }
     /// Whether IF EXISTS was explicitly supplied.
     pub const fn if_exists(&self) -> bool {
@@ -565,7 +765,7 @@ impl AlterIndex {
     }
     /// Whether an absent target was explicitly allowed by IF EXISTS.
     pub const fn is_skipped(&self) -> bool {
-        self.if_exists && self.target.is_missing()
+        self.if_exists && matches!(&self.target, Some(target) if target.is_missing())
     }
     pub(crate) const fn rename_destination(&self) -> Option<&FullName> {
         self.rename_destination.as_ref()

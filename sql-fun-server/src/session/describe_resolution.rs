@@ -286,44 +286,21 @@ fn operator<'a>(
     let Some(group) = catalog.get_operator_op(&operator, kind) else {
         return Ok(None);
     };
-    let binary_operator = || {
-        unique(
-            group
-                .as_binary()
-                .expect("binary kind has binary overloads")
-                .iter()
-                .filter(|entry| {
-                    left.matches(entry.left_arg_type(), catalog)
-                        && right.matches(entry.right_arg_type(), catalog)
-                }),
-        )
-        .map(|entry| entry.map(|entry| ResolvedTarget::BinaryOperator(name, entry)))
-    };
-    let left_unary_operator = || {
-        unique(
-            group
-                .as_left_unary()
-                .expect("left unary kind has left unary overloads")
-                .iter()
-                .filter(|entry| left.matches(entry.arg_type(), catalog)),
-        )
-        .map(|entry| entry.map(|entry| ResolvedTarget::LeftUnaryOperator(name, entry)))
-    };
-    let right_unary_operator = || {
-        unique(
-            group
-                .as_right_unary()
-                .expect("right unary kind has right unary overloads")
-                .iter()
-                .filter(|entry| right.matches(entry.arg_type(), catalog)),
-        )
-        .map(|entry| entry.map(|entry| ResolvedTarget::RightUnaryOperator(name, entry)))
-    };
-    match group.kind() {
-        OperatorKind::Binary => binary_operator(),
-        OperatorKind::LeftUnary => left_unary_operator(),
-        OperatorKind::RightUnary => right_unary_operator(),
-    }
+    let selected = group
+        .select_unique(left.operator_operand(), right.operator_operand(), catalog)
+        .map_err(|_| JsonRpcError::describe_error(-32011, "ambiguous resource identity"))?;
+    Ok(selected.map(|entry| {
+        if let Some(binary) = entry.binary() {
+            ResolvedTarget::BinaryOperator(name, binary)
+        } else if let Some(left) = entry.left_unary() {
+            ResolvedTarget::LeftUnaryOperator(name, left)
+        } else {
+            ResolvedTarget::RightUnaryOperator(
+                name,
+                entry.right_unary().expect("selected operator has a kind"),
+            )
+        }
+    }))
 }
 
 fn cast<'a>(

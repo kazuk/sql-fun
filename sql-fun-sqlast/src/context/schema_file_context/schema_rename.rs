@@ -954,16 +954,14 @@ impl SchemaCatalog {
         let Some(definition) = self.get_operator_op(old, OperatorKind::Binary) else {
             return keys;
         };
-        let Some(entries) = definition.as_binary() else {
-            return keys;
-        };
-        for entry in entries {
-            let operator =
-                OperatorIdentity::bound(old, Some(entry.left_arg_type()), entry.right_arg_type());
-            for registration in self.operator_registrations(&operator) {
-                keys.insert(registration.family().clone());
+        definition.visit_operands(|left, right| {
+            if let (Some(left), Some(right)) = (left, right) {
+                let operator = OperatorIdentity::bound(old, Some(left), right);
+                for registration in self.operator_registrations(&operator) {
+                    keys.insert(registration.family().clone());
+                }
             }
-        }
+        });
         keys
     }
 
@@ -980,16 +978,13 @@ impl SchemaCatalog {
         let Some(definition) = self.get_operator_op(old, OperatorKind::Binary).cloned() else {
             return;
         };
-        let Some(entries) = definition.as_binary() else {
-            return;
-        };
-        for entry in entries {
-            let left = Some(entry.left_arg_type());
-            let right = entry.right_arg_type();
-            let previous = OperatorIdentity::bound(old, left, right);
-            let replacement = OperatorIdentity::bound(new, left, right);
-            self.move_exclusion_overload(&previous, &replacement);
-        }
+        definition.visit_operands(|left, right| {
+            if let (Some(left), Some(right)) = (left, right) {
+                let previous = OperatorIdentity::bound(old, Some(left), right);
+                let replacement = OperatorIdentity::bound(new, Some(left), right);
+                self.move_exclusion_overload(&previous, &replacement);
+            }
+        });
     }
 
     fn move_exclusion_overload(

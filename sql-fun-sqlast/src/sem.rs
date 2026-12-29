@@ -405,6 +405,7 @@ pub(crate) use self::{
         FamilyMember, FamilySlot, MemberObject, MemberOwner, OperatorFamilyStrategy,
         load_operator_families,
     },
+    operators::OperatorDependents,
     overload_rank::OverloadRank,
     ownership::{OwnedObjectDefinitions, model_definitions},
     parameter_constraints::{

@@ -138,8 +138,18 @@ impl OperatorRecord {
     fn assert_same_binary_record(&self, original: &Self) {
         assert_eq!(self.id, original.id);
         assert_eq!(self.links, original.links);
-        let actual = self.declaration.as_ref().unwrap().as_binary().unwrap();
-        let expected = original.declaration.as_ref().unwrap().as_binary().unwrap();
+        let actual = self
+            .declaration
+            .as_ref()
+            .unwrap()
+            .test_binary_declarations()
+            .unwrap();
+        let expected = original
+            .declaration
+            .as_ref()
+            .unwrap()
+            .test_binary_declarations()
+            .unwrap();
         assert_eq!(actual, expected);
         assert_eq!(actual.len(), 1);
         use crate::sem::BinaryOperatorDefinition;
@@ -337,11 +347,11 @@ mod test_provider_settings {
             .unwrap();
         assert_eq!(&record.links, settings);
         assert_eq!(
-            record.declaration.unwrap().as_binary(),
+            record.declaration.unwrap().test_binary_declarations(),
             identity
                 .exact_declaration(root.get_operator_op(&name, OperatorKind::Binary).unwrap())
                 .unwrap()
-                .as_binary()
+                .test_binary_declarations()
         );
         assert!(frozen.operators().unwrap().shells(&name).is_empty());
         Ok(())
@@ -373,12 +383,7 @@ impl OperatorCatalog {
         };
         let mut group = definition.clone();
         if let Some(old) = self.candidates(identity) {
-            if let (Some(new), Some(entries)) = (group.as_binary_mut(), old.as_binary()) {
-                new.extend_from_slice(entries);
-            }
-            if let (Some(new), Some(entries)) = (group.as_right_unary_mut(), old.as_right_unary()) {
-                new.extend_from_slice(entries);
-            }
+            group.append_previous(old);
         }
         self.records.insert(
             &key,
@@ -485,7 +490,7 @@ mod tests {
         let entries = parent
             .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
-            .as_binary()
+            .test_binary_declarations()
             .unwrap();
         assert_eq!(entries.len(), 2);
         let mut keys = Vec::new();
@@ -505,7 +510,7 @@ mod tests {
         let survivor = partial
             .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
-            .as_binary()
+            .test_binary_declarations()
             .unwrap();
         assert_eq!(survivor.len(), 1);
         let surviving = storage_key(
@@ -524,7 +529,7 @@ mod tests {
             recreated
                 .get_operator_op(&name, OperatorKind::Binary)
                 .unwrap()
-                .as_binary()
+                .test_binary_declarations()
                 .unwrap()
                 .len(),
             2
@@ -561,7 +566,7 @@ mod tests {
         let entry = &parent
             .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
-            .as_binary()
+            .test_binary_declarations()
             .unwrap()[0];
         let key = storage_key(
             &name,
@@ -595,7 +600,7 @@ mod tests {
         let entry = &parent
             .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
-            .as_binary()
+            .test_binary_declarations()
             .unwrap()[0];
         let identity =
             OperatorIdentity::bound(&name, Some(entry.left_arg_type()), entry.right_arg_type());
@@ -796,7 +801,7 @@ mod test_move {
         let entry = &parent
             .get_operator_op(&old, OperatorKind::Binary)
             .unwrap()
-            .as_binary()
+            .test_binary_declarations()
             .unwrap()[0];
         let left = Some(entry.left_arg_type());
         let right = Some(entry.right_arg_type());
@@ -854,10 +859,14 @@ mod test_move {
         assert_eq!(catalog.records.by_id(moved.id).unwrap().0, &destination);
         assert!(catalog.group(&name, OperatorKind::Binary).is_none());
         assert_eq!(
-            moved.declaration.as_ref().unwrap().as_binary(),
+            moved
+                .declaration
+                .as_ref()
+                .unwrap()
+                .test_binary_declarations(),
             root.get_operator_op(&name, OperatorKind::Binary)
                 .unwrap()
-                .as_binary()
+                .test_binary_declarations()
         );
         let mut updated = OperatorCatalog::new(&root);
         let target = CascadeTarget::OperatorFamily(

@@ -2,6 +2,7 @@ mod binary_cast_candidate;
 pub(crate) use self::binary_cast_candidate::BinaryCastCandidate;
 
 use crate::{
+    context::BaseParseContext,
     names::OperatorName,
     sem::{
         CascadeRemoval, CascadeTarget, OperatorIdentity, OperatorLinks, TypeReference,
@@ -62,6 +63,24 @@ pub struct BinaryOperatorDefinition {
 }
 
 impl BinaryOperatorDefinition {
+    pub(crate) fn matches_operands(
+        &self,
+        left: Option<&TypeReference>,
+        right: &TypeReference,
+    ) -> bool {
+        left == Some(&self.left_arg_type) && right == &self.right_arg_type
+    }
+
+    pub(crate) fn matches_catalog_operands(
+        &self,
+        left: &TypeReference,
+        right: &TypeReference,
+        context: &(impl BaseParseContext + ?Sized),
+    ) -> bool {
+        context.same_catalog_type(left, &self.left_arg_type)
+            && context.same_catalog_type(right, &self.right_arg_type)
+    }
+
     pub(crate) fn with_declaration_name(mut self, name: &OperatorName) -> Self {
         self.declaration = Some(Box::new(OperatorIdentity::from_signature(
             name.clone(),
@@ -177,6 +196,10 @@ pub struct UnaryOperatorDefinition {
 }
 
 impl UnaryOperatorDefinition {
+    pub(crate) fn matches_operand(&self, argument: &TypeReference) -> bool {
+        argument == &self.arg_type
+    }
+
     pub(crate) fn with_declaration_name(mut self, name: &OperatorName) -> Self {
         self.declaration_name = Some(Box::new(name.clone()));
         self

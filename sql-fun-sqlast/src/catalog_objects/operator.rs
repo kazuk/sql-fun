@@ -1,14 +1,82 @@
 //! Installed operator overloads.
-#[cfg(test)]
-use crate::sem::OperatorDefinition;
 
 use crate::{
-    context::ParseContext,
+    context::{BaseParseContext, ParseContext},
+    names::{FullName, OperatorName},
     sem::{
-        BinaryOperatorDefinition, CreateOperator, OperatorIdentity, OperatorKind, OperatorLinks,
+        BinaryOperatorDefinition, CascadeRemoval, CascadeTarget, CreateOperator,
+        OperatorDefinition, OperatorDependents, OperatorIdentity, OperatorKind, OperatorLinks,
         TypeReference, UnaryOperatorDefinition,
     },
 };
+
+/// Catalog identity of an operand requested by a consumer.
+#[derive(Clone, Copy)]
+pub enum OperatorOperandIdentity<'a> {
+    /// The operand position is absent.
+    Absent,
+    /// The operand has the given catalog name and array status.
+    Named(&'a FullName, bool),
+    /// The operand has no catalog name and has the given array status.
+    Unnamed(bool),
+}
+
+impl OperatorOperandIdentity<'_> {
+    fn matches(&self, reference: &TypeReference, catalog: &dyn BaseParseContext) -> bool {
+        let array = reference.is_array() == Some(true);
+        match self {
+            Self::Absent => false,
+            Self::Named(name, expected) => {
+                array == *expected && reference.name_in_catalog(catalog) == Some(*name)
+            }
+            Self::Unnamed(expected) => {
+                array == *expected && reference.name_in_catalog(catalog).is_none()
+            }
+        }
+    }
+}
+
+/// A uniquely selected operator declaration.
+pub struct SelectedOperator<'a>(SelectedOperatorEntry<'a>);
+
+enum SelectedOperatorEntry<'a> {
+    Binary(&'a BinaryOperatorDefinition),
+    LeftUnary(&'a UnaryOperatorDefinition),
+    RightUnary(&'a UnaryOperatorDefinition),
+}
+
+impl<'a> SelectedOperator<'a> {
+    /// The selected binary declaration, if applicable.
+    #[must_use]
+    pub const fn binary(&self) -> Option<&'a BinaryOperatorDefinition> {
+        match self.0 {
+            SelectedOperatorEntry::Binary(entry) => Some(entry),
+            _ => None,
+        }
+    }
+
+    /// The selected left-unary declaration, if applicable.
+    #[must_use]
+    pub const fn left_unary(&self) -> Option<&'a UnaryOperatorDefinition> {
+        match self.0 {
+            SelectedOperatorEntry::LeftUnary(entry) => Some(entry),
+            _ => None,
+        }
+    }
+
+    /// The selected right-unary declaration, if applicable.
+    #[must_use]
+    pub const fn right_unary(&self) -> Option<&'a UnaryOperatorDefinition> {
+        match self.0 {
+            SelectedOperatorEntry::RightUnary(entry) => Some(entry),
+            _ => None,
+        }
+    }
+}
+
+/// More than one declaration matched the requested identity.
+#[derive(Debug)]
+pub struct AmbiguousOperator;
 
 /// Overloads stored together under one catalog name and operand placement.
 #[derive(Debug, Clone)]
@@ -165,6 +233,226 @@ impl Operator {
         }
     }
 
+    /// Select one declaration by its catalog operand identities.
+    ///
+    /// # Errors
+    /// Returns an error if more than one declaration matches.
+    pub fn select_unique(
+        &self,
+        left: OperatorOperandIdentity<'_>,
+        right: OperatorOperandIdentity<'_>,
+        catalog: &dyn BaseParseContext,
+    ) -> Result<Option<SelectedOperator<'_>>, AmbiguousOperator> {
+        let mut selected = None;
+        match &self.entries {
+            OperatorEntries::Binary(entries) => {
+                for entry in entries {
+                    if left.matches(entry.left_arg_type(), catalog)
+                        && right.matches(entry.right_arg_type(), catalog)
+                    {
+                        if selected.is_some() {
+                            return Err(AmbiguousOperator);
+                        }
+                        selected = Some(SelectedOperator(SelectedOperatorEntry::Binary(entry)));
+                    }
+                }
+            }
+            OperatorEntries::LeftUnary(entries) => {
+                for entry in entries {
+                    if matches!(right, OperatorOperandIdentity::Absent)
+                        && left.matches(entry.arg_type(), catalog)
+                    {
+                        if selected.is_some() {
+                            return Err(AmbiguousOperator);
+                        }
+                        selected = Some(SelectedOperator(SelectedOperatorEntry::LeftUnary(entry)));
+                    }
+                }
+            }
+            OperatorEntries::RightUnary(entries) => {
+                for entry in entries {
+                    if matches!(left, OperatorOperandIdentity::Absent)
+                        && right.matches(entry.arg_type(), catalog)
+                    {
+                        if selected.is_some() {
+                            return Err(AmbiguousOperator);
+                        }
+                        selected = Some(SelectedOperator(SelectedOperatorEntry::RightUnary(entry)));
+                    }
+                }
+            }
+        }
+        Ok(selected)
+    }
+
+    fn binary_entry(&self, identity: &OperatorIdentity) -> Option<&BinaryOperatorDefinition> {
+        let operands = identity.operands();
+        let OperatorEntries::Binary(entries) = &self.entries else {
+            return None;
+        };
+        entries
+            .iter()
+            .find(|entry| entry.matches_operands(operands.left(), operands.right()))
+    }
+
+    fn right_unary_entry(&self, identity: &OperatorIdentity) -> Option<&UnaryOperatorDefinition> {
+        let OperatorEntries::RightUnary(entries) = &self.entries else {
+            return None;
+        };
+        entries
+            .iter()
+            .find(|entry| entry.matches_operand(identity.operands().right()))
+    }
+
+    pub(crate) fn exact_declaration(&self, identity: &OperatorIdentity) -> Option<Self> {
+        match &self.entries {
+            OperatorEntries::Binary(_) => Some(Self::binary(std::slice::from_ref(
+                self.binary_entry(identity)?,
+            ))),
+            OperatorEntries::RightUnary(_) => Some(Self::right_unary(std::slice::from_ref(
+                self.right_unary_entry(identity)?,
+            ))),
+            OperatorEntries::LeftUnary(_) => None,
+        }
+    }
+
+    pub(crate) fn settings_for(&self, identity: &OperatorIdentity) -> Option<&OperatorLinks> {
+        match &self.entries {
+            OperatorEntries::Binary(_) => self.binary_entry(identity)?.settings(),
+            OperatorEntries::RightUnary(_) => self.right_unary_entry(identity)?.settings(),
+            OperatorEntries::LeftUnary(_) => None,
+        }
+    }
+
+    pub(crate) fn dependents_for(
+        &self,
+        identity: &OperatorIdentity,
+    ) -> Option<&OperatorDependents> {
+        match &self.entries {
+            OperatorEntries::Binary(_) => Some(self.binary_entry(identity)?.dependents()),
+            OperatorEntries::RightUnary(_) if identity.operands().left().is_none() => {
+                Some(self.right_unary_entry(identity)?.dependents())
+            }
+            OperatorEntries::RightUnary(_) | OperatorEntries::LeftUnary(_) => None,
+        }
+    }
+
+    pub(crate) fn update_dependent(
+        &mut self,
+        identity: &OperatorIdentity,
+        target: &CascadeTarget,
+        removal: Option<&dyn CascadeRemoval>,
+    ) {
+        let operands = identity.operands();
+        let dependents = match &mut self.entries {
+            OperatorEntries::Binary(entries) => entries
+                .iter_mut()
+                .find(|entry| entry.matches_operands(operands.left(), operands.right()))
+                .map(BinaryOperatorDefinition::dependents_mut),
+            OperatorEntries::RightUnary(entries) => entries
+                .iter_mut()
+                .find(|entry| operands.left().is_none() && entry.matches_operand(operands.right()))
+                .map(UnaryOperatorDefinition::dependents_mut),
+            OperatorEntries::LeftUnary(_) => None,
+        };
+        if let Some(dependents) = dependents {
+            dependents.replace(target, removal);
+        }
+    }
+
+    pub(crate) fn remove_identity(&mut self, identity: &OperatorIdentity) {
+        let operands = identity.operands();
+        match &mut self.entries {
+            OperatorEntries::Binary(entries) => {
+                entries.retain(|entry| !entry.matches_operands(operands.left(), operands.right()))
+            }
+            OperatorEntries::RightUnary(entries) => {
+                entries.retain(|entry| !entry.matches_operand(operands.right()))
+            }
+            OperatorEntries::LeftUnary(_) => {}
+        }
+    }
+
+    pub(crate) fn append_previous(&mut self, old: &Self) {
+        match (&mut self.entries, &old.entries) {
+            (OperatorEntries::Binary(new), OperatorEntries::Binary(old)) => {
+                new.extend_from_slice(old)
+            }
+            (OperatorEntries::RightUnary(new), OperatorEntries::RightUnary(old)) => {
+                new.extend_from_slice(old)
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn catalog_match<'a>(
+        &'a self,
+        name: &OperatorName,
+        left: Option<&TypeReference>,
+        right: &TypeReference,
+        context: &(impl BaseParseContext + ?Sized),
+    ) -> Option<(OperatorIdentity, &'a TypeReference)> {
+        match &self.entries {
+            OperatorEntries::Binary(entries) => {
+                let left = left?;
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.matches_catalog_operands(left, right, context))?;
+                Some((
+                    OperatorIdentity::bound(
+                        name,
+                        Some(entry.left_arg_type()),
+                        entry.right_arg_type(),
+                    ),
+                    entry.get_return_type(),
+                ))
+            }
+            OperatorEntries::RightUnary(entries) => {
+                let entry = entries
+                    .iter()
+                    .find(|entry| context.same_catalog_type(right, entry.arg_type()))?;
+                Some((
+                    OperatorIdentity::bound(name, None, entry.arg_type()),
+                    entry.get_return_type(),
+                ))
+            }
+            OperatorEntries::LeftUnary(_) => None,
+        }
+    }
+
+    pub(crate) fn append_visible(
+        &self,
+        out: &mut OperatorDefinition,
+        first_schema: &mut std::collections::HashMap<(TypeReference, Option<TypeReference>), usize>,
+        position: usize,
+        key: &OperatorName,
+        context: &impl ParseContext,
+    ) {
+        match (&self.entries, out) {
+            (OperatorEntries::Binary(entries), OperatorDefinition::Binary(out)) => {
+                for entry in entries {
+                    let signature = (
+                        entry.left_arg_type().bind_if_known(context),
+                        Some(entry.right_arg_type().bind_if_known(context)),
+                    );
+                    if *first_schema.entry(signature).or_insert(position) == position {
+                        out.push(entry.clone().with_declaration_name(key));
+                    }
+                }
+            }
+            (OperatorEntries::LeftUnary(entries), OperatorDefinition::LeftUnary(out))
+            | (OperatorEntries::RightUnary(entries), OperatorDefinition::RightUnary(out)) => {
+                for entry in entries {
+                    let signature = (entry.arg_type().bind_if_known(context), None);
+                    if *first_schema.entry(signature).or_insert(position) == position {
+                        out.push(entry.clone().with_declaration_name(key));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Install binary overloads.
     #[must_use]
     pub fn binary(entries: &[BinaryOperatorDefinition]) -> Self {
@@ -173,18 +461,12 @@ impl Operator {
         }
     }
 
-    /// Borrow the binary overloads if present.
+    /// Copy binary declarations for test inspection.
     #[must_use]
-    pub const fn as_binary(&self) -> Option<&[BinaryOperatorDefinition]> {
+    #[cfg(test)]
+    pub(crate) fn test_binary_declarations(&self) -> Option<Vec<BinaryOperatorDefinition>> {
         match &self.entries {
-            OperatorEntries::Binary(entries) => Some(entries.as_slice()),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn as_binary_mut(&mut self) -> Option<&mut Vec<BinaryOperatorDefinition>> {
-        match &mut self.entries {
-            OperatorEntries::Binary(entries) => Some(entries),
+            OperatorEntries::Binary(entries) => Some(entries.clone()),
             _ => None,
         }
     }
@@ -197,11 +479,12 @@ impl Operator {
         }
     }
 
-    /// Borrow the left unary overloads if present.
+    /// Copy left-unary declarations for test inspection.
     #[must_use]
-    pub const fn as_left_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
+    #[cfg(test)]
+    pub(crate) fn test_left_unary_declarations(&self) -> Option<Vec<UnaryOperatorDefinition>> {
         match &self.entries {
-            OperatorEntries::LeftUnary(entries) => Some(entries.as_slice()),
+            OperatorEntries::LeftUnary(entries) => Some(entries.clone()),
             _ => None,
         }
     }
@@ -214,18 +497,12 @@ impl Operator {
         }
     }
 
-    /// Borrow the right unary overloads if present.
+    /// Copy right-unary declarations for test inspection.
     #[must_use]
-    pub const fn as_right_unary(&self) -> Option<&[UnaryOperatorDefinition]> {
+    #[cfg(test)]
+    pub(crate) fn test_right_unary_declarations(&self) -> Option<Vec<UnaryOperatorDefinition>> {
         match &self.entries {
-            OperatorEntries::RightUnary(entries) => Some(entries.as_slice()),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn as_right_unary_mut(&mut self) -> Option<&mut Vec<UnaryOperatorDefinition>> {
-        match &mut self.entries {
-            OperatorEntries::RightUnary(entries) => Some(entries),
+            OperatorEntries::RightUnary(entries) => Some(entries.clone()),
             _ => None,
         }
     }

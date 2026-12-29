@@ -272,6 +272,7 @@ fn nested_arbiters_retain_the_actual_source() -> Result<(), Box<dyn std::error::
     true,
     true
 )]
+// The INSTEAD rule case timed out and was removed in 7a14e04d0c4a625300e31124ed29470aa188203c.
 #[case::conditional_trigger(
     "CREATE RULE r AS ON INSERT TO public.v WHERE NEW.id>0 DO INSTEAD NOTHING; CREATE TRIGGER it INSTEAD OF INSERT ON public.v FOR EACH ROW EXECUTE FUNCTION public.noop();",
     true,

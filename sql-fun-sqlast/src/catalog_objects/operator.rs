@@ -21,7 +21,29 @@ pub enum OperatorOperandIdentity<'a> {
     Unnamed(bool),
 }
 
-impl OperatorOperandIdentity<'_> {
+impl<'a> OperatorOperandIdentity<'a> {
+    /// An absent operand position.
+    #[must_use]
+    pub const fn absent() -> Self {
+        Self::Absent
+    }
+
+    /// A catalog name and its array status.
+    #[must_use]
+    pub const fn named(name: &'a FullName, array: bool) -> Self {
+        Self::Named(name, array)
+    }
+
+    /// An operand without a catalog name and with the given array status.
+    #[must_use]
+    pub const fn unnamed(array: bool) -> Self {
+        Self::Unnamed(array)
+    }
+
+    const fn is_absent(self) -> bool {
+        matches!(self, Self::Absent)
+    }
+
     fn matches(&self, reference: &TypeReference, catalog: &dyn BaseParseContext) -> bool {
         let array = reference.is_array() == Some(true);
         match self {
@@ -45,7 +67,33 @@ enum SelectedOperatorEntry<'a> {
     RightUnary(&'a UnaryOperatorDefinition),
 }
 
+impl<'a> SelectedOperatorEntry<'a> {
+    const fn binary(entry: &'a BinaryOperatorDefinition) -> Self {
+        Self::Binary(entry)
+    }
+
+    const fn left_unary(entry: &'a UnaryOperatorDefinition) -> Self {
+        Self::LeftUnary(entry)
+    }
+
+    const fn right_unary(entry: &'a UnaryOperatorDefinition) -> Self {
+        Self::RightUnary(entry)
+    }
+}
+
 impl<'a> SelectedOperator<'a> {
+    const fn from_binary(entry: &'a BinaryOperatorDefinition) -> Self {
+        Self(SelectedOperatorEntry::binary(entry))
+    }
+
+    const fn from_left_unary(entry: &'a UnaryOperatorDefinition) -> Self {
+        Self(SelectedOperatorEntry::left_unary(entry))
+    }
+
+    const fn from_right_unary(entry: &'a UnaryOperatorDefinition) -> Self {
+        Self(SelectedOperatorEntry::right_unary(entry))
+    }
+
     /// The selected binary declaration, if applicable.
     #[must_use]
     pub const fn binary(&self) -> Option<&'a BinaryOperatorDefinition> {
@@ -77,6 +125,45 @@ impl<'a> SelectedOperator<'a> {
 /// More than one declaration matched the requested identity.
 #[derive(Debug)]
 pub struct AmbiguousOperator;
+
+/// Tracks which search-path position first supplied each overload signature.
+#[derive(Default)]
+pub(crate) struct VisibleOperatorSignatures(
+    std::collections::HashMap<(TypeReference, Option<TypeReference>), usize>,
+);
+
+impl VisibleOperatorSignatures {
+    fn accepts_binary(
+        &mut self,
+        entry: &BinaryOperatorDefinition,
+        position: usize,
+        context: &impl ParseContext,
+    ) -> bool {
+        let signature = (
+            entry.left_arg_type().bind_if_known(context),
+            Some(entry.right_arg_type().bind_if_known(context)),
+        );
+        self.first_schema_accepts(signature, position)
+    }
+
+    fn accepts_unary(
+        &mut self,
+        entry: &UnaryOperatorDefinition,
+        position: usize,
+        context: &impl ParseContext,
+    ) -> bool {
+        let signature = (entry.arg_type().bind_if_known(context), None);
+        self.first_schema_accepts(signature, position)
+    }
+
+    fn first_schema_accepts(
+        &mut self,
+        signature: (TypeReference, Option<TypeReference>),
+        position: usize,
+    ) -> bool {
+        *self.0.entry(signature).or_insert(position) == position
+    }
+}
 
 /// Overloads stored together under one catalog name and operand placement.
 #[derive(Debug, Clone)]
@@ -243,46 +330,73 @@ impl Operator {
         right: OperatorOperandIdentity<'_>,
         catalog: &dyn BaseParseContext,
     ) -> Result<Option<SelectedOperator<'_>>, AmbiguousOperator> {
-        let mut selected = None;
         match &self.entries {
-            OperatorEntries::Binary(entries) => {
-                for entry in entries {
-                    if left.matches(entry.left_arg_type(), catalog)
-                        && right.matches(entry.right_arg_type(), catalog)
-                    {
-                        if selected.is_some() {
-                            return Err(AmbiguousOperator);
-                        }
-                        selected = Some(SelectedOperator(SelectedOperatorEntry::Binary(entry)));
-                    }
-                }
-            }
+            OperatorEntries::Binary(entries) => Self::select_binary(entries, left, right, catalog),
             OperatorEntries::LeftUnary(entries) => {
-                for entry in entries {
-                    if matches!(right, OperatorOperandIdentity::Absent)
-                        && left.matches(entry.arg_type(), catalog)
-                    {
-                        if selected.is_some() {
-                            return Err(AmbiguousOperator);
-                        }
-                        selected = Some(SelectedOperator(SelectedOperatorEntry::LeftUnary(entry)));
-                    }
-                }
+                Self::select_left_unary(entries, left, right, catalog)
             }
             OperatorEntries::RightUnary(entries) => {
-                for entry in entries {
-                    if matches!(left, OperatorOperandIdentity::Absent)
-                        && right.matches(entry.arg_type(), catalog)
-                    {
-                        if selected.is_some() {
-                            return Err(AmbiguousOperator);
-                        }
-                        selected = Some(SelectedOperator(SelectedOperatorEntry::RightUnary(entry)));
-                    }
-                }
+                Self::select_right_unary(entries, left, right, catalog)
             }
         }
-        Ok(selected)
+    }
+
+    fn select_binary<'a>(
+        entries: &'a [BinaryOperatorDefinition],
+        left: OperatorOperandIdentity<'_>,
+        right: OperatorOperandIdentity<'_>,
+        catalog: &dyn BaseParseContext,
+    ) -> Result<Option<SelectedOperator<'a>>, AmbiguousOperator> {
+        let entry = Self::unique(entries.iter().filter(|entry| {
+            left.matches(entry.left_arg_type(), catalog)
+                && right.matches(entry.right_arg_type(), catalog)
+        }))?;
+        Ok(entry.map(SelectedOperator::from_binary))
+    }
+
+    fn select_left_unary<'a>(
+        entries: &'a [UnaryOperatorDefinition],
+        left: OperatorOperandIdentity<'_>,
+        right: OperatorOperandIdentity<'_>,
+        catalog: &dyn BaseParseContext,
+    ) -> Result<Option<SelectedOperator<'a>>, AmbiguousOperator> {
+        let entry = Self::select_unary(entries, left, right, catalog)?;
+        Ok(entry.map(SelectedOperator::from_left_unary))
+    }
+
+    fn select_right_unary<'a>(
+        entries: &'a [UnaryOperatorDefinition],
+        left: OperatorOperandIdentity<'_>,
+        right: OperatorOperandIdentity<'_>,
+        catalog: &dyn BaseParseContext,
+    ) -> Result<Option<SelectedOperator<'a>>, AmbiguousOperator> {
+        let entry = Self::select_unary(entries, right, left, catalog)?;
+        Ok(entry.map(SelectedOperator::from_right_unary))
+    }
+
+    fn select_unary<'a>(
+        entries: &'a [UnaryOperatorDefinition],
+        argument: OperatorOperandIdentity<'_>,
+        absent: OperatorOperandIdentity<'_>,
+        catalog: &dyn BaseParseContext,
+    ) -> Result<Option<&'a UnaryOperatorDefinition>, AmbiguousOperator> {
+        if !absent.is_absent() {
+            return Ok(None);
+        }
+        Self::unique(
+            entries
+                .iter()
+                .filter(|entry| argument.matches(entry.arg_type(), catalog)),
+        )
+    }
+
+    fn unique<T>(mut matches: impl Iterator<Item = T>) -> Result<Option<T>, AmbiguousOperator> {
+        let first = matches.next();
+        if matches.next().is_some() {
+            Err(AmbiguousOperator)
+        } else {
+            Ok(first)
+        }
     }
 
     fn binary_entry(&self, identity: &OperatorIdentity) -> Option<&BinaryOperatorDefinition> {
@@ -394,62 +508,93 @@ impl Operator {
     ) -> Option<(OperatorIdentity, &'a TypeReference)> {
         match &self.entries {
             OperatorEntries::Binary(entries) => {
-                let left = left?;
-                let entry = entries
-                    .iter()
-                    .find(|entry| entry.matches_catalog_operands(left, right, context))?;
-                Some((
-                    OperatorIdentity::bound(
-                        name,
-                        Some(entry.left_arg_type()),
-                        entry.right_arg_type(),
-                    ),
-                    entry.get_return_type(),
-                ))
+                Self::catalog_match_binary(entries, name, left?, right, context)
             }
             OperatorEntries::RightUnary(entries) => {
-                let entry = entries
-                    .iter()
-                    .find(|entry| context.same_catalog_type(right, entry.arg_type()))?;
-                Some((
-                    OperatorIdentity::bound(name, None, entry.arg_type()),
-                    entry.get_return_type(),
-                ))
+                Self::catalog_match_unary(entries, name, right, context)
             }
             OperatorEntries::LeftUnary(_) => None,
         }
     }
 
+    fn catalog_match_binary<'a>(
+        entries: &'a [BinaryOperatorDefinition],
+        name: &OperatorName,
+        left: &TypeReference,
+        right: &TypeReference,
+        context: &(impl BaseParseContext + ?Sized),
+    ) -> Option<(OperatorIdentity, &'a TypeReference)> {
+        let entry = entries
+            .iter()
+            .find(|entry| entry.matches_catalog_operands(left, right, context))?;
+        Some((
+            OperatorIdentity::bound(name, Some(entry.left_arg_type()), entry.right_arg_type()),
+            entry.get_return_type(),
+        ))
+    }
+
+    fn catalog_match_unary<'a>(
+        entries: &'a [UnaryOperatorDefinition],
+        name: &OperatorName,
+        right: &TypeReference,
+        context: &(impl BaseParseContext + ?Sized),
+    ) -> Option<(OperatorIdentity, &'a TypeReference)> {
+        let entry = entries
+            .iter()
+            .find(|entry| context.same_catalog_type(right, entry.arg_type()))?;
+        Some((
+            OperatorIdentity::bound(name, None, entry.arg_type()),
+            entry.get_return_type(),
+        ))
+    }
+
     pub(crate) fn append_visible(
         &self,
         out: &mut OperatorDefinition,
-        first_schema: &mut std::collections::HashMap<(TypeReference, Option<TypeReference>), usize>,
+        first_schema: &mut VisibleOperatorSignatures,
         position: usize,
         key: &OperatorName,
         context: &impl ParseContext,
     ) {
         match (&self.entries, out) {
             (OperatorEntries::Binary(entries), OperatorDefinition::Binary(out)) => {
-                for entry in entries {
-                    let signature = (
-                        entry.left_arg_type().bind_if_known(context),
-                        Some(entry.right_arg_type().bind_if_known(context)),
-                    );
-                    if *first_schema.entry(signature).or_insert(position) == position {
-                        out.push(entry.clone().with_declaration_name(key));
-                    }
-                }
+                Self::append_visible_binary(entries, out, first_schema, position, key, context);
             }
             (OperatorEntries::LeftUnary(entries), OperatorDefinition::LeftUnary(out))
             | (OperatorEntries::RightUnary(entries), OperatorDefinition::RightUnary(out)) => {
-                for entry in entries {
-                    let signature = (entry.arg_type().bind_if_known(context), None);
-                    if *first_schema.entry(signature).or_insert(position) == position {
-                        out.push(entry.clone().with_declaration_name(key));
-                    }
-                }
+                Self::append_visible_unary(entries, out, first_schema, position, key, context);
             }
             _ => {}
+        }
+    }
+
+    fn append_visible_binary(
+        entries: &[BinaryOperatorDefinition],
+        out: &mut Vec<BinaryOperatorDefinition>,
+        first_schema: &mut VisibleOperatorSignatures,
+        position: usize,
+        key: &OperatorName,
+        context: &impl ParseContext,
+    ) {
+        for entry in entries {
+            if first_schema.accepts_binary(entry, position, context) {
+                out.push(entry.clone().with_declaration_name(key));
+            }
+        }
+    }
+
+    fn append_visible_unary(
+        entries: &[UnaryOperatorDefinition],
+        out: &mut Vec<UnaryOperatorDefinition>,
+        first_schema: &mut VisibleOperatorSignatures,
+        position: usize,
+        key: &OperatorName,
+        context: &impl ParseContext,
+    ) {
+        for entry in entries {
+            if first_schema.accepts_unary(entry, position, context) {
+                out.push(entry.clone().with_declaration_name(key));
+            }
         }
     }
 

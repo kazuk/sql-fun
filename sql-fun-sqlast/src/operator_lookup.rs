@@ -1,7 +1,7 @@
 use crate::context::dependency::DependencyIdentity;
-use std::collections::HashMap;
 
 use crate::{
+    catalog_objects::VisibleOperatorSignatures,
     context::{BaseParseContext, OperatorRegistration, ParseContext, SearchRegistration},
     names::{FullName, OperatorName, SchemaName},
     sem::{
@@ -463,7 +463,7 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         left: bool,
         right: bool,
     ) -> Option<OperatorDefinition> {
-        let mut first_schema = HashMap::new();
+        let mut first_schema = VisibleOperatorSignatures::default();
         let kind = OperatorKind::from_operands(left, right)?;
         let mut visible = match kind {
             OperatorKind::Binary => OperatorDefinition::Binary(Vec::new()),

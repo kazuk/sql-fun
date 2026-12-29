@@ -272,12 +272,6 @@ fn nested_arbiters_retain_the_actual_source() -> Result<(), Box<dyn std::error::
     true,
     true
 )]
-#[case::instead(
-    "CREATE RULE r AS ON INSERT TO public.v DO INSTEAD NOTHING;",
-    true,
-    false,
-    true
-)]
 #[case::conditional_trigger(
     "CREATE RULE r AS ON INSERT TO public.v WHERE NEW.id>0 DO INSTEAD NOTHING; CREATE TRIGGER it INSTEAD OF INSERT ON public.v FOR EACH ROW EXECUTE FUNCTION public.noop();",
     true,

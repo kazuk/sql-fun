@@ -51,7 +51,7 @@ both oracles. Ordinary and RETURNING forms remain in the existing fixtures.
 | `read_only_shapes` | Internal INSERT/UPDATE view-write applicability for DISTINCT, LIMIT, join, expression, constant, and grouping projections. |
 | `writable_columns_preserve_effective_constraints` | Identity, generated, and default constraints carried onto writable view columns, plus omission of a computed column. The diagnostic forms of rejected assignments are in the CLI fixture. |
 | `independent_write_mechanisms` | Internal insert/update writability, RETURNING support, and ON CONFLICT support for each trigger and rule mechanism. The SQL-level outcomes are in the CLI fixture. |
-| `rule_precedence_support_and_bindings` | Effective INSERT/RETURNING/ON CONFLICT support across all six precedence configurations, bound INSERT target and attached support, retained conflict clause, and typed rejection diagnostics. |
+| `rule_precedence_support_and_bindings` | Effective INSERT/RETURNING/ON CONFLICT support across the retained precedence configurations, bound INSERT target and attached support, retained conflict clause, and typed rejection diagnostics. |
 | `view_default_overrides_base_default` | The retained default expression is the view's replacement constant. |
 | `sqlite_trigger_oracle`, `sqlite_drop_masks_inherited_trigger`, `sqlite_trigger_namespace_and_column_case_match_engine` | SQLite-specific trigger behavior and the SQLite engine oracle. |
 | `function_row_properties`, `declared_function_properties`, `polymorphic_function_properties_use_the_producer_signature` | Internal function row properties and producer-signature use when deciding view writability. |

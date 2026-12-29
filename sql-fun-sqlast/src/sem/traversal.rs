@@ -45,6 +45,12 @@ pub(crate) enum ColumnReferenceKind {
     DefaultInsert,
 }
 
+impl ColumnReferenceKind {
+    pub const fn is_dependency_reference(self) -> bool {
+        !matches!(self, Self::WholeRowField | Self::DefaultInsert)
+    }
+}
+
 /// Observe completed semantic bindings through shared references only.
 /// Visitor state can change; semantic nodes and their retained metadata cannot.
 pub(crate) trait SemanticVisitor {

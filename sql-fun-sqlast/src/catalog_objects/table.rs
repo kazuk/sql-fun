@@ -1,4 +1,7 @@
-use crate::names::ConstraintName;
+use crate::{
+    context::{BaseParseContext, dependency::DependencyEdge},
+    names::ConstraintName,
+};
 use std::{borrow::Cow, collections::HashMap};
 
 use crate::{
@@ -2155,5 +2158,39 @@ impl Table {
             self.apply_primary_key_nullability();
         }
         Ok(())
+    }
+
+    pub(crate) fn dependency_targets<Context: BaseParseContext + ?Sized>(
+        &self,
+        catalog: &Context,
+    ) -> Vec<DependencyIdentity> {
+        let declarations = self.declaration_dependency_identities();
+        let expressions = self
+            .dependency_expressions()
+            .into_iter()
+            .map(|expression| expression.expression().targets());
+        let declarations = declarations.map(|owner| catalog.dependency_targets(&owner));
+        DependencyTargets::union(expressions.chain(declarations)).into_vec()
+    }
+
+    pub(crate) fn expression_edges(&self) -> Vec<DependencyEdge> {
+        let mut edges = Vec::new();
+        for binding in self.dependency_expressions() {
+            for target in binding.expression().targets() {
+                // Retain bound row references for inspection. Table DDL already
+                // handles their removal separately from external dependencies.
+                if !matches!(
+                    target,
+                    DependencyIdentity::Table(_)
+                        | DependencyIdentity::View(_)
+                        | DependencyIdentity::TableColumn(..)
+                        | DependencyIdentity::ViewColumn(..)
+                        | DependencyIdentity::Column(..)
+                ) {
+                    edges.push(DependencyEdge::normal(binding.identity(), target));
+                }
+            }
+        }
+        edges
     }
 }

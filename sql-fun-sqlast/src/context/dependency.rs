@@ -195,7 +195,7 @@ impl DependencyTargets {
         }
     }
 
-    pub(super) fn union<'a>(groups: impl IntoIterator<Item = &'a [DependencyIdentity]>) -> Self {
+    pub fn union<'a>(groups: impl IntoIterator<Item = &'a [DependencyIdentity]>) -> Self {
         let mut targets = Self::default();
         for target in groups.into_iter().flatten() {
             targets.insert(target.clone());
@@ -222,7 +222,7 @@ impl DependencyTargets {
         &self.0
     }
 
-    pub(super) fn into_vec(self) -> Vec<DependencyIdentity> {
+    pub fn into_vec(self) -> Vec<DependencyIdentity> {
         self.0
     }
 }
@@ -689,7 +689,7 @@ pub struct DependencyEdge {
 }
 
 impl DependencyEdge {
-    pub(super) fn normal(dependent: &DependencyIdentity, target: &DependencyIdentity) -> Self {
+    pub(crate) fn normal(dependent: &DependencyIdentity, target: &DependencyIdentity) -> Self {
         Self {
             dependent: dependent.clone(),
             target: target.clone(),

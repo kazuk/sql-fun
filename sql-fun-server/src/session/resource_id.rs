@@ -95,9 +95,9 @@ impl TypeIdentity {
     }
     pub(super) const fn operator_operand(&self) -> OperatorOperandIdentity<'_> {
         match self {
-            Self::Absent => OperatorOperandIdentity::Absent,
-            Self::Named(name, array) => OperatorOperandIdentity::Named(name, *array),
-            Self::AnonymousRecord(array) => OperatorOperandIdentity::Unnamed(*array),
+            Self::Absent => OperatorOperandIdentity::absent(),
+            Self::Named(name, array) => OperatorOperandIdentity::named(name, *array),
+            Self::AnonymousRecord(array) => OperatorOperandIdentity::unnamed(*array),
         }
     }
 

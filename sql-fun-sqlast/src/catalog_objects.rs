@@ -32,7 +32,8 @@ mod trigger;
 mod user_mapping;
 mod view;
 pub(crate) use self::{
-    function::BuiltinFunctionProperties, table::TableDeclaration, view::ViewOwnerMatch,
+    function::BuiltinFunctionProperties, operator::VisibleOperatorSignatures,
+    table::TableDeclaration, view::ViewOwnerMatch,
 };
 
 pub use self::{

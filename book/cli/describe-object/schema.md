@@ -11,8 +11,12 @@ that ran the statement.
 
 Schema descriptions have no child definitions. Use
 `sql-fun list-object --schema 'My.Schema'` to browse current objects. Schema
-creation and alteration locations and dependents are unavailable. Dependencies
+creation and alteration locations are unavailable. Dependents contain the
+recorded direct relationships when available and may be incomplete. Dependencies
 are partial when an extension membership is recorded and otherwise unavailable.
+
+PostgreSQL indexes are currently omitted from schema dependents
+([#2104](https://github.com/kazuk/sql-fun/issues/2104)).
 
 The schema's `owner` uses the role format, `privileges` lists declarations,
 and `extension` names the containing extension when recorded.

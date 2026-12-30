@@ -29,6 +29,9 @@ the selected layer. Tablespace names are unqualified, so omit `--schema`.
 Use `--kind language` for procedural languages in this layer. Their names
 are unqualified, so omit `--schema` when listing them.
 
+Use `--kind collation` or `--kind conversion` to list those objects in the
+selected layer.
+
 Use `--kind text-search-parser` to list PostgreSQL text search parsers
 declared in the selected schema layer.
 Use `--kind text-search-configuration` to list configurations in that layer.

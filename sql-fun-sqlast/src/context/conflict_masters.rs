@@ -223,6 +223,17 @@ impl ConflictMasters {
         })
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn visit_collation_names(&self, visit: &mut dyn FnMut(&FullName)) {
+        let mut seen = HashSet::new();
+        for collation in &self.collations {
+            let name = collation.qualified_name();
+            if seen.insert(name.clone()) && self.qualified_collation(&name).is_some() {
+                visit(&name);
+            }
+        }
+    }
+
     pub(crate) fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
         let collation = self.collations.iter().find(|item| item.id() == Some(id))?;
         if self.qualified_collation(&collation.qualified_name())?.id() == Some(id) {

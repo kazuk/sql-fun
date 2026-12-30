@@ -54,6 +54,8 @@ fn parse_kind(value: &str) -> Result<ListObjectKind, String> {
         "foreign-server" => Ok(ListObjectKind::ForeignServer),
         "access-method" => Ok(ListObjectKind::AccessMethod),
         "tablespace" => Ok(ListObjectKind::Tablespace),
+        "collation" => Ok(ListObjectKind::Collation),
+        "conversion" => Ok(ListObjectKind::Conversion),
         "text-search-template" => Ok(ListObjectKind::TextSearchTemplate),
         "text-search-parser" => Ok(ListObjectKind::TextSearchParser),
         "text-search-configuration" => Ok(ListObjectKind::TextSearchConfiguration),

@@ -26,6 +26,7 @@ mod pending_sqlite_foreign_keys;
 mod replica_identity_tests;
 #[cfg(test)]
 mod row_security_tests;
+mod schema_info;
 mod schema_rename;
 mod sequence_info;
 mod table_info;
@@ -2041,6 +2042,10 @@ impl BaseParseContext for SchemaCatalog {
     #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);
+        self.collations
+            .visit_local(&mut |name| visit(NamedCatalogKind::Collation, name));
+        self.conversions
+            .visit_local(&mut |name| visit(NamedCatalogKind::Conversion, name));
         self.text_search_templates.visit_local(&mut |template| {
             visit(NamedCatalogKind::TextSearchTemplate, template.name())
         });

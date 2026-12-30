@@ -82,6 +82,9 @@ Semantic support for custom ordered-set and hypothetical-set aggregates, includi
 `WITHIN GROUP` call analysis, is tracked in
 [#1256](https://github.com/kazuk/sql-fun/issues/1256).
 
+`DROP AGGREGATE` currently terminates schema analysis instead of removing
+the declaration ([#2105](https://github.com/kazuk/sql-fun/issues/2105)).
+
 ### Declaration validation gaps
 
 Routine declaration analysis is incomplete

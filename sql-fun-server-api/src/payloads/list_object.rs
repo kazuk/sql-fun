@@ -109,6 +109,10 @@ pub enum ListObjectKind {
     AccessMethod,
     /// PostgreSQL tablespace.
     Tablespace,
+    /// A collation definition.
+    Collation,
+    /// An encoding conversion definition.
+    Conversion,
     /// A text search template definition.
     TextSearchTemplate,
     /// A text search parser definition.
@@ -170,6 +174,8 @@ resource_kind_tokens! {
     ForeignServer => "foreign-server",
     AccessMethod => "access-method",
     Tablespace => "tablespace",
+    Collation => "collation",
+    Conversion => "conversion",
     TextSearchTemplate => "text-search-template",
     TextSearchParser => "text-search-parser",
     TextSearchConfiguration => "text-search-configuration",

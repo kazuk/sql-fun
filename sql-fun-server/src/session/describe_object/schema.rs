@@ -1,7 +1,9 @@
 //! Describe installed schema state without enumerating its namespace.
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{DescribeTarget, privilege, reference, retained_subset},
+    session::describe_object::{
+        DescribeTarget, privilege, reference, related_references, retained_subset,
+    },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeSchemaAttributes,
@@ -9,7 +11,10 @@ use ::sql_fun_server_api::payloads::{
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
     catalog_objects::Schema,
-    context::{BaseParseContext, ExtensionId, dependency::DependencyIdentity},
+    context::{
+        BaseParseContext, ExtensionId,
+        dependency::{DependencyIdentity, DependencyRegistration},
+    },
     names::FullName,
     sem::OwnershipIdentity,
 };
@@ -89,6 +94,14 @@ impl DescribeTarget for SchemaTarget<'_> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        DescribeMetadata::NotRetained
+        let schema = DependencyIdentity::Schema(self.name.to_owned());
+        related_references(
+            self.catalog,
+            &schema,
+            self.catalog
+                .registered_dependents(&schema)
+                .iter()
+                .map(DependencyRegistration::dependent),
+        )
     }
 }

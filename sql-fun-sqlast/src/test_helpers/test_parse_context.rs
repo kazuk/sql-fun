@@ -1067,6 +1067,8 @@ impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext
     }
 }
 
+impl<Constraints> crate::context::SchemaInfoRead for TestContext<Constraints> {}
+
 impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
         for (candidate, definition) in &self.table_definitions {

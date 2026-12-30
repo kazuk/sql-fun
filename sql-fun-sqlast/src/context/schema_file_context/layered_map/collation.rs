@@ -102,6 +102,13 @@ impl CollationCatalog {
         );
     }
 
+    #[cfg(not(test))]
+    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
+        for name in self.0.keys.values() {
+            visit(name);
+        }
+    }
+
     pub(in crate::context) fn visit_schema_keys(
         &self,
         visit: &mut dyn FnMut(&FullName, Option<&str>),

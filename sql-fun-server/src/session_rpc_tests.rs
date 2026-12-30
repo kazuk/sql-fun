@@ -1534,7 +1534,7 @@ async fn describe_schema_by_listed_id() {
             .await;
         let result = &reply["result"];
         assert_eq!(&result["resource_id"], id, "{reply}");
-        for key in ["creation", "alterations", "dependencies", "dependents"] {
+        for key in ["creation", "alterations", "dependencies"] {
             assert_eq!(result[key]["status"], "not_retained");
         }
         let definition = &result["definition"];
@@ -1546,12 +1546,27 @@ async fn describe_schema_by_listed_id() {
             assert_eq!(id, "schema:My%2ESchema");
             assert_eq!(attrs["name"], "My.Schema");
             assert!(attrs["owner"].is_null());
+            assert_eq!(result["dependents"]["status"], "not_retained");
         } else {
             assert_eq!(id, "schema:my%2Eschema");
             assert_eq!(attrs["name"], "my.schema");
             assert_eq!(attrs["comment"], "sample");
             assert_eq!(attrs["owner"]["kind"], "session");
             assert_eq!(attrs["privileges"].as_array().unwrap().len(), 1);
+            assert_eq!(result["dependents"]["status"], "partial");
+            let dependents = result["dependents"]["value"].as_array().unwrap();
+            for expected in [
+                "table:my%2Eschema.entries",
+                "sequence:my%2Eschema.counter",
+                "table:my%2Eschema.later",
+            ] {
+                assert!(
+                    dependents
+                        .iter()
+                        .any(|item| item["resource_id"] == expected),
+                    "{reply}"
+                );
+            }
         }
         let parent_reply = connection
             .rpc(

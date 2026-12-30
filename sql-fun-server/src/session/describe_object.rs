@@ -14,6 +14,7 @@ mod operator_family_member;
 mod privilege;
 mod rule;
 mod schema;
+mod schema_member;
 mod sequence;
 mod table;
 mod tablespace;
@@ -38,7 +39,7 @@ use self::{
 use crate::{
     json_rpc::JsonRpcError,
     session::{
-        describe_resolution::{ResolvedTarget, resolve},
+        describe_resolution::{self, ResolvedTarget, resolve},
         facade::Session,
         resource_id::{
             ResourceKey, RoutineKind, cast_id, name_order, named_resource_id, operator_id,
@@ -56,7 +57,6 @@ use ::sql_fun_server_api::{
     },
 };
 use ::sql_fun_sqlast::{
-    ast::ObjectKind,
     catalog_objects::{Table, View},
     context::{
         BaseParseContext, FrozenBaseContext, GetSourcePathWithSpan, SchemaFileContext,
@@ -117,25 +117,112 @@ fn describe(
     catalog: &FrozenBaseContext,
     wire: &str,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
-    describe_with(catalog, wire, |key, resolved| match (key, resolved) {
-        (ResourceKey::Schema(name), ResolvedTarget::Schema(definition)) => Some(assemble(
-            wire,
-            &schema::SchemaTarget::new(catalog, name, definition),
-        )),
-        (ResourceKey::Cast(..), ResolvedTarget::Cast(source, target, definition)) => {
-            Some(assemble(
+    describe_with(catalog, wire, |key, resolved| {
+        if schema_member::supports(key) {
+            return schema_member::describe(catalog, wire, key, resolved);
+        }
+        if matches!(key, ResourceKey::Rule(..) | ResourceKey::Trigger(..)) {
+            return describe_attachment(catalog, wire, key, resolved);
+        }
+        if let ResolvedTarget::Routine(kind, name, routine) = resolved {
+            return Some(describe_routine(catalog, wire, kind, name, &routine));
+        }
+        match (key, resolved) {
+            (ResourceKey::Schema(name), ResolvedTarget::Schema(definition)) => Some(assemble(
                 wire,
-                &cast::CastTarget::new(catalog, source, target, definition),
-            ))
+                &schema::SchemaTarget::new(catalog, name, definition),
+            )),
+            (ResourceKey::Cast(..), ResolvedTarget::Cast(source, target, definition)) => {
+                Some(assemble(
+                    wire,
+                    &cast::CastTarget::new(catalog, source, target, definition),
+                ))
+            }
+            (ResourceKey::Table(name), ResolvedTarget::ForeignTable(definition)) => Some(assemble(
+                wire,
+                &table::ForeignTableTarget::new(catalog, name, definition),
+            )),
+            (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
+                let context = table_context(catalog, table);
+                Some(assemble(wire, &TableTarget::new(&context, name, table)))
+            }
+            (ResourceKey::MaterializedView(_), ResolvedTarget::MaterializedView(view)) => {
+                view::MaterializedViewTarget::new(catalog, view)
+                    .map(|target| assemble(wire, &target))
+            }
+            (ResourceKey::View(name), ResolvedTarget::View(view)) => {
+                ViewTarget::new(catalog, name, view).map(|target| assemble(wire, &target))
+            }
+            (ResourceKey::Index(_), ResolvedTarget::Index(index)) => {
+                Some(assemble(wire, &IndexTarget::new(catalog, index)))
+            }
+            (ResourceKey::OperatorFamily(..), ResolvedTarget::OperatorFamily(family)) => {
+                Some(assemble(
+                    wire,
+                    &operator_family::OperatorFamilyTarget::new(catalog, family),
+                ))
+            }
+            (ResourceKey::OperatorClass(..), ResolvedTarget::OperatorClass(class)) => {
+                Some(assemble(
+                    wire,
+                    &operator_class::OperatorClassTarget::new(catalog, class),
+                ))
+            }
+            (ResourceKey::Operator(..), operator) => {
+                operator::OperatorTarget::from_resolved(catalog, &operator)
+                    .map(|target| assemble(wire, &target))
+            }
+            (
+                ResourceKey::TextSearchDictionary(_),
+                ResolvedTarget::TextSearchDictionary(dictionary),
+            ) => Some(assemble(
+                wire,
+                &TextSearchDictionaryTarget::new(catalog, dictionary),
+            )),
+            (ResourceKey::TextSearchTemplate(_), ResolvedTarget::TextSearchTemplate(template)) => {
+                Some(assemble(
+                    wire,
+                    &TextSearchTemplateTarget::new(catalog, template),
+                ))
+            }
+            (_, ResolvedTarget::Tablespace(space)) => {
+                Some(TablespaceTarget::describe(catalog, wire, space))
+            }
+            (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
+                Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
+            }
+            (
+                ResourceKey::ForeignDataWrapper(_),
+                ResolvedTarget::ForeignDataWrapper(id, wrapper),
+            ) => Some(assemble(
+                wire,
+                &ForeignDataWrapperTarget::new(catalog, id, wrapper),
+            )),
+            (ResourceKey::ForeignServer(_), ResolvedTarget::ForeignServer(server)) => {
+                Some(assemble(wire, &ForeignServerTarget::new(catalog, server)))
+            }
+            (ResourceKey::Extension(_), ResolvedTarget::Extension(definition)) => {
+                Some(assemble(wire, &ExtensionTarget::new(catalog, definition)))
+            }
+            (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
+                Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
+            }
+            (ResourceKey::Type(name), ResolvedTarget::Type(definition)) => {
+                let context = type_context(catalog, name);
+                Some(assemble(wire, &TypeTarget::new(&context, name, definition)))
+            }
+            _ => None,
         }
-        (ResourceKey::Table(name), ResolvedTarget::ForeignTable(definition)) => Some(assemble(
-            wire,
-            &table::ForeignTableTarget::new(catalog, name, definition),
-        )),
-        (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
-            let context = table_context(catalog, table);
-            Some(assemble(wire, &TableTarget::new(&context, name, table)))
-        }
+    })
+}
+
+fn describe_attachment(
+    catalog: &FrozenBaseContext,
+    wire: &str,
+    key: &ResourceKey,
+    resolved: ResolvedTarget<'_>,
+) -> Option<Result<DescribeObjectResponse, JsonRpcError>> {
+    match (key, resolved) {
         (ResourceKey::Trigger(..), ResolvedTarget::Trigger(definition)) => Some(assemble(
             wire,
             &trigger::TriggerTarget::new(catalog, definition),
@@ -144,78 +231,30 @@ fn describe(
             wire,
             &rule::RuleTarget::new(catalog, parent, definition),
         )),
-        (ResourceKey::MaterializedView(_), ResolvedTarget::MaterializedView(view)) => {
-            view::MaterializedViewTarget::new(catalog, view).map(|target| assemble(wire, &target))
-        }
-        (ResourceKey::View(name), ResolvedTarget::View(view)) => {
-            ViewTarget::new(catalog, name, view).map(|target| assemble(wire, &target))
-        }
-        (ResourceKey::Index(_), ResolvedTarget::Index(index)) => {
-            Some(assemble(wire, &IndexTarget::new(catalog, index)))
-        }
-        (_, ResolvedTarget::Routine(RoutineKind::Procedure, name, routine)) => Some(assemble(
-            wire,
-            &function::ProcedureTarget::new(catalog, name, &routine),
-        )),
-        (_, ResolvedTarget::Routine(RoutineKind::Function, name, routine)) => Some(assemble(
-            wire,
-            &function::FunctionTarget::new(catalog, name, &routine),
-        )),
-        (_, ResolvedTarget::Routine(RoutineKind::Aggregate, name, routine)) => Some(assemble(
-            wire,
-            &function::AggregateTarget::new(catalog, name, &routine),
-        )),
-        (ResourceKey::OperatorFamily(..), ResolvedTarget::OperatorFamily(family)) => {
-            Some(assemble(
-                wire,
-                &operator_family::OperatorFamilyTarget::new(catalog, family),
-            ))
-        }
-        (ResourceKey::OperatorClass(..), ResolvedTarget::OperatorClass(class)) => Some(assemble(
-            wire,
-            &operator_class::OperatorClassTarget::new(catalog, class),
-        )),
-        (ResourceKey::Operator(..), operator) => {
-            operator::OperatorTarget::from_resolved(catalog, &operator)
-                .map(|target| assemble(wire, &target))
-        }
-        (
-            ResourceKey::TextSearchDictionary(_),
-            ResolvedTarget::TextSearchDictionary(dictionary),
-        ) => Some(assemble(
-            wire,
-            &TextSearchDictionaryTarget::new(catalog, dictionary),
-        )),
-        (ResourceKey::TextSearchTemplate(_), ResolvedTarget::TextSearchTemplate(template)) => Some(
-            assemble(wire, &TextSearchTemplateTarget::new(catalog, template)),
-        ),
-        (_, ResolvedTarget::Tablespace(space)) => {
-            Some(TablespaceTarget::describe(catalog, wire, space))
-        }
-        (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
-            Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
-        }
-        (ResourceKey::ForeignDataWrapper(_), ResolvedTarget::ForeignDataWrapper(id, wrapper)) => {
-            Some(assemble(
-                wire,
-                &ForeignDataWrapperTarget::new(catalog, id, wrapper),
-            ))
-        }
-        (ResourceKey::ForeignServer(_), ResolvedTarget::ForeignServer(server)) => {
-            Some(assemble(wire, &ForeignServerTarget::new(catalog, server)))
-        }
-        (ResourceKey::Extension(_), ResolvedTarget::Extension(definition)) => {
-            Some(assemble(wire, &ExtensionTarget::new(catalog, definition)))
-        }
-        (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
-            Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
-        }
-        (ResourceKey::Type(name), ResolvedTarget::Type(definition)) => {
-            let context = type_context(catalog, name);
-            Some(assemble(wire, &TypeTarget::new(&context, name, definition)))
-        }
         _ => None,
-    })
+    }
+}
+
+fn describe_routine(
+    catalog: &FrozenBaseContext,
+    wire: &str,
+    kind: RoutineKind,
+    name: &FullName,
+    routine: &describe_resolution::ResolvedRoutine,
+) -> Result<DescribeObjectResponse, JsonRpcError> {
+    match kind {
+        RoutineKind::Procedure => assemble(
+            wire,
+            &function::ProcedureTarget::new(catalog, name, routine),
+        ),
+        RoutineKind::Function => {
+            assemble(wire, &function::FunctionTarget::new(catalog, name, routine))
+        }
+        RoutineKind::Aggregate => assemble(
+            wire,
+            &function::AggregateTarget::new(catalog, name, routine),
+        ),
+    }
 }
 
 #[cfg(feature = "sqlite")]
@@ -630,6 +669,9 @@ fn reference(
     catalog: &dyn BaseParseContext,
     identity: &DependencyIdentity,
 ) -> Option<DescribeReference> {
+    if let Some(reference) = schema_member::reference(catalog, identity) {
+        return Some(reference);
+    }
     let global_name;
     let (kind, name) = match identity {
         DependencyIdentity::Constraint(owner, name) => {
@@ -650,10 +692,6 @@ fn reference(
         DependencyIdentity::ForeignTable(id) | DependencyIdentity::ForeignColumn(id, _) => {
             ("table", catalog.foreign_table_binding(*id)?.name())
         }
-        DependencyIdentity::TextSearchConfiguration(id) => (
-            ListObjectKind::TextSearchConfiguration.resource_token(),
-            catalog.text_search_configuration_binding(*id)?.0,
-        ),
         DependencyIdentity::Index(id) => ("index", catalog.get_index_by_id(*id)?.sql_name()?),
         DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {
             ("table", catalog.get_table_by_id(*id)?.0)
@@ -718,9 +756,10 @@ fn reference(
         | DependencyIdentity::Transform(_)
         | DependencyIdentity::Schema(_)
         | DependencyIdentity::Collation(_)
-        | DependencyIdentity::EventTrigger(_)
         | DependencyIdentity::Conversion(_)
         | DependencyIdentity::TextSearchParser(_)
+        | DependencyIdentity::TextSearchConfiguration(_)
+        | DependencyIdentity::EventTrigger(_)
         | DependencyIdentity::UserMapping(_)
         | DependencyIdentity::OperatorFamilySortMembers(_)
         | DependencyIdentity::InlineCheck(..) => return None,
@@ -832,15 +871,15 @@ fn routine_reference(
     identity: &OwnershipIdentity,
 ) -> Option<DescribeReference> {
     let name = identity.catalog_name(catalog)?;
-    let procedure;
-    let function;
-    let (kind, overload) = if identity.kind() == ObjectKind::PROCEDURE {
-        procedure = catalog.exact_routine_definition(identity)?;
-        (ListObjectKind::Procedure, procedure.overloads().get_at(0)?)
+    let declaration = catalog.exact_routine_definition(identity)?;
+    let kind = if declaration.is_procedure() {
+        ListObjectKind::Procedure
+    } else if declaration.is_aggregate() {
+        ListObjectKind::Aggregate
     } else {
-        function = catalog.find_exact_function(&name, identity.arguments()?)?;
-        (ListObjectKind::Function, function.overload())
+        ListObjectKind::Function
     };
+    let overload = declaration.overloads().get_at(0)?;
     let id = routine_id(
         kind,
         &name,

@@ -220,6 +220,13 @@ including grant options and membership options. Analysis does not compute
 effective permissions or execute cascading revocations. SQL rendering is
 tracked separately.
 
+Schema-wide table declarations do not currently reach foreign tables
+([#2107](https://github.com/kazuk/sql-fun/issues/2107)).
+
+Schema-wide routine declarations do not currently reach builtin PostgreSQL
+routines such as `pg_catalog.abs(integer)`. This limitation is tracked in
+[#2101](https://github.com/kazuk/sql-fun/issues/2101).
+
 For `GRANT` and `REVOKE` on PostgreSQL large objects, SQL analysis checks
 privileges, roles, and options and records the declarations in order by
 database-local OID. A valid OID can be used on its first occurrence, including
@@ -404,6 +411,9 @@ Analysis checks for duplicate options within each list. It does not run
 wrapper-specific validators, connect to the server or discover remote columns.
 See [query_analysis](../diagnostics/query_analysis.md).
 
+`DROP FOREIGN TABLE` currently terminates schema analysis instead of removing
+the foreign table ([#2103](https://github.com/kazuk/sql-fun/issues/2103)).
+
 `CREATE FOREIGN TABLE ... PARTITION OF` is valid PostgreSQL syntax.
 It can terminate analysis before the partition is registered
 ([#1645](https://github.com/kazuk/sql-fun/issues/1645)).
@@ -454,6 +464,9 @@ wrapper-specific options.
 
 ## PostgreSQL text search templates
 
+`DROP TEXT SEARCH TEMPLATE` currently terminates schema analysis
+([#2102](https://github.com/kazuk/sql-fun/issues/2102)).
+
 Schema analysis registers valid `CREATE TEXT SEARCH TEMPLATE` declarations
 from project schemas and extension scripts. An unqualified template is
 created in the first existing schema in the active search path. An
@@ -486,6 +499,9 @@ Query SQL rendering for template declarations is unsupported.
 
 ## PostgreSQL text search parsers
 
+`DROP TEXT SEARCH PARSER` currently terminates schema analysis
+([#2102](https://github.com/kazuk/sql-fun/issues/2102)).
+
 Schema analysis registers valid `CREATE TEXT SEARCH PARSER` declarations from
 project schemas and extension scripts. An unqualified declaration uses the
 first existing schema in the active search path. Unqualified callback names
@@ -499,6 +515,10 @@ schemas. A qualified name selects the named schema.
 | `END` | `internal` | `void` |
 | `LEXTYPES` | `internal` | `internal` |
 | `HEADLINE` (optional) | `internal, internal, tsquery` | `internal` |
+
+The bundled PostgreSQL catalogs do not currently include standard parser
+callbacks such as `pg_catalog.prsd_start`, so declarations using them are
+rejected ([#2108](https://github.com/kazuk/sql-fun/issues/2108)).
 
 Every occurrence of a repeated option must resolve with the required signature.
 The last occurrence supplies the callback. Analysis resolves callbacks from
@@ -519,6 +539,9 @@ shipped catalog ([#1541](https://github.com/kazuk/sql-fun/issues/1541)).
 Query SQL rendering for parser declarations is unsupported.
 
 ## PostgreSQL text search configurations
+
+`DROP TEXT SEARCH CONFIGURATION` currently terminates schema analysis
+([#2102](https://github.com/kazuk/sql-fun/issues/2102)).
 
 Schema analysis registers configurations declared in builtin, extension and
 project SQL. For example, a project can copy a bundled configuration and
@@ -559,6 +582,9 @@ Query SQL rendering for configuration declarations and mapping changes
 is unsupported.
 
 ## PostgreSQL text search dictionaries
+
+`DROP TEXT SEARCH DICTIONARY` currently terminates schema analysis
+([#2102](https://github.com/kazuk/sql-fun/issues/2102)).
 
 Schema analysis registers valid `CREATE TEXT SEARCH DICTIONARY` declarations
 from project schemas and extension scripts. An unqualified dictionary is

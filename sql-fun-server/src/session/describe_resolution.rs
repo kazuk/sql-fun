@@ -8,9 +8,10 @@ use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{
-        AccessMethod, Cast, ForeignDataWrapper, ForeignTable, Function, Index, Language,
-        OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, Tablespace,
-        TextSearchDictionary, TextSearchTemplate, Trigger, Type, View,
+        AccessMethod, Cast, Collation, Conversion, ForeignDataWrapper, ForeignTable, Function,
+        Index, Language, OperatorClass, OperatorFamily, Rule, Schema, Sequence, Table, Tablespace,
+        TextSearchConfiguration, TextSearchDictionary, TextSearchParser, TextSearchTemplate,
+        Trigger, Type, View,
     },
     context::{
         BaseParseContext, CastCatalogLayer, ExtensionDefinition, ForeignDataWrapperId,
@@ -42,6 +43,10 @@ pub(super) enum ResolvedTarget<'a> {
     ForeignServer(&'a ForeignServerBinding),
     AccessMethod(&'a AccessMethod),
     Tablespace(&'a Tablespace),
+    Collation(&'a Collation),
+    Conversion(&'a Conversion),
+    TextSearchParser(&'a TextSearchParser),
+    TextSearchConfiguration(&'a TextSearchConfiguration),
     TextSearchTemplate(&'a TextSearchTemplate),
     TextSearchDictionary(&'a TextSearchDictionary),
     Routine(RoutineKind, &'a FullName, ResolvedRoutine),
@@ -89,6 +94,10 @@ impl ResolvedTarget<'_> {
             Self::ForeignServer(_) => Kind::ForeignServer,
             Self::AccessMethod(_) => Kind::AccessMethod,
             Self::Tablespace(_) => Kind::Tablespace,
+            Self::Collation(_) => Kind::Collation,
+            Self::Conversion(_) => Kind::Conversion,
+            Self::TextSearchParser(_) => Kind::TextSearchParser,
+            Self::TextSearchConfiguration(_) => Kind::TextSearchConfiguration,
             Self::TextSearchTemplate(_) => Kind::TextSearchTemplate,
             Self::TextSearchDictionary(_) => Kind::TextSearchDictionary,
             Self::Routine(RoutineKind::Function, ..) => Kind::Function,
@@ -136,6 +145,14 @@ fn lookup<'a>(
         Key::AccessMethod(name) => {
             global_entry(name, |name| catalog.access_method(name)).map(Target::AccessMethod)
         }
+        Key::Collation(name) => catalog.collation_definition(name).map(Target::Collation),
+        Key::Conversion(name) => catalog.conversion(name).map(Target::Conversion),
+        Key::TextSearchParser(name) => catalog
+            .text_search_parser(name)
+            .map(Target::TextSearchParser),
+        Key::TextSearchConfiguration(name) => catalog
+            .text_search_configuration(name)
+            .map(Target::TextSearchConfiguration),
         Key::TextSearchTemplate(name) => catalog
             .text_search_template(name)
             .map(Target::TextSearchTemplate),

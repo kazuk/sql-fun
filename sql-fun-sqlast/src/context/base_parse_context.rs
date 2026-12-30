@@ -2,8 +2,8 @@ use crate::{
     catalog_objects::{Function, Index, Language, Operator, Sequence, Table, Type},
     context::{
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead,
-        TablespaceInfoRead, ViewDeleteInfoRead, ViewInsertInfoRead, ViewMergeInfoRead,
-        ViewUpdateInfoRead,
+        SchemaInfoRead, TablespaceInfoRead, ViewDeleteInfoRead, ViewInsertInfoRead,
+        ViewMergeInfoRead, ViewUpdateInfoRead,
     },
     sem::{OperatorKind, TableId},
 };
@@ -51,6 +51,10 @@ pub enum NamedCatalogKind<'a> {
     ForeignServer,
     /// An access method.
     AccessMethod,
+    /// A collation.
+    Collation,
+    /// An encoding conversion.
+    Conversion,
     /// A text search template.
     TextSearchTemplate,
     /// A PostgreSQL text search parser.
@@ -80,7 +84,8 @@ pub type OperatorSignatureVisitor<'a> =
 /// [`crate::context::ParseContext`] presents mutate functions.
 ///
 pub trait BaseParseContext:
-    TablespaceInfoRead
+    SchemaInfoRead
+    + TablespaceInfoRead
     + RoleInfoRead
     + OwnershipInfoRead
     + CastInfoRead

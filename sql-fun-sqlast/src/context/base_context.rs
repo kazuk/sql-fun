@@ -946,6 +946,8 @@ impl crate::context::TablespaceInfoRead for BaseContext {
     }
 }
 
+impl crate::context::SchemaInfoRead for BaseContext {}
+
 impl BaseParseContext for BaseContext {
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         for map in [
@@ -985,6 +987,9 @@ impl BaseParseContext for BaseContext {
         for name in self.bootstrap_schemas.keys() {
             visit(NamedCatalogKind::Schema, &FullName::from_local_name(name));
         }
+        self.masters.visit_collation_names(&mut |name| {
+            visit(NamedCatalogKind::Collation, name);
+        });
         for class in self.masters.operator_classes() {
             visit(
                 NamedCatalogKind::OperatorClass(class.access_method()),
@@ -1102,15 +1107,6 @@ impl crate::context::OwnershipInfoRead for BaseContext {
         self.bootstrap_schemas.contains_key(name) && matches!(name, "pg_catalog" | "pg_toast")
     }
 
-    fn schema_routine_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
-        let mut targets = Vec::new();
-        if schema == "pg_catalog" {
-            self.local_routines(&mut |name, definition| {
-                targets.push(definition.ownership_identity(name))
-            });
-        }
-        targets
-    }
     fn routine_definitions(&self, name: &FullName) -> Vec<Function> {
         if name
             .schema()

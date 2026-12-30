@@ -57,7 +57,10 @@ earlier reports.
 schema, expected case count and PostgreSQL versions. Each JSON fixture contains
 self-contained cases with `name`, `sql` and `expected` fields. Use a case array
 or a suite object as documented in the [test manual](../../book/cli/test.md).
-The manifest count covers SQL cases. The combined report also retains
+The manifest count covers SQL cases. Suite objects may also contain
+`schema_snapshots`; include at least one SQL case. Snapshot failures fail the
+runner through the CLI exit status. The individual fixture report contains
+snapshot results, but the combined report does not. The combined report retains
 precondition outcomes. The `schema-join` fixture checks both input tables in
 the project catalog. Keep each SQL input and its expectation in the same
 object when adding, deleting or reordering cases. Names preserve original

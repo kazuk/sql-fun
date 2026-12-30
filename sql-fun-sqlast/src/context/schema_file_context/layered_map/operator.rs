@@ -294,7 +294,11 @@ impl OperatorCatalog {
             return record.signature.clone();
         }
         let signature = self.records.base.as_ref()?.operator_by_id(id)?;
-        (self.id(&signature) == Some(id)).then_some(signature)
+        if self.id(&signature) == Some(id) {
+            Some(signature)
+        } else {
+            None
+        }
     }
 
     pub(in crate::context) fn set_links(
@@ -706,12 +710,11 @@ impl OperatorCatalog {
                 let provider = if self.records.get(&source).is_none() {
                     let signature = right.map(|right| OperatorIdentity::bound(old, left, right));
                     let id = if let Some(signature) = &signature {
-                        let Some(id) = self
-                            .records
-                            .base
-                            .as_ref()
-                            .and_then(|base| base.operator_id(signature))
-                        else {
+                        let Some(base) = self.records.base.as_ref() else {
+                            missing_identity = true;
+                            return;
+                        };
+                        let Some(id) = base.operator_id(signature) else {
                             missing_identity = true;
                             return;
                         };

@@ -48,6 +48,10 @@ pub(crate) use self::{
         ConfigurationCatalog, ParserCatalog, TablespaceCatalog, dictionary::DictionaryCatalog,
     },
 };
+use crate::catalog_objects::CollationId;
+use crate::sem::OperatorFamilyId;
+use crate::sem::OperatorId;
+
 use crate::{
     catalog_objects::{Tablespace, TablespaceId},
     sem::{OperatorClassId, TablespaceChange},
@@ -855,7 +859,7 @@ impl SchemaCatalog {
 }
 
 impl OperatorInfoRead for SchemaCatalog {
-    fn operator_id(&self, identity: &OperatorIdentity) -> Option<crate::sem::OperatorId> {
+    fn operator_id(&self, identity: &OperatorIdentity) -> Option<OperatorId> {
         let operands = identity.operands();
         let left = operands
             .left()
@@ -865,16 +869,18 @@ impl OperatorInfoRead for SchemaCatalog {
             .types
             .bind_signature_reference(operands.right().clone());
         let bound = OperatorIdentity::bound(identity.name(), left.as_ref(), &right);
-        self.operators
-            .id(&bound)
-            .or_else(|| self.operators.id(identity))
+        if let Some(id) = self.operators.id(&bound) {
+            Some(id)
+        } else {
+            self.operators.id(identity)
+        }
     }
 
-    fn operator_by_id(&self, id: crate::sem::OperatorId) -> Option<OperatorIdentity> {
+    fn operator_by_id(&self, id: OperatorId) -> Option<OperatorIdentity> {
         self.operators.by_id(id)
     }
 
-    fn operator_id_is_system_required(&self, id: crate::sem::OperatorId) -> bool {
+    fn operator_id_is_system_required(&self, id: OperatorId) -> bool {
         self.operator_by_id(id).is_some() && self.base.operator_id_is_system_required(id)
     }
 
@@ -1191,11 +1197,11 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
         self.operator_families.get(key)
     }
 
-    fn operator_family_id(&self, key: &OperatorFamilyKey) -> Option<crate::sem::OperatorFamilyId> {
+    fn operator_family_id(&self, key: &OperatorFamilyKey) -> Option<OperatorFamilyId> {
         self.operator_families.id(key)
     }
 
-    fn operator_family_by_id(&self, id: crate::sem::OperatorFamilyId) -> Option<&OperatorFamily> {
+    fn operator_family_by_id(&self, id: OperatorFamilyId) -> Option<&OperatorFamily> {
         self.operator_families.by_id(id)
     }
 }
@@ -3539,7 +3545,7 @@ mod test_search_path {
 }
 
 impl ConflictInfoRead for SchemaCatalog {
-    fn collation_by_id(&self, id: crate::catalog_objects::CollationId) -> Option<&Collation> {
+    fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
         self.collations.by_id(id)
     }
     fn database_collation(&self) -> Option<&DatabaseCollation> {

@@ -57,7 +57,7 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
-    catalog_objects::Table,
+    catalog_objects::{Table, View},
     context::{
         BaseParseContext, FrozenBaseContext, GetSourcePathWithSpan, SchemaFileContext,
         dependency::{CastIdentity, DependencyIdentity},
@@ -641,9 +641,7 @@ fn reference(
             ));
         }
         DependencyIdentity::BoundOperatorClass(_) => {
-            return Some(object_reference(&operator_class::reference_id(
-                catalog, identity,
-            )?));
+            return operator_class::reference_id(catalog, identity).map(|id| object_reference(&id));
         }
         DependencyIdentity::OperatorFamily(id) => {
             let key = catalog.operator_family_by_id(*id)?.key();
@@ -662,12 +660,7 @@ fn reference(
         }
         DependencyIdentity::View(id) | DependencyIdentity::ViewColumnDefault(id, _) => {
             let (name, view) = catalog.get_view_by_id(*id)?;
-            let kind = if view.is_materialized() {
-                "materialized-view"
-            } else {
-                "view"
-            };
-            (kind, name)
+            (view_resource_kind(view), name)
         }
         DependencyIdentity::TableColumn(id, column) => {
             return table_column_reference(catalog, *id, column);
@@ -791,17 +784,21 @@ fn table_column_reference(
     )))
 }
 
+const fn view_resource_kind(view: &View) -> &'static str {
+    if view.is_materialized() {
+        "materialized-view"
+    } else {
+        "view"
+    }
+}
+
 fn view_column_reference(
     catalog: &dyn BaseParseContext,
     id: ViewId,
     column: &ColumnName,
 ) -> Option<DescribeReference> {
     let (name, view) = catalog.get_view_by_id(id)?;
-    let kind = if view.is_materialized() {
-        "materialized-view"
-    } else {
-        "view"
-    };
+    let kind = view_resource_kind(view);
     Some(DescribeReference::Column(DescribeColumnReference::new(
         &format!("{kind}:{}", resource_name(name)),
         column.as_str(),

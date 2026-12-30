@@ -7,6 +7,8 @@ pub(super) use self::ddl::ConstraintIndex;
 pub(crate) use self::target::IndexTargetBehavior;
 pub use self::{settings::IndexStorageValue, target::IndexTargetBinding};
 
+use crate::catalog_objects::CollationId;
+
 use crate::{
     ast::Dialect,
     catalog_objects::OperatorClass,
@@ -144,7 +146,7 @@ impl IndexOperatorClass {
         Box::new(Self::Default(class.qualified_name(), class.id()))
     }
 
-    fn dependency(&self, _method: &str) -> Option<DependencyIdentity> {
+    const fn dependency(&self, _method: &str) -> Option<DependencyIdentity> {
         match self {
             Self::Explicit(_, Some(id)) | Self::Default(_, Some(id)) => {
                 Some(DependencyIdentity::BoundOperatorClass(*id))
@@ -167,7 +169,7 @@ pub struct IndexElementWithOrder {
     element: IndexElement,
     operator_class: Option<Box<IndexOperatorClass>>,
     collation: Option<Box<CatalogNameLookup>>,
-    collation_id: Option<crate::catalog_objects::CollationId>,
+    collation_id: Option<CollationId>,
     nulls_first: Option<bool>,
     options: IVec<IndexStorageParameter>,
     col_name: Option<String>,
@@ -179,7 +181,7 @@ impl IndexElementWithOrder {
     pub fn collation(&self) -> Option<&CatalogNameLookup> {
         self.collation.as_deref()
     }
-    pub(crate) const fn collation_id(&self) -> Option<crate::catalog_objects::CollationId> {
+    pub(crate) const fn collation_id(&self) -> Option<CollationId> {
         self.collation_id
     }
     /// Explicit null placement, if given.

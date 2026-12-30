@@ -8,6 +8,8 @@ mod test_metadata;
 pub use self::{
     builtin_casts::PgBuiltinCasts, builtin_fun::PgBuiltInFunctions, builtin_ope::PgBuiltinOperators,
 };
+use crate::catalog_objects::CollationId;
+
 use crate::catalog_objects::{Tablespace, TablespaceId};
 
 #[cfg(not(test))]
@@ -343,11 +345,7 @@ impl BaseContext {
         let mut registration_index = RegistrationIndex::default();
         for mut family in family_seeds.into_values() {
             let method = family.key().method().to_owned();
-            family.bind_classes(&|name| {
-                masters
-                    .operator_class(name, &method)
-                    .and_then(OperatorClass::id)
-            });
+            family.bind_classes(&|name| masters.operator_class(name, &method)?.id());
             registration_index.insert(&family);
             operator_families.store(family);
         }
@@ -1021,7 +1019,7 @@ impl crate::context::ConflictInfoRead for BaseContext {
     fn collation_definition(&self, name: &FullName) -> Option<&Collation> {
         self.masters.qualified_collation(name)
     }
-    fn collation_by_id(&self, id: crate::catalog_objects::CollationId) -> Option<&Collation> {
+    fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
         self.masters.collation_by_id(id)
     }
     fn operator_class_definition(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {

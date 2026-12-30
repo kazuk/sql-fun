@@ -2,6 +2,9 @@ mod removal;
 
 use std::collections::HashMap;
 
+use crate::names::FullName;
+use crate::sem::OperatorClassId;
+
 use crate::{
     catalog_objects::OperatorClass,
     context::ParseContext,
@@ -40,10 +43,7 @@ impl OperatorFamily {
         Self { key, members }
     }
 
-    pub(crate) fn bind_classes(
-        &mut self,
-        resolve: &impl Fn(&crate::names::FullName) -> Option<crate::sem::OperatorClassId>,
-    ) {
+    pub(crate) fn bind_classes(&mut self, resolve: &impl Fn(&FullName) -> Option<OperatorClassId>) {
         for member in self.members.values_mut() {
             member.bind_class(resolve);
         }

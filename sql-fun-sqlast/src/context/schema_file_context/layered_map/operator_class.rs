@@ -129,7 +129,11 @@ impl OperatorClassCatalog {
         }
         let class = self.map.base.as_ref()?.operator_class_by_id(id)?;
         let effective = self.get(&class.qualified_name(), class.access_method())?;
-        (effective.id() == Some(id)).then_some(effective)
+        if effective.id() == Some(id) {
+            Some(effective)
+        } else {
+            None
+        }
     }
 
     fn materialize(&mut self, id: OperatorClassId) -> Option<()> {

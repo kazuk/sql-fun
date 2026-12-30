@@ -8,6 +8,8 @@ pub use self::{
     drop::{CascadeRemoval, CascadeTarget, DropOperator, DropOperatorTarget},
 };
 
+use crate::context::BaseParseContext;
+
 use crate::{
     StringSpan, ast,
     ast::{Literal, ObjectKind, OperatorOption, OperatorOptionValue},
@@ -198,10 +200,7 @@ impl OperatorIdentity {
         self.id
     }
 
-    pub(crate) fn bind_in(
-        mut self,
-        context: &(impl crate::context::BaseParseContext + ?Sized),
-    ) -> Self {
+    pub(crate) fn bind_in(mut self, context: &(impl BaseParseContext + ?Sized)) -> Self {
         self.id = context.operator_id(&self);
         self
     }

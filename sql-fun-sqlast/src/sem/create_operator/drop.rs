@@ -146,14 +146,15 @@ impl DropOperator {
         let mut roots = Vec::new();
         for target in &self.targets {
             if let DropOperatorTarget::Resolved(identity) = target {
-                let id = identity
-                    .id()
-                    .or_else(|| context.operator_id(identity))
-                    .ok_or_else(|| {
-                        AnalysisError::unexpected_input_error(
-                            "resolved operator has no catalog identity",
-                        )
-                    })?;
+                let id = match identity.id() {
+                    Some(id) => Some(id),
+                    None => context.operator_id(identity),
+                }
+                .ok_or_else(|| {
+                    AnalysisError::unexpected_input_error(
+                        "resolved operator has no catalog identity",
+                    )
+                })?;
                 roots.push(DependentOperator::drop_registration(id));
             }
         }

@@ -104,9 +104,13 @@ impl DeclarationCollation {
         Self {
             lookup: lookup.map(|lookup| Box::new(lookup.clone())),
             outcome,
-            id: lookup
-                .and_then(CatalogNameLookup::resolved_name)
-                .and_then(|name| context.collation_id(name)),
+            id: if let Some(lookup) = lookup
+                && let Some(name) = lookup.resolved_name()
+            {
+                context.collation_id(name)
+            } else {
+                None
+            },
         }
     }
 }

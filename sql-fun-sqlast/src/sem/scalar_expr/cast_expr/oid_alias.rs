@@ -1,3 +1,5 @@
+use crate::catalog_objects::CollationId;
+
 use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
 use std::sync::Arc;
 
@@ -36,7 +38,7 @@ pub(super) enum CatalogReference {
     Routine(Arc<OwnershipIdentity>),
     Type(TypeReference),
     Operator(Arc<OperatorIdentity>),
-    Collation(Arc<FullName>, Option<crate::catalog_objects::CollationId>),
+    Collation(Arc<FullName>, Option<CollationId>),
     Namespace(Arc<FullName>),
     Role(Arc<FullName>),
     Database(Arc<FullName>),
@@ -536,6 +538,7 @@ impl OidAliasBinding {
 
 #[cfg(test)]
 mod test_oid_alias_binding {
+    use crate::catalog_objects::CollationId;
     use std::{path::Path, sync::Arc};
 
     use crate::{
@@ -1278,11 +1281,7 @@ mod test_oid_alias_binding {
     }
 
     impl SemanticVisitor for References {
-        fn schema_collation(
-            &mut self,
-            name: &FullName,
-            _id: Option<crate::catalog_objects::CollationId>,
-        ) {
+        fn schema_collation(&mut self, name: &FullName, _id: Option<CollationId>) {
             self.collations.push(name.clone());
         }
 

@@ -1,5 +1,7 @@
 //! Shared-reference and mutable semantic-tree traversal without name resolution.
 
+use crate::catalog_objects::CollationId;
+
 use crate::{
     context::TypeId,
     names::{ColumnName, FullName, TableName},
@@ -59,12 +61,7 @@ pub(crate) trait SemanticVisitor {
     }
 
     /// Canonical collation bound by a stored expression.
-    fn schema_collation(
-        &mut self,
-        _name: &FullName,
-        _id: Option<crate::catalog_objects::CollationId>,
-    ) {
-    }
+    fn schema_collation(&mut self, _name: &FullName, _id: Option<CollationId>) {}
 
     /// Namespace bound by a catalog-object reference.
     fn schema_namespace(&mut self, _name: &FullName) -> Result<(), AnalysisError> {

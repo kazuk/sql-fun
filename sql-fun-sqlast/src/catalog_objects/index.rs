@@ -107,7 +107,7 @@ impl Index {
         }
     }
 
-    pub(crate) fn extension_dependencies(&self) -> &std::collections::HashSet<ExtensionId> {
+    pub(crate) const fn extension_dependencies(&self) -> &std::collections::HashSet<ExtensionId> {
         &self.extensions
     }
 

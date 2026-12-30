@@ -461,6 +461,11 @@ tables are created, or an existing table is renamed to the referenced name,
 renaming `parent.id` to `new_id` changes `REFERENCES parent(id)` to
 `REFERENCES parent(new_id)`. The child column keeps its name.
 
+When a forward reference binds after table creation or rename, sql-fun reports
+missing referenced columns or an ineligible parent key. The table still becomes
+available under the referenced name and the foreign key stays linked to it. A difference
+in column types or affinities alone does not produce a diagnostic.
+
 `ALTER TABLE … RENAME [COLUMN] old_name TO new_name` changes the column name for
 later statements in explicitly supplied schema files. The column keeps its
 position, type, nullability, defaults and other analyzed attributes. Retained

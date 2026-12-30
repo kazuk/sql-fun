@@ -950,8 +950,8 @@ impl SearchPathRead for SchemaCatalog {
     }
 }
 
-impl DiagnosticContext for SchemaFileContext {
-    fn report_problem(&mut self, problem: AnalysisProblem) -> Result<(), AnalysisError> {
+impl SchemaFileContext {
+    fn record_catalog_problem(&mut self, problem: AnalysisProblem) {
         let presentation = self.inner.diagnostic_source.as_deref().map(|source| {
             ::sql_fun_core::DiagnosticPresentation::new(
                 &problem,
@@ -962,6 +962,12 @@ impl DiagnosticContext for SchemaFileContext {
         });
         self.inner.presentations.push(presentation);
         self.inner.problems.push(problem);
+    }
+}
+
+impl DiagnosticContext for SchemaFileContext {
+    fn report_problem(&mut self, problem: AnalysisProblem) -> Result<(), AnalysisError> {
+        self.record_catalog_problem(problem);
         Ok(())
     }
 }

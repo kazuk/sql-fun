@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use crate::{
     catalog_objects::Table,
     context::dependency::DependencyIdentity,
-    names::{ConstraintName, FullName},
+    names::{ColumnName, ConstraintName, FullName},
     sem::TableId,
 };
 
@@ -38,12 +38,17 @@ impl ForeignKeyIdentity {
         }
     }
 
-    pub fn bind_pending_sqlite(&self, child: &mut Table, name: &FullName, parent: TableId) -> bool {
+    pub fn bind_pending_sqlite(
+        &self,
+        child: &mut Table,
+        name: &FullName,
+        parent: TableId,
+    ) -> Option<(usize, Option<Vec<ColumnName>>)> {
         match self {
             Self::Table(identity) => {
                 child.bind_pending_sqlite_foreign_key(identity.as_str(), name, parent)
             }
-            Self::Inline(_) => false,
+            Self::Inline(_) => None,
             Self::InlineSlot(slot) => {
                 child.bind_pending_sqlite_inline_foreign_key(*slot, name, parent)
             }

@@ -1026,11 +1026,17 @@ impl Table {
         identity: &str,
         parent: &FullName,
         id: TableId,
-    ) -> bool {
-        match self.constraints.get_mut(identity) {
-            Some(Constraint::Foreign(key)) => key.bind_pending_sqlite(parent, id),
-            _ => false,
+    ) -> Option<(usize, Option<Vec<ColumnName>>)> {
+        let Some(Constraint::Foreign(key)) = self.constraints.get_mut(identity) else {
+            return None;
+        };
+        if !key.bind_pending_sqlite(parent, id) {
+            return None;
         }
+        Some((
+            key.source_columns().len(),
+            key.target_columns().map(<[ColumnName]>::to_vec),
+        ))
     }
 
     pub(crate) fn bind_pending_sqlite_inline_foreign_key(
@@ -1038,14 +1044,19 @@ impl Table {
         slot: usize,
         parent: &FullName,
         id: TableId,
-    ) -> bool {
-        let Some(&(column, constraint)) = self.inline_slots.get(&slot) else {
-            return false;
+    ) -> Option<(usize, Option<Vec<ColumnName>>)> {
+        let &(column, constraint) = self.inline_slots.get(&slot)?;
+        let ColumnConstraint::ForeignKey(key) = self.columns.constraint_at_mut(column, constraint)
+        else {
+            return None;
         };
-        match self.columns.constraint_at_mut(column, constraint) {
-            ColumnConstraint::ForeignKey(key) => key.bind_pending_sqlite(parent, id),
-            _ => false,
+        if !key.bind_pending_sqlite(parent, id) {
+            return None;
         }
+        Some((
+            1,
+            key.primary_key_column().map(|column| vec![column.clone()]),
+        ))
     }
 
     pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {

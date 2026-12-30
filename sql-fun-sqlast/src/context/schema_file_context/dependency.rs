@@ -36,9 +36,9 @@ use crate::{
             view_info::DependentView,
         },
     },
-    names::{ColumnName, ConstraintName, FullName},
+    names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, ColumnCollection, ColumnConstraint, Constraint,
+        AlterTable, AnalysisError, AnalysisProblem, ColumnCollection, ColumnConstraint, Constraint,
         CreateCompositeType, DropFunction, ExtensionMembershipChange, IndexId, RuleEvent,
         RuleIdentity, SourcePathWithSpan, TableId, TypeReference, ViewId,
     },
@@ -2709,9 +2709,10 @@ impl SchemaFileContext {
         &mut self,
         name: &FullName,
         id: TableId,
+        publishing: bool,
     ) -> Result<(), AnalysisError> {
         if self.dialect() == Dialect::sqlite() {
-            self.resolve_pending_sqlite_foreign_keys(name, id)?;
+            self.resolve_pending_sqlite_foreign_keys(name, id, publishing)?;
         }
         Ok(())
     }
@@ -2739,6 +2740,7 @@ impl SchemaFileContext {
         &mut self,
         name: &FullName,
         parent: TableId,
+        publishing: bool,
     ) -> Result<(), AnalysisError> {
         let name = name.sqlite_identity();
         let Some(pending) = self.inner.catalog.tables.pending_sqlite_foreign_keys(&name) else {
@@ -2746,6 +2748,10 @@ impl SchemaFileContext {
         };
         // Stage every binding before publishing. A stale entry leaves the
         // catalog, index and graph untouched.
+        let (_, definition) = self.get_table_by_id(parent).ok_or_else(|| {
+            AnalysisError::unexpected_input_error("published SQLite foreign key parent is absent")
+        })?;
+        let mut problems = Vec::new();
         let mut updates = Vec::with_capacity(pending.len());
         for (&id, identities) in pending {
             let (child_name, child) = self.get_table_by_id(id).ok_or_else(|| {
@@ -2753,10 +2759,22 @@ impl SchemaFileContext {
             })?;
             let mut child = child.clone();
             for identity in identities {
-                if !identity.bind_pending_sqlite(&mut child, &name, parent) {
+                let Some((arity, columns)) =
+                    identity.bind_pending_sqlite(&mut child, &name, parent)
+                else {
                     return AnalysisError::raise_unexpected_none(
                         "pending SQLite foreign key constraint",
                     );
+                };
+                if publishing
+                    && let Some(problem) = self.sqlite_pending_key_problem(
+                        &name,
+                        definition,
+                        arity,
+                        columns.as_deref(),
+                    )
+                {
+                    problems.push(problem);
                 }
             }
             updates.push((child_name.clone(), child, identities.clone()));
@@ -2769,7 +2787,84 @@ impl SchemaFileContext {
                 self.register_foreign_key(None, Some(parent), child.id(), identity);
             }
         }
+        for problem in problems {
+            self.record_catalog_problem(problem);
+        }
         Ok(())
+    }
+
+    fn sqlite_pending_key_problem(
+        &self,
+        name: &FullName,
+        parent: &Table,
+        arity: usize,
+        columns: Option<&[ColumnName]>,
+    ) -> Option<AnalysisProblem> {
+        let name = TableName::from(name.clone());
+        let primary = parent.primary_key_columns();
+        let Some(columns) = columns else {
+            return if primary.len() == arity {
+                None
+            } else {
+                Some(AnalysisProblem::foreign_key_target_not_unique(&name))
+            };
+        };
+        let find_column = |column: &ColumnName| parent.declared_columns().find_column(column, true);
+        for column in columns {
+            if find_column(column).is_none() {
+                return Some(AnalysisProblem::column_not_found_in_table(&name, column));
+            }
+        }
+        let matches = |keys: &[&ColumnName]| {
+            keys.len() == columns.len()
+                && keys.iter().all(|key| {
+                    columns
+                        .iter()
+                        .any(|column| key.as_str().eq_ignore_ascii_case(column.as_str()))
+                })
+        };
+        let eligible = matches!(columns, [column] if find_column(column).is_some_and(|definition| definition.has_unique_key()))
+            || parent
+                .constraint_view()
+                .unique_key_columns()
+                .any(|key| matches(&key.iter().collect::<Vec<_>>()))
+            || matches(&primary)
+            || self.indexes_for_table_id(parent.id()).iter().any(|index| {
+                index.is_unique()
+                    && !index.is_partial()
+                    && !index.has_expression_keys()
+                    && matches(&index.key_column_names().collect::<Vec<_>>())
+                    && index
+                        .keys()
+                        .zip(index.key_column_names())
+                        .all(|(key, column)| {
+                            key.collation().is_none_or(|collation| {
+                                let expected = if let Some(column) = find_column(column)
+                                    && let Some(declared) = column.explicit_collation()
+                                {
+                                    if let Some(name) = declared.inline_name() {
+                                        name
+                                    } else if let Some(lookup) = declared.lookup() {
+                                        lookup.requested().name().as_str()
+                                    } else {
+                                        "binary"
+                                    }
+                                } else {
+                                    "binary"
+                                };
+                                collation
+                                    .requested()
+                                    .name()
+                                    .as_str()
+                                    .eq_ignore_ascii_case(expected)
+                            })
+                        })
+            });
+        if eligible {
+            None
+        } else {
+            Some(AnalysisProblem::foreign_key_target_not_unique(&name))
+        }
     }
 
     fn register_foreign_key(
@@ -2807,6 +2902,59 @@ mod sqlite_fk_registration {
         sem::ColumnConstraintTrait,
         test_helpers,
     };
+
+    #[test]
+    fn pending_key_diagnostics_do_not_prevent_publication() -> testresult::TestResult {
+        let parent = FullName::with_schema("main", "parent");
+        let child = FullName::with_schema("main", "child");
+        for rename in [false, true] {
+            for (columns, diagnostic) in [
+                ("other PRIMARY KEY", Some("column_not_found_in_table")),
+                ("id", Some("foreign_key_target_not_unique")),
+                ("id UNIQUE", None),
+                ("id PRIMARY KEY", None),
+            ] {
+                let declaration = "CREATE TABLE main.child(x REFERENCES parent(id))";
+                let original = if rename { "original" } else { "parent" };
+                let create = format!("CREATE TABLE main.{original}({columns})");
+                let context = test_helpers::sqlite_schema(&[declaration])?;
+                let result = test_helpers::checks_apply(context, &create)?;
+                let result = if rename {
+                    test_helpers::checks_apply(
+                        result.into_context(),
+                        "ALTER TABLE main.original RENAME TO parent",
+                    )?
+                } else {
+                    result
+                };
+                let context = result.context();
+                let id = context.get_table_impl(&parent).unwrap().id();
+                let key = context
+                    .get_table_impl(&child)
+                    .unwrap()
+                    .catalog_inline_foreign_keys()
+                    .next()
+                    .unwrap();
+                assert_eq!(key.primary_key_table_id(), Some(id));
+                assert_eq!(
+                    context
+                        .registered_dependents(&DependencyIdentity::Table(id))
+                        .len(),
+                    1
+                );
+                assert_eq!(
+                    context.problems().len(),
+                    usize::from(diagnostic.is_some()),
+                    "{:?}",
+                    context.problems()
+                );
+                if let Some(diagnostic) = diagnostic {
+                    assert_eq!(context.problems()[0].code(), diagnostic);
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn pending_references_bind_in_their_database_and_catalog_layer() -> testresult::TestResult {

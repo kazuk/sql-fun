@@ -2,30 +2,71 @@
 set -euo pipefail
 
 usage() {
-  echo 'Usage: measure-case PACKAGE (--lib | --bin NAME) CASE [--features FEATURES] [--all-features] [--no-default-features]' >&2
+  cat <<'HELP'
+Usage: measure-case --worktree DIR PACKAGE (--lib | --bin NAME) CASE [OPTIONS]
+
+Measure one exact Rust unit-test case. Standard output is a JSON result;
+progress and diagnostics go to standard error. Reports remain in a temporary
+folder for inspection and must be removed by the caller.
+
+Options:
+  --features FEATURES    Enable the specified Cargo features
+  --all-features         Enable all Cargo features
+  --no-default-features  Disable default Cargo features
+  --help                 Show this help
+
+Example:
+  scripts/measure-case --worktree /path/to/worktree sql-fun-core --lib \
+    codegen_options::tests::defaults_preserve_existing_contract
+
+Exit codes: 0 success, 2 invalid arguments, nonzero for selection or execution
+failure. Requires cargo-llvm-cov, cargo-nextest, Rust LLVM tools, and jq.
+HELP
+}
+fail_usage() {
+  echo "Error: $1" >&2
+  echo 'Run measure-case --help for usage.' >&2
   exit 2
 }
 
-(( $# >= 3 )) || usage
-package=$1
-shift
+if [[ ${1:-} == --help ]]; then
+  usage
+  exit 0
+fi
+(( $# >= 5 )) || fail_usage 'Expected --worktree, package, target, and case.'
+[[ $1 == --worktree && -n $2 ]] || fail_usage 'Specify --worktree DIR first.'
+worktree=$2
+package=$3
+[[ -n $package && $package != -* ]] || fail_usage 'Package must be a nonempty name.'
+shift 3
 case $1 in
   --lib) target=(--lib); shift ;;
-  --bin) (( $# >= 3 )) || usage; target=(--bin "$2"); shift 2 ;;
-  *) usage ;;
+  --bin)
+    (( $# >= 3 )) || fail_usage '--bin requires a name and a case.'
+    [[ -n $2 && $2 != -* ]] || fail_usage '--bin requires a nonempty name.'
+    target=(--bin "$2"); shift 2 ;;
+  *) fail_usage 'Target must be --lib or --bin NAME.' ;;
 esac
+(( $# )) || fail_usage 'A fully qualified case name is required.'
 case_name=$1
+[[ -n $case_name && $case_name != -* ]] || fail_usage 'Case name must be nonempty.'
 shift
 features=()
 while (( $# )); do
   case $1 in
-    --features) (( $# >= 2 )) || usage; features+=(--features "$2"); shift 2 ;;
+    --features)
+      (( $# >= 2 )) || fail_usage '--features requires a value.'
+      [[ -n $2 && $2 != -* ]] || fail_usage '--features requires a nonempty value.'
+      features+=(--features "$2"); shift 2 ;;
     --all-features|--no-default-features) features+=("$1"); shift ;;
-    *) usage ;;
+    *) fail_usage "Unsupported option: $1" ;;
   esac
 done
 
-root=$(git rev-parse --show-toplevel)
+if ! root=$(git -C "$worktree" rev-parse --show-toplevel); then
+  echo "Error: not a Git worktree: $worktree" >&2
+  exit 1
+fi
 cd "$root"
 export SQL_FUN_HOME="$root/sql-fun-home"
 # This directory belongs only to this script. Keep instrumented artifacts for
@@ -52,25 +93,28 @@ report_dir=$(mktemp -d "${TMPDIR:-/tmp}/sql-fun-unit-cov.XXXXXX")
 cargo nextest list -p "$package" "${target[@]}" "${features[@]}" \
   --message-format json -- --exact "$case_name" > "$report_dir/list.json"
 # The JSON list includes mismatches, so count only runnable exact matches.
-binary_id=$(jq -er --arg case_name "$case_name" '
+if ! binary_id=$(jq -er --arg case_name "$case_name" '
   [."rust-suites"[] | select(.testcases[$case_name] != null) |
    select(.testcases[$case_name]."filter-match".status == "matches") |
    select(.testcases[$case_name].ignored == false) | ."binary-id"] |
   if length == 1 then .[0] else error("expected exactly one runnable case") end
-' "$report_dir/list.json")
-printf 'Selected: %s %s\n' "$binary_id" "$case_name"
+' "$report_dir/list.json"); then
+  echo "Error: expected one runnable match for '$case_name' in package '$package'; check the target, features, name, and ignored status." >&2
+  exit 1
+fi
+printf 'Selected: %s %s\n' "$binary_id" "$case_name" >&2
 
 # Clear profiles only, then preserve the dedicated instrumented build artifacts.
 cargo llvm-cov clean --profraw-only
 if ! cargo llvm-cov nextest -p "$package" "${target[@]}" "${features[@]}" \
-  --no-clean --json --output-path "$report_dir/coverage.json" \
+  --no-report \
   --no-tests=fail --status-level=pass \
   --final-status-level=none --color=never -- --exact "$case_name" \
   > "$report_dir/run.log" 2>&1; then
   cat "$report_dir/run.log" >&2
   exit 1
 fi
-cat "$report_dir/run.log"
+cat "$report_dir/run.log" >&2
 # Confirm the actual pass event as well as the pre-run list selection.
 passes=0
 matched=false
@@ -86,5 +130,10 @@ if (( passes != 1 )) || [[ $matched != true ]]; then
 fi
 cargo llvm-cov report --workspace --text --output-path "$report_dir/coverage.txt"
 cargo llvm-cov report --workspace --json --output-path "$report_dir/coverage.json"
+jq -r '.data[].files[] | select(.summary.lines.covered > 0) |
+  [.filename, .summary.lines.covered] | @tsv' "$report_dir/coverage.json" > "$report_dir/covered-files.tsv"
+jq -n --arg worktree "$root" --arg package "$package" --arg binary "$binary_id" \
+  --arg case "$case_name" --arg reports "$report_dir" \
+  '{worktree: $worktree, package: $package, binary: $binary, case: $case,
+    report_directory: $reports, covered_files: ($reports + "/covered-files.tsv")}'
 success=true
-printf 'Reports: %s\n' "$report_dir"

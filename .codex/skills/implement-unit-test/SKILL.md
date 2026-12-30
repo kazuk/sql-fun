@@ -124,41 +124,44 @@ The user must provide parameters in one line:
   }
   ```
 
+## Available scripts
+
+- `scripts/measure-case` measures one exact unit-test case using
+  `cargo-llvm-cov`, `cargo-nextest`, Rust LLVM tools, and `jq`. Supply the
+  intended worktree, package, library or binary target, case, and any Cargo
+  feature options. Run `scripts/measure-case --help` for the full interface.
+  Paths to bundled scripts are relative to this skill directory; resolve them
+  there independently of the selected worktree.
+- On success the script writes a JSON object to stdout with the selected
+  worktree, package, binary, case, report directory, and covered-file list.
+  Progress and diagnostics go to stderr. The report directory contains
+  `list.json`, `run.log`, `coverage.txt`, `coverage.json`, and
+  `covered-files.tsv`. Failed runs remove incomplete reports. Successful
+  reports remain for comparison; remove only those report directories after use.
+
 ## Verify each unit test's execution footprint
 
 For each new or modified test, including each parameterized case, identify the
-implementation unit and contract its assertions verify. Run the skill-owned
-script from the repository root, supplying the package, target, and fully qualified
-case name. This example measures one existing library test:
+implementation unit and contract its assertions verify. Invoke the bundled
+script with the explicit target worktree. For example, with `WORKTREE` set to
+its absolute path:
 
 ```bash
-.codex/skills/implement-unit-test/scripts/measure-case \
+scripts/measure-case --worktree "$WORKTREE" \
   sql-fun-core --lib codegen_options::tests::defaults_preserve_existing_contract
 ```
 
 For a binary target use `--bin <name>` in place of `--lib`. Supply required
 feature options after the case: `--features <features>`, `--all-features`, or
-`--no-default-features`. The script uses `cargo-llvm-cov`, `cargo-nextest`, Rust
-LLVM tools, and `jq`. It fails if listing does not identify exactly one runnable
-case, or if the run does not report exactly one pass for that case and binary.
-Investigate missing, ignored, ambiguous, or unsupported cases and report any
-unresolved selection. Do not combine cases in one measurement.
-
-The script prints the selected binary and case, the nextest run, and the path to
-a temporary report directory. That directory contains `list.json`, `run.log`,
-`coverage.txt`, and `coverage.json`. Failed runs remove incomplete reports;
-successful reports remain for inspection and comparison. Remove only those
-report directories after use.
+`--no-default-features`. The script fails if listing does not identify exactly
+one runnable case, or if the run does not report exactly one pass for that case
+and binary. Investigate missing, ignored, ambiguous, or unsupported cases and
+report unresolved selection. Do not combine cases in one measurement.
 
 Read `coverage.txt` at the intended implementation and inspect its line counts
 and unexecuted lines against the asserted contract. Inspect covered code outside
-the unit too, including setup and initialization. `coverage.json` helps locate
-covered workspace files; for example:
-
-```bash
-jq -r '.data[].files[] | select(.summary.lines.covered > 0) |
-  [.filename, .summary.lines.covered] | @tsv' "<report-directory>/coverage.json"
-```
+the unit too, including setup and initialization. Use `covered-files.tsv` to
+locate covered workspace files.
 
 File totals locate execution; inspect the text report's line counts to identify
 which functions ran. They do not prove assertions or distinguish useful calls

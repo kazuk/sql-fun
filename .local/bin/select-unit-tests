@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Build the selector with the same upstream checkout used by the complexity audit.
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../sbin/test-selection" && pwd)
+build_dir="$root/target/test-selection"
+mkdir -p "$build_dir"
+if [[ ! -d "$build_dir/analyzer/.git" ]]; then
+  git clone --depth 1 https://github.com/mozilla/rust-code-analysis.git "$build_dir/analyzer" >&2
+fi
+mkdir -p "$build_dir/selector/src"
+cp "$source_dir/Cargo.toml" "$build_dir/selector/Cargo.toml"
+cp "$source_dir/src/"*.rs "$build_dir/selector/src/"
+cargo build --quiet --manifest-path "$build_dir/selector/Cargo.toml"
+export SQL_FUN_SELECTOR_ANALYZER_COMMIT
+SQL_FUN_SELECTOR_ANALYZER_COMMIT=$(git -C "$build_dir/analyzer" rev-parse HEAD)
+exec "$build_dir/selector/target/debug/test-selection" "$@"

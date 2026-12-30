@@ -4,8 +4,8 @@ use crate::{
     process::command,
     syntax::{Case, Source, Unit, parse as parse_syntax},
     targets::{
-        ModuleMap, TargetKey, Targets, discover_modules, has_runnable_context, inventory,
-        matched_cases, parse_cached, targets,
+        ModuleContext, ModuleMap, Target, TargetKey, Targets, discover_modules,
+        has_runnable_context, inventory, matched_cases, parse_cached, targets,
     },
 };
 use ::serde_json::Value;
@@ -41,11 +41,8 @@ impl CaseResolver<'_> {
         let CaseRequest {
             path,
             identity,
-            candidates,
-            owners,
-            spans,
             test,
-            attribute_only,
+            ..
         } = request;
         let mut associated = false;
         for target in self.targets.for_path(path) {
@@ -74,51 +71,78 @@ impl CaseResolver<'_> {
                 }
             };
             for module in prefixes {
-                if module.is_test_only() && !test {
-                    self.unresolved.push(::serde_json::json!({"kind":"test_only_external_item", "path":path, "identity":identity}));
-                    continue;
-                }
-                let module_owners = if module.is_test_only() {
-                    self.unresolved.push(::serde_json::json!({"kind":"external_test_module_placement", "path":path, "identity":identity}));
-                    self.unresolved.push(::serde_json::json!({"kind":"test_implementation_unknown", "path":path, "identity":identity}));
-                    &[][..]
-                } else {
-                    owners
-                };
-                for case in candidates {
-                    let case_name = case.full_name(module.prefix());
-                    let cases = matched_cases(list, case, &case_name, spans, attribute_only);
-                    if cases.has_unrecognized_expansion() {
-                        self.unresolved.push(::serde_json::json!({"kind":"parameterized_expansion_unresolved","path":path,"case":case_name}));
-                    }
-                    if cases.is_empty() {
-                        self.unresolved.push(::serde_json::json!({"kind":"case_not_in_inventory","path":path,"case":case_name,"target":target.name()}));
-                    }
-                    for found in cases.into_cases() {
-                        if found["ignored"] != false || found["filter_match"]["status"] != "matches"
-                        {
-                            self.unresolved
-                                .push(::serde_json::json!({"kind":"case_not_runnable","path":path,"case":found}));
-                            continue;
-                        }
-                        if module_owners.is_empty() {
-                            self.selections.push(::serde_json::json!({"unit":null,"package":target.package(),"package_id":target.package_id(),"target_kind":target.kind(),"target_name":target.name(),
-                        "case":found,"test_source":{"path":path,"start":case.start(),"end":case.end()},"reason":"changed_test_ownership_unresolved"}));
-                        }
-                        for owner in module_owners {
-                            let owner_name = owner.source_identity();
-                            self.selections.push(::serde_json::json!({"unit":{"path":path,"identity":owner_name,"start":owner.start(),"end":owner.end()},
-                        "package":target.package(),"package_id":target.package_id(),"target_kind":target.kind(),"target_name":target.name(),
-                        "case":found,"test_source":{"path":path,"start":case.start(),"end":case.end()},
-                        "reason":if test {"changed_test_structural_candidate"} else {"adjacent_test_module_candidate"}}));
-                        }
-                    }
-                }
+                record_cases(
+                    &request,
+                    target,
+                    module,
+                    list,
+                    self.selections,
+                    self.unresolved,
+                );
             }
         }
         if !associated {
             self.unresolved
                 .push(::serde_json::json!({"kind":"no_unit_target_mapping","path":path,"identity":identity}));
+        }
+    }
+}
+
+fn record_cases(
+    request: &CaseRequest<'_>,
+    target: &Target,
+    module: &ModuleContext,
+    list: &Value,
+    selections: &mut Vec<Value>,
+    unresolved: &mut Vec<Value>,
+) {
+    let CaseRequest {
+        path,
+        identity,
+        candidates,
+        owners,
+        spans,
+        test,
+        attribute_only,
+    } = *request;
+    if module.is_test_only() && !test {
+        unresolved.push(::serde_json::json!({"kind":"test_only_external_item", "path":path, "identity":identity}));
+        return;
+    }
+    let module_owners = if module.is_test_only() {
+        unresolved.push(::serde_json::json!({"kind":"external_test_module_placement", "path":path, "identity":identity}));
+        unresolved.push(::serde_json::json!({"kind":"test_implementation_unknown", "path":path, "identity":identity}));
+        &[][..]
+    } else {
+        owners
+    };
+    for case in candidates {
+        let case_name = case.full_name(module.prefix());
+        let cases = matched_cases(list, case, &case_name, spans, attribute_only);
+        if cases.has_unrecognized_expansion() {
+            unresolved.push(::serde_json::json!({"kind":"parameterized_expansion_unresolved","path":path,"case":case_name}));
+        }
+        if cases.is_empty() {
+            unresolved.push(::serde_json::json!({"kind":"case_not_in_inventory","path":path,"case":case_name,"target":target.name()}));
+        }
+        for found in cases.into_cases() {
+            if found["ignored"] != false || found["filter_match"]["status"] != "matches" {
+                unresolved.push(
+                    ::serde_json::json!({"kind":"case_not_runnable","path":path,"case":found}),
+                );
+                continue;
+            }
+            if module_owners.is_empty() {
+                selections.push(::serde_json::json!({"unit":null,"package":target.package(),"package_id":target.package_id(),"target_kind":target.kind(),"target_name":target.name(),
+        "case":found,"test_source":{"path":path,"start":case.start(),"end":case.end()},"reason":"changed_test_ownership_unresolved"}));
+            }
+            for owner in module_owners {
+                let owner_name = owner.source_identity();
+                selections.push(::serde_json::json!({"unit":{"path":path,"identity":owner_name,"start":owner.start(),"end":owner.end()},
+        "package":target.package(),"package_id":target.package_id(),"target_kind":target.kind(),"target_name":target.name(),
+        "case":found,"test_source":{"path":path,"start":case.start(),"end":case.end()},
+        "reason":if test {"changed_test_structural_candidate"} else {"adjacent_test_module_candidate"}}));
+            }
         }
     }
 }

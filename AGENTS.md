@@ -431,6 +431,10 @@ directly:
 
 ## Review Guidelines
 
+- Review production testability, added or modified tests, and missing meaningful
+  unit contracts, including invariants and boundary cases. Passing checks or
+  incidental integration coverage do not establish unit-test sufficiency. Apply
+  the [Rust test design and placement rules](docs/internal-rules/rust-coding-guideline.md#test-design-and-review).
 - For every changed file, compare its module/file name and intended
   responsibility against the added or modified code. Treat implementation
   details belonging to another module or type as responsibility violations and

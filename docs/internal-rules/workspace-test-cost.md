@@ -19,6 +19,11 @@ not compilation or total suite duration.
 They do not apply to the separate `proc-macro-tests` step, doctests, or
 separately invoked CLI/SQL regression commands.
 
+Broad Rust tests can repeat expensive setup and increase maintenance cost.
+Their incidental execution may also conceal missing focused unit contracts in
+aggregate coverage. Review assertions and contracts at each layer; a deleted
+test does not necessarily have identical replacement coverage.
+
 Review test value as well as execution time. Prefer small existing fixtures and
 straightforward reductions in repeated setup when they preserve a worthwhile
 assertion. If a test's verification value does not justify its execution and

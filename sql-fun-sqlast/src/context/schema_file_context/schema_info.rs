@@ -1,11 +1,10 @@
 use crate::{
     catalog_objects::CollationId,
-    context::TypeId,
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
         IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, SchemaInfoRead, SchemaMember,
         SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind},
         schema_file_context::SchemaCatalog,

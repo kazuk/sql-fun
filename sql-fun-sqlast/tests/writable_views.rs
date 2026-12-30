@@ -6,8 +6,8 @@
 mod test_helpers;
 
 use ::sql_fun_core::analysis_problem::{InsertProblemKind, UpdateProblemKind};
-use ::sql_fun_sqlast::catalog_objects::RelationDependencies;
 use ::sql_fun_sqlast::{
+    catalog_objects::RelationDependencies,
     context::{BaseParseContext, ParseContext, RuleInfoRead},
     names::ViewName,
     sem::{RuleIdentity, ViewWriteEvaluation},

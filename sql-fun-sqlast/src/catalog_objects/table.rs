@@ -1,5 +1,5 @@
-use crate::catalog_objects::RelationDependencies;
 use crate::{
+    catalog_objects::RelationDependencies,
     context::{BaseParseContext, dependency::DependencyEdge},
     names::ConstraintName,
 };

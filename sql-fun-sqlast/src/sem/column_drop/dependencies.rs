@@ -1,9 +1,8 @@
 //! Classify known bound dependencies; publication and full closure belong to #1076.
 
-use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::Dialect,
-    catalog_objects::Table,
+    catalog_objects::{RelationDependencies, Table},
     context::{
         ParseContext,
         dependency::{DependencyIdentity, DependencyRemovalSource},

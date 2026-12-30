@@ -1,9 +1,8 @@
 //! SQLite validates the rewritten namespaces before committing a schema rename.
 
-use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::Dialect,
-    catalog_objects::{Trigger, View},
+    catalog_objects::{RelationDependencies, Trigger, View},
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{

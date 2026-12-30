@@ -49,9 +49,8 @@ pub(crate) use self::{
         ConfigurationCatalog, ParserCatalog, TablespaceCatalog, dictionary::DictionaryCatalog,
     },
 };
-use crate::catalog_objects::RelationDependencies;
 use crate::{
-    catalog_objects::CollationId,
+    catalog_objects::{CollationId, RelationDependencies},
     sem::{OperatorFamilyId, OperatorId},
 };
 

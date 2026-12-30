@@ -47,9 +47,13 @@ The user must provide parameters in one line:
    execution budget and scope rules in `AGENTS.md`. Use SQL regression fixtures
    and Scrut for their respective observable integration contracts; distinct
    contracts can justify coverage at multiple layers.
-6. If any changes were made, run `check-test-flow` to verify them. Address
-   failures and rerun until it passes, following the repository's scope and
-   timeout rules. Report the tests and any remaining verification limitations.
+6. For every new or modified unit test case, perform the individual coverage
+   measurement below. Investigate excessive execution outside its intended unit,
+   improve it within the authorized scope, and remeasure. Report unresolved
+   limitations.
+7. If any changes were made, run `check-test-flow` separately to verify them.
+   Address failures and rerun until it passes, following the repository's scope
+   and timeout rules. Report the tests and any remaining verification gaps.
 
 ## Execution rules
 
@@ -119,3 +123,87 @@ The user must provide parameters in one line:
     assert_eq!(parse_count(input), expected);
   }
   ```
+
+## Verify each unit test's execution footprint
+
+For each new or modified test, including each parameterized case, identify the
+implementation unit and contract its assertions verify. Use the existing
+`cargo-llvm-cov`, `cargo-nextest`, and Rust LLVM tools. Run the following from
+the repository root in a dedicated shell, substituting the package, target, and
+fully qualified test name. This example measures one existing library test:
+
+```bash
+set -eu
+export SQL_FUN_HOME="$(git rev-parse --show-toplevel)/sql-fun-home"
+measurement_dir="$(mktemp -d "${TMPDIR:-/tmp}/sql-fun-unit-cov.XXXXXX")"
+export CARGO_TARGET_DIR="${measurement_dir}/target"
+package=sql-fun-core
+case_name=codegen_options::tests::defaults_preserve_existing_contract
+
+cargo nextest list -p "$package" --lib -- --exact "$case_name"
+cargo llvm-cov nextest -p "$package" --lib --no-report --no-tests=fail -- \
+  --exact "$case_name"
+cargo llvm-cov report --workspace --text --output-path "${measurement_dir}/coverage.txt"
+cargo llvm-cov report --workspace --json --output-path "${measurement_dir}/coverage.json"
+```
+
+Use `--bin <name>` instead of `--lib` for a binary unit target, and pass the
+same required feature options to listing and measurement. Check that the list
+identifies exactly the intended case and binary, and that nextest reports one
+executed case with the same name. Stop and resolve missing, ignored, ambiguous,
+or unsupported selections; a successful command alone is not proof of the
+selection. Do not combine cases in one measurement.
+
+Read `coverage.txt` at the intended implementation and inspect its line counts
+and unexecuted lines against the asserted contract. Inspect covered code outside
+the unit too, including setup and initialization. `coverage.json` helps locate
+covered workspace files; for example:
+
+```bash
+jq -r '.data[].files[] | select(.summary.lines.covered > 0) |
+  [.filename, .summary.lines.covered] | @tsv' "${measurement_dir}/coverage.json"
+```
+
+File totals locate execution; inspect the text report's line counts to identify
+which functions ran. They do not prove assertions or distinguish useful calls
+from unnecessary ones. Dependencies, non-instrumented code, subprocesses, and
+feature-specific paths may not be fully represented. Record such limits rather
+than claiming complete coverage. `--workspace` is required for the report to
+include workspace crates beyond the root package.
+
+Compare the executed code with the intended contract. If unrelated units execute
+excessively, trace the cause, such as a full parser or catalog initialized by a
+fixture. Reduce the context or investigate production testability within the
+authorized scope. Remeasure after changes and report remaining breadth or other
+limitations, together with the case, unit, selected binary, and report evidence.
+Do not use a numerical threshold as a substitute for this review. Exit the
+measurement shell and run `check-test-flow` separately; a passing regression
+run does not replace this measurement.
+
+Use a fresh `measurement_dir` and `CARGO_TARGET_DIR` for every case and every
+remeasurement. Reusing the same coverage directory can combine old profile data
+with the new run, even when a single case was selected. Keep the commands and
+reports together while comparing results, then remove only the temporary
+directories created for this measurement. Do not clean shared build directories.
+
+For example, this test of `WildcardExpansionCollection::is_empty` uses the
+wildcard test helpers to parse and analyze SQL:
+
+```rust
+let statement = wildcard_statement("SELECT 1");
+let expansions = expansions(&statement);
+assert!(expansions.is_empty());
+```
+
+It exercises the parser, catalog setup, and semantic analyzer to verify a
+collection predicate. A focused test can directly verify the same
+empty-collection contract:
+
+```rust
+let expansions = WildcardExpansionCollection::default();
+assert!(expansions.is_empty());
+```
+
+The SQL-level test remains useful when its contract is the analysis interaction.
+Measure the focused test to check its actual footprint instead of assuming the
+shorter setup is sufficient.

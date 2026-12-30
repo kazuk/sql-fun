@@ -196,6 +196,10 @@ Analysis does not assume any of those runtime facts.
 
 This increment does not implement all ADD COLUMN definitions:
 
+- PostgreSQL 15–17 accepts an inline `PRIMARY KEY NULL` when adding a column
+  and makes the column NOT NULL. Analysis currently reports
+  `add_column_nullability` and leaves the statement unapplied; this version
+  difference is tracked in [#2110](https://github.com/kazuk/sql-fun/issues/2110).
 - GENERATED expressions remain explicitly unimplemented and can terminate
   analysis ([#1060](https://github.com/kazuk/sql-fun/issues/1060)). Their row
   references need the appropriate prospective table state.

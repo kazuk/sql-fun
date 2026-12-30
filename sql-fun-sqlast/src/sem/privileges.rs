@@ -7,8 +7,7 @@ use crate::{
         DropBehavior, ObjectKind, ObjectPrivileges, PrivilegeAction, PrivilegeGrantee,
         PrivilegeTarget, PrivilegeTargetKind, PrivilegeTargets, RoleMembership,
     },
-    catalog_objects::View,
-    context::{ParseContext, SchemaMember},
+    context::ParseContext,
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, AnalysisProblem, OwnerSpecification, OwnershipIdentity,
@@ -676,49 +675,29 @@ impl ResolvedTargets {
 
     fn expand_schema(&mut self, schema: &str, kind: ObjectKind, context: &impl ParseContext) {
         for member in context.schema_members(schema) {
-            let identity = Self::schema_privilege_identity(member, kind);
-            if let Some(identity) = identity {
+            let Some(identity) = member.privilege_ownership_identity() else {
+                continue;
+            };
+            if Self::accepts_schema_privilege(kind, &identity) {
                 self.insert(identity);
             }
         }
     }
-    fn schema_privilege_identity(
-        member: SchemaMember<'_>,
-        kind: ObjectKind,
-    ) -> Option<OwnershipIdentity> {
-        match member {
-            SchemaMember::Table(name, _) if kind == ObjectKind::TABLE => {
-                Some(OwnershipIdentity::named(ObjectKind::TABLE, name))
-            }
-            SchemaMember::View(name, view) if kind == ObjectKind::TABLE => {
-                Some(Self::schema_view_identity(name, view))
-            }
-            SchemaMember::Sequence(name, _) if kind == ObjectKind::SEQUENCE => {
-                Some(OwnershipIdentity::named(ObjectKind::SEQUENCE, name))
-            }
-            SchemaMember::Routine(identity, _) => Self::schema_routine_identity(kind, identity),
-            _ => None,
-        }
-    }
 
-    fn schema_routine_identity(
-        kind: ObjectKind,
-        identity: &OwnershipIdentity,
-    ) -> Option<OwnershipIdentity> {
-        if OwnershipIdentity::accepts_owner_kind(kind, identity.kind()) {
-            Some(identity.clone())
-        } else {
-            None
+    fn accepts_schema_privilege(kind: ObjectKind, identity: &OwnershipIdentity) -> bool {
+        if kind == ObjectKind::TABLE {
+            return matches!(
+                identity.kind(),
+                ObjectKind::TABLE | ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW
+            );
         }
-    }
-
-    fn schema_view_identity(name: &FullName, view: &View) -> OwnershipIdentity {
-        let kind = if view.is_materialized() {
-            ObjectKind::MATERIALIZED_VIEW
-        } else {
-            ObjectKind::VIEW
-        };
-        OwnershipIdentity::named(kind, name)
+        if kind == ObjectKind::SEQUENCE {
+            return identity.kind() == ObjectKind::SEQUENCE;
+        }
+        matches!(
+            identity.kind(),
+            ObjectKind::FUNCTION | ObjectKind::PROCEDURE | ObjectKind::AGGREGATE
+        ) && OwnershipIdentity::accepts_owner_kind(kind, identity.kind())
     }
 }
 

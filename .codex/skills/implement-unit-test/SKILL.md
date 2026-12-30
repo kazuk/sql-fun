@@ -127,17 +127,20 @@ The user must provide parameters in one line:
 ## Available scripts
 
 - `scripts/measure-case` measures one exact unit-test case using
-  `cargo-llvm-cov`, `cargo-nextest`, Rust LLVM tools, and `jq`. Supply the
-  intended worktree, package, library or binary target, case, and any Cargo
-  feature options. Run `scripts/measure-case --help` for the full interface.
+  `cargo-llvm-cov`, `cargo-nextest`, Rust LLVM tools, `rust-analyzer`, Python 3,
+  and `jq`. Install the Rust analyzer component with
+  `rustup component add rust-analyzer` if needed. Supply the worktree, package,
+  library or binary target, case, source module, and any Cargo feature options.
+  Run `scripts/measure-case --help` for the full interface.
   Paths to bundled scripts are relative to this skill directory; resolve them
   there independently of the selected worktree.
 - On success the script writes a JSON object to stdout with the selected
-  worktree, package, binary, case, report directory, and covered-file list.
+  worktree, package, binary, case, report directory, and footprint summary.
   Progress and diagnostics go to stderr. The report directory contains
-  `list.json`, `run.log`, `coverage.txt`, `coverage.json`, and
-  `covered-files.tsv`. Failed runs remove incomplete reports. Successful
-  reports remain for comparison; remove only those report directories after use.
+  `list.json`, `run.log`, `summary.json`, `coverage.txt`, `coverage.json`,
+  `coverage.lcov`, and `covered-files.tsv`. Failed runs remove incomplete
+  reports. Successful reports remain for comparison; remove only those report
+  directories after use.
 
 ## Verify each unit test's execution footprint
 
@@ -147,8 +150,9 @@ script with the explicit target worktree. For example, with `WORKTREE` set to
 its absolute path:
 
 ```bash
-scripts/measure-case --worktree "$WORKTREE" \
-  sql-fun-core --lib codegen_options::tests::defaults_preserve_existing_contract
+case_name=codegen_options::tests::defaults_preserve_existing_contract
+scripts/measure-case --worktree "$WORKTREE" sql-fun-core --lib "$case_name" \
+  --module sql-fun-core/src/codegen_options.rs
 ```
 
 For a binary target use `--bin <name>` in place of `--lib`. Supply required
@@ -158,17 +162,33 @@ one runnable case, or if the run does not report exactly one pass for that case
 and binary. Investigate missing, ignored, ambiguous, or unsupported cases and
 report unresolved selection. Do not combine cases in one measurement.
 
-Read `coverage.txt` at the intended implementation and inspect its line counts
-and unexecuted lines against the asserted contract. Inspect covered code outside
-the unit too, including setup and initialization. Use `covered-files.tsv` to
-locate covered workspace files.
+Specify `--module` as the exact worktree-relative path of the Rust source file
+owning the implementation. The file scope includes its inline modules; separate
+module files count outside it. Inspect the returned `summary` first. It reports
+covered production lines inside and outside the file and their shares of the
+total. It also reports the file's covered and executable lines and coverage
+rate. Outside files are ranked by covered lines, with the top ten shown.
+Excluded test and helper lines are counted separately.
 
-File totals locate execution; inspect the text report's line counts to identify
-which functions ran. They do not prove assertions or distinguish useful calls
-from unnecessary ones. Dependencies, non-instrumented code, subprocesses, and
-feature-specific paths may not be fully represented. Record such limits rather
-than claiming complete coverage. `--workspace` is required for the report to
-include workspace crates beyond the root package.
+Counts are unique LCOV source lines with a nonzero execution count; ratios use
+covered production lines as the denominator. The coverage rate instead divides
+the module's covered production lines by its executable production lines.
+Embedded test-only syntax and `src/test_helpers.rs` or `src/test_helpers/` code
+are excluded; production code reached through helpers remains in the footprint.
+Lines mixing test and production syntax are reported as unclassified. A partial
+summary or a null ratio is not a successful quality assessment. Empty production
+footprints and target files containing no executable production lines have
+explicit status values. A target absent from the report causes an error.
+A measured status describes data availability, not test quality.
+
+Use the raw reports to investigate the summary and verify the contract. Counts
+are execution evidence, not proof of assertions or a measure of necessity.
+LLVM reports only instrumented, linked code in the selected configuration.
+Its default test-file exclusions can omit test execution from the excluded
+counts. Dependencies, macro expansions, subprocesses, and other feature paths
+may be missing or attributed imperfectly. Test-only syntax hidden inside
+macros or external test modules may not be identified. Record unresolved
+limitations.
 
 Compare the executed code with the intended contract. If unrelated units execute
 excessively, trace the cause, such as a full parser or catalog initialized by a
@@ -207,3 +227,20 @@ assert!(expansions.is_empty());
 The SQL-level test remains useful when its contract is the analysis interaction.
 Measure the focused test to check its actual footprint instead of assuming the
 shorter setup is sufficient.
+
+An actual measurement of the existing
+`cache_context::test_cast_sources::empty_source_sets_are_cached` case targeted
+`sql-fun-sqlast/src/cache_context.rs`. The temporary revision replaced
+`domain_casts_context()` with an empty `TestParseContext` and a schema layer.
+It kept the broken-domain fixture and both cache-result and computation-count
+assertions. The extra builtin types and casts from the original fixture were not
+needed for that contract. Both versions passed; no test change was retained.
+With default features, Rust 1.101.0, and cargo-llvm-cov 0.9.4, the script reported:
+
+| Setup | Inside lines (share) | Outside lines (share) | Module coverage |
+| --- | --- | --- | --- |
+| Original | 21 (1.00%) | 2,070 (99.00%) | 21/66 (31.82%) |
+| Smaller | 21 (1.04%) | 2,000 (98.96%) | 21/66 (31.82%) |
+
+The result identifies reduced setup execution, not a quality threshold. The
+remaining outside execution still warrants investigation for this contract.

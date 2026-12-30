@@ -3,13 +3,14 @@ set -euo pipefail
 
 usage() {
   cat <<'HELP'
-Usage: measure-case --worktree DIR PACKAGE (--lib | --bin NAME) CASE [OPTIONS]
+Usage: measure-case --worktree DIR PACKAGE (--lib | --bin NAME) CASE --module SOURCE_FILE [OPTIONS]
 
 Measure one exact Rust unit-test case. Standard output is a JSON result;
 progress and diagnostics go to standard error. Reports remain in a temporary
 folder for inspection and must be removed by the caller.
 
 Options:
+  --module SOURCE_FILE   Worktree-relative Rust module file to assess (required)
   --features FEATURES    Enable the specified Cargo features
   --all-features         Enable all Cargo features
   --no-default-features  Disable default Cargo features
@@ -17,10 +18,11 @@ Options:
 
 Example:
   scripts/measure-case --worktree /path/to/worktree sql-fun-core --lib \
-    codegen_options::tests::defaults_preserve_existing_contract
+    codegen_options::tests::defaults_preserve_existing_contract \
+    --module sql-fun-core/src/codegen_options.rs
 
 Exit codes: 0 success, 2 invalid arguments, nonzero for selection or execution
-failure. Requires cargo-llvm-cov, cargo-nextest, Rust LLVM tools, and jq.
+failure. Requires cargo-llvm-cov, cargo-nextest, rust-analyzer, Python 3, and jq.
 HELP
 }
 fail_usage() {
@@ -52,8 +54,13 @@ case_name=$1
 [[ -n $case_name && $case_name != -* ]] || fail_usage 'Case name must be nonempty.'
 shift
 features=()
+module=
 while (( $# )); do
   case $1 in
+    --module)
+      (( $# >= 2 )) || fail_usage '--module requires a worktree-relative source file.'
+      [[ -z $module && -n $2 && $2 != -* && $2 != /* ]] || fail_usage 'Specify one worktree-relative --module path.'
+      module=$2; shift 2 ;;
     --features)
       (( $# >= 2 )) || fail_usage '--features requires a value.'
       [[ -n $2 && $2 != -* ]] || fail_usage '--features requires a nonempty value.'
@@ -62,12 +69,33 @@ while (( $# )); do
     *) fail_usage "Unsupported option: $1" ;;
   esac
 done
+[[ -n $module ]] || fail_usage 'Specify the intended source file with --module.'
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 if ! root=$(git -C "$worktree" rev-parse --show-toplevel); then
   echo "Error: not a Git worktree: $worktree" >&2
   exit 1
 fi
 cd "$root"
+if [[ $module != *.rs || ! -f "$root/$module" ]]; then
+  echo "Error: --module must name an existing Rust source file in the worktree: $module" >&2
+  exit 1
+fi
+if ! module=$(python3 - "$root" "$module" <<'PYMODULE'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1]).resolve()
+try:
+    module = (root / sys.argv[2]).resolve(strict=True)
+    if not module.is_file() or module.suffix != '.rs':
+        raise ValueError('expected a Rust source file')
+    print(module.relative_to(root))
+except (OSError, ValueError) as error:
+    print(f'Error: invalid module: {error}', file=sys.stderr)
+    sys.exit(1)
+PYMODULE
+); then
+  exit 1
+fi
 export SQL_FUN_HOME="$root/sql-fun-home"
 # This directory belongs only to this script. Keep instrumented artifacts for
 # subsequent cases, and never clear profiles in the normal build directory.
@@ -130,10 +158,12 @@ if (( passes != 1 )) || [[ $matched != true ]]; then
 fi
 cargo llvm-cov report --workspace --text --output-path "$report_dir/coverage.txt"
 cargo llvm-cov report --workspace --json --output-path "$report_dir/coverage.json"
+cargo llvm-cov report --workspace --lcov --output-path "$report_dir/coverage.lcov"
+python3 "$script_dir/summarize-coverage.py" "$root" "$module" "$report_dir/coverage.lcov" > "$report_dir/summary.json"
 jq -r '.data[].files[] | select(.summary.lines.covered > 0) |
   [.filename, .summary.lines.covered] | @tsv' "$report_dir/coverage.json" > "$report_dir/covered-files.tsv"
-jq -n --arg worktree "$root" --arg package "$package" --arg binary "$binary_id" \
+jq -n --slurpfile summary "$report_dir/summary.json" --arg worktree "$root" --arg package "$package" --arg binary "$binary_id" \
   --arg case "$case_name" --arg reports "$report_dir" \
   '{worktree: $worktree, package: $package, binary: $binary, case: $case,
-    report_directory: $reports, covered_files: ($reports + "/covered-files.tsv")}'
+    report_directory: $reports, covered_files: ($reports + "/covered-files.tsv"), summary: $summary[0]}'
 success=true

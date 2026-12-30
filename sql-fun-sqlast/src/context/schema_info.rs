@@ -47,7 +47,5 @@ pub enum SchemaMember<'a> {
 /// Reads effective schema membership without enumerating unrelated objects.
 pub trait SchemaInfoRead {
     /// Resolved live members registered directly against the given schema.
-    fn schema_members(&self, _schema: &str) -> Vec<SchemaMember<'_>> {
-        Vec::new()
-    }
+    fn schema_members(&self, schema: &str) -> Vec<SchemaMember<'_>>;
 }

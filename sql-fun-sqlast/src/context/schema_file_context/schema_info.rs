@@ -1,4 +1,6 @@
 use crate::{
+    catalog_objects::CollationId,
+    context::TypeId,
     context::{
         BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
         IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, SchemaInfoRead, SchemaMember,
@@ -9,7 +11,11 @@ use crate::{
         schema_file_context::SchemaCatalog,
     },
     names::FullName,
-    sem::TypeReference,
+    sem::{
+        ConversionId, ForeignTableId, IndexId, OperatorClassId, OperatorFamilyId, OperatorId,
+        OwnershipIdentity, SequenceId, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
+        TextSearchParserId, TextSearchTemplateId, TypeReference, ViewId,
+    },
 };
 
 fn belongs(name: &FullName, schema: &str) -> bool {
@@ -24,88 +30,160 @@ impl SchemaInfoRead for SchemaCatalog {
             if edge.kind() != DependencyKind::Normal {
                 continue;
             }
-            let member = match edge.dependent() {
-                DependencyIdentity::Table(id) => self
-                    .get_table_by_id(*id)
-                    .filter(|(name, _)| belongs(name, schema))
-                    .map(|(name, value)| SchemaMember::Table(name, value)),
-                DependencyIdentity::View(id) => self
-                    .get_view_by_id(*id)
-                    .filter(|(name, _)| belongs(name, schema))
-                    .map(|(name, value)| SchemaMember::View(name, value)),
-                DependencyIdentity::Sequence(id) => self
-                    .get_sequence_by_id(*id)
-                    .filter(|(name, _)| belongs(name, schema))
-                    .map(|(name, value)| SchemaMember::Sequence(name, value)),
-                DependencyIdentity::Routine(identity)
-                    if belongs(identity.routine_name(), schema) =>
-                {
-                    self.functions
-                        .registered_definition(identity)
-                        .map(|value| SchemaMember::Routine(identity, value))
-                }
-                DependencyIdentity::ForeignTable(id) => self
-                    .foreign_table_binding(*id)
-                    .filter(|binding| belongs(binding.name(), schema))
-                    .map(|binding| {
-                        SchemaMember::ForeignTable(binding.name(), binding.definition())
-                    }),
-                DependencyIdentity::Type(TypeReference::Bound(reference)) => self
-                    .type_declaration_impl(reference.id())
-                    .filter(|(name, _)| belongs(name, schema))
-                    .map(|(name, value)| SchemaMember::Type(name, value)),
-                DependencyIdentity::Index(id) => self
-                    .get_index_by_id(*id)
-                    .filter(|value| value.sql_name().is_some_and(|name| belongs(name, schema)))
-                    .map(SchemaMember::Index),
-                DependencyIdentity::Collation(id) => self
-                    .collation_by_id(*id)
-                    .filter(|value| value.schema() == schema)
-                    .map(SchemaMember::Collation),
-                DependencyIdentity::Conversion(id) => self
-                    .conversion_by_id(*id)
-                    .filter(|value| belongs(value.name(), schema))
-                    .map(SchemaMember::Conversion),
-                DependencyIdentity::TextSearchParser(id) => self
-                    .text_search_parser_by_id(*id)
-                    .filter(|value| belongs(value.name(), schema))
-                    .map(SchemaMember::TextSearchParser),
-                DependencyIdentity::TextSearchTemplate(id) => self
-                    .text_search_template_by_id(*id)
-                    .filter(|value| belongs(value.name(), schema))
-                    .map(SchemaMember::TextSearchTemplate),
-                DependencyIdentity::TextSearchDictionary(id) => self
-                    .text_search_dictionary_by_id(*id)
-                    .filter(|value| belongs(value.name(), schema))
-                    .map(SchemaMember::TextSearchDictionary),
-                DependencyIdentity::TextSearchConfiguration(id) => self
-                    .text_search_configuration_binding(*id)
-                    .filter(|(name, _)| belongs(name, schema))
-                    .map(|(name, value)| SchemaMember::TextSearchConfiguration(name, value)),
-                DependencyIdentity::Operator(id) => self
-                    .operator_by_id(*id)
-                    .filter(|value| {
-                        value
-                            .name()
-                            .full_name()
-                            .is_some_and(|name| belongs(&name, schema))
-                    })
-                    .map(|value| SchemaMember::Operator(Box::new(value))),
-                DependencyIdentity::BoundOperatorClass(id) => self
-                    .operator_class_by_id(*id)
-                    .filter(|value| belongs(&value.qualified_name(), schema))
-                    .map(SchemaMember::OperatorClass),
-                DependencyIdentity::OperatorFamily(id) => self
-                    .operator_family_by_id(*id)
-                    .filter(|value| belongs(value.key().name(), schema))
-                    .map(SchemaMember::OperatorFamily),
-                _ => None,
-            };
+            let member = self.resolve_schema_member(schema, edge.dependent());
             if let Some(member) = member {
                 members.push(member);
             }
         }
         members
+    }
+}
+
+impl SchemaCatalog {
+    fn resolve_schema_member<'a>(
+        &'a self,
+        schema: &str,
+        identity: &'a DependencyIdentity,
+    ) -> Option<SchemaMember<'a>> {
+        match identity {
+            DependencyIdentity::Table(id) => self.schema_table(schema, *id),
+            DependencyIdentity::View(id) => self.schema_view(schema, *id),
+            DependencyIdentity::Sequence(id) => self.schema_sequence(schema, *id),
+            DependencyIdentity::ForeignTable(id) => self.schema_foreign_table(schema, *id),
+            DependencyIdentity::Type(TypeReference::Bound(reference)) => {
+                self.schema_type(schema, reference.id())
+            }
+            DependencyIdentity::Index(id) => self.schema_index(schema, *id),
+            DependencyIdentity::Collation(id) => self.schema_collation(schema, *id),
+            DependencyIdentity::Conversion(id) => self.schema_conversion(schema, *id),
+            DependencyIdentity::TextSearchParser(id) => self.schema_text_search_parser(schema, *id),
+            DependencyIdentity::TextSearchTemplate(id) => {
+                self.schema_text_search_template(schema, *id)
+            }
+            DependencyIdentity::TextSearchDictionary(id) => {
+                self.schema_text_search_dictionary(schema, *id)
+            }
+            DependencyIdentity::TextSearchConfiguration(id) => {
+                self.schema_text_search_configuration(schema, *id)
+            }
+            DependencyIdentity::Operator(id) => self.schema_operator(schema, *id),
+            DependencyIdentity::BoundOperatorClass(id) => self.schema_operator_class(schema, *id),
+            DependencyIdentity::OperatorFamily(id) => self.schema_operator_family(schema, *id),
+            DependencyIdentity::Routine(identity) => self.schema_routine(schema, identity),
+            _ => None,
+        }
+    }
+    fn schema_table(&self, schema: &str, id: TableId) -> Option<SchemaMember<'_>> {
+        self.get_table_by_id(id)
+            .filter(|(name, _)| belongs(name, schema))
+            .map(|(name, value)| SchemaMember::Table(name, value))
+    }
+    fn schema_view(&self, schema: &str, id: ViewId) -> Option<SchemaMember<'_>> {
+        self.get_view_by_id(id)
+            .filter(|(name, _)| belongs(name, schema))
+            .map(|(name, value)| SchemaMember::View(name, value))
+    }
+    fn schema_sequence(&self, schema: &str, id: SequenceId) -> Option<SchemaMember<'_>> {
+        self.get_sequence_by_id(id)
+            .filter(|(name, _)| belongs(name, schema))
+            .map(|(name, value)| SchemaMember::Sequence(name, value))
+    }
+    fn schema_foreign_table(&self, schema: &str, id: ForeignTableId) -> Option<SchemaMember<'_>> {
+        self.foreign_table_binding(id)
+            .filter(|binding| belongs(binding.name(), schema))
+            .map(|binding| SchemaMember::ForeignTable(binding.name(), binding.definition()))
+    }
+    fn schema_type(&self, schema: &str, id: TypeId) -> Option<SchemaMember<'_>> {
+        self.type_declaration_impl(id)
+            .filter(|(name, _)| belongs(name, schema))
+            .map(|(name, value)| SchemaMember::Type(name, value))
+    }
+    fn schema_index(&self, schema: &str, id: IndexId) -> Option<SchemaMember<'_>> {
+        self.get_index_by_id(id)
+            .filter(|value| value.sql_name().is_some_and(|name| belongs(name, schema)))
+            .map(SchemaMember::Index)
+    }
+    fn schema_collation(&self, schema: &str, id: CollationId) -> Option<SchemaMember<'_>> {
+        self.collation_by_id(id)
+            .filter(|value| value.schema() == schema)
+            .map(SchemaMember::Collation)
+    }
+    fn schema_conversion(&self, schema: &str, id: ConversionId) -> Option<SchemaMember<'_>> {
+        self.conversion_by_id(id)
+            .filter(|value| belongs(value.name(), schema))
+            .map(SchemaMember::Conversion)
+    }
+    fn schema_text_search_parser(
+        &self,
+        schema: &str,
+        id: TextSearchParserId,
+    ) -> Option<SchemaMember<'_>> {
+        self.text_search_parser_by_id(id)
+            .filter(|value| belongs(value.name(), schema))
+            .map(SchemaMember::TextSearchParser)
+    }
+    fn schema_text_search_template(
+        &self,
+        schema: &str,
+        id: TextSearchTemplateId,
+    ) -> Option<SchemaMember<'_>> {
+        self.text_search_template_by_id(id)
+            .filter(|value| belongs(value.name(), schema))
+            .map(SchemaMember::TextSearchTemplate)
+    }
+    fn schema_text_search_dictionary(
+        &self,
+        schema: &str,
+        id: TextSearchDictionaryId,
+    ) -> Option<SchemaMember<'_>> {
+        self.text_search_dictionary_by_id(id)
+            .filter(|value| belongs(value.name(), schema))
+            .map(SchemaMember::TextSearchDictionary)
+    }
+    fn schema_text_search_configuration(
+        &self,
+        schema: &str,
+        id: TextSearchConfigurationId,
+    ) -> Option<SchemaMember<'_>> {
+        self.text_search_configuration_binding(id)
+            .filter(|(name, _)| belongs(name, schema))
+            .map(|(name, value)| SchemaMember::TextSearchConfiguration(name, value))
+    }
+    fn schema_operator(&self, schema: &str, id: OperatorId) -> Option<SchemaMember<'_>> {
+        self.operator_by_id(id)
+            .filter(|value| {
+                value
+                    .name()
+                    .full_name()
+                    .is_some_and(|name| belongs(&name, schema))
+            })
+            .map(|value| SchemaMember::Operator(Box::new(value)))
+    }
+    fn schema_operator_class(&self, schema: &str, id: OperatorClassId) -> Option<SchemaMember<'_>> {
+        self.operator_class_by_id(id)
+            .filter(|value| belongs(&value.qualified_name(), schema))
+            .map(SchemaMember::OperatorClass)
+    }
+    fn schema_operator_family(
+        &self,
+        schema: &str,
+        id: OperatorFamilyId,
+    ) -> Option<SchemaMember<'_>> {
+        self.operator_family_by_id(id)
+            .filter(|value| belongs(value.key().name(), schema))
+            .map(SchemaMember::OperatorFamily)
+    }
+    fn schema_routine<'a>(
+        &'a self,
+        schema: &str,
+        identity: &'a OwnershipIdentity,
+    ) -> Option<SchemaMember<'a>> {
+        if !belongs(identity.routine_name(), schema) {
+            return None;
+        }
+        self.functions
+            .registered_definition(identity)
+            .map(|value| SchemaMember::Routine(identity, value))
     }
 }
 

@@ -1,6 +1,11 @@
 mod cast_info;
 mod conflict_info;
 
+use crate::catalog_objects::EventTriggerId;
+use crate::context::OperatorIdentities;
+use crate::sem::OperatorClassId;
+use crate::sem::OperatorId;
+
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -87,7 +92,7 @@ pub struct TestContext<Constraints> {
     metadata: Option<::sql_fun_core::SqlFunMetadata>,
     cast_declarations: HashMap<TypeReference, HashMap<TypeReference, Cast>>,
     operator_op_results: HashMap<(OperatorName, OperatorKind), Option<Operator>>,
-    operator_ids: crate::context::OperatorIdentities,
+    operator_ids: OperatorIdentities,
     search_path: Vec<SchemaName>,
     type_definitions: HashMap<FullName, Type>,
     forbid_type_enumeration: bool,
@@ -581,16 +586,21 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> OperatorInfoRead for TestContext<Constraints> {
-    fn operator_id(&self, identity: &OperatorIdentity) -> Option<crate::sem::OperatorId> {
-        identity
-            .exists_in(|bound| self.get_operator_op(bound.name(), bound.kind()))
-            .then(|| self.operator_ids.id(identity))
-            .flatten()
+    fn operator_id(&self, identity: &OperatorIdentity) -> Option<OperatorId> {
+        if identity.exists_in(|bound| self.get_operator_op(bound.name(), bound.kind())) {
+            self.operator_ids.id(identity)
+        } else {
+            None
+        }
     }
 
-    fn operator_by_id(&self, id: crate::sem::OperatorId) -> Option<OperatorIdentity> {
+    fn operator_by_id(&self, id: OperatorId) -> Option<OperatorIdentity> {
         let identity = self.operator_ids.signature(id)?;
-        (self.operator_id(&identity) == Some(id)).then_some(identity)
+        if self.operator_id(&identity) == Some(id) {
+            Some(identity)
+        } else {
+            None
+        }
     }
     fn get_operator_op(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator> {
         self.operator_op_results
@@ -675,15 +685,11 @@ impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constra
         self.masters.as_ref()?.operator_class(name, method)
     }
 
-    fn operator_class_id(
-        &self,
-        name: &FullName,
-        method: &str,
-    ) -> Option<crate::sem::OperatorClassId> {
+    fn operator_class_id(&self, name: &FullName, method: &str) -> Option<OperatorClassId> {
         self.masters.as_ref()?.operator_class(name, method)?.id()
     }
 
-    fn operator_class_by_id(&self, id: crate::sem::OperatorClassId) -> Option<&OperatorClass> {
+    fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClass> {
         self.masters.as_ref()?.operator_class_by_id(id)
     }
 
@@ -901,14 +907,11 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constraints> {
-    fn event_trigger_id(&self, name: &str) -> Option<crate::catalog_objects::EventTriggerId> {
+    fn event_trigger_id(&self, name: &str) -> Option<EventTriggerId> {
         self.event_triggers.id(name)
     }
 
-    fn event_trigger_by_id(
-        &self,
-        id: crate::catalog_objects::EventTriggerId,
-    ) -> Option<(&str, &EventTrigger)> {
+    fn event_trigger_by_id(&self, id: EventTriggerId) -> Option<(&str, &EventTrigger)> {
         self.event_triggers.by_id(id)
     }
     fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {

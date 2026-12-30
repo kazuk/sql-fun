@@ -1,3 +1,5 @@
+use crate::catalog_objects::CollationId;
+
 use crate::{
     catalog_objects::{Collation, OperatorClass},
     context::{ConflictInfoRead, ConflictMasters},
@@ -38,7 +40,7 @@ impl TestParseContext {
     }
 }
 impl<Constraints: std::fmt::Debug> ConflictInfoRead for TestContext<Constraints> {
-    fn collation_by_id(&self, id: crate::catalog_objects::CollationId) -> Option<&Collation> {
+    fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
         self.masters.as_ref()?.collation_by_id(id)
     }
     fn database_collation(&self) -> Option<&DatabaseCollation> {

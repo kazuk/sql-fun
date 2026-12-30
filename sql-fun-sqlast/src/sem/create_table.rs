@@ -19,6 +19,8 @@ pub(crate) use self::{
         Strategy,
     },
 };
+use crate::catalog_objects::CollationId;
+
 use crate::{
     names::ConstraintName,
     sem::{PartitionIndexPlan, TablespaceReference},
@@ -532,7 +534,7 @@ impl ColumnCollection {
 
     pub(crate) fn explicit_postgres_collations(
         &self,
-    ) -> impl Iterator<Item = (&ColumnName, crate::catalog_objects::CollationId)> {
+    ) -> impl Iterator<Item = (&ColumnName, CollationId)> {
         self.0.iter().filter_map(|column| {
             Some((
                 column.name().as_ref()?,

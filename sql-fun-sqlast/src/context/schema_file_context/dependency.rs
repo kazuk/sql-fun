@@ -14,6 +14,8 @@ mod generated_table_type;
 mod generated_view_type;
 mod registered_foreign_key;
 
+use crate::catalog_objects::CollationId;
+
 use crate::{
     ast::ObjectKind,
     catalog_objects::{Index, Rule, Table},
@@ -233,7 +235,7 @@ impl SchemaCatalog {
 
     pub(super) fn sync_table_column_collations(
         &mut self,
-        previous: Vec<(ColumnName, crate::catalog_objects::CollationId)>,
+        previous: Vec<(ColumnName, CollationId)>,
         table: &Table,
     ) {
         let id = table.id();

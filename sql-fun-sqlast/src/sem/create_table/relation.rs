@@ -1,4 +1,6 @@
 //! Resolve relation declarations against the effective row before catalog publication.
+use crate::catalog_objects::CollationId;
+
 use crate::{
     ast::{
         AlterDefinition, AlterOperation, ColumnConstraint as SyntaxConstraint, CommitAction, Expr,
@@ -475,7 +477,7 @@ pub(crate) struct Relation {
 #[derive(Clone, Debug)]
 struct KeyModifiers {
     collation: Option<FullName>,
-    collation_id: Option<crate::catalog_objects::CollationId>,
+    collation_id: Option<CollationId>,
     operator_class: Option<FullName>,
     operator_class_id: Option<OperatorClassId>,
 }
@@ -496,10 +498,11 @@ impl KeyModifiers {
         if !key.collation().is_empty() {
             let name = FullName::from_ast_name(key.collation())?;
             result.collation = context.lookup_collation(&name).resolved_name().cloned();
-            result.collation_id = result
-                .collation
-                .as_ref()
-                .and_then(|name| context.collation_id(name));
+            result.collation_id = if let Some(name) = result.collation.as_ref() {
+                context.collation_id(name)
+            } else {
+                None
+            };
             if result.collation.is_none() {
                 failures.push(format!("unknown partition collation {name}"));
             }

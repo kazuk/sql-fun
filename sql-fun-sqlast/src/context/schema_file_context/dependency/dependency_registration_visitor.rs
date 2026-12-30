@@ -1,3 +1,5 @@
+use crate::catalog_objects::CollationId;
+
 use crate::{
     context::{
         TypeInfoRead, ViewInfoRead,
@@ -121,11 +123,7 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
         Ok(())
     }
 
-    fn schema_collation(
-        &mut self,
-        _name: &FullName,
-        id: Option<crate::catalog_objects::CollationId>,
-    ) {
+    fn schema_collation(&mut self, _name: &FullName, id: Option<CollationId>) {
         if let Some(id) = id {
             self.targets.insert(DependencyIdentity::collation(id));
         }

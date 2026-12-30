@@ -1,3 +1,5 @@
+use crate::catalog_objects::CollationId;
+
 use crate::{
     StringSpan,
     ast::Dialect,
@@ -18,7 +20,7 @@ pub struct CollateExpr {
     source_span: Option<StringSpan>,
     checked_type: Option<TypeReference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    collation_id: Option<crate::catalog_objects::CollationId>,
+    collation_id: Option<CollationId>,
 }
 
 impl CollateExpr {
@@ -61,9 +63,11 @@ impl CollateExpr {
             ))?;
         }
         let mut value = Self::new(argument, &collation, source_span);
-        value.collation_id = collation
-            .resolved_name()
-            .and_then(|name| context.collation_id(name));
+        value.collation_id = if let Some(name) = collation.resolved_name() {
+            context.collation_id(name)
+        } else {
+            None
+        };
         value.validate_type(context)?;
         Ok(value)
     }

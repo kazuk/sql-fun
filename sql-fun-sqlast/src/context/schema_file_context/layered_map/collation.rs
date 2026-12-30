@@ -62,7 +62,11 @@ impl CollationCatalog {
         }
         let definition = self.0.base.as_ref()?.collation_by_id(id)?;
         let effective = self.lookup(&definition.qualified_name())?;
-        (effective.id() == Some(id)).then_some(effective)
+        if effective.id() == Some(id) {
+            Some(effective)
+        } else {
+            None
+        }
     }
 }
 

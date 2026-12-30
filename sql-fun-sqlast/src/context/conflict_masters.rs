@@ -225,8 +225,11 @@ impl ConflictMasters {
 
     pub(crate) fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
         let collation = self.collations.iter().find(|item| item.id() == Some(id))?;
-        (self.qualified_collation(&collation.qualified_name())?.id() == Some(id))
-            .then_some(collation)
+        if self.qualified_collation(&collation.qualified_name())?.id() == Some(id) {
+            Some(collation)
+        } else {
+            None
+        }
     }
 }
 

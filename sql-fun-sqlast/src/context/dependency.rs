@@ -1,5 +1,7 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::catalog_objects::OperatorClass;
+
 use crate::{
     catalog_objects::{
         AccessMethod, CollationId, EventTriggerId, OperatorFamily, Table, TablespaceId,
@@ -147,7 +149,10 @@ pub struct OperatorFamilySortIdentity {
 }
 
 impl OperatorFamilySortIdentity {
-    pub(crate) fn new(referencing_family: OperatorFamilyId, sort_family: OperatorFamilyId) -> Self {
+    pub(crate) const fn new(
+        referencing_family: OperatorFamilyId,
+        sort_family: OperatorFamilyId,
+    ) -> Self {
         Self {
             referencing_family,
             sort_family,
@@ -441,7 +446,7 @@ impl DependencyIdentity {
     /// A view default participates in dependency tracking separately from the view,
     /// but its public object identity is the owning relation.
     #[must_use]
-    pub fn object_identity(&self) -> Cow<'_, Self> {
+    pub const fn object_identity(&self) -> Cow<'_, Self> {
         match self {
             Self::ForeignColumn(id, _) => Cow::Owned(Self::ForeignTable(*id)),
             Self::ViewColumnDefault(id, _) | Self::ViewColumn(id, _) => Cow::Owned(Self::View(*id)),
@@ -487,7 +492,7 @@ impl DependencyIdentity {
                 .is_some_and(|definition| definition.is_system_required(context)),
             Self::BoundOperatorClass(id) => context
                 .operator_class_by_id(*id)
-                .is_some_and(crate::catalog_objects::OperatorClass::is_system_required),
+                .is_some_and(OperatorClass::is_system_required),
             Self::OperatorFamily(id) => context
                 .operator_family_by_id(*id)
                 .is_some_and(OperatorFamily::is_system_required),

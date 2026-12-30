@@ -17,7 +17,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct Index {
     partition_parent: Option<IndexId>,
-    extensions: Vec<ExtensionId>,
+    extensions: std::collections::HashSet<ExtensionId>,
     id: IndexId,
     access_method: String,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
@@ -82,7 +82,7 @@ impl Index {
     pub(crate) fn from_create_index(dto: &CreateIndex, _context: &impl ParseContext) -> Self {
         Self {
             partition_parent: dto.partition_parent().copied(),
-            extensions: Vec::new(),
+            extensions: std::collections::HashSet::new(),
             id: dto.id(),
             access_method: dto.access_method().to_owned(),
             storage_parameters: dto
@@ -107,7 +107,7 @@ impl Index {
         }
     }
 
-    pub(crate) fn extension_dependencies(&self) -> &[ExtensionId] {
+    pub(crate) fn extension_dependencies(&self) -> &std::collections::HashSet<ExtensionId> {
         &self.extensions
     }
 
@@ -140,9 +140,10 @@ impl Index {
         for operation in statement.operations() {
             if let IndexAlteration::ExtensionDependency(change) = operation {
                 if let Some(id) = change.extension() {
-                    self.extensions.retain(|extension| *extension != id);
-                    if !change.is_remove() {
-                        self.extensions.push(id);
+                    if change.is_remove() {
+                        self.extensions.remove(&id);
+                    } else {
+                        self.extensions.insert(id);
                     }
                 }
             } else if let IndexAlteration::SetTablespace(reference) = operation {

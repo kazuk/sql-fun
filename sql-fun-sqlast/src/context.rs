@@ -323,12 +323,7 @@ where
 
     /// Extension whose installation or update script is being analyzed, if any.
     fn active_extension(&self) -> Option<&str> {
-        None
-    }
-
-    /// Identity of the extension whose installation script is active.
-    fn active_extension_id(&self) -> Option<ExtensionId> {
-        None
+        self.extension_name_by_id(self.active_extension_id()?)
     }
 
     /// Immutable project lint declarations supplied for this analysis.

@@ -77,6 +77,9 @@ impl<'a> ExtensionDefinition<'a> {
 
 /// Read extension existence in its separate database-wide namespace.
 pub trait ExtensionInfoRead {
+    /// Identity of the extension whose installation script is active.
+    fn active_extension_id(&self) -> Option<ExtensionId>;
+
     /// Whether the current or inherited catalog contains this extension name.
     fn extension_exists(&self, name: &str) -> bool;
 
@@ -91,14 +94,10 @@ pub trait ExtensionInfoRead {
     }
 
     /// Effective installation identified by its catalog identity.
-    fn extension_definition_by_id(&self, _id: ExtensionId) -> Option<ExtensionDefinition<'_>> {
-        None
-    }
+    fn extension_definition_by_id(&self, id: ExtensionId) -> Option<ExtensionDefinition<'_>>;
 
     /// Name of the effective installation with this identity.
-    fn extension_name_by_id(&self, _id: ExtensionId) -> Option<&str> {
-        None
-    }
+    fn extension_name_by_id(&self, id: ExtensionId) -> Option<&str>;
 
     /// Effective membership, respecting a local removal.
     fn extension_membership(&self, member: &OwnershipIdentity) -> Option<&str> {

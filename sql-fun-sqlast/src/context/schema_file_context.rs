@@ -189,7 +189,6 @@ struct SchemaFileContextInner {
     project_metadata: Option<Box<::sql_fun_core::SqlFunMetadata>>,
     lint_configuration: ::sql_fun_core::LintConfigurations,
     catalog: WritableCatalog,
-    active_extension: Option<String>,
     active_extension_id: Option<ExtensionId>,
     builtin_snapshot: bool,
     statement_span: StringSpan,
@@ -308,7 +307,6 @@ impl SchemaFileContext {
                 catalog: WritableCatalog::new(SchemaCatalog::new(source, base, args, metadata)),
                 lint_configuration: Default::default(),
                 statement_span: StringSpan::default(),
-                active_extension: None,
                 active_extension_id: None,
                 builtin_snapshot: false,
                 source_access_service: None,
@@ -438,6 +436,10 @@ impl SchemaFileContext {
 
     pub(super) fn catalog(&self) -> &SchemaCatalog {
         &self.inner.catalog
+    }
+
+    pub(super) fn active_script_extension_id(&self) -> Option<ExtensionId> {
+        self.inner.active_extension_id
     }
 
     /// Retained diagnostic presentations aligned with problems.
@@ -2785,14 +2787,6 @@ impl ParseContext for SchemaFileContext {
                 .set_links(identity, links.clone());
         }
         Ok(self)
-    }
-
-    fn active_extension(&self) -> Option<&str> {
-        self.inner.active_extension.as_deref()
-    }
-
-    fn active_extension_id(&self) -> Option<ExtensionId> {
-        self.inner.active_extension_id
     }
 
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {

@@ -79,6 +79,10 @@ impl ObjectInfoRead for SchemaCatalog {
     }
 }
 impl ExtensionInfoRead for SchemaCatalog {
+    fn active_extension_id(&self) -> Option<ExtensionId> {
+        None
+    }
+
     fn extension_exists(&self, name: &str) -> bool {
         self.extensions.get(name).is_some()
     }
@@ -567,25 +571,28 @@ impl SchemaFileContext {
         let id = self.inner.catalog.extensions.install(name, schema);
         self.inner.catalog.register_installation_schema(id, schema);
         self.inner.active_extension_id = Some(id);
-        self.inner.active_extension = Some(name.to_owned());
     }
 
     pub(super) fn record_named_extension_member(&mut self, kind: ObjectKind, name: &FullName) {
-        if self.inner.active_extension.is_some() {
+        if self.inner.active_extension_id.is_some() {
             self.record_extension_member(&OwnershipIdentity::named(kind, name));
         }
     }
 
     pub(super) fn record_extension_member(&mut self, member: &OwnershipIdentity) {
-        if let Some(extension) = &self.inner.active_extension {
+        if let Some(id) = self.inner.active_extension_id {
+            let extension = self
+                .inner
+                .catalog
+                .extensions
+                .name_by_id(id)
+                .expect("active extension must exist in the effective catalog");
             let mut change = ExtensionMembershipChange::created(
                 extension,
                 member,
                 self.inner.catalog.source.as_ref(),
             );
-            if let Some(id) = self.inner.active_extension_id {
-                change.bind_extension(id);
-            }
+            change.bind_extension(id);
             self.update_extension_dependencies(&change);
             self.inner.catalog.apply_extension_membership(&change);
         }

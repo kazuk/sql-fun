@@ -341,7 +341,7 @@ mod test_frozen_root {
 }
 
 macro_rules! forward_catalog_reads {
-    ($context:ty, $catalog:ident $(, $project_metadata:ident)?) => {
+    ($context:ty, $catalog:ident, $active_extension:expr $(, $project_metadata:ident)?) => {
         impl crate::context::ObjectInfoRead for $context {
             fn schema_privilege_targets(&self, schema: &str) -> Vec<crate::names::FullName> {
                 self.$catalog().schema_privilege_targets(schema)
@@ -352,6 +352,10 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::ExtensionInfoRead for $context {
+            fn active_extension_id(&self) -> Option<crate::context::ExtensionId> {
+                ($active_extension)(self)
+            }
+
             fn extension_exists(&self, name: &str) -> bool {
                 self.$catalog().extension_exists(name)
             }
@@ -1154,9 +1158,18 @@ macro_rules! forward_catalog_reads {
 #[cfg(test)]
 pub(crate) use forward_catalog_reads;
 
-forward_catalog_reads!(FrozenBaseContext, catalog);
-forward_catalog_reads!(crate::context::SchemaFileContext, catalog, project_metadata);
-forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
+forward_catalog_reads!(FrozenBaseContext, catalog, |_: &FrozenBaseContext| None);
+forward_catalog_reads!(
+    crate::context::SchemaFileContext,
+    catalog,
+    |context: &crate::context::SchemaFileContext| context.active_script_extension_id(),
+    project_metadata
+);
+forward_catalog_reads!(
+    crate::ParsedSchemaDump,
+    base_context,
+    |_: &crate::ParsedSchemaDump| None
+);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {

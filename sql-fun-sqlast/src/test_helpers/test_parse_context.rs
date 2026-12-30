@@ -13,16 +13,16 @@ use crate::{
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
         ConflictMasters, CursorBindings, DiagnosticContext, DictionaryCatalog, EventTriggerCatalog,
-        ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ForeignTableBinding,
-        ForeignTableInfoRead, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
-        GetSourcePathWithSpanOpt, IndexInfoRead, MappingCatalog, MutSourcePathWithSpan,
-        OperatorInfoRead, OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext,
-        ParserCatalog, RoutineId, RuleCatalog, SearchPathRead, SequenceInfoRead, SequenceInfoWrite,
-        ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
-        TextSearchParserDeletion, TextSearchTemplateDeletion, TransformCatalog,
-        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
-        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
-        dependency::DependencyIdentity,
+        ExtensionDefinition, ExtensionId, ForeignDataWrapperId, ForeignServerBinding,
+        ForeignServerId, ForeignTableBinding, ForeignTableInfoRead, FrozenBaseContext,
+        FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
+        MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OperatorRegistration,
+        OwnershipCatalog, ParameterTypeHints, ParseContext, ParserCatalog, RoutineId, RuleCatalog,
+        SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService,
+        TableInfoRead, TableInfoWrite, TextSearchParserDeletion, TextSearchTemplateDeletion,
+        TransformCatalog, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
+        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
+        WrapperCatalog, dependency::DependencyIdentity,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -1786,6 +1786,15 @@ impl<Constraints: std::fmt::Debug> crate::context::ObjectInfoRead for TestContex
     }
 }
 impl<Constraints: std::fmt::Debug> crate::context::ExtensionInfoRead for TestContext<Constraints> {
+    fn active_extension_id(&self) -> Option<ExtensionId> {
+        None
+    }
+    fn extension_definition_by_id(&self, _: ExtensionId) -> Option<ExtensionDefinition<'_>> {
+        None
+    }
+    fn extension_name_by_id(&self, _: ExtensionId) -> Option<&str> {
+        None
+    }
     fn extension_exists(&self, _: &str) -> bool {
         false
     }

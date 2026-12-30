@@ -23,8 +23,9 @@ The user must provide parameters in one line:
 
 1. Open `source` and identify its implementation units and owned contracts.
    Inspect existing unit assertions, including invariants and boundary cases.
-   Coverage gaps are signals; incidental integration execution is not proof
-   that a unit contract is verified.
+   Coverage is an important measure for identifying missing focused unit tests.
+   Incidental execution by broad tests can conceal gaps; coverage alone does not
+   establish assertion correctness.
 2. Identify meaningful missing unit contracts. If none are missing, report the
    inspected contracts and evidence; a high aggregate coverage figure alone is
    not sufficient for a no-change conclusion.
@@ -40,12 +41,17 @@ The user must provide parameters in one line:
 
 ## Execution rules
 
+- Split inherent impl blocks containing multiple functions into per-function
+  impl blocks. This creates insertion points for adjacent tests and makes
+  missing per-function tests visible. Adjacency also helps keep tests with their
+  implementation during refactoring. Preserve trait impls as described in
+  `docs/internal-rules/rust-coding-guideline.md#test-placement`.
 - Place unit tests immediately after the implementation block or function they
-  verify. Split inherent impl blocks where needed; preserve trait impls as
-  described in `docs/internal-rules/rust-coding-guideline.md#test-placement`.
-- Inspect and reuse existing crate-root `test_helpers` for reusable setup; add
-  helpers there only when needed. Keep case-specific inputs and expected values
-  in the test module. Small one-off setup statements can remain in the test.
+  verify, following the mandatory placement rule in that guideline.
+- Inspect existing crate-root `test_helpers` for reusable setup. Reuse helpers
+  when they provide the appropriate minimal scope; add helpers there only when
+  needed. Keep case-specific inputs and expected values in the test module.
+  Small one-off setup statements can remain in the test.
 - Same-crate unit tests can use `crate::test_helpers`. Integration tests under
   `tests/` compile as separate crates and cannot use the library's `#[cfg(test)]`
   helpers. An interaction contract, not a call chain, defines an integration

@@ -1,7 +1,7 @@
 //! Installed functions and procedures.
 use crate::{
     ast::ObjectKind,
-    context::{ParseContext, RoutineId},
+    context::{ExtensionId, ParseContext, RoutineId},
     names::FullName,
     sem::{
         AggregateSupport, AlterFunction, AnalysisError, ArgumentBindingCollection,
@@ -308,7 +308,7 @@ impl Function {
 
     /// Explicit automatic dependencies, independent of extension membership.
     #[must_use]
-    pub fn procedure_extensions(&self) -> &[String] {
+    pub fn procedure_extensions(&self) -> &[ExtensionId] {
         self.procedure.as_ref().map_or(&[], |p| p.extensions())
     }
 
@@ -316,10 +316,8 @@ impl Function {
         self.procedure.as_deref_mut().expect("resolved procedure")
     }
 
-    pub(crate) fn depends_on_extension(&self, name: &str) -> bool {
-        self.procedure_extensions()
-            .iter()
-            .any(|extension| extension == name)
+    pub(crate) fn depends_on_extension(&self, id: ExtensionId) -> bool {
+        self.procedure_extensions().contains(&id)
     }
 
     pub(crate) fn retain_procedure_dependencies(&mut self, previous: &Self) {
@@ -328,12 +326,12 @@ impl Function {
         }
     }
 
-    pub(crate) fn add_procedure_dependency(&mut self, name: &str) {
-        self.procedure_mut().add_dependency(name);
+    pub(crate) fn add_procedure_dependency(&mut self, id: ExtensionId) {
+        self.procedure_mut().add_dependency(id);
     }
 
-    pub(crate) fn remove_procedure_dependency(&mut self, name: &str) {
-        self.procedure_mut().remove_dependency(name);
+    pub(crate) fn remove_procedure_dependency(&mut self, id: ExtensionId) {
+        self.procedure_mut().remove_dependency(id);
     }
 
     pub(crate) fn move_routine(&mut self, destination: &FullName) {

@@ -70,7 +70,7 @@ impl CatalogDependent for DependentConversion {
             return Ok(());
         };
         let member = OwnershipIdentity::Conversion(self.0);
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -200,7 +200,7 @@ mod tests {
         let default_key = parent_definition.default_key().unwrap();
         let routine = DependencyIdentity::opaque(parent_definition.callback());
         let conversion = DependencyIdentity::Conversion(parent_definition.id());
-        let extension = DependencyIdentity::Extension("conversion_probe".into());
+        let extension = test_helpers::extension_identity(&parent, "conversion_probe");
         let expected_sources = parent.direct_dependencies(&conversion);
         let expected_dependents = parent.direct_dependents(&conversion);
         assert!(
@@ -379,7 +379,7 @@ mod tests {
         let key = definition.default_key().unwrap();
         let conversion = DependencyIdentity::Conversion(definition.id());
         let routine = DependencyIdentity::opaque(definition.callback());
-        let extension = DependencyIdentity::Extension("conversion_probe".into());
+        let extension = test_helpers::extension_identity(&installed, "conversion_probe");
         let child = test_helpers::apply(
             test_helpers::schema_creation_child(installed.clone()),
             "ALTER EXTENSION conversion_probe DROP CONVERSION member;",

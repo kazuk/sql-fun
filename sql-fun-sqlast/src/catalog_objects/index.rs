@@ -1,6 +1,6 @@
 use crate::{
     catalog_objects::{Table, TablespaceId},
-    context::{ParseContext, dependency::DependencyIdentity},
+    context::{ExtensionId, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterIndex, AnalysisError, ColumnDrop, ColumnRename, ColumnRenamer, Constraint,
@@ -17,6 +17,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct Index {
     partition_parent: Option<IndexId>,
+    extensions: Vec<ExtensionId>,
     id: IndexId,
     access_method: String,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
@@ -81,6 +82,7 @@ impl Index {
     pub(crate) fn from_create_index(dto: &CreateIndex, _context: &impl ParseContext) -> Self {
         Self {
             partition_parent: dto.partition_parent().copied(),
+            extensions: Vec::new(),
             id: dto.id(),
             access_method: dto.access_method().to_owned(),
             storage_parameters: dto
@@ -103,6 +105,10 @@ impl Index {
             applied_alter_locations: Vec::new(),
             alter_history_complete: false,
         }
+    }
+
+    pub(crate) fn extension_dependencies(&self) -> &[ExtensionId] {
+        &self.extensions
     }
 
     pub(crate) fn evaluate_storage_change(
@@ -132,7 +138,14 @@ impl Index {
     }
     pub(crate) fn apply_alteration(&mut self, statement: &AlterIndex) {
         for operation in statement.operations() {
-            if let IndexAlteration::SetTablespace(reference) = operation {
+            if let IndexAlteration::ExtensionDependency(change) = operation {
+                if let Some(id) = change.extension() {
+                    self.extensions.retain(|extension| *extension != id);
+                    if !change.is_remove() {
+                        self.extensions.push(id);
+                    }
+                }
+            } else if let IndexAlteration::SetTablespace(reference) = operation {
                 if let Some(id) = reference.id() {
                     self.set_resolved_tablespace(id);
                 }
@@ -233,6 +246,7 @@ impl Index {
         copy.target.bind_table(child.id());
         copy.id = IndexId::next();
         copy.partition_parent = Some(self.id);
+        copy.extensions.clear();
         copy.resolved_tablespace = None;
         copy.applied_alter_locations.clear();
         copy.key_columns.rebind_partition(child, context)?;

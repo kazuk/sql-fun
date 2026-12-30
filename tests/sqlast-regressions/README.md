@@ -602,3 +602,8 @@ cover the documented explicit selections, including `cube@1.2` and
 `earthdistance@1.1` on PostgreSQL 17 and 18. Expectations assert the documented
 result metadata or diagnostic, including the table-sampling metadata limitation
 and successful `earth_distance` resolution with two `earth` results.
+
+Issue #662 uses `index-extension` on PostgreSQL 17–19 in both maintained
+paths. It checks index and extension lookup diagnostics and RESTRICT/CASCADE
+behavior for a constraint-backed index. Rust schema-chain tests check bound
+identities and catalog transitions.

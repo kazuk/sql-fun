@@ -1,6 +1,6 @@
 use crate::{
     ast::{ExtensionMembership as AstMembership, Name, ObjectKind},
-    context::ParseContext,
+    context::{ExtensionId, ParseContext},
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, LanguageDefinition,
@@ -31,6 +31,7 @@ pub enum ExtensionMembershipRejection {
 #[derive(Clone, Debug)]
 pub struct ExtensionMembershipChange {
     extension: String,
+    extension_id: Option<ExtensionId>,
     lookup: OwnershipLookup,
     rejection: Option<ExtensionMembershipRejection>,
     add: bool,
@@ -41,6 +42,15 @@ impl ExtensionMembershipChange {
     /// Extension named by the declaration.
     pub fn extension(&self) -> &str {
         &self.extension
+    }
+
+    /// Bound extension installation, absent after a failed lookup.
+    pub const fn extension_id(&self) -> Option<ExtensionId> {
+        self.extension_id
+    }
+
+    pub(crate) const fn bind_extension(&mut self, id: ExtensionId) {
+        self.extension_id = Some(id);
     }
 
     /// Exact identity of the existing object.
@@ -79,6 +89,9 @@ impl ExtensionMembershipChange {
     ) -> Result<Self, AnalysisError> {
         let mut change = Self {
             extension: ast.extension().to_owned(),
+            extension_id: context
+                .extension_definition(ast.extension())
+                .map(|extension| extension.id()),
             lookup: Self::resolve(ast, context)?,
             rejection: None,
             add: ast.is_add(),
@@ -93,16 +106,21 @@ impl ExtensionMembershipChange {
 
     fn validate(&self, context: &impl ParseContext) -> Option<ExtensionMembershipRejection> {
         use self::ExtensionMembershipRejection as Rejection;
-        if !context.extension_exists(&self.extension) {
+        if self.extension_id.is_none() {
             return Some(Rejection::MissingExtension);
         }
         let Some(member) = self.member() else {
             return Some(Rejection::MemberLookup);
         };
-        let current = context.extension_membership(member);
+        let current = context.extension_membership_id(member);
         if self.add {
             if let Some(existing) = current {
-                return Some(Rejection::AlreadyMember(existing.to_owned()));
+                return Some(Rejection::AlreadyMember(
+                    context
+                        .extension_name_by_id(existing)
+                        .expect("live extension identity")
+                        .to_owned(),
+                ));
             }
             if member.kind() == ObjectKind::SCHEMA
                 && context.extension_schema(&self.extension)
@@ -110,7 +128,7 @@ impl ExtensionMembershipChange {
             {
                 return Some(Rejection::ExtensionSchema);
             }
-        } else if current != Some(self.extension.as_str()) {
+        } else if current != self.extension_id {
             return Some(Rejection::NotMember);
         }
         None
@@ -451,6 +469,7 @@ impl ExtensionMembershipChange {
     ) -> Self {
         Self {
             extension: extension.to_owned(),
+            extension_id: None,
             lookup: OwnershipLookup::resolved(member),
             rejection: None,
             add: true,

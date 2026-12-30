@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Extension,
     context::{
-        ExtensionDefinition, FrozenBaseContext, NamedCatalogKind,
+        ExtensionDefinition, ExtensionId, FrozenBaseContext, NamedCatalogKind,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
         },
@@ -10,27 +10,6 @@ use crate::{
     names::FullName,
     sem::SourcePathWithSpan,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct ExtensionId(u64);
-
-impl ExtensionId {
-    fn allocate() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut current = NEXT.load(Ordering::Relaxed);
-        loop {
-            let next = current
-                .checked_add(1)
-                .expect("extension identity counter exhausted");
-            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
-                Err(observed) => current = observed,
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 struct ExtensionBinding {
     id: ExtensionId,
@@ -71,26 +50,42 @@ impl ExtensionCatalog {
     pub(in crate::context) fn get(&self, name: &str) -> Option<ExtensionDefinition<'_>> {
         let binding = self.0.get(&name.to_owned())?;
         Some(ExtensionDefinition::new(
+            binding.id,
             binding.declaration.as_ref(),
             binding.schema.as_deref(),
         ))
     }
+    pub(in crate::context) fn get_by_id(&self, id: ExtensionId) -> Option<ExtensionDefinition<'_>> {
+        let (_, binding) = self.0.by_id(id)?;
+        Some(ExtensionDefinition::new(
+            binding.id,
+            binding.declaration.as_ref(),
+            binding.schema.as_deref(),
+        ))
+    }
+
+    pub(in crate::context) fn name_by_id(&self, id: ExtensionId) -> Option<&str> {
+        self.0.by_id(id).map(|(name, _)| name.as_str())
+    }
+
     pub(in crate::context) fn create(
         &mut self,
         name: &str,
         schema: Option<&str>,
         declaration: Extension,
-    ) {
+    ) -> ExtensionId {
+        let id = ExtensionId::allocate();
         self.0.insert(
             &name.to_owned(),
             ExtensionBinding {
-                id: ExtensionId::allocate(),
+                id,
                 schema: schema.map(str::to_owned),
                 declaration: Some(declaration),
             },
         );
+        id
     }
-    pub(in crate::context) fn install(&mut self, name: &str, schema: Option<&str>) {
+    pub(in crate::context) fn install(&mut self, name: &str, schema: Option<&str>) -> ExtensionId {
         let key = name.to_owned();
         let id = self
             .0
@@ -109,11 +104,16 @@ impl ExtensionCatalog {
                 schema: schema.map(str::to_owned),
             },
         );
+        id
     }
-    pub(in crate::context) fn remove(&mut self, name: &str, source: Option<&SourcePathWithSpan>) {
-        let key = name.to_owned();
-        if let Some(binding) = self.0.get(&key) {
-            self.0.remove(&key, binding.clone(), source.cloned());
+    pub(in crate::context) fn remove_id(
+        &mut self,
+        id: ExtensionId,
+        source: Option<&SourcePathWithSpan>,
+    ) {
+        if let Some((name, binding)) = self.0.by_id(id) {
+            self.0
+                .remove(&name.clone(), binding.clone(), source.cloned());
         }
     }
     pub(in crate::context) fn list(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
@@ -136,6 +136,7 @@ mod tests {
             BaseParseContext, MutSourcePathWithSpan, ParseContext, dependency::DependencyIdentity,
         },
         sem::SourcePathWithSpan,
+        test_helpers,
         test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
@@ -231,8 +232,8 @@ mod tests {
         let name = "bundle".to_owned();
         let mut layer = postgres("CREATE SCHEMA other; CREATE EXTENSION bundle")?;
         layer.enter_extension_script(&name, Some("other"));
-        layer.register_extension_requirements(&name, &[]);
-        let target = DependencyIdentity::Extension(name.clone());
+        layer.register_extension_requirements(&name, &[])?;
+        let target = test_helpers::extension_identity(&layer, &name);
         let before = layer.catalog().dependency_targets(&target).to_vec();
         assert_eq!(before, [DependencyIdentity::Schema("other".to_owned())]);
         let id = layer.catalog().extensions.0.get(&name).unwrap().id;

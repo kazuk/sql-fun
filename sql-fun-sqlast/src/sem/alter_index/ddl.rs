@@ -10,8 +10,8 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AlterIndex, AnalysisError, IndexAlteration, IndexStorageParameter, IndexTablespaceChange,
-        OwnerSpecification,
+        AlterIndex, AnalysisError, AnalysisProblem, IndexAlteration, IndexExtensionChange,
+        IndexStorageParameter, IndexTablespaceChange, OwnerSpecification,
     },
 };
 
@@ -40,6 +40,24 @@ impl IndexAlteration {
         match ast {
             AstAlterCommand::Postgres(command) => {
                 Self::from_ast_postgres_command(command, context, target_resolved)
+            }
+            AstAlterCommand::ExtensionDependency(name, remove) => {
+                let extension = if target_resolved {
+                    let id = context.extension_definition(name).map(|value| value.id());
+                    if id.is_none() {
+                        context
+                            .report_analysis_problem(AnalysisProblem::extension_not_found(name))?;
+                    }
+                    id
+                } else {
+                    None
+                };
+                Ok(Self::ExtensionDependency(IndexExtensionChange {
+                    name: name.clone(),
+                    extension,
+                    lookup_attempted: target_resolved,
+                    remove: *remove,
+                }))
             }
             AstAlterCommand::Rename(name) => {
                 Ok(Self::Rename(FullName::from_ast_name(name)?.name().clone()))

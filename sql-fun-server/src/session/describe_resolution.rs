@@ -37,7 +37,7 @@ pub(super) enum ResolvedTarget<'a> {
     Sequence(&'a Sequence),
     Type(&'a Type),
     Index(&'a Index),
-    Extension(&'a str, ExtensionDefinition<'a>),
+    Extension(ExtensionDefinition<'a>),
     ForeignDataWrapper(ForeignDataWrapperId, &'a ForeignDataWrapper),
     ForeignServer(&'a ForeignServerBinding),
     AccessMethod(&'a AccessMethod),
@@ -124,9 +124,7 @@ fn lookup<'a>(
             global_entry(name, |name| catalog.schema_definition(name)).map(Target::Schema)
         }
         Key::Extension(name) => global_entry(name, |name| {
-            catalog
-                .extension_definition(name)
-                .map(|definition| Target::Extension(name, definition))
+            catalog.extension_definition(name).map(Target::Extension)
         }),
         Key::ForeignDataWrapper(name) => wrapper(catalog, name),
         Key::ForeignServer(name) => {

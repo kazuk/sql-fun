@@ -38,7 +38,7 @@ impl CatalogDependent for DependentSchema {
     ) -> Result<(), AnalysisError> {
         let member =
             OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(&self.0));
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -60,6 +60,7 @@ mod test_schema_removal {
             SchemaFileContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::FullName,
+        test_helpers,
         test_helpers::{apply, postgres, schema_creation_child as child},
     };
 
@@ -179,7 +180,7 @@ mod test_schema_removal {
         let parent = parent.freeze();
         let before = graph(&parent, &identities);
         let layer = child(parent.clone());
-        let owner = DependencyIdentity::Extension("bundle".into());
+        let owner = test_helpers::extension_identity(&parent, "bundle");
         let plan = DependencyDropAnalysis::default()
             .resolve(&layer, owner.clone(), true)?
             .unwrap();

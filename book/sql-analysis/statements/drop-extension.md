@@ -29,6 +29,13 @@ extension type while preserving the table and its remaining columns. When
 analysis detects a required removal it cannot apply, it rejects the whole
 statement.
 
+An index marked with `ALTER INDEX ... DEPENDS ON EXTENSION` is removed with
+the extension even under RESTRICT. If it backs a constraint that would
+otherwise remain, RESTRICT rejects the drop and CASCADE removes the constraint
+and index. A dependent attached
+partition index can be removed only when its parent index or partition table
+is removed in the same operation. See [ALTER INDEX](alter-index.md).
+
 ### Catalog coverage
 
 Schema analysis applies the removal of members such as sequences, tables,

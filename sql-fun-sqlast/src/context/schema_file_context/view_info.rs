@@ -239,7 +239,7 @@ impl SchemaFileContext {
             ObjectKind::VIEW
         };
         let member = OwnershipIdentity::named(kind, name);
-        if let Some(extension) = self.extension_membership(&member) {
+        if let Some(extension) = self.recorded_extension_membership(&member) {
             if source.blocks_extension_removal(&DependencyIdentity::View(view.id()), self) {
                 return Err(AnalysisError::unexpected_input_error(
                     "cascading to an extension-owned view is unsupported (#1197)",
@@ -604,13 +604,13 @@ impl SchemaCatalog {
         match command {
             AlterObjSubCommand::DependsOnExtension(extension) => {
                 self.register_dependency(
-                    DependencyIdentity::Extension(extension.clone()),
+                    DependencyIdentity::Extension(*extension),
                     DependentView::registration(id, DependencyKind::Owned),
                 );
             }
             AlterObjSubCommand::NoDependsOnExtension(extension) => {
                 self.unregister_dependency(
-                    &DependencyIdentity::Extension(extension.clone()),
+                    &DependencyIdentity::Extension(*extension),
                     &DependencyIdentity::View(id),
                 );
             }

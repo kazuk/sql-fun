@@ -2,7 +2,7 @@
 use crate::{
     ast::{self, FunctionOption, ObjectKind, ProcedureChange, SqlEmit, SqlWriter, VariableSetKind},
     catalog_objects::Function,
-    context::ParseContext,
+    context::{ExtensionId, ParseContext},
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, OwnershipIdentity, OwnershipLookup,
@@ -172,11 +172,15 @@ impl ProcedureAction {
         }
     }
 
-    fn validate(&self, context: &impl ParseContext) -> Option<AnalysisProblem> {
+    fn validate(
+        &self,
+        context: &impl ParseContext,
+        extension_id: Option<ExtensionId>,
+    ) -> Option<AnalysisProblem> {
         match self {
             Self::Attributes(attributes) => Self::validate_attributes(attributes),
             Self::AddDependency(name) | Self::RemoveDependency(name) => {
-                Self::validate_extension(name, context)
+                Self::validate_extension(name, extension_id)
             }
             Self::SetSchema(schema) => Self::validate_schema(schema, context),
             Self::Rename(_) => None,
@@ -196,8 +200,8 @@ impl ProcedureAction {
         None
     }
 
-    fn validate_extension(name: &str, context: &impl ParseContext) -> Option<AnalysisProblem> {
-        if context.extension_exists(name) {
+    fn validate_extension(name: &str, id: Option<ExtensionId>) -> Option<AnalysisProblem> {
+        if id.is_some() {
             None
         } else {
             Some(AnalysisProblem::extension_not_found(name))
@@ -229,11 +233,15 @@ impl ProcedureAction {
         matches!(self, Self::SetSchema(_))
     }
 
-    fn apply_to(&self, definition: &mut Function) {
+    fn apply_to(&self, definition: &mut Function, extension_id: Option<ExtensionId>) {
         match self {
             Self::Attributes(attributes) => Self::apply_attributes(attributes, definition),
-            Self::AddDependency(name) => definition.add_procedure_dependency(name),
-            Self::RemoveDependency(name) => definition.remove_procedure_dependency(name),
+            Self::AddDependency(_) => {
+                definition.add_procedure_dependency(extension_id.expect("resolved extension"))
+            }
+            Self::RemoveDependency(_) => {
+                definition.remove_procedure_dependency(extension_id.expect("resolved extension"))
+            }
             // The validated destination drives the identity change.
             Self::Rename(_) | Self::SetSchema(_) => {}
         }
@@ -251,6 +259,7 @@ impl ProcedureAction {
 pub struct AlterProcedure {
     target: OwnershipLookup,
     action: ProcedureAction,
+    extension_id: Option<ExtensionId>,
     destination: Option<FullName>,
     problem: Option<AnalysisProblem>,
     source: Option<SourcePathWithSpan>,
@@ -266,6 +275,7 @@ impl AlterProcedure {
         Self {
             target,
             action,
+            extension_id: None,
             problem,
             destination: None,
             source: source.cloned(),
@@ -308,14 +318,23 @@ impl AlterProcedure {
         )?;
         let target = request.resolve_procedure(ast.target(), context);
         let action = ProcedureAction::try_from(ast.change())?;
+        let extension_id = match &action {
+            ProcedureAction::AddDependency(name) | ProcedureAction::RemoveDependency(name) => {
+                context
+                    .extension_definition(name)
+                    .map(|extension| extension.id())
+            }
+            _ => None,
+        };
         let problem = if target.identity().is_none() {
             Some(AnalysisProblem::ownership_target(
                 target.diagnostic(context),
             ))
         } else {
-            action.validate(context)
+            action.validate(context, extension_id)
         };
         let mut statement = Self::new(target, action, problem, context.get_source_path_with_span());
+        statement.extension_id = extension_id;
         if statement.applicable() {
             statement.validate_destination(context);
         }
@@ -342,7 +361,7 @@ impl AlterProcedure {
     }
 
     pub(crate) fn apply_to(&self, definition: &mut Function) {
-        self.action.apply_to(definition);
+        self.action.apply_to(definition, self.extension_id);
         if let Some(destination) = self.destination() {
             definition.move_routine(destination);
         }

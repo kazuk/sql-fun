@@ -104,9 +104,9 @@ impl DropExtension {
             if !seen.insert(name) {
                 continue;
             }
-            if context.extension_exists(name) {
+            if let Some(extension) = context.extension_definition(name) {
                 roots.push(DependencyRegistration::extension_removal(
-                    name,
+                    extension.id(),
                     DependencyKind::Normal,
                 ));
             } else if !self.if_exists {
@@ -152,15 +152,15 @@ mod catalog_tests {
                CREATE DOMAIN public.payload AS integer;
                ALTER EXTENSION "Base.Ext" ADD DOMAIN public.payload;"#,
         )?;
-        parent.register_extension_requirements("consumer", &["Base.Ext".to_owned()]);
+        parent.register_extension_requirements("consumer", &["Base.Ext".to_owned()])?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let parent = parent.freeze();
         let name = FullName::with_schema("public", "payload");
         let member = OwnershipIdentity::named(ObjectKind::DOMAIN, &name);
         let id = parent.type_id_impl(&name).unwrap();
         let identities = [
-            DependencyIdentity::Extension("Base.Ext".to_owned()),
-            DependencyIdentity::Extension("consumer".to_owned()),
+            DependencyIdentity::Extension(parent.extension_definition("Base.Ext").unwrap().id()),
+            DependencyIdentity::Extension(parent.extension_definition("consumer").unwrap().id()),
             DependencyIdentity::named_type(TypeReference::bound(id, false)),
         ];
 
@@ -235,7 +235,9 @@ mod catalog_tests {
         let calls = Arc::new(AtomicUsize::new(0));
         for (extension, supported) in [("first", true), ("second", false)] {
             context.register_dependency(
-                DependencyIdentity::Extension(extension.to_owned()),
+                DependencyIdentity::Extension(
+                    context.extension_definition(extension).unwrap().id(),
+                ),
                 DependencyRegistration::new(
                     DependencyIdentity::Relation(FullName::with_schema("public", extension)),
                     DependencyKind::Normal,
@@ -266,7 +268,8 @@ mod catalog_tests {
         assert!(context.problems().is_empty());
         assert_eq!(calls.load(Ordering::Relaxed), 0);
         for name in ["first", "second"] {
-            let identity = DependencyIdentity::Extension(name.to_owned());
+            let identity =
+                DependencyIdentity::Extension(context.extension_definition(name).unwrap().id());
             assert!(context.extension_exists(name));
             assert_eq!(
                 context.registered_dependents(&identity).len(),

@@ -62,7 +62,22 @@ owner cannot be determined, analysis reports a diagnostic and applies no move.
 Offline analysis does not acquire locks for `NOWAIT`, check live database
 permissions, or move physical files.
 
-Extension dependencies and `ATTACH PARTITION` remain unimplemented.
+## Extension dependencies
+
+`ALTER INDEX name DEPENDS ON EXTENSION extension_name` records an automatic
+dependency on an installed extension. `NO DEPENDS ON EXTENSION` removes it.
+Both names must resolve, and repeating either operation succeeds. An ordinary
+index can still be dropped independently. Later index changes preserve the
+dependency.
+
+Dropping the extension also removes an ordinary dependent index, even with
+`RESTRICT`. When the index backs a constraint that would otherwise remain,
+`RESTRICT` rejects the extension drop; `CASCADE` removes the constraint and
+its index. An attached partition
+index cannot be removed independently of both its parent index and its owning
+partition table. See [DROP EXTENSION](drop-extension.md).
+
+`ATTACH PARTITION` remains unimplemented ([#660](https://github.com/kazuk/sql-fun/issues/660)).
 
 ## Dialect and engine-specific behavior
 

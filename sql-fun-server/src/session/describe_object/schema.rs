@@ -9,7 +9,7 @@ use ::sql_fun_server_api::payloads::{
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
     catalog_objects::Schema,
-    context::{BaseParseContext, dependency::DependencyIdentity},
+    context::{BaseParseContext, ExtensionId, dependency::DependencyIdentity},
     names::FullName,
     sem::OwnershipIdentity,
 };
@@ -18,7 +18,7 @@ pub(super) struct SchemaTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     schema: &'a Schema,
     name: &'a str,
-    extension: Option<&'a str>,
+    extension: Option<ExtensionId>,
 }
 
 impl<'a> SchemaTarget<'a> {
@@ -32,7 +32,7 @@ impl<'a> SchemaTarget<'a> {
             catalog,
             schema,
             name: name.name().as_str(),
-            extension: catalog.extension_membership(&member),
+            extension: catalog.extension_membership_id(&member),
         }
     }
 }
@@ -61,12 +61,17 @@ impl DescribeTarget for SchemaTarget<'_> {
             .iter()
             .map(privilege::declaration)
             .collect();
+        let extension = if let Some(id) = self.extension {
+            self.catalog.extension_name_by_id(id).map(str::to_owned)
+        } else {
+            None
+        };
         Ok(DescribeMetadata::Present(DescribeSchemaAttributes::new(
             self.name.to_owned(),
             owner,
             privileges,
             self.catalog.schema_comment(self.name).map(str::to_owned),
-            self.extension.map(str::to_owned),
+            extension,
         )))
     }
 
@@ -76,10 +81,10 @@ impl DescribeTarget for SchemaTarget<'_> {
 
     // The dependency graph has no schema endpoint. Membership is retained separately.
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let Some(name) = self.extension else {
+        let Some(id) = self.extension else {
             return DescribeMetadata::NotRetained;
         };
-        let extension = DependencyIdentity::Extension(name.to_owned());
+        let extension = DependencyIdentity::Extension(id);
         retained_subset(reference(self.catalog, &extension).into_iter().collect())
     }
 

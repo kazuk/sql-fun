@@ -104,7 +104,7 @@ impl SchemaCatalog {
             ObjectKind::TYPE
         };
         let member = OwnershipIdentity::named(kind, &name);
-        if let Some(extension) = self.extension_membership(&member) {
+        if let Some(extension) = self.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, self.source.as_ref());
             self.apply_extension_membership(&change);

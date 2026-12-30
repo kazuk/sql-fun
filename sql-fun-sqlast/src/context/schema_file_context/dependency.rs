@@ -18,8 +18,8 @@ use crate::{
     ast::ObjectKind,
     catalog_objects::{Index, Rule, Table, Type},
     context::{
-        BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, OwnershipInfoRead,
-        ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
+        BaseParseContext, ConflictInfoRead, ExtensionId, ExtensionInfoRead, IndexInfoRead,
+        OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyEdge, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -56,17 +56,41 @@ pub use self::{
     dependent_operator::DependentOperator,
     dependent_operator_class::DependentOperatorClass,
     dependent_operator_family::{DependentOperatorFamily, DependentOperatorFamilySortMembers},
-    dependent_table_constraint::OwnedIndex,
+    dependent_table_constraint::{OwnedIndex, index_dependency_registration},
     foreign_key_identity::{ForeignKeyIdentity, PendingSqliteForeignKeys},
 };
 
 impl SchemaFileContext {
-    pub(crate) fn remove_extension(&mut self, name: &str, source: Option<&SourcePathWithSpan>) {
-        self.inner.catalog.extensions.remove(name, source);
+    pub(crate) fn remove_extension(
+        &mut self,
+        id: ExtensionId,
+        source: Option<&SourcePathWithSpan>,
+    ) {
+        self.inner.catalog.extensions.remove_id(id, source);
     }
 
-    pub(crate) fn register_extension_requirements(&mut self, name: &str, requires: &[String]) {
-        let action = DependencyRegistration::extension_removal(name, DependencyKind::Normal);
+    pub(crate) fn register_extension_requirements(
+        &mut self,
+        name: &str,
+        requires: &[String],
+    ) -> Result<(), AnalysisError> {
+        let id = self
+            .extension_definition(name)
+            .ok_or_else(|| AnalysisError::unexpected_input_error("installed extension missing"))?
+            .id();
+        let requirements = requires
+            .iter()
+            .map(|required| {
+                self.extension_definition(required)
+                    .map(|extension| extension.id())
+                    .ok_or_else(|| {
+                        AnalysisError::unexpected_input_error(&format!(
+                            "required extension {required:?} is not installed"
+                        ))
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let action = DependencyRegistration::extension_removal(id, DependencyKind::Normal);
         self.inner
             .catalog
             .clear_dependency_sources_matching(action.dependent(), |kind| {
@@ -75,13 +99,11 @@ impl SchemaFileContext {
         let schema = self.extension_schema(name).map(str::to_owned);
         self.inner
             .catalog
-            .register_installation_schema(name, schema.as_deref());
-        for requirement in requires {
-            self.register_dependency(
-                DependencyIdentity::Extension(requirement.clone()),
-                action.clone(),
-            );
+            .register_installation_schema(id, schema.as_deref());
+        for requirement in requirements {
+            self.register_dependency(DependencyIdentity::Extension(requirement), action.clone());
         }
+        Ok(())
     }
 
     pub(super) fn update_extension_dependencies(&mut self, change: &ExtensionMembershipChange) {
@@ -91,14 +113,17 @@ impl SchemaFileContext {
         let Some(action) = self.member_dependency(member) else {
             return;
         };
-        let owner = DependencyIdentity::Extension(change.extension().to_owned());
+        let extension_id = change
+            .extension_id()
+            .expect("applicable membership extension");
+        let owner = DependencyIdentity::Extension(extension_id);
         let dependent = action.dependent().clone();
         if change.is_add() {
             self.register_dependency(owner, action);
             self.register_dependency(
                 dependent,
                 DependencyRegistration::extension_removal(
-                    change.extension(),
+                    extension_id,
                     DependencyKind::ExtensionOwner,
                 ),
             );
@@ -110,7 +135,7 @@ impl SchemaFileContext {
             if member.kind() == ObjectKind::PROCEDURE
                 && self
                     .exact_routine_definition(member)
-                    .is_some_and(|routine| routine.depends_on_extension(change.extension()))
+                    .is_some_and(|routine| routine.depends_on_extension(extension_id))
             {
                 self.register_dependency(owner, DependentRoutine::automatic_dependency(member));
             }

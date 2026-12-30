@@ -14,7 +14,10 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{AlterRelation as AstAlterRelation, Dialect, Statement, StatementNode},
     catalog_objects::{Table, TablespaceId, View},
-    context::{AlterTableApplicationError, GetSourcePathWithSpan, dependency::DependencyIdentity},
+    context::{
+        AlterTableApplicationError, ExtensionId, GetSourcePathWithSpan,
+        dependency::DependencyIdentity,
+    },
     names::{ColumnName, FullName, TableName},
     sem::{
         ActivationChange, ActivationOutcome, AlterColumnAttributes, AlterColumnDefinition,
@@ -1062,9 +1065,9 @@ pub enum AlterObjSubCommand {
     /// Materialized view column storage strategy.
     ColumnStorage(ColumnName, String),
     /// Register an automatic extension dependency.
-    DependsOnExtension(String),
+    DependsOnExtension(ExtensionId),
     /// Remove an automatic extension dependency.
-    NoDependsOnExtension(String),
+    NoDependsOnExtension(ExtensionId),
     /// Materialized view column compression method.
     ColumnCompression(ColumnName, String),
 

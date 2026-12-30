@@ -57,8 +57,8 @@ impl DropSequenceTarget {
             return DropSequenceLookup::Missing;
         };
         let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, name);
-        if let Some(extension) = context.extension_membership(&member)
-            && context.active_extension() != Some(extension)
+        if let Some(extension) = context.extension_membership_id(&member)
+            && context.active_extension_id() != Some(extension)
         {
             return DropSequenceLookup::ExtensionMember(name.clone());
         }

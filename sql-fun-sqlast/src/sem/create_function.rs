@@ -5,7 +5,7 @@ pub use self::aggregate::AggregateSupport;
 use crate::{
     ast::ObjectKind,
     catalog_objects::BuiltinFunctionProperties,
-    context::TypeId,
+    context::{ExtensionId, TypeId},
     names::FullName,
     sem::{
         AnalysisError, ColumnCollection, FunctionOverloadCollection, FunctionVolatility,
@@ -19,7 +19,7 @@ use crate::{
 pub(crate) struct ProcedureMetadata {
     security_definer: bool,
     settings: std::collections::BTreeMap<String, ProcedureSetting>,
-    extensions: Vec<String>,
+    extensions: Vec<ExtensionId>,
 }
 
 impl ProcedureMetadata {
@@ -29,18 +29,18 @@ impl ProcedureMetadata {
     pub(crate) fn setting(&self, name: &str) -> Option<&ProcedureSetting> {
         self.settings.get(&name.to_ascii_lowercase())
     }
-    pub(crate) fn extensions(&self) -> &[String] {
+    pub(crate) fn extensions(&self) -> &[ExtensionId] {
         &self.extensions
     }
     pub(crate) fn retain_dependencies(&mut self, previous: &Self) {
         self.extensions.clone_from(&previous.extensions);
     }
-    pub(crate) fn add_dependency(&mut self, name: &str) {
-        self.remove_dependency(name);
-        self.extensions.push(name.to_owned());
+    pub(crate) fn add_dependency(&mut self, id: ExtensionId) {
+        self.remove_dependency(id);
+        self.extensions.push(id);
     }
-    pub(crate) fn remove_dependency(&mut self, name: &str) {
-        self.extensions.retain(|extension| extension != name);
+    pub(crate) fn remove_dependency(&mut self, id: ExtensionId) {
+        self.extensions.retain(|extension| *extension != id);
     }
     pub(crate) const fn set_procedure_security_definer(&mut self, enabled: bool) {
         self.security_definer = enabled;

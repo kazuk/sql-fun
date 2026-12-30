@@ -60,12 +60,15 @@ impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
             &new,
         );
         let member = OwnershipIdentity::named(ObjectKind::EVENT_TRIGGER, &new);
-        if let Some(extension) = self.extension_membership(&member) {
-            let change = ExtensionMembershipChange::created(
+        if let Some(extension) = self.recorded_extension_membership(&member) {
+            let mut change = ExtensionMembershipChange::created(
                 extension,
                 &member,
                 self.inner.catalog.source.as_ref(),
             );
+            if let Some(id) = self.extension_membership_id(&member) {
+                change.bind_extension(id);
+            }
             self.update_extension_dependencies(&change);
         }
         Ok(())
@@ -121,7 +124,7 @@ impl CatalogDependent for DependentEventTrigger {
             ObjectKind::EVENT_TRIGGER,
             &FullName::from_local_name(&self.0),
         );
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -181,7 +184,7 @@ mod test_event_trigger_removal {
         assert!(after.direct_dependents(&routine).is_empty());
         assert!(
             after
-                .direct_dependents(&DependencyIdentity::Extension("ext".into()))
+                .direct_dependents(&test_helpers::extension_identity(after, "ext"))
                 .is_empty()
         );
         Ok(())
@@ -358,7 +361,7 @@ mod test_event_trigger_removal {
             );
         }
         let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback));
-        let extension = DependencyIdentity::Extension("ext".into());
+        let extension = test_helpers::extension_identity(&snapshot, "ext");
         for source in [&routine, &extension] {
             assert_eq!(
                 rejected.direct_dependents(source),
@@ -390,7 +393,7 @@ mod test_event_trigger_removal {
         )?;
         assert!(script.problems().is_empty(), "{:?}", script.problems());
         let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback.clone()));
-        let owner = DependencyIdentity::Extension("ext".into());
+        let owner = test_helpers::extension_identity(&script, "ext");
         let rejected_member = OwnershipIdentity::named(
             ObjectKind::EVENT_TRIGGER,
             &FullName::from_local_name("rejected_trigger"),
@@ -542,7 +545,7 @@ mod test_event_trigger_removal {
             &FullName::from_local_name("rejected"),
         );
         let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback));
-        let owner = DependencyIdentity::Extension("ext".into());
+        let owner = test_helpers::extension_identity(&parent, "ext");
         let kept = OwnershipIdentity::named(
             ObjectKind::EVENT_TRIGGER,
             &FullName::from_local_name("kept"),

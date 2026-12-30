@@ -72,13 +72,13 @@ use crate::{
         Table, Trigger, View,
     },
     context::{
-        BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
-        ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
-        InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole, MappingCatalog,
-        MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead,
-        OperatorRegistration, OperatorSignatureVisitor, OwnershipInfoRead, ParameterTypeHints,
-        ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead, ServerCatalog,
-        SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
+        BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionId,
+        ExtensionInfoRead, ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt,
+        IndexInfoRead, InternalTriggerGenerator, InternalTriggerIdentity, InternalTriggerRole,
+        MappingCatalog, MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead,
+        OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor, OwnershipInfoRead,
+        ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
+        ServerCatalog, SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
         TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
@@ -190,6 +190,7 @@ struct SchemaFileContextInner {
     lint_configuration: ::sql_fun_core::LintConfigurations,
     catalog: WritableCatalog,
     active_extension: Option<String>,
+    active_extension_id: Option<ExtensionId>,
     builtin_snapshot: bool,
     statement_span: StringSpan,
     source_access_service: Option<Box<dyn SourceAccessService>>,
@@ -308,6 +309,7 @@ impl SchemaFileContext {
                 lint_configuration: Default::default(),
                 statement_span: StringSpan::default(),
                 active_extension: None,
+                active_extension_id: None,
                 builtin_snapshot: false,
                 source_access_service: None,
                 diagnostic_source: None,
@@ -799,7 +801,7 @@ impl SchemaFileContext {
         source: Option<&SourcePathWithSpan>,
     ) {
         let member = OwnershipIdentity::OperatorClass(id);
-        if let Some(extension) = self.extension_membership(&member) {
+        if let Some(extension) = self.recorded_extension_membership(&member) {
             let change = ExtensionMembershipChange::removed(extension, &member, source);
             self.inner.catalog.apply_extension_membership(&change);
         }
@@ -816,7 +818,7 @@ impl SchemaFileContext {
     ) -> Result<(), AnalysisError> {
         self.inner.catalog.operators.remove(identity, source)?;
         if let Some(member) = identity.extension_member()
-            && let Some(extension) = self.extension_membership(&member)
+            && let Some(extension) = self.recorded_extension_membership(&member)
         {
             let change = ExtensionMembershipChange::removed(
                 extension,
@@ -2789,6 +2791,10 @@ impl ParseContext for SchemaFileContext {
         self.inner.active_extension.as_deref()
     }
 
+    fn active_extension_id(&self) -> Option<ExtensionId> {
+        self.inner.active_extension_id
+    }
+
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
         &self.inner.lint_configuration
     }
@@ -2832,6 +2838,12 @@ impl ParseContext for SchemaFileContext {
             .insert_role(role.name(), &installed);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
+        if change
+            .extension_id()
+            .is_some_and(|id| self.extension_definition_by_id(id).is_none())
+        {
+            return;
+        }
         if let Some(OwnershipIdentity::ForeignDataWrapper(id)) = change.member()
             && self
                 .inner
@@ -2951,13 +2963,14 @@ impl ParseContext for SchemaFileContext {
             return Ok(self);
         }
         let extension = Extension::from_create_extension(create_extension, &self);
-        self.inner
+        let id = self
+            .inner
             .catalog
             .extensions
             .create(name, create_extension.schema(), extension);
         self.inner
             .catalog
-            .register_installation_schema(name, create_extension.schema());
+            .register_installation_schema(id, create_extension.schema());
         Ok(self)
     }
 
@@ -3045,8 +3058,11 @@ impl ParseContext for SchemaFileContext {
             let original = target
                 .index_name()
                 .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            let id = target.index_id().ok_or_else(|| {
+                AnalysisError::unexpected_input_error("applicable index identity")
+            })?;
             let mut replacement = self
-                .get_index_impl(original)
+                .get_index_by_id(id)
                 .ok_or_else(|| {
                     AnalysisError::unexpected_input_error("applicable index definition")
                 })?

@@ -4,6 +4,7 @@ mod tests;
 
 use crate::{
     catalog_objects::{Index, TablespaceId, TablespaceMember},
+    context::ExtensionId,
     names::{ConstraintName, FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, CreateIndex, IndexId, IndexStorageValue, Kind, OwnerMatch,
@@ -19,6 +20,7 @@ use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
 pub struct IndexTarget {
     requested: FullName,
     identity: Option<FullName>,
+    index_id: Option<IndexId>,
     kind: Option<Kind>,
 }
 impl IndexTarget {
@@ -31,9 +33,17 @@ impl IndexTarget {
             Some((name, kind)) => (Some(name), Some(kind)),
             None => (None, None),
         };
+        let index_id = if let Some(name) = &identity
+            && kind == Some(Kind::index())
+        {
+            context.get_index_impl(name).map(Index::id)
+        } else {
+            None
+        };
         Self {
             requested: requested.clone(),
             identity,
+            index_id,
             kind,
         }
     }
@@ -56,6 +66,10 @@ impl IndexTarget {
         } else {
             None
         }
+    }
+    /// Bound index identity.
+    pub const fn index_id(&self) -> Option<IndexId> {
+        self.index_id
     }
     /// Whether no relation was found.
     pub const fn is_missing(&self) -> bool {
@@ -282,6 +296,36 @@ pub enum IndexAlteration {
     Rename(LocalName),
     /// Move the index to a requested tablespace.
     SetTablespace(IndexTablespaceChange),
+    /// Add or remove an automatic extension dependency.
+    ExtensionDependency(IndexExtensionChange),
+}
+
+/// Bound automatic extension dependency change.
+#[derive(Clone, Debug)]
+pub struct IndexExtensionChange {
+    name: String,
+    extension: Option<ExtensionId>,
+    lookup_attempted: bool,
+    remove: bool,
+}
+
+impl IndexExtensionChange {
+    /// Requested extension name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Resolved installation identity, absent if lookup did not succeed.
+    pub const fn extension(&self) -> Option<ExtensionId> {
+        self.extension
+    }
+    /// Whether the extension lookup was attempted.
+    pub const fn lookup_attempted(&self) -> bool {
+        self.lookup_attempted
+    }
+    /// Whether to remove the dependency.
+    pub const fn is_remove(&self) -> bool {
+        self.remove
+    }
 }
 
 /// Requested index placement and its lookup, if the target was eligible.
@@ -392,7 +436,7 @@ impl IndexAlteration {
         match self {
             Self::Storage(change) => change.evaluate(index),
             Self::Statistics(change) => change.evaluate(index),
-            Self::SetTablespace(_) => Vec::new(),
+            Self::SetTablespace(_) | Self::ExtensionDependency(_) => Vec::new(),
             Self::Rename(_) => unreachable!("standalone rename"),
         }
     }
@@ -543,6 +587,9 @@ impl AlterIndex {
             for operation in &mut operations {
                 if let IndexAlteration::SetTablespace(change) = operation {
                     applicable &= change.id().is_some();
+                }
+                if let IndexAlteration::ExtensionDependency(change) = operation {
+                    applicable &= change.extension().is_some();
                 }
                 for problem in operation.evaluate(index) {
                     applicable &= problem.is_warning();

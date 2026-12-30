@@ -363,6 +363,14 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().extension_definition(name)
             }
 
+            fn extension_definition_by_id(&self, id: crate::context::ExtensionId) -> Option<crate::context::ExtensionDefinition<'_>> {
+                self.$catalog().extension_definition_by_id(id)
+            }
+
+            fn extension_name_by_id(&self, id: crate::context::ExtensionId) -> Option<&str> {
+                self.$catalog().extension_name_by_id(id)
+            }
+
             fn extension_schema(&self, name: &str) -> Option<&str> {
                 self.$catalog().extension_schema(name)
             }

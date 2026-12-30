@@ -3,7 +3,8 @@
 use crate::{
     catalog_objects::{AccessMethod, OperatorFamily, Table, TablespaceId},
     context::{
-        BaseParseContext, ForeignDataWrapperId, ForeignServerId, ParseContext, SchemaFileContext,
+        BaseParseContext, ExtensionId, ForeignDataWrapperId, ForeignServerId, ParseContext,
+        SchemaFileContext,
     },
     identifier::CanonicalIdentifier,
     names::{ColumnName, ConstraintName, FullName},
@@ -53,7 +54,7 @@ pub enum DependencyIdentity {
     /// An exact PostgreSQL namespace.
     Schema(String),
     /// An installed database extension.
-    Extension(String),
+    Extension(ExtensionId),
     /// A relation identified by its canonical name.
     Relation(FullName),
     /// A bound table.
@@ -366,8 +367,8 @@ impl DependencyIdentity {
     pub(crate) fn routine(identity: &Arc<OwnershipIdentity>) -> Self {
         Self::Routine(identity.clone())
     }
-    pub(crate) fn extension(name: &str) -> Self {
-        Self::Extension(name.to_owned())
+    pub(crate) const fn extension(id: ExtensionId) -> Self {
+        Self::Extension(id)
     }
 
     /// Construct an unresolved dependency key from written identifier components.
@@ -474,7 +475,7 @@ impl DependencyIdentity {
     }
 
     fn is_active_extension(&self, context: &impl ParseContext) -> bool {
-        matches!(self, Self::Extension(name) if context.active_extension() == Some(name))
+        matches!(self, Self::Extension(id) if context.active_extension_id() == Some(*id))
     }
 
     pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
@@ -525,10 +526,12 @@ impl DependencyIdentity {
                         .into(),
                 );
             }
-            Self::Schema(name)
-            | Self::Extension(name)
-            | Self::AccessMethod(name)
-            | Self::EventTrigger(name) => {
+            Self::Extension(id) => {
+                return Some(
+                    (&FullName::from_local_name(context.extension_name_by_id(*id)?)).into(),
+                );
+            }
+            Self::Schema(name) | Self::AccessMethod(name) | Self::EventTrigger(name) => {
                 return Some((&FullName::from_local_name(name)).into());
             }
             Self::ForeignServer(id) => {
@@ -1083,7 +1086,7 @@ pub struct DependencyRegistration {
 }
 
 #[derive(Debug)]
-struct DependentExtension(String);
+struct DependentExtension(ExtensionId);
 
 impl CatalogDependent for DependentExtension {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -1095,17 +1098,17 @@ impl CatalogDependent for DependentExtension {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.remove_extension(&self.0, source.source_span());
+        context.remove_extension(self.0, source.source_span());
         Ok(())
     }
 }
 
 impl DependencyRegistration {
-    pub(crate) fn extension_removal(name: &str, kind: DependencyKind) -> Self {
+    pub(crate) fn extension_removal(id: ExtensionId, kind: DependencyKind) -> Self {
         Self::new(
-            DependencyIdentity::Extension(name.to_owned()),
+            DependencyIdentity::Extension(id),
             kind,
-            Arc::new(DependentExtension(name.to_owned())),
+            Arc::new(DependentExtension(id)),
         )
     }
 
@@ -1204,7 +1207,10 @@ impl DependencyRegistration {
 #[cfg(test)]
 mod constraint_registration_tests {
     use crate::{
-        context::dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
+        context::{
+            ExtensionId,
+            dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
+        },
         sem::TableId,
     };
     use std::sync::Arc;
@@ -1214,8 +1220,11 @@ mod constraint_registration_tests {
         let table = TableId::for_test(1);
         let old = DependencyIdentity::Constraint(table, "old".into());
         let new = DependencyIdentity::Constraint(table, "new".into());
-        let edge = DependencyRegistration::extension_removal("ext", DependencyKind::Normal)
-            .with_dependent(old.clone());
+        let edge = DependencyRegistration::extension_removal(
+            ExtensionId::allocate(),
+            DependencyKind::Normal,
+        )
+        .with_dependent(old.clone());
         let external = DependencyIdentity::Table(table);
         let retained = edge
             .clone()
@@ -1483,6 +1492,27 @@ impl DependencyDropAnalysis {
                     .ordered;
             }
         }
+        for identity in targets
+            .iter()
+            .chain(plan.ordered.iter().map(DependencyRegistration::dependent))
+        {
+            let DependencyIdentity::Index(id) = identity else {
+                continue;
+            };
+            let Some(index) = context.get_index_by_id(*id) else {
+                continue;
+            };
+            let Some(parent) = index.partition_parent() else {
+                continue;
+            };
+            let parent = DependencyIdentity::Index(*parent);
+            let table_removed = index.target().table_id().is_some_and(|id| {
+                self.is_scheduled_for_removal(&DependencyIdentity::Table(id), &plan.visited)
+            });
+            if !table_removed && !self.is_scheduled_for_removal(&parent, &plan.visited) {
+                return Ok(Err(parent));
+            }
+        }
         self.removed.extend(plan.visited);
         Ok(Ok(plan.ordered))
     }
@@ -1636,7 +1666,7 @@ mod registered_root_tests {
 
     use crate::{
         context::{
-            AccessMethodInfoRead, BaseParseContext, SchemaFileContext,
+            AccessMethodInfoRead, BaseParseContext, ExtensionId, SchemaFileContext,
             dependency::{
                 CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
                 DependencyRegistration, DependencyRemovalSource,
@@ -1715,9 +1745,13 @@ mod registered_root_tests {
 
         let mut context = postgres("")?;
         let calls = Arc::new(Mutex::new(Vec::new()));
+        let ids: std::collections::HashMap<_, _> = ["a", "b", "c", "member"]
+            .into_iter()
+            .map(|name| (name, ExtensionId::allocate()))
+            .collect();
         let registration = |name, kind| {
             DependencyRegistration::new(
-                DependencyIdentity::Extension(String::from(name)),
+                DependencyIdentity::Extension(ids[name]),
                 kind,
                 Arc::new(RecordRemoval(name, calls.clone())),
             )
@@ -1729,7 +1763,7 @@ mod registered_root_tests {
             ("c", "member", DependencyKind::ExtensionMember),
         ] {
             context.register_dependency(
-                DependencyIdentity::Extension(target.to_owned()),
+                DependencyIdentity::Extension(ids[target]),
                 registration(dependent, kind),
             );
         }

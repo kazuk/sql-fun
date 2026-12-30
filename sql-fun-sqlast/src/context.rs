@@ -64,7 +64,7 @@ pub use self::{
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite, RoutineId},
     index_info::IndexInfoRead,
-    object_info::{ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead},
+    object_info::{ExtensionDefinition, ExtensionId, ExtensionInfoRead, ObjectInfoRead},
     operator_family_info::{
         OperatorFamilyInfoRead, OperatorFamilyInfoWrite, OperatorRegistration, SearchRegistration,
     },
@@ -323,6 +323,11 @@ where
 
     /// Extension whose installation or update script is being analyzed, if any.
     fn active_extension(&self) -> Option<&str> {
+        None
+    }
+
+    /// Identity of the extension whose installation script is active.
+    fn active_extension_id(&self) -> Option<ExtensionId> {
         None
     }
 

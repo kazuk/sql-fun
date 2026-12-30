@@ -591,3 +591,338 @@ fn rename_moves_the_first_visible_index_within_its_schema() -> testresult::TestR
     );
     Ok(())
 }
+
+#[test]
+fn extension_dependency_survives_updates_and_controls_extension_drop() -> testresult::TestResult {
+    use crate::context::{ExtensionInfoRead, TableInfoRead};
+
+    let context = test_helpers::postgres(
+        "CREATE EXTENSION bundle; CREATE TABLE items (id integer); CREATE INDEX idx ON items(id);",
+    )?;
+    let initial_id = context.extension_definition("bundle").unwrap().id();
+    let context = test_helpers::apply(
+        context,
+        "ALTER INDEX idx DEPENDS ON EXTENSION bundle;
+         ALTER INDEX idx DEPENDS ON EXTENSION bundle;
+         ALTER INDEX idx SET (fillfactor=80);
+         ALTER INDEX idx RENAME TO renamed;",
+    )?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    let parent = context.freeze();
+    let dropped = test_helpers::apply(
+        test_helpers::schema_creation_child(parent.clone()),
+        "DROP EXTENSION bundle RESTRICT; CREATE EXTENSION bundle;",
+    )?;
+    assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+    assert!(
+        dropped
+            .get_index_impl(&FullName::with_schema("public", "renamed"))
+            .is_none()
+    );
+    assert!(
+        dropped
+            .get_table_impl(&FullName::with_schema("public", "items"))
+            .is_some()
+    );
+    assert_ne!(
+        dropped.extension_definition("bundle").unwrap().id(),
+        initial_id
+    );
+    assert!(
+        parent
+            .get_index_impl(&FullName::with_schema("public", "renamed"))
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn extension_dependency_on_constraint_index_requires_cascade() -> testresult::TestResult {
+    use crate::context::{ExtensionInfoRead, TableInfoRead};
+
+    let context = test_helpers::postgres(
+        "CREATE EXTENSION bundle; CREATE TABLE items (id integer CONSTRAINT items_pkey PRIMARY KEY);
+         ALTER INDEX items_pkey DEPENDS ON EXTENSION bundle;",
+    )?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    let parent = context.freeze();
+    let rejected = test_helpers::apply(
+        test_helpers::schema_creation_child(parent.clone()),
+        "DROP EXTENSION bundle RESTRICT;",
+    )?;
+    assert_eq!(rejected.problems().len(), 1);
+    assert!(rejected.extension_exists("bundle"));
+    assert!(
+        rejected
+            .get_index_impl(&FullName::with_schema("public", "items_pkey"))
+            .is_some()
+    );
+    let dropped = test_helpers::apply(
+        test_helpers::schema_creation_child(parent),
+        "DROP EXTENSION bundle CASCADE;",
+    )?;
+    assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+    assert!(
+        dropped
+            .get_index_impl(&FullName::with_schema("public", "items_pkey"))
+            .is_none()
+    );
+    assert!(
+        dropped
+            .get_table_impl(&FullName::with_schema("public", "items"))
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn partition_index_removal_checks_all_scheduled_owners() -> testresult::TestResult {
+    use crate::context::ExtensionInfoRead;
+
+    let context = test_helpers::postgres(
+        "CREATE EXTENSION bundle;
+         CREATE TABLE p (id integer) PARTITION BY RANGE (id);
+         CREATE INDEX pi ON p(id);
+         CREATE TABLE c (id integer);
+         ALTER TABLE p ATTACH PARTITION c FOR VALUES FROM (0) TO (10);
+         ALTER INDEX c_id_idx DEPENDS ON EXTENSION bundle;",
+    )?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    let parent = context.freeze();
+    for behavior in ["RESTRICT", "CASCADE"] {
+        let rejected = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            &format!("DROP EXTENSION bundle {behavior};"),
+        )?;
+        assert_eq!(rejected.problems().len(), 1);
+        assert!(rejected.extension_exists("bundle"));
+        assert!(
+            rejected
+                .get_index_impl(&FullName::with_schema("public", "c_id_idx"))
+                .is_some()
+        );
+    }
+    let allowed = test_helpers::apply(
+        test_helpers::schema_creation_child(parent.clone()),
+        "ALTER INDEX pi DEPENDS ON EXTENSION bundle; DROP EXTENSION bundle RESTRICT;",
+    )?;
+    assert!(allowed.problems().is_empty(), "{:?}", allowed.problems());
+    assert!(
+        allowed
+            .get_index_impl(&FullName::with_schema("public", "pi"))
+            .is_none()
+    );
+    assert!(
+        allowed
+            .get_index_impl(&FullName::with_schema("public", "c_id_idx"))
+            .is_none()
+    );
+    let both_indexes = test_helpers::apply(
+        test_helpers::schema_creation_child(parent.clone()),
+        "DROP INDEX c_id_idx, pi;",
+    )?;
+    assert!(
+        both_indexes.problems().is_empty(),
+        "{:?}",
+        both_indexes.problems()
+    );
+    assert!(
+        both_indexes
+            .get_index_impl(&FullName::with_schema("public", "c_id_idx"))
+            .is_none()
+    );
+    let table_drop = test_helpers::apply(
+        test_helpers::schema_creation_child(parent),
+        "DROP TABLE c; DROP EXTENSION bundle;",
+    )?;
+    assert!(
+        table_drop.problems().is_empty(),
+        "{:?}",
+        table_drop.problems()
+    );
+    assert!(
+        table_drop
+            .get_index_impl(&FullName::with_schema("public", "pi"))
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn extension_dependency_removal_and_failed_lookup_preserve_catalog() -> testresult::TestResult {
+    use crate::{context::ExtensionInfoRead, sem::IndexAlteration};
+
+    let context = test_helpers::postgres(
+        "CREATE EXTENSION bundle; CREATE EXTENSION other;
+         CREATE TABLE items (id integer); CREATE INDEX idx ON items(id);",
+    )?;
+    let id = context.extension_definition("bundle").unwrap().id();
+    let result = test_helpers::alter_index_statement(
+        context,
+        "ALTER INDEX idx DEPENDS ON EXTENSION bundle",
+    )?;
+    let statement = result.ast().as_alter_index().unwrap();
+    assert!(statement.is_applicable());
+    assert!(statement.target().unwrap().index_id().is_some());
+    let [IndexAlteration::ExtensionDependency(change)] = statement.operations() else {
+        panic!("expected extension dependency");
+    };
+    assert_eq!(change.extension(), Some(id));
+    let result = test_helpers::alter_index_statement(
+        result.into_context(),
+        "ALTER INDEX idx NO DEPENDS ON EXTENSION missing",
+    )?;
+    assert!(!result.ast().as_alter_index().unwrap().is_applicable());
+    assert_eq!(
+        result.context().problems().last().unwrap().code(),
+        "extension_not_found"
+    );
+    let context = test_helpers::apply(
+        result.into_context(),
+        "ALTER INDEX idx NO DEPENDS ON EXTENSION bundle;
+         ALTER INDEX idx NO DEPENDS ON EXTENSION bundle;
+         DROP EXTENSION bundle;",
+    )?;
+    assert!(
+        context
+            .get_index_impl(&FullName::with_schema("public", "idx"))
+            .is_some()
+    );
+    assert!(context.extension_exists("other"));
+    Ok(())
+}
+
+#[test]
+fn multiple_extensions_bind_the_selected_quoted_index() -> testresult::TestResult {
+    use crate::context::ExtensionInfoRead;
+
+    let mut context = test_helpers::postgres(
+        "CREATE EXTENSION one; CREATE EXTENSION two;
+         CREATE SCHEMA first; CREATE SCHEMA second;
+         CREATE TABLE first.items (id integer); CREATE TABLE second.items (id integer);
+         CREATE INDEX \"Key\" ON first.items (id); CREATE INDEX \"Key\" ON second.items (id);",
+    )?;
+    context.set_search_path(&[SchemaName::from("first"), SchemaName::from("second")]);
+    let context = test_helpers::apply(
+        context,
+        "ALTER INDEX \"Key\" DEPENDS ON EXTENSION one;
+         ALTER INDEX \"Key\" DEPENDS ON EXTENSION two;
+         ALTER INDEX \"Key\" NO DEPENDS ON EXTENSION one;
+         DROP EXTENSION one;",
+    )?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    assert!(
+        context
+            .get_index_impl(&FullName::with_schema("first", "Key"))
+            .is_some()
+    );
+    assert!(context.extension_exists("two"));
+    let context = test_helpers::apply(context, "DROP EXTENSION two;")?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    assert!(
+        context
+            .get_index_impl(&FullName::with_schema("first", "Key"))
+            .is_none()
+    );
+    assert!(
+        context
+            .get_index_impl(&FullName::with_schema("second", "Key"))
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn adopted_index_preserves_extension_dependency_and_constraint_ownership() -> testresult::TestResult
+{
+    use crate::context::ExtensionInfoRead;
+
+    let context = test_helpers::postgres(
+        "CREATE EXTENSION bundle; CREATE TABLE items (id integer);
+         CREATE UNIQUE INDEX original ON items (id);
+         ALTER INDEX original DEPENDS ON EXTENSION bundle;
+         ALTER TABLE items ADD CONSTRAINT adopted UNIQUE USING INDEX original;",
+    )?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    let parent = context.freeze();
+    let rejected = test_helpers::apply(
+        test_helpers::schema_creation_child(parent.clone()),
+        "DROP EXTENSION bundle RESTRICT;",
+    )?;
+    assert_eq!(rejected.problems().len(), 1);
+    assert!(rejected.extension_exists("bundle"));
+    assert!(
+        rejected
+            .get_index_impl(&FullName::with_schema("public", "adopted"))
+            .is_some()
+    );
+    let cascade = test_helpers::apply(
+        test_helpers::schema_creation_child(parent),
+        "DROP EXTENSION bundle CASCADE;",
+    )?;
+    assert!(cascade.problems().is_empty(), "{:?}", cascade.problems());
+    assert!(
+        cascade
+            .get_index_impl(&FullName::with_schema("public", "adopted"))
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn new_partition_index_does_not_inherit_extension_dependency() -> testresult::TestResult {
+    let context = test_helpers::postgres(
+        "CREATE EXTENSION bundle;
+         CREATE TABLE p (id integer) PARTITION BY RANGE (id);
+         CREATE INDEX pi ON p(id);
+         ALTER INDEX pi DEPENDS ON EXTENSION bundle;
+         CREATE TABLE c (id integer);
+         ALTER TABLE p ATTACH PARTITION c FOR VALUES FROM (0) TO (10);
+         ALTER INDEX pi NO DEPENDS ON EXTENSION bundle;
+         DROP EXTENSION bundle;",
+    )?;
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
+    assert!(
+        context
+            .get_index_impl(&FullName::with_schema("public", "pi"))
+            .is_some()
+    );
+    assert!(
+        context
+            .get_index_impl(&FullName::with_schema("public", "c_id_idx"))
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_extension_stays_inapplicable_when_diagnostic_is_suppressed() -> testresult::TestResult {
+    use crate::{ast::StatementNode, sem::RelationAlteration};
+
+    let mut context = test_helpers::alter_index_seed(
+        "CREATE TABLE items (id integer); CREATE INDEX idx ON items (id);",
+    )?;
+    let StatementNode::AlterRelation(relation) =
+        test_helpers::ownership_statement("ALTER INDEX idx DEPENDS ON EXTENSION absent")?
+    else {
+        panic!("expected ALTER INDEX");
+    };
+    context.begin_parameter_type_analysis();
+    let result = RelationAlteration::analyze_non_table(
+        &relation,
+        &mut context,
+        Some(&test_helpers::source_span()),
+    );
+    let diagnostics = context.analysis_state_mut().take_problems();
+    let statement = context.finish_analysis(result)?;
+    assert_eq!(diagnostics.len(), 1);
+    assert!(!statement.as_alter_index().unwrap().is_applicable());
+    let context = statement.apply_relation_alter(context)?;
+    assert!(context.problems().is_empty());
+    assert!(
+        context
+            .get_index_impl(&FullName::with_schema("public", "idx"))
+            .is_some()
+    );
+    Ok(())
+}

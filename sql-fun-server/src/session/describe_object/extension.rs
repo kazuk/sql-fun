@@ -22,12 +22,11 @@ pub(super) struct ExtensionTarget<'a> {
 impl<'a> ExtensionTarget<'a> {
     pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
-        name: &str,
         extension: ExtensionDefinition<'a>,
     ) -> Self {
         Self {
             catalog,
-            identity: DependencyIdentity::Extension(name.to_owned()),
+            identity: DependencyIdentity::Extension(extension.id()),
             extension,
         }
     }

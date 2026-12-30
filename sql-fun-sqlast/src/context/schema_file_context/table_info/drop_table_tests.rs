@@ -183,7 +183,7 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
          ALTER EXTENSION ext_consumer ADD VIEW public.member_view;",
     )?;
     assert!(parent.problems().is_empty(), "{:?}", parent.problems());
-    parent.register_extension_requirements("ext_consumer", &["ext".to_owned()]);
+    parent.register_extension_requirements("ext_consumer", &["ext".to_owned()])?;
     let parent = parent.freeze();
     let table = FullName::with_schema("public", "items");
     let consumer = FullName::with_schema("public", "consumer");
@@ -194,7 +194,7 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
     let sequence = FullName::with_schema("public", "items_id_seq");
     let sequence_member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &sequence);
 
-    let extension = DependencyIdentity::Extension("ext".to_owned());
+    let extension = test_helpers::extension_identity(&parent, "ext");
     let sequence_id =
         DependencyIdentity::Sequence(parent.get_sequence_impl(&sequence).unwrap().id());
     assert!(parent.direct_dependents(&extension).iter().any(|edge| {
@@ -236,7 +236,7 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
     assert!(!dropped.extension_exists("ext_consumer"));
     assert!(
         dropped
-            .direct_dependents(&DependencyIdentity::Extension("ext".to_owned()))
+            .direct_dependents(&test_helpers::extension_identity(&parent, "ext"))
             .is_empty()
     );
     assert_eq!(dropped.extension_schema("ext"), None);

@@ -714,7 +714,7 @@ impl SchemaFileContext {
         let definition = definition.clone();
         let name = name.clone();
         let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &name);
-        if let Some(extension) = self.extension_membership(&member) {
+        if let Some(extension) = self.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
@@ -905,7 +905,7 @@ mod sequence_dependency_lifecycle_tests {
         let sequence = DependencyIdentity::Sequence(id);
         let source = DependencyIdentity::Schema("app".into());
         let destination = DependencyIdentity::Schema("public".into());
-        let peer = DependencyIdentity::Extension("peer".into());
+        let peer = test_helpers::extension_identity(&parent, "peer");
         let moved = apply(
             child(parent.clone()),
             "ALTER SEQUENCE app.counter SET SCHEMA public",

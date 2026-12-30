@@ -137,7 +137,7 @@ impl DependentForeignData {
 impl SchemaFileContext {
     fn remove_wrapper(&mut self, id: ForeignDataWrapperId, source: DependencyRemovalSource<'_>) {
         let member = OwnershipIdentity::foreign_data_wrapper(id);
-        if let Some(extension) = self.extension_membership(&member) {
+        if let Some(extension) = self.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
@@ -150,7 +150,7 @@ impl SchemaFileContext {
 
     fn remove_server(&mut self, id: ForeignServerId, source: DependencyRemovalSource<'_>) {
         let member = OwnershipIdentity::foreign_server(id);
-        if let Some(extension) = self.extension_membership(&member) {
+        if let Some(extension) = self.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
@@ -376,8 +376,8 @@ mod test_foreign_data_removal {
         let installed = DependencyIdentity::foreign_data_wrapper(
             parent.foreign_data_wrapper_id("installed_wrapper").unwrap(),
         );
-        let wrappers = DependencyIdentity::Extension("wrappers".into());
-        let servers = DependencyIdentity::Extension("servers".into());
+        let wrappers = test_helpers::extension_identity(&parent, "wrappers");
+        let servers = test_helpers::extension_identity(&parent, "servers");
         let removed_identities = [
             wrapper.clone(),
             server.clone(),
@@ -596,7 +596,7 @@ mod test_foreign_data_removal {
         );
         let server =
             DependencyIdentity::foreign_server(parent.foreign_server("server").unwrap().id());
-        let owner = DependencyIdentity::Extension("servers".into());
+        let owner = test_helpers::extension_identity(&parent, "servers");
         let member =
             OwnershipIdentity::foreign_server(parent.foreign_server("server").unwrap().id());
 
@@ -699,8 +699,8 @@ mod test_foreign_data_removal {
         let server =
             DependencyIdentity::foreign_server(parent.foreign_server("server").unwrap().id());
 
-        let wrappers = DependencyIdentity::Extension("wrappers".into());
-        let servers = DependencyIdentity::Extension("servers".into());
+        let wrappers = test_helpers::extension_identity(&parent, "wrappers");
+        let servers = test_helpers::extension_identity(&parent, "servers");
         for (sql, member, extension, expected_membership) in [
             (
                 "ALTER EXTENSION wrappers DROP FOREIGN DATA WRAPPER wrapper",

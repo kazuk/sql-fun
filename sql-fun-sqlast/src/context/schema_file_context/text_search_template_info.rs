@@ -91,7 +91,7 @@ impl CatalogDependent for DependentTextSearchTemplate {
             .text_search_templates
             .remove(self.0, source.source_span())?;
         let member = OwnershipIdentity::text_search_template(self.0);
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -166,8 +166,8 @@ mod tests {
         let dict_member = OwnershipIdentity::TextSearchDictionary(
             parent.text_search_dictionary(&dict_name).unwrap().id(),
         );
-        let owner = DependencyIdentity::Extension("template_owner".into());
-        let dict_owner = DependencyIdentity::Extension("dictionary_owner".into());
+        let owner = test_helpers::extension_identity(&parent, "template_owner");
+        let dict_owner = test_helpers::extension_identity(&parent, "dictionary_owner");
         let callbacks: Vec<_> = parent
             .text_search_template(&name)
             .unwrap()
@@ -358,8 +358,8 @@ mod tests {
             FullName::with_schema("other", "dep"),
         ];
         let mut identities = vec![
-            DependencyIdentity::Extension("template_owner".into()),
-            DependencyIdentity::Extension("dictionary_owner".into()),
+            test_helpers::extension_identity(&parent, "template_owner"),
+            test_helpers::extension_identity(&parent, "dictionary_owner"),
         ];
         for name in &template_names {
             identities.push(DependencyIdentity::TextSearchTemplate(

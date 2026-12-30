@@ -1,11 +1,12 @@
 //! Stage dependent metadata before committing one catalog identity transition.
 
+use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Rule, Table, Trigger, View},
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
-        dependency::{DependencyIdentity, relation_rules, relation_triggers},
+        dependency::DependencyIdentity,
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             layered_map::{RuleUpdates, TriggerUpdates},
@@ -115,11 +116,7 @@ impl RenameUpdates {
         let mut updates = Self::default();
         updates.collect_relations(context, &RenameChange::column(rename))?;
         if let Some(table) = context.foreign_table(rename.table().full_name()) {
-            updates.collect_triggers(
-                context,
-                &DependencyIdentity::ForeignTable(table.id()),
-                &RenameChange::column(rename),
-            )?;
+            updates.collect_triggers(context, table, &RenameChange::column(rename))?;
         }
         updates.indexes = context
             .indexes_for_relation(rename.table().full_name())
@@ -138,7 +135,7 @@ impl RenameUpdates {
     ) -> Result<(), AnalysisError> {
         for name in DependencyIdentity::affected_relations(context, change.original().full_name()) {
             if let Some(table) = context.get_table_impl(&name) {
-                self.collect_links(context, &DependencyIdentity::Table(table.id()), change)?;
+                self.collect_links(context, table, change)?;
                 if &name != change.original().full_name() {
                     let mut table = table.clone();
                     change.table(&mut table)?;
@@ -150,7 +147,7 @@ impl RenameUpdates {
                 }
             }
             if let Some(view) = context.get_view_impl(&name) {
-                self.collect_links(context, &DependencyIdentity::View(view.id()), change)?;
+                self.collect_links(context, view, change)?;
                 let mut view = view.clone();
                 change.view(context, &mut view)?;
                 self.views.push((name, view));
@@ -161,11 +158,11 @@ impl RenameUpdates {
     fn collect_links(
         &mut self,
         context: &SchemaFileContext,
-        owner: &DependencyIdentity,
+        owner: &impl RelationDependencies,
         change: &RenameChange<'_>,
     ) -> Result<(), AnalysisError> {
         self.collect_triggers(context, owner, change)?;
-        for rule in relation_rules(context, owner)? {
+        for rule in owner.owned_rules(context)? {
             let identity = rule.identity().clone();
             let mut rule = rule.clone();
             change.rule(&mut rule)?;
@@ -177,10 +174,10 @@ impl RenameUpdates {
     fn collect_triggers(
         &mut self,
         context: &SchemaFileContext,
-        owner: &DependencyIdentity,
+        owner: &impl RelationDependencies,
         change: &RenameChange<'_>,
     ) -> Result<(), AnalysisError> {
-        for trigger in relation_triggers(context, owner)? {
+        for trigger in owner.owned_triggers(context)? {
             let identity = trigger.identity().clone();
             let mut trigger = trigger.clone();
             change.trigger(context, &mut trigger)?;

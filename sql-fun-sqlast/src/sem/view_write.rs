@@ -3,10 +3,10 @@
 #[cfg(test)]
 mod tests;
 
+use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::Dialect,
     catalog_objects::{Rule, Trigger, View},
-    context::dependency::{DependencyIdentity, relation_rules, relation_triggers},
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference,
@@ -206,9 +206,9 @@ impl<'a> EvaluationView<'a> {
             return Err(missing_definition(name));
         }
         let definition = view;
-        let owner = DependencyIdentity::View(view.id());
-        let rules = relation_rules(context, &owner)?;
-        let triggers = relation_triggers(context, &owner)?;
+
+        let rules = view.owned_rules(context)?;
+        let triggers = view.owned_triggers(context)?;
         let source = automatic_view_source(context, definition.query())?;
         let projections = definition
             .column_lineage()

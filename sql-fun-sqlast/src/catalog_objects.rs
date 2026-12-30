@@ -16,6 +16,7 @@ mod large_object;
 mod operator;
 mod operator_class;
 mod operator_family;
+mod relation_dependencies;
 mod role;
 mod rule;
 mod schema;
@@ -69,3 +70,5 @@ pub use self::{
     user_mapping::UserMapping,
     view::{View, ViewId},
 };
+
+pub use self::relation_dependencies::RelationDependencies;

@@ -4,8 +4,7 @@ use crate::catalog_objects::OperatorClass;
 
 use crate::{
     catalog_objects::{
-        AccessMethod, CollationId, EventTriggerId, OperatorFamily, Rule, Table, TablespaceId,
-        Trigger,
+        AccessMethod, CollationId, EventTriggerId, OperatorFamily, Table, TablespaceId,
     },
     context::{
         BaseParseContext, ExtensionId, ForeignDataWrapperId, ForeignServerId, ParseContext,
@@ -28,46 +27,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-
-/// Installed rules owned by a relation, resolved through the dependency graph.
-pub fn relation_rules<'a>(
-    context: &'a (impl BaseParseContext + ?Sized),
-    owner: &DependencyIdentity,
-) -> Result<Vec<&'a Rule>, AnalysisError> {
-    let mut rules = Vec::new();
-    for edge in context.registered_dependents(owner) {
-        if let DependencyIdentity::Rule(identity) = edge.dependent() {
-            let rule = context.rule(identity).ok_or_else(|| {
-                AnalysisError::unexpected_input_error("registered dependent rule is absent")
-            })?;
-            if rule.identity().dependency_owner().as_ref() == Some(owner) {
-                rules.push(rule);
-            }
-        }
-    }
-    Ok(rules)
-}
-
-/// Installed triggers owned by a relation, resolved through the dependency graph.
-pub fn relation_triggers<'a>(
-    context: &'a (impl BaseParseContext + ?Sized),
-    owner: &DependencyIdentity,
-) -> Result<Vec<&'a Trigger>, AnalysisError> {
-    let mut triggers = Vec::new();
-    for edge in context.registered_dependents(owner) {
-        if let DependencyIdentity::Trigger(identity) = edge.dependent() {
-            let trigger = context.trigger(identity).ok_or_else(|| {
-                AnalysisError::unexpected_input_error("registered dependent trigger is absent")
-            })?;
-            if let Some(target) = trigger.target_binding()
-                && target.dependency_identity().as_ref() == Some(owner)
-            {
-                triggers.push(trigger);
-            }
-        }
-    }
-    Ok(triggers)
-}
 
 /// An unresolved reference whose components retain their original boundaries.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]

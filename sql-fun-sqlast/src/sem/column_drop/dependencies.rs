@@ -1,13 +1,12 @@
 //! Classify known bound dependencies; publication and full closure belong to #1076.
 
+use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::Dialect,
     catalog_objects::Table,
     context::{
         ParseContext,
-        dependency::{
-            DependencyIdentity, DependencyRemovalSource, relation_rules, relation_triggers,
-        },
+        dependency::{DependencyIdentity, DependencyRemovalSource},
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -106,7 +105,7 @@ impl ColumnDrop {
             if name != self.table.full_name() {
                 table.collect_drop_dependencies(context, self, name)?;
             }
-            self.analyze_links(context, name, &DependencyIdentity::Table(table.id()))?;
+            self.analyze_links(context, name, table)?;
         }
         if let Some(view) = context.get_view_impl(name) {
             let mut probe = self.probe(context);
@@ -132,7 +131,7 @@ impl ColumnDrop {
                 });
             }
             self.retain_probe(&probe);
-            self.analyze_links(context, name, &DependencyIdentity::View(view.id()))?;
+            self.analyze_links(context, name, view)?;
         }
         Ok(())
     }
@@ -140,9 +139,9 @@ impl ColumnDrop {
         &mut self,
         context: &impl ParseContext,
         name: &FullName,
-        owner: &DependencyIdentity,
+        owner: &impl RelationDependencies,
     ) -> Result<(), AnalysisError> {
-        for trigger in relation_triggers(context, owner)? {
+        for trigger in owner.owned_triggers(context)? {
             let mut probe = self.probe(context);
             trigger.clone().walk_column_dependencies(&mut probe)?;
             // SQLite retains UPDATE OF names even when the column is absent.
@@ -165,7 +164,7 @@ impl ColumnDrop {
             }
             self.retain_probe(&probe);
         }
-        for rule in relation_rules(context, owner)? {
+        for rule in owner.owned_rules(context)? {
             let mut probe = self.probe(context);
             rule.clone().walk(&mut probe)?;
             if probe.found {

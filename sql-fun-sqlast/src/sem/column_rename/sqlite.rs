@@ -1,12 +1,10 @@
 //! SQLite validates the rewritten namespaces before committing a schema rename.
 
+use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::Dialect,
     catalog_objects::{Trigger, View},
-    context::{
-        ParseContext,
-        dependency::{DependencyIdentity, relation_triggers},
-    },
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, QueryProblem,
@@ -177,14 +175,14 @@ impl<'a, C: ParseContext> RenameNamespaces<'a, C> {
         for name in DependencyIdentity::affected_relations(context, self.rename.table().full_name())
         {
             let triggers = if let Some(table) = context.get_table_impl(&name) {
-                Some(DependencyIdentity::Table(table.id()))
+                Some(table as &dyn RelationDependencies)
             } else {
                 context
                     .get_view_impl(&name)
-                    .map(|view| DependencyIdentity::View(view.id()))
+                    .map(|view| view as &dyn RelationDependencies)
             };
             if let Some(triggers) = triggers {
-                for trigger in relation_triggers(context, &triggers)? {
+                for trigger in triggers.owned_triggers(context)? {
                     let mut trigger = trigger.clone();
                     let checkpoint = self.problems.len();
                     self.affected =

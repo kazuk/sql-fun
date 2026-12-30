@@ -25,11 +25,11 @@ use crate::{
         FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
         MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OperatorRegistration,
         OwnershipCatalog, ParameterTypeHints, ParseContext, ParserCatalog, RoutineId, RuleCatalog,
-        SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService,
-        TableInfoRead, TableInfoWrite, TextSearchParserDeletion, TextSearchTemplateDeletion,
-        TransformCatalog, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
-        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
-        WrapperCatalog, dependency::DependencyIdentity,
+        SchemaMember, SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog,
+        SourceAccessService, TableInfoRead, TableInfoWrite, TextSearchParserDeletion,
+        TextSearchTemplateDeletion, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
+        ViewInfoWrite, WrapperCatalog, dependency::DependencyIdentity,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -1067,7 +1067,12 @@ impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext
     }
 }
 
-impl<Constraints> crate::context::SchemaInfoRead for TestContext<Constraints> {}
+impl<Constraints> crate::context::SchemaInfoRead for TestContext<Constraints> {
+    fn schema_members(&self, _schema: &str) -> Vec<SchemaMember<'_>> {
+        // This test context does not register schema dependencies.
+        Vec::new()
+    }
+}
 
 impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {

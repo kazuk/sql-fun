@@ -122,6 +122,37 @@ pub(super) fn resolve<'a>(
     lookup(catalog, key)?.ok_or_else(|| JsonRpcError::describe_error(-32054, "resource not found"))
 }
 
+fn lookup_collation<'a>(
+    catalog: &'a dyn BaseParseContext,
+    name: &FullName,
+) -> Option<ResolvedTarget<'a>> {
+    catalog
+        .collation_definition(name)
+        .map(ResolvedTarget::Collation)
+}
+fn lookup_conversion<'a>(
+    catalog: &'a dyn BaseParseContext,
+    name: &FullName,
+) -> Option<ResolvedTarget<'a>> {
+    catalog.conversion(name).map(ResolvedTarget::Conversion)
+}
+fn lookup_parser<'a>(
+    catalog: &'a dyn BaseParseContext,
+    name: &FullName,
+) -> Option<ResolvedTarget<'a>> {
+    catalog
+        .text_search_parser(name)
+        .map(ResolvedTarget::TextSearchParser)
+}
+fn lookup_configuration<'a>(
+    catalog: &'a dyn BaseParseContext,
+    name: &FullName,
+) -> Option<ResolvedTarget<'a>> {
+    catalog
+        .text_search_configuration(name)
+        .map(ResolvedTarget::TextSearchConfiguration)
+}
+
 fn lookup<'a>(
     catalog: &'a dyn BaseParseContext,
     key: &'a ResourceKey,
@@ -145,14 +176,10 @@ fn lookup<'a>(
         Key::AccessMethod(name) => {
             global_entry(name, |name| catalog.access_method(name)).map(Target::AccessMethod)
         }
-        Key::Collation(name) => catalog.collation_definition(name).map(Target::Collation),
-        Key::Conversion(name) => catalog.conversion(name).map(Target::Conversion),
-        Key::TextSearchParser(name) => catalog
-            .text_search_parser(name)
-            .map(Target::TextSearchParser),
-        Key::TextSearchConfiguration(name) => catalog
-            .text_search_configuration(name)
-            .map(Target::TextSearchConfiguration),
+        Key::Collation(name) => lookup_collation(catalog, name),
+        Key::Conversion(name) => lookup_conversion(catalog, name),
+        Key::TextSearchParser(name) => lookup_parser(catalog, name),
+        Key::TextSearchConfiguration(name) => lookup_configuration(catalog, name),
         Key::TextSearchTemplate(name) => catalog
             .text_search_template(name)
             .map(Target::TextSearchTemplate),

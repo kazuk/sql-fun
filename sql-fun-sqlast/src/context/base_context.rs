@@ -16,7 +16,7 @@ use crate::catalog_objects::{Tablespace, TablespaceId};
 use crate::context::NamedCatalogKind;
 use crate::{
     context::{
-        ExtensionDefinition, ExtensionId, FrozenCatalog,
+        ExtensionDefinition, ExtensionId, FrozenCatalog, SchemaMember,
         schema_file_context::layered_map::{OperatorFamilyCatalog, TablespaceCatalog},
     },
     sem::{OperatorKind, OwnershipIdentity},
@@ -946,7 +946,12 @@ impl crate::context::TablespaceInfoRead for BaseContext {
     }
 }
 
-impl crate::context::SchemaInfoRead for BaseContext {}
+impl crate::context::SchemaInfoRead for BaseContext {
+    fn schema_members(&self, _schema: &str) -> Vec<SchemaMember<'_>> {
+        // The builtin context has no schema dependency registrations.
+        Vec::new()
+    }
+}
 
 impl BaseParseContext for BaseContext {
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {

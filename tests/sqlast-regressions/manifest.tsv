@@ -224,3 +224,6 @@ alter-partition	project	alter-partition.sql	29	17,18,19
 tablespaces	builtin	-	5	17,18,19
 tablespace-placement	project	tablespace-placement.sql	7	17,18,19
 index-extension	project	index-extension.sql	7	17,18,19
+membership-before	project	membership-before.sql	1	17,18,19
+membership-after	project	membership-after.sql	1	17,18,19
+membership-dropped	project	membership-dropped.sql	1	17,18,19

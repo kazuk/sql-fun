@@ -1,0 +1,461 @@
+{
+  "cases": [
+    {
+      "name": "context-loaded",
+      "sql": "SELECT 0 AS result",
+      "expected": {
+        "diagnostics": [],
+        "columns": [
+          {
+            "name": "result",
+            "type": {
+              "schema_name": "pg_catalog",
+              "local_name": "int4",
+              "is_array": false
+            },
+            "nullability": "not_null"
+          }
+        ]
+      }
+    }
+  ],
+  "schema_snapshots": [
+    {
+      "name": "table-src",
+      "resource_id": "schema:src_table",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_table.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "table-dst",
+      "resource_id": "schema:dst_table",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_table.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "foreign-src",
+      "resource_id": "schema:src_foreign",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_foreign.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "foreign-dst",
+      "resource_id": "schema:dst_foreign",
+      "path": "$.dependents.value[?@.resource_id == 'table:dst_foreign.obj']",
+      "expected": {
+        "kind": "object",
+        "resource_id": "table:dst_foreign.obj"
+      }
+    },
+    {
+      "name": "view-src",
+      "resource_id": "schema:src_view",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_view.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "view-dst",
+      "resource_id": "schema:dst_view",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_view.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "matview-src",
+      "resource_id": "schema:src_matview",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_matview.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "matview-dst",
+      "resource_id": "schema:dst_matview",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_matview.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "sequence-src",
+      "resource_id": "schema:src_sequence",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_sequence.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "sequence-dst",
+      "resource_id": "schema:dst_sequence",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_sequence.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "enum-src",
+      "resource_id": "schema:src_enum",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_enum.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "enum-dst",
+      "resource_id": "schema:dst_enum",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_enum.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "domain-src",
+      "resource_id": "schema:src_domain",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_domain.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "domain-dst",
+      "resource_id": "schema:dst_domain",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_domain.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "composite-src",
+      "resource_id": "schema:src_composite",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_composite.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "composite-dst",
+      "resource_id": "schema:dst_composite",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_composite.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "function-src",
+      "resource_id": "schema:src_function",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_function.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "function-dst",
+      "resource_id": "schema:dst_function",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_function.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "procedure-src",
+      "resource_id": "schema:src_procedure",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_procedure.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "procedure-dst",
+      "resource_id": "schema:dst_procedure",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_procedure.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "collation-src",
+      "resource_id": "schema:src_collation",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_collation.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "collation-dst",
+      "resource_id": "schema:dst_collation",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_collation.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "conversion-src",
+      "resource_id": "schema:src_conversion",
+      "path": "$.dependents.value[?@.resource_id == 'conversion:src_conversion.obj']",
+      "expected": {
+        "kind": "object",
+        "resource_id": "conversion:src_conversion.obj"
+      }
+    },
+    {
+      "name": "conversion-dst",
+      "resource_id": "schema:dst_conversion",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_conversion.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "template-src",
+      "resource_id": "schema:src_template",
+      "path": "$.dependents.value[?@.resource_id == 'text-search-template:src_template.obj']",
+      "expected": {
+        "kind": "object",
+        "resource_id": "text-search-template:src_template.obj"
+      }
+    },
+    {
+      "name": "template-dst",
+      "resource_id": "schema:dst_template",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_template.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "dictionary-src",
+      "resource_id": "schema:src_dictionary",
+      "path": "$.dependents.value[?@.resource_id == 'text-search-dictionary:src_dictionary.obj']",
+      "expected": {
+        "kind": "object",
+        "resource_id": "text-search-dictionary:src_dictionary.obj"
+      }
+    },
+    {
+      "name": "dictionary-dst",
+      "resource_id": "schema:dst_dictionary",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_dictionary.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "configuration-src",
+      "resource_id": "schema:src_configuration",
+      "path": "$.dependents.value[?@.resource_id == 'text-search-configuration:src_configuration.obj']",
+      "expected": {
+        "kind": "object",
+        "resource_id": "text-search-configuration:src_configuration.obj"
+      }
+    },
+    {
+      "name": "configuration-dst",
+      "resource_id": "schema:dst_configuration",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_configuration.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "parser-src",
+      "resource_id": "schema:src_parser",
+      "path": "$.dependents.value[?@.resource_id == 'text-search-parser:src_parser.obj']",
+      "expected": {
+        "kind": "object",
+        "resource_id": "text-search-parser:src_parser.obj"
+      }
+    },
+    {
+      "name": "parser-dst",
+      "resource_id": "schema:dst_parser",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_parser.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "family-src",
+      "resource_id": "schema:src_family",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_family.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "family-dst",
+      "resource_id": "schema:dst_family",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_family.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "class-src",
+      "resource_id": "schema:src_class",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_class.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "class-dst",
+      "resource_id": "schema:dst_class",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_class.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "operator-src",
+      "resource_id": "schema:src_operator",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:src_operator.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "operator-dst",
+      "resource_id": "schema:dst_operator",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_operator.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "aggregate-src",
+      "resource_id": "schema:src_aggregate",
+      "path": "$.dependents.value[?@.resource_id == 'aggregate:src_aggregate.obj:1:I!pg_catalog.int4:pg_catalog.int4']",
+      "expected": {
+        "kind": "object",
+        "resource_id": "aggregate:src_aggregate.obj:1:I!pg_catalog.int4:pg_catalog.int4"
+      }
+    },
+    {
+      "name": "aggregate-dst",
+      "resource_id": "schema:dst_aggregate",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "table:dst_aggregate.sentinel"
+        }
+      ]
+    },
+    {
+      "name": "cross-schema-reference",
+      "resource_id": "schema:cross_dep",
+      "path": "$.dependents.value",
+      "expected": [
+        {
+          "kind": "object",
+          "resource_id": "func:cross_dep.f:0:pg_catalog.int4"
+        }
+      ]
+    }
+  ]
+}

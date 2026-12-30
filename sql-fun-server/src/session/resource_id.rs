@@ -289,17 +289,21 @@ impl ResourceKey {
             (Kind::ForeignServer, [name]) => Self::ForeignServer(full_name(name)?),
             (Kind::AccessMethod, [name]) => Self::AccessMethod(full_name(name)?),
             (Kind::Tablespace, [name]) => Self::Tablespace(full_name(name)?),
-            (Kind::Collation, [name]) => Self::Collation(full_name(name)?),
-            (Kind::Conversion, [name]) => Self::Conversion(full_name(name)?),
-            (Kind::TextSearchParser, [name]) => Self::TextSearchParser(full_name(name)?),
+            (Kind::Collation, [name]) => named_key(name, Self::Collation)?,
+            (Kind::Conversion, [name]) => named_key(name, Self::Conversion)?,
+            (Kind::TextSearchParser, [name]) => named_key(name, Self::TextSearchParser)?,
             (Kind::TextSearchConfiguration, [name]) => {
-                Self::TextSearchConfiguration(full_name(name)?)
+                named_key(name, Self::TextSearchConfiguration)?
             }
             (Kind::TextSearchTemplate, [name]) => Self::TextSearchTemplate(full_name(name)?),
             (Kind::TextSearchDictionary, [name]) => Self::TextSearchDictionary(full_name(name)?),
             _ => return None,
         })
     }
+}
+
+fn named_key(name: &str, construct: fn(FullName) -> ResourceKey) -> Option<ResourceKey> {
+    full_name(name).map(construct)
 }
 
 #[cfg(test)]

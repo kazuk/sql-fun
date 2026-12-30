@@ -14,6 +14,7 @@ use ::sql_fun_server_api::payloads::{
     DescribeTextSearchConfigurationAttributes, DescribeTextSearchParserAttributes, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
+    catalog_objects::{Conversion, TextSearchConfiguration, TextSearchParser},
     context::{
         BaseParseContext, ConflictInfoRead, FrozenBaseContext,
         dependency::{DependencyEdge, DependencyIdentity},
@@ -111,67 +112,126 @@ pub(super) fn describe(
 ) -> Option<Result<DescribeObjectResponse, JsonRpcError>> {
     match (key, resolved) {
         (ResourceKey::Collation(name), ResolvedTarget::Collation(_)) => {
-            catalog.collation_id(name).map(|id| {
-                assemble(
-                    wire,
-                    &CollationTarget::new(catalog, name, DependencyIdentity::Collation(id)),
-                )
-            })
+            describe_collation(catalog, wire, name)
         }
-        (ResourceKey::Conversion(name), ResolvedTarget::Conversion(value)) => Some(assemble(
-            wire,
-            &ConversionTarget::new(catalog, name, DependencyIdentity::Conversion(value.id())),
-        )),
+        (ResourceKey::Conversion(name), ResolvedTarget::Conversion(value)) => {
+            Some(describe_conversion(catalog, wire, name, value))
+        }
         (ResourceKey::TextSearchParser(name), ResolvedTarget::TextSearchParser(value)) => {
-            Some(assemble(
-                wire,
-                &ParserTarget::new(
-                    catalog,
-                    name,
-                    DependencyIdentity::TextSearchParser(value.id()),
-                ),
-            ))
+            Some(describe_parser(catalog, wire, name, value))
         }
         (
             ResourceKey::TextSearchConfiguration(name),
             ResolvedTarget::TextSearchConfiguration(value),
-        ) => Some(assemble(
-            wire,
-            &ConfigurationTarget::new(
-                catalog,
-                name,
-                DependencyIdentity::TextSearchConfiguration(value.id()),
-            ),
-        )),
+        ) => Some(describe_configuration(catalog, wire, name, value)),
         _ => None,
     }
+}
+
+fn describe_collation(
+    catalog: &FrozenBaseContext,
+    wire: &str,
+    name: &FullName,
+) -> Option<Result<DescribeObjectResponse, JsonRpcError>> {
+    catalog.collation_id(name).map(|id| {
+        assemble(
+            wire,
+            &CollationTarget::new(catalog, name, DependencyIdentity::Collation(id)),
+        )
+    })
+}
+fn describe_conversion(
+    catalog: &FrozenBaseContext,
+    wire: &str,
+    name: &FullName,
+    value: &Conversion,
+) -> Result<DescribeObjectResponse, JsonRpcError> {
+    assemble(
+        wire,
+        &ConversionTarget::new(catalog, name, DependencyIdentity::Conversion(value.id())),
+    )
+}
+fn describe_parser(
+    catalog: &FrozenBaseContext,
+    wire: &str,
+    name: &FullName,
+    value: &TextSearchParser,
+) -> Result<DescribeObjectResponse, JsonRpcError> {
+    assemble(
+        wire,
+        &ParserTarget::new(
+            catalog,
+            name,
+            DependencyIdentity::TextSearchParser(value.id()),
+        ),
+    )
+}
+fn describe_configuration(
+    catalog: &FrozenBaseContext,
+    wire: &str,
+    name: &FullName,
+    value: &TextSearchConfiguration,
+) -> Result<DescribeObjectResponse, JsonRpcError> {
+    assemble(
+        wire,
+        &ConfigurationTarget::new(
+            catalog,
+            name,
+            DependencyIdentity::TextSearchConfiguration(value.id()),
+        ),
+    )
 }
 
 pub(super) fn reference(
     catalog: &dyn BaseParseContext,
     identity: &DependencyIdentity,
 ) -> Option<DescribeReference> {
-    let collation_name;
-    let (kind, name) = match identity {
-        DependencyIdentity::Collation(id) => {
-            collation_name = catalog.collation_by_id(*id)?.qualified_name();
-            (ListObjectKind::Collation, &collation_name)
-        }
-        DependencyIdentity::Conversion(id) => (
-            ListObjectKind::Conversion,
-            catalog.conversion_by_id(*id)?.name(),
-        ),
-        DependencyIdentity::TextSearchParser(id) => (
-            ListObjectKind::TextSearchParser,
-            catalog.text_search_parser_by_id(*id)?.name(),
-        ),
-        DependencyIdentity::TextSearchConfiguration(id) => (
-            ListObjectKind::TextSearchConfiguration,
-            catalog.text_search_configuration_binding(*id)?.0,
-        ),
-        _ => return None,
-    };
-    Some(DescribeReference::Object(DescribeObjectReference::from(
+    match identity {
+        DependencyIdentity::Collation(id) => collation_reference(catalog, *id),
+        DependencyIdentity::Conversion(id) => conversion_reference(catalog, *id),
+        DependencyIdentity::TextSearchParser(id) => parser_reference(catalog, *id),
+        DependencyIdentity::TextSearchConfiguration(id) => configuration_reference(catalog, *id),
+        _ => None,
+    }
+}
+
+fn object_reference(kind: ListObjectKind, name: &FullName) -> DescribeReference {
+    DescribeReference::Object(DescribeObjectReference::from(
         format!("{}:{}", kind.resource_token(), resource_name(name)).as_str(),
-    )))
+    ))
+}
+
+fn collation_reference(
+    catalog: &dyn BaseParseContext,
+    id: ::sql_fun_sqlast::catalog_objects::CollationId,
+) -> Option<DescribeReference> {
+    let name = catalog.collation_by_id(id)?.qualified_name();
+    Some(object_reference(ListObjectKind::Collation, &name))
+}
+fn conversion_reference(
+    catalog: &dyn BaseParseContext,
+    id: ::sql_fun_sqlast::sem::ConversionId,
+) -> Option<DescribeReference> {
+    Some(object_reference(
+        ListObjectKind::Conversion,
+        catalog.conversion_by_id(id)?.name(),
+    ))
+}
+fn parser_reference(
+    catalog: &dyn BaseParseContext,
+    id: ::sql_fun_sqlast::sem::TextSearchParserId,
+) -> Option<DescribeReference> {
+    Some(object_reference(
+        ListObjectKind::TextSearchParser,
+        catalog.text_search_parser_by_id(id)?.name(),
+    ))
+}
+fn configuration_reference(
+    catalog: &dyn BaseParseContext,
+    id: ::sql_fun_sqlast::sem::TextSearchConfigurationId,
+) -> Option<DescribeReference> {
+    Some(object_reference(
+        ListObjectKind::TextSearchConfiguration,
+        catalog.text_search_configuration_binding(id)?.0,
+    ))
 }

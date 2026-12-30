@@ -206,41 +206,89 @@ before each run and prevents concurrent measurements from sharing them. A stale
 running. The script does not clean shared build directories. Reinvoke it for
 each case and remeasurement, and retain separate reports for comparison.
 
-For example, this test of `WildcardExpansionCollection::is_empty` uses the
-wildcard test helpers to parse and analyze SQL:
+For example, the existing
+`ast::postgres::test_type_name_conversion::preserves_modifiers_and_array_dimensions`
+case verifies common AST type-name conversion. It obtains the frontend type node
+by parsing a complete SELECT expression:
 
 ```rust
-let statement = wildcard_statement("SELECT 1");
-let expansions = expansions(&statement);
-assert!(expansions.is_empty());
+use crate::{
+    ast::{TryFromWithTokens, TypeName},
+    syn::Opt,
+    test_helpers::postgres_expression,
+};
+use ::sql_fun_core::IVec;
+
+#[test]
+fn preserves_modifiers_and_array_dimensions() {
+    let node = postgres_expression("NULL::numeric(8, 2)[3][]")
+        .as_type_cast()
+        .get_type_name()
+        .as_inner()
+        .unwrap();
+    let name = TypeName::try_from_with_tokens(&node, &IVec::default()).unwrap();
+    assert_eq!(name.name.0, ["pg_catalog", "numeric"]);
+    assert_eq!(name.array_bounds, [Some(3), None]);
+    assert_eq!(name.modifiers.len(), 2);
+    assert!(!name.set_of);
+    assert!(!name.percent_type);
+}
 ```
 
-It exercises the parser, catalog setup, and semantic analyzer to verify a
-collection predicate. A focused test can directly verify the same
-empty-collection contract:
+A temporary rewrite constructed the same relevant frontend fields directly and
+kept every assertion:
 
 ```rust
-let expansions = WildcardExpansionCollection::default();
-assert!(expansions.is_empty());
+use crate::{
+    ast::{TryFromWithTokens, TypeName},
+    syn::{Integer, IntegerBuilder, Node, NodeInner, TypeName as SynTypeName, TypeNameBuilder},
+    test_helpers::SynBuilder,
+};
+use ::sql_fun_core::IVec;
+
+#[test]
+fn preserves_modifiers_and_array_dimensions() {
+    let builder = SynBuilder::new();
+    let integer = |value| {
+        let integer = Integer::from(IntegerBuilder::default().ival(value).build().unwrap());
+        Node::from(NodeInner::from(integer))
+    };
+    let modifier = |value| Node::from(NodeInner::from(builder.const_int4(value)));
+    let node = SynTypeName::from(
+        TypeNameBuilder::default()
+            .names(builder.string_node_list(&["pg_catalog", "numeric"]))
+            .type_oid(0)
+            .setof(false)
+            .pct_type(false)
+            .typmods(builder.as_node_list(&[modifier(8), modifier(2)]))
+            .typemod(-1)
+            .array_bounds(builder.as_node_list(&[integer(3), integer(-1)]))
+            .location(13)
+            .build()
+            .unwrap(),
+    );
+    let name = TypeName::try_from_with_tokens(&node, &IVec::default()).unwrap();
+    assert_eq!(name.name.0, ["pg_catalog", "numeric"]);
+    assert_eq!(name.array_bounds, [Some(3), None]);
+    assert_eq!(name.modifiers.len(), 2);
+    assert!(!name.set_of);
+    assert!(!name.percent_type);
+}
 ```
 
-The SQL-level test remains useful when its contract is the analysis interaction.
-Measure the focused test to check its actual footprint instead of assuming the
-shorter setup is sufficient.
-
-An actual measurement of the existing
-`cache_context::test_cast_sources::empty_source_sets_are_cached` case targeted
-`sql-fun-sqlast/src/cache_context.rs`. The temporary revision replaced
-`domain_casts_context()` with an empty `TestParseContext` and a schema layer.
-It kept the broken-domain fixture and both cache-result and computation-count
-assertions. The extra builtin types and casts from the original fixture were not
-needed for that contract. Both versions passed; no test change was retained.
-With default features, Rust 1.101.0, and cargo-llvm-cov 0.9.4, the script reported:
+Both versions passed with the same measured target module,
+`sql-fun-sqlast/src/ast/postgres.rs`, default features, Rust 1.101.0, and
+cargo-llvm-cov 0.9.4:
 
 | Setup | Inside lines (share) | Outside lines (share) | Module coverage |
 | --- | --- | --- | --- |
-| Original | 21 (1.00%) | 2,070 (99.00%) | 21/66 (31.82%) |
-| Smaller | 21 (1.04%) | 2,000 (98.96%) | 21/66 (31.82%) |
+| Parsed expression | 63 (12.60%) | 437 (87.40%) | 63/1,679 (3.75%) |
+| Constructed node | 63 (36.00%) | 112 (64.00%) | 63/1,679 (3.75%) |
 
-The result identifies reduced setup execution, not a quality threshold. The
-remaining outside execution still warrants investigation for this contract.
+The rewrite avoids parsing and converting the enclosing SELECT and cast nodes.
+The remaining outside execution includes generated frontend accessors required
+by the conversion. The module also contains many other converters, so its total
+coverage rate does not determine the quality of this one case. These counts are
+example evidence, not acceptance thresholds. Keep parser behavior covered at
+its appropriate integration layer; the focused test verifies conversion of the
+supplied frontend node. The temporary rewrite was not retained.

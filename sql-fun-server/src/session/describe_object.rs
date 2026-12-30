@@ -640,12 +640,13 @@ fn reference(
                 DescribeInlineForeignKeyReference::new(&table_resource_id(catalog, *owner)?, *slot),
             ));
         }
-        DependencyIdentity::BoundOperatorClass(_) | DependencyIdentity::OperatorClass(..) => {
+        DependencyIdentity::BoundOperatorClass(_) => {
             return Some(object_reference(&operator_class::reference_id(
                 catalog, identity,
             )?));
         }
-        DependencyIdentity::OperatorFamily(key) => {
+        DependencyIdentity::OperatorFamily(id) => {
+            let key = catalog.operator_family_by_id(*id)?.key();
             return Some(object_reference(&operator_family_member::family_id(key)));
         }
         DependencyIdentity::ForeignTable(id) | DependencyIdentity::ForeignColumn(id, _) => {
@@ -676,7 +677,9 @@ fn reference(
         }
         DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
-        DependencyIdentity::Operator(identity) => return operator_reference(catalog, identity),
+        DependencyIdentity::Operator(id) => {
+            return operator_reference(catalog, &catalog.operator_by_id(*id)?);
+        }
         DependencyIdentity::ForeignServer(id) => {
             global_name = FullName::from_local_name(catalog.foreign_server_by_id(*id)?.name());
             (ListObjectKind::ForeignServer.resource_token(), &global_name)
@@ -708,7 +711,10 @@ fn reference(
         }
         DependencyIdentity::Language(name) => (ListObjectKind::Language.resource_token(), name),
         DependencyIdentity::Routine(identity) => return routine_reference(catalog, identity),
-        DependencyIdentity::Relation(name) | DependencyIdentity::Column(name, _) => {
+        DependencyIdentity::CompositeRelation(id) | DependencyIdentity::CompositeColumn(id, _) => {
+            ("type", catalog.type_name_impl(*id)?)
+        }
+        DependencyIdentity::Relation(name) => {
             let kind = relation_token(catalog.object_kind(name)?);
             (kind, name)
         }
@@ -864,7 +870,10 @@ mod tests {
     };
 
     use ::sql_fun_sqlast::{
-        context::{BaseParseContext, FrozenBaseContext, dependency::DependencyIdentity},
+        context::{
+            BaseParseContext, FrozenBaseContext, OperatorFamilyInfoRead,
+            dependency::DependencyIdentity,
+        },
         names::FullName,
     };
 
@@ -900,15 +909,26 @@ mod tests {
         let project = SchemaProject::new();
         std::fs::write(project.builtin_sql(), r#"
             CREATE ACCESS METHOD "test.am" TYPE INDEX HANDLER idx;
-            CREATE OPERATOR CLASS public."my.class" FOR TYPE integer USING "test.am" AS STORAGE integer;
+            CREATE SCHEMA original;
+            CREATE OPERATOR CLASS original."my.class" FOR TYPE integer USING "test.am" AS STORAGE integer;
+            ALTER SCHEMA original RENAME TO moved;
+            CREATE SCHEMA original;
+            CREATE OPERATOR CLASS original."my.class" FOR TYPE integer USING "test.am" AS STORAGE integer;
         "#).unwrap();
         let schema = project.initialized_schema(&project.service()).await;
         let catalog = schema.base_context();
-        let family =
-            DependencyIdentity::OperatorFamily(::sql_fun_sqlast::sem::OperatorFamilyKey::new(
-                FullName::with_schema("public", "my.class"),
-                "test.am",
-            ));
+        let key = ::sql_fun_sqlast::sem::OperatorFamilyKey::new(
+            FullName::with_schema("moved", "my.class"),
+            "test.am",
+        );
+        let family = DependencyIdentity::OperatorFamily(catalog.operator_family_id(&key).unwrap());
+        let Some(DescribeReference::Object(family_ref)) = reference(catalog, &family) else {
+            panic!("expected a family resource");
+        };
+        assert_eq!(
+            family_ref.resource_id(),
+            "operator-family:moved.my%2Eclass:test%2Eam"
+        );
         let edges = catalog.direct_dependents(&family);
         let [edge] = edges.as_slice() else {
             panic!("expected one dependent class")
@@ -918,7 +938,7 @@ mod tests {
         };
         assert_eq!(
             object.resource_id(),
-            "operator-class:public.my%2Eclass:test%2Eam"
+            "operator-class:moved.my%2Eclass:test%2Eam"
         );
         assert!(describe(catalog, object.resource_id()).is_ok());
     }

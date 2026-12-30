@@ -42,10 +42,6 @@ pub(super) fn reference_id(
             let class = catalog.operator_class_by_id(*id)?;
             Some(class_id(&class.qualified_name(), class.access_method()))
         }
-        DependencyIdentity::OperatorClass(name, method) => {
-            catalog.master_operator_class(name, method)?;
-            Some(class_id(name, method))
-        }
         _ => None,
     }
 }

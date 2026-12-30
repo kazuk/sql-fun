@@ -154,7 +154,11 @@ impl DescribeTarget for OperatorTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let Some(id) = &self.identity else {
+        let Some(id) = self
+            .identity
+            .as_ref()
+            .and_then(|id| self.catalog.operator_id(id))
+        else {
             return DescribeMetadata::NotRetained;
         };
         let key = DependencyIdentity::operator(id);
@@ -169,7 +173,11 @@ impl DescribeTarget for OperatorTarget<'_> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let Some(id) = &self.identity else {
+        let Some(id) = self
+            .identity
+            .as_ref()
+            .and_then(|id| self.catalog.operator_id(id))
+        else {
             return DescribeMetadata::NotRetained;
         };
         let key = DependencyIdentity::operator(id);

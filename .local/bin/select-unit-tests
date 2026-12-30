@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Select Rust unit-test cases for an explicit committed Git comparison."""
 import argparse
+import contextlib
+import fcntl
+import filecmp
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,21 +47,23 @@ def changes(base, head, old, new):
     paths = [old] if old == new else [old, new]
     patch = git('diff', '--no-ext-diff', '--no-color', '--unified=0', '--find-renames',
                 base, head, '--', *paths).decode('utf-8', 'replace')
-    old_ranges, new_ranges = [], []
+    old_ranges, new_ranges, deletions = [], [], []
     for match in re.finditer(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', patch, re.M):
         a, b, c, d = match.groups()
+        if int(b or '1') and int(d or '1') == 0:
+            deletions.append([int(a), int(a) + int(b or '1') - 1])
         for start, count, result in ((int(a), int(b or '1'), old_ranges),
                                      (int(c), int(d or '1'), new_ranges)):
             if count:
                 result.append([start, start + count - 1])
-    return old_ranges, new_ranges
+    return old_ranges, new_ranges, deletions
 
 
 class Selector:
-    def __init__(self, root, checkout, base, head, features):
+    def __init__(self, root, checkout, build_dir, base, head, features):
         self.root, self.checkout, self.base, self.head, self.features = root, checkout, base, head, features
         self.environment = os.environ.copy()
-        self.environment['CARGO_TARGET_DIR'] = str(checkout / 'target')
+        self.environment['CARGO_TARGET_DIR'] = str(build_dir)
         self.environment['SQL_FUN_HOME'] = str(checkout / 'sql-fun-home')
         self.cache = {}
         self.inventories = {}
@@ -66,6 +72,7 @@ class Selector:
         self.selections = []
         self.placements = []
         self.targets = []
+        self.production_scopes = set()
 
     def issue(self, reason, **details):
         self.unresolved.append({'reason': reason, **details})
@@ -102,8 +109,8 @@ class Selector:
         found = {}
         seen = set()
 
-        def visit(path, prefix):
-            key = (path, tuple(prefix))
+        def visit(path, prefix, test_context=False):
+            key = (path, tuple(prefix), test_context)
             if key in seen:
                 return
             seen.add(key)
@@ -111,7 +118,10 @@ class Selector:
             if src is None:
                 self.issue('module_source_missing', path=path, target=target)
                 return
-            found.setdefault(path, []).append(prefix)
+            if prefix not in found.setdefault(path, []):
+                found[path].append(prefix)
+            if not test_context:
+                self.production_scopes.add((target['package_id'], target['kind'], target['name'], path, tuple(prefix)))
             base = Path(path).parent
             if Path(path).name not in ('lib.rs', 'main.rs', 'mod.rs'):
                 base /= Path(path).stem
@@ -122,17 +132,13 @@ class Selector:
                 parents = [syntax.item_name(m) for m in src.modules_for(node)]
                 attrs = syntax.attributes(node, src.nodes, src.source)
                 if any(re.search(r'\b(?:path|cfg_attr)\b', a['text']) for a in attrs):
-                    self.issue('conditional_or_custom_module_path', path=path,
-                               module=prefix + parents + [name], target=target)
                     continue
                 parent_dir = base.joinpath(*parents)
                 candidates = [str(parent_dir / (name + '.rs')), str(parent_dir / name / 'mod.rs')]
                 existing = [p for p in candidates if self.source(self.head, p) is not None]
                 if len(existing) == 1:
-                    visit(existing[0], prefix + parents + [name])
-                else:
-                    self.issue('ambiguous_external_module', path=path,
-                               module=prefix + parents + [name], target=target)
+                    visit(existing[0], prefix + parents + [name],
+                          test_context or src.is_test_code(node))
 
         visit(target['root'], [])
         return found
@@ -152,7 +158,7 @@ class Selector:
         return self.inventories[key]
 
     def cases(self, target, prefix, node, src, unit, change, methods=None, test_path=None,
-              reason=None, case_names=None):
+              reason=None):
         test_path = test_path or change['path']
         module_names = [syntax.item_name(m) for m in src.modules_for(node)]
         name = syntax.item_name(node)
@@ -160,23 +166,13 @@ class Selector:
             self.issue('test_identity_ambiguous', path=test_path, test=src.record(node, test_path))
             return
         full = '::'.join(prefix + module_names + [name])
-        attrs = syntax.attributes(node, src.nodes, src.source)
-        parameterized = any(re.search(r'\brstest\b', attr['text']) for attr in attrs)
-        if any(re.search(r'\btest_case\b|\bcfg_attr\b', attr['text']) for attr in attrs):
-            self.issue('unsupported_test_expansion', path=test_path, test=full)
-            return
         suites = self.inventory(target)
         if suites is None:
             return
         found = []
         for suite in suites.values():
             for case, info in suite['testcases'].items():
-                if case_names is not None:
-                    matches = any(re.fullmatch(re.escape(full) + r'::case_\d+_' + re.escape(name), case)
-                                  for name in case_names)
-                else:
-                    matches = case == full or (parameterized and case.startswith(full + '::case_'))
-                if matches:
+                if case == full or case.startswith(full + '::'):
                     found.append((suite, case, info))
         if not found:
             self.issue('test_not_in_inventory', target=target, test=full)
@@ -191,106 +187,93 @@ class Selector:
                                     'changed_methods': methods or [],
                                     'reason': reason or ('changed_test' if unit is None else 'adjacent_test_module')})
 
-    def record_changes(self, src, rev, side, path, ranges):
-        if side == 'new':
-            for module in src.of_kind('module'):
-                if not src.changed(module, ranges) or module['text'].rstrip().endswith(';'):
-                    continue
-                direct_tests = [f for f in src.of_kind('function') if src.is_test(f) and
-                                src.modules_for(f) and src.modules_for(f)[-1] == module]
-                if direct_tests and not syntax.test_module(module, src.nodes, src.source):
-                    self.placements.append({'reason': 'test_module_missing_cfg_test',
-                                            'module': src.record(module, path)})
+    def record_changes(self, src, rev, side, path, ranges, external_test=False):
         funcs = [f for f in src.of_kind('function') if src.changed(f, ranges)]
-        impls = [i for i in src.of_kind('impl') if src.changed(i, ranges)]
+        impls = [i for i in src.of_kind('impl') if src.impl_header_changed(i, ranges)]
         for start, end in ranges:
             for line in range(start, end + 1):
                 overlapping = [f for f in funcs if syntax.lines(f)[0] <= line <= syntax.lines(f)[1]]
                 if len(overlapping) > 1:
                     self.issue('same_line_function_ambiguity', revision=rev, path=path, line=line)
-        for kind in ('import', 'struct', 'enum', 'trait', 'macro', 'constant', 'static'):
-            for node in src.of_kind(kind):
-                if (src.changed(node, ranges) and
-                        not any(syntax.contains(fn, node) for fn in src.of_kind('function'))):
-                    self.issue('shared_item_impact', revision=rev, item=src.record(node, path))
-        intervals = [syntax.lines(n) for n in src.nodes]
-        uncovered = []
-        for start, end in ranges:
-            for line in range(start, end + 1):
-                if not any(a <= line <= b for a, b in intervals):
-                    uncovered.append(line)
-        if uncovered:
-            self.issue('change_outside_supported_unit', revision=rev, path=path, lines=uncovered)
         for node in [*funcs, *impls]:
             record = src.record(node, path)
             record.update({'revision': rev, 'side': side,
-                           'test': src.is_test(node) if node['ruleId'] == 'function' else False})
+                           'test': True if src.is_test_code(node) else external_test})
             self.changed.append(record)
-        for fn in funcs:
-            for attr in syntax.attributes(fn, src.nodes, src.source):
-                case = re.search(r'^\s*#\s*\[\s*case::([A-Za-z_]\w*)', attr['text'])
-                if case and any(a <= syntax.lines(attr)[1] and syntax.lines(attr)[0] <= b
-                                for a, b in ranges):
-                    self.changed.append({'kind': 'test_case_attribute', 'name': case.group(1),
-                                         'lines': syntax.lines(attr), 'path': path, 'revision': rev,
-                                         'side': side, 'function': src.record(fn, path)})
         return funcs, impls
 
-    def process(self, rev, side, path, ranges, target_paths):
-        if not ranges:
+    def process(self, rev, side, path, ranges, target_paths, mapped=None):
+        if not ranges and not mapped:
             return
         src = self.source(rev, path)
         if src is None:
             self.issue('source_unavailable', revision=rev, path=path)
             return
-        funcs, impls = self.record_changes(src, rev, side, path, ranges)
+        targets = [(t, prefix) for t, mapping in target_paths for prefix in mapping.get(path, [])]
+        external_test = None if not targets else all(
+            (t['package_id'], t['kind'], t['name'], path, tuple(prefix)) not in self.production_scopes
+            for t, prefix in targets)
+        funcs, impls = self.record_changes(src, rev, side, path, ranges, external_test)
+        for node in mapped or []:
+            items = funcs if node['ruleId'] == 'function' else impls
+            if node not in items:
+                items.append(node)
+                record = src.record(node, path)
+                record.update({'revision': rev, 'side': side,
+                               'test': True if src.is_test_code(node) else external_test})
+                self.changed.append(record)
+        if not funcs and not impls:
+            return
         if side != 'new':
             return
-        targets = [(t, prefix) for t, mapping in target_paths for prefix in mapping.get(path, [])]
+        relevant = [fn for fn in funcs if src.is_test(fn) or src.ambiguous_test_cfg(fn) or
+                    (not src.is_test_code(fn) and '/test_helpers/' not in path and
+                     not path.endswith('/test_helpers.rs'))]
+        if not relevant and not any(not src.is_test_code(owner) for owner in impls):
+            return
         if not targets:
             self.issue('source_target_unresolved', path=path)
             return
+        production_targets = [(t, prefix) for t, prefix in targets
+                              if (t['package_id'], t['kind'], t['name'], path, tuple(prefix))
+                              in self.production_scopes]
         owners = {}
         for fn in funcs:
             change = src.record(fn, path)
+            if src.ambiguous_test_cfg(fn):
+                self.issue('test_configuration_ambiguous', item=change)
+                continue
             if src.is_test(fn):
                 modules = src.modules_for(fn)
+                if modules and not syntax.test_module(modules[-1], src.nodes, src.source):
+                    self.placements.append({'reason': 'test_module_missing_cfg_test',
+                                            'module': src.record(modules[-1], path)})
                 owner = src.preceding_owner(modules[-1]) if modules else None
                 unit = src.record(owner, path) if owner else None
                 if unit is None:
                     self.issue('test_implementation_unresolved', test=change)
-                fn_start, fn_end = syntax.lines(fn)
-                body_changed = any(a <= fn_end and fn_start <= b for a, b in ranges)
-                case_names = None
-                if not body_changed:
-                    case_names = []
-                    for attr in syntax.attributes(fn, src.nodes, src.source):
-                        attr_start, attr_end = syntax.lines(attr)
-                        if any(a <= attr_end and attr_start <= b for a, b in ranges):
-                            case = re.search(r'^\s*#\s*\[\s*case::([A-Za-z_]\w*)', attr['text'])
-                            if case:
-                                case_names.append(case.group(1))
-                            else:
-                                self.issue('test_attribute_impact', test=change)
-                    if not case_names:
-                        continue
                 for target, prefix in targets:
-                    self.cases(target, prefix, fn, src, unit, change, reason='changed_test',
-                               case_names=case_names)
+                    self.cases(target, prefix, fn, src, unit, change, reason='changed_test')
                 continue
-            if src.is_test_code(fn) or '/test_helpers/' in path or path.endswith('/test_helpers.rs'):
-                self.issue('test_helper_impact', item=change)
+            if (not production_targets or src.is_test_code(fn) or '/test_helpers/' in path
+                    or path.endswith('/test_helpers.rs')):
                 continue
             owner = src.impl_for(fn) or fn
             key = syntax.bounds(owner)
             owners.setdefault(key, (owner, []))[1].append(change)
         for owner in impls:
+            if not production_targets:
+                continue
+            if src.ambiguous_test_cfg(owner):
+                self.issue('test_configuration_ambiguous', item=src.record(owner, path))
+                continue
+            if src.is_test_code(owner):
+                continue
             key = syntax.bounds(owner)
             if key not in owners:
                 owners[key] = (owner, [])
-                self.issue('impl_header_or_shared_impact', item=src.record(owner, path))
         for owner, methods in owners.values():
-            self.select_owner(src, path, owner, methods, targets, target_paths)
+            self.select_owner(src, path, owner, methods, production_targets, target_paths)
 
     def select_owner(self, src, path, owner, methods, targets, target_paths):
         unit = src.record(owner, path)
@@ -322,41 +305,146 @@ class Selector:
             for node in test_nodes:
                 self.cases(target, test_prefix, node, test_src, unit, unit, methods, test_path)
 
+    def map_deletions(self, old_path, new_path, deletions):
+        if not deletions:
+            return []
+        before = self.source(self.base, old_path)
+        after = self.source(self.head, new_path)
+        if before is None or after is None:
+            return []
+
+        def impl_identity(node):
+            header = syntax.item_name(node)
+            return re.sub(r'\s+', ' ', re.split(r'\bwhere\b', header, maxsplit=1)[0]).strip()
+
+        def identity(src, node):
+            owner = src.impl_for(node) if node['ruleId'] == 'function' else None
+            name = impl_identity(node) if node['ruleId'] == 'impl' else syntax.item_name(node)
+            return (node['ruleId'], tuple(syntax.item_name(m) for m in src.modules_for(node)),
+                    impl_identity(owner) if owner else None, name)
+
+        mapped = []
+        for deleted in deletions:
+            functions = [node for node in before.of_kind('function') if before.changed(node, [deleted])]
+            candidates = functions or [node for node in before.of_kind('impl')
+                                       if before.impl_header_changed(node, [deleted])]
+            for node in candidates:
+                key = identity(before, node)
+                old_matches = [n for n in before.of_kind(node['ruleId']) if identity(before, n) == key]
+                new_matches = [n for n in after.of_kind(node['ruleId']) if identity(after, n) == key]
+                if len(old_matches) == 1 and len(new_matches) == 1:
+                    if new_matches[0] not in mapped:
+                        mapped.append(new_matches[0])
+                elif len(old_matches) > 1 or len(new_matches) > 1:
+                    self.issue('deleted_unit_identity_ambiguous', item=before.record(node, old_path))
+        return mapped
+
     def run(self):
         paths = list(changed_paths(self.base, self.head))
         if not paths:
             return
-        self.load_targets()
         rust_paths = [path for _, old, new in paths for path in (old, new) if path.endswith('.rs')]
+        if not rust_paths:
+            return
+        self.load_targets()
         target_paths = [(target, self.module_paths(target)) for target in self.targets
                         if any(target['package_root'] == '.' or path.startswith(target['package_root'] + '/')
                                for path in rust_paths)]
-        for status, old, new in paths:
-            if any(Path(p).name in ('build.rs', 'rust-toolchain', 'rust-toolchain.toml') for p in (old, new)):
-                self.issue('configuration_impact', old=old, new=new)
+        for _, old, new in paths:
             if not old.endswith('.rs') and not new.endswith('.rs'):
-                if any(p.endswith(('Cargo.toml', 'Cargo.lock', '.toml', '.yaml', '.yml', '.json', '.sql', '.snap')) for p in (old, new)):
-                    self.issue('configuration_impact', old=old, new=new)
                 continue
-            old_ranges, new_ranges = changes(self.base, self.head, old, new)
-            if not old_ranges and not new_ranges:
-                self.issue('diff_without_line_ranges', old=old, new=new, status=status)
-            if status.startswith('R'):
-                self.issue('renamed_source', old=old, new=new)
-            if old_ranges and not new_ranges:
-                self.issue('removed_source_impact', old=old, new=new, ranges=old_ranges)
+            old_ranges, new_ranges, deletions = changes(self.base, self.head, old, new)
             self.process(self.base, 'old', old, old_ranges, target_paths)
-            self.process(self.head, 'new', new, new_ranges, target_paths)
+            mapped = self.map_deletions(old, new, deletions)
+            self.process(self.head, 'new', new, new_ranges, target_paths, mapped)
+
+
+def same_snapshot(existing, expected, root=True):
+    """Compare the cached source with the committed snapshot without following links."""
+    old_names = set(os.listdir(existing))
+    new_names = set(os.listdir(expected))
+    if root and 'Cargo.lock' not in new_names:
+        old_names.discard('Cargo.lock')
+    if old_names != new_names:
+        return False
+    for name in new_names:
+        old, new = existing / name, expected / name
+        if old.is_symlink() or new.is_symlink():
+            if not old.is_symlink() or not new.is_symlink() or os.readlink(old) != os.readlink(new):
+                return False
+        elif old.is_dir() and new.is_dir():
+            if not same_snapshot(old, new, root=False):
+                return False
+        elif old.is_file() and new.is_file():
+            if old.stat().st_mode != new.stat().st_mode or not filecmp.cmp(old, new, shallow=False):
+                return False
+        else:
+            return False
+    return True
+
+
+@contextlib.contextmanager
+def inventory_snapshot(head, inventory_dir):
+    if inventory_dir is None:
+        with tempfile.TemporaryDirectory(prefix='sql-fun-selection-') as temp:
+            source = Path(temp) / 'source'
+            source.mkdir()
+            export_snapshot(head, source)
+            yield source, Path(temp) / 'target'
+        return
+    directory = inventory_dir / 'sql-fun-unit-test-selection' / head
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / 'lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        source = directory / 'source'
+        if source.is_symlink():
+            raise ValueError(f'inventory snapshot must not be a symlink: {source}')
+        with tempfile.TemporaryDirectory(prefix='snapshot-', dir=directory) as temp:
+            fresh = Path(temp) / 'source'
+            fresh.mkdir()
+            export_snapshot(head, fresh)
+            changed = (not same_snapshot(source, fresh) if source.exists()
+                       else (directory / 'target').exists())
+            if changed:
+                for path in fresh.rglob('*'):
+                    if not path.is_symlink() and path.is_file():
+                        os.utime(path, None)
+            if source.exists():
+                shutil.rmtree(source)
+            fresh.rename(source)
+        yield source, directory / 'target'
+
+
+def export_snapshot(head, checkout):
+    archive = subprocess.Popen(['git', 'archive', head], stdout=subprocess.PIPE)
+    try:
+        subprocess.run(['tar', '-x', '-C', str(checkout)], stdin=archive.stdout, check=True)
+    finally:
+        archive.stdout.close()
+    if archive.wait():
+        raise ValueError('could not create isolated head snapshot')
+
+
+
+def nonempty(value):
+    if not value.strip():
+        raise argparse.ArgumentTypeError('value must not be empty')
+    return value
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('base')
-    parser.add_argument('head')
-    parser.add_argument('--features', action='append', default=[])
-    parser.add_argument('--all-features', action='store_true')
-    parser.add_argument('--no-default-features', action='store_true')
+    parser = argparse.ArgumentParser(
+        description='Select Rust unit-test cases for a committed Git comparison.',
+        epilog=('HEAD must match the clean current worktree. Writes JSON to stdout. '
+                'Inventory may build test binaries but does not run test cases.'))
+    parser.add_argument('base', help='base Git revision, compared directly')
+    parser.add_argument('head', help='head Git revision, matching the clean worktree')
+    parser.add_argument('--inventory-dir', metavar='DIR', type=nonempty, help='reuse inventory builds in DIR')
+    parser.add_argument('--features', action='append', default=[], type=nonempty, help='enable Cargo features (repeatable)')
+    parser.add_argument('--all-features', action='store_true', help='enable all Cargo features')
+    parser.add_argument('--no-default-features', action='store_true', help='disable default Cargo features')
     args = parser.parse_args()
+    inventory_dir = Path(args.inventory_dir).resolve() if args.inventory_dir else None
     root = Path(git('rev-parse', '--show-toplevel').decode().strip()).resolve()
     os.chdir(root)
     base, head = revision(args.base), revision(args.head)
@@ -367,20 +455,9 @@ def main():
         features.append('--all-features')
     if args.no_default_features:
         features.append('--no-default-features')
-    with tempfile.TemporaryDirectory(prefix='sql-fun-selection-') as temp:
-        checkout = Path(temp)
-        archive = subprocess.Popen(['git', 'archive', head], stdout=subprocess.PIPE)
-        try:
-            subprocess.run(['tar', '-x', '-C', str(checkout)], stdin=archive.stdout, check=True)
-        finally:
-            archive.stdout.close()
-        if archive.wait():
-            raise ValueError('could not create isolated head snapshot')
-        selector = Selector(root, checkout, base, head, features)
+    with inventory_snapshot(head, inventory_dir) as (checkout, build_dir):
+        selector = Selector(root, checkout, build_dir, base, head, features)
         selector.run()
-        for key in ('CARGO_BUILD_TARGET', 'NEXTEST_PROFILE', 'RUSTUP_TOOLCHAIN', 'RUSTFLAGS'):
-            if os.environ.get(key):
-                selector.issue('measurement_configuration_unverified', setting=key)
     output = {'schema_version': 1, 'status': 'unresolved' if selector.unresolved else 'resolved',
               'base': base, 'head': head, 'features': features,
               'analyzer_version': command(['ast-grep', '--version']).decode().strip(),

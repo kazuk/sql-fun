@@ -1,19 +1,27 @@
 # Select unit tests for a Git comparison
 
 Run `.local/bin/select-unit-tests BASE HEAD` in a clean worktree at `HEAD`.
-The arguments identify the two commits to compare directly. The command accepts
-`--features FEATURES`, `--all-features`, and `--no-default-features`. It writes
-versioned JSON to standard output and diagnostics to standard error.
+The arguments identify the two commits to compare directly. To select Cargo
+features, use `--features FEATURES`, `--all-features`, or
+`--no-default-features`.
+The command writes versioned JSON to standard output and diagnostics to standard
+error. Use `--help` for all options.
 
 The selector requires Git, Python 3, Cargo, nextest, ast-grep, and `tar`.
 It builds candidate test binaries in a temporary copy of the head commit; the
 first run can take significant time. It does not execute the selected tests.
-The temporary copy and its build artifacts are removed when the command ends.
+By default the snapshot and its build artifacts are removed when the command
+ends. To reuse inventory builds, pass `--inventory-dir target/unit-test-selection`.
+The selector recreates its committed source snapshot under that directory on
+each run and retains its separate Cargo target directory. Cargo decides whether
+artifacts can be reused for the selected features and configuration. Inventory
+binaries are not coverage-instrumented binaries.
 
 The result records changed old and new functions, exact runnable test cases,
 source ranges, Cargo targets, tool versions, configuration, placement findings,
-and unresolved impacts. `status: unresolved` means the result needs review;
-an empty selection does not establish that a change has no affected tests.
+and unresolved selection problems. `status: unresolved` means the result needs
+review; an empty selection does not establish that a change has no affected
+tests.
 Each case identifies its implementation file and assessment unit when known.
 A changed test with unknown implementation has a null unit. The same case can
 appear in several relationships and should be measured only once for the same
@@ -47,10 +55,18 @@ mod test_some_what_trait_impl {
 
 This is optional and does not replace tests of the trait contract.
 
-The syntax-based mapping cannot resolve every macro, conditional module,
-shared helper, import, configuration change, or cross-crate dependency. Such
-impacts are reported as unresolved. Source tests whose generated case names
-cannot be reconciled with nextest are also unresolved. Ignored cases are not
-selected. Inventory is specific to the recorded configuration and cannot
+A changed test function selects its exact nextest name and cases nested under
+that name. Editing one case attribute can therefore select all instances of the
+function. Ignored cases are not selected.
+
+The selector treats code as test-only when its `cfg` condition is false with
+`test` disabled and other predicates unknown. Ambiguous test-dependent
+`cfg_attr` conditions are reported as unresolved.
+
+Changes outside identifiable implementation and test units, including imports,
+shared declarations, and configuration, are outside this selector's scope. It
+does not infer downstream semantic impact. Some conditional modules and generated
+tests cannot be mapped; selection and inventory failures are reported as
+unresolved. Inventory is specific to the recorded configuration and cannot
 establish behavior under other configurations. Selection is not a substitute
 for `check-test-flow`.

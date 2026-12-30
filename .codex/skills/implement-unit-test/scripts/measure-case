@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo 'Usage: measure-case PACKAGE (--lib | --bin NAME) CASE [--features FEATURES] [--all-features] [--no-default-features]' >&2
+  exit 2
+}
+
+(( $# >= 3 )) || usage
+package=$1
+shift
+case $1 in
+  --lib) target=(--lib); shift ;;
+  --bin) (( $# >= 3 )) || usage; target=(--bin "$2"); shift 2 ;;
+  *) usage ;;
+esac
+case_name=$1
+shift
+features=()
+while (( $# )); do
+  case $1 in
+    --features) (( $# >= 2 )) || usage; features+=(--features "$2"); shift 2 ;;
+    --all-features|--no-default-features) features+=("$1"); shift ;;
+    *) usage ;;
+  esac
+done
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+export SQL_FUN_HOME="$root/sql-fun-home"
+# This directory belongs only to this script. Keep instrumented artifacts for
+# subsequent cases, and never clear profiles in the normal build directory.
+export CARGO_TARGET_DIR="$root/target/implement-unit-test-coverage"
+mkdir -p "$CARGO_TARGET_DIR"
+lock="$CARGO_TARGET_DIR/measure.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  echo "Measurement already running or stale lock: $lock" >&2
+  exit 1
+fi
+report_dir=
+success=false
+cleanup() {
+  rmdir "$lock"
+  if [[ $success != true && -n $report_dir ]]; then
+    echo "Measurement failed; removing incomplete report: $report_dir" >&2
+    rm -rf -- "$report_dir"
+  fi
+}
+trap cleanup EXIT
+report_dir=$(mktemp -d "${TMPDIR:-/tmp}/sql-fun-unit-cov.XXXXXX")
+
+cargo nextest list -p "$package" "${target[@]}" "${features[@]}" \
+  --message-format json -- --exact "$case_name" > "$report_dir/list.json"
+# The JSON list includes mismatches, so count only runnable exact matches.
+binary_id=$(jq -er --arg case_name "$case_name" '
+  [."rust-suites"[] | select(.testcases[$case_name] != null) |
+   select(.testcases[$case_name]."filter-match".status == "matches") |
+   select(.testcases[$case_name].ignored == false) | ."binary-id"] |
+  if length == 1 then .[0] else error("expected exactly one runnable case") end
+' "$report_dir/list.json")
+printf 'Selected: %s %s\n' "$binary_id" "$case_name"
+
+# Clear profiles only, then preserve the dedicated instrumented build artifacts.
+cargo llvm-cov clean --profraw-only
+if ! cargo llvm-cov nextest -p "$package" "${target[@]}" "${features[@]}" \
+  --no-clean --json --output-path "$report_dir/coverage.json" \
+  --no-tests=fail --status-level=pass \
+  --final-status-level=none --color=never -- --exact "$case_name" \
+  > "$report_dir/run.log" 2>&1; then
+  cat "$report_dir/run.log" >&2
+  exit 1
+fi
+cat "$report_dir/run.log"
+# Confirm the actual pass event as well as the pre-run list selection.
+passes=0
+matched=false
+while IFS= read -r line; do
+  if [[ $line =~ ^[[:space:]]*PASS[[:space:]] ]]; then
+    ((passes += 1))
+    [[ $line == *" $binary_id $case_name" ]] && matched=true
+  fi
+done < "$report_dir/run.log"
+if (( passes != 1 )) || [[ $matched != true ]]; then
+  echo 'Expected exactly one pass for the selected binary and case' >&2
+  exit 1
+fi
+cargo llvm-cov report --workspace --text --output-path "$report_dir/coverage.txt"
+cargo llvm-cov report --workspace --json --output-path "$report_dir/coverage.json"
+success=true
+printf 'Reports: %s\n' "$report_dir"

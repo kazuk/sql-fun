@@ -30,6 +30,17 @@ impl<'a> TableConstraintView<'a> {
             .map(|key| key.column_names())
     }
 
+    pub(crate) fn unique_key_columns(self) -> impl Iterator<Item = Vec<ColumnName>> + 'a {
+        self.0.values().filter_map(|constraint| {
+            let columns = constraint.unique_key_columns();
+            if columns.is_empty() {
+                None
+            } else {
+                Some(columns)
+            }
+        })
+    }
+
     pub(crate) fn matching_temporal_key(
         self,
         columns: &[ColumnName],

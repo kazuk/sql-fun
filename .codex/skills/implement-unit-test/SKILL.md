@@ -127,32 +127,28 @@ The user must provide parameters in one line:
 ## Verify each unit test's execution footprint
 
 For each new or modified test, including each parameterized case, identify the
-implementation unit and contract its assertions verify. Use the existing
-`cargo-llvm-cov`, `cargo-nextest`, and Rust LLVM tools. Run the following from
-the repository root in a dedicated shell, substituting the package, target, and
-fully qualified test name. This example measures one existing library test:
+implementation unit and contract its assertions verify. Run the skill-owned
+script from the repository root, supplying the package, target, and fully qualified
+case name. This example measures one existing library test:
 
 ```bash
-set -eu
-export SQL_FUN_HOME="$(git rev-parse --show-toplevel)/sql-fun-home"
-measurement_dir="$(mktemp -d "${TMPDIR:-/tmp}/sql-fun-unit-cov.XXXXXX")"
-export CARGO_TARGET_DIR="${measurement_dir}/target"
-package=sql-fun-core
-case_name=codegen_options::tests::defaults_preserve_existing_contract
-
-cargo nextest list -p "$package" --lib -- --exact "$case_name"
-cargo llvm-cov nextest -p "$package" --lib --no-report --no-tests=fail -- \
-  --exact "$case_name"
-cargo llvm-cov report --workspace --text --output-path "${measurement_dir}/coverage.txt"
-cargo llvm-cov report --workspace --json --output-path "${measurement_dir}/coverage.json"
+.codex/skills/implement-unit-test/scripts/measure-case \
+  sql-fun-core --lib codegen_options::tests::defaults_preserve_existing_contract
 ```
 
-Use `--bin <name>` instead of `--lib` for a binary unit target, and pass the
-same required feature options to listing and measurement. Check that the list
-identifies exactly the intended case and binary, and that nextest reports one
-executed case with the same name. Stop and resolve missing, ignored, ambiguous,
-or unsupported selections; a successful command alone is not proof of the
-selection. Do not combine cases in one measurement.
+For a binary target use `--bin <name>` in place of `--lib`. Supply required
+feature options after the case: `--features <features>`, `--all-features`, or
+`--no-default-features`. The script uses `cargo-llvm-cov`, `cargo-nextest`, Rust
+LLVM tools, and `jq`. It fails if listing does not identify exactly one runnable
+case, or if the run does not report exactly one pass for that case and binary.
+Investigate missing, ignored, ambiguous, or unsupported cases and report any
+unresolved selection. Do not combine cases in one measurement.
+
+The script prints the selected binary and case, the nextest run, and the path to
+a temporary report directory. That directory contains `list.json`, `run.log`,
+`coverage.txt`, and `coverage.json`. Failed runs remove incomplete reports;
+successful reports remain for inspection and comparison. Remove only those
+report directories after use.
 
 Read `coverage.txt` at the intended implementation and inspect its line counts
 and unexecuted lines against the asserted contract. Inspect covered code outside
@@ -161,7 +157,7 @@ covered workspace files; for example:
 
 ```bash
 jq -r '.data[].files[] | select(.summary.lines.covered > 0) |
-  [.filename, .summary.lines.covered] | @tsv' "${measurement_dir}/coverage.json"
+  [.filename, .summary.lines.covered] | @tsv' "<report-directory>/coverage.json"
 ```
 
 File totals locate execution; inspect the text report's line counts to identify
@@ -176,15 +172,16 @@ excessively, trace the cause, such as a full parser or catalog initialized by a
 fixture. Reduce the context or investigate production testability within the
 authorized scope. Remeasure after changes and report remaining breadth or other
 limitations, together with the case, unit, selected binary, and report evidence.
-Do not use a numerical threshold as a substitute for this review. Exit the
-measurement shell and run `check-test-flow` separately; a passing regression
-run does not replace this measurement.
+Do not use a numerical threshold as a substitute for this review. Run
+`check-test-flow` separately; a passing regression run does not replace this
+measurement.
 
-Use a fresh `measurement_dir` and `CARGO_TARGET_DIR` for every case and every
-remeasurement. Reusing the same coverage directory can combine old profile data
-with the new run, even when a single case was selected. Keep the commands and
-reports together while comparing results, then remove only the temporary
-directories created for this measurement. Do not clean shared build directories.
+The script reuses its dedicated `target/implement-unit-test-coverage` build
+directory across invocations. It clears only that directory's coverage profiles
+before each run and prevents concurrent measurements from sharing them. A stale
+`measure.lock` prevents a run; remove it only after confirming no measurement is
+running. The script does not clean shared build directories. Reinvoke it for
+each case and remeasurement, and retain separate reports for comparison.
 
 For example, this test of `WildcardExpansionCollection::is_empty` uses the
 wildcard test helpers to parse and analyze SQL:

@@ -534,6 +534,9 @@ directly:
 - `ParseContext` is the mandatory shared environment for every SQL analyzer;
   local scope or pass-state objects may supplement it but must not replace it.
   Keep the detailed contract and rationale in the linked guideline.
+- Outside `sql-fun-sqlast::context`, do not reference or use subtraits of
+  `ParseContext` unless explicitly specified by the design. Use `ParseContext`
+  instead, including in imports, parameter types, and trait bounds.
 
 ## Coding Guidelines and Reviews
 

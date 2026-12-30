@@ -524,6 +524,18 @@ impl ColumnDefinition {
             .find_map(ColumnConstraint::as_generated)
     }
 
+    pub(crate) fn sqlite_collation_name(&self) -> &str {
+        if let Some(collation) = self.explicit_collation() {
+            if let Some(name) = collation.inline_name() {
+                return name;
+            }
+            if let Some(lookup) = collation.lookup() {
+                return lookup.requested().name().as_str();
+            }
+        }
+        "binary"
+    }
+
     /// The explicit collation lookup, or the first retained inline COLLATE constraint.
     pub fn explicit_collation(&self) -> Option<ColumnCollation<'_>> {
         if let Some(lookup) = self.declaration_collation().lookup() {

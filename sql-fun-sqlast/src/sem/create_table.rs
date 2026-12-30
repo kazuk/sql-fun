@@ -457,6 +457,21 @@ impl ColumnCollection {
             .collect()
     }
 
+    pub(crate) fn sqlite_foreign_key_term_matches(
+        &self,
+        key: &ColumnName,
+        collation: Option<&str>,
+        columns: &[ColumnName],
+    ) -> bool {
+        columns
+            .iter()
+            .any(|column| column.as_str().eq_ignore_ascii_case(key.as_str()))
+            && collation.is_none_or(|name| {
+                self.find_column(key, true)
+                    .is_some_and(|column| column.sqlite_collation_name().eq_ignore_ascii_case(name))
+            })
+    }
+
     pub(crate) fn find_column(&self, name: &ColumnName, sqlite: bool) -> Option<&ColumnDefinition> {
         self.0.iter().find(|column| {
             column.name().as_ref().is_some_and(|candidate| {

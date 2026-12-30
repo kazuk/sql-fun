@@ -1021,6 +1021,39 @@ impl Table {
     ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {
         self.constraints.catalog_foreign_keys()
     }
+    pub(crate) fn sqlite_foreign_key_problem<'a>(
+        &self,
+        name: &FullName,
+        arity: usize,
+        columns: Option<&[ColumnName]>,
+        indexes: impl IntoIterator<Item = &'a Index>,
+    ) -> Option<AnalysisProblem> {
+        let name = TableName::from(name.clone());
+        let eligible = if let Some(columns) = columns {
+            if let Some(column) = columns
+                .iter()
+                .find(|column| self.columns.find_column(column, true).is_none())
+            {
+                return Some(AnalysisProblem::column_not_found_in_table(&name, column));
+            }
+            matches!(columns, [column] if self.columns.find_column(column, true)
+                .is_some_and(ColumnDefinition::has_unique_key))
+                || self
+                    .constraint_view()
+                    .supports_sqlite_foreign_key(columns, &self.columns)
+                || indexes
+                    .into_iter()
+                    .any(|index| index.supports_sqlite_foreign_key(columns, self))
+        } else {
+            self.primary_key_columns().len() == arity
+        };
+        if eligible {
+            None
+        } else {
+            Some(AnalysisProblem::foreign_key_target_not_unique(&name))
+        }
+    }
+
     pub(crate) fn bind_pending_sqlite_foreign_key(
         &mut self,
         identity: &str,

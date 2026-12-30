@@ -23,6 +23,19 @@ pub struct PrimaryKeyConstraint {
 }
 
 impl PrimaryKeyConstraint {
+    pub(super) fn retain_sqlite_key_collations(&mut self, collations: Vec<Option<String>>) {
+        self.index.retain_sqlite_key_collations(collations);
+    }
+
+    pub(super) fn supports_sqlite_foreign_key(
+        &self,
+        columns: &[ColumnName],
+        parent: &ColumnCollection,
+    ) -> bool {
+        self.index
+            .supports_sqlite_foreign_key(&self.keys, columns, parent)
+    }
+
     pub(super) fn bind_index(&mut self, table: &ColumnCollection, context: &impl ParseContext) {
         self.index.bind(&self.keys, table, context);
     }

@@ -82,6 +82,26 @@ impl Constraint {
             None
         }
     }
+    pub(crate) fn retain_sqlite_key_collations(&mut self, collations: Vec<Option<String>>) {
+        match self {
+            Self::PrimaryKey(key) => key.retain_sqlite_key_collations(collations),
+            Self::Unique(key) => key.retain_sqlite_key_collations(collations),
+            _ => {}
+        }
+    }
+
+    fn supports_sqlite_foreign_key(
+        &self,
+        columns: &[ColumnName],
+        parent: &ColumnCollection,
+    ) -> bool {
+        match self {
+            Self::PrimaryKey(key) => key.supports_sqlite_foreign_key(columns, parent),
+            Self::Unique(key) => key.supports_sqlite_foreign_key(columns, parent),
+            _ => false,
+        }
+    }
+
     pub(crate) fn bind_index(&mut self, table: &ColumnCollection, context: &impl ParseContext) {
         if context.dialect() == Dialect::postgres() {
             match self {

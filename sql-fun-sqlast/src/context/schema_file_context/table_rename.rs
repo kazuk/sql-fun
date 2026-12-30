@@ -34,7 +34,7 @@ impl SchemaFileContext {
             .catalog
             .prepare_table_expressions(&mut definition)?;
         let updates = RenameUpdates::prepare(self, &original, destination)?;
-        // All fallible work precedes the commit. A frozen parent is never changed.
+        // Apply the prepared changes in the current catalog layer.
         let key = self.inner.catalog.relation_identity(original.full_name());
         let new = self
             .inner
@@ -67,6 +67,115 @@ impl SchemaFileContext {
             .catalog
             .store_table(destination.full_name(), &definition);
         updates.commit(&mut self.inner.catalog);
+        self.table_available(destination.full_name(), definition.id())?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "sqlite")]
+mod tests {
+    use crate::{
+        context::{BaseParseContext, ParseContext, TableInfoRead, dependency::DependencyIdentity},
+        names::{ColumnName, FullName},
+        sem::ColumnConstraintTrait,
+        test_helpers,
+    };
+
+    #[test]
+    fn rename_publishes_pending_foreign_keys_after_dependent_updates() -> testresult::TestResult {
+        let statements = [
+            "CREATE TABLE original(id PRIMARY KEY)",
+            "CREATE TABLE child(x REFERENCES PaReNt(id), y REFERENCES original(id), z, FOREIGN KEY(z) REFERENCES parent(id))",
+        ];
+        let initial = test_helpers::sqlite_schema(&statements)?;
+        let original = FullName::with_schema("main", "original");
+        let parent = FullName::with_schema("main", "parent");
+        let child = FullName::with_schema("main", "child");
+        let id = initial.get_table_impl(&original).unwrap().id();
+        let frozen = initial.freeze();
+        for path in ["first.sql", "sibling.sql"] {
+            let layer = test_helpers::statements_layer(&frozen, std::path::Path::new(path));
+            let result =
+                test_helpers::checks_apply(layer, "ALTER TABLE original RENAME TO parent")?;
+            assert!(result.context().problems().is_empty());
+            let layer = result.into_context();
+            assert_eq!(layer.get_table_impl(&parent).unwrap().id(), id);
+            let table = layer.get_table_impl(&child).unwrap();
+            assert!(
+                table
+                    .catalog_inline_foreign_keys()
+                    .all(|fk| fk.primary_key_table_id() == Some(id))
+            );
+            assert_eq!(
+                table.foreign_keys().next().unwrap().target_table_id(),
+                Some(id)
+            );
+            assert_eq!(
+                layer
+                    .registered_dependents(&DependencyIdentity::Table(id))
+                    .len(),
+                3
+            );
+            assert!(
+                layer
+                    .inner
+                    .catalog
+                    .tables
+                    .pending_sqlite_foreign_keys(&parent)
+                    .unwrap()
+                    .is_empty()
+            );
+            let result =
+                test_helpers::checks_apply(layer, "ALTER TABLE parent RENAME COLUMN id TO new_id")?;
+            assert!(result.context().problems().is_empty());
+            let table = result.context().get_table_impl(&child).unwrap();
+            let columns: Vec<_> = table
+                .catalog_inline_foreign_keys()
+                .map(|fk| {
+                    assert_eq!(fk.primary_key_column(), Some(&ColumnName::from("new_id")));
+                    fk.column_name().as_str()
+                })
+                .collect();
+            assert_eq!(columns, ["x", "y"]);
+            let fk = table.foreign_keys().next().unwrap();
+            assert_eq!(fk.source_columns(), &[ColumnName::from("z")]);
+            assert_eq!(
+                fk.target_columns(),
+                Some([ColumnName::from("new_id")].as_slice())
+            );
+            assert!(frozen.get_table_impl(&parent).is_none());
+            assert!(
+                frozen
+                    .get_table_impl(&child)
+                    .unwrap()
+                    .foreign_keys()
+                    .next()
+                    .unwrap()
+                    .target_table_id()
+                    .is_none()
+            );
+        }
+
+        let oracle = ::rusqlite::Connection::open_in_memory()?;
+        for sql in statements.into_iter().chain([
+            "ALTER TABLE original RENAME TO parent",
+            "ALTER TABLE parent RENAME COLUMN id TO new_id",
+        ]) {
+            oracle.execute_batch(sql)?;
+        }
+        let references: Vec<(String, String, String)> = oracle
+            .prepare(r#"SELECT "table", "from", "to" FROM pragma_foreign_key_list('child') ORDER BY "from""#)?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        assert_eq!(
+            references,
+            [
+                ("PaReNt".into(), "x".into(), "new_id".into()),
+                ("parent".into(), "y".into(), "new_id".into()),
+                ("parent".into(), "z".into(), "new_id".into())
+            ]
+        );
         Ok(())
     }
 }

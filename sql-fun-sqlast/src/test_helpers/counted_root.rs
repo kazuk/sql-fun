@@ -25,7 +25,7 @@ impl CountingRoot {
     }
 }
 
-crate::context::forward_catalog_reads!(CountingRoot, base);
+crate::context::forward_catalog_reads!(CountingRoot, base, |_: &CountingRoot| None);
 
 impl crate::context::FrozenCatalog for CountingRoot {}
 

@@ -1973,10 +1973,7 @@ impl SchemaFileContext {
             .inner
             .lint_configuration
             .clone_from(&parent.lint_configuration);
-        layer
-            .inner
-            .active_extension
-            .clone_from(&parent.active_extension);
+        layer.inner.active_extension_id = parent.active_extension_id;
         layer.inner.statement_span = parent.statement_span;
         layer.inner.builtin_snapshot = parent.builtin_snapshot;
         layer

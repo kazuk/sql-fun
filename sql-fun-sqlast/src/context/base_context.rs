@@ -14,7 +14,7 @@ use crate::catalog_objects::{Tablespace, TablespaceId};
 use crate::context::NamedCatalogKind;
 use crate::{
     context::{
-        FrozenCatalog,
+        ExtensionDefinition, ExtensionId, FrozenCatalog,
         schema_file_context::layered_map::{OperatorFamilyCatalog, TablespaceCatalog},
     },
     sem::{OperatorKind, OwnershipIdentity},
@@ -1089,6 +1089,15 @@ impl crate::context::ObjectInfoRead for BaseContext {
     }
 }
 impl crate::context::ExtensionInfoRead for BaseContext {
+    fn active_extension_id(&self) -> Option<ExtensionId> {
+        None
+    }
+    fn extension_definition_by_id(&self, _: ExtensionId) -> Option<ExtensionDefinition<'_>> {
+        None
+    }
+    fn extension_name_by_id(&self, _: ExtensionId) -> Option<&str> {
+        None
+    }
     fn extension_exists(&self, _: &str) -> bool {
         false
     }

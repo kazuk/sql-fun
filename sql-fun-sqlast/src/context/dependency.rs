@@ -1492,6 +1492,19 @@ impl DependencyDropAnalysis {
                     .ordered;
             }
         }
+        if let Some(blocker) = self.partition_index_blocker(context, targets, &plan) {
+            return Ok(Err(blocker));
+        }
+        self.removed.extend(plan.visited);
+        Ok(Ok(plan.ordered))
+    }
+
+    fn partition_index_blocker(
+        &self,
+        context: &impl ParseContext,
+        targets: &[DependencyIdentity],
+        plan: &RemovalTraversal,
+    ) -> Option<DependencyIdentity> {
         for identity in targets
             .iter()
             .chain(plan.ordered.iter().map(DependencyRegistration::dependent))
@@ -1499,9 +1512,9 @@ impl DependencyDropAnalysis {
             let DependencyIdentity::Index(id) = identity else {
                 continue;
             };
-            let Some(index) = context.get_index_by_id(*id) else {
-                continue;
-            };
+            let index = context
+                .get_index_by_id(*id)
+                .expect("scheduled index must exist in the catalog");
             let Some(parent) = index.partition_parent() else {
                 continue;
             };
@@ -1510,11 +1523,10 @@ impl DependencyDropAnalysis {
                 self.is_scheduled_for_removal(&DependencyIdentity::Table(id), &plan.visited)
             });
             if !table_removed && !self.is_scheduled_for_removal(&parent, &plan.visited) {
-                return Ok(Err(parent));
+                return Some(parent);
             }
         }
-        self.removed.extend(plan.visited);
-        Ok(Ok(plan.ordered))
+        None
     }
 
     fn restrict_blocker(

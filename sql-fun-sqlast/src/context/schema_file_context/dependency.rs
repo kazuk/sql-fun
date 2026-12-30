@@ -20,8 +20,9 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Rule, Table},
     context::{
-        BaseParseContext, ConflictInfoRead, ExtensionId, ExtensionInfoRead, IndexInfoRead,
-        OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
+        BaseParseContext, ConflictInfoRead, DiagnosticContext, ExtensionId, ExtensionInfoRead,
+        IndexInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
+        TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyEdge, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -2709,10 +2710,9 @@ impl SchemaFileContext {
         &mut self,
         name: &FullName,
         id: TableId,
-        publishing: bool,
     ) -> Result<(), AnalysisError> {
         if self.dialect() == Dialect::sqlite() {
-            self.resolve_pending_sqlite_foreign_keys(name, id, publishing)?;
+            self.resolve_pending_sqlite_foreign_keys(name, id)?;
         }
         Ok(())
     }
@@ -2740,7 +2740,6 @@ impl SchemaFileContext {
         &mut self,
         name: &FullName,
         parent: TableId,
-        publishing: bool,
     ) -> Result<(), AnalysisError> {
         let name = name.sqlite_identity();
         let Some(pending) = self.inner.catalog.tables.pending_sqlite_foreign_keys(&name) else {
@@ -2766,13 +2765,8 @@ impl SchemaFileContext {
                         "pending SQLite foreign key constraint",
                     );
                 };
-                if publishing
-                    && let Some(problem) = self.sqlite_pending_key_problem(
-                        &name,
-                        definition,
-                        arity,
-                        columns.as_deref(),
-                    )
+                if let Some(problem) =
+                    self.sqlite_pending_key_problem(&name, definition, arity, columns.as_deref())
                 {
                     problems.push(problem);
                 }
@@ -2788,7 +2782,7 @@ impl SchemaFileContext {
             }
         }
         for problem in problems {
-            self.record_catalog_problem(problem);
+            self.report_problem(problem)?;
         }
         Ok(())
     }
@@ -2942,14 +2936,15 @@ mod sqlite_fk_registration {
                         .len(),
                     1
                 );
-                assert_eq!(
-                    context.problems().len(),
-                    usize::from(diagnostic.is_some()),
-                    "{:?}",
-                    context.problems()
-                );
                 if let Some(diagnostic) = diagnostic {
-                    assert_eq!(context.problems()[0].code(), diagnostic);
+                    assert!(
+                        context
+                            .problems()
+                            .iter()
+                            .any(|problem| problem.code() == diagnostic)
+                    );
+                } else {
+                    assert!(context.problems().is_empty(), "{:?}", context.problems());
                 }
             }
         }

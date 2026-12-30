@@ -1569,7 +1569,6 @@ impl SchemaFileContext {
         &mut self,
         alter_table: &AlterTable,
         history: Option<&AlterTable>,
-        publishing: bool,
     ) -> Result<(), AlterTableApplicationError> {
         if let Some(destination) = alter_table.rename_destination() {
             if alter_table.schema_move().is_some() {
@@ -1578,7 +1577,7 @@ impl SchemaFileContext {
                     .map_err(Into::into);
             }
             return self
-                .apply_table_rename(alter_table, destination, publishing)
+                .apply_table_rename(alter_table, destination)
                 .map_err(Into::into);
         }
         if let Some(AlterObjSubCommand::RenameConstraint(old, new, tables, index)) =
@@ -1975,7 +1974,7 @@ impl SchemaFileContext {
     ) -> Result<(), AlterTableApplicationError> {
         statement.validate_analysis()?;
         if !statement.is_no_op() {
-            self.prepare_alter_table(statement, Some(statement), false)?;
+            self.prepare_alter_table(statement, Some(statement))?;
             for change in statement.descendants() {
                 if let DescendantChange::Ordinary(child) = change {
                     self.validate_alter_pass(child)?;
@@ -2014,7 +2013,7 @@ impl SchemaFileContext {
     }
 
     fn publish_ordinary_child(&mut self, table: &AlterTable) {
-        self.prepare_alter_table(table, None, true)
+        self.prepare_alter_table(table, None)
             .expect("validated descendant alteration");
     }
 
@@ -2076,7 +2075,7 @@ impl SchemaFileContext {
     fn publish_alter(&mut self, statement: &AlterTable) {
         let mut history = Some(statement);
         for pass in statement.passes().iter().filter(|pass| !pass.is_no_op()) {
-            self.prepare_alter_table(pass, history.take(), true)
+            self.prepare_alter_table(pass, history.take())
                 .expect("validated ALTER TABLE failed during final application");
             self.publish_descendants(pass.descendants(), Some(statement))
                 .expect("validated descendants");
@@ -2243,7 +2242,7 @@ impl TableInfoWrite for SchemaFileContext {
     ) -> Result<(), AnalysisError> {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
-        self.table_available(name, table.id(), true)?;
+        self.table_available(name, table.id())?;
         if self.dialect() == Dialect::postgres() {
             self.sync_associations(table, None);
             if let Some(DependencyIdentity::Table(parent)) = table.partition_parent()

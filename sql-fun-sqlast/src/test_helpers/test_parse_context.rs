@@ -19,17 +19,21 @@ use crate::{
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
-        ConflictMasters, CursorBindings, DiagnosticContext, DictionaryCatalog, EventTriggerCatalog,
-        ExtensionDefinition, ExtensionId, ForeignDataWrapperId, ForeignServerBinding,
-        ForeignServerId, ForeignTableBinding, ForeignTableInfoRead, FrozenBaseContext,
-        FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
-        MappingCatalog, MutSourcePathWithSpan, OperatorInfoRead, OperatorRegistration,
-        OwnershipCatalog, ParameterTypeHints, ParseContext, ParserCatalog, RoutineId, RuleCatalog,
-        SchemaMember, SearchPathRead, SequenceInfoRead, SequenceInfoWrite, ServerCatalog,
-        SourceAccessService, TableInfoRead, TableInfoWrite, TextSearchParserDeletion,
-        TextSearchTemplateDeletion, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
-        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
-        ViewInfoWrite, WrapperCatalog, dependency::DependencyIdentity,
+        ConflictMasters, CursorBindings, DependentRule, DependentTrigger, DiagnosticContext,
+        DictionaryCatalog, EventTriggerCatalog, ExtensionDefinition, ExtensionId,
+        ForeignDataWrapperId, ForeignServerBinding, ForeignServerId, ForeignTableBinding,
+        ForeignTableInfoRead, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
+        GetSourcePathWithSpanOpt, IndexInfoRead, MappingCatalog, MutSourcePathWithSpan,
+        OperatorInfoRead, OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext,
+        ParserCatalog, RoutineId, RuleCatalog, SchemaMember, SearchPathRead, SequenceInfoRead,
+        SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
+        TextSearchParserDeletion, TextSearchTemplateDeletion, TransformCatalog,
+        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
+        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
+        dependency::{
+            CatalogDependent, DependencyIdentity, DependencyKind, DependencyLayer,
+            DependencyRegistration,
+        },
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -46,28 +50,32 @@ use crate::{
         InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorFamilyId, OperatorFamilyKey, OperatorIdentity, OperatorKind,
         OverloadVariant, OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints,
-        RenameSchema, Role, RuleIdentity, SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId,
-        SourcePathWithSpan, TableAlterRequest, TableId, TablespaceChange,
+        RenameSchema, Role, RuleEvent, RuleIdentity, SamplingMethodLookup, SemAst, SemScalarExpr,
+        SequenceId, SourcePathWithSpan, TableAlterRequest, TableId, TablespaceChange,
         TextSearchConfigurationDefinition, TextSearchConfigurationId,
         TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
         TextSearchParserId, TextSearchTemplateDefinition, TextSearchTemplateId,
         TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
         UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
         ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
-        model_definitions, problem::TriggerProblem, search_schemas,
+        model_definitions, search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
 
 #[cfg(feature = "sqlite")]
 use crate::sem::IndexElementCollection;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// ParseContext implementation for tests
 #[derive(Clone, Debug, Default)]
 pub struct TestContext<Constraints> {
     lint_configuration: ::sql_fun_core::LintConfigurations,
     rules: RuleCatalog,
+    dependencies: DependencyLayer,
     ownership: OwnershipCatalog,
     transforms: TransformCatalog,
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
@@ -139,6 +147,30 @@ pub fn test_context() -> TestParseContext {
 }
 
 impl TestParseContext {
+    fn register_owned(
+        &mut self,
+        owner: DependencyIdentity,
+        dependent: DependencyIdentity,
+        kind: DependencyKind,
+        action: Arc<dyn CatalogDependent>,
+    ) {
+        self.clear_owned(&dependent);
+        let mut edges = self.dependencies.get(&owner).unwrap_or(&[]).to_vec();
+        edges.push(DependencyRegistration::new(dependent.clone(), kind, action));
+        self.dependencies.replace(owner.clone(), edges);
+        self.dependencies.replace_sources(dependent, vec![owner]);
+    }
+
+    fn clear_owned(&mut self, dependent: &DependencyIdentity) {
+        for owner in self.dependencies.sources(dependent).unwrap_or(&[]).to_vec() {
+            let mut edges = self.dependencies.get(&owner).unwrap_or(&[]).to_vec();
+            edges.retain(|edge| edge.dependent() != dependent);
+            self.dependencies.replace(owner, edges);
+        }
+        self.dependencies
+            .replace_sources(dependent.clone(), Vec::new());
+    }
+
     pub(crate) fn setup_activation_triggers(
         &mut self,
         relation: &FullName,
@@ -969,15 +1001,30 @@ impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<Constraints> {
-    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&Rule>> {
-        self.rules.entry(&identity.clone().bind_in_catalog(self))
+    fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
+        self.rules
+            .entry(&identity.clone().bind_in_catalog(self))
+            .flatten()
     }
 }
 impl crate::context::RuleInfoWrite for TestParseContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&Rule>) {
         if let Some(rule) = definition {
-            self.rules
-                .store(identity.clone().bind_in_catalog(self), rule);
+            let identity = identity.clone().bind_in_catalog(self);
+            self.rules.store(identity.clone(), rule);
+            if let Some(owner) = identity.dependency_owner() {
+                let identity = Arc::new(identity);
+                self.register_owned(
+                    owner,
+                    DependencyIdentity::Rule(identity.clone()),
+                    if rule.event() == RuleEvent::select() {
+                        DependencyKind::Internal
+                    } else {
+                        DependencyKind::Owned
+                    },
+                    Arc::new(DependentRule::new(identity)),
+                );
+            }
         } else {
             self.remove_rule_definition(identity, None);
         }
@@ -988,11 +1035,8 @@ impl crate::context::RuleInfoWrite for TestParseContext {
         source: Option<&SourcePathWithSpan>,
     ) {
         let identity = identity.clone().bind_in_catalog(self);
+        self.clear_owned(&DependencyIdentity::Rule(Arc::new(identity.clone())));
         self.rules.remove(&identity, source);
-    }
-    fn store_rule_view(&mut self, target: &FullName, view: &View) {
-        self.view_definitions
-            .insert(target.clone(), Some(view.clone()));
     }
 }
 
@@ -1001,8 +1045,8 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
         &self,
         relation: &FullName,
         _scope: TriggerInventoryScope,
-    ) -> Vec<TriggerInventoryMember> {
-        self.activation_triggers[relation].clone()
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
+        Ok(self.activation_triggers[relation].clone())
     }
 
     fn named_activation_trigger(&self, identity: &TriggerIdentity) -> Option<TriggerIdentity> {
@@ -1018,9 +1062,6 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
         self.partition_trigger_clones[identity].clone()
     }
 
-    fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
-        matches!(self.triggers.entry(identity), Some(None))
-    }
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&Trigger> {
         self.triggers.entry(identity).flatten()
     }
@@ -1075,6 +1116,14 @@ impl<Constraints> crate::context::SchemaInfoRead for TestContext<Constraints> {
 }
 
 impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
+    fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {
+        self.dependencies.get(target).unwrap_or(&[])
+    }
+
+    fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
+        self.dependencies.sources(dependent).unwrap_or(&[])
+    }
+
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
         for (candidate, definition) in &self.table_definitions {
             if candidate.sqlite_eq(name) && definition.is_some() {
@@ -1196,23 +1245,18 @@ impl FunctionInfoWrite for TestParseContext {
 impl crate::context::TriggerInfoWrite for TestParseContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
         let trigger = Trigger::from_definition(trigger, &self);
-        self.triggers.store(&trigger);
-        Ok(self)
-    }
-    fn associate_trigger(
-        mut self,
-        target: &FullName,
-        name: &FullName,
-    ) -> Result<Self, AnalysisError> {
-        if let Some(Some(table)) = self.table_definitions.get_mut(target) {
-            table.associate_trigger(name);
-        } else if let Some(Some(view)) = self.view_definitions.get_mut(target) {
-            view.associate_trigger(name);
-        } else {
-            self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
-                target,
-            )))?;
+        if let Some(target) = trigger.target_binding()
+            && let Some(owner) = target.dependency_identity()
+        {
+            let identity = Arc::new(trigger.identity().clone());
+            self.register_owned(
+                owner,
+                DependencyIdentity::Trigger(identity.clone()),
+                DependencyKind::Owned,
+                Arc::new(DependentTrigger::new(identity)),
+            );
         }
+        self.triggers.store(&trigger);
         Ok(self)
     }
     fn cancel_trigger(
@@ -1220,23 +1264,8 @@ impl crate::context::TriggerInfoWrite for TestParseContext {
         identity: &TriggerIdentity,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<Self, AnalysisError> {
+        self.clear_owned(&DependencyIdentity::Trigger(Arc::new(identity.clone())));
         self.triggers.remove(identity, source);
-        Ok(self)
-    }
-    fn dissociate_trigger(
-        mut self,
-        target: &FullName,
-        name: &FullName,
-    ) -> Result<Self, AnalysisError> {
-        if let Some(Some(table)) = self.table_definitions.get_mut(target) {
-            table.dissociate_trigger(name);
-        } else if let Some(Some(view)) = self.view_definitions.get_mut(target) {
-            view.dissociate_trigger(name);
-        } else {
-            self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
-                target,
-            )))?;
-        }
         Ok(self)
     }
 }
@@ -1447,6 +1476,7 @@ impl ParseContext for TestParseContext {
         FrozenBaseContext::new(TestContext {
             lint_configuration: self.lint_configuration,
             rules: self.rules,
+            dependencies: self.dependencies,
             ownership: self.ownership,
             transforms: self.transforms,
             extension_memberships: self.extension_memberships,

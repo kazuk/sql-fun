@@ -4,7 +4,8 @@ use crate::catalog_objects::OperatorClass;
 
 use crate::{
     catalog_objects::{
-        AccessMethod, CollationId, EventTriggerId, OperatorFamily, Table, TablespaceId,
+        AccessMethod, CollationId, EventTriggerId, OperatorFamily, Rule, Table, TablespaceId,
+        Trigger,
     },
     context::{
         BaseParseContext, ExtensionId, ForeignDataWrapperId, ForeignServerId, ParseContext,
@@ -27,6 +28,46 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
+
+/// Installed rules owned by a relation, resolved through the dependency graph.
+pub fn relation_rules<'a>(
+    context: &'a (impl BaseParseContext + ?Sized),
+    owner: &DependencyIdentity,
+) -> Result<Vec<&'a Rule>, AnalysisError> {
+    let mut rules = Vec::new();
+    for edge in context.registered_dependents(owner) {
+        if let DependencyIdentity::Rule(identity) = edge.dependent() {
+            let rule = context.rule(identity).ok_or_else(|| {
+                AnalysisError::unexpected_input_error("registered dependent rule is absent")
+            })?;
+            if rule.identity().dependency_owner().as_ref() == Some(owner) {
+                rules.push(rule);
+            }
+        }
+    }
+    Ok(rules)
+}
+
+/// Installed triggers owned by a relation, resolved through the dependency graph.
+pub fn relation_triggers<'a>(
+    context: &'a (impl BaseParseContext + ?Sized),
+    owner: &DependencyIdentity,
+) -> Result<Vec<&'a Trigger>, AnalysisError> {
+    let mut triggers = Vec::new();
+    for edge in context.registered_dependents(owner) {
+        if let DependencyIdentity::Trigger(identity) = edge.dependent() {
+            let trigger = context.trigger(identity).ok_or_else(|| {
+                AnalysisError::unexpected_input_error("registered dependent trigger is absent")
+            })?;
+            if let Some(target) = trigger.target_binding()
+                && target.dependency_identity().as_ref() == Some(owner)
+            {
+                triggers.push(trigger);
+            }
+        }
+    }
+    Ok(triggers)
+}
 
 /// An unresolved reference whose components retain their original boundaries.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -1372,6 +1413,7 @@ impl DependencyLayer {
 
 #[derive(Clone, Copy)]
 enum DropTraversal {
+    OwnedOnly,
     Restrict,
     Cascade,
     OrderRegisteredActions,
@@ -1380,6 +1422,7 @@ enum DropTraversal {
 impl DropTraversal {
     const fn visits(self, kind: DependencyKind, registered_action: bool) -> bool {
         match self {
+            Self::OwnedOnly => matches!(kind, DependencyKind::Owned | DependencyKind::Internal),
             Self::Restrict => {
                 registered_action
                     || matches!(
@@ -1395,7 +1438,7 @@ impl DropTraversal {
     }
 
     const fn uses_additional_edges(self) -> bool {
-        !matches!(self, Self::Restrict)
+        !matches!(self, Self::Restrict | Self::OwnedOnly)
     }
 }
 
@@ -1528,6 +1571,16 @@ impl DependencyDropAnalysis {
         cascade: bool,
     ) -> Result<Option<Vec<DependencyRegistration>>, AnalysisError> {
         Ok(self.resolve_all(context, &[target], cascade)?.ok())
+    }
+
+    pub(crate) fn resolve_owned(
+        &mut self,
+        context: &impl ParseContext,
+        targets: &[DependencyIdentity],
+    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
+        let plan = self.collect_plan(context, targets, HashMap::new(), DropTraversal::OwnedOnly)?;
+        self.removed.extend(plan.visited);
+        Ok(plan.ordered)
     }
 
     pub(crate) fn resolve_all(

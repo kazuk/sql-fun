@@ -1,10 +1,10 @@
 use crate::{
-    ast::{Dialect, ObjectKind},
+    ast::ObjectKind,
     catalog_objects::{TablespaceId, View},
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, OperatorInfoRead,
-        ParseContext, SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead,
-        ViewDependents, ViewInfoRead, ViewInfoWrite,
+        ParseContext, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewDependents, ViewInfoRead,
+        ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -680,11 +680,6 @@ impl ViewInfoWrite for SchemaFileContext {
         }
         let cause = Arc::new(statement.clone());
         let source = DependencyRemovalSource::from_view_drop(&cause);
-        if self.dialect() == Dialect::sqlite() {
-            for identity in statement.trigger_removals() {
-                self = self.cancel_trigger(identity, source.source_span())?;
-            }
-        }
         for id in statement.removals() {
             if let Some((_, view)) = self.get_view_by_id(*id) {
                 let view = view.clone();
@@ -2145,7 +2140,7 @@ mod test_sqlite_drop_view {
         let pair = sqlite(context, "DROP VIEW v")?;
         let drop = pair.ast().as_drop_view().unwrap();
         assert!(drop.applicable());
-        assert!(drop.trigger_removals().is_empty());
+        assert!(drop.dependency_removals().is_empty());
         assert!(
             pair.context()
                 .get_view_impl(&FullName::with_schema("main", "v"))
@@ -2195,7 +2190,14 @@ mod test_sqlite_drop_view {
             drop.removals(),
             &[after_temp.get_view_impl(&main).unwrap().id()]
         );
-        assert_eq!(drop.trigger_removals(), std::slice::from_ref(&trigger));
+        assert!(
+            drop.dependency_removals()
+                .iter()
+                .any(|edge| edge.dependent()
+                    == &crate::context::dependency::DependencyIdentity::Trigger(
+                        std::sync::Arc::new(trigger.clone())
+                    ))
+        );
         let after_main = pair.into_context().freeze();
         assert!(after_main.trigger(&trigger).is_none());
         assert!(

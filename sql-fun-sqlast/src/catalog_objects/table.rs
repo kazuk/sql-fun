@@ -12,7 +12,7 @@ use crate::{
     catalog_objects::{ForeignTable, Index, Sequence, TablespaceId},
     context::{
         GetSourcePathWithSpan, ParseContext, SequenceInfoRead,
-        dependency::{DependencyIdentity, DependencyTargets},
+        dependency::{DependencyIdentity, DependencyTargets, relation_triggers},
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -26,10 +26,10 @@ use crate::{
         InheritanceChange, InheritanceRow, InheritedDeclarations, InlineForeignKey, InsertArbiter,
         ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification, PartitionChange,
         PartitionChild, PartitionConstraints, PartitionRow, PartitionStrategy, PendingForeignKey,
-        Relation, RelationRenamer, ReplicaIdentity, RuleIdentity, RuleReferences,
-        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, TableConstraintView,
-        TableConstraints, TableForeignKey, TableGeneratedSequences, TableId, TablePartitionBound,
-        TablespaceReference, TriggerIdentity, TriggerReferences, TypeReference, TypedTableChange,
+        Relation, RelationRenamer, ReplicaIdentity, ScalarAnalysisContext, SemScalarExpr,
+        SourcePathWithSpan, TableConstraintView, TableConstraints, TableForeignKey,
+        TableGeneratedSequences, TableId, TablePartitionBound, TablespaceReference,
+        TriggerGranularity, TriggerIdentity, TypeReference, TypedTableChange,
         problem::AlterColumnProblem,
     },
 };
@@ -247,8 +247,6 @@ pub struct Table {
     source: SourcePathWithSpan,
     row_type_privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
-    rules: RuleReferences,
-    triggers: TriggerReferences,
     drop_statements: Vec<DropTable>,
     alter_statements: Vec<AlterTable>,
     resolved_tablespace: Option<TablespaceId>,
@@ -391,8 +389,6 @@ impl Table {
             source: dto.get_source_path_with_span().clone(),
             row_type_privilege_declarations: Vec::new(),
             privilege_declarations: Vec::new(),
-            rules: RuleReferences::default(),
-            triggers: TriggerReferences::default(),
             drop_statements: Vec::new(),
             alter_statements: Vec::new(),
             resolved_tablespace: None,
@@ -572,17 +568,6 @@ impl Table {
         self.constraints.rename_relation(old, new);
     }
 
-    /// Rule links owned by this relation; resolve against the effective context.
-    pub const fn rules(&self) -> &RuleReferences {
-        &self.rules
-    }
-    pub(crate) fn associate_rule(&mut self, identity: &RuleIdentity) {
-        self.rules.associate(identity);
-    }
-    pub(crate) fn dissociate_rule(&mut self, identity: &RuleIdentity) {
-        self.rules.dissociate(identity);
-    }
-
     /// Retained ownership; None means no ownership information was supplied.
     pub const fn owner(&self) -> Option<&OwnerSpecification> {
         self.owner.as_ref()
@@ -591,17 +576,6 @@ impl Table {
     /// Commit an ownership change, leaving the rest of the definition intact.
     pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
         self.owner = Some(owner.clone());
-    }
-
-    /// Fully qualified trigger references associated with this relation.
-    pub const fn triggers(&self) -> &TriggerReferences {
-        &self.triggers
-    }
-    pub(crate) fn associate_trigger(&mut self, name: &FullName) {
-        self.triggers.associate(name);
-    }
-    pub(crate) fn dissociate_trigger(&mut self, name: &FullName) {
-        self.triggers.dissociate(name);
     }
 
     /// Stable catalog identity.
@@ -1685,11 +1659,16 @@ impl Table {
         if !attach {
             return Ok(None);
         }
-        if let Some((name, _)) = context.get_table_by_id(self.id())
-            && let Some(trigger_name) = self.triggers.inheritance_conflict(name, context)
+        if let Some(trigger) = relation_triggers(context, &DependencyIdentity::Table(self.id()))?
+            .into_iter()
+            .find(|trigger| {
+                trigger.granularity() == TriggerGranularity::Row
+                    && !trigger.transitions().is_empty()
+            })
         {
             return Ok(Some(format!(
-                "row trigger {trigger_name} with transition tables prevents inheritance"
+                "row trigger {} with transition tables prevents inheritance",
+                trigger.identity().name()
             )));
         }
         if InheritanceRow::would_cycle(DependencyIdentity::table(self.id()), id, context) {

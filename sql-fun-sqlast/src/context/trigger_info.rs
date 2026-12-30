@@ -2,7 +2,6 @@ use crate::names::ConstraintName;
 use std::sync::Arc;
 
 use crate::{
-    ast::Dialect,
     catalog_objects::Trigger,
     context::{
         BaseParseContext, SchemaFileContext,
@@ -11,15 +10,15 @@ use crate::{
     names::FullName,
     sem::{
         ActivationMode, AnalysisError, CreateTrigger, IndexId, SourcePathWithSpan, TableId,
-        TriggerIdentity, TriggerReferences, TriggerRelation,
+        TriggerIdentity, TriggerRelation,
     },
 };
 
 #[derive(Debug)]
-pub(super) struct DependentTrigger(Arc<TriggerIdentity>);
+pub(crate) struct DependentTrigger(Arc<TriggerIdentity>);
 
 impl DependentTrigger {
-    pub(super) const fn new(identity: Arc<TriggerIdentity>) -> Self {
+    pub(crate) const fn new(identity: Arc<TriggerIdentity>) -> Self {
         Self(identity)
     }
 }
@@ -270,7 +269,7 @@ impl TriggerInventoryMember {
     }
 }
 
-/// Read analyzed triggers and effective cancellations through context layers.
+/// Read analyzed triggers through context layers.
 pub trait TriggerInfoRead {
     /// Direct trigger identities and internal classification for activation.
     /// When internal triggers are requested, return complete membership.
@@ -278,8 +277,8 @@ pub trait TriggerInfoRead {
         &self,
         _relation: &FullName,
         _scope: TriggerInventoryScope,
-    ) -> Vec<TriggerInventoryMember> {
-        Vec::new()
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
+        Ok(Vec::new())
     }
 
     /// Effective activation of a generated member in this layer.
@@ -297,41 +296,20 @@ pub trait TriggerInfoRead {
         todo!("catalog retrieval of PostgreSQL partition trigger clones (#546)")
     }
 
-    /// Whether effective lookup stopped at an explicit trigger cancellation.
-    /// Missing definitions without a cancellation return false.
-    fn trigger_is_cancelled(&self, _identity: &TriggerIdentity) -> bool {
-        false
-    }
-
-    /// Read an already-bound identity, including cancellation.
-    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&Trigger>> {
-        if self.trigger_is_cancelled(identity) {
-            Some(None)
-        } else {
-            self.trigger(identity).map(Some)
-        }
-    }
-
     /// Look up an exact trigger identity in the effective context layer.
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&Trigger>;
 }
 
-/// Explicit definition and target-link operations selected by trigger DDL.
+/// Registration and removal operations selected by trigger DDL.
 pub trait TriggerInfoWrite: Sized {
     /// Register a completed definition in this layer. Ownership is decided by DDL application.
     fn register_trigger(self, trigger: &CreateTrigger) -> Result<Self, AnalysisError>;
-    /// Associate the supplied name with the exact target in this layer.
-    fn associate_trigger(self, target: &FullName, name: &FullName) -> Result<Self, AnalysisError>;
-
     /// Mask a trigger identity in this layer, stopping inherited lookup.
-    /// DDL separately selects the matching target-link update.
     fn cancel_trigger(
         self,
         identity: &TriggerIdentity,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<Self, AnalysisError>;
-    /// Remove an explicitly selected trigger reference from a current-layer target clone.
-    fn dissociate_trigger(self, target: &FullName, name: &FullName) -> Result<Self, AnalysisError>;
 }
 
 pub(crate) fn bind_trigger_relation(
@@ -375,28 +353,5 @@ impl TriggerIdentity {
         catalog: &'a impl BaseParseContext,
     ) -> Option<&'a FullName> {
         trigger_relation_name(self.bound_relation()?, catalog)
-    }
-}
-
-impl TriggerReferences {
-    /// Resolve each reference through the effective context, using its dialect namespace.
-    pub fn resolve<'a>(
-        &self,
-        context: &'a (impl BaseParseContext + ?Sized),
-        target: &FullName,
-    ) -> Vec<&'a Trigger> {
-        let sqlite = Dialect::from(context.metadata()) == Dialect::sqlite();
-        let mut definitions = Vec::new();
-        for name in self.names() {
-            let identity = if sqlite {
-                TriggerIdentity::sqlite(name)
-            } else {
-                TriggerIdentity::postgres(target, name)
-            };
-            if let Some(definition) = context.trigger(&identity) {
-                definitions.push(definition);
-            }
-        }
-        definitions
     }
 }

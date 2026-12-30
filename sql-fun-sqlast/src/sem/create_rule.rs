@@ -153,25 +153,6 @@ mod identity_display_tests {
     }
 }
 
-/// Target-owned links to rule definitions in the effective context.
-#[derive(Debug, Clone, Default)]
-pub struct RuleReferences(Vec<RuleIdentity>);
-impl RuleReferences {
-    /// Exact linked definition identities, including any masked historical link.
-    pub fn identities(&self) -> &[RuleIdentity] {
-        &self.0
-    }
-
-    pub(crate) fn associate(&mut self, identity: &RuleIdentity) {
-        if !self.0.contains(identity) {
-            self.0.push(identity.clone());
-        }
-    }
-    pub(crate) fn dissociate(&mut self, identity: &RuleIdentity) {
-        self.0.retain(|existing| existing != identity);
-    }
-}
-
 /// Operation to which a PostgreSQL rule applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleEvent {
@@ -433,7 +414,6 @@ impl CreateRule {
         let Some(target) = self.target(&context).cloned() else {
             return AnalysisError::raise_unexpected_none("bound rule target");
         };
-        let mut context = context.associate_rule(&target, &self.identity)?;
         let context = if self.event == RuleEvent::select() {
             let Some(id) = self.identity.view_id() else {
                 return AnalysisError::raise_unexpected_none("SELECT rule owning view");
@@ -444,8 +424,7 @@ impl CreateRule {
                 )))?;
                 return Ok(context);
             }
-            let context = context.apply_select_rule_to_view(self)?;
-            context.associate_rule(&target, &self.identity)?
+            context.apply_select_rule_to_view(self)?
         } else {
             context
         };
@@ -456,8 +435,8 @@ impl CreateRule {
 #[cfg(test)]
 mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_preserves_parent {
     use crate::{
-        context::{BaseParseContext, ParseContext, RuleInfoRead},
-        names::{FullName, ViewName as NamesViewName},
+        context::{ParseContext, RuleInfoRead},
+        names::FullName,
         sem::RuleIdentity,
         test_helpers,
     };
@@ -492,12 +471,7 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
             "CREATE OR REPLACE RULE r AS ON INSERT TO item_view DO SELECT NEW.id",
             test_helpers::layer(&parent),
         )?;
-        let view = child
-            .get_view(&NamesViewName::from_full_name(
-                identity.current_target(&child).unwrap(),
-            ))
-            .unwrap();
-        let active = view.rules().unwrap().resolve(&child);
+        let active = test_helpers::owned_rules(&child, identity.current_target(&child).unwrap());
         assert_eq!(active.len(), 1);
         assert!(!active[0].instead());
         assert!(std::ptr::eq(active[0], child.rule(&identity).unwrap()));
@@ -514,15 +488,7 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
         )?;
         let identity = RuleIdentity::new(&FullName::with_schema("public", "item_view"), "_RETURN");
         assert_eq!(
-            context
-                .get_view(&crate::names::ViewName::from_full_name(
-                    identity.current_target(&context).unwrap()
-                ))
-                .unwrap()
-                .rules()
-                .unwrap()
-                .resolve(&context)
-                .len(),
+            test_helpers::owned_rules(&context, identity.current_target(&context).unwrap()).len(),
             1
         );
         assert!(

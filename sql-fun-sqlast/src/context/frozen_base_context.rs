@@ -788,12 +788,6 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::RuleInfoRead for $context {
-            fn rule_entry(
-                &self,
-                identity: &crate::sem::RuleIdentity,
-            ) -> Option<Option<&Rule>> {
-                crate::context::RuleInfoRead::rule_entry(self.$catalog(), identity)
-            }
             fn rule(
                 &self,
                 identity: &$crate::sem::RuleIdentity,
@@ -1047,7 +1041,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 relation: &FullName,
                 scope: $crate::context::TriggerInventoryScope,
-            ) -> Vec<$crate::context::TriggerInventoryMember> {
+            ) -> Result<Vec<$crate::context::TriggerInventoryMember>, $crate::sem::AnalysisError> {
                 self.$catalog()
                     .relation_activation_triggers(relation, scope)
             }
@@ -1070,15 +1064,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().partition_trigger_clones(identity)
             }
 
-            fn trigger_entry(
-                &self,
-                identity: &$crate::sem::TriggerIdentity,
-            ) -> Option<Option<&Trigger>> {
-                self.$catalog().trigger_entry(identity)
-            }
-            fn trigger_is_cancelled(&self, identity: &crate::sem::TriggerIdentity) -> bool {
-                self.$catalog().trigger_is_cancelled(identity)
-            }
             fn trigger(
                 &self,
                 identity: &crate::sem::TriggerIdentity,

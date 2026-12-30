@@ -403,13 +403,15 @@ pub(crate) use self::{
 
 use crate::{
     CacheContext, StringSpan,
+    catalog_objects::{Rule, Trigger},
     context::{
-        ExtensionInfoRead, FrozenBaseContext, SchemaFileContext, dependency::DependencyIdentity,
+        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, SchemaFileContext,
+        dependency::{DependencyIdentity, relation_rules, relation_triggers},
     },
     names::{ColumnName, FullName, TableName},
     sem::{
-        FunctionParam, OverloadVariant, ScalarConstExpr, SemScalarExpr, SourcePathWithSpan,
-        TypeReference,
+        FunctionParam, OverloadVariant, RuleIdentity, ScalarConstExpr, SemScalarExpr,
+        SourcePathWithSpan, TypeReference,
     },
 };
 use std::path::PathBuf;
@@ -507,7 +509,6 @@ pub fn small_stack_regression(stack_size: usize, operation: impl FnOnce() + Send
 /// Create a lightweight schema layer with the explicitly selected PostgreSQL test environment.
 /// The supplied base contributes catalog data only.
 pub(crate) fn schema_layer(path: &std::path::Path, base: &FrozenBaseContext) -> SchemaFileContext {
-    use crate::context::BaseParseContext;
     let environment = TestParseContext::default();
     SchemaFileContext::new(path, base, environment.get_args(), environment.metadata())
 }
@@ -593,4 +594,48 @@ pub(crate) fn extension_identity(
             .expect("fixture extension")
             .id(),
     )
+}
+
+pub(crate) fn relation_identity(
+    context: &impl BaseParseContext,
+    name: &FullName,
+) -> DependencyIdentity {
+    if let Some(table) = context.get_table_impl(name) {
+        DependencyIdentity::Table(table.id())
+    } else if let Some(view) = context.get_view_impl(name) {
+        DependencyIdentity::View(view.id())
+    } else {
+        DependencyIdentity::ForeignTable(context.foreign_table(name).expect("relation").id())
+    }
+}
+
+pub(crate) fn owned_rules<'a>(
+    context: &'a impl BaseParseContext,
+    name: &FullName,
+) -> Vec<&'a Rule> {
+    relation_rules(context, &relation_identity(context, name)).expect("rule ownership")
+}
+
+pub(crate) fn owned_triggers<'a>(
+    context: &'a impl BaseParseContext,
+    name: &FullName,
+) -> Vec<&'a Trigger> {
+    relation_triggers(context, &relation_identity(context, name)).expect("trigger ownership")
+}
+
+pub(crate) fn trigger_names(context: &impl BaseParseContext, name: &FullName) -> Vec<FullName> {
+    owned_triggers(context, name)
+        .into_iter()
+        .map(|trigger| trigger.identity().name().clone())
+        .collect()
+}
+
+pub(crate) fn rule_identities(
+    context: &impl BaseParseContext,
+    name: &FullName,
+) -> Vec<RuleIdentity> {
+    owned_rules(context, name)
+        .into_iter()
+        .map(|rule| rule.identity().clone())
+        .collect()
 }

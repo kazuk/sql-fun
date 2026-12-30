@@ -232,9 +232,12 @@ mod catalog_tests {
     fn cancellation_of_an_unbound_key_stops_lookup() -> testresult::TestResult {
         let key = TriggerIdentity::postgres(&name("t"), &name("missing"));
         let root = TestParseContext::default();
-        assert!(root.trigger_entry(&key).is_none());
+        assert!(root.trigger(&key).is_none());
         let masked = root.cancel_trigger(&key, None)?.freeze();
-        assert!(child(masked).trigger_is_cancelled(&key));
+        assert!(matches!(
+            child(masked).inner.catalog.triggers.entry(&key),
+            Some(None)
+        ));
         Ok(())
     }
 
@@ -261,10 +264,10 @@ mod catalog_tests {
         let masked = root.cancel_trigger(key, Some(&source))?.freeze();
         let next = child(masked).freeze();
         next.triggers().unwrap().assert_deleted(key, id, &source);
-        assert!(next.trigger_is_cancelled(key));
+        assert!(next.trigger(key).is_none());
         let replacement = child(next).register_trigger(statement)?.freeze();
         assert_ne!(replacement.triggers().unwrap().checked_id(key), id);
-        assert!(!replacement.trigger_is_cancelled(key));
+        assert!(replacement.trigger(key).is_some());
         assert_eq!(snapshot.triggers().unwrap().checked_id(key), id);
         Ok(())
     }
@@ -477,8 +480,11 @@ mod rename_tests {
             );
             let owner = key.table_id().unwrap();
             assert_eq!(
-                layer.get_table_by_id(owner).unwrap().1.triggers().names(),
-                parent.get_table_by_id(owner).unwrap().1.triggers().names()
+                crate::test_helpers::trigger_names(&layer, layer.get_table_by_id(owner).unwrap().0),
+                crate::test_helpers::trigger_names(
+                    &parent,
+                    parent.get_table_by_id(owner).unwrap().0
+                )
             );
         }
         assert!(catalog.entry(&c).is_none());
@@ -486,7 +492,7 @@ mod rename_tests {
         accepted.prepare(catalog, &a, first)?;
         accepted.commit(&mut layer.inner.catalog.triggers);
         let next = child(layer.freeze()).freeze();
-        assert!(next.trigger_is_cancelled(&a));
+        assert!(next.trigger(&a).is_none());
         let moved = next.triggers().unwrap();
         assert!(moved.0.deleted(&storage_key(&a)).is_none());
         assert_eq!(moved.checked_id(&c), id);

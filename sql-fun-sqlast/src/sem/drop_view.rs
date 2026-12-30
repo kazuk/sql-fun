@@ -12,7 +12,7 @@ use crate::{
     names::{CatalogName, FullName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, DropDependencyBehavior, Kind, OwnershipIdentity,
-        SourcePathWithSpan, TriggerIdentity, ViewId,
+        SourcePathWithSpan, ViewId,
         problem::ViewProblem,
         search_path::{
             DatabaseNameError, expand_relation_search_path, postgres_database,
@@ -99,8 +99,6 @@ pub struct DropView {
     #[getter(copy)]
     behavior: DropDependencyBehavior,
     removals: Vec<ViewId>,
-    /// Resolved trigger identities removed by an applicable drop.
-    trigger_removals: Vec<TriggerIdentity>,
     dependent_views: Vec<ViewId>,
     blocking_members: Vec<FullName>,
     #[getter(copy)]
@@ -151,7 +149,6 @@ impl DropView {
             if_exists,
             behavior: DropDependencyBehavior::from_ast(&behavior),
             removals: Vec::new(),
-            trigger_removals: Vec::new(),
             dependent_views: Vec::new(),
             blocking_members: Vec::new(),
             applicable: true,
@@ -167,8 +164,18 @@ impl DropView {
         {
             statement.resolve_registered_dependencies(context)?;
         }
-        if statement.applicable && context.dialect() == Dialect::sqlite() {
-            statement.resolve_trigger_removals(context)?;
+        if statement.applicable
+            && context.dialect() == Dialect::sqlite()
+            && !Self::is_turso(context)
+        {
+            let targets = statement
+                .removals
+                .iter()
+                .copied()
+                .map(DependencyIdentity::View)
+                .collect::<Vec<_>>();
+            statement.dependency_removals =
+                DependencyDropAnalysis::default().resolve_owned(context, &targets)?;
         }
         Ok(statement)
     }
@@ -182,26 +189,6 @@ impl DropView {
             .iter()
             .filter(|id| !self.dependent_views.contains(id))
             .copied()
-    }
-
-    fn resolve_trigger_removals(
-        &mut self,
-        context: &impl ParseContext,
-    ) -> Result<(), AnalysisError> {
-        // Turso 0.8.3 leaves trigger entries when removing a view.
-        if Self::is_turso(context) {
-            return Ok(());
-        }
-        for id in &self.removals {
-            let Some((_, view)) = context.get_view_by_id(*id) else {
-                return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
-            };
-            if let Some(triggers) = view.triggers() {
-                self.trigger_removals
-                    .extend(triggers.names().iter().map(TriggerIdentity::sqlite));
-            }
-        }
-        Ok(())
     }
 
     fn is_turso(context: &impl ParseContext) -> bool {

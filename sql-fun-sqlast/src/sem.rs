@@ -221,7 +221,7 @@ pub use self::{
         OperatorOperands,
     },
     create_operator_class::{ClassFailure, CreateOperatorClass},
-    create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity, RuleReferences},
+    create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity},
     create_schema::CreateSchema,
     create_seq::{CreateSequence, SequenceId},
     create_table::{
@@ -249,8 +249,8 @@ pub use self::{
     },
     create_trigger::{
         CreateTrigger, TriggerBody, TriggerConstraint, TriggerDependencies, TriggerEvent,
-        TriggerEventColumn, TriggerFunction, TriggerGranularity, TriggerIdentity,
-        TriggerReferences, TriggerTiming, TriggerTransition,
+        TriggerEventColumn, TriggerFunction, TriggerGranularity, TriggerIdentity, TriggerTiming,
+        TriggerTransition,
     },
     create_view::CreateView,
     cte::{CteStatement, WithClause},
@@ -1358,7 +1358,7 @@ impl DropRule {
             .as_ref()
             .expect("found rule has resolved identity");
         let source = context.get_source_path_with_span().cloned();
-        identity.remove_rule(&mut context, source.as_ref())?;
+        identity.remove_rule(&mut context, source.as_ref());
         Ok(context)
     }
 }

@@ -162,13 +162,14 @@ mod catalog_tests {
         StringSpan,
         context::{
             BaseParseContext, MutSourcePathWithSpan, ParseContext, RuleInfoRead, RuleInfoWrite,
-            TableInfoRead, ViewInfoRead,
+            TableInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
             schema_file_context::layered_map::rule::{RuleCatalog, RuleId, storage_key},
         },
         sem::{RuleIdentity, SourcePathWithSpan},
         test_helpers::{
-            apply, name, resolve_postgres, rule_catalog, schema, schema_creation_child as child,
+            self, apply, name, resolve_postgres, rule_catalog, schema,
+            schema_creation_child as child,
         },
     };
 
@@ -216,12 +217,15 @@ mod catalog_tests {
         let snapshot = root.clone().freeze();
         let id = snapshot.rules().unwrap().checked_id(key);
         let cancelled = root.clone().cancel_rule(key)?.freeze();
-        assert!(matches!(child(cancelled).rule_entry(key), Some(None)));
+        assert!(matches!(
+            child(cancelled).inner.catalog.rules.entry(key),
+            Some(None)
+        ));
         let inherited = child(root.freeze());
         assert_eq!(inherited.inner.catalog.rules.checked_id(key), id);
         let masked = child(inherited.cancel_rule(key)?.freeze()).freeze();
         let catalog = masked.rules().unwrap();
-        assert!(matches!(masked.rule_entry(key), Some(None)));
+        assert!(matches!(catalog.entry(key), Some(None)));
         assert!(catalog.0.by_id(id).is_none());
         let recreated = child(masked).register_rule(definition)?.freeze();
         assert_ne!(recreated.rules().unwrap().checked_id(key), id);
@@ -258,7 +262,10 @@ mod catalog_tests {
         });
         for (catalog, present, absent) in [(&parent, &old, &new), (&updated, &new, &old)] {
             let table = catalog.get_table_impl(&owner).unwrap();
-            assert_eq!(table.rules().identities(), std::slice::from_ref(&key));
+            assert_eq!(
+                test_helpers::rule_identities(catalog, &owner),
+                vec![key.clone()]
+            );
             let edges = catalog.direct_dependencies(&rule);
             assert!(edges.iter().any(|edge| edge.target()
                 == &DependencyIdentity::Table(table.id())
@@ -301,12 +308,8 @@ mod catalog_tests {
             parent.dependency_targets(&edge)
         );
         assert_eq!(
-            rejected
-                .get_table_impl(&name("t"))
-                .unwrap()
-                .rules()
-                .identities(),
-            std::slice::from_ref(&bound)
+            test_helpers::rule_identities(&rejected, &name("t")),
+            vec![bound.clone()]
         );
         assert_eq!(rejected.freeze().rules().unwrap().checked_id(&bound), id);
         let mut layer = child(parent.clone());
@@ -331,12 +334,8 @@ mod catalog_tests {
         assert_eq!(current.rules().unwrap().checked_id(&bound), id);
         assert!(current.rule(&named).is_none());
         assert_eq!(
-            current
-                .get_table_impl(&name("renamed"))
-                .unwrap()
-                .rules()
-                .identities(),
-            std::slice::from_ref(&bound)
+            test_helpers::rule_identities(&current, &name("renamed")),
+            vec![bound.clone()]
         );
         let recreated = apply(
             child(current),
@@ -374,10 +373,9 @@ mod catalog_tests {
         assert_eq!(updated.direct_dependencies(&edge), internal);
         let [s, t] = ["s", "t"].map(|table| parent.get_table_impl(&name(table)).unwrap().id());
         for (catalog, present, absent) in [(&parent, s, t), (&updated, t, s)] {
-            let view = catalog.get_view_impl(&name("v")).unwrap();
             assert_eq!(
-                view.rules().unwrap().identities(),
-                std::slice::from_ref(&identity)
+                test_helpers::rule_identities(catalog, &name("v")),
+                vec![identity.clone()]
             );
             let tables = catalog.rule(&identity).unwrap().dependencies().tables();
             assert!(tables.contains(&present));
@@ -464,12 +462,12 @@ impl RuleUpdates {
 mod update_tests {
     use crate::{
         context::{
-            BaseParseContext, ParseContext, RuleInfoRead, TableInfoRead,
+            BaseParseContext, ParseContext, RuleInfoRead,
             dependency::DependencyIdentity,
             schema_file_context::layered_map::rule::{RuleUpdates, storage_key},
         },
         sem::RuleIdentity,
-        test_helpers::{name, schema, schema_creation_child as child},
+        test_helpers::{self, name, schema, schema_creation_child as child},
     };
     use std::sync::Arc;
 
@@ -500,20 +498,9 @@ mod update_tests {
         assert_eq!(catalog.checked_id(&a), id);
         assert_eq!(catalog.checked_id(&b), other);
         assert!(catalog.entry(&c).is_none());
-        let original = parent
-            .get_table_impl(&name("t"))
-            .unwrap()
-            .rules()
-            .identities();
+        let original = test_helpers::rule_identities(&parent, &name("t"));
         assert_eq!(original.len(), 2);
-        assert_eq!(
-            layer
-                .get_table_impl(&name("t"))
-                .unwrap()
-                .rules()
-                .identities(),
-            original
-        );
+        assert_eq!(test_helpers::rule_identities(&layer, &name("t")), original);
         for key in [&a, &b] {
             assert!(original.contains(key));
             let rule = DependencyIdentity::Rule(Arc::new(key.clone()));

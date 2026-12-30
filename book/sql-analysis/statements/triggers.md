@@ -57,6 +57,10 @@ updates those dependencies. Dropping the owning table or view through
 `DROP TABLE` or `DROP VIEW` removes its triggers even under `RESTRICT`.
 A later type drop is then free of those trigger dependencies.
 
+Creating a row trigger on a partitioned table does not add it to existing
+partitions in analysis. Dropping a parent trigger can also leave its partition
+clones in the analyzed catalog ([#2113](https://github.com/kazuk/sql-fun/issues/2113)).
+
 `DROP FUNCTION` can currently leave dependent triggers in the analyzed schema
 ([#1185](https://github.com/kazuk/sql-fun/issues/1185)). A view removed by
 `DROP FUNCTION ... CASCADE` or `DROP OPERATOR ... CASCADE` can leave its

@@ -17,7 +17,9 @@ use ::sql_fun_sqlast::{
     catalog_objects::View,
     context::{
         BaseParseContext, NamedCatalogKind,
-        dependency::{DependencyIdentity, DependencyRegistration},
+        dependency::{
+            DependencyIdentity, DependencyRegistration, relation_rules, relation_triggers,
+        },
     },
     names::{ColumnName, FullName},
     sem::{AlterView, SemScalarExpr, SourcePathWithSpan, ViewCheckOption, ViewOption},
@@ -44,46 +46,48 @@ impl<'a> ViewTarget<'a> {
             view,
         })
     }
-    fn rule_references(&self) -> Vec<DescribeReference> {
-        self.view
-            .rules()
-            .expect("ordinary view")
-            .resolve(self.catalog)
-            .into_iter()
-            .map(|rule| {
-                let identity = rule.identity();
-                attachment_reference(
-                    NamedCatalogKind::Rule(self.name),
-                    ListObjectKind::Rule,
-                    identity.name(),
-                )
-            })
-            .collect()
+    fn rule_references(&self) -> Result<Vec<DescribeReference>, JsonRpcError> {
+        Ok(
+            relation_rules(self.catalog, &DependencyIdentity::View(self.view.id()))
+                .map_err(|_| JsonRpcError::describe_error(-32603, "could not resolve owned rules"))?
+                .into_iter()
+                .map(|rule| {
+                    let identity = rule.identity();
+                    attachment_reference(
+                        NamedCatalogKind::Rule(self.name),
+                        ListObjectKind::Rule,
+                        identity.name(),
+                    )
+                })
+                .collect(),
+        )
     }
 
-    fn trigger_references(&self) -> Vec<DescribeReference> {
-        self.view
-            .triggers()
-            .expect("ordinary view")
-            .resolve(self.catalog, self.name)
-            .into_iter()
-            .map(|trigger| {
-                let identity = trigger.identity();
-                attachment_reference(
-                    NamedCatalogKind::Trigger(
-                        if identity.relation().is_none()
-                            && Dialect::from(self.catalog.metadata()) == Dialect::sqlite()
-                        {
-                            None
-                        } else {
-                            Some(self.name)
-                        },
-                    ),
-                    ListObjectKind::Trigger,
-                    identity.name(),
-                )
-            })
-            .collect()
+    fn trigger_references(&self) -> Result<Vec<DescribeReference>, JsonRpcError> {
+        Ok(
+            relation_triggers(self.catalog, &DependencyIdentity::View(self.view.id()))
+                .map_err(|_| {
+                    JsonRpcError::describe_error(-32603, "could not resolve owned triggers")
+                })?
+                .into_iter()
+                .map(|trigger| {
+                    let identity = trigger.identity();
+                    attachment_reference(
+                        NamedCatalogKind::Trigger(
+                            if identity.relation().is_none()
+                                && Dialect::from(self.catalog.metadata()) == Dialect::sqlite()
+                            {
+                                None
+                            } else {
+                                Some(self.name)
+                            },
+                        ),
+                        ListObjectKind::Trigger,
+                        identity.name(),
+                    )
+                })
+                .collect(),
+        )
     }
 }
 
@@ -122,8 +126,8 @@ impl DescribeTarget for ViewTarget<'_> {
             options,
             check,
             view_owner(self.view),
-            self.rule_references(),
-            self.trigger_references(),
+            self.rule_references()?,
+            self.trigger_references()?,
             privilege_declarations,
         )))
     }

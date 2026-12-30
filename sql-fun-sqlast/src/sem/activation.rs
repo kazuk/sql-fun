@@ -205,7 +205,7 @@ mod test_foreign_trigger_activation {
         let name = FullName::with_schema("public", "audit");
         let identity = TriggerIdentity::postgres(&key, &name);
         let table = initial.foreign_table(&key).unwrap();
-        assert_eq!(table.triggers().names(), [name]);
+        assert_eq!(test_helpers::trigger_names(&initial, &key), [name]);
         assert_eq!(
             initial
                 .trigger(&identity)
@@ -242,14 +242,7 @@ mod test_foreign_trigger_activation {
             "ALTER FOREIGN TABLE remote_items DROP COLUMN n CASCADE",
         )?;
         assert!(child.trigger(&identity).is_none());
-        assert!(
-            child
-                .foreign_table(&key)
-                .unwrap()
-                .triggers()
-                .names()
-                .is_empty()
-        );
+        assert!(test_helpers::trigger_names(&child, &key).is_empty());
         Ok(())
     }
 }
@@ -262,14 +255,14 @@ impl ActivationSelection {
         relation: &FullName,
         recurse: bool,
         user_only: bool,
-    ) -> Self {
+    ) -> Result<Self, AnalysisError> {
         let mut selected = Vec::new();
         let scope = if user_only {
             TriggerInventoryScope::non_internal()
         } else {
             TriggerInventoryScope::complete()
         };
-        for member in context.relation_activation_triggers(relation, scope) {
+        for member in context.relation_activation_triggers(relation, scope)? {
             if user_only && member.is_internal() {
                 continue;
             }
@@ -290,7 +283,7 @@ impl ActivationSelection {
             }
             selected.push(ActivationIdentity::trigger(identity));
         }
-        Self(selected)
+        Ok(Self(selected))
     }
 
     fn into_identities(self) -> Vec<ActivationIdentity> {
@@ -383,7 +376,7 @@ impl ActivationChange {
             ActivationSelector::AllTriggers | ActivationSelector::UserTriggers => {
                 let user_only = matches!(self.selector, ActivationSelector::UserTriggers);
                 let selection =
-                    ActivationSelection::for_triggers(context, relation, recurse, user_only);
+                    ActivationSelection::for_triggers(context, relation, recurse, user_only)?;
                 Ok(ActivationOutcome::resolved(selection.into_identities()))
             }
         }
@@ -591,7 +584,10 @@ mod test_activation {
         );
         let table = child.get_table_impl(&name).unwrap();
         assert_eq!(table.alter_statements().len(), 1);
-        assert_eq!(table.rules().identities(), &[identity.bind(&child)]);
+        assert_eq!(
+            test_helpers::rule_identities(&child, &name),
+            [identity.bind(&child)]
+        );
         Ok(())
     }
 
@@ -717,8 +713,8 @@ mod test_activation {
             ActivationMode::Always
         );
         assert_eq!(
-            child.get_table_impl(&name).unwrap().triggers().names(),
-            &[trigger_name]
+            crate::test_helpers::trigger_names(&child, &name),
+            [trigger_name]
         );
         let child = test_helpers::apply(child, "ALTER TABLE items DISABLE TRIGGER USER")?;
         assert_eq!(

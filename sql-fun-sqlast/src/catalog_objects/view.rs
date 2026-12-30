@@ -10,10 +10,9 @@ use crate::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, ColumnDefinition,
         ColumnRename, ColumnRenamer, CreateRule, CreateTableAs, CreateView, IndexStorageChange,
         Kind, ObjectPrivilegeDeclaration, OwnerMatch, OwnerSpecification, RelationRenamer,
-        ReplicaIdentity, ResultColumnCollection, RuleIdentity, RuleReferences, ScalarConstExpr,
-        SelectStatement, SemAst, SemScalarExpr, SemanticVisitorMut, SourcePathWithSpan,
-        TablespaceReference, TriggerReferences, ViewCheckOption, ViewColumnLineage, ViewOption,
-        automatic_view_source,
+        ReplicaIdentity, ResultColumnCollection, ScalarConstExpr, SelectStatement, SemAst,
+        SemScalarExpr, SemanticVisitorMut, SourcePathWithSpan, TablespaceReference,
+        ViewCheckOption, ViewColumnLineage, ViewOption, automatic_view_source,
     },
 };
 
@@ -71,8 +70,6 @@ struct OrdinaryView {
     options: Vec<ViewOption>,
     check_option: ViewCheckOption,
     defaults: Vec<(ColumnName, SemScalarExpr)>,
-    triggers: TriggerReferences,
-    rules: RuleReferences,
     alter_statements: Vec<AlterView>,
     owner: Option<OwnerSpecification>,
     // Public DTO conversions can retain a declared kind distinct from the variant.
@@ -92,8 +89,6 @@ impl OrdinaryView {
             options: dto.options().to_vec(),
             check_option: dto.check_option(),
             defaults: Vec::new(),
-            triggers: TriggerReferences::default(),
-            rules: RuleReferences::default(),
             alter_statements: Vec::new(),
             owner: None,
             materialized: dto.is_materialized(),
@@ -215,23 +210,9 @@ impl OrdinaryView {
     fn retain_relation_state(&mut self, previous: &Self) {
         self.privilege_declarations
             .clone_from(&previous.privilege_declarations);
-        self.triggers = previous.triggers.clone();
-        self.rules = previous.rules.clone();
         self.defaults = previous.defaults.clone();
         self.owner = previous.owner.clone();
         self.alter_statements = previous.alter_statements.clone();
-    }
-
-    const fn rules(&self) -> &RuleReferences {
-        &self.rules
-    }
-
-    fn associate_rule(&mut self, identity: &RuleIdentity) {
-        self.rules.associate(identity);
-    }
-
-    fn dissociate_rule(&mut self, identity: &RuleIdentity) {
-        self.rules.dissociate(identity);
     }
 
     const fn owner(&self) -> Option<&OwnerSpecification> {
@@ -240,18 +221,6 @@ impl OrdinaryView {
 
     fn change_owner(&mut self, owner: &OwnerSpecification) {
         self.owner = Some(owner.clone());
-    }
-
-    const fn triggers(&self) -> &TriggerReferences {
-        &self.triggers
-    }
-
-    fn associate_trigger(&mut self, name: &FullName) {
-        self.triggers.associate(name);
-    }
-
-    fn dissociate_trigger(&mut self, name: &FullName) {
-        self.triggers.dissociate(name);
     }
 
     fn result_columns(&self) -> &ResultColumnCollection {
@@ -764,24 +733,6 @@ impl View {
         ))
     }
 
-    /// Rule links of an ordinary view; materialized views cannot own user rules.
-    pub fn rules(&self) -> Option<&RuleReferences> {
-        match &self.definition {
-            ViewDefinition::View(view) => Some(view.rules()),
-            ViewDefinition::MaterializedView(_) => None,
-        }
-    }
-    pub(crate) fn associate_rule(&mut self, identity: &RuleIdentity) {
-        if let ViewDefinition::View(view) = &mut self.definition {
-            view.associate_rule(identity);
-        }
-    }
-    pub(crate) fn dissociate_rule(&mut self, identity: &RuleIdentity) {
-        if let ViewDefinition::View(view) = &mut self.definition {
-            view.dissociate_rule(identity);
-        }
-    }
-
     /// Ownership of the retained view or materialized-view definition.
     pub fn owner(&self) -> Option<&OwnerSpecification> {
         match &self.definition {
@@ -794,24 +745,6 @@ impl View {
         match &mut self.definition {
             ViewDefinition::View(view) => view.change_owner(owner),
             ViewDefinition::MaterializedView(view) => view.owner = Some(owner.clone()),
-        }
-    }
-
-    /// Trigger references for an ordinary view. Materialized views cannot own triggers.
-    pub fn triggers(&self) -> Option<&TriggerReferences> {
-        match &self.definition {
-            ViewDefinition::View(view) => Some(view.triggers()),
-            ViewDefinition::MaterializedView(_) => None,
-        }
-    }
-    pub(crate) fn associate_trigger(&mut self, name: &FullName) {
-        if let ViewDefinition::View(view) = &mut self.definition {
-            view.associate_trigger(name);
-        }
-    }
-    pub(crate) fn dissociate_trigger(&mut self, name: &FullName) {
-        if let ViewDefinition::View(view) = &mut self.definition {
-            view.dissociate_trigger(name);
         }
     }
 

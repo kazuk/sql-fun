@@ -154,6 +154,9 @@ impl SchemaCatalog {
         let identity = Arc::new(identity.clone());
         let action = Arc::new(DependentRule::new(identity.clone()));
         let dependent = DependencyIdentity::Rule(identity);
+        let owner = dependent.rule_or_trigger_owner(self).ok_or_else(|| {
+            AnalysisError::unexpected_input_error("published rule has no bound owner")
+        })?;
         let kind = if rule.event() == RuleEvent::select() {
             // The view publishes the SELECT rule query's dependencies.
             self.clear_dependency_sources(&dependent);
@@ -169,9 +172,7 @@ impl SchemaCatalog {
             )?;
             DependencyKind::Owned
         };
-        if let Some(owner) = dependent.rule_or_trigger_owner(self) {
-            self.register_dependency(owner, DependencyRegistration::new(dependent, kind, action));
-        }
+        self.register_dependency(owner, DependencyRegistration::new(dependent, kind, action));
         Ok(())
     }
 
@@ -1412,7 +1413,10 @@ mod type_dependency_tests {
         let sink = base
             .get_table_impl(&FullName::with_schema("public", "sink"))
             .unwrap();
-        let rule = Arc::new(source.rules().identities()[0].clone());
+        let rule = Arc::new(
+            test_helpers::rule_identities(&base, &FullName::with_schema("public", "source"))[0]
+                .clone(),
+        );
         let dependent = DependencyIdentity::Rule(rule.clone());
         let owner = DependencyIdentity::Table(source.id());
         let input = DependencyIdentity::TableColumn(source.id(), "b".into());
@@ -1627,12 +1631,8 @@ mod type_dependency_tests {
         assert_edge(&restricted, &rule_identity, &owner, DependencyKind::Owned);
         assert!(restricted.rule(rule).is_some());
         assert_eq!(
-            restricted
-                .get_table_impl(&owner_name)
-                .unwrap()
-                .rules()
-                .identities(),
-            &[rule.as_ref().clone()]
+            crate::test_helpers::rule_identities(&restricted, &owner_name),
+            [rule.as_ref().clone()]
         );
 
         let cascaded = test_helpers::apply(
@@ -1640,8 +1640,7 @@ mod type_dependency_tests {
             "DROP TRIGGER audit ON public.t; DROP TYPE public.mood CASCADE;",
         )?;
         assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
-        let table = cascaded.get_table_impl(&owner_name).unwrap();
-        assert!(table.rules().identities().is_empty());
+        assert!(test_helpers::rule_identities(&cascaded, &owner_name).is_empty());
         assert!(cascaded.rule(rule).is_none());
         assert!(cascaded.direct_dependencies(&rule_identity).is_empty());
         assert!(cascaded.direct_dependents(&target).is_empty());
@@ -1657,8 +1656,9 @@ mod type_dependency_tests {
         assert!(dropped.rule(rule).is_none());
         assert!(dropped.direct_dependencies(&rule_identity).is_empty());
         let new_owner = dropped.get_table_impl(&owner_name).unwrap();
-        let new_rule =
-            DependencyIdentity::Rule(Arc::new(new_owner.rules().identities()[0].clone()));
+        let new_rule = DependencyIdentity::Rule(Arc::new(
+            test_helpers::rule_identities(&dropped, &owner_name)[0].clone(),
+        ));
         assert_ne!(new_rule, rule_identity);
         assert_edge(
             &dropped,
@@ -1735,8 +1735,8 @@ mod type_dependency_tests {
             test_helpers::apply(test_helpers::schema_creation_child(parent.clone()), removal)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert!(child.trigger(&identity).is_none());
-        if let Some(table) = child.get_table_impl(&table_name) {
-            assert!(table.triggers().names().is_empty());
+        if child.get_table_impl(&table_name).is_some() {
+            assert!(test_helpers::trigger_names(&child, &table_name).is_empty());
         }
         assert!(child.direct_dependencies(&trigger).is_empty());
         for dependency in [&owner, &routine, &target] {

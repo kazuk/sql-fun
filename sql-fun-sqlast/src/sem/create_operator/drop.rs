@@ -296,7 +296,7 @@ mod tests {
         let parent = parent.freeze();
         let table = FullName::with_schema("public", "t");
         let view = FullName::with_schema("public", "v");
-        let rules = parent.get_table_impl(&table).unwrap().rules().identities();
+        let rules = test_helpers::rule_identities(&parent, &table);
         assert_eq!(rules.len(), 3);
         let rejected = apply_ownership_sql(
             test_helpers::schema_creation_child(parent.clone()),
@@ -311,7 +311,7 @@ mod tests {
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         let retained = child.get_table_impl(&table).unwrap();
-        assert_eq!(retained.rules().identities().len(), 1);
+        assert_eq!(test_helpers::rule_identities(&child, &table).len(), 1);
         assert_eq!(retained.table_check_expressions().count(), 0);
         let original = parent.get_table_impl(&table).unwrap();
         assert_eq!(original.table_check_expressions().count(), 1);
@@ -320,10 +320,13 @@ mod tests {
         assert!(matches!(retained_view.column_defaults(), [(column, _)] if column.as_str() == "y"));
         for rule in rules {
             let survives = rule.name().name().as_str() == "keep_rule";
-            assert_eq!(retained.rules().identities().contains(rule), survives);
-            assert_eq!(child.rule(rule).is_some(), survives);
-            assert!(parent.rule(rule).is_some());
-            assert!(rejected.context().rule(rule).is_some());
+            assert_eq!(
+                test_helpers::rule_identities(&child, &table).contains(&rule),
+                survives
+            );
+            assert_eq!(child.rule(&rule).is_some(), survives);
+            assert!(parent.rule(&rule).is_some());
+            assert!(rejected.context().rule(&rule).is_some());
         }
         for name in ["%%", "##"] {
             let name = OperatorName::from_parts(Some("public"), name);

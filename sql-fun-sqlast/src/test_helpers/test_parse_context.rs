@@ -1,10 +1,11 @@
 mod cast_info;
 mod conflict_info;
 
-use crate::catalog_objects::EventTriggerId;
-use crate::context::OperatorIdentities;
-use crate::sem::OperatorClassId;
-use crate::sem::OperatorId;
+use crate::{
+    catalog_objects::EventTriggerId,
+    context::OperatorIdentities,
+    sem::{OperatorClassId, OperatorId},
+};
 
 use crate::{
     AstAndContextPair, StringSpan,

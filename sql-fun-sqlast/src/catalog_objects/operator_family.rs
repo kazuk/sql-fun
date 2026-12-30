@@ -2,8 +2,7 @@ mod removal;
 
 use std::collections::HashMap;
 
-use crate::names::FullName;
-use crate::sem::OperatorClassId;
+use crate::{names::FullName, sem::OperatorClassId};
 
 use crate::{
     catalog_objects::OperatorClass,

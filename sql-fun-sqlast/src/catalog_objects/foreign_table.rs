@@ -1,3 +1,4 @@
+use crate::catalog_objects::RelationDependencies;
 use std::borrow::Cow;
 
 use crate::{
@@ -604,5 +605,11 @@ impl ForeignTable {
             check.expression().visit(v)?;
         }
         Ok(())
+    }
+}
+
+impl RelationDependencies for ForeignTable {
+    fn dependency_identity(&self) -> DependencyIdentity {
+        DependencyIdentity::ForeignTable(self.id())
     }
 }

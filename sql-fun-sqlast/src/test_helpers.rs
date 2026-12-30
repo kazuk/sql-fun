@@ -125,12 +125,6 @@ mod wildcard_rows_source;
 
 #[cfg(feature = "sqlite")]
 pub(crate) use self::{
-    distinct::context_for as distinct_context_for, membership::context_for,
-    query_access::context as query_access_context, trigger::add_tables,
-};
-
-#[cfg(feature = "sqlite")]
-pub(crate) use self::{
     alter_column_type::sqlite_context as alter_column_type_sqlite_context,
     alter_table::sqlite_drop_index_context, ast_query::sqlite as ast_query_sqlite,
     ast_query::sqlite_expression,
@@ -380,6 +374,11 @@ pub(crate) use self::{
     sqlite_from_groups::analyze,
     sqlite_names::assert_bracket_name,
 };
+#[cfg(feature = "sqlite")]
+pub(crate) use self::{
+    distinct::context_for as distinct_context_for, membership::context_for,
+    query_access::context as query_access_context, trigger::add_tables,
+};
 #[cfg(all(feature = "sqlite", feature = "workaround_turso_9791"))]
 pub(crate) use self::{
     sqlite_retention::query_rows, sqlite_retention::render as sqlite_retention_render,
@@ -403,10 +402,10 @@ pub(crate) use self::{
 
 use crate::{
     CacheContext, StringSpan,
-    catalog_objects::{Rule, Trigger},
+    catalog_objects::{RelationDependencies, Rule, Trigger},
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, SchemaFileContext,
-        dependency::{DependencyIdentity, relation_rules, relation_triggers},
+        dependency::DependencyIdentity,
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -596,16 +595,16 @@ pub(crate) fn extension_identity(
     )
 }
 
-pub(crate) fn relation_identity(
-    context: &impl BaseParseContext,
+pub(crate) fn relation_owner<'a>(
+    context: &'a impl BaseParseContext,
     name: &FullName,
-) -> DependencyIdentity {
+) -> &'a dyn RelationDependencies {
     if let Some(table) = context.get_table_impl(name) {
-        DependencyIdentity::Table(table.id())
+        table
     } else if let Some(view) = context.get_view_impl(name) {
-        DependencyIdentity::View(view.id())
+        view
     } else {
-        DependencyIdentity::ForeignTable(context.foreign_table(name).expect("relation").id())
+        context.foreign_table(name).expect("relation")
     }
 }
 
@@ -613,14 +612,18 @@ pub(crate) fn owned_rules<'a>(
     context: &'a impl BaseParseContext,
     name: &FullName,
 ) -> Vec<&'a Rule> {
-    relation_rules(context, &relation_identity(context, name)).expect("rule ownership")
+    relation_owner(context, name)
+        .owned_rules(context)
+        .expect("rule ownership")
 }
 
 pub(crate) fn owned_triggers<'a>(
     context: &'a impl BaseParseContext,
     name: &FullName,
 ) -> Vec<&'a Trigger> {
-    relation_triggers(context, &relation_identity(context, name)).expect("trigger ownership")
+    relation_owner(context, name)
+        .owned_triggers(context)
+        .expect("trigger ownership")
 }
 
 pub(crate) fn trigger_names(context: &impl BaseParseContext, name: &FullName) -> Vec<FullName> {

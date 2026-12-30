@@ -6,6 +6,7 @@
 mod test_helpers;
 
 use ::sql_fun_core::analysis_problem::{InsertProblemKind, UpdateProblemKind};
+use ::sql_fun_sqlast::catalog_objects::RelationDependencies;
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, ParseContext, RuleInfoRead},
     names::ViewName,
@@ -629,14 +630,7 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
     let child =
         schema.layer("CREATE OR REPLACE VIEW public.v AS SELECT DISTINCT id FROM public.items")?;
     let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
-    assert_eq!(
-        ::sql_fun_sqlast::context::dependency::relation_rules(
-            &child,
-            &::sql_fun_sqlast::context::dependency::DependencyIdentity::View(view.id())
-        )?
-        .len(),
-        2
-    );
+    assert_eq!(view.owned_rules(&child)?.len(), 2);
     let identity = RuleIdentity::new(&name, "_RETURN");
     let rule = child.rule(&identity).unwrap();
     assert!(
@@ -682,8 +676,7 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
     let identity = RuleIdentity::new(&name, "r");
     let child = schema.mask_rule(&identity)?;
     let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
-    let owner = ::sql_fun_sqlast::context::dependency::DependencyIdentity::View(view.id());
-    assert!(::sql_fun_sqlast::context::dependency::relation_rules(&child, &owner)?.is_empty());
+    assert!(view.owned_rules(&child)?.is_empty());
     assert!(
         !ViewWriteEvaluation::new(&mut schema.analysis_context_at(&child))
             .insert(&name)
@@ -703,7 +696,11 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
             .is_writable()
     );
     assert_eq!(
-        ::sql_fun_sqlast::context::dependency::relation_rules(&recreated, &owner)?.len(),
+        recreated
+            .get_view(&ViewName::from_full_name(&name))
+            .unwrap()
+            .owned_rules(&recreated)?
+            .len(),
         1
     );
     assert!(

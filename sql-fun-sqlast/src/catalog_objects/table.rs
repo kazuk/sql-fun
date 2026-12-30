@@ -1,3 +1,4 @@
+use crate::catalog_objects::RelationDependencies;
 use crate::{
     context::{BaseParseContext, dependency::DependencyEdge},
     names::ConstraintName,
@@ -12,7 +13,7 @@ use crate::{
     catalog_objects::{ForeignTable, Index, Sequence, TablespaceId},
     context::{
         GetSourcePathWithSpan, ParseContext, SequenceInfoRead,
-        dependency::{DependencyIdentity, DependencyTargets, relation_triggers},
+        dependency::{DependencyIdentity, DependencyTargets},
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -1659,13 +1660,9 @@ impl Table {
         if !attach {
             return Ok(None);
         }
-        if let Some(trigger) = relation_triggers(context, &DependencyIdentity::Table(self.id()))?
-            .into_iter()
-            .find(|trigger| {
-                trigger.granularity() == TriggerGranularity::Row
-                    && !trigger.transitions().is_empty()
-            })
-        {
+        if let Some(trigger) = self.owned_triggers(context)?.into_iter().find(|trigger| {
+            trigger.granularity() == TriggerGranularity::Row && !trigger.transitions().is_empty()
+        }) {
             return Ok(Some(format!(
                 "row trigger {} with transition tables prevents inheritance",
                 trigger.identity().name()
@@ -2171,5 +2168,11 @@ impl Table {
             }
         }
         edges
+    }
+}
+
+impl RelationDependencies for Table {
+    fn dependency_identity(&self) -> DependencyIdentity {
+        DependencyIdentity::Table(self.id())
     }
 }

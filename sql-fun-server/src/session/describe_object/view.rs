@@ -12,14 +12,13 @@ use ::sql_fun_server_api::payloads::{
     DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption,
     DescribeViewQuery, ListObjectKind,
 };
+use ::sql_fun_sqlast::catalog_objects::RelationDependencies;
 use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::View,
     context::{
         BaseParseContext, NamedCatalogKind,
-        dependency::{
-            DependencyIdentity, DependencyRegistration, relation_rules, relation_triggers,
-        },
+        dependency::{DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName},
     sem::{AlterView, SemScalarExpr, SourcePathWithSpan, ViewCheckOption, ViewOption},
@@ -47,47 +46,45 @@ impl<'a> ViewTarget<'a> {
         })
     }
     fn rule_references(&self) -> Result<Vec<DescribeReference>, JsonRpcError> {
-        Ok(
-            relation_rules(self.catalog, &DependencyIdentity::View(self.view.id()))
-                .map_err(|_| JsonRpcError::describe_error(-32603, "could not resolve owned rules"))?
-                .into_iter()
-                .map(|rule| {
-                    let identity = rule.identity();
-                    attachment_reference(
-                        NamedCatalogKind::Rule(self.name),
-                        ListObjectKind::Rule,
-                        identity.name(),
-                    )
-                })
-                .collect(),
-        )
+        Ok(self
+            .view
+            .owned_rules(self.catalog)
+            .map_err(|_| JsonRpcError::describe_error(-32603, "could not resolve owned rules"))?
+            .into_iter()
+            .map(|rule| {
+                let identity = rule.identity();
+                attachment_reference(
+                    NamedCatalogKind::Rule(self.name),
+                    ListObjectKind::Rule,
+                    identity.name(),
+                )
+            })
+            .collect())
     }
 
     fn trigger_references(&self) -> Result<Vec<DescribeReference>, JsonRpcError> {
-        Ok(
-            relation_triggers(self.catalog, &DependencyIdentity::View(self.view.id()))
-                .map_err(|_| {
-                    JsonRpcError::describe_error(-32603, "could not resolve owned triggers")
-                })?
-                .into_iter()
-                .map(|trigger| {
-                    let identity = trigger.identity();
-                    attachment_reference(
-                        NamedCatalogKind::Trigger(
-                            if identity.relation().is_none()
-                                && Dialect::from(self.catalog.metadata()) == Dialect::sqlite()
-                            {
-                                None
-                            } else {
-                                Some(self.name)
-                            },
-                        ),
-                        ListObjectKind::Trigger,
-                        identity.name(),
-                    )
-                })
-                .collect(),
-        )
+        Ok(self
+            .view
+            .owned_triggers(self.catalog)
+            .map_err(|_| JsonRpcError::describe_error(-32603, "could not resolve owned triggers"))?
+            .into_iter()
+            .map(|trigger| {
+                let identity = trigger.identity();
+                attachment_reference(
+                    NamedCatalogKind::Trigger(
+                        if identity.relation().is_none()
+                            && Dialect::from(self.catalog.metadata()) == Dialect::sqlite()
+                        {
+                            None
+                        } else {
+                            Some(self.name)
+                        },
+                    ),
+                    ListObjectKind::Trigger,
+                    identity.name(),
+                )
+            })
+            .collect())
     }
 }
 

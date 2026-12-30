@@ -1,5 +1,6 @@
 //! Resolve relation declarations against the effective row before catalog publication.
 use crate::catalog_objects::CollationId;
+use crate::catalog_objects::RelationDependencies;
 
 use crate::{
     ast::{
@@ -9,7 +10,7 @@ use crate::{
     catalog_objects::{ForeignTable, Table as CatalogTable},
     context::{
         ParseContext,
-        dependency::{DependencyIdentity, DependencyTargets, relation_triggers},
+        dependency::{DependencyIdentity, DependencyTargets},
     },
     names::{AliasName, ColumnName, ConstraintName, FullName, OperatorName, TableName},
     sem::{
@@ -1614,7 +1615,7 @@ impl PartitionChange {
         if let Some(problem) = child.validate_attachment(parent, context)? {
             return Ok(Some(problem));
         }
-        for trigger in relation_triggers(context, &DependencyIdentity::Table(parent.id()))? {
+        for trigger in parent.owned_triggers(context)? {
             let name = trigger.identity().name();
             if trigger.granularity() == TriggerGranularity::Row
                 && child.trigger_conflict(name, context)

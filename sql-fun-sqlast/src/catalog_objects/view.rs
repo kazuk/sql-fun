@@ -1,3 +1,4 @@
+use crate::catalog_objects::RelationDependencies;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ::sql_fun_core::analysis_problem::ViewProblem;
@@ -845,5 +846,11 @@ impl From<&CreateTableAs> for View {
                 value,
             ))),
         }
+    }
+}
+
+impl RelationDependencies for View {
+    fn dependency_identity(&self) -> DependencyIdentity {
+        DependencyIdentity::View(self.id())
     }
 }

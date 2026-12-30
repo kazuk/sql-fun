@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod drop_table_tests;
 
+use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{ForeignTable, Index, Sequence, Table, Trigger},
@@ -11,7 +12,7 @@ use crate::{
         ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
-            DependencyRegistration, DependencyRemovalSource, relation_triggers,
+            DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -1002,7 +1003,8 @@ impl SchemaFileContext {
         attach: bool,
         location: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
-        let triggers = relation_triggers(self, &DependencyIdentity::Table(parent.id()))?
+        let triggers = parent
+            .owned_triggers(self)?
             .into_iter()
             .filter(|trigger| trigger.granularity() == TriggerGranularity::Row)
             .cloned()

@@ -155,6 +155,28 @@ than `pub` inside a private module.
   defining module, including inline modules, rather than relying only on file
   names or import paths.
 
+### Test design and review
+
+A unit test verifies a contract owned by the implementation under test. Choose
+inputs and context sufficient for that contract, and assert the result directly
+when that is enough. Avoid routing a focused assertion through a broad harness
+or relying on incidental execution of the implementation. Review invariants and
+boundary cases as well as ordinary behavior; add tests for meaningful missing
+unit contracts within the authorized scope.
+
+Review production code for testability as well as the tests themselves. When a
+unit is difficult to exercise independently, investigate whether ordinary
+separation of responsibilities would make its contract accessible. Do not add
+public APIs, mocks, or abstractions solely to make a test possible. Keep any
+refactoring within the task's authorized scope.
+
+Coverage gaps can suggest missing tests, but coverage does not show what a test
+asserts. Integration execution does not establish unit-test sufficiency. Review
+the assertions and flag both poor tests and missing meaningful unit contracts,
+even when all checks pass. Different layers may cover the same behavior when
+they verify different contracts. Use SQL regression fixtures for SQL-observable
+contracts and Scrut for CLI-observable contracts.
+
 ### Test placement
 
 Inline modules are prohibited except for focused tests. Give each inline
@@ -166,8 +188,8 @@ already has one. Keep additional feature or platform guards separate.
   function they verify, in a focused local test module. Do not collect unit
   tests at the end of a source file or move them into separate test files or
   distant `tests` modules merely for organization. Parameterized tests follow
-  the same rule. Broader integration tests that exercise multiple components
-  may live in dedicated integration-test modules/files.
+  the same rule. Embedded tests under `src/` are unit tests. Genuine Rust
+  integration tests belong in the crate-root `tests/` directory.
 - Determine the implementation under test from the behavior asserted, rather
   than the function called directly by the test. Parsing helpers, dispatchers,
   and public analysis entry points may provide the test harness without owning

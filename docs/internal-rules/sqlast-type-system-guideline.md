@@ -384,7 +384,9 @@ and the absence of falsely attributed errors.
 ## Test context selection
 
 Follow the [Rust test placement and helper cost rules](rust-coding-guideline.md).
-Choose the environment from the behavior under test:
+Choose the smallest environment sufficient for the contract under test. Use
+focused unit assertions for implementation contracts, and retain integration
+coverage for distinct interactions or SQL-observable behavior:
 
 - For a small set of types, casts, and operators, use the existing unit-test
   `TestParseContext` and explicit definitions. Where real DDL application and

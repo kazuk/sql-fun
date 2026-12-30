@@ -6,8 +6,9 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnCollection,
-        ColumnConstraint, ColumnDefinition, CommonType, ConstraintNames, GeneratedColumnConstraint,
-        ScalarAnalysisContext, SemScalarExpr, SemanticVisitor, TableId, TypeReference, WithTypmod,
+        ColumnConstraint, ColumnDefinition, CommonType, ConstraintNames, CreateNullability,
+        DeclaredNullability, GeneratedColumnConstraint, ScalarAnalysisContext, SemScalarExpr,
+        SemanticVisitor, TableId, TypeReference, WithTypmod,
         create_table::generated_sequences::GeneratedSequences, problem::AlterColumnProblem,
         search_path::postgres_local_name,
     },
@@ -409,6 +410,196 @@ impl ColumnDefinition {
             ))?;
         }
         self.push_constraint(constraint);
+        Ok(())
+    }
+}
+
+impl ColumnDefinition {
+    pub(crate) fn validate_create_nullability(
+        &mut self,
+        ast: &AstColumn,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        table_primary_key: bool,
+    ) -> Result<(), AnalysisError> {
+        let name = ColumnName::from(ast.name().as_str());
+        match DeclaredNullability::from_ast(ast).create_outcome(context, table_primary_key) {
+            CreateNullability::Valid => {}
+            CreateNullability::Conflict => {
+                self.reject_nullability();
+                context.report_problem(AnalysisProblem::ColumnNullabilityConflict(
+                    table.into(),
+                    (&name).into(),
+                ))?;
+            }
+            CreateNullability::PrimaryKeyOverridesNull => {
+                context.report_problem(AnalysisProblem::PrimaryKeyOverridesNull(
+                    table.into(),
+                    (&name).into(),
+                ))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod explicit_nullability_tests {
+    use crate::{
+        ast::Dialect,
+        context::BaseParseContext,
+        names::{ColumnName, FullName, TableName},
+        test_helpers::{checks_apply, scalar_catalog, schema_from_base},
+    };
+    use ::sql_fun_core::analysis_problem::{DiagnosticMessage, DiagnosticSeverity};
+
+    #[rstest::rstest]
+    #[case("17", "NULL NOT NULL", Some("column_nullability_conflict"), false)]
+    #[case("18", "NOT NULL NULL", Some("column_nullability_conflict"), false)]
+    #[case("15", "PRIMARY KEY NULL", Some("primary_key_overrides_null"), true)]
+    #[case("16", "PRIMARY KEY NULL", Some("primary_key_overrides_null"), true)]
+    #[case("17", "PRIMARY KEY NULL", Some("primary_key_overrides_null"), true)]
+    #[case("17", "NULL PRIMARY KEY", Some("primary_key_overrides_null"), true)]
+    #[case("18", "PRIMARY KEY NULL", Some("column_nullability_conflict"), false)]
+    #[case("19", "NULL PRIMARY KEY", Some("column_nullability_conflict"), false)]
+    #[case(
+        "17",
+        "NULL, PRIMARY KEY (id)",
+        Some("primary_key_overrides_null"),
+        true
+    )]
+    #[case(
+        "18",
+        "NULL, PRIMARY KEY (id)",
+        Some("primary_key_overrides_null"),
+        true
+    )]
+    #[case(
+        "19",
+        "NULL, PRIMARY KEY (id)",
+        Some("primary_key_overrides_null"),
+        true
+    )]
+    #[case("18", "NOT NULL NOT NULL", None, true)]
+    #[case("18", "PRIMARY KEY", None, true)]
+    fn retained_outcome_and_catalog(
+        #[case] version: &str,
+        #[case] declaration: &str,
+        #[case] code: Option<&str>,
+        #[case] applicable: bool,
+    ) -> testresult::TestResult {
+        let base = scalar_catalog(Dialect::postgres()).with_postgres_version(version);
+        let context = schema_from_base(base, std::path::Path::new("nullability.sql"));
+        let pair = checks_apply(
+            context,
+            &format!("CREATE TABLE t(id integer {declaration})"),
+        )?;
+        let table = pair.ast().as_create_table().unwrap();
+        assert_eq!(table.declarations_can_apply(), applicable);
+        assert_eq!(
+            table
+                .get_column_def(&ColumnName::from("id"))
+                .unwrap()
+                .has_nullability_conflict(),
+            !applicable
+        );
+        let problems = pair.context().problems();
+        assert_eq!(
+            problems.iter().map(|p| p.code()).collect::<Vec<_>>(),
+            code.into_iter().collect::<Vec<_>>()
+        );
+        if let Some(problem) = problems.first() {
+            assert_eq!(
+                problem.severity(),
+                if applicable {
+                    DiagnosticSeverity::Warning
+                } else {
+                    DiagnosticSeverity::Error
+                }
+            );
+            if applicable {
+                assert!(problem.diagnostic_message().contains("NOT NULL"));
+            }
+        }
+        let catalog = pair
+            .context()
+            .get_table(&TableName::from(FullName::with_schema("public", "t")));
+        assert_eq!(catalog.is_some(), applicable);
+        if let Some(table) = catalog {
+            assert_eq!(
+                table
+                    .get_column_def(&ColumnName::from("id"))
+                    .unwrap()
+                    .is_not_null(),
+                Some(true)
+            );
+        }
+        let mut context = pair.into_context();
+        context.discard_diagnostics();
+        let next = checks_apply(context, "CREATE TABLE next_table(id integer)")?;
+        assert!(
+            next.context()
+                .get_table(&TableName::from(FullName::with_schema(
+                    "public",
+                    "next_table"
+                )))
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_table_does_not_publish_generated_sequence() -> testresult::TestResult {
+        use crate::context::SequenceInfoRead;
+        let base = scalar_catalog(Dialect::postgres()).with_postgres_version("18");
+        let context = schema_from_base(base, std::path::Path::new("nullability.sql"));
+        let pair = checks_apply(
+            context,
+            "CREATE TABLE t(id serial, bad integer NULL NOT NULL)",
+        )?;
+        assert!(
+            !pair
+                .ast()
+                .as_create_table()
+                .unwrap()
+                .declarations_can_apply()
+        );
+        assert!(
+            pair.context()
+                .get_table(&TableName::from(FullName::with_schema("public", "t")))
+                .is_none()
+        );
+        assert!(
+            pair.context()
+                .get_sequence_impl(&FullName::with_schema("public", "t_id_seq"))
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn discarded_diagnostic_does_not_allow_catalog_creation() -> testresult::TestResult {
+        use crate::{
+            ast::StatementNode,
+            sem::CreateTable,
+            test_helpers::{ownership_statement, source_span},
+        };
+        let base = scalar_catalog(Dialect::postgres()).with_postgres_version("18");
+        let mut context = schema_from_base(base, std::path::Path::new("nullability.sql"));
+        let StatementNode::Table(ast) =
+            ownership_statement("CREATE TABLE t(id integer NULL NOT NULL)")?
+        else {
+            panic!("CREATE TABLE expected");
+        };
+        let table = CreateTable::from_ast(&ast, &mut context, &source_span())?;
+        assert_eq!(context.discard_diagnostics().len(), 1);
+        assert!(!table.declarations_can_apply());
+        assert!(table.prepare_creation(&mut context)?.is_none());
+        assert!(
+            context
+                .get_table(&TableName::from(FullName::with_schema("public", "t")))
+                .is_none()
+        );
         Ok(())
     }
 }

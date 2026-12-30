@@ -1,5 +1,5 @@
 use crate::{
-    ast::{ConflictClause, Validity},
+    ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, ConflictClause, Validity},
     names::{ColumnName, ConstraintName, TableName},
     sem::{
         ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename, ParseContext,
@@ -147,5 +147,60 @@ impl ColumnNullabilityConstraint {
         validity: &Option<Validity>,
     ) -> Self {
         Self::new(table, column, not_null, conflict.clone(), validity.clone())
+    }
+}
+
+// Explicit declaration facts shared by CREATE TABLE and ADD COLUMN.
+#[derive(Default)]
+pub(crate) struct DeclaredNullability {
+    nullable: bool,
+    not_null: bool,
+    inline_primary_key: bool,
+}
+
+pub(crate) enum CreateNullability {
+    Valid,
+    Conflict,
+    PrimaryKeyOverridesNull,
+}
+
+impl DeclaredNullability {
+    pub(crate) fn from_ast(column: &AstColumn) -> Self {
+        let mut result = Self::default();
+        for constraint in column.constraints() {
+            match constraint.constraint() {
+                AstColumnConstraint::Nullability(false, ..) => result.nullable = true,
+                AstColumnConstraint::Nullability(true, ..) => result.not_null = true,
+                AstColumnConstraint::PrimaryKey(..) => result.inline_primary_key = true,
+                _ => {}
+            }
+        }
+        result
+    }
+
+    pub(crate) const fn add_requires_not_null(&self) -> bool {
+        self.not_null || self.inline_primary_key
+    }
+
+    pub(crate) const fn add_conflicts(&self) -> bool {
+        self.nullable && self.add_requires_not_null()
+    }
+
+    pub(crate) fn create_outcome(
+        &self,
+        context: &impl ParseContext,
+        table_primary_key: bool,
+    ) -> CreateNullability {
+        if !self.nullable {
+            return CreateNullability::Valid;
+        }
+        let rejects_inline_key = context.postgres_version().is_some_and(|v| v.major() >= 18);
+        if self.not_null || (self.inline_primary_key && rejects_inline_key) {
+            CreateNullability::Conflict
+        } else if self.inline_primary_key || table_primary_key {
+            CreateNullability::PrimaryKeyOverridesNull
+        } else {
+            CreateNullability::Valid
+        }
     }
 }

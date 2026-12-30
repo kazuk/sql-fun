@@ -368,7 +368,7 @@ pub(crate) use self::{
     alter_index::IndexStorageTarget,
     alter_table::AlterObjSubCommand,
     cast::CastFunction,
-    column_constraints::ColumnConstraintView,
+    column_constraints::{ColumnConstraintView, CreateNullability, DeclaredNullability},
     common_type::CommonType,
     conflict_info::infer_from_catalog,
     conflict_masters::{OperatorClasses, lookup_collation, lookup_operator_class},

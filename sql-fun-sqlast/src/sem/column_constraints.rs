@@ -11,6 +11,7 @@ mod nullability_constraint;
 mod primary_key_constraint;
 mod unique_constraint;
 
+pub(crate) use self::nullability_constraint::{CreateNullability, DeclaredNullability};
 pub use self::{
     attr_constraint::{
         AttrDeferrabilityColumnConstraint, AttrDeferredColumnConstraint,
@@ -27,6 +28,7 @@ pub use self::{
     primary_key_constraint::PrimaryKeyColumnConstraint,
     unique_constraint::UniqueColumnConstraint,
 };
+
 use crate::{
     names::{ColumnName, ConstraintName, TableName},
     sem::{AnalysisError, ColumnRename, SemanticVisitor, SemanticVisitorMut, TableExpression},

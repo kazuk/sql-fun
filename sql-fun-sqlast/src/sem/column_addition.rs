@@ -11,8 +11,8 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
-        Constraint, ConstraintNames, CreateIndex, ForeignKeyIndexScope, Kind, SemAst,
-        SemanticVisitor, SourcePathWithSpan,
+        Constraint, ConstraintNames, CreateIndex, DeclaredNullability, ForeignKeyIndexScope, Kind,
+        SemAst, SemanticVisitor, SourcePathWithSpan,
         alter_table::IndexAdoptions,
         create_index::IndexAdoptionRejection,
         create_table::GeneratedSequences,
@@ -216,24 +216,17 @@ impl ColumnAddition {
         context: &mut impl ParseContext,
         table: &TableName,
     ) -> Result<(), AnalysisError> {
-        let mut nullable = false;
-        let mut not_null = false;
-        for definition in self.requested.constraints() {
-            match definition.constraint() {
-                AstColumnConstraint::Nullability(false, ..) => nullable = true,
-                AstColumnConstraint::Nullability(true, ..)
-                | AstColumnConstraint::PrimaryKey(..) => not_null = true,
-                _ => {}
-            }
-        }
+        let declarations = DeclaredNullability::from_ast(&self.requested);
         if context.dialect() == Dialect::sqlite() {
             // SQLite NULL does not cancel an explicit NOT NULL declaration.
-            if not_null && let Some(column) = &mut self.definition {
+            if declarations.add_requires_not_null()
+                && let Some(column) = &mut self.definition
+            {
                 column.set_not_null(Some(true));
             }
             return Ok(());
         }
-        if nullable && not_null {
+        if declarations.add_conflicts() {
             self.applicable = false;
             context.report_problem(AnalysisProblem::alter_column(
                 table,

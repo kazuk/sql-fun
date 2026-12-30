@@ -333,7 +333,6 @@ impl ColumnDefinition {
     pub(crate) fn reject_nullability(&mut self) {
         let declaration = self.declaration.get_or_insert_default();
         declaration.nullability_conflict = true;
-        declaration.rejected = true;
     }
 
     pub(crate) fn reject_declaration(&mut self) {
@@ -400,7 +399,10 @@ impl ColumnDefinition {
         // An absent type is not itself a failed declaration (SQLite permits
         // typeless columns, and query-derived columns may remain unknown).
         let type_resolved = declaration.requested_type.is_none() || self.type_ref.is_some();
-        !declaration.rejected && type_resolved && declaration.collation.can_apply()
+        !declaration.rejected
+            && !declaration.nullability_conflict
+            && type_resolved
+            && declaration.collation.can_apply()
     }
 
     pub(super) fn rename_expressions(

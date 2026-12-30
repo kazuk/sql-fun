@@ -16,7 +16,6 @@ mod large_object;
 mod operator;
 mod operator_class;
 mod operator_family;
-mod relation_dependencies;
 mod role;
 mod rule;
 mod schema;
@@ -71,4 +70,32 @@ pub use self::{
     view::{View, ViewId},
 };
 
-pub use self::relation_dependencies::RelationDependencies;
+use crate::{
+    context::{
+        ParseContext,
+        dependency::{DependencyIdentity, owned_rules, owned_triggers},
+    },
+    sem::AnalysisError,
+};
+
+/// Rules and triggers owned by an installed relation.
+pub trait RelationDependencies {
+    /// Identity used to look up the relation in the dependency graph.
+    fn dependency_identity(&self) -> DependencyIdentity;
+
+    /// Installed rules owned by this relation.
+    fn owned_rules<'a>(
+        &self,
+        context: &'a impl ParseContext,
+    ) -> Result<Vec<&'a Rule>, AnalysisError> {
+        owned_rules(context, &self.dependency_identity())
+    }
+
+    /// Installed triggers owned by this relation.
+    fn owned_triggers<'a>(
+        &self,
+        context: &'a impl ParseContext,
+    ) -> Result<Vec<&'a Trigger>, AnalysisError> {
+        owned_triggers(context, &self.dependency_identity())
+    }
+}

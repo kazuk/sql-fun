@@ -247,7 +247,13 @@ fn describe_foreign_table(
     name: &FullName,
     value: &ForeignTable,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
-    assemble(wire, &table::ForeignTableTarget::new(catalog, name, value))
+    let context = SchemaFileContext::new(
+        Path::new(""),
+        catalog,
+        catalog.get_args(),
+        catalog.metadata(),
+    );
+    assemble(wire, &table::ForeignTableTarget::new(&context, name, value))
 }
 fn describe_table(
     catalog: &FrozenBaseContext,
@@ -271,7 +277,11 @@ fn describe_view(
     name: &FullName,
     value: &View,
 ) -> Option<Result<DescribeObjectResponse, JsonRpcError>> {
-    ViewTarget::new(catalog, name, value).map(|target| assemble(wire, &target))
+    let path = value
+        .creation_location()
+        .map_or_else(|| Path::new(""), SourcePathWithSpan::source_path);
+    let context = SchemaFileContext::new(path, catalog, catalog.get_args(), catalog.metadata());
+    ViewTarget::new(&context, name, value).map(|target| assemble(wire, &target))
 }
 fn describe_index(
     catalog: &FrozenBaseContext,

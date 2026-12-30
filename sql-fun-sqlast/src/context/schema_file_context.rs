@@ -50,7 +50,7 @@ pub(crate) use self::{
     },
 };
 use crate::{
-    catalog_objects::{CollationId, RelationDependencies},
+    catalog_objects::CollationId,
     sem::{OperatorFamilyId, OperatorId},
 };
 
@@ -88,7 +88,7 @@ use crate::{
         TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
-            DependencyRemovalSource, OperatorFamilySortIdentity,
+            DependencyRemovalSource, OperatorFamilySortIdentity, owned_triggers,
         },
         operator_family_info::RegistrationIndex,
         ownership::{ConfiguredRoles, OwnershipCatalog},
@@ -1904,12 +1904,12 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
             if scope.includes_internal() {
                 self.generated_inventory(table, &mut members);
             }
-            table.owned_triggers(self)?
+            owned_triggers(self, &DependencyIdentity::Table(table.id()))?
         } else {
             let table = self.foreign_table(relation).ok_or_else(|| {
                 AnalysisError::unexpected_input_error("resolved activation relation is absent")
             })?;
-            table.owned_triggers(self)?
+            owned_triggers(self, &DependencyIdentity::ForeignTable(table.id()))?
         };
         members.extend(
             owner

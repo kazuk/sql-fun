@@ -174,22 +174,19 @@ impl<'a, C: ParseContext> RenameNamespaces<'a, C> {
         for name in DependencyIdentity::affected_relations(context, self.rename.table().full_name())
         {
             let triggers = if let Some(table) = context.get_table_impl(&name) {
-                Some(table as &dyn RelationDependencies)
+                table.owned_triggers(context)?
+            } else if let Some(view) = context.get_view_impl(&name) {
+                view.owned_triggers(context)?
             } else {
-                context
-                    .get_view_impl(&name)
-                    .map(|view| view as &dyn RelationDependencies)
+                continue;
             };
-            if let Some(triggers) = triggers {
-                for trigger in triggers.owned_triggers(context)? {
-                    let mut trigger = trigger.clone();
-                    let checkpoint = self.problems.len();
-                    self.affected =
-                        trigger.target(context) == Some(self.rename.table().full_name());
-                    trigger.rename_column_with(self.rename, self)?;
-                    if !self.affected {
-                        self.problems.truncate(checkpoint);
-                    }
+            for trigger in triggers {
+                let mut trigger = trigger.clone();
+                let checkpoint = self.problems.len();
+                self.affected = trigger.target(context) == Some(self.rename.table().full_name());
+                trigger.rename_column_with(self.rename, self)?;
+                if !self.affected {
+                    self.problems.truncate(checkpoint);
                 }
             }
         }

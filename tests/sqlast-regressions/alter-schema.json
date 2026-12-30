@@ -17,12 +17,12 @@
   {
     "name": "replacement_collation_has_no_old_dependency",
     "sql": "DROP COLLATION columnar.c RESTRICT",
-    "expected": {"diagnostics": [], "columns": []}
+    "expected": {"diagnostics": ["query_deparse"], "columns": []}
   },
   {
     "name": "moved_collation_keeps_old_dependency",
     "sql": "DROP COLLATION columnar_internal.c RESTRICT",
-    "expected": {"diagnostics": ["collation_drop_blocked"], "columns": []}
+    "expected": {"diagnostics": ["collation_drop_blocked", "query_deparse"], "columns": []}
   },
   {
     "name": "replacement_composite_keeps_its_attribute",

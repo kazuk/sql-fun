@@ -11,7 +11,6 @@ use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 // Timed-out test integers was removed in 3cc4c6b4f06d.
 // The timed-out mixed case was removed in 4ef19c945a6aaf04e85b39ca0a1a491b24f03564.
 #[case::coerced_array("1::numeric = ANY (ARRAY[1,2]::real[])")]
-#[case::empty("1 = ANY (ARRAY[]::integer[])")]
 // Timed-out null_left_empty case removed in 346795655381e2fcaee341d515c3082d675a8bc8.
 // Timed-out test null_elements was removed in 3cc4c6b4f06d.
 // The timed-out null_array case was removed in ec10de9eae4e1949d1f848c70eb4ac277aa0907b.

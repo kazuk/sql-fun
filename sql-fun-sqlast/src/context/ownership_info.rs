@@ -31,11 +31,6 @@ pub trait OwnershipInfoRead {
         &[]
     }
 
-    /// Effective routine identities available for schema-wide routine declarations.
-    fn schema_routine_targets(&self, _schema: &str) -> Vec<OwnershipIdentity> {
-        Vec::new()
-    }
-
     /// Whether this namespace has a pinned PostgreSQL bootstrap identity.
     fn schema_is_system_required(&self, _name: &str) -> bool {
         false

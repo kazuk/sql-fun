@@ -15,6 +15,7 @@ mod operator_family_member;
 mod privilege;
 mod rule;
 mod schema;
+mod schema_member;
 mod sequence;
 mod table;
 mod tablespace;
@@ -69,6 +70,12 @@ pub use self::{
         DescribeRuleEvent,
     },
     schema::{DescribeSchemaAttributes, DescribeSchemaDefinition},
+    schema_member::{
+        DescribeCollationAttributes, DescribeCollationDefinition, DescribeConversionAttributes,
+        DescribeConversionDefinition, DescribeTextSearchConfigurationAttributes,
+        DescribeTextSearchConfigurationDefinition, DescribeTextSearchParserAttributes,
+        DescribeTextSearchParserDefinition,
+    },
     sequence::{DescribeSequenceAttributes, DescribeSequenceDefinition},
     table::{
         DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
@@ -428,6 +435,14 @@ pub enum DescribeDefinition {
     Operator(DescribeOperatorDefinition),
     /// A declared conversion between two types.
     Cast(DescribeCastDefinition),
+    /// A PostgreSQL collation.
+    Collation(DescribeCollationDefinition),
+    /// A PostgreSQL encoding conversion.
+    Conversion(DescribeConversionDefinition),
+    /// A PostgreSQL text search parser.
+    TextSearchParser(DescribeTextSearchParserDefinition),
+    /// A PostgreSQL text search configuration.
+    TextSearchConfiguration(DescribeTextSearchConfigurationDefinition),
     /// A PostgreSQL text search dictionary.
     TextSearchDictionary(DescribeTextSearchDictionaryDefinition),
     /// A PostgreSQL text search template.

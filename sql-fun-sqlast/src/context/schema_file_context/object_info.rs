@@ -40,31 +40,6 @@ use crate::{
 };
 
 impl ObjectInfoRead for SchemaCatalog {
-    fn schema_privilege_targets(&self, schema: &str) -> Vec<FullName> {
-        let mut targets = self.base.schema_privilege_targets(schema);
-        targets.retain(|key| {
-            !self.renamed_relations.contains(key) && !self.objects.contains(&key.to_string())
-        });
-        for (key, kind) in self.objects.iter() {
-            if *kind != Kind::table()
-                && *kind != Kind::view()
-                && *kind != Kind::materialized_view()
-                && *kind != Kind::ForeignTable
-            {
-                continue;
-            }
-            let name: FullName = key.parse().expect("canonical relation key");
-            if name
-                .schema()
-                .is_some_and(|part| part.canonical().as_str() == schema)
-                && self.object_kind(&name) == Some(*kind)
-            {
-                targets.push(name);
-            }
-        }
-        targets
-    }
-
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
         let name = self.relation_identity(name);
         if self.renamed_relations.contains(&name) {

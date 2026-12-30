@@ -342,11 +342,12 @@ mod test_frozen_root {
 
 macro_rules! forward_catalog_reads {
     ($context:ty, $catalog:ident, $active_extension:expr $(, $project_metadata:ident)?) => {
-        impl crate::context::ObjectInfoRead for $context {
-            fn schema_privilege_targets(&self, schema: &str) -> Vec<crate::names::FullName> {
-                self.$catalog().schema_privilege_targets(schema)
+        impl crate::context::SchemaInfoRead for $context {
+            fn schema_members(&self, schema: &str) -> Vec<crate::context::SchemaMember<'_>> {
+                self.$catalog().schema_members(schema)
             }
-
+        }
+        impl crate::context::ObjectInfoRead for $context {
             fn object_kind(&self, name: &crate::names::FullName) -> Option<crate::sem::Kind> {
                 self.$catalog().object_kind(name)
             }
@@ -431,10 +432,6 @@ macro_rules! forward_catalog_reads {
                     name,
                 )
             }
-            fn schema_routine_targets(&self, schema: &str) -> Vec<crate::sem::OwnershipIdentity> {
-                self.$catalog().schema_routine_targets(schema)
-            }
-
             fn exact_routine_definition(
                 &self,
                 identity: &crate::sem::OwnershipIdentity,

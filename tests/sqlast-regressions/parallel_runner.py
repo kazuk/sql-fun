@@ -100,7 +100,8 @@ def aggregate(groups, workers, directory):
             group = expected[ident]
             try:
                 document = ET.parse(directory / f"worker-{worker['worker']}" / f"{ident}.xml").getroot()
-                suites = document.findall("testsuite")
+                suites = [suite for suite in document.findall("testsuite")
+                          if suite.get("name") != "sql-fun test schema snapshots"]
                 expected_suites = [(ident, group["names"])]
                 if group.get("preconditions"):
                     expected_suites.append((f"{ident} preconditions", group["preconditions"]))

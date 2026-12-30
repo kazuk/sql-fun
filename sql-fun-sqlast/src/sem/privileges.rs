@@ -7,10 +7,7 @@ use crate::{
         DropBehavior, ObjectKind, ObjectPrivileges, PrivilegeAction, PrivilegeGrantee,
         PrivilegeTarget, PrivilegeTargetKind, PrivilegeTargets, RoleMembership,
     },
-    context::{
-        ParseContext,
-        dependency::{DependencyIdentity, DependencyKind},
-    },
+    context::{ParseContext, SchemaMember},
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, AnalysisProblem, OwnerSpecification, OwnershipIdentity,
@@ -677,42 +674,31 @@ impl ResolvedTargets {
     }
 
     fn expand_schema(&mut self, schema: &str, kind: ObjectKind, context: &impl ParseContext) {
-        let names = match kind {
-            ObjectKind::TABLE => context.schema_privilege_targets(schema),
-            ObjectKind::SEQUENCE => return self.expand_sequences(schema, context),
-            _ => {
-                for identity in context.schema_routine_targets(schema) {
-                    if OwnershipIdentity::accepts_owner_kind(kind, identity.kind()) {
-                        self.insert(identity);
-                    }
+        for member in context.schema_members(schema) {
+            let identity = match member {
+                SchemaMember::Table(name, _) if kind == ObjectKind::TABLE => {
+                    Some(OwnershipIdentity::named(ObjectKind::TABLE, name))
                 }
-                return;
-            }
-        };
-        for name in names {
-            if !name
-                .schema()
-                .is_some_and(|part| part.canonical().as_str() == schema)
-            {
-                continue;
-            }
-            if let Some(identity) = ObjectPrivilegeChange::relation_target(&name, context)
-                && identity.kind() != ObjectKind::SEQUENCE
-            {
+                SchemaMember::View(name, view) if kind == ObjectKind::TABLE => {
+                    let actual = if view.is_materialized() {
+                        ObjectKind::MATERIALIZED_VIEW
+                    } else {
+                        ObjectKind::VIEW
+                    };
+                    Some(OwnershipIdentity::named(actual, name))
+                }
+                SchemaMember::Sequence(name, _) if kind == ObjectKind::SEQUENCE => {
+                    Some(OwnershipIdentity::named(ObjectKind::SEQUENCE, name))
+                }
+                SchemaMember::Routine(identity, _)
+                    if OwnershipIdentity::accepts_owner_kind(kind, identity.kind()) =>
+                {
+                    Some(identity.clone())
+                }
+                _ => None,
+            };
+            if let Some(identity) = identity {
                 self.insert(identity);
-            }
-        }
-    }
-    fn expand_sequences(&mut self, schema: &str, context: &impl ParseContext) {
-        for edge in context.registered_dependents(&DependencyIdentity::Schema(schema.to_owned())) {
-            if let DependencyIdentity::Sequence(id) = edge.dependent()
-                && edge.kind() == DependencyKind::Normal
-                && let Some((key, _)) = context.get_sequence_by_id(*id)
-                && key
-                    .schema()
-                    .is_some_and(|part| part.canonical().as_str() == schema)
-            {
-                self.insert(OwnershipIdentity::named(ObjectKind::SEQUENCE, key));
             }
         }
     }

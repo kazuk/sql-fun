@@ -78,6 +78,7 @@ Some listed kinds lack a description provider. See
 - [AccessMethod](describe-object/access-method.md)
 - [Aggregate](describe-object/aggregate.md)
 - [Cast](describe-object/cast.md)
+- [Collation, conversion, text search parser and configuration](describe-object/schema-members.md)
 - [Extension](describe-object/extension.md)
 - [ForeignDataWrapper](describe-object/foreign-data-wrapper.md)
 - [ForeignServer](describe-object/foreign-server.md)

@@ -566,6 +566,8 @@ const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
         NamedCatalogKind::ForeignDataWrapper => Wire::ForeignDataWrapper,
         NamedCatalogKind::ForeignServer => Wire::ForeignServer,
         NamedCatalogKind::AccessMethod => Wire::AccessMethod,
+        NamedCatalogKind::Collation => Wire::Collation,
+        NamedCatalogKind::Conversion => Wire::Conversion,
         NamedCatalogKind::TextSearchTemplate => Wire::TextSearchTemplate,
         NamedCatalogKind::TextSearchParser => Wire::TextSearchParser,
         NamedCatalogKind::TextSearchConfiguration => Wire::TextSearchConfiguration,

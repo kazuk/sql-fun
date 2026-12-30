@@ -59,6 +59,13 @@ impl ConversionCatalog {
         Some(self.definitions.by_id(id)?.1)
     }
 
+    #[cfg(not(test))]
+    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
+        for name in self.definitions.keys.values() {
+            visit(name);
+        }
+    }
+
     pub(in crate::context) fn default_name(&self, key: &DefaultConversionKey) -> Option<&FullName> {
         match self.defaults.get(key) {
             Some(local) => local.as_ref(),

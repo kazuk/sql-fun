@@ -25,6 +25,10 @@ pub(super) enum ResourceKey {
     ForeignServer(FullName),
     AccessMethod(FullName),
     Tablespace(FullName),
+    Collation(FullName),
+    Conversion(FullName),
+    TextSearchParser(FullName),
+    TextSearchConfiguration(FullName),
     TextSearchTemplate(FullName),
     TextSearchDictionary(FullName),
     Routine(RoutineKind, FullName, RoutineSignature),
@@ -285,6 +289,12 @@ impl ResourceKey {
             (Kind::ForeignServer, [name]) => Self::ForeignServer(full_name(name)?),
             (Kind::AccessMethod, [name]) => Self::AccessMethod(full_name(name)?),
             (Kind::Tablespace, [name]) => Self::Tablespace(full_name(name)?),
+            (Kind::Collation, [name]) => Self::Collation(full_name(name)?),
+            (Kind::Conversion, [name]) => Self::Conversion(full_name(name)?),
+            (Kind::TextSearchParser, [name]) => Self::TextSearchParser(full_name(name)?),
+            (Kind::TextSearchConfiguration, [name]) => {
+                Self::TextSearchConfiguration(full_name(name)?)
+            }
             (Kind::TextSearchTemplate, [name]) => Self::TextSearchTemplate(full_name(name)?),
             (Kind::TextSearchDictionary, [name]) => Self::TextSearchDictionary(full_name(name)?),
             _ => return None,

@@ -24,6 +24,7 @@ mod ownership;
 mod ownership_info;
 mod rule_info;
 mod schema_file_context;
+mod schema_info;
 mod search_path;
 mod sequence_info;
 mod source;
@@ -74,6 +75,7 @@ pub use self::{
     ownership_info::{OwnershipInfoRead, RoleInfoRead},
     rule_info::{RuleInfoRead, RuleInfoWrite},
     schema_file_context::SchemaFileContext,
+    schema_info::{SchemaInfoRead, SchemaMember},
     search_path::SearchPathRead,
     sequence_info::{SequenceInfoRead, SequenceInfoWrite},
     source::{

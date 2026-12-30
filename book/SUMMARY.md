@@ -142,6 +142,7 @@
     - [Access method](cli/describe-object/access-method.md)
     - [Aggregate](cli/describe-object/aggregate.md)
     - [Cast](cli/describe-object/cast.md)
+    - [Collations, conversions, and text search objects](cli/describe-object/schema-members.md)
     - [Extension](cli/describe-object/extension.md)
     - [Foreign data wrapper](cli/describe-object/foreign-data-wrapper.md)
     - [Foreign server](cli/describe-object/foreign-server.md)

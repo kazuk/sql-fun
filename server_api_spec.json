@@ -7396,6 +7396,16 @@
                     "const": "Tablespace"
                   },
                   {
+                    "description": "A collation definition.",
+                    "type": "string",
+                    "const": "Collation"
+                  },
+                  {
+                    "description": "An encoding conversion definition.",
+                    "type": "string",
+                    "const": "Conversion"
+                  },
+                  {
                     "description": "A text search template definition.",
                     "type": "string",
                     "const": "TextSearchTemplate"
@@ -7585,11 +7595,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata38"
+              "$ref": "#/$defs/DescribeMetadata42"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata38"
+              "$ref": "#/$defs/DescribeMetadata42"
             }
           },
           "required": [
@@ -7931,6 +7941,62 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeCastDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A PostgreSQL collation.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Collation"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeCollationDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A PostgreSQL encoding conversion.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Conversion"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeConversionDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A PostgreSQL text search parser.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "TextSearchParser"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeTextSearchParserDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A PostgreSQL text search configuration.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "TextSearchConfiguration"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeTextSearchConfigurationDefinition",
                   "required": [
                     "kind"
                   ]
@@ -12429,6 +12495,402 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeCollationAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeCollationAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeCollationAttributes": {
+              "description": "A PostgreSQL collation.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Qualified name components in catalog order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeCollationDefinition": {
+              "description": "A PostgreSQL collation.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "Retained object attributes.",
+                  "$ref": "#/$defs/DescribeMetadata25"
+                },
+                "children": {
+                  "description": "This object has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata6"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata26": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeConversionAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeConversionAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeConversionAttributes": {
+              "description": "A PostgreSQL encoding conversion.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Qualified name components in catalog order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeConversionDefinition": {
+              "description": "A PostgreSQL encoding conversion.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "Retained object attributes.",
+                  "$ref": "#/$defs/DescribeMetadata26"
+                },
+                "children": {
+                  "description": "This object has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata6"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata27": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTextSearchParserAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTextSearchParserAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTextSearchParserAttributes": {
+              "description": "A PostgreSQL text search parser.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Qualified name components in catalog order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeTextSearchParserDefinition": {
+              "description": "A PostgreSQL text search parser.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "Retained object attributes.",
+                  "$ref": "#/$defs/DescribeMetadata27"
+                },
+                "children": {
+                  "description": "This object has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata6"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata28": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTextSearchConfigurationAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTextSearchConfigurationAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTextSearchConfigurationAttributes": {
+              "description": "A PostgreSQL text search configuration.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Qualified name components in catalog order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeTextSearchConfigurationDefinition": {
+              "description": "A PostgreSQL text search configuration.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "Retained object attributes.",
+                  "$ref": "#/$defs/DescribeMetadata28"
+                },
+                "children": {
+                  "description": "This object has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata6"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata29": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeTextSearchDictionaryAttributes"
                     }
                   },
@@ -12509,7 +12971,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search dictionary properties.",
-                  "$ref": "#/$defs/DescribeMetadata25"
+                  "$ref": "#/$defs/DescribeMetadata29"
                 },
                 "children": {
                   "description": "A text search dictionary has no child definitions.",
@@ -12521,7 +12983,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata26": {
+            "DescribeMetadata30": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12618,7 +13080,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search template properties.",
-                  "$ref": "#/$defs/DescribeMetadata26"
+                  "$ref": "#/$defs/DescribeMetadata30"
                 },
                 "children": {
                   "description": "A text search template has no child definitions.",
@@ -12630,7 +13092,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata27": {
+            "DescribeMetadata31": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12747,7 +13209,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained schema properties.",
-                  "$ref": "#/$defs/DescribeMetadata27"
+                  "$ref": "#/$defs/DescribeMetadata31"
                 },
                 "children": {
                   "description": "Schema descriptions have no child definitions.",
@@ -12759,7 +13221,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata28": {
+            "DescribeMetadata32": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12866,7 +13328,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained access method properties.",
-                  "$ref": "#/$defs/DescribeMetadata28"
+                  "$ref": "#/$defs/DescribeMetadata32"
                 },
                 "children": {
                   "description": "An access method has no child definitions.",
@@ -12878,7 +13340,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata29": {
+            "DescribeMetadata33": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12983,7 +13445,7 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata29"
+                  "$ref": "#/$defs/DescribeMetadata33"
                 },
                 "children": {
                   "$ref": "#/$defs/DescribeMetadata6"
@@ -12994,7 +13456,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata30": {
+            "DescribeMetadata34": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13093,7 +13555,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata30"
+                  "$ref": "#/$defs/DescribeMetadata34"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -13105,7 +13567,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata31": {
+            "DescribeMetadata35": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13258,7 +13720,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata31"
+                  "$ref": "#/$defs/DescribeMetadata35"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -13270,7 +13732,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata32": {
+            "DescribeMetadata36": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13354,7 +13816,7 @@
               "properties": {
                 "attributes": {
                   "description": "Partial when the wrapper is visible; otherwise its attributes are not retained.",
-                  "$ref": "#/$defs/DescribeMetadata32"
+                  "$ref": "#/$defs/DescribeMetadata36"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -13366,7 +13828,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata33": {
+            "DescribeMetadata37": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13465,7 +13927,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata33"
+                  "$ref": "#/$defs/DescribeMetadata37"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -13477,7 +13939,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata34": {
+            "DescribeMetadata38": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13701,7 +14163,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata35": {
+            "DescribeMetadata39": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13793,10 +14255,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata34"
+                  "$ref": "#/$defs/DescribeMetadata38"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata35"
+                  "$ref": "#/$defs/DescribeMetadata39"
                 }
               },
               "required": [
@@ -13804,7 +14266,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata36": {
+            "DescribeMetadata40": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14251,7 +14713,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata37": {
+            "DescribeMetadata41": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14430,10 +14892,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata36"
+                  "$ref": "#/$defs/DescribeMetadata40"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata37"
+                  "$ref": "#/$defs/DescribeMetadata41"
                 }
               },
               "required": [
@@ -14441,7 +14903,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata38": {
+            "DescribeMetadata42": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

@@ -234,6 +234,15 @@ impl RoutineCatalog {
         self.retire(&key, id);
         Ok(())
     }
+    pub(in crate::context) fn registered_definition(
+        &self,
+        identity: &OwnershipIdentity,
+    ) -> Option<&Function> {
+        self.map
+            .get(&RoutineKey(identity.clone()))
+            .map(|entry| &entry.definition)
+    }
+
     pub(in crate::context) fn exact(&self, identity: &OwnershipIdentity) -> Option<Function> {
         if !RoutineKey::is_declared_signature(identity) {
             return None;
@@ -316,20 +325,6 @@ impl RoutineCatalog {
     pub(in crate::context) fn contains_declaration(&self, identity: &OwnershipIdentity) -> bool {
         self.map.get(&RoutineKey(identity.clone())).is_some()
     }
-    pub(in crate::context) fn builtin_targets(&self, schema: &str) -> Vec<OwnershipIdentity> {
-        // Only the definition-only provider lacks schema dependency edges.
-        // Consult it once, then apply the effective bindings above it.
-        let mut base = self.base();
-        while let Some(parent) = base.routines() {
-            base = parent.base();
-        }
-        let mut targets = base.schema_routine_targets(schema);
-        targets.retain(|identity| {
-            let key = RoutineKey(identity.clone());
-            !self.has_binding(&key) || self.map.get(&key).is_some()
-        });
-        targets
-    }
     #[cfg(test)]
     pub(in crate::context) fn deleted(
         &self,
@@ -345,7 +340,7 @@ mod test_routine_catalog {
     use crate::{
         ast::ObjectKind,
         context::{
-            OwnershipInfoRead, ParseContext, TypeInfoRead,
+            OwnershipInfoRead, ParseContext, SchemaInfoRead, SchemaMember, TypeInfoRead,
             schema_file_context::layered_map::routine_catalog::RoutineKey,
         },
         names::FullName,
@@ -479,7 +474,14 @@ mod test_routine_catalog {
             CREATE FUNCTION src.f(text) RETURNS integer LANGUAGE sql AS 'SELECT 6';",
         )?;
         assert!(edited.problems().is_empty(), "{:?}", edited.problems());
-        let targets = edited.schema_routine_targets("src");
+        let targets = edited
+            .schema_members("src")
+            .into_iter()
+            .filter_map(|member| match member {
+                SchemaMember::Routine(identity, _) => Some(identity.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
         assert_eq!(targets.len(), 3);
         let original = &edited.catalog().functions.map;
         let ids = targets
@@ -488,8 +490,8 @@ mod test_routine_catalog {
             .collect::<Vec<_>>();
         let moved = apply(edited, "ALTER SCHEMA src RENAME TO dst;")?;
         assert!(moved.problems().is_empty(), "{:?}", moved.problems());
-        assert!(moved.schema_routine_targets("src").is_empty());
-        assert_eq!(moved.schema_routine_targets("dst").len(), 3);
+        assert!(moved.schema_members("src").is_empty());
+        assert_eq!(moved.schema_members("dst").len(), 3);
         for (identity, id) in targets.iter().zip(ids) {
             let name = FullName::with_schema("dst", identity.routine_name().name().as_str());
             let key = RoutineKey(identity.with_name(&name));
@@ -516,8 +518,8 @@ mod test_routine_catalog {
                 .len(),
             1
         );
-        assert_eq!(parent.schema_routine_targets("src").len(), 4);
-        assert!(parent.schema_routine_targets("dst").is_empty());
+        assert_eq!(parent.schema_members("src").len(), 4);
+        assert!(parent.schema_members("dst").is_empty());
         Ok(())
     }
 }

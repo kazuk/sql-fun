@@ -23,6 +23,10 @@ name follows the search path. `ALTER EXTENSION … DROP CONVERSION` detaches it
 and leaves its name and default slot occupied. Dropping the
 [owning extension](drop-extension.md) removes the conversion and frees its slot.
 
+A schema file containing `DROP CONVERSION` cannot currently be analyzed;
+initialization fails instead of removing the conversion. This limitation is
+tracked in [#2100](https://github.com/kazuk/sql-fun/issues/2100).
+
 ## Callback analysis
 
 Analysis records the callback name as written, including any qualification,

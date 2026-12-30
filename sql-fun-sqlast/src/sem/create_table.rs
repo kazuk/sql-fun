@@ -532,11 +532,11 @@ impl ColumnCollection {
 
     pub(crate) fn explicit_postgres_collations(
         &self,
-    ) -> impl Iterator<Item = (&ColumnName, &FullName)> {
+    ) -> impl Iterator<Item = (&ColumnName, crate::catalog_objects::CollationId)> {
         self.0.iter().filter_map(|column| {
             Some((
                 column.name().as_ref()?,
-                column.declaration_collation().lookup()?.resolved_name()?,
+                column.declaration_collation().id()?,
             ))
         })
     }

@@ -17,6 +17,8 @@ pub struct CollateExpr {
     collation: CatalogNameLookup,
     source_span: Option<StringSpan>,
     checked_type: Option<TypeReference>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    collation_id: Option<crate::catalog_objects::CollationId>,
 }
 
 impl CollateExpr {
@@ -30,6 +32,7 @@ impl CollateExpr {
             collation: collation.clone(),
             source_span: *source_span,
             checked_type: None,
+            collation_id: None,
         }
     }
 
@@ -58,6 +61,9 @@ impl CollateExpr {
             ))?;
         }
         let mut value = Self::new(argument, &collation, source_span);
+        value.collation_id = collation
+            .resolved_name()
+            .and_then(|name| context.collation_id(name));
         value.validate_type(context)?;
         Ok(value)
     }
@@ -354,7 +360,7 @@ impl CollateExpr {
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
         if let Some(name) = self.collation.resolved_name() {
-            visitor.schema_collation(name);
+            visitor.schema_collation(name, self.collation_id);
         }
         self.argument.visit(visitor)
     }
@@ -398,5 +404,5 @@ mod test_collate_operand_metadata {
 crate::sem::definition::definition_struct!(CollateExpr {
     plain: [],
     nested: [argument, collation],
-    analysis: [source_span, checked_type],
+    analysis: [source_span, checked_type, collation_id],
 });

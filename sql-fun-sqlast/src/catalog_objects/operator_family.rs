@@ -24,18 +24,29 @@ pub struct OperatorFamily {
 impl OperatorFamily {
     pub(crate) fn from_definition(
         definition: &FamilyDefinition,
-        _context: &impl ParseContext,
+        context: &impl ParseContext,
     ) -> Self {
         let (key, members) = definition.parts();
-        Self {
+        let mut family = Self {
             key: key.clone(),
             members: members.clone(),
-        }
+        };
+        family.bind_classes(&|name| context.operator_class_id(name, key.method()));
+        family
     }
 
     pub(crate) fn from_seed(definition: FamilyDefinition) -> Self {
         let (key, members) = definition.into_parts();
         Self { key, members }
+    }
+
+    pub(crate) fn bind_classes(
+        &mut self,
+        resolve: &impl Fn(&crate::names::FullName) -> Option<crate::sem::OperatorClassId>,
+    ) {
+        for member in self.members.values_mut() {
+            member.bind_class(resolve);
+        }
     }
 
     pub(crate) fn snapshot_for_ddl(&self) -> FamilyDefinition {
@@ -63,6 +74,12 @@ impl OperatorFamily {
         }
     }
 
+    pub(crate) fn rename_sort_family(&mut self, old: &OperatorFamilyKey, new: &OperatorFamilyKey) {
+        for member in self.members.values_mut() {
+            member.rename_sort_family(old, new);
+        }
+    }
+
     /// All effective slots, regardless of class ownership.
     pub fn members(&self) -> impl Iterator<Item = OperatorFamilyMember<'_>> {
         self.members
@@ -80,7 +97,7 @@ impl OperatorFamily {
         self.members.iter().filter_map(move |(slot, member)| {
             if matches_family
                 && match member.owner() {
-                    MemberOwner::Class(owner) => **owner == name && class.id().is_none(),
+                    MemberOwner::Class(owner) => **owner == name,
                     MemberOwner::BoundClass(id) => class.id() == Some(*id),
                     _ => false,
                 }

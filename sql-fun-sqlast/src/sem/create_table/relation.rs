@@ -475,6 +475,7 @@ pub(crate) struct Relation {
 #[derive(Clone, Debug)]
 struct KeyModifiers {
     collation: Option<FullName>,
+    collation_id: Option<crate::catalog_objects::CollationId>,
     operator_class: Option<FullName>,
     operator_class_id: Option<OperatorClassId>,
 }
@@ -488,12 +489,17 @@ impl KeyModifiers {
     ) -> Result<Self, AnalysisError> {
         let mut result = Self {
             collation: None,
+            collation_id: None,
             operator_class: None,
             operator_class_id: None,
         };
         if !key.collation().is_empty() {
             let name = FullName::from_ast_name(key.collation())?;
             result.collation = context.lookup_collation(&name).resolved_name().cloned();
+            result.collation_id = result
+                .collation
+                .as_ref()
+                .and_then(|name| context.collation_id(name));
             if result.collation.is_none() {
                 failures.push(format!("unknown partition collation {name}"));
             }
@@ -615,12 +621,13 @@ impl Relation {
 
     pub(crate) fn partition_modifier_dependencies(&self) -> Vec<DependencyIdentity> {
         let mut targets = Vec::new();
-        for ((collation, _), class) in self
-            .key_modifiers()
+        for (modifier, class) in self
+            .modifiers
+            .iter()
             .zip(self.partition_class_dependencies())
         {
-            if let Some(name) = collation {
-                targets.push(DependencyIdentity::collation(name));
+            if let Some(id) = modifier.collation_id {
+                targets.push(DependencyIdentity::collation(id));
             }
             targets.extend(class);
         }
@@ -631,14 +638,9 @@ impl Relation {
         &self,
     ) -> impl Iterator<Item = Option<DependencyIdentity>> + '_ {
         self.modifiers.iter().map(|modifier| {
-            if let Some(id) = modifier.operator_class_id {
-                Some(DependencyIdentity::BoundOperatorClass(id))
-            } else {
-                Some(DependencyIdentity::OperatorClass(
-                    modifier.operator_class.clone()?,
-                    self.strategy?.method().into(),
-                ))
-            }
+            modifier
+                .operator_class_id
+                .map(DependencyIdentity::BoundOperatorClass)
         })
     }
 

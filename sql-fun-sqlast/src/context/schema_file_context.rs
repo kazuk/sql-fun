@@ -818,6 +818,7 @@ impl SchemaFileContext {
         identity: &OperatorIdentity,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
+        let id = self.operator_id(identity);
         self.inner.catalog.operators.remove(identity, source)?;
         if let Some(member) = identity.extension_member()
             && let Some(extension) = self.recorded_extension_membership(&member)
@@ -829,9 +830,11 @@ impl SchemaFileContext {
             );
             self.inner.catalog.apply_extension_membership(&change);
         }
-        self.inner
-            .catalog
-            .clear_dependency_sources(&DependencyIdentity::operator(identity));
+        if let Some(id) = id {
+            self.inner
+                .catalog
+                .clear_dependency_sources(&DependencyIdentity::operator(id));
+        }
         Ok(())
     }
 }
@@ -852,6 +855,29 @@ impl SchemaCatalog {
 }
 
 impl OperatorInfoRead for SchemaCatalog {
+    fn operator_id(&self, identity: &OperatorIdentity) -> Option<crate::sem::OperatorId> {
+        let operands = identity.operands();
+        let left = operands
+            .left()
+            .cloned()
+            .map(|ty| self.types.bind_signature_reference(ty));
+        let right = self
+            .types
+            .bind_signature_reference(operands.right().clone());
+        let bound = OperatorIdentity::bound(identity.name(), left.as_ref(), &right);
+        self.operators
+            .id(&bound)
+            .or_else(|| self.operators.id(identity))
+    }
+
+    fn operator_by_id(&self, id: crate::sem::OperatorId) -> Option<OperatorIdentity> {
+        self.operators.by_id(id)
+    }
+
+    fn operator_id_is_system_required(&self, id: crate::sem::OperatorId) -> bool {
+        self.operator_by_id(id).is_some() && self.base.operator_id_is_system_required(id)
+    }
+
     fn operator_is_system_required(&self, identity: &OperatorIdentity) -> bool {
         self.base.operator_is_system_required(identity)
     }
@@ -1124,10 +1150,15 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     }
 
     fn operator_family_classes(&self, key: &OperatorFamilyKey) -> Vec<&OperatorClass> {
-        self.registered_dependents(&DependencyIdentity::OperatorFamily(key.clone()))
-            .iter()
+        if self.operator_families.shadows(key) && self.operator_family(key).is_none() {
+            return Vec::new();
+        }
+        self.operator_family_id(key)
+            .into_iter()
+            .flat_map(|id| self.registered_dependents(&DependencyIdentity::OperatorFamily(id)))
             .filter_map(|edge| self.class_dependency_definition(edge.dependent()))
             .filter(|class| class.belongs_to(key))
+            .chain(self.operator_classes.provider_classes(key))
             .chain(
                 self.base
                     .operator_family_classes(key)
@@ -1159,15 +1190,20 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     fn operator_family(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
         self.operator_families.get(key)
     }
+
+    fn operator_family_id(&self, key: &OperatorFamilyKey) -> Option<crate::sem::OperatorFamilyId> {
+        self.operator_families.id(key)
+    }
+
+    fn operator_family_by_id(&self, id: crate::sem::OperatorFamilyId) -> Option<&OperatorFamily> {
+        self.operator_families.by_id(id)
+    }
 }
 
 impl SchemaCatalog {
     fn class_dependency_definition(&self, identity: &DependencyIdentity) -> Option<&OperatorClass> {
         match identity {
-            DependencyIdentity::BoundOperatorClass(id) => self.operator_classes.by_id(*id),
-            DependencyIdentity::OperatorClass(name, method) => {
-                self.base.master_operator_class(name, method)
-            }
+            DependencyIdentity::BoundOperatorClass(id) => self.operator_class_by_id(*id),
             _ => None,
         }
     }
@@ -1181,47 +1217,62 @@ impl SchemaCatalog {
         };
         let sort_families: std::collections::HashSet<_> =
             previous.sort_families().cloned().collect();
-        let registrations = previous.removal_registrations();
+        let registrations = previous.removal_registrations(self);
+        let Some(family_id) = self.operator_family_id(key) else {
+            return;
+        };
         for sort_family in sort_families {
+            let Some(sort_id) = self.operator_family_id(&sort_family) else {
+                continue;
+            };
             self.unregister_dependency(
-                &DependencyIdentity::OperatorFamily(sort_family.clone()),
+                &DependencyIdentity::OperatorFamily(sort_id),
                 &DependencyIdentity::OperatorFamilySortMembers(Arc::new(
-                    OperatorFamilySortIdentity::new(key, &sort_family),
+                    OperatorFamilySortIdentity::new(family_id, sort_id),
                 )),
             );
         }
         for registration in registrations {
-            self.update_operator_dependent(registration.operator(), &registration.target(), None);
+            if let Some(operator) = self.operator_by_id(registration.operator()) {
+                self.update_operator_dependent(&operator, &registration.target(), None);
+            }
         }
     }
 
     fn store_operator_family(&mut self, family: &OperatorFamily) {
         self.clear_operator_family_registrations(family.key());
-        self.register_operator_family(family);
         self.operator_families.store(family.clone());
+        self.register_operator_family(family);
     }
 
     fn register_operator_family(&mut self, family: &OperatorFamily) {
         self.registration_index.insert(family);
         let sort_families: std::collections::HashSet<_> = family.sort_families().collect();
+        let family_id = self
+            .operator_family_id(family.key())
+            .expect("stored family");
         for sort_family in sort_families {
             if sort_family == family.key() {
                 continue;
             }
+            let Some(sort_id) = self.operator_family_id(sort_family) else {
+                continue;
+            };
             self.register_dependency(
-                DependencyIdentity::OperatorFamily(sort_family.clone()),
+                DependencyIdentity::OperatorFamily(sort_id),
                 DependentOperatorFamilySortMembers::registration(OperatorFamilySortIdentity::new(
-                    family.key(),
-                    sort_family,
+                    family_id, sort_id,
                 )),
             );
         }
-        for registration in family.removal_registrations() {
-            self.update_operator_dependent(
-                registration.operator(),
-                &registration.target(),
-                Some(&registration),
-            );
+        for registration in family.removal_registrations(self) {
+            if let Some(operator) = self.operator_by_id(registration.operator()) {
+                self.update_operator_dependent(
+                    &operator,
+                    &registration.target(),
+                    Some(&registration),
+                );
+            }
         }
     }
 }
@@ -1246,14 +1297,18 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
                 .register_type_action(reference, edge.clone());
         }
         self.inner.catalog.register_namespace(&name, edge);
+        let mut family = family.clone();
+        family.bind_class_members(&name, id);
+        self = self.publish_operator_family(&family);
+        let family_id = self
+            .operator_family_id(family.key())
+            .expect("published family");
         self.register_dependency(
-            DependencyIdentity::OperatorFamily(family.key().clone()),
+            DependencyIdentity::OperatorFamily(family_id),
             DependencyRegistration::new(dependent, DependencyKind::Owned, action),
         );
         self.record_extension_member(&OwnershipIdentity::OperatorClass(id));
-        let mut family = family.clone();
-        family.bind_class_members(&name, id);
-        self.publish_operator_family(&family)
+        self
     }
 
     fn publish_operator_family(mut self, family: &FamilyDefinition) -> Self {
@@ -1262,13 +1317,14 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         let installed = OperatorFamily::from_definition(family, &self);
         self.inner.catalog.store_operator_family(&installed);
         if creating {
+            let id = self.operator_family_id(key).expect("published family");
             self.register_dependency(
                 DependencyIdentity::AccessMethod(key.method().to_owned()),
-                DependentOperatorFamily::registration(key, DependencyKind::Owned),
+                DependentOperatorFamily::registration(id, DependencyKind::Owned),
             );
             self.inner.catalog.register_namespace(
                 key.name(),
-                DependentOperatorFamily::registration(key, DependencyKind::Normal),
+                DependentOperatorFamily::registration(id, DependencyKind::Normal),
             );
             self.record_extension_member(&OwnershipIdentity::with_access_method(
                 ObjectKind::OPERATOR_FAMILY,
@@ -1435,7 +1491,7 @@ mod generated_inventory {
     // Timed-out exclusion_suppressed test removed in b3fe1f9ee52e4bec540299c505b721fe21a7875f.
     #[test]
     fn exclusion_collation() -> testresult::TestResult {
-        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
+        use crate::context::{BaseParseContext, ConflictInfoRead, dependency::DependencyIdentity};
         let base = test_helpers::apply(
             test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
             "CREATE COLLATION public.c FROM pg_catalog.\"C\";
@@ -1444,7 +1500,8 @@ mod generated_inventory {
         assert!(base.problems().is_empty(), "{:?}", base.problems());
         let name = test_helpers::name("ex");
         let index = DependencyIdentity::Index(base.get_index_impl(&name).unwrap().id());
-        let collation = DependencyIdentity::collation(&test_helpers::name("c"));
+        let collation =
+            DependencyIdentity::collation(base.collation_id(&test_helpers::name("c")).unwrap());
         assert!(
             base.catalog()
                 .dependency_targets(&index)
@@ -1514,7 +1571,7 @@ mod generated_inventory {
             moved
                 .catalog()
                 .dependency_targets(&index)
-                .contains(&DependencyIdentity::operator(op))
+                .contains(&DependencyIdentity::operator(op.id().unwrap()))
         );
         let restricted =
             test_helpers::apply(moved, "DROP OPERATOR moved.=== (integer,integer) RESTRICT")?;
@@ -1997,11 +2054,6 @@ impl BaseParseContext for SchemaCatalog {
         {
             return &[];
         }
-        if let DependencyIdentity::OperatorClass(name, method) = dependent
-            && self.base.master_operator_class(name, method).is_none()
-        {
-            return &[];
-        }
         let dependent = &self.bind_type_dependency(dependent);
         self.dependencies
             .sources(dependent)
@@ -2017,11 +2069,6 @@ impl BaseParseContext for SchemaCatalog {
             && reference
                 .full_name()
                 .is_some_and(|name| self.type_name_is_masked(name))
-        {
-            return &[];
-        }
-        if let DependencyIdentity::OperatorClass(name, method) = target
-            && self.base.master_operator_class(name, method).is_none()
         {
             return &[];
         }
@@ -2586,9 +2633,10 @@ impl ParseContext for SchemaFileContext {
         let collation = Collation::from_definition(definition, &self);
         let name = collation.qualified_name();
         self.inner.catalog.collations.install(collation);
+        let id = self.collation_id(&name).expect("installed collation");
         self.inner.catalog.register_namespace(
             &name,
-            dependency::DependentCollation::registration(&name, DependencyKind::Normal),
+            dependency::DependentCollation::registration(id, DependencyKind::Normal),
         );
         self.record_named_extension_member(ObjectKind::COLLATION, &name);
         self
@@ -2753,10 +2801,10 @@ impl ParseContext for SchemaFileContext {
             .catalog
             .operators
             .create(identity, definition, statement.links())?;
-        let identity_arc = Arc::new(identity.clone());
-        let action = Arc::new(DependentOperator::new(identity_arc.clone()));
+        let id = self.operator_id(identity).expect("created operator");
+        let action = Arc::new(DependentOperator::new(id));
         let edge = DependencyRegistration::new(
-            DependencyIdentity::Operator(identity_arc),
+            DependencyIdentity::Operator(id),
             DependencyKind::Normal,
             action,
         );
@@ -3491,6 +3539,9 @@ mod test_search_path {
 }
 
 impl ConflictInfoRead for SchemaCatalog {
+    fn collation_by_id(&self, id: crate::catalog_objects::CollationId) -> Option<&Collation> {
+        self.collations.by_id(id)
+    }
     fn database_collation(&self) -> Option<&DatabaseCollation> {
         self.base.database_collation()
     }

@@ -5,10 +5,10 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Sequence, Table, Type, View},
     context::{
-        AccessMethodInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionDefinition,
-        ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead,
-        TableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TypeInfoRead,
-        ViewInfoRead,
+        AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, EventTriggerInfoRead,
+        ExtensionDefinition, ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
+        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
+        TextSearchDictionaryInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -183,7 +183,7 @@ impl SchemaCatalog {
                 .get_table_impl(&name)
                 .into_iter()
                 .flat_map(|table| table.declared_columns().explicit_postgres_collations())
-                .map(|(column, collation)| (column.clone(), collation.clone()))
+                .map(|(column, collation)| (column.clone(), collation))
                 .collect();
             self.sync_table_column_collations(previous, definition);
         }
@@ -496,11 +496,15 @@ impl SchemaFileContext {
             ObjectKind::FUNCTION | ObjectKind::PROCEDURE | ObjectKind::AGGREGATE => {
                 Some(DependentRoutine::extension_registration(member))
             }
-            ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
+            ObjectKind::OPERATOR => DependentOperator::extension_registration(member, self),
             ObjectKind::EVENT_TRIGGER => self.event_trigger_member(name),
             ObjectKind::ACCESS_METHOD => self.access_method_member(name),
-            ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
-            ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
+            ObjectKind::OPERATOR_CLASS => {
+                DependentOperatorClass::extension_registration(member, self)
+            }
+            ObjectKind::OPERATOR_FAMILY => {
+                DependentOperatorFamily::extension_registration(member, self)
+            }
             ObjectKind::TEXT_SEARCH_DICTIONARY => self.text_search_dictionary_member(name),
             ObjectKind::LANGUAGE => Some(DependentLanguage::registration(
                 name,
@@ -508,7 +512,7 @@ impl SchemaFileContext {
             )),
             ObjectKind::TRANSFORM => DependentTransform::extension_registration(member),
             ObjectKind::COLLATION => Some(DependentCollation::registration(
-                name,
+                self.collation_id(name)?,
                 DependencyKind::ExtensionMember,
             )),
             ObjectKind::CAST => DependentCast::extension_registration(member),
@@ -554,9 +558,9 @@ impl SchemaFileContext {
         ))
     }
     fn event_trigger_member(&self, name: &FullName) -> Option<DependencyRegistration> {
-        self.event_trigger(name.name().as_str())?;
+        let id = self.event_trigger_id(name.name().as_str())?;
         Some(DependentEventTrigger::registration(
-            name.name().as_str(),
+            id,
             DependencyKind::ExtensionMember,
         ))
     }

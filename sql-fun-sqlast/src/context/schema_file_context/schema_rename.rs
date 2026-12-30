@@ -706,14 +706,24 @@ impl SchemaCatalog {
         if self.operator_family(&destination).is_some() {
             return Err(RekeyError::OccupiedDestination);
         }
-        let target = DependencyIdentity::OperatorFamily(key.clone());
-        let replacement = DependencyIdentity::OperatorFamily(destination.clone());
+        let target = DependencyIdentity::OperatorFamily(
+            self.operator_family_id(&key)
+                .ok_or(RekeyError::MissingSource)?,
+        );
         let classes: Vec<_> = self
+            .operator_family_classes(&key)
+            .iter()
+            .filter_map(|class| class.id())
+            .collect();
+        let sort_consumers: Vec<_> = self
             .registered_dependents(&target)
             .iter()
-            .filter_map(|edge| match edge.dependent() {
-                DependencyIdentity::BoundOperatorClass(id) => Some(*id),
-                _ => None,
+            .filter_map(|edge| {
+                if let DependencyIdentity::OperatorFamilySortMembers(identity) = edge.dependent() {
+                    Some(identity.referencing_family())
+                } else {
+                    None
+                }
             })
             .collect();
         for id in &classes {
@@ -726,17 +736,28 @@ impl SchemaCatalog {
             }
         }
 
-        self.clear_operator_family_registrations(&key);
+        let old_family = self.operator_family(&key).expect("existing family").clone();
+        if self.operator_families.local(&key).is_some() {
+            self.registration_index.remove(&old_family);
+        }
         self.operator_families.rekey(&key, destination.clone())?;
+        for id in sort_consumers
+            .into_iter()
+            .chain(self.operator_family_id(&destination))
+        {
+            if let Some(mut family) = self.operator_family_by_id(id).cloned() {
+                family.rename_sort_family(&key, &destination);
+                self.operator_families.store(family);
+            }
+        }
         for id in classes {
             self.operator_classes.move_family(id, &destination)?;
         }
-        self.rekey_dependency_target(&target, &replacement);
         let family = self
             .operator_family(&destination)
             .expect("moved family")
             .clone();
-        self.register_operator_family(&family);
+        self.registration_index.insert(&family);
         let member =
             OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, old, method);
         self.move_extension_member(member.clone(), member.with_name(new));
@@ -769,7 +790,7 @@ mod test_operator_family_move {
         catalog_objects::OperatorFamily as InstalledFamily,
         context::{
             BaseParseContext, ConflictInfoRead, ExtensionInfoRead, FrozenBaseContext,
-            OperatorFamilyInfoRead, ParseContext,
+            OperatorFamilyInfoRead, OperatorInfoRead, ParseContext,
             dependency::DependencyIdentity,
             schema_file_context::{SchemaCatalog, layered_map::RekeyError},
         },
@@ -798,10 +819,11 @@ mod test_operator_family_move {
                 base.operator_families().unwrap().checked_id(&family)
             );
         }
-        for target in [
-            DependencyIdentity::OperatorFamily(family),
-            DependencyIdentity::operator_class(base, name, "btree"),
-        ] {
+        let mut targets = vec![DependencyIdentity::operator_class(base, name, "btree")];
+        if let Some(id) = base.operator_family_id(&family) {
+            targets.push(DependencyIdentity::OperatorFamily(id));
+        }
+        for target in targets {
             assert_eq!(
                 catalog.direct_dependencies(&target),
                 base.direct_dependencies(&target)
@@ -851,12 +873,12 @@ mod test_operator_family_move {
         let class_id = parent.operator_class_id(&old, "btree").unwrap();
         let class_owner = OwnershipIdentity::OperatorClass(class_id);
         assert_eq!(parent.extension_membership(&class_owner), Some("probe"));
-        let operator = parent
+        let operator_id = parent
             .operator_family(&key)
             .unwrap()
-            .removal_registrations()[0]
-            .operator()
-            .clone();
+            .removal_registrations(&parent)[0]
+            .operator();
+        let operator = parent.operator_by_id(operator_id).unwrap();
         // The destination class belongs to another family, leaving its own family key vacant.
         let class_destination = FullName::with_schema("other", "occupied");
         let with_class = apply(
@@ -968,8 +990,12 @@ impl SchemaCatalog {
     fn move_operator_members(&mut self, old: &OperatorName, new: &OperatorName) {
         for key in self.member_families(old) {
             if let Some(mut family) = self.operator_family(&key).cloned() {
+                if self.operator_families.local(&key).is_some() {
+                    self.registration_index.remove(&family);
+                }
                 family.rename_member_operator(old, new);
-                self.store_operator_family(&family);
+                self.operator_families.store(family.clone());
+                self.registration_index.insert(&family);
             }
         }
     }
@@ -980,8 +1006,8 @@ impl SchemaCatalog {
         };
         definition.visit_operands(|left, right| {
             if let (Some(left), Some(right)) = (left, right) {
-                let previous = OperatorIdentity::bound(old, Some(left), right);
-                let replacement = OperatorIdentity::bound(new, Some(left), right);
+                let previous = OperatorIdentity::bound(old, Some(left), right).bind_in(self);
+                let replacement = previous.renamed(new);
                 self.move_exclusion_overload(&previous, &replacement);
             }
         });
@@ -992,13 +1018,15 @@ impl SchemaCatalog {
         previous: &OperatorIdentity,
         replacement: &OperatorIdentity,
     ) {
-        let source = DependencyIdentity::operator(previous);
+        let Some(id) = previous.id() else {
+            return;
+        };
+        let source = DependencyIdentity::operator(id);
         for edge in self.registered_dependents(&source).to_vec() {
             if let DependencyIdentity::Index(id) = edge.dependent() {
                 self.update_exclusion_owner(*id, previous, replacement);
             }
         }
-        self.rekey_dependency_target(&source, &DependencyIdentity::operator(replacement));
     }
 
     fn update_exclusion_owner(

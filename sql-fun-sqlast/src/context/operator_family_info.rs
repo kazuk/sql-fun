@@ -4,7 +4,7 @@ use crate::{
     names::FullName,
     sem::{
         OperatorClassDefinition, OperatorClassId, OperatorFamily as FamilyDefinition,
-        OperatorFamilyKey, OperatorIdentity, TypeReference,
+        OperatorFamilyId, OperatorFamilyKey, OperatorIdentity, TypeReference,
     },
 };
 
@@ -129,12 +129,12 @@ pub trait OperatorFamilyInfoRead {
         None
     }
 
-    /// Resolve a SQL-defined class to the identity of its creation.
+    /// Resolve an operator class to the identity of its declaration.
     fn operator_class_id(&self, _name: &FullName, _method: &str) -> Option<OperatorClassId> {
         None
     }
 
-    /// Read the effective definition of one SQL-defined class.
+    /// Read the effective definition of one operator class declaration.
     fn operator_class_by_id(&self, _id: OperatorClassId) -> Option<&OperatorClass> {
         None
     }
@@ -169,6 +169,16 @@ pub trait OperatorFamilyInfoRead {
 
     /// Read a family by exact identity.
     fn operator_family(&self, _key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
+        None
+    }
+
+    /// Resolve a family key to the identity of its declaration.
+    fn operator_family_id(&self, _key: &OperatorFamilyKey) -> Option<OperatorFamilyId> {
+        None
+    }
+
+    /// Read a family by its declaration identity.
+    fn operator_family_by_id(&self, _id: OperatorFamilyId) -> Option<&OperatorFamily> {
         None
     }
 }

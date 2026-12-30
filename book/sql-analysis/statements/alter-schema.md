@@ -19,6 +19,14 @@ Use the new qualified name in `DROP OPERATOR CLASS` after renaming its schema.
 Existing indexes keep their operator-class dependencies, so `RESTRICT` still
 blocks the drop while a dependent index exists.
 
+Dependencies on collations, operators, operator classes and operator families
+continue to refer to the original declarations after a rename. Creating a new
+object under an old name does not transfer those dependencies. For example,
+dropping a collation with `CASCADE` removes its dependent composite attributes
+from the moved type, even if a new type uses the old name.
+Operator commutator links have a separate
+[rename limitation](create-operator.md).
+
 Text search configurations also follow the renamed schema. Use the new
 qualified name as the source in `CREATE TEXT SEARCH CONFIGURATION ... (COPY = ...)`
 and as the target in `ALTER EXTENSION ... ADD/DROP TEXT SEARCH CONFIGURATION`.
@@ -40,7 +48,5 @@ After a rename, listings of sequences and foreign tables can omit
 objects or show their original names. See
 [#1796](https://github.com/kazuk/sql-fun/issues/1796).
 
-Dependency checks for routines, operators, operator families,
-collations, conversions and other text search objects can still use the original
-qualified name. See [#1721](https://github.com/kazuk/sql-fun/issues/1721)
-and [#1800](https://github.com/kazuk/sql-fun/issues/1800).
+Dependency checks for routines can still use the original qualified name.
+See [#1721](https://github.com/kazuk/sql-fun/issues/1721).

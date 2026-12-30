@@ -3,7 +3,7 @@ use crate::context::NamedCatalogKind;
 use crate::{
     catalog_objects::OperatorClass,
     context::{
-        ConflictInfoRead, FrozenBaseContext,
+        ConflictInfoRead, FrozenBaseContext, OperatorFamilyInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
@@ -93,6 +93,19 @@ impl OperatorClassCatalog {
             .is_some()
     }
 
+    pub(in crate::context) fn provider_classes<'a>(
+        &'a self,
+        family: &OperatorFamilyKey,
+    ) -> impl Iterator<Item = &'a OperatorClass> + 'a {
+        let family = family.clone();
+        self.map
+            .slots
+            .iter()
+            .filter_map(|(_, slot)| slot.live())
+            .map(|binding| &binding.class)
+            .filter(move |class| class.is_system_required() && class.belongs_to(&family))
+    }
+
     pub(in crate::context) fn defaults<'a>(
         &'a self,
         method: &str,
@@ -107,13 +120,29 @@ impl OperatorClassCatalog {
     }
 
     pub(in crate::context) fn id(&self, name: &FullName, method: &str) -> Option<OperatorClassId> {
-        Some(self.map.get(&storage_key(name, method))?.id)
+        self.get(name, method)?.id()
     }
 
     pub(in crate::context) fn by_id(&self, id: OperatorClassId) -> Option<&OperatorClass> {
-        Some(&self.map.by_id(id)?.1.class)
+        if let Some((_, binding)) = self.map.by_id(id) {
+            return Some(&binding.class);
+        }
+        let class = self.map.base.as_ref()?.operator_class_by_id(id)?;
+        let effective = self.get(&class.qualified_name(), class.access_method())?;
+        (effective.id() == Some(id)).then_some(effective)
     }
 
+    fn materialize(&mut self, id: OperatorClassId) -> Option<()> {
+        if self.map.by_id(id).is_none() {
+            let class = self.by_id(id)?.clone();
+            let key = storage_key(&class.qualified_name(), class.access_method());
+            self.map.insert(&key, Binding { id, class });
+        }
+        Some(())
+    }
+}
+
+impl OperatorClassCatalog {
     pub(in crate::context) fn insert(&mut self, mut class: OperatorClass) -> OperatorClassId {
         let id = OperatorClassId::allocate();
         class.bind(id);
@@ -128,6 +157,9 @@ impl OperatorClassCatalog {
         id: OperatorClassId,
         source: Option<&SourcePathWithSpan>,
     ) {
+        if self.materialize(id).is_none() {
+            return;
+        }
         let Some((key, binding)) = self.map.by_id(id) else {
             return;
         };
@@ -145,13 +177,14 @@ impl OperatorClassCatalog {
         id: OperatorClassId,
         new: &FullName,
     ) -> Result<(), RekeyError> {
-        let (old, binding) = self.map.by_id(id).ok_or(RekeyError::MissingSource)?;
-        let method = binding.class.access_method();
+        let class = self.by_id(id).ok_or(RekeyError::MissingSource)?;
+        let method = class.access_method();
         if self.get(new, method).is_some() {
             return Err(RekeyError::OccupiedDestination);
         }
         let destination = storage_key(new, method);
-        let old = old.clone();
+        let old = storage_key(&class.qualified_name(), method);
+        self.materialize(id).ok_or(RekeyError::MissingSource)?;
         self.map.rekey(&old, &destination)?;
         let moved = self.local_mut(&destination);
         moved.class.rename(new);
@@ -159,12 +192,52 @@ impl OperatorClassCatalog {
         self.index_default(id, &class);
         Ok(())
     }
+}
 
+#[cfg(test)]
+mod test_provider_identity {
+    use crate::{
+        context::{OperatorFamilyInfoRead, ParseContext},
+        names::FullName,
+        test_helpers::{Masters, schema_creation_child as child},
+    };
+
+    #[test]
+    fn provider_identity_survives_move_and_name_reuse() {
+        let provider = Masters::new().context().freeze();
+        let parent = child(provider.clone()).freeze();
+        let mut layer = child(parent.clone());
+        let old = FullName::with_schema("public", "ops");
+        let new = FullName::with_schema("dst", "ops");
+        let id = provider.operator_class_id(&old, "btree").unwrap();
+        let original = provider.operator_class_by_id(id).unwrap().clone();
+        assert_eq!(parent.operator_class_id(&old, "btree"), Some(id));
+        let catalog = &mut layer.inner.catalog.operator_classes;
+        catalog.rekey(id, &new).unwrap();
+        let replacement = catalog.insert(original);
+        assert_ne!(id, replacement);
+        let moved = layer.freeze();
+        let descendant = child(moved.clone()).freeze();
+        for snapshot in [&moved, &descendant] {
+            assert_eq!(snapshot.operator_class_id(&old, "btree"), Some(replacement));
+            assert_eq!(snapshot.operator_class_id(&new, "btree"), Some(id));
+            assert_eq!(
+                snapshot.operator_class_by_id(id).unwrap().qualified_name(),
+                new
+            );
+        }
+        assert_eq!(parent.operator_class_id(&old, "btree"), Some(id));
+        assert!(parent.operator_class_id(&new, "btree").is_none());
+    }
+}
+
+impl OperatorClassCatalog {
     pub(in crate::context) fn move_family(
         &mut self,
         id: OperatorClassId,
         family: &OperatorFamilyKey,
     ) -> Result<(), RekeyError> {
+        self.materialize(id).ok_or(RekeyError::MissingSource)?;
         let (key, binding) = self.map.by_id(id).ok_or(RekeyError::MissingSource)?;
         let (key, mut binding) = (key.clone(), binding.clone());
         binding.class.set_family(family);

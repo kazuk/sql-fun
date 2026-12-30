@@ -107,8 +107,8 @@ path, database identity, or intermediate catalog states stay in Rust.
 
 The [schema-dependent inventory](inventory-schema.md) maps public assertions and
 retained internal coverage, including non-equivalent synthetic contexts. The
-manifest selects 2,018 inputs for PostgreSQL 17, 2,034 for PostgreSQL 18, and
-2,035 for PostgreSQL 19 (6,087 total). These count contract inputs separately from
+manifest selects 2,907 inputs for PostgreSQL 17, 2,932 for PostgreSQL 18, and
+2,933 for PostgreSQL 19 (8,772 total). These count contract inputs separately from
 the three negative-control inputs, invalid-selector check and missing-datasource
 check per version.
 

@@ -81,12 +81,19 @@ impl BinaryOperatorDefinition {
             && context.same_catalog_type(right, &self.right_arg_type)
     }
 
-    pub(crate) fn with_declaration_name(mut self, name: &OperatorName) -> Self {
-        self.declaration = Some(Box::new(OperatorIdentity::from_signature(
-            name.clone(),
-            Some(self.left_arg_type.clone()),
-            self.right_arg_type.clone(),
-        )));
+    pub(crate) fn with_declaration_name(
+        mut self,
+        name: &OperatorName,
+        context: &impl BaseParseContext,
+    ) -> Self {
+        self.declaration = Some(Box::new(
+            OperatorIdentity::from_signature(
+                name.clone(),
+                Some(self.left_arg_type.clone()),
+                self.right_arg_type.clone(),
+            )
+            .bind_in(context),
+        ));
         self
     }
 

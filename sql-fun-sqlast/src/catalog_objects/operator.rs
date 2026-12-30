@@ -528,7 +528,8 @@ impl Operator {
             .iter()
             .find(|entry| entry.matches_catalog_operands(left, right, context))?;
         Some((
-            OperatorIdentity::bound(name, Some(entry.left_arg_type()), entry.right_arg_type()),
+            OperatorIdentity::bound(name, Some(entry.left_arg_type()), entry.right_arg_type())
+                .bind_in(context),
             entry.get_return_type(),
         ))
     }
@@ -543,7 +544,7 @@ impl Operator {
             .iter()
             .find(|entry| context.same_catalog_type(right, entry.arg_type()))?;
         Some((
-            OperatorIdentity::bound(name, None, entry.arg_type()),
+            OperatorIdentity::bound(name, None, entry.arg_type()).bind_in(context),
             entry.get_return_type(),
         ))
     }
@@ -578,7 +579,7 @@ impl Operator {
     ) {
         for entry in entries {
             if first_schema.accepts_binary(entry, position, context) {
-                out.push(entry.clone().with_declaration_name(key));
+                out.push(entry.clone().with_declaration_name(key, context));
             }
         }
     }

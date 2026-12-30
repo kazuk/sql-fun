@@ -10,8 +10,8 @@ use crate::{
     },
     names::{FullName, OperatorName},
     sem::{
-        AnalysisError, AnalysisProblem, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        SemAst, SourcePathWithSpan, ViewId,
+        AnalysisError, AnalysisProblem, OperatorFamilyId, OperatorId, OperatorIdentity,
+        OwnershipIdentity, SemAst, SourcePathWithSpan, ViewId,
     },
 };
 
@@ -42,7 +42,7 @@ pub enum CascadeTarget {
     /// A view in the relation namespace.
     View(ViewId),
     /// The members contributed by one overload to an operator family.
-    OperatorFamily(OperatorFamilyKey, Box<OperatorIdentity>),
+    OperatorFamily(OperatorFamilyId, OperatorId),
 }
 
 /// Catalog action registered for an object subject to cascading deletion.
@@ -143,16 +143,20 @@ impl DropOperator {
     }
 
     fn plan_removals(&mut self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
-        let roots: Vec<_> = self
-            .targets
-            .iter()
-            .filter_map(|target| match target {
-                DropOperatorTarget::Resolved(identity) => {
-                    Some(DependentOperator::drop_registration(identity))
-                }
-                _ => None,
-            })
-            .collect();
+        let mut roots = Vec::new();
+        for target in &self.targets {
+            if let DropOperatorTarget::Resolved(identity) = target {
+                let id = identity
+                    .id()
+                    .or_else(|| context.operator_id(identity))
+                    .ok_or_else(|| {
+                        AnalysisError::unexpected_input_error(
+                            "resolved operator has no catalog identity",
+                        )
+                    })?;
+                roots.push(DependentOperator::drop_registration(id));
+            }
+        }
         if roots.is_empty() {
             return Ok(());
         }

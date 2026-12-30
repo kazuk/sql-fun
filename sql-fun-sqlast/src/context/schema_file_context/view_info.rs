@@ -2,9 +2,9 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{TablespaceId, View},
     context::{
-        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents,
-        ViewInfoRead, ViewInfoWrite,
+        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, IndexInfoRead, OperatorInfoRead,
+        ParseContext, SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead,
+        ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -304,9 +304,11 @@ impl SchemaCatalog {
             removal.clone(),
         );
         for target in targets {
-            if let DependencyIdentity::Operator(operator) = &target {
+            if let DependencyIdentity::Operator(operator_id) = &target
+                && let Some(operator) = self.operator_by_id(*operator_id)
+            {
                 self.update_operator_dependent(
-                    operator,
+                    &operator,
                     &CascadeTarget::View(id),
                     Some(removal.as_ref()),
                 );
@@ -344,7 +346,9 @@ impl SchemaCatalog {
     pub(super) fn clear_view_query_dependencies(&mut self, id: ViewId) {
         let relation = DependencyIdentity::view(id);
         for target in self.dependency_targets(&relation).to_vec() {
-            if let DependencyIdentity::Operator(operator) = target {
+            if let DependencyIdentity::Operator(operator_id) = target
+                && let Some(operator) = self.operator_by_id(operator_id)
+            {
                 self.update_operator_dependent(&operator, &CascadeTarget::View(id), None);
             }
         }

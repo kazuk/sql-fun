@@ -16,7 +16,7 @@ mod registered_foreign_key;
 
 use crate::{
     ast::ObjectKind,
-    catalog_objects::{Index, Rule, Table, Type},
+    catalog_objects::{Index, Rule, Table},
     context::{
         BaseParseContext, ConflictInfoRead, ExtensionId, ExtensionInfoRead, IndexInfoRead,
         OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
@@ -218,6 +218,9 @@ impl SchemaCatalog {
 
     pub(super) fn register_domain_collation(&mut self, name: &FullName, collation: &FullName) {
         let id = self.type_id_impl(name).expect("registered domain");
+        let Some(collation) = self.collation_id(collation) else {
+            return;
+        };
         self.register_dependency(
             DependencyIdentity::collation(collation),
             DependencyRegistration::new(
@@ -230,19 +233,19 @@ impl SchemaCatalog {
 
     pub(super) fn sync_table_column_collations(
         &mut self,
-        previous: Vec<(ColumnName, FullName)>,
+        previous: Vec<(ColumnName, crate::catalog_objects::CollationId)>,
         table: &Table,
     ) {
         let id = table.id();
         for (column, collation) in previous {
             self.unregister_dependency(
-                &DependencyIdentity::collation(&collation),
+                &DependencyIdentity::collation(collation),
                 &DependencyIdentity::TableColumn(id, column),
             );
         }
-        for (column, name) in table.declared_columns().explicit_postgres_collations() {
+        for (column, collation_id) in table.declared_columns().explicit_postgres_collations() {
             self.register_column_reference(
-                DependencyIdentity::collation(name),
+                DependencyIdentity::collation(collation_id),
                 &DependencyIdentity::TableColumn(id, column.clone()),
             );
         }
@@ -253,10 +256,14 @@ impl SchemaCatalog {
         name: &FullName,
         definition: &CreateCompositeType,
     ) {
+        let owner = self.type_id_impl(name).expect("registered composite type");
         for (field, collation) in definition.explicit_collations() {
+            let Some(collation) = self.collation_id(collation) else {
+                continue;
+            };
             self.register_column_reference(
                 DependencyIdentity::collation(collation),
-                &DependencyIdentity::Column(name.clone(), ColumnName::from(field)),
+                &DependencyIdentity::CompositeColumn(owner, ColumnName::from(field)),
             );
         }
     }
@@ -274,8 +281,8 @@ impl SchemaCatalog {
             return;
         }
         let action: Arc<dyn CatalogDependent> = match dependent {
-            DependencyIdentity::Column(name, column) => {
-                Arc::new(CompositeAttribute::new(name.clone(), column.clone()))
+            DependencyIdentity::CompositeColumn(id, column) => {
+                Arc::new(CompositeAttribute::new(*id, column.clone()))
             }
             DependencyIdentity::TableColumn(id, column)
             | DependencyIdentity::GeneratedColumn(id, column) => {
@@ -319,94 +326,6 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn rename_declared_type_dependencies(
-        &mut self,
-        old: &FullName,
-        new: &FullName,
-        definition: &Type,
-    ) {
-        let identities = Self::declared_type_identity_moves(old, new, definition);
-        let edges = self.collect_type_rename_edges(&identities);
-        self.move_type_rename_edges(&identities, edges);
-    }
-
-    fn declared_type_identity_moves(
-        old: &FullName,
-        new: &FullName,
-        definition: &Type,
-    ) -> Vec<(DependencyIdentity, DependencyIdentity)> {
-        let mut identities = Vec::new();
-        if definition.is_composite_type() {
-            identities.push((
-                DependencyIdentity::Relation(old.clone()),
-                DependencyIdentity::Relation(new.clone()),
-            ));
-            for column in definition.get_composite_type_columns().names() {
-                identities.push((
-                    DependencyIdentity::Column(old.clone(), column.clone()),
-                    DependencyIdentity::Column(new.clone(), column),
-                ));
-            }
-        }
-        identities
-    }
-
-    fn collect_type_rename_edges(
-        &self,
-        identities: &[(DependencyIdentity, DependencyIdentity)],
-    ) -> Vec<(DependencyIdentity, DependencyRegistration)> {
-        let mut edges = Vec::new();
-        for (original, _) in identities {
-            for edge in self.registered_dependents(original) {
-                edges.push((original.clone(), edge.clone()));
-            }
-            for target in self.dependency_targets(original) {
-                if !identities.iter().any(|(identity, _)| identity == target) {
-                    edges.extend(
-                        self.registered_dependents(target)
-                            .iter()
-                            .filter(|edge| edge.dependent() == original)
-                            .map(|edge| (target.clone(), edge.clone())),
-                    );
-                }
-            }
-        }
-        edges
-    }
-
-    fn move_type_rename_edges(
-        &mut self,
-        identities: &[(DependencyIdentity, DependencyIdentity)],
-        edges: Vec<(DependencyIdentity, DependencyRegistration)>,
-    ) {
-        for (target, edge) in &edges {
-            self.unregister_dependency(target, edge.dependent());
-        }
-        let moved = |identity: &DependencyIdentity| {
-            identities
-                .iter()
-                .find(|(old, _)| old == identity)
-                .map_or_else(|| identity.clone(), |(_, new)| new.clone())
-        };
-        for (target, edge) in edges {
-            let target = moved(&target);
-            let dependent = moved(edge.dependent());
-            // Attribute removal actions capture their owning relation.
-            if edge.kind() == DependencyKind::Normal
-                && matches!(
-                    target,
-                    DependencyIdentity::Type(_) | DependencyIdentity::Collation(_)
-                )
-                && matches!(dependent, DependencyIdentity::Column(_, _))
-                && &dependent != edge.dependent()
-            {
-                self.register_column_reference(target, &dependent);
-            } else {
-                self.register_dependency(target, edge.with_dependent(dependent));
-            }
-        }
-    }
-
     pub(super) fn clear_relation_types(
         &mut self,
         name: &FullName,
@@ -431,8 +350,9 @@ impl SchemaCatalog {
     }
 
     pub(super) fn register_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
+        let owner = self.type_id_impl(name).expect("registered composite type");
         for (attribute, reference) in columns.named_types() {
-            let dependent = DependencyIdentity::Column(name.clone(), attribute.clone());
+            let dependent = DependencyIdentity::CompositeColumn(owner, attribute.clone());
             if let Some(target) = self.catalog_type_dependency(reference) {
                 self.register_column_reference(target, &dependent);
             }
@@ -620,14 +540,13 @@ impl SchemaCatalog {
     }
 
     pub(super) fn register_composite_owner(&mut self, name: &FullName) {
+        let id = self.type_id_impl(name).expect("registered composite type");
         self.register_dependency(
             DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false)),
             DependencyRegistration::new(
-                DependencyIdentity::Relation(name.clone()),
+                DependencyIdentity::CompositeRelation(id),
                 DependencyKind::Internal,
-                Arc::new(CompositeTypeRelation::new(
-                    self.type_id_impl(name).expect("registered composite type"),
-                )),
+                Arc::new(CompositeTypeRelation::new(id)),
             ),
         );
     }
@@ -640,7 +559,8 @@ mod type_dependency_tests {
 
     use crate::{
         context::{
-            BaseParseContext, ParseContext, RuleInfoRead, TableInfoRead, ViewInfoRead,
+            BaseParseContext, ParseContext, RuleInfoRead, TableInfoRead, TypeInfoRead,
+            ViewInfoRead,
             dependency::{
                 DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
             },
@@ -773,7 +693,12 @@ mod type_dependency_tests {
         );
         assert_edge(
             &context,
-            &DependencyIdentity::Column(FullName::with_schema("public", "c"), "X".into()),
+            &DependencyIdentity::CompositeColumn(
+                context
+                    .type_id_impl(&FullName::with_schema("public", "c"))
+                    .unwrap(),
+                "X".into(),
+            ),
             &d,
             DependencyKind::Normal,
         );
@@ -845,9 +770,11 @@ mod type_dependency_tests {
         let same_signature = OperatorName::from_parts(Some("public"), "@+@");
         let operator = |name, left, right| {
             DependencyIdentity::operator(
-                &OperatorIdentity::resolve(name, left, right, &parent)
+                OperatorIdentity::resolve(name, left, right, &parent)
                     .expect("fixture operator overload")
-                    .0,
+                    .0
+                    .id()
+                    .unwrap(),
             )
         };
         let binary = operator(&custom, Some(&integer), &integer);
@@ -860,7 +787,7 @@ mod type_dependency_tests {
         let (builtin, _) =
             OperatorIdentity::resolve(&addition, Some(&integer), &integer, &parent).unwrap();
         assert!(parent.operator_is_system_required(&builtin));
-        let builtin = DependencyIdentity::operator(&builtin);
+        let builtin = DependencyIdentity::operator(builtin.id().unwrap());
         let view_id = |name| {
             parent
                 .get_view_impl(&FullName::with_schema("public", name))
@@ -2293,17 +2220,18 @@ mod type_dependency_tests {
             test_helpers::checks_apply(context, "ALTER TABLE removals REPLICA IDENTITY FULL")?;
         let (statement, mut context) = alteration.into_parts();
         let name = FullName::with_schema("public", "renamed");
-        let relation = DependencyIdentity::Relation(name.clone());
+        let id = context.type_id_impl(&name).unwrap();
+        let relation = DependencyIdentity::CompositeRelation(id);
         let scheduled = [DependencyRegistration::new(
             relation.clone(),
             DependencyKind::Internal,
-            std::sync::Arc::new(CompositeAttribute::new(name.clone(), "value".into())),
+            std::sync::Arc::new(CompositeAttribute::new(id, "value".into())),
         )];
         let source = DependencyRemovalSource::from_alter_table(
             statement.alter_table_statement().expect("ALTER TABLE"),
         )
         .with_dependents(&scheduled);
-        let column = DependencyIdentity::Column(name, "value".into());
+        let column = DependencyIdentity::CompositeColumn(id, "value".into());
         let target = named_type("mood", false);
         assert_edge(&context, &column, &target, DependencyKind::Normal);
         let edge = context
@@ -2442,13 +2370,13 @@ impl SchemaFileContext {
         };
         let mut targets = Vec::new();
         for operator in value.operators().filter_map(|op| op.identity()) {
-            targets.push(DependencyIdentity::operator(operator));
+            if let Some(id) = operator.id() {
+                targets.push(DependencyIdentity::operator(id));
+            }
         }
         for key in index.keys() {
-            if let Some(collation) = key.collation()
-                && let Some(name) = collation.resolved_name()
-            {
-                targets.push(DependencyIdentity::collation(name));
+            if let Some(id) = key.collation_id() {
+                targets.push(DependencyIdentity::collation(id));
             }
         }
         targets
@@ -3231,9 +3159,9 @@ impl SchemaCatalog {
     ) {
         // This exception applies only to collations. Keep logical namespace edges even for pinned schemas.
         if registration.kind() == DependencyKind::Normal
-            && let Some(name) = target.collation_name()
+            && let Some(id) = target.collation_id()
             && self
-                .collation_definition(name)
+                .collation_by_id(id)
                 .is_some_and(|value| value.is_system_required(self))
         {
             return;

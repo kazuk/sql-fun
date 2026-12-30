@@ -74,7 +74,11 @@ impl DropOperatorFamily {
         source: Option<&SourcePathWithSpan>,
         context: &mut impl ParseContext,
     ) -> Result<Option<DependencyRemovalPlan>, AnalysisError> {
-        let root = DependentOperatorFamily::drop_registration(key);
+        let root = DependentOperatorFamily::drop_registration(
+            context
+                .operator_family_id(key)
+                .expect("resolved operator family"),
+        );
         let cascade = DropDependencyBehavior::from_ast(behavior).is_cascade();
         DependencyRemovalPlan::analyze_roots(
             context,
@@ -146,7 +150,7 @@ mod tests {
             OperatorFamilyKey::new(FullName::with_schema("pg_catalog", "integer_ops"), "btree");
         context.register_dependency(
             DependencyIdentity::extension(context.extension_definition("probe").unwrap().id()),
-            DependentOperatorFamily::drop_registration(&protected),
+            DependentOperatorFamily::drop_registration(context.operator_family_id(&protected).unwrap()),
         );
         let parent = context.freeze();
         let dropped = test_helpers::apply(

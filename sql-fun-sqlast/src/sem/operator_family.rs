@@ -21,6 +21,27 @@ use crate::{
     },
 };
 
+/// Identity of one operator family declaration.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct OperatorFamilyId(u64);
+
+impl OperatorFamilyId {
+    pub(crate) fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("operator family identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(previous) => return Self(previous),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Schema-qualified family name scoped to one index method.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct OperatorFamilyKey {
@@ -218,6 +239,20 @@ impl FamilyMember {
             && name == old
         {
             name.clone_from(new);
+        }
+    }
+
+    pub(crate) fn rename_sort_family(&mut self, old: &OperatorFamilyKey, new: &OperatorFamilyKey) {
+        if self.order_family.as_deref() == Some(old) {
+            self.order_family = Some(Box::new(new.clone()));
+        }
+    }
+
+    pub(crate) fn bind_class(&mut self, resolve: &impl Fn(&FullName) -> Option<OperatorClassId>) {
+        if let MemberOwner::Class(name) = &self.owner
+            && let Some(id) = resolve(name)
+        {
+            self.owner = MemberOwner::BoundClass(id);
         }
     }
 }

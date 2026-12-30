@@ -45,11 +45,14 @@ impl RightUnaryCallSite {
             operator_name: name.clone(),
             binding: None,
             declaration: operator_def.declaration_name().map(|name| {
-                Box::new(OperatorIdentity::from_signature(
-                    name.clone(),
-                    None,
-                    operator_def.arg_type().clone(),
-                ))
+                Box::new(
+                    OperatorIdentity::from_signature(
+                        name.clone(),
+                        None,
+                        operator_def.arg_type().clone(),
+                    )
+                    .bind_in(context),
+                )
             }),
             operator_def,
             arg: rexpr,

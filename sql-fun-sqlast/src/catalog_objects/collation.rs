@@ -4,9 +4,32 @@ use crate::{
     sem::CollationDefinition,
 };
 
+/// Identity of one collation declaration.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CollationId(u64);
+
+impl CollationId {
+    pub(crate) fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("collation identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(id) => return Self(id),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// An installed collation and its provider and locale properties.
 #[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize)]
 pub struct Collation {
+    #[serde(skip)]
+    id: Option<CollationId>,
     schema: String,
     name: String,
     encoding: i32,
@@ -25,6 +48,7 @@ impl Collation {
         _context: &impl ParseContext,
     ) -> Self {
         Self {
+            id: None,
             schema: definition.schema().to_owned(),
             name: definition.name().to_owned(),
             encoding: definition.encoding(),
@@ -36,6 +60,14 @@ impl Collation {
             icu_rules: definition.icu_rules().clone(),
             version: definition.version().clone(),
         }
+    }
+
+    pub(crate) const fn id(&self) -> Option<CollationId> {
+        self.id
+    }
+
+    pub(crate) const fn bind(&mut self, id: CollationId) {
+        self.id = Some(id);
     }
 
     pub(crate) fn copy_as(&self, name: &FullName) -> Self {

@@ -1,18 +1,20 @@
 //! Direct, target-side catalog dependency registrations.
 
 use crate::{
-    catalog_objects::{AccessMethod, OperatorFamily, Table, TablespaceId},
+    catalog_objects::{
+        AccessMethod, CollationId, EventTriggerId, OperatorFamily, Table, TablespaceId,
+    },
     context::{
         BaseParseContext, ExtensionId, ForeignDataWrapperId, ForeignServerId, ParseContext,
-        SchemaFileContext,
+        SchemaFileContext, TypeId,
     },
     identifier::CanonicalIdentifier,
     names::{ColumnName, ConstraintName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, ColumnDrop, ConversionId,
         DropExtension, DropFunction, DropIndex, DropSchema, DropSequence, DropTable, DropView,
-        ForeignTableId, IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyKey,
-        OperatorIdentity, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
+        ForeignTableId, IndexId, LanguageDefinition, OperatorClassId, OperatorFamilyId,
+        OperatorFamilyKey, OperatorId, OwnershipIdentity, RemovalCause, RuleIdentity, SequenceId,
         SourcePathWithSpan, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
         TextSearchParserId, TextSearchTemplateId, TransformIdentity, TriggerIdentity,
         TypeReference, UserMappingIdentity, ViewDropCause, ViewId,
@@ -67,8 +69,10 @@ pub enum DependencyIdentity {
     ForeignColumn(ForeignTableId, ColumnName),
     /// A bound sequence.
     Sequence(SequenceId),
-    /// A column qualified by its relation, including a composite backing relation.
-    Column(FullName, ColumnName),
+    /// The backing relation of a bound composite type.
+    CompositeRelation(TypeId),
+    /// An attribute of a bound composite type.
+    CompositeColumn(TypeId, ColumnName),
     /// A named column belonging to a bound table.
     TableColumn(TableId, ColumnName),
     /// A named column belonging to a bound view.
@@ -89,22 +93,22 @@ pub enum DependencyIdentity {
     Constraint(TableId, ConstraintName),
     /// An index identified by its declaration.
     Index(IndexId),
-    /// An operator identified by its qualified name and exact operand types.
-    Operator(Arc<OperatorIdentity>),
+    /// One exact operator declaration.
+    Operator(OperatorId),
     /// A transform keyed by bound type and language.
     Transform(Arc<TransformIdentity>),
     /// A directional cast identified by its bound source and target types.
     Cast(Arc<CastIdentity>),
-    /// A PostgreSQL collation identified by its canonical name.
-    Collation(FullName),
+    /// One PostgreSQL collation declaration.
+    Collation(CollationId),
     /// A database-wide PostgreSQL access method.
     AccessMethod(String),
     /// A PostgreSQL tablespace, independent of its current name.
     Tablespace(TablespaceId),
     /// A database-wide PostgreSQL procedural language.
     Language(FullName),
-    /// A database-wide PostgreSQL event trigger.
-    EventTrigger(String),
+    /// A bound database-wide PostgreSQL event trigger.
+    EventTrigger(EventTriggerId),
     /// One PostgreSQL encoding conversion creation.
     Conversion(ConversionId),
     /// A PostgreSQL text search configuration.
@@ -121,12 +125,10 @@ pub enum DependencyIdentity {
     ForeignServer(ForeignServerId),
     /// A mapping identified by server and local principal.
     UserMapping(UserMappingIdentity),
-    /// An immutable master operator class qualified by name and index access method.
-    OperatorClass(FullName, String),
-    /// One SQL-defined operator class creation.
+    /// One operator class declaration.
     BoundOperatorClass(OperatorClassId),
-    /// A PostgreSQL operator family qualified by name and index access method.
-    OperatorFamily(OperatorFamilyKey),
+    /// One PostgreSQL operator family declaration.
+    OperatorFamily(OperatorFamilyId),
     /// Ordering members grouped by their containing family and sort family.
     OperatorFamilySortMembers(Arc<OperatorFamilySortIdentity>),
     /// A rule in its bound relation namespace.
@@ -140,29 +142,26 @@ pub enum DependencyIdentity {
 /// The members of one family that share an automatic dependency on a sort family.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct OperatorFamilySortIdentity {
-    referencing_family: OperatorFamilyKey,
-    sort_family: OperatorFamilyKey,
+    referencing_family: OperatorFamilyId,
+    sort_family: OperatorFamilyId,
 }
 
 impl OperatorFamilySortIdentity {
-    pub(crate) fn new(
-        referencing_family: &OperatorFamilyKey,
-        sort_family: &OperatorFamilyKey,
-    ) -> Self {
+    pub(crate) fn new(referencing_family: OperatorFamilyId, sort_family: OperatorFamilyId) -> Self {
         Self {
-            referencing_family: referencing_family.clone(),
-            sort_family: sort_family.clone(),
+            referencing_family,
+            sort_family,
         }
     }
 
     /// The family that contains the ordering members.
-    pub const fn referencing_family(&self) -> &OperatorFamilyKey {
-        &self.referencing_family
+    pub const fn referencing_family(&self) -> OperatorFamilyId {
+        self.referencing_family
     }
 
     /// The family that defines the sort order.
-    pub const fn sort_family(&self) -> &OperatorFamilyKey {
-        &self.sort_family
+    pub const fn sort_family(&self) -> OperatorFamilyId {
+        self.sort_family
     }
 }
 
@@ -393,14 +392,14 @@ impl DependencyIdentity {
         Self::ForeignServer(id)
     }
 
-    /// Identify a collation by its canonical PostgreSQL catalog name.
-    pub fn collation(name: &FullName) -> Self {
-        Self::Collation(name.clone())
+    /// Identify a collation by its declaration.
+    pub const fn collation(id: CollationId) -> Self {
+        Self::Collation(id)
     }
 
-    pub(super) const fn collation_name(&self) -> Option<&FullName> {
-        if let Self::Collation(name) = self {
-            Some(name)
+    pub(super) const fn collation_id(&self) -> Option<CollationId> {
+        if let Self::Collation(id) = self {
+            Some(*id)
         } else {
             None
         }
@@ -433,8 +432,8 @@ impl DependencyIdentity {
     }
 
     /// Create the dependency identity for an exact operator overload.
-    pub fn operator(identity: &OperatorIdentity) -> Self {
-        Self::Operator(Arc::new(identity.clone()))
+    pub const fn operator(id: OperatorId) -> Self {
+        Self::Operator(id)
     }
 
     /// Identity to expose when a dependency is presented as a catalog object.
@@ -447,7 +446,7 @@ impl DependencyIdentity {
             Self::ForeignColumn(id, _) => Cow::Owned(Self::ForeignTable(*id)),
             Self::ViewColumnDefault(id, _) | Self::ViewColumn(id, _) => Cow::Owned(Self::View(*id)),
             Self::TableColumn(id, _) | Self::ColumnDefault(id, _) => Cow::Owned(Self::Table(*id)),
-            Self::Column(owner, _) => Cow::Owned(Self::Relation(owner.clone())),
+            Self::CompositeColumn(owner, _) => Cow::Owned(Self::CompositeRelation(*owner)),
             _ => Cow::Borrowed(self),
         }
     }
@@ -481,16 +480,16 @@ impl DependencyIdentity {
     pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
         match self {
             Self::Schema(name) => context.schema_is_system_required(name),
-            Self::Operator(identity) => context.operator_is_system_required(identity),
+            Self::Operator(id) => context.operator_id_is_system_required(*id),
             Self::Language(name) => LanguageDefinition::is_system_required(name),
-            Self::Collation(name) => context
-                .collation_definition(name)
+            Self::Collation(id) => context
+                .collation_by_id(*id)
                 .is_some_and(|definition| definition.is_system_required(context)),
-            Self::OperatorClass(name, method) => {
-                context.master_operator_class(name, method).is_some()
-            }
-            Self::OperatorFamily(key) => context
-                .operator_family(key)
+            Self::BoundOperatorClass(id) => context
+                .operator_class_by_id(*id)
+                .is_some_and(crate::catalog_objects::OperatorClass::is_system_required),
+            Self::OperatorFamily(id) => context
+                .operator_family_by_id(*id)
                 .is_some_and(OperatorFamily::is_system_required),
             Self::AccessMethod(name) => context
                 .access_method(name)
@@ -504,7 +503,7 @@ impl DependencyIdentity {
         if let Some(id) = context.operator_class_id(name, method) {
             Self::BoundOperatorClass(id)
         } else {
-            Self::OperatorClass(name.clone(), method.to_owned())
+            Self::opaque(&[name.to_string(), method.to_owned()])
         }
     }
 
@@ -527,12 +526,15 @@ impl DependencyIdentity {
                 );
             }
             Self::Extension(id) => {
-                return Some(
-                    (&FullName::from_local_name(context.extension_name_by_id(*id)?)).into(),
-                );
+                return Some((&FullName::from_local_name(context.extension_name_by_id(*id)?)).into());
             }
-            Self::Schema(name) | Self::AccessMethod(name) | Self::EventTrigger(name) => {
+            Self::Schema(name) | Self::AccessMethod(name) => {
                 return Some((&FullName::from_local_name(name)).into());
+            }
+            Self::EventTrigger(id) => {
+                return Some(
+                    (&FullName::from_local_name(context.event_trigger_by_id(*id)?.0)).into(),
+                );
             }
             Self::ForeignServer(id) => {
                 return Some(
@@ -543,8 +545,13 @@ impl DependencyIdentity {
                 return Some((&FullName::from_local_name(&key.display_name(context)?)).into());
             }
             Self::Language(name) => return Some(name.into()),
-            Self::Operator(identity) => {
-                return identity.name().full_name().as_ref().map(Into::into);
+            Self::Operator(id) => {
+                return context
+                    .operator_by_id(*id)?
+                    .name()
+                    .full_name()
+                    .as_ref()
+                    .map(Into::into);
             }
             Self::Table(id)
             | Self::TableColumn(id, _)
@@ -581,13 +588,38 @@ impl DependencyIdentity {
             Self::BoundOperatorClass(id) => {
                 return Some((&context.operator_class_by_id(*id)?.qualified_name()).into());
             }
+            Self::CompositeRelation(id) | Self::CompositeColumn(id, _) => {
+                Some(context.type_declaration_impl(*id)?.0)
+            }
             Self::TextSearchParser(id) => Some(context.text_search_parser_by_id(*id)?.name()),
-            Self::OperatorClass(name, _) | Self::Collation(name) => Some(name),
+            Self::Collation(id) => {
+                return Some((&context.collation_by_id(*id)?.qualified_name()).into());
+            }
             Self::TextSearchTemplate(id) => Some(context.text_search_template_by_id(*id)?.name()),
-            Self::OperatorFamily(key) => Some(key.name()),
-            Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
-            Self::Rule(identity) => Some(identity.name()),
-            Self::Trigger(identity) => Some(identity.name()),
+            Self::OperatorFamily(id) => Some(context.operator_family_by_id(*id)?.key().name()),
+            Self::OperatorFamilySortMembers(identity) => Some(
+                context
+                    .operator_family_by_id(identity.referencing_family())?
+                    .key()
+                    .name(),
+            ),
+            Self::Rule(identity) => {
+                if identity.table_id().is_some() || identity.view_id().is_some() {
+                    let schema = identity.current_target(context)?.schema()?;
+                    return Some((&identity.name().replace_schema(schema)).into());
+                }
+                Some(identity.name())
+            }
+            Self::Trigger(identity) => {
+                if identity.table_id().is_some()
+                    || identity.view_id().is_some()
+                    || identity.foreign_table_id().is_some()
+                {
+                    let schema = identity.current_relation(context)?.schema()?;
+                    return Some((&identity.name().replace_schema(schema)).into());
+                }
+                Some(identity.name())
+            }
             Self::ForeignTable(id) | Self::ForeignColumn(id, _) => {
                 Some(context.foreign_table_by_id(*id)?.name())
             }
@@ -598,7 +630,51 @@ impl DependencyIdentity {
         }?;
         Some(name.into())
     }
+}
 
+#[cfg(test)]
+mod diagnostic_name_tests {
+    use std::sync::Arc;
+
+    use crate::{
+        context::{ParseContext, dependency::DependencyIdentity},
+        names::FullName,
+        sem::{RuleIdentity, TriggerIdentity},
+        test_helpers::{apply, postgres, schema_creation_child},
+    };
+
+    #[test]
+    fn bound_rule_and_trigger_names_follow_their_relation() -> testresult::TestResult {
+        let parent =
+            postgres("CREATE SCHEMA original; CREATE TABLE original.items (value integer);")?
+                .freeze();
+        let layer = schema_creation_child(parent.clone());
+        let table = FullName::with_schema("original", "items");
+        let rule = DependencyIdentity::Rule(Arc::new(RuleIdentity::new(&table, "r").bind(&layer)));
+        let trigger_name = FullName::with_schema("original", "tr");
+        let trigger = DependencyIdentity::Trigger(Arc::new(
+            TriggerIdentity::postgres(&table, &trigger_name).bind(&layer),
+        ));
+        let moved = apply(
+            layer,
+            "ALTER SCHEMA original RENAME TO moved; CREATE SCHEMA original; CREATE TABLE original.items (value integer);",
+        )?;
+        for (identity, local) in [(rule, "r"), (trigger, "tr")] {
+            let expected: sql_fun_core::analysis_problem::FullName =
+                (&FullName::with_schema("moved", local)).into();
+            assert_eq!(identity.diagnostic_name(&moved), Some(expected));
+            let expected_parent: sql_fun_core::analysis_problem::FullName =
+                (&FullName::with_schema("original", local)).into();
+            assert_eq!(
+                identity.diagnostic_name(&schema_creation_child(parent.clone())),
+                Some(expected_parent)
+            );
+        }
+        Ok(())
+    }
+}
+
+impl DependencyIdentity {
     pub(super) fn rule_or_trigger_owner(&self, context: &impl BaseParseContext) -> Option<Self> {
         match self {
             Self::Rule(identity) => identity.dependency_owner(),
@@ -609,7 +685,7 @@ impl DependencyIdentity {
 
     pub(crate) const fn relation_name(&self) -> Option<&FullName> {
         match self {
-            Self::Relation(name) | Self::Column(name, _) => Some(name),
+            Self::Relation(name) => Some(name),
             Self::Index(_)
             | Self::Schema(_)
             | Self::Extension(_)
@@ -624,6 +700,8 @@ impl DependencyIdentity {
             | Self::Sequence(_)
             | Self::Table(_)
             | Self::TableColumn(..)
+            | Self::CompositeRelation(_)
+            | Self::CompositeColumn(..)
             | Self::ColumnDefault(..)
             | Self::GeneratedColumn(..)
             | Self::InlineCheck(..)
@@ -637,7 +715,6 @@ impl DependencyIdentity {
             | Self::TextSearchTemplate(_)
             | Self::TextSearchParser(_)
             | Self::BoundOperatorClass(_)
-            | Self::OperatorClass(..)
             | Self::OperatorFamily(_)
             | Self::OperatorFamilySortMembers(_)
             | Self::Transform(..)
@@ -987,9 +1064,22 @@ impl<'a> DependencyRemovalSource<'a> {
             .any(|edge| edge.dependent().is_relation(name))
     }
 
-    pub(crate) fn removes_operator_family(self, key: &OperatorFamilyKey) -> bool {
+    pub(crate) fn removes_composite_relation(self, id: TypeId) -> bool {
+        self.dependents
+            .iter()
+            .any(|edge| edge.dependent() == &DependencyIdentity::CompositeRelation(id))
+    }
+
+    pub(crate) fn removes_operator_family(
+        self,
+        key: &OperatorFamilyKey,
+        context: &impl ParseContext,
+    ) -> bool {
+        let Some(id) = context.operator_family_id(key) else {
+            return false;
+        };
         self.dependents.iter().any(|edge| {
-            matches!(edge.dependent(), DependencyIdentity::OperatorFamily(family) if family == key)
+            matches!(edge.dependent(), DependencyIdentity::OperatorFamily(family) if *family == id)
         })
     }
 
@@ -1584,8 +1674,8 @@ impl DependencyDropAnalysis {
             scheduled.contains(identity) || self.removed.contains(identity)
         };
         contains(dependent)
-            || matches!(dependent, DependencyIdentity::Column(owner, _)
-                if contains(&DependencyIdentity::Relation(owner.clone())))
+            || matches!(dependent, DependencyIdentity::CompositeColumn(owner, _)
+                if contains(&DependencyIdentity::CompositeRelation(*owner)))
             || matches!(dependent, DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) | DependencyIdentity::GeneratedColumn(id, _) | DependencyIdentity::InlineCheck(id, _, _) | DependencyIdentity::Constraint(id, _) | DependencyIdentity::InlineForeignKey(id, _)
                 if contains(&DependencyIdentity::Table(*id)))
             || matches!(dependent, DependencyIdentity::ViewColumn(id, _)
@@ -1636,9 +1726,11 @@ impl DependencyDropAnalysis {
             DependencyIdentity::Routine(_) => {
                 SchemaFileContext::plan_routine_dependents(context, target)
             }
-            DependencyIdentity::Operator(identity) => Ok(
-                SchemaFileContext::plan_operator_dependents(context, identity),
-            ),
+            DependencyIdentity::Operator(id) => Ok(context
+                .operator_by_id(*id)
+                .map_or_else(Vec::new, |identity| {
+                    SchemaFileContext::plan_operator_dependents(context, &identity)
+                })),
             _ if traversal.uses_additional_edges() => {
                 SchemaFileContext::plan_column_dependents(context, target)
             }

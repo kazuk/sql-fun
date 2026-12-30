@@ -367,6 +367,11 @@ impl CreateIndex {
                 && let Ok(name) = FullName::from_ast_name(syntax.collation())
             {
                 key.collation = Some(Box::new(context.lookup_collation(&name)));
+                key.collation_id = key
+                    .collation
+                    .as_ref()
+                    .and_then(|lookup| lookup.resolved_name())
+                    .and_then(|name| context.collation_id(name));
             }
             key.bind_operator_class(syntax, &self.access_method, context);
             if let Some((_, table)) = unique_table {

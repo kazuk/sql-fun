@@ -386,7 +386,11 @@ impl DropCollation {
                 .targets
                 .iter()
                 .filter_map(CatalogNameLookup::resolved_name)
-                .map(DependencyIdentity::collation)
+                .filter_map(|name| {
+                    context
+                        .collation_id(name)
+                        .map(DependencyIdentity::collation)
+                })
                 .collect::<Vec<_>>();
             match DependencyDropAnalysis::default().resolve_all(
                 context,

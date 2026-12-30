@@ -11,22 +11,22 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, CascadeRemoval, CascadeTarget, FamilySlot, OperatorFamilyKey,
-        OperatorIdentity,
+        AnalysisError, CascadeRemoval, CascadeTarget, FamilySlot, OperatorFamilyId,
+        OperatorFamilyKey, OperatorId, OperatorIdentity,
     },
 };
 
 #[derive(Clone, Debug)]
 pub(crate) struct FamilyRemoval {
-    family: OperatorFamilyKey,
-    operator: OperatorIdentity,
+    family: OperatorFamilyId,
+    operator: OperatorId,
     slots: Vec<FamilySlot>,
     classes: Vec<DependencyIdentity>,
 }
 
 impl CascadeRemoval for FamilyRemoval {
     fn target(&self) -> CascadeTarget {
-        CascadeTarget::OperatorFamily(self.family.clone(), Box::new(self.operator.clone()))
+        CascadeTarget::OperatorFamily(self.family, self.operator)
     }
 
     fn restrict_problem(
@@ -35,9 +35,6 @@ impl CascadeRemoval for FamilyRemoval {
         context: &dyn BaseParseContext,
     ) -> Option<String> {
         self.classes.first().map(|class| match class {
-            DependencyIdentity::OperatorClass(name, _) => {
-                format!("operator class {name} depends on the operator")
-            }
             DependencyIdentity::BoundOperatorClass(id) => match context.operator_class_by_id(*id) {
                 Some(class) => format!(
                     "operator class {} depends on the operator",
@@ -62,7 +59,7 @@ impl CascadeRemoval for FamilyRemoval {
         context: &mut SchemaFileContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
-        let Some(mut family) = context.operator_family(&self.family).cloned() else {
+        let Some(mut family) = context.operator_family_by_id(self.family).cloned() else {
             return AnalysisError::raise_unexpected_input(
                 "dependent operator family missing from catalog",
             );
@@ -74,8 +71,8 @@ impl CascadeRemoval for FamilyRemoval {
 }
 
 impl FamilyRemoval {
-    pub(crate) const fn operator(&self) -> &OperatorIdentity {
-        &self.operator
+    pub(crate) const fn operator(&self) -> OperatorId {
+        self.operator
     }
 }
 
@@ -99,15 +96,20 @@ impl OperatorFamily {
             .retain(|_, member| member.order_family() != Some(sort_family));
     }
 
-    pub(crate) fn removal_registrations(&self) -> Vec<FamilyRemoval> {
+    pub(crate) fn removal_registrations(
+        &self,
+        context: &impl BaseParseContext,
+    ) -> Vec<FamilyRemoval> {
+        let Some(family_id) = context.operator_family_id(&self.key) else {
+            return Vec::new();
+        };
         let mut by_operator = HashMap::new();
         let mut by_class: HashMap<DependencyIdentity, Vec<&FamilySlot>> = HashMap::new();
         for (slot, member) in &self.members {
             let class = match member.owner() {
-                MemberOwner::Class(name) => Some(DependencyIdentity::OperatorClass(
-                    name.as_ref().clone(),
-                    self.key.method().to_owned(),
-                )),
+                MemberOwner::Class(name) => context
+                    .operator_class_id(name, self.key.method())
+                    .map(DependencyIdentity::BoundOperatorClass),
                 MemberOwner::BoundClass(id) => Some(DependencyIdentity::BoundOperatorClass(*id)),
                 _ => None,
             };
@@ -118,15 +120,17 @@ impl OperatorFamily {
                 continue;
             };
             let operator = OperatorIdentity::bound(name, Some(slot.left()), slot.right());
-            let registration =
-                by_operator
-                    .entry(operator.clone())
-                    .or_insert_with(|| FamilyRemoval {
-                        family: self.key.clone(),
-                        operator,
-                        slots: Vec::new(),
-                        classes: Vec::new(),
-                    });
+            let Some(operator) = context.operator_id(&operator) else {
+                continue;
+            };
+            let registration = by_operator
+                .entry(operator)
+                .or_insert_with(|| FamilyRemoval {
+                    family: family_id,
+                    operator,
+                    slots: Vec::new(),
+                    classes: Vec::new(),
+                });
             if let Some(class) = class {
                 if !registration.classes.contains(&class) {
                     registration.classes.push(class);

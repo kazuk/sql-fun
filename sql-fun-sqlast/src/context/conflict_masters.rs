@@ -4,9 +4,12 @@
 mod tests;
 
 use crate::{
-    catalog_objects::{Collation, OperatorClass},
+    catalog_objects::{Collation, CollationId, OperatorClass},
     names::FullName,
-    sem::{AnalysisError, CatalogNameLookup, DatabaseCollation, OperatorFamilyKey, TypeReference},
+    sem::{
+        AnalysisError, CatalogNameLookup, DatabaseCollation, OperatorClassId, OperatorFamilyKey,
+        TypeReference,
+    },
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -68,6 +71,9 @@ impl ConflictMasters {
                 classes.display()
             ))
         })?;
+        for collation in &mut result.collations {
+            collation.bind(CollationId::allocate());
+        }
         result.index_classes();
         Ok(result)
     }
@@ -216,6 +222,12 @@ impl ConflictMasters {
                 && (value.provider() != "i" || ![0, 5, 7, 17, 21].contains(&encoding))
         })
     }
+
+    pub(crate) fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
+        let collation = self.collations.iter().find(|item| item.id() == Some(id))?;
+        (self.qualified_collation(&collation.qualified_name())?.id() == Some(id))
+            .then_some(collation)
+    }
 }
 
 #[cfg(test)]
@@ -271,7 +283,8 @@ impl ConflictMasters {
     }
 
     fn index_classes(&mut self) {
-        for (index, class) in self.operator_classes.iter().enumerate() {
+        for (index, class) in self.operator_classes.iter_mut().enumerate() {
+            class.bind(OperatorClassId::allocate());
             let method = class.access_method();
             self.class_keys
                 .entry(class.qualified_name())
@@ -328,6 +341,12 @@ impl ConflictMasters {
     /// Read an exact operator-class identity without selecting a default class.
     pub fn operator_class(&self, name: &FullName, access_method: &str) -> Option<&OperatorClass> {
         Some(&self.operator_classes[*self.class_keys.get(name)?.get(access_method)?])
+    }
+
+    pub(crate) fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClass> {
+        self.operator_classes
+            .iter()
+            .find(|class| class.id() == Some(id))
     }
 
     /// Declare an explicitly supplied connection-local name, including an empty name.

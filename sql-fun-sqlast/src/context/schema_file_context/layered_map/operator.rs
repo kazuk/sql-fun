@@ -3,20 +3,16 @@ use crate::{
     context::{
         FrozenBaseContext, OperatorInfoRead, OperatorSignatureVisitor,
         schema_file_context::layered_map::{
-            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, field, full_name,
+            Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
     },
     names::{FullName, OperatorName},
     sem::{
-        AnalysisError, CascadeRemoval, CascadeTarget, OperatorIdentity, OperatorKind,
+        AnalysisError, CascadeRemoval, CascadeTarget, OperatorId, OperatorIdentity, OperatorKind,
         OperatorLinks, SourcePathWithSpan, TypeReference,
     },
 };
-use std::{
-    collections::HashMap,
-    fmt::Write,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::{collections::HashMap, fmt::Write};
 
 fn storage_key(
     name: &OperatorName,
@@ -97,36 +93,24 @@ fn exact_key(identity: &OperatorIdentity) -> String {
     storage_key(identity.name(), operands.left(), Some(operands.right()))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct OperatorId(u64);
-
-impl OperatorId {
-    fn allocate() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut current = NEXT.load(Ordering::Relaxed);
-        loop {
-            let next = current
-                .checked_add(1)
-                .expect("operator identity counter exhausted");
-            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
-                Err(observed) => current = observed,
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 struct OperatorRecord {
     id: OperatorId,
+    signature: Option<OperatorIdentity>,
     // A shell has settings but no candidate until CREATE completes it.
     declaration: Option<Operator>,
     links: OperatorLinks,
 }
 impl OperatorRecord {
-    fn provider(declaration: Operator, links: Option<&OperatorLinks>) -> Self {
+    fn provider(
+        id: OperatorId,
+        signature: Option<OperatorIdentity>,
+        declaration: Operator,
+        links: Option<&OperatorLinks>,
+    ) -> Self {
         Self {
-            id: OperatorId::allocate(),
+            id,
+            signature,
             declaration: Some(declaration),
             links: links.cloned().unwrap_or_default(),
         }
@@ -286,7 +270,31 @@ impl OperatorCatalog {
             Some(links) => Some(links),
             None => identity.builtin_settings(|_| Some(group)),
         };
-        Some(OperatorRecord::provider(declaration, links))
+        let id = self.records.base.as_ref()?.operator_id(identity)?;
+        Some(OperatorRecord::provider(
+            id,
+            Some(identity.clone()),
+            declaration,
+            links,
+        ))
+    }
+
+    pub(in crate::context) fn id(&self, identity: &OperatorIdentity) -> Option<OperatorId> {
+        if let Some(record) = self.records.get(&exact_key(identity)) {
+            return Some(record.id);
+        }
+        if !identity.exists_in(|_| self.candidates(identity)) {
+            return None;
+        }
+        self.records.base.as_ref()?.operator_id(identity)
+    }
+
+    pub(in crate::context) fn by_id(&self, id: OperatorId) -> Option<OperatorIdentity> {
+        if let Some((_, record)) = self.records.by_id(id) {
+            return record.signature.clone();
+        }
+        let signature = self.records.base.as_ref()?.operator_by_id(id)?;
+        (self.id(&signature) == Some(id)).then_some(signature)
     }
 
     pub(in crate::context) fn set_links(
@@ -300,6 +308,7 @@ impl OperatorCatalog {
             self.shells.insert(identity.name().clone(), shells);
             OperatorRecord {
                 id: OperatorId::allocate(),
+                signature: Some(identity.clone()),
                 declaration: None,
                 links: OperatorLinks::default(),
             }
@@ -389,6 +398,7 @@ impl OperatorCatalog {
             &key,
             OperatorRecord {
                 id,
+                signature: Some(identity.clone()),
                 declaration: Some(definition),
                 links: links.clone(),
             },
@@ -678,6 +688,7 @@ impl OperatorCatalog {
     ) -> Result<OperatorMove, RekeyError> {
         let mut keys = Vec::new();
         let mut kinds = Vec::new();
+        let mut missing_identity = false;
         for kind in [
             OperatorKind::Binary,
             OperatorKind::LeftUnary,
@@ -693,7 +704,24 @@ impl OperatorCatalog {
             group.visit_declarations(|left, right, definition, settings| {
                 let source = storage_key(old, left, right);
                 let provider = if self.records.get(&source).is_none() {
-                    Some(OperatorRecord::provider(definition, settings))
+                    let signature = right.map(|right| OperatorIdentity::bound(old, left, right));
+                    let id = if let Some(signature) = &signature {
+                        let Some(id) = self
+                            .records
+                            .base
+                            .as_ref()
+                            .and_then(|base| base.operator_id(signature))
+                        else {
+                            missing_identity = true;
+                            return;
+                        };
+                        id
+                    } else {
+                        OperatorId::allocate()
+                    };
+                    Some(OperatorRecord::provider(
+                        id, signature, definition, settings,
+                    ))
                 } else {
                     None
                 };
@@ -703,6 +731,9 @@ impl OperatorCatalog {
                     provider,
                 });
             });
+        }
+        if missing_identity {
+            return Err(RekeyError::MissingSource);
         }
         let mut shells = Vec::new();
         for shell in self.shells(old) {
@@ -758,6 +789,11 @@ impl OperatorCatalog {
             self.records
                 .rekey(&source, &destination)
                 .expect("preflight checked operator keys");
+            if let Some(Slot::Live(record)) = self.records.slots.get_mut(&destination)
+                && let Some(signature) = &mut record.signature
+            {
+                *signature = signature.renamed(&new);
+            }
         }
         // Consumer updates can change dependent metadata. Read the groups
         // after those updates, while the old index entries are still visible.
@@ -837,9 +873,9 @@ mod test_move {
     fn provider_declarations_support_moves_updates_and_removal() -> testresult::TestResult {
         use crate::{
             context::schema_file_context::layered_map::OperatorCatalog,
-            names::FullName,
             sem::{
-                CascadeTarget, OperatorFamilyKey, OperatorIdentity, OperatorLinks, PgBuiltInType,
+                CascadeTarget, OperatorFamilyId, OperatorId, OperatorIdentity, OperatorLinks,
+                PgBuiltInType,
             },
             test_helpers::TestParseContext,
         };
@@ -850,12 +886,15 @@ mod test_move {
         let new = OperatorName::from_parts(Some("dst"), "+");
         let ty = PgBuiltInType::int4();
         let identity = OperatorIdentity::bound(&name, Some(&ty), &ty);
+        let provider_id = root.operator_id(&identity).unwrap();
         let source = storage_key(&name, Some(&ty), Some(&ty));
         let mut catalog = OperatorCatalog::new(&root);
         let plan = catalog.prepare_move(&name, &new)?;
         catalog.commit_move(plan);
         let destination = storage_key(&new, Some(&ty), Some(&ty));
         let moved = catalog.records.get(&destination).unwrap();
+        assert_eq!(moved.id, provider_id);
+        assert_eq!(catalog.by_id(provider_id).unwrap().name(), &new);
         assert_eq!(catalog.records.by_id(moved.id).unwrap().0, &destination);
         assert!(catalog.group(&name, OperatorKind::Binary).is_none());
         assert_eq!(
@@ -869,10 +908,8 @@ mod test_move {
                 .test_binary_declarations()
         );
         let mut updated = OperatorCatalog::new(&root);
-        let target = CascadeTarget::OperatorFamily(
-            OperatorFamilyKey::new(FullName::with_schema("public", "ops"), "btree"),
-            Box::new(identity.clone()),
-        );
+        let target =
+            CascadeTarget::OperatorFamily(OperatorFamilyId::allocate(), OperatorId::allocate());
         updated.update_dependent(&identity, &target, None);
         let id = updated.checked_id(&identity);
         updated.set_links(
@@ -944,7 +981,7 @@ mod test_move {
         let completed = completed.freeze();
         let catalog = completed.operators().unwrap();
         assert!(catalog.shells(&old).is_empty());
-        assert_eq!(catalog.checked_id(original), record.id.0);
+        assert_eq!(catalog.checked_id(original), record.id);
         assert!(
             completed
                 .get_operator_op(&old, OperatorKind::Binary)
@@ -956,11 +993,11 @@ mod test_move {
 
 #[cfg(test)]
 impl OperatorCatalog {
-    pub(in crate::context) fn checked_id(&self, identity: &OperatorIdentity) -> u64 {
+    pub(in crate::context) fn checked_id(&self, identity: &OperatorIdentity) -> OperatorId {
         let key = exact_key(identity);
         let record = self.records.get(&key).unwrap();
         assert_eq!(self.records.by_id(record.id).unwrap().0, &key);
-        record.id.0
+        record.id
     }
     pub(in crate::context) fn install_test_group(&mut self, name: &OperatorName, group: Operator) {
         let kind = group.kind();
@@ -973,7 +1010,12 @@ impl OperatorCatalog {
         group.visit_declarations(|l, r, definition, settings| {
             self.records.insert(
                 &storage_key(name, l, r),
-                OperatorRecord::provider(definition, settings),
+                OperatorRecord::provider(
+                    OperatorId::allocate(),
+                    r.map(|right| OperatorIdentity::bound(name, l, right)),
+                    definition,
+                    settings,
+                ),
             );
         });
         self.groups.insert((name.clone(), kind), Some(group));

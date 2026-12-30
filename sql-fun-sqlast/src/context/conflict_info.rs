@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::{Collation, OperatorClass},
+    catalog_objects::{Collation, CollationId, OperatorClass},
     names::{FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, ConflictArbiterInference, DatabaseCollation,
@@ -43,6 +43,16 @@ pub trait ConflictInfoRead {
     /// The provider selects the variant eligible for its database encoding.
     /// Unqualified/catalog-qualified names and SQLite namespaces return `None`.
     fn collation_definition(&self, name: &FullName) -> Option<&Collation>;
+
+    /// Resolve a collation to its declaration identity.
+    fn collation_id(&self, name: &FullName) -> Option<CollationId> {
+        self.collation_definition(name)?.id()
+    }
+
+    /// Read the effective declaration for a collation identity.
+    fn collation_by_id(&self, _id: CollationId) -> Option<&Collation> {
+        None
+    }
 
     /// Read one PostgreSQL operator class at an exact schema-qualified name for
     /// the explicitly supplied access method. Does not select a default class.

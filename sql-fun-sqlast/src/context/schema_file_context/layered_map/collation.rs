@@ -1,6 +1,6 @@
 //! Keep storage identity and qualified names together across schema moves.
 use crate::{
-    catalog_objects::Collation,
+    catalog_objects::{Collation, CollationId},
     context::{
         ConflictInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{
@@ -10,7 +10,6 @@ use crate::{
     names::FullName,
     sem::SourcePathWithSpan,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 struct CollationBinding {
@@ -18,24 +17,6 @@ struct CollationBinding {
     definition: Collation,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct CollationId(u64);
-
-impl CollationId {
-    fn allocate() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut current = NEXT.load(Ordering::Relaxed);
-        loop {
-            let next = current
-                .checked_add(1)
-                .expect("collation identity counter exhausted");
-            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
-                Err(observed) => current = observed,
-            }
-        }
-    }
-}
 impl Definition<FullName> for CollationBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
@@ -74,6 +55,15 @@ impl CollationCatalog {
             |base, key| base.collation_definition(key),
         )
     }
+
+    pub(in crate::context) fn by_id(&self, id: CollationId) -> Option<&Collation> {
+        if let Some((_, binding)) = self.0.by_id(id) {
+            return Some(&binding.definition);
+        }
+        let definition = self.0.base.as_ref()?.collation_by_id(id)?;
+        let effective = self.lookup(&definition.qualified_name())?;
+        (effective.id() == Some(id)).then_some(effective)
+    }
 }
 
 #[cfg(test)]
@@ -99,13 +89,12 @@ mod lookup_tests {
 }
 
 impl CollationCatalog {
-    pub(in crate::context) fn install(&mut self, definition: Collation) {
+    pub(in crate::context) fn install(&mut self, mut definition: Collation) {
+        let id = CollationId::allocate();
+        definition.bind(id);
         self.0.insert(
             &definition.qualified_name(),
-            CollationBinding {
-                id: CollationId::allocate(),
-                definition,
-            },
+            CollationBinding { id, definition },
         );
     }
 
@@ -123,7 +112,7 @@ impl CollationCatalog {
         if let Some(binding) = self.0.get(name) {
             return binding.id;
         }
-        let id = CollationId::allocate();
+        let id = definition.id().expect("provider collation is bound");
         self.0.insert(
             name,
             CollationBinding {
@@ -204,10 +193,9 @@ mod removal_tests {
         let frozen = child(removed.freeze()).freeze();
         let map = &frozen.collations().unwrap().0;
         assert!(frozen.collation_definition(&key).is_none());
-        assert_eq!(
-            frozen.collation_definition(&copy),
-            Some(&binding.definition.copy_as(&copy))
-        );
+        let mut expected_copy = binding.definition.copy_as(&copy);
+        expected_copy.bind(before.get(&copy).unwrap().id);
+        assert_eq!(frozen.collation_definition(&copy), Some(&expected_copy));
         assert!(map.by_id(binding.id).is_none());
         let (retired, location) = map.deleted(&key).unwrap();
         let location = location.as_ref().unwrap();
@@ -260,6 +248,32 @@ mod rename_tests {
         names::FullName,
         test_helpers::{Masters, apply, collation_removal_context, schema_creation_child as child},
     };
+
+    #[test]
+    fn provider_identity_survives_materialization_and_reuse() {
+        let mut masters = Masters::new();
+        masters.add_collation("public", "probe", 6, "c");
+        let provider = masters.context().freeze();
+        let parent = child(provider.clone()).freeze();
+        let mut layer = child(parent.clone());
+        let old = FullName::with_schema("public", "probe");
+        let new = FullName::with_schema("dst", "probe");
+        let id = provider.collation_id(&old).unwrap();
+        let original = provider.collation_by_id(id).unwrap().clone();
+        assert_eq!(parent.collation_id(&old), Some(id));
+        let catalog = &mut layer.inner.catalog.collations;
+        assert_eq!(catalog.rename_for_schema(&old, &new), Ok(true));
+        catalog.install(original);
+        let moved = layer.freeze();
+        let descendant = child(moved.clone()).freeze();
+        for snapshot in [&moved, &descendant] {
+            assert_eq!(snapshot.collation_id(&new), Some(id));
+            assert_ne!(snapshot.collation_id(&old), Some(id));
+            assert_eq!(snapshot.collation_by_id(id).unwrap().qualified_name(), new);
+        }
+        assert_eq!(parent.collation_id(&old), Some(id));
+        assert!(parent.collation_id(&new).is_none());
+    }
 
     #[test]
     fn provider_rename_materializes_only_in_the_child() {
@@ -397,7 +411,9 @@ mod schema_rename_integration {
             let (key, value) = map.by_id(id).unwrap();
             assert_eq!(key, &to);
             assert_eq!(value.definition.qualified_name(), to);
-            assert_eq!(value.definition, binding.definition.copy_as(&to));
+            let mut expected = binding.definition.copy_as(&to);
+            expected.bind(id);
+            assert_eq!(value.definition, expected);
         }
         let member = OwnershipIdentity::named(ObjectKind::COLLATION, &old);
         assert_eq!(parent.extension_membership(&member), Some("bundle"));
@@ -418,7 +434,7 @@ mod schema_rename_integration {
                 catalog
                     .registered_dependents(schema)
                     .iter()
-                    .filter(|edge| edge.dependent().collation_name().is_some())
+                    .filter(|edge| edge.dependent().collation_id().is_some())
                     .count(),
                 count
             );

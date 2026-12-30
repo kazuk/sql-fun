@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use crate::{
     ast::ObjectKind,
+    catalog_objects::CollationId,
     context::{
-        ExtensionInfoRead, SchemaFileContext,
+        ConflictInfoRead, ExtensionInfoRead, SchemaFileContext,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -14,7 +15,7 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub struct DependentCollation(FullName);
+pub struct DependentCollation(CollationId);
 
 impl DependentCollation {
     pub fn drop_named(
@@ -22,16 +23,15 @@ impl DependentCollation {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        Self(name.clone()).remove(context, source)?;
-        context.clear_dependencies(&DependencyIdentity::collation(name));
+        let Some(id) = context.collation_id(name) else {
+            return Ok(());
+        };
+        Self(id).remove(context, source)?;
+        context.clear_dependencies(&DependencyIdentity::collation(id));
         Ok(())
     }
-    pub fn registration(name: &FullName, kind: DependencyKind) -> DependencyRegistration {
-        DependencyRegistration::new(
-            DependencyIdentity::collation(name),
-            kind,
-            Arc::new(Self(name.clone())),
-        )
+    pub fn registration(id: CollationId, kind: DependencyKind) -> DependencyRegistration {
+        DependencyRegistration::new(DependencyIdentity::collation(id), kind, Arc::new(Self(id)))
     }
 }
 
@@ -45,7 +45,13 @@ impl CatalogDependent for DependentCollation {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let member = OwnershipIdentity::named(ObjectKind::COLLATION, &self.0);
+        let Some(name) = context
+            .collation_by_id(self.0)
+            .map(|collation| collation.qualified_name())
+        else {
+            return Ok(());
+        };
+        let member = OwnershipIdentity::named(ObjectKind::COLLATION, &name);
         if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -55,7 +61,7 @@ impl CatalogDependent for DependentCollation {
             .inner
             .catalog
             .collations
-            .remove(&self.0, source.source_span());
+            .remove(&name, source.source_span());
         Ok(())
     }
 }
@@ -73,6 +79,75 @@ mod test_collation_removal {
         test_helpers,
         test_helpers::collation_removal_context,
     };
+
+    #[test]
+    fn moved_collation_keeps_dependencies_when_old_name_is_reused() -> testresult::TestResult {
+        let parent = test_helpers::apply(
+            collation_removal_context(),
+            "CREATE SCHEMA original;
+             CREATE COLLATION original.probe FROM pg_catalog.\"C\";
+             CREATE TABLE public.items (value text COLLATE original.probe);",
+        )?
+        .freeze();
+        let old = FullName::with_schema("original", "probe");
+        let new = FullName::with_schema("moved", "probe");
+        let original = parent.collation_id(&old).unwrap();
+        let moved = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "ALTER SCHEMA original RENAME TO moved;
+             CREATE SCHEMA original;
+             CREATE COLLATION original.probe FROM pg_catalog.\"C\";",
+        )?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        assert_eq!(moved.collation_id(&new), Some(original));
+        assert_ne!(moved.collation_id(&old), Some(original));
+        let moved = test_helpers::apply(moved, "DROP COLLATION original.probe RESTRICT;")?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        let restricted = test_helpers::apply(moved, "DROP COLLATION moved.probe RESTRICT;")?;
+        assert_eq!(restricted.problems().len(), 1);
+        let cascaded = test_helpers::apply(restricted, "DROP COLLATION moved.probe CASCADE;")?;
+        assert!(cascaded.collation_definition(&new).is_none());
+        assert_eq!(parent.collation_id(&old), Some(original));
+        Ok(())
+    }
+
+    #[test]
+    fn moved_composite_attribute_is_not_redirected_to_replacement() -> testresult::TestResult {
+        let parent = test_helpers::apply(
+            collation_removal_context(),
+            "CREATE SCHEMA original;
+             CREATE TYPE original.item AS (value text COLLATE public.locale_probe, keep integer);",
+        )?
+        .freeze();
+        let moved = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "ALTER SCHEMA original RENAME TO moved;
+             CREATE SCHEMA original;
+             CREATE TYPE original.item AS (value text, keep integer);
+             DROP COLLATION public.locale_probe CASCADE;",
+        )?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        let old = FullName::with_schema("original", "item");
+        let new = FullName::with_schema("moved", "item");
+        let names = |name| {
+            moved
+                .get_type_impl(name)
+                .unwrap()
+                .get_composite_type_columns()
+                .names()
+        };
+        assert_eq!(
+            names(&old),
+            [ColumnName::from("value"), ColumnName::from("keep")]
+        );
+        assert_eq!(names(&new), [ColumnName::from("keep")]);
+        assert!(
+            parent
+                .get_type_impl(&FullName::with_schema("original", "item"))
+                .is_some()
+        );
+        Ok(())
+    }
 
     #[test]
     fn extension_script_collation_is_protected_and_cascades_to_columns() -> testresult::TestResult {
@@ -98,7 +173,7 @@ mod test_collation_removal {
             project.dependency_targets(&test_helpers::extension_identity(&project, "locale_probe")),
             [
                 DependencyIdentity::Schema("public".into()),
-                DependencyIdentity::collation(&name)
+                DependencyIdentity::collation(project.collation_id(&name).unwrap())
             ]
         );
         let removed = test_helpers::apply(project, "DROP EXTENSION locale_probe CASCADE;")?;
@@ -142,7 +217,7 @@ mod test_collation_removal {
         let view = FullName::with_schema("public", "payload_view");
         let composite = FullName::with_schema("public", "data");
         let member = OwnershipIdentity::named(ObjectKind::COLLATION, &name);
-        let collation = DependencyIdentity::collation(&name);
+        let collation = DependencyIdentity::collation(parent.collation_id(&name).unwrap());
         let extension = test_helpers::extension_identity(&parent, "locale_probe");
         let table_id = parent.get_table_impl(&table).unwrap().id();
         let payload = DependencyIdentity::TableColumn(table_id, "payload".into());
@@ -251,8 +326,7 @@ mod test_collation_removal {
     #[test]
     fn table_alteration_rekeys_collation_dependencies() -> testresult::TestResult {
         let table = FullName::with_schema("public", "items");
-        let collation =
-            DependencyIdentity::collation(&FullName::with_schema("public", "locale_probe"));
+        let collation_name = FullName::with_schema("public", "locale_probe");
         let other = FullName::with_schema("other", "locale_probe");
         let parent = test_helpers::apply(
             collation_removal_context(),
@@ -260,6 +334,8 @@ mod test_collation_removal {
                      payload text COLLATE public.locale_probe);",
         )?
         .freeze();
+        let collation =
+            DependencyIdentity::collation(parent.collation_id(&collation_name).unwrap());
         let table_id = parent.get_table_impl(&table).unwrap().id();
         let payload = DependencyIdentity::TableColumn(table_id, "payload".into());
         let default = DependencyIdentity::ColumnDefault(table_id, "keep".into());
@@ -272,7 +348,7 @@ mod test_collation_removal {
         assert!(altered.problems().is_empty(), "{:?}", altered.problems());
         let renamed = DependencyIdentity::TableColumn(table_id, "renamed".into());
         let added = DependencyIdentity::TableColumn(table_id, "added".into());
-        let other_collation = DependencyIdentity::collation(&other);
+        let other_collation = DependencyIdentity::collation(altered.collation_id(&other).unwrap());
         assert!(altered.dependency_targets(&payload).is_empty());
         assert_eq!(
             altered.dependency_targets(&renamed),
@@ -308,7 +384,6 @@ mod test_collation_removal {
     fn extension_drop_handles_view_default_without_removing_view() -> testresult::TestResult {
         let view = FullName::with_schema("public", "payload_view");
         let other = FullName::with_schema("other", "locale_probe");
-        let other_collation = DependencyIdentity::collation(&other);
         // The default alone blocks RESTRICT. CASCADE can apply the existing
         // per-column default action while leaving the view definition in place.
         let with_default = test_helpers::apply(
@@ -325,6 +400,8 @@ mod test_collation_removal {
             with_default.problems()
         );
         let with_default = with_default.freeze();
+        let other_collation =
+            DependencyIdentity::collation(with_default.collation_id(&other).unwrap());
         let view_id = with_default.get_view_impl(&view).unwrap().id();
         let view_default = DependencyIdentity::ViewColumnDefault(view_id, "value".into());
         let restricted = test_helpers::apply(

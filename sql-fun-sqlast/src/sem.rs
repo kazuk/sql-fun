@@ -217,7 +217,8 @@ pub use self::{
     create_language::{CreateLanguage, LanguageDefinition},
     create_operator::{
         AlterOperator, CascadeRemoval, CascadeTarget, CreateOperator, DropOperator,
-        DropOperatorTarget, EstimatorSetting, OperatorIdentity, OperatorLinks, OperatorOperands,
+        DropOperatorTarget, EstimatorSetting, OperatorId, OperatorIdentity, OperatorLinks,
+        OperatorOperands,
     },
     create_operator_class::{ClassFailure, CreateOperatorClass},
     create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity, RuleReferences},
@@ -292,7 +293,7 @@ pub use self::{
     object_info::Kind,
     operator_family::{
         AlterOperatorFamily, CreateOperatorFamily, DropOperatorFamily, OperatorFamily,
-        OperatorFamilyKey, OperatorFamilyMember,
+        OperatorFamilyId, OperatorFamilyKey, OperatorFamilyMember,
     },
     operators::{
         BinaryOperatorDefinition, OperatorDefinition, OperatorKind, UnaryOperatorDefinition,

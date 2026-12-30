@@ -21,12 +21,50 @@ use crate::{
     },
 };
 
+/// Identity of one operator declaration.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OperatorId(u64);
+
+impl OperatorId {
+    pub(crate) fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("operator identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(id) => return Self(id),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Exact PostgreSQL operator signature in its creation namespace.
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct OperatorIdentity {
     name: OperatorName,
     left: Option<TypeReference>,
     right: TypeReference,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<OperatorId>,
+}
+
+impl PartialEq for OperatorIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        // Signature indexes compare names and operand types; dependency edges use `id`.
+        self.name == other.name && self.left == other.left && self.right == other.right
+    }
+}
+
+impl Eq for OperatorIdentity {}
+
+impl std::hash::Hash for OperatorIdentity {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&(&self.name, &self.left, &self.right), state);
+    }
 }
 
 /// Borrowed operand types of an exact PostgreSQL operator overload.
@@ -112,7 +150,12 @@ impl OperatorIdentity {
         left: Option<TypeReference>,
         right: TypeReference,
     ) -> Self {
-        Self { name, left, right }
+        Self {
+            name,
+            left,
+            right,
+            id: None,
+        }
     }
 
     pub(crate) fn builtin_settings<'a>(
@@ -147,7 +190,26 @@ impl OperatorIdentity {
             name: name.clone(),
             left: left.cloned(),
             right: right.clone(),
+            id: None,
         }
+    }
+
+    pub(crate) const fn id(&self) -> Option<OperatorId> {
+        self.id
+    }
+
+    pub(crate) fn bind_in(
+        mut self,
+        context: &(impl crate::context::BaseParseContext + ?Sized),
+    ) -> Self {
+        self.id = context.operator_id(&self);
+        self
+    }
+
+    pub(crate) fn renamed(&self, name: &OperatorName) -> Self {
+        let mut identity = self.clone();
+        identity.name = name.clone();
+        identity
     }
 
     pub(crate) fn dependents<'a>(
@@ -186,12 +248,14 @@ impl OperatorIdentity {
                 name,
                 left: Some(self.right.clone()),
                 right: self.left.clone().unwrap_or_else(|| self.right.clone()),
+                id: None,
             }
         } else {
             Self {
                 name,
                 left: self.left.clone(),
                 right: self.right.clone(),
+                id: None,
             }
         }
     }
@@ -498,6 +562,7 @@ impl<C: ParseContext> Declaration<'_, C> {
                 name: OperatorName::from_full_name(&name),
                 left,
                 right,
+                id: None,
             })
         } else {
             None
@@ -874,6 +939,7 @@ mod test_operator_declarations {
             name: OperatorName::from_parts(Some("public"), "@#@#"),
             left: Some(PgBuiltInType::int4()),
             right: PgBuiltInType::int4(),
+            id: None,
         };
         assert!(context.operator_links(&shell).is_some());
         assert!(
@@ -951,6 +1017,7 @@ mod test_operator_declarations {
             name: OperatorName::from_parts(Some("public"), "@#@#"),
             left: Some(PgBuiltInType::int4()),
             right: PgBuiltInType::int4(),
+            id: None,
         };
         assert!(
             result
@@ -987,6 +1054,7 @@ mod test_operator_declarations {
             name: OperatorName::from_parts(Some("public"), "@#@#"),
             left: Some(PgBuiltInType::int4()),
             right: PgBuiltInType::int4(),
+            id: None,
         };
         assert!(context.operator_links(&shell).is_none());
         assert!(

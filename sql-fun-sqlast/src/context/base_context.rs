@@ -34,18 +34,19 @@ use crate::{
         TextSearchTemplateDeletion, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate,
         operator_family_info::RegistrationIndex,
+        operator_info::OperatorIdentities,
         ownership::ConfiguredRoles,
         type_info::{GeneratedArrayNames, TypeMap},
     },
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, ConflictArbiterInference, ConversionId,
-        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorFamilyKey,
-        OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition,
-        PhysicalTypeLayout, SourcePathWithSpan, TextSearchParserId, TextSearchTemplateId,
-        TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition, TypeReference,
-        TypeStorage, ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
-        infer_from_catalog, load_operator_families,
+        DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind, OperatorClassId,
+        OperatorFamilyId, OperatorFamilyKey, OperatorId, OperatorIdentity, OperatorLinks,
+        OverloadVariant, OwnedObjectDefinition, PhysicalTypeLayout, SourcePathWithSpan,
+        TextSearchParserId, TextSearchTemplateId, TriggerIdentity, TypeCategory as SemTypeCategory,
+        TypeDefinition, TypeReference, TypeStorage, ViewDeleteSupport, ViewInsertSupport,
+        ViewMergeSupport, ViewUpdateSupport, infer_from_catalog, load_operator_families,
         lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, model_definitions,
     },
@@ -68,6 +69,7 @@ pub struct BaseContext {
     binary_operators: TrieMap<Operator>,
     left_unary_operators: TrieMap<Operator>,
     right_unary_operators: TrieMap<Operator>,
+    operator_ids: OperatorIdentities,
     search_path: Vec<SchemaName>,
     functions: PgBuiltInFunctions,
     masters: ConflictMasters,
@@ -310,6 +312,19 @@ impl BaseContext {
             PgBuiltinOperators::load_left_unary(paths.left_unary_operators()?, &types)?;
         let right_unary_operators =
             PgBuiltinOperators::load_right_unary(paths.right_unary_operators()?, &types)?;
+        let mut operator_ids = OperatorIdentities::default();
+        for map in [&binary_operators, &right_unary_operators] {
+            for (key, group) in map.iter() {
+                let Some(name) = OperatorName::from_catalog_key(&key) else {
+                    continue;
+                };
+                group.visit_operands(|left, right| {
+                    if let Some(right) = right {
+                        operator_ids.insert(OperatorIdentity::bound(&name, left, right));
+                    }
+                });
+            }
+        }
         let masters = if Dialect::from(metadata) == Dialect::sqlite() {
             ConflictMasters::sqlite()
         } else {
@@ -326,7 +341,13 @@ impl BaseContext {
 
         let mut operator_families = OperatorFamilyCatalog::default();
         let mut registration_index = RegistrationIndex::default();
-        for family in family_seeds.into_values() {
+        for mut family in family_seeds.into_values() {
+            let method = family.key().method().to_owned();
+            family.bind_classes(&|name| {
+                masters
+                    .operator_class(name, &method)
+                    .and_then(OperatorClass::id)
+            });
             registration_index.insert(&family);
             operator_families.store(family);
         }
@@ -381,6 +402,7 @@ impl BaseContext {
             binary_operators,
             left_unary_operators,
             right_unary_operators,
+            operator_ids,
             search_path,
         })
     }
@@ -656,6 +678,13 @@ impl BaseContext {
 }
 
 impl OperatorInfoRead for BaseContext {
+    fn operator_id(&self, identity: &OperatorIdentity) -> Option<OperatorId> {
+        self.operator_ids.id(&self.bind_operator_identity(identity))
+    }
+
+    fn operator_by_id(&self, id: OperatorId) -> Option<OperatorIdentity> {
+        self.operator_ids.signature(id)
+    }
     fn operator_is_system_required(&self, identity: &OperatorIdentity) -> bool {
         self.bind_operator_identity(identity)
             .exists_in(|bound| self.exact_operator(bound))
@@ -835,6 +864,14 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
         self.masters.operator_class(name, method)
     }
 
+    fn operator_class_id(&self, name: &FullName, method: &str) -> Option<OperatorClassId> {
+        self.masters.operator_class(name, method)?.id()
+    }
+
+    fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClass> {
+        self.masters.operator_class_by_id(id)
+    }
+
     fn operator_class_defaults(&self, method: &str, input: &TypeReference) -> Vec<&OperatorClass> {
         let nominal = match input {
             TypeReference::Bound(bound) => {
@@ -854,6 +891,14 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
 
     fn operator_family(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
         self.operator_families.get(key)
+    }
+
+    fn operator_family_id(&self, key: &OperatorFamilyKey) -> Option<OperatorFamilyId> {
+        self.operator_families.id(key)
+    }
+
+    fn operator_family_by_id(&self, id: OperatorFamilyId) -> Option<&OperatorFamily> {
+        self.operator_families.by_id(id)
     }
 
     fn operator_class_for_family_type(
@@ -975,6 +1020,9 @@ impl crate::context::ConflictInfoRead for BaseContext {
     }
     fn collation_definition(&self, name: &FullName) -> Option<&Collation> {
         self.masters.qualified_collation(name)
+    }
+    fn collation_by_id(&self, id: crate::catalog_objects::CollationId) -> Option<&Collation> {
+        self.masters.collation_by_id(id)
     }
     fn operator_class_definition(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.masters.operator_class(name, method)

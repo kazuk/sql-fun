@@ -45,6 +45,8 @@ pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
 #[cfg(test)]
 pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};
 
+#[cfg(test)]
+pub(crate) use self::operator_info::OperatorIdentities;
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},

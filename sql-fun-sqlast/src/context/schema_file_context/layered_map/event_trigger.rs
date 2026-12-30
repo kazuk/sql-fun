@@ -1,6 +1,6 @@
 //! Keep event trigger storage identity independent of name-based SQL ownership.
 use crate::{
-    catalog_objects::EventTrigger,
+    catalog_objects::{EventTrigger, EventTriggerId},
     context::{
         FrozenBaseContext,
         schema_file_context::layered_map::{
@@ -12,31 +12,11 @@ use crate::{
         SourcePathWithSpan,
     },
 };
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 struct EventTriggerBinding {
     id: EventTriggerId,
     definition: EventTrigger,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub(in crate::context) struct EventTriggerId(u64);
-
-impl EventTriggerId {
-    fn allocate() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut current = NEXT.load(Ordering::Relaxed);
-        loop {
-            let next = current
-                .checked_add(1)
-                .expect("event trigger identity counter exhausted");
-            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
-                Err(observed) => current = observed,
-            }
-        }
-    }
 }
 
 impl Definition<String> for EventTriggerBinding {
@@ -73,14 +53,25 @@ impl EventTriggerCatalog {
         Some(&self.0.get(&name.to_owned())?.definition)
     }
 
-    pub(crate) fn register(&mut self, name: &str, definition: &EventTrigger) {
+    pub(crate) fn id(&self, name: &str) -> Option<EventTriggerId> {
+        Some(self.0.get(&name.to_owned())?.id)
+    }
+
+    pub(crate) fn by_id(&self, id: EventTriggerId) -> Option<(&str, &EventTrigger)> {
+        let (name, binding) = self.0.by_id(id)?;
+        Some((name.as_str(), &binding.definition))
+    }
+
+    pub(crate) fn register(&mut self, name: &str, definition: &EventTrigger) -> EventTriggerId {
+        let id = EventTriggerId::allocate();
         self.0.insert(
             &name.to_owned(),
             EventTriggerBinding {
-                id: EventTriggerId::allocate(),
+                id,
                 definition: definition.clone(),
             },
         );
+        id
     }
 
     pub(crate) fn apply_change(

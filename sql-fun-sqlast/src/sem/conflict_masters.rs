@@ -294,7 +294,7 @@ impl DatabaseCollation {
     }
 }
 
-/// Identity of one SQL-defined operator class creation.
+/// Identity of one operator class declaration in a catalog lineage.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OperatorClassId(u64);
 

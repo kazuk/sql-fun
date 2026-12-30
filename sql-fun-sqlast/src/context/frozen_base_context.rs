@@ -515,6 +515,9 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::ConflictInfoRead for $context {
+            fn collation_by_id(&self, id: crate::catalog_objects::CollationId) -> Option<&crate::catalog_objects::Collation> {
+                self.$catalog().collation_by_id(id)
+            }
             fn database_collation(&self) -> Option<&crate::sem::DatabaseCollation> {
                 self.$catalog().database_collation()
             }
@@ -603,6 +606,17 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::OperatorInfoRead for $context {
+            fn operator_id(&self, identity: &crate::sem::OperatorIdentity) -> Option<crate::sem::OperatorId> {
+                self.$catalog().operator_id(identity)
+            }
+
+            fn operator_by_id(&self, id: crate::sem::OperatorId) -> Option<crate::sem::OperatorIdentity> {
+                self.$catalog().operator_by_id(id)
+            }
+
+            fn operator_id_is_system_required(&self, id: crate::sem::OperatorId) -> bool {
+                self.$catalog().operator_id_is_system_required(id)
+            }
             fn operator_is_system_required(&self, identity: &crate::sem::OperatorIdentity) -> bool {
                 self.$catalog().operator_is_system_required(identity)
             }
@@ -818,6 +832,13 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::EventTriggerInfoRead for $context {
+            fn event_trigger_id(&self, name: &str) -> Option<crate::catalog_objects::EventTriggerId> {
+                self.$catalog().event_trigger_id(name)
+            }
+
+            fn event_trigger_by_id(&self, id: crate::catalog_objects::EventTriggerId) -> Option<(&str, &EventTrigger)> {
+                self.$catalog().event_trigger_by_id(id)
+            }
             fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {
                 self.$catalog().event_trigger(name)
             }
@@ -904,6 +925,14 @@ macro_rules! forward_catalog_reads {
                 key: &crate::sem::OperatorFamilyKey,
             ) -> Option<&crate::catalog_objects::OperatorFamily> {
                 self.$catalog().operator_family(key)
+            }
+
+            fn operator_family_id(&self, key: &crate::sem::OperatorFamilyKey) -> Option<crate::sem::OperatorFamilyId> {
+                self.$catalog().operator_family_id(key)
+            }
+
+            fn operator_family_by_id(&self, id: crate::sem::OperatorFamilyId) -> Option<&crate::catalog_objects::OperatorFamily> {
+                self.$catalog().operator_family_by_id(id)
             }
         }
 

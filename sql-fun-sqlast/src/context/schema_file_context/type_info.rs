@@ -29,10 +29,10 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub(super) struct CompositeAttribute(FullName, ColumnName);
+pub(super) struct CompositeAttribute(TypeId, ColumnName);
 
 impl CompositeAttribute {
-    pub(super) const fn new(relation: FullName, name: ColumnName) -> Self {
+    pub(super) const fn new(relation: TypeId, name: ColumnName) -> Self {
         Self(relation, name)
     }
 }
@@ -47,14 +47,15 @@ impl CatalogDependent for CompositeAttribute {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if source.removes_relation(&self.0) {
+        if source.removes_composite_relation(self.0) {
             return Ok(());
         }
         let catalog = &mut context.inner.catalog;
-        if let Some(entry) = catalog.get_type_impl(&self.0)
+        if let Some((name, entry)) = catalog.type_declaration_impl(self.0)
             && let Some(definition) = entry.without_attribute(&self.1)
         {
-            catalog.store_type_definition(&self.0, definition);
+            let name = name.clone();
+            catalog.store_type_definition(&name, definition);
         } else {
             return AnalysisError::raise_unexpected_input("dependent composite type is missing");
         }
@@ -723,7 +724,6 @@ impl TypeInfoWrite for SchemaFileContext {
                 .insert(&new.to_string(), Kind::composite_type());
         }
         catalog.rename_extension_member(kind, old, new);
-        catalog.rename_declared_type_dependencies(old, new, &definition);
         updates.commit(catalog);
         Ok(())
     }

@@ -87,6 +87,7 @@ pub struct TestContext<Constraints> {
     metadata: Option<::sql_fun_core::SqlFunMetadata>,
     cast_declarations: HashMap<TypeReference, HashMap<TypeReference, Cast>>,
     operator_op_results: HashMap<(OperatorName, OperatorKind), Option<Operator>>,
+    operator_ids: crate::context::OperatorIdentities,
     search_path: Vec<SchemaName>,
     type_definitions: HashMap<FullName, Type>,
     forbid_type_enumeration: bool,
@@ -543,6 +544,14 @@ impl TestParseContext {
                 name.replace_schema(&SchemaName::from("pg_catalog"))
             };
             let name = OperatorName::from_full_name(&name);
+            if let Some(group) = &result {
+                group.visit_operands(|left, right| {
+                    if let Some(right) = right {
+                        self.operator_ids
+                            .insert(OperatorIdentity::bound(&name, left, right));
+                    }
+                });
+            }
             self.operator_op_results
                 .insert((name, kind), result.clone());
         }
@@ -572,6 +581,17 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> OperatorInfoRead for TestContext<Constraints> {
+    fn operator_id(&self, identity: &OperatorIdentity) -> Option<crate::sem::OperatorId> {
+        identity
+            .exists_in(|bound| self.get_operator_op(bound.name(), bound.kind()))
+            .then(|| self.operator_ids.id(identity))
+            .flatten()
+    }
+
+    fn operator_by_id(&self, id: crate::sem::OperatorId) -> Option<OperatorIdentity> {
+        let identity = self.operator_ids.signature(id)?;
+        (self.operator_id(&identity) == Some(id)).then_some(identity)
+    }
     fn get_operator_op(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator> {
         self.operator_op_results
             .get(&(name.clone(), kind))?
@@ -653,6 +673,18 @@ impl DiagnosticContext for TestParseContext {
 impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constraints> {
     fn master_operator_class(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.masters.as_ref()?.operator_class(name, method)
+    }
+
+    fn operator_class_id(
+        &self,
+        name: &FullName,
+        method: &str,
+    ) -> Option<crate::sem::OperatorClassId> {
+        self.masters.as_ref()?.operator_class(name, method)?.id()
+    }
+
+    fn operator_class_by_id(&self, id: crate::sem::OperatorClassId) -> Option<&OperatorClass> {
+        self.masters.as_ref()?.operator_class_by_id(id)
     }
 
     fn operator_registrations(&self, _: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {
@@ -869,6 +901,16 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constraints> {
+    fn event_trigger_id(&self, name: &str) -> Option<crate::catalog_objects::EventTriggerId> {
+        self.event_triggers.id(name)
+    }
+
+    fn event_trigger_by_id(
+        &self,
+        id: crate::catalog_objects::EventTriggerId,
+    ) -> Option<(&str, &EventTrigger)> {
+        self.event_triggers.by_id(id)
+    }
     fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {
         self.event_triggers.get(name)
     }
@@ -1412,6 +1454,7 @@ impl ParseContext for TestParseContext {
             metadata: self.metadata,
             cast_declarations: self.cast_declarations,
             operator_op_results: self.operator_op_results,
+            operator_ids: self.operator_ids,
             search_path: self.search_path,
             type_definitions: self.type_definitions,
             forbid_type_enumeration: self.forbid_type_enumeration,

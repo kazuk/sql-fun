@@ -2185,7 +2185,7 @@ impl Table {
                         | DependencyIdentity::View(_)
                         | DependencyIdentity::TableColumn(..)
                         | DependencyIdentity::ViewColumn(..)
-                        | DependencyIdentity::Column(..)
+                        | DependencyIdentity::CompositeColumn(..)
                 ) {
                     edges.push(DependencyEdge::normal(binding.identity(), target));
                 }

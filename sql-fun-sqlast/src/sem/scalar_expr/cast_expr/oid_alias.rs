@@ -36,7 +36,7 @@ pub(super) enum CatalogReference {
     Routine(Arc<OwnershipIdentity>),
     Type(TypeReference),
     Operator(Arc<OperatorIdentity>),
-    Collation(Arc<FullName>),
+    Collation(Arc<FullName>, Option<crate::catalog_objects::CollationId>),
     Namespace(Arc<FullName>),
     Role(Arc<FullName>),
     Database(Arc<FullName>),
@@ -67,8 +67,8 @@ impl CatalogReference {
                 visitor.operator_overload(identity);
                 Ok(())
             }
-            Self::Collation(name) => {
-                visitor.schema_collation(name);
+            Self::Collation(name, id) => {
+                visitor.schema_collation(name, *id);
                 Ok(())
             }
             Self::Namespace(name) => visitor.schema_namespace(name),
@@ -421,7 +421,10 @@ impl OidAliasBinding {
                 .lookup_collation(&name)
                 .resolved_name()
                 .cloned()
-                .map(|name| CatalogReference::Collation(Arc::new(name))),
+                .map(|name| {
+                    let id = context.collation_id(&name);
+                    CatalogReference::Collation(Arc::new(name), id)
+                }),
             OidAliasKind::Namespace => context
                 .schema_definition(local)
                 .map(|_| CatalogReference::Namespace(Arc::new(name))),
@@ -1275,7 +1278,11 @@ mod test_oid_alias_binding {
     }
 
     impl SemanticVisitor for References {
-        fn schema_collation(&mut self, name: &FullName) {
+        fn schema_collation(
+            &mut self,
+            name: &FullName,
+            _id: Option<crate::catalog_objects::CollationId>,
+        ) {
             self.collations.push(name.clone());
         }
 

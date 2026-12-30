@@ -437,21 +437,23 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
                 let [entry] = entries.as_slice() else {
                     return None;
                 };
-                Some(OperatorIdentity::bound(
-                    entry.declaration_name()?,
-                    Some(entry.left_arg_type()),
-                    entry.right_arg_type(),
-                ))
+                Some(
+                    OperatorIdentity::bound(
+                        entry.declaration_name()?,
+                        Some(entry.left_arg_type()),
+                        entry.right_arg_type(),
+                    )
+                    .bind_in(self.0),
+                )
             }
             (None, Some(OperatorDefinition::RightUnary(entries))) => {
                 let [entry] = entries.as_slice() else {
                     return None;
                 };
-                Some(OperatorIdentity::bound(
-                    entry.declaration_name()?,
-                    None,
-                    entry.arg_type(),
-                ))
+                Some(
+                    OperatorIdentity::bound(entry.declaration_name()?, None, entry.arg_type())
+                        .bind_in(self.0),
+                )
             }
             _ => None,
         }
@@ -552,9 +554,6 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         if let Some(class) = class {
             let definition = match class {
                 DependencyIdentity::BoundOperatorClass(id) => self.0.operator_class_by_id(*id),
-                DependencyIdentity::OperatorClass(name, method) => {
-                    self.0.master_operator_class(name, method)
-                }
                 _ => None,
             }?;
             let key = OperatorFamilyKey::new(definition.family().qualified_name(), method);

@@ -169,7 +169,10 @@ impl EventTriggerChange {
         behavior: DropDependencyBehavior,
         context: &impl ParseContext,
     ) -> Result<Option<TriggerProblem>, AnalysisError> {
-        let root = event_trigger_removal(self.name());
+        let id = context
+            .event_trigger_id(self.name())
+            .expect("resolved event trigger");
+        let root = event_trigger_removal(id);
         let plan = DependencyDropAnalysis::default().resolve_registered_roots(
             context,
             vec![root],

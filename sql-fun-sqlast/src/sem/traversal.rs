@@ -59,7 +59,12 @@ pub(crate) trait SemanticVisitor {
     }
 
     /// Canonical collation bound by a stored expression.
-    fn schema_collation(&mut self, _name: &FullName) {}
+    fn schema_collation(
+        &mut self,
+        _name: &FullName,
+        _id: Option<crate::catalog_objects::CollationId>,
+    ) {
+    }
 
     /// Namespace bound by a catalog-object reference.
     fn schema_namespace(&mut self, _name: &FullName) -> Result<(), AnalysisError> {

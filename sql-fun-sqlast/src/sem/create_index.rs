@@ -144,15 +144,12 @@ impl IndexOperatorClass {
         Box::new(Self::Default(class.qualified_name(), class.id()))
     }
 
-    fn dependency(&self, method: &str) -> Option<DependencyIdentity> {
+    fn dependency(&self, _method: &str) -> Option<DependencyIdentity> {
         match self {
             Self::Explicit(_, Some(id)) | Self::Default(_, Some(id)) => {
                 Some(DependencyIdentity::BoundOperatorClass(*id))
             }
-            _ => Some(DependencyIdentity::OperatorClass(
-                self.resolved_name()?.clone(),
-                method.to_owned(),
-            )),
+            _ => None,
         }
     }
 
@@ -170,6 +167,7 @@ pub struct IndexElementWithOrder {
     element: IndexElement,
     operator_class: Option<Box<IndexOperatorClass>>,
     collation: Option<Box<CatalogNameLookup>>,
+    collation_id: Option<crate::catalog_objects::CollationId>,
     nulls_first: Option<bool>,
     options: IVec<IndexStorageParameter>,
     col_name: Option<String>,
@@ -180,6 +178,9 @@ impl IndexElementWithOrder {
     /// Explicit collation and its lookup outcome.
     pub fn collation(&self) -> Option<&CatalogNameLookup> {
         self.collation.as_deref()
+    }
+    pub(crate) const fn collation_id(&self) -> Option<crate::catalog_objects::CollationId> {
+        self.collation_id
     }
     /// Explicit null placement, if given.
     pub const fn nulls_first(&self) -> Option<bool> {
@@ -216,6 +217,7 @@ impl IndexElementWithOrder {
             element: element.clone(),
             operator_class: None,
             collation: None,
+            collation_id: None,
             nulls_first: None,
             options: IVec::default(),
             col_name: col_name.clone(),

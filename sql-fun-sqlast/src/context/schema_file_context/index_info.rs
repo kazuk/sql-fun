@@ -603,8 +603,10 @@ struct IndexReferences<'a> {
 
 impl IndexReferences<'_> {
     fn register_operator_reference(&mut self, identity: &OperatorIdentity) {
-        if !self.context.operator_is_system_required(identity) {
-            self.external.push(DependencyIdentity::operator(identity));
+        if let Some(id) = identity.id()
+            && !self.context.operator_id_is_system_required(id)
+        {
+            self.external.push(DependencyIdentity::operator(id));
         }
     }
 }

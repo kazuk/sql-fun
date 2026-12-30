@@ -4,6 +4,27 @@ use crate::{
     sem::{EventTriggerDefinition, EventTriggerEvent, EventTriggerMode, OwnerSpecification},
 };
 
+/// Identity of one event trigger declaration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct EventTriggerId(u64);
+
+impl EventTriggerId {
+    pub(crate) fn allocate() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("event trigger identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(id) => return Self(id),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// An event trigger installed in the database.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventTrigger {

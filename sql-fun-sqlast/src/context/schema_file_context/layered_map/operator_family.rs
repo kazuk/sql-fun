@@ -6,9 +6,8 @@ use crate::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
     },
-    sem::{OperatorFamilyKey, SourcePathWithSpan},
+    sem::{OperatorFamilyId, OperatorFamilyKey, SourcePathWithSpan},
 };
-use std::sync::atomic::{AtomicU64, Ordering};
 
 fn storage_key(key: &OperatorFamilyKey) -> String {
     let mut encoded = String::new();
@@ -44,25 +43,6 @@ mod test_storage_key {
         for left in &keys {
             for right in &keys {
                 assert_eq!(storage_key(left) == storage_key(right), left == right);
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct OperatorFamilyId(u64);
-
-impl OperatorFamilyId {
-    fn allocate() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut current = NEXT.load(Ordering::Relaxed);
-        loop {
-            let next = current
-                .checked_add(1)
-                .expect("operator family identity counter exhausted");
-            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(previous) => return Self(previous),
-                Err(observed) => current = observed,
             }
         }
     }
@@ -107,6 +87,12 @@ impl OperatorFamilyCatalog {
     }
     pub(in crate::context) fn get(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
         Some(&self.0.get(&storage_key(key))?.family)
+    }
+    pub(in crate::context) fn id(&self, key: &OperatorFamilyKey) -> Option<OperatorFamilyId> {
+        Some(self.0.get(&storage_key(key))?.id)
+    }
+    pub(in crate::context) fn by_id(&self, id: OperatorFamilyId) -> Option<&OperatorFamily> {
+        Some(&self.0.by_id(id)?.1.family)
     }
     pub(in crate::context) fn local(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
         Some(&self.0.slots.get(&storage_key(key))?.live()?.family)
@@ -157,16 +143,16 @@ impl OperatorFamilyCatalog {
 
 #[cfg(test)]
 impl OperatorFamilyCatalog {
-    pub(in crate::context) fn checked_id(&self, key: &OperatorFamilyKey) -> u64 {
+    pub(in crate::context) fn checked_id(&self, key: &OperatorFamilyKey) -> OperatorFamilyId {
         let encoded = storage_key(key);
         let binding = self.0.get(&encoded).unwrap();
         assert_eq!(binding.family.key(), key);
         assert_eq!(self.0.by_id(binding.id).unwrap().0, &encoded);
-        binding.id.0
+        binding.id
     }
 
-    pub(in crate::context) fn has_id(&self, id: u64) -> bool {
-        self.0.by_id(OperatorFamilyId(id)).is_some()
+    pub(in crate::context) fn has_id(&self, id: OperatorFamilyId) -> bool {
+        self.0.by_id(id).is_some()
     }
 
     pub(in crate::context) fn assert_deleted(
@@ -180,6 +166,6 @@ impl OperatorFamilyCatalog {
         assert_eq!(location.source_path(), source.source_path());
         assert_eq!(location.span(), source.span());
         assert_eq!(&removed.family, original);
-        assert!(!self.has_id(removed.id.0));
+        assert!(!self.has_id(removed.id));
     }
 }

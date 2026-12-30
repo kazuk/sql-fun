@@ -1,5 +1,5 @@
 use crate::{
-    catalog_objects::EventTrigger,
+    catalog_objects::{EventTrigger, EventTriggerId},
     sem::{AnalysisError, EventTriggerChange, EventTriggerDefinition},
 };
 
@@ -7,6 +7,16 @@ use crate::{
 pub trait EventTriggerInfoRead {
     /// Return the definition visible in this catalog layer.
     fn event_trigger(&self, _name: &str) -> Option<&EventTrigger> {
+        None
+    }
+
+    /// Resolve the declaration identity of an event trigger.
+    fn event_trigger_id(&self, _name: &str) -> Option<EventTriggerId> {
+        None
+    }
+
+    /// Read the current name and definition for an event trigger identity.
+    fn event_trigger_by_id(&self, _id: EventTriggerId) -> Option<(&str, &EventTrigger)> {
         None
     }
 }

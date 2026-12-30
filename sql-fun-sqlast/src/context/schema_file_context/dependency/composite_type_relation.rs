@@ -35,7 +35,8 @@ impl CatalogDependent for CompositeTypeRelation {
         let name = name.clone();
         let columns = definition.get_composite_type_columns();
         for (column, _) in columns.named_types() {
-            catalog.clear_dependencies(&DependencyIdentity::Column(name.clone(), column.clone()));
+            catalog
+                .clear_dependencies(&DependencyIdentity::CompositeColumn(self.0, column.clone()));
         }
         catalog.renamed_relations.insert(name);
         Ok(())

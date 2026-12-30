@@ -39,9 +39,9 @@ pub(crate) use self::{
 pub use self::{
     access_method::AccessMethod,
     cast::Cast,
-    collation::Collation,
+    collation::{Collation, CollationId},
     conversion::Conversion,
-    event_trigger::EventTrigger,
+    event_trigger::{EventTrigger, EventTriggerId},
     extension::Extension,
     foreign_data_wrapper::ForeignDataWrapper,
     foreign_server::ForeignServer,

@@ -1,5 +1,6 @@
 use crate::{
     ast::Dialect,
+    catalog_objects::CollationId,
     context::ParseContext,
     names::FullName,
     sem::{
@@ -12,6 +13,8 @@ use crate::{
 pub struct DeclarationCollation {
     lookup: Option<Box<CatalogNameLookup>>,
     outcome: DeclarationCollationOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<CollationId>,
 }
 
 #[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -31,6 +34,10 @@ impl DeclarationCollation {
         self.lookup()?.resolved_name()
     }
 
+    pub(crate) const fn id(&self) -> Option<CollationId> {
+        self.id
+    }
+
     /// Compare declarations of the same type, including its inherited domain collation.
     pub(crate) fn matches_effective(
         &self,
@@ -39,7 +46,12 @@ impl DeclarationCollation {
         context: &impl ParseContext,
     ) -> bool {
         let explicit = match (self.explicit_name(), other.explicit_name()) {
-            (Some(left), Some(right)) => return left == right,
+            (Some(left), Some(right)) => {
+                return match (self.id, other.id) {
+                    (Some(left), Some(right)) => left == right,
+                    _ => left == right,
+                };
+            }
             (None, None) => return true,
             (Some(name), None) | (None, Some(name)) => name,
         };
@@ -64,6 +76,7 @@ impl DeclarationCollation {
         static OMITTED: DeclarationCollation = DeclarationCollation {
             lookup: None,
             outcome: DeclarationCollationOutcome::Omitted,
+            id: None,
         };
         &OMITTED
     }
@@ -91,6 +104,9 @@ impl DeclarationCollation {
         Self {
             lookup: lookup.map(|lookup| Box::new(lookup.clone())),
             outcome,
+            id: lookup
+                .and_then(CatalogNameLookup::resolved_name)
+                .and_then(|name| context.collation_id(name)),
         }
     }
 }
@@ -462,5 +478,5 @@ impl DeclarationCollation {
 crate::sem::definition::definition_struct!(DeclarationCollation {
     plain: [],
     nested: [lookup],
-    analysis: [outcome],
+    analysis: [outcome, id],
 });

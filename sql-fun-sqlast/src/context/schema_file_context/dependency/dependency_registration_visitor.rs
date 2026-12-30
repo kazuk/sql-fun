@@ -121,12 +121,20 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
         Ok(())
     }
 
-    fn schema_collation(&mut self, name: &FullName) {
-        self.targets.insert(DependencyIdentity::collation(name));
+    fn schema_collation(
+        &mut self,
+        _name: &FullName,
+        id: Option<crate::catalog_objects::CollationId>,
+    ) {
+        if let Some(id) = id {
+            self.targets.insert(DependencyIdentity::collation(id));
+        }
     }
 
     fn operator_overload(&mut self, operator: &OperatorIdentity) {
-        self.targets.insert(DependencyIdentity::operator(operator));
+        if let Some(id) = operator.id() {
+            self.targets.insert(DependencyIdentity::operator(id));
+        }
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
@@ -160,7 +168,7 @@ impl SchemaCatalog {
             (_, Some(composite)) if composite.get_member(member.as_str()).is_some() => {
                 Some(match self.get_view_impl(name) {
                     Some(view) => DependencyIdentity::ViewColumn(view.id(), member.clone()),
-                    None => DependencyIdentity::Column(name.clone(), member.clone()),
+                    None => DependencyIdentity::CompositeColumn(bound.id(), member.clone()),
                 })
             }
             _ => None,

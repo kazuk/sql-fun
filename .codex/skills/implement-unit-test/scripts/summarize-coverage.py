@@ -65,7 +65,7 @@ def test_lines(path):
     return excluded, ambiguous
 
 
-def summarize(root, module, lcov):
+def read_lcov(lcov):
     files = {}
     current = None
     for line in lcov.read_text().splitlines():
@@ -78,6 +78,87 @@ def summarize(root, module, lcov):
             rows[number] = rows.get(number, False) or int(count) > 0
         elif line == 'end_of_record':
             current = None
+    return files
+
+
+def observed(files):
+    hits = [rows for rows in files.values() if any(rows.values())]
+    return {'source_files': len(hits), 'covered_lines': sum(sum(rows.values()) for rows in hits)}
+
+
+def external_summary(root, filtered, all_files, metadata, dependency, dependency_name):
+    external = {p: r for p, r in all_files.items() if not p.is_relative_to(root) and p.suffix == '.rs'}
+    non_rust = {p: r for p, r in all_files.items() if p.suffix != '.rs'}
+    old_external = {p: r for p, r in filtered.items() if not p.is_relative_to(root) and p.suffix == '.rs'}
+    old_non_rust = {p: r for p, r in filtered.items() if p.suffix != '.rs'}
+    package_roots = []
+    if metadata is not None:
+        members = set(metadata.get('workspace_members', []))
+        for package in metadata.get('packages', []):
+            if package.get('id') not in members:
+                base = pathlib.Path(package['manifest_path']).resolve().parent
+                package_roots.append((base, package['id'], package['name'], package['version']))
+    groups = {}
+    unidentified = {}
+    for path, rows in external.items():
+        if not any(rows.values()):
+            continue
+        matches = [(base, package_id, name, version)
+                   for base, package_id, name, version in package_roots if path.is_relative_to(base)]
+        if matches:
+            depth = max(len(base.parts) for base, _, _, _ in matches)
+            owners = {(package_id, name, version) for base, package_id, name, version in matches
+                      if len(base.parts) == depth}
+        else:
+            owners = set()
+        if len(owners) == 1:
+            groups.setdefault(next(iter(owners)), {})[path] = rows
+        else:
+            unidentified[path] = rows
+    ranked = [dict(package_id=package_id, name=name, version=version, **observed(paths))
+              for (package_id, name, version), paths in groups.items()]
+    ranked.sort(key=lambda x: (-x['covered_lines'], x['name'], x['version'], x['package_id']))
+    result = {
+        'scope': 'covered source lines present in the unfiltered LLVM report; not exhaustive execution',
+        'rust_outside_workspace': {
+            **(observed(external) if external else {'source_files': None, 'covered_lines': None}),
+            'source_files_in_report': len(external),
+            'identified_source_crate_count': len(ranked) if external else None,
+            'ranked_source_crates': ranked[:10],
+            'source_crates_omitted': max(0, len(ranked) - 10),
+            'unidentified': observed(unidentified) if external else None,
+            'attribution': 'Cargo metadata source paths; macros may attribute caller code to a crate',
+            'metadata_available': metadata is not None,
+        },
+        'non_rust': {**(observed(non_rust) if non_rust else {'source_files': None, 'covered_lines': None}),
+                     'source_files_in_report': len(non_rust)},
+        'discarded_by_workspace_summary': {
+            'external_rust': observed(old_external), 'non_rust': observed(old_non_rust),
+        },
+        'not_in_default_export': {
+            'external_rust': observed({p: r for p, r in external.items() if p not in filtered}),
+            'non_rust': observed({p: r for p, r in non_rust.items() if p not in filtered}),
+        },
+        'native_instrumentation': 'not requested; no observed record does not mean no execution',
+    }
+    if dependency is not None:
+        dep_rust = {p: r for p, r in dependency.items() if p.suffix == '.rs'}
+        dep_other = {p: r for p, r in dependency.items() if p.suffix != '.rs'}
+        result['selected_dependency'] = {
+            'name': dependency_name,
+            'rust': observed(dep_rust) if dep_rust else None,
+            'rust_source_files_in_report': len(dep_rust),
+            'non_rust': observed(dep_other) if dep_other else None,
+            'non_rust_source_files_in_report': len(dep_other),
+            'scope': 'separate dependency-instrumented run; absent records do not prove non-execution',
+        }
+    else:
+        result['selected_dependency'] = None
+    return result
+
+
+def summarize(root, module, lcov, unfiltered=None, metadata=None, dependency=None, dependency_name=None):
+    files = read_lcov(lcov)
     if module not in files:
         raise ValueError(f'target module has no instrumented lines in report: {module}')
 
@@ -122,8 +203,9 @@ def summarize(root, module, lcov):
     return {
         'module': str(module.relative_to(root)),
         'counting': 'unique executable LCOV source lines; covered means count > 0',
-        'limitations': ['instrumented workspace code only',
+        'limitations': ['workspace ratios cover instrumented workspace Rust only',
                         'macro expansions and external test modules may not be classified'],
+        'external_execution': external_summary(root, files, unfiltered, metadata, dependency, dependency_name) if unfiltered is not None else None,
         'production_covered_lines': total,
         'module_covered_lines': target_covered,
         'module_executable_lines': target_total,
@@ -150,7 +232,13 @@ if __name__ == '__main__':
         module = (root / sys.argv[2]).resolve(strict=True)
         if not module.is_relative_to(root) or module.suffix != '.rs' or not module.is_file():
             raise ValueError('module must be a Rust source file within the selected worktree')
-        print(json.dumps(summarize(root, module, pathlib.Path(sys.argv[3])), indent=2))
+        unfiltered = read_lcov(pathlib.Path(sys.argv[4]))
+        metadata_file = pathlib.Path(sys.argv[5])
+        metadata = json.loads(metadata_file.read_text()) if metadata_file.exists() else None
+        dependency_name = sys.argv[6] if len(sys.argv) > 6 else None
+        dependency = read_lcov(pathlib.Path(sys.argv[7])) if dependency_name else None
+        print(json.dumps(summarize(root, module, pathlib.Path(sys.argv[3]), unfiltered,
+                                   metadata, dependency, dependency_name), indent=2))
     except (OSError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
         print(f'Error summarizing coverage: {error}', file=sys.stderr)
         sys.exit(1)

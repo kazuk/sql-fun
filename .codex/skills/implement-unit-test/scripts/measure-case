@@ -7,10 +7,12 @@ Usage: measure-case --worktree DIR PACKAGE (--lib | --bin NAME) CASE --module SO
 
 Measure one exact Rust unit-test case. Standard output is a JSON result;
 progress and diagnostics go to standard error. Reports remain in a temporary
-folder for inspection and must be removed by the caller.
+folder for inspection and must be removed by the caller. Dependency coverage
+is optional, separately instrumented, and does not cover native code.
 
 Options:
   --module SOURCE_FILE   Worktree-relative Rust module file to assess (required)
+  --dependency NAME      Instrument one Rust dependency in a separate run
   --features FEATURES    Enable the specified Cargo features
   --all-features         Enable all Cargo features
   --no-default-features  Disable default Cargo features
@@ -55,12 +57,17 @@ case_name=$1
 shift
 features=()
 module=
+dependency=
 while (( $# )); do
   case $1 in
     --module)
       (( $# >= 2 )) || fail_usage '--module requires a worktree-relative source file.'
       [[ -z $module && -n $2 && $2 != -* && $2 != /* ]] || fail_usage 'Specify one worktree-relative --module path.'
       module=$2; shift 2 ;;
+    --dependency)
+      (( $# >= 2 )) || fail_usage '--dependency requires a Cargo package name.'
+      [[ -z $dependency && -n $2 && $2 != -* ]] || fail_usage 'Specify at most one dependency name.'
+      dependency=$2; shift 2 ;;
     --features)
       (( $# >= 2 )) || fail_usage '--features requires a value.'
       [[ -n $2 && $2 != -* ]] || fail_usage '--features requires a nonempty value.'
@@ -132,38 +139,76 @@ if ! binary_id=$(jq -er --arg case_name "$case_name" '
 fi
 printf 'Selected: %s %s\n' "$binary_id" "$case_name" >&2
 
-# Clear profiles only, then preserve the dedicated instrumented build artifacts.
-cargo llvm-cov clean --profraw-only
-if ! cargo llvm-cov nextest -p "$package" "${target[@]}" "${features[@]}" \
-  --no-report \
-  --no-tests=fail --status-level=pass \
-  --final-status-level=none --color=never -- --exact "$case_name" \
-  > "$report_dir/run.log" 2>&1; then
-  cat "$report_dir/run.log" >&2
-  exit 1
-fi
-cat "$report_dir/run.log" >&2
-# Confirm the actual pass event as well as the pre-run list selection.
-passes=0
-matched=false
-while IFS= read -r line; do
-  if [[ $line =~ ^[[:space:]]*PASS[[:space:]] ]]; then
-    ((passes += 1))
-    [[ $line == *" $binary_id $case_name" ]] && matched=true
+# Build and list without executing a case, then discard build/discovery profiles.
+# Both target directories belong only to this skill and retain their build artifacts.
+run_selected() {
+  local label=$1
+  shift
+  if ! cargo llvm-cov nextest -p "$package" "${target[@]}" "${features[@]}" "$@" \
+    --no-report --no-tests=pass -E 'none()' > "$report_dir/$label-build.log" 2>&1; then
+    cat "$report_dir/$label-build.log" >&2
+    return 1
   fi
-done < "$report_dir/run.log"
-if (( passes != 1 )) || [[ $matched != true ]]; then
-  echo 'Expected exactly one pass for the selected binary and case' >&2
-  exit 1
-fi
+  cat "$report_dir/$label-build.log" >&2
+  if ! grep -Eq 'Summary .*0 tests run:' "$report_dir/$label-build.log"; then
+    echo 'Expected the instrumentation build to execute no tests' >&2
+    return 1
+  fi
+  cargo llvm-cov clean --profraw-only
+  if ! cargo llvm-cov nextest -p "$package" "${target[@]}" "${features[@]}" "$@" \
+    --no-report --no-tests=fail --status-level=pass \
+    --final-status-level=none --color=never -- --exact "$case_name" \
+    > "$report_dir/$label.log" 2>&1; then
+    cat "$report_dir/$label.log" >&2
+    return 1
+  fi
+  cat "$report_dir/$label.log" >&2
+  if grep -Eq '^[[:space:]]*Compiling ' "$report_dir/$label.log"; then
+    echo 'Compilation occurred during measurement; build profiles may contaminate results.' >&2
+    return 1
+  fi
+  local passes=0 matched=false line
+  while IFS= read -r line; do
+    if [[ $line =~ ^[[:space:]]*PASS[[:space:]] ]]; then
+      ((passes += 1))
+      [[ $line == *" $binary_id $case_name" ]] && matched=true
+    fi
+  done < "$report_dir/$label.log"
+  if (( passes != 1 )) || [[ $matched != true ]]; then
+    echo 'Expected exactly one pass for the selected binary and case' >&2
+    return 1
+  fi
+}
+
+run_selected run
 cargo llvm-cov report --workspace --text --output-path "$report_dir/coverage.txt"
 cargo llvm-cov report --workspace --json --output-path "$report_dir/coverage.json"
 cargo llvm-cov report --workspace --lcov --output-path "$report_dir/coverage.lcov"
-python3 "$script_dir/summarize-coverage.py" "$root" "$module" "$report_dir/coverage.lcov" > "$report_dir/summary.json"
+# The additional report exposes records hidden by cargo-llvm-cov's default
+# filename filter; the original workspace report remains the ratio input.
+cargo llvm-cov report --workspace --no-default-ignore-filename-regex --lcov \
+  --output-path "$report_dir/coverage-unfiltered.lcov"
+if cargo metadata --offline --locked --format-version 1 > "$report_dir/metadata.json" 2> "$report_dir/metadata.log"; then
+  metadata="$report_dir/metadata.json"
+else
+  echo 'Cargo metadata unavailable offline; external source ownership is unknown.' >&2
+  cat "$report_dir/metadata.log" >&2
+  metadata="$report_dir/metadata-unavailable.json"
+fi
+summary_args=("$root" "$module" "$report_dir/coverage.lcov" "$report_dir/coverage-unfiltered.lcov" "$metadata")
+if [[ -n $dependency ]]; then
+  export CARGO_TARGET_DIR="$root/target/implement-unit-test-dependency-coverage"
+  run_selected dependency-run --dep-coverage "$dependency"
+  cargo llvm-cov report --dep-coverage "$dependency" --lcov \
+    --output-path "$report_dir/dependency.lcov"
+  summary_args+=("$dependency" "$report_dir/dependency.lcov")
+fi
+python3 "$script_dir/summarize-coverage.py" "${summary_args[@]}" > "$report_dir/summary.json"
 jq -r '.data[].files[] | select(.summary.lines.covered > 0) |
   [.filename, .summary.lines.covered] | @tsv' "$report_dir/coverage.json" > "$report_dir/covered-files.tsv"
 jq -n --slurpfile summary "$report_dir/summary.json" --arg worktree "$root" --arg package "$package" --arg binary "$binary_id" \
   --arg case "$case_name" --arg reports "$report_dir" \
   '{worktree: $worktree, package: $package, binary: $binary, case: $case,
     report_directory: $reports, covered_files: ($reports + "/covered-files.tsv"), summary: $summary[0]}'
+
 success=true

@@ -132,18 +132,14 @@ impl<C: ParseContext> DescribeTarget for TableTarget<'_, C> {
     }
 }
 
-pub(super) struct ForeignTableTarget<'a> {
-    catalog: &'a dyn BaseParseContext,
+pub(super) struct ForeignTableTarget<'a, C: ParseContext> {
+    catalog: &'a C,
     name: &'a FullName,
     table: &'a ForeignTable,
 }
 
-impl<'a> ForeignTableTarget<'a> {
-    pub(super) const fn new(
-        catalog: &'a dyn BaseParseContext,
-        name: &'a FullName,
-        table: &'a ForeignTable,
-    ) -> Self {
+impl<'a, C: ParseContext> ForeignTableTarget<'a, C> {
+    pub(super) const fn new(catalog: &'a C, name: &'a FullName, table: &'a ForeignTable) -> Self {
         Self {
             catalog,
             name,
@@ -152,7 +148,7 @@ impl<'a> ForeignTableTarget<'a> {
     }
 }
 
-impl DescribeTarget for ForeignTableTarget<'_> {
+impl<C: ParseContext> DescribeTarget for ForeignTableTarget<'_, C> {
     type Attributes = DescribeTableAttributes;
     type Children = DescribeTableChildren;
 
@@ -584,7 +580,7 @@ impl<C: ParseContext> TableTarget<'_, C> {
 }
 
 fn trigger_ids(
-    catalog: &dyn BaseParseContext,
+    catalog: &impl ParseContext,
     owner: &FullName,
     identity: &impl RelationDependencies,
 ) -> Result<Vec<String>, JsonRpcError> {

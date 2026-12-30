@@ -630,7 +630,10 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
     let child =
         schema.layer("CREATE OR REPLACE VIEW public.v AS SELECT DISTINCT id FROM public.items")?;
     let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
-    assert_eq!(view.owned_rules(&child)?.len(), 2);
+    assert_eq!(
+        view.owned_rules(&schema.analysis_context_at(&child))?.len(),
+        2
+    );
     let identity = RuleIdentity::new(&name, "_RETURN");
     let rule = child.rule(&identity).unwrap();
     assert!(
@@ -676,7 +679,10 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
     let identity = RuleIdentity::new(&name, "r");
     let child = schema.mask_rule(&identity)?;
     let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
-    assert!(view.owned_rules(&child)?.is_empty());
+    assert!(
+        view.owned_rules(&schema.analysis_context_at(&child))?
+            .is_empty()
+    );
     assert!(
         !ViewWriteEvaluation::new(&mut schema.analysis_context_at(&child))
             .insert(&name)
@@ -699,7 +705,7 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
         recreated
             .get_view(&ViewName::from_full_name(&name))
             .unwrap()
-            .owned_rules(&recreated)?
+            .owned_rules(&schema.analysis_context_at(&recreated))?
             .len(),
         1
     );

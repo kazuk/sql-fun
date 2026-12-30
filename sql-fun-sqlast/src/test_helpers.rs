@@ -405,7 +405,9 @@ use crate::{
     catalog_objects::{RelationDependencies, Rule, Trigger},
     context::{
         BaseParseContext, ExtensionInfoRead, FrozenBaseContext, SchemaFileContext,
-        dependency::DependencyIdentity,
+        dependency::{
+            DependencyIdentity, owned_rules as graph_rules, owned_triggers as graph_triggers,
+        },
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -595,16 +597,19 @@ pub(crate) fn extension_identity(
     )
 }
 
-pub(crate) fn relation_owner<'a>(
-    context: &'a impl BaseParseContext,
+pub(crate) fn relation_owner(
+    context: &impl BaseParseContext,
     name: &FullName,
-) -> &'a dyn RelationDependencies {
+) -> DependencyIdentity {
     if let Some(table) = context.get_table_impl(name) {
-        table
+        table.dependency_identity()
     } else if let Some(view) = context.get_view_impl(name) {
-        view
+        view.dependency_identity()
     } else {
-        context.foreign_table(name).expect("relation")
+        context
+            .foreign_table(name)
+            .expect("relation")
+            .dependency_identity()
     }
 }
 
@@ -612,18 +617,14 @@ pub(crate) fn owned_rules<'a>(
     context: &'a impl BaseParseContext,
     name: &FullName,
 ) -> Vec<&'a Rule> {
-    relation_owner(context, name)
-        .owned_rules(context)
-        .expect("rule ownership")
+    graph_rules(context, &relation_owner(context, name)).expect("rule ownership")
 }
 
 pub(crate) fn owned_triggers<'a>(
     context: &'a impl BaseParseContext,
     name: &FullName,
 ) -> Vec<&'a Trigger> {
-    relation_owner(context, name)
-        .owned_triggers(context)
-        .expect("trigger ownership")
+    graph_triggers(context, &relation_owner(context, name)).expect("trigger ownership")
 }
 
 pub(crate) fn trigger_names(context: &impl BaseParseContext, name: &FullName) -> Vec<FullName> {

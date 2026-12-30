@@ -16,25 +16,21 @@ use ::sql_fun_sqlast::{
     ast::Dialect,
     catalog_objects::{RelationDependencies, View},
     context::{
-        BaseParseContext, NamedCatalogKind,
+        BaseParseContext, NamedCatalogKind, ParseContext,
         dependency::{DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName},
     sem::{AlterView, SemScalarExpr, SourcePathWithSpan, ViewCheckOption, ViewOption},
 };
 
-pub(super) struct ViewTarget<'a> {
-    catalog: &'a dyn BaseParseContext,
+pub(super) struct ViewTarget<'a, C: ParseContext> {
+    catalog: &'a C,
     name: &'a FullName,
     view: &'a View,
 }
 
-impl<'a> ViewTarget<'a> {
-    pub(super) fn new(
-        catalog: &'a dyn BaseParseContext,
-        name: &'a FullName,
-        view: &'a View,
-    ) -> Option<Self> {
+impl<'a, C: ParseContext> ViewTarget<'a, C> {
+    pub(super) const fn new(catalog: &'a C, name: &'a FullName, view: &'a View) -> Option<Self> {
         if view.is_materialized() {
             return None;
         }
@@ -87,7 +83,7 @@ impl<'a> ViewTarget<'a> {
     }
 }
 
-impl DescribeTarget for ViewTarget<'_> {
+impl<C: ParseContext> DescribeTarget for ViewTarget<'_, C> {
     type Attributes = DescribeViewAttributes;
     type Children = DescribeViewQuery;
 

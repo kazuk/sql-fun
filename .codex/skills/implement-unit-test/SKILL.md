@@ -138,9 +138,9 @@ The user must provide parameters in one line:
   worktree, package, binary, case, report directory, and footprint summary.
   Progress and diagnostics go to stderr. The report directory contains
   `list.json`, `run.log`, `summary.json`, `coverage.txt`, `coverage.json`,
-  `coverage.lcov`, and `covered-files.tsv`. Failed runs remove incomplete
-  reports. Successful reports remain for comparison; remove only those report
-  directories after use.
+  `coverage.lcov`, `coverage-unfiltered.lcov`, and `covered-files.tsv`.
+  Failed runs remove incomplete reports. Successful reports remain for
+  comparison; remove only those report directories after use.
 
 ## Verify each unit test's execution footprint
 
@@ -162,6 +162,12 @@ one runnable case, or if the run does not report exactly one pass for that case
 and binary. Investigate missing, ignored, ambiguous, or unsupported cases and
 report unresolved selection. Do not combine cases in one measurement.
 
+To investigate a particular Rust dependency, add `--dependency <package>`.
+This instruments that dependency and reruns the same case in a separate build
+and profile directory. It keeps dependency measurements separate from the
+workspace ratios and may incur a new build. The report directory also contains
+`dependency.lcov` and the dependency run logs.
+
 Specify `--module` as the exact worktree-relative path of the Rust source file
 owning the implementation. The file scope includes its inline modules; separate
 module files count outside it. Inspect the returned `summary` first. It reports
@@ -180,6 +186,23 @@ summary or a null ratio is not a successful quality assessment. Empty production
 footprints and target files containing no executable production lines have
 explicit status values. A target absent from the report causes an error.
 A measured status describes data availability, not test quality.
+
+The `external_execution` summary separately counts covered source lines and
+source files from the report with default filename exclusions disabled. Rust
+sources outside the worktree are grouped by Cargo metadata when their source
+paths identify a package; unknown ownership stays separate. These are source
+attributions, not proof that an independently compiled crate ran. Macro
+expansions can attribute caller code to a dependency's source. Non-Rust sources
+are counted separately and never enter the workspace ratios.
+
+The summary also reports observed external records discarded by the workspace
+summarizer and observed records absent from the default filtered export. A null
+count means no source records were available; zero means none of the available
+records had a covered line. Neither proves that uninstrumented code did not run.
+The script clears build profiles before the selected case, but test discovery
+and process startup may still contribute execution. It does not request native
+instrumentation. `--dependency` measures only the selected Rust dependency in
+a second run; it does not measure native libraries or all dependencies.
 
 Use the raw reports to investigate the summary and verify the contract. Counts
 are execution evidence, not proof of assertions or a measure of necessity.
@@ -200,11 +223,13 @@ Do not use a numerical threshold as a substitute for this review. Run
 measurement.
 
 The script reuses its dedicated `target/implement-unit-test-coverage` build
-directory across invocations. It clears only that directory's coverage profiles
-before each run and prevents concurrent measurements from sharing them. A stale
-`measure.lock` prevents a run; remove it only after confirming no measurement is
-running. The script does not clean shared build directories. Reinvoke it for
-each case and remeasurement, and retain separate reports for comparison.
+directory across invocations. Optional dependency builds use the separate
+`target/implement-unit-test-dependency-coverage` directory. The script clears
+only these directories' coverage profiles before each run and prevents
+concurrent measurements from sharing them. A stale `measure.lock` prevents a
+run; remove it only after confirming no measurement is running. The script does
+not clean shared build directories. Reinvoke it for each case and remeasurement,
+and retain separate reports for comparison.
 
 For example, the existing
 `ast::postgres::test_type_name_conversion::preserves_modifiers_and_array_dimensions`
@@ -284,6 +309,22 @@ cargo-llvm-cov 0.9.4:
 | --- | --- | --- | --- |
 | Parsed expression | 63 (12.60%) | 437 (87.40%) | 63/1,679 (3.75%) |
 | Constructed node | 63 (36.00%) | 112 (64.00%) | 63/1,679 (3.75%) |
+
+The unfiltered standard report attributed four covered lines in one external
+Rust source file to `ctor` in both runs. Those lines were absent from the
+filtered workspace export and can include test-process startup or macro code.
+With `--dependency pg_query`, a separate run instrumented that Rust crate:
+
+| `pg_query` Rust source | Parsed expression | Constructed node |
+| --- | --- | --- |
+| Covered lines | 76 | 0 observed |
+| Source files with covered lines | 4 | 0 observed |
+| Source files in the report | 11 | 11 |
+
+The native PostgreSQL parser was not instrumented; its execution is unavailable
+in both measurements. The zero above concerns only the mapped Rust source, not
+native code or every dependency. The ordinary unfiltered reports had no
+non-Rust source records, so their non-Rust execution counts were null.
 
 The rewrite avoids parsing and converting the enclosing SELECT and cast nodes.
 The remaining outside execution includes generated frontend accessors required

@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Select Rust unit-test cases for an explicit committed Git comparison."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'sbin' / 'unit-test-selection'))
+import syntax
+
+
+def command(args, **kwargs):
+    return subprocess.run(args, check=True, stdout=subprocess.PIPE, **kwargs).stdout
+
+
+def git(*args):
+    return command(['git', *args])
+
+
+def revision(value):
+    return git('rev-parse', '--verify', value + '^{commit}').decode().strip()
+
+
+def changed_paths(base, head):
+    data = git('diff', '--name-status', '-z', '--find-renames', base, head).split(b'\0')
+    index = 0
+    while index < len(data) - 1:
+        status = os.fsdecode(data[index]); index += 1
+        old = os.fsdecode(data[index]); index += 1
+        if status.startswith(('R', 'C')):
+            new = os.fsdecode(data[index]); index += 1
+        else:
+            new = old
+        yield status, old, new
+
+
+def changes(base, head, old, new):
+    paths = [old] if old == new else [old, new]
+    patch = git('diff', '--no-ext-diff', '--no-color', '--unified=0', '--find-renames',
+                base, head, '--', *paths).decode('utf-8', 'replace')
+    old_ranges, new_ranges = [], []
+    for match in re.finditer(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', patch, re.M):
+        a, b, c, d = match.groups()
+        for start, count, result in ((int(a), int(b or '1'), old_ranges),
+                                     (int(c), int(d or '1'), new_ranges)):
+            if count:
+                result.append([start, start + count - 1])
+    return old_ranges, new_ranges
+
+
+class Selector:
+    def __init__(self, root, checkout, base, head, features):
+        self.root, self.checkout, self.base, self.head, self.features = root, checkout, base, head, features
+        self.environment = os.environ.copy()
+        self.environment['CARGO_TARGET_DIR'] = str(checkout / 'target')
+        self.environment['SQL_FUN_HOME'] = str(checkout / 'sql-fun-home')
+        self.cache = {}
+        self.inventories = {}
+        self.unresolved = []
+        self.changed = []
+        self.selections = []
+        self.placements = []
+        self.targets = []
+
+    def issue(self, reason, **details):
+        self.unresolved.append({'reason': reason, **details})
+
+    def source(self, rev, path):
+        key = (rev, path)
+        if key not in self.cache:
+            result = subprocess.run(['git', 'show', f'{rev}:{path}'], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL)
+            if result.returncode:
+                self.cache[key] = None
+            else:
+                self.cache[key] = syntax.Syntax(result.stdout)
+        return self.cache[key]
+
+    def load_targets(self):
+        data = json.loads(command(['cargo', 'metadata', '--format-version', '1', '--no-deps',
+                                   *self.features], stderr=sys.stderr, cwd=self.checkout, env=self.environment))
+        members = set(data['workspace_members'])
+        for package in data['packages']:
+            if package['id'] not in members:
+                continue
+            for target in package['targets']:
+                kinds = target['kind']
+                kind = 'lib' if 'lib' in kinds else 'bin' if 'bin' in kinds else None
+                if not kind:
+                    continue
+                path = str(Path(target['src_path']).resolve().relative_to(self.checkout))
+                self.targets.append({'package': package['name'], 'package_id': package['id'].replace(str(self.checkout), str(self.root)),
+                                     'kind': kind, 'name': target['name'], 'root': path,
+                                     'package_root': str(Path(package['manifest_path']).resolve().parent.relative_to(self.checkout))})
+
+    def module_paths(self, target):
+        found = {}
+        seen = set()
+
+        def visit(path, prefix):
+            key = (path, tuple(prefix))
+            if key in seen:
+                return
+            seen.add(key)
+            src = self.source(self.head, path)
+            if src is None:
+                self.issue('module_source_missing', path=path, target=target)
+                return
+            found.setdefault(path, []).append(prefix)
+            base = Path(path).parent
+            if Path(path).name not in ('lib.rs', 'main.rs', 'mod.rs'):
+                base /= Path(path).stem
+            for node in src.of_kind('module'):
+                name = syntax.item_name(node)
+                if not name or not node['text'].rstrip().endswith(';'):
+                    continue
+                parents = [syntax.item_name(m) for m in src.modules_for(node)]
+                attrs = syntax.attributes(node, src.nodes, src.source)
+                if any(re.search(r'\b(?:path|cfg_attr)\b', a['text']) for a in attrs):
+                    self.issue('conditional_or_custom_module_path', path=path,
+                               module=prefix + parents + [name], target=target)
+                    continue
+                parent_dir = base.joinpath(*parents)
+                candidates = [str(parent_dir / (name + '.rs')), str(parent_dir / name / 'mod.rs')]
+                existing = [p for p in candidates if self.source(self.head, p) is not None]
+                if len(existing) == 1:
+                    visit(existing[0], prefix + parents + [name])
+                else:
+                    self.issue('ambiguous_external_module', path=path,
+                               module=prefix + parents + [name], target=target)
+
+        visit(target['root'], [])
+        return found
+
+    def inventory(self, target):
+        key = (target['package_id'], target['kind'], target['name'])
+        if key not in self.inventories:
+            target_args = ['--lib'] if target['kind'] == 'lib' else ['--bin', target['name']]
+            args = ['cargo', 'nextest', 'list', '-p', target['package'], *target_args,
+                    *self.features, '--message-format', 'json']
+            try:
+                data = json.loads(command(args, stderr=sys.stderr, cwd=self.checkout, env=self.environment))
+                self.inventories[key] = data['rust-suites']
+            except (subprocess.CalledProcessError, ValueError, KeyError) as error:
+                self.issue('inventory_failed', target=target, detail=str(error))
+                self.inventories[key] = None
+        return self.inventories[key]
+
+    def cases(self, target, prefix, node, src, unit, change, methods=None, test_path=None,
+              reason=None, case_names=None):
+        test_path = test_path or change['path']
+        module_names = [syntax.item_name(m) for m in src.modules_for(node)]
+        name = syntax.item_name(node)
+        if not name or None in module_names:
+            self.issue('test_identity_ambiguous', path=test_path, test=src.record(node, test_path))
+            return
+        full = '::'.join(prefix + module_names + [name])
+        attrs = syntax.attributes(node, src.nodes, src.source)
+        parameterized = any(re.search(r'\brstest\b', attr['text']) for attr in attrs)
+        if any(re.search(r'\btest_case\b|\bcfg_attr\b', attr['text']) for attr in attrs):
+            self.issue('unsupported_test_expansion', path=test_path, test=full)
+            return
+        suites = self.inventory(target)
+        if suites is None:
+            return
+        found = []
+        for suite in suites.values():
+            for case, info in suite['testcases'].items():
+                if case_names is not None:
+                    matches = any(re.fullmatch(re.escape(full) + r'::case_\d+_' + re.escape(name), case)
+                                  for name in case_names)
+                else:
+                    matches = case == full or (parameterized and case.startswith(full + '::case_'))
+                if matches:
+                    found.append((suite, case, info))
+        if not found:
+            self.issue('test_not_in_inventory', target=target, test=full)
+        for suite, case, info in found:
+            if info['ignored'] or info['filter-match']['status'] != 'matches':
+                self.issue('test_not_runnable', target=target, case=case, state=info)
+                continue
+            self.selections.append({'unit': unit, 'change': change, 'test': src.record(node, test_path),
+                                    'package': target['package'], 'package_id': target['package_id'],
+                                    'target_kind': target['kind'], 'target_name': target['name'],
+                                    'binary_id': suite['binary-id'], 'case': case,
+                                    'changed_methods': methods or [],
+                                    'reason': reason or ('changed_test' if unit is None else 'adjacent_test_module')})
+
+    def record_changes(self, src, rev, side, path, ranges):
+        if side == 'new':
+            for module in src.of_kind('module'):
+                if not src.changed(module, ranges) or module['text'].rstrip().endswith(';'):
+                    continue
+                direct_tests = [f for f in src.of_kind('function') if src.is_test(f) and
+                                src.modules_for(f) and src.modules_for(f)[-1] == module]
+                if direct_tests and not syntax.test_module(module, src.nodes, src.source):
+                    self.placements.append({'reason': 'test_module_missing_cfg_test',
+                                            'module': src.record(module, path)})
+        funcs = [f for f in src.of_kind('function') if src.changed(f, ranges)]
+        impls = [i for i in src.of_kind('impl') if src.changed(i, ranges)]
+        for start, end in ranges:
+            for line in range(start, end + 1):
+                overlapping = [f for f in funcs if syntax.lines(f)[0] <= line <= syntax.lines(f)[1]]
+                if len(overlapping) > 1:
+                    self.issue('same_line_function_ambiguity', revision=rev, path=path, line=line)
+        for kind in ('import', 'struct', 'enum', 'trait', 'macro', 'constant', 'static'):
+            for node in src.of_kind(kind):
+                if (src.changed(node, ranges) and
+                        not any(syntax.contains(fn, node) for fn in src.of_kind('function'))):
+                    self.issue('shared_item_impact', revision=rev, item=src.record(node, path))
+        intervals = [syntax.lines(n) for n in src.nodes]
+        uncovered = []
+        for start, end in ranges:
+            for line in range(start, end + 1):
+                if not any(a <= line <= b for a, b in intervals):
+                    uncovered.append(line)
+        if uncovered:
+            self.issue('change_outside_supported_unit', revision=rev, path=path, lines=uncovered)
+        for node in [*funcs, *impls]:
+            record = src.record(node, path)
+            record.update({'revision': rev, 'side': side,
+                           'test': src.is_test(node) if node['ruleId'] == 'function' else False})
+            self.changed.append(record)
+        for fn in funcs:
+            for attr in syntax.attributes(fn, src.nodes, src.source):
+                case = re.search(r'^\s*#\s*\[\s*case::([A-Za-z_]\w*)', attr['text'])
+                if case and any(a <= syntax.lines(attr)[1] and syntax.lines(attr)[0] <= b
+                                for a, b in ranges):
+                    self.changed.append({'kind': 'test_case_attribute', 'name': case.group(1),
+                                         'lines': syntax.lines(attr), 'path': path, 'revision': rev,
+                                         'side': side, 'function': src.record(fn, path)})
+        return funcs, impls
+
+    def process(self, rev, side, path, ranges, target_paths):
+        if not ranges:
+            return
+        src = self.source(rev, path)
+        if src is None:
+            self.issue('source_unavailable', revision=rev, path=path)
+            return
+        funcs, impls = self.record_changes(src, rev, side, path, ranges)
+        if side != 'new':
+            return
+        targets = [(t, prefix) for t, mapping in target_paths for prefix in mapping.get(path, [])]
+        if not targets:
+            self.issue('source_target_unresolved', path=path)
+            return
+        owners = {}
+        for fn in funcs:
+            change = src.record(fn, path)
+            if src.is_test(fn):
+                modules = src.modules_for(fn)
+                owner = src.preceding_owner(modules[-1]) if modules else None
+                unit = src.record(owner, path) if owner else None
+                if unit is None:
+                    self.issue('test_implementation_unresolved', test=change)
+                fn_start, fn_end = syntax.lines(fn)
+                body_changed = any(a <= fn_end and fn_start <= b for a, b in ranges)
+                case_names = None
+                if not body_changed:
+                    case_names = []
+                    for attr in syntax.attributes(fn, src.nodes, src.source):
+                        attr_start, attr_end = syntax.lines(attr)
+                        if any(a <= attr_end and attr_start <= b for a, b in ranges):
+                            case = re.search(r'^\s*#\s*\[\s*case::([A-Za-z_]\w*)', attr['text'])
+                            if case:
+                                case_names.append(case.group(1))
+                            else:
+                                self.issue('test_attribute_impact', test=change)
+                    if not case_names:
+                        continue
+                for target, prefix in targets:
+                    self.cases(target, prefix, fn, src, unit, change, reason='changed_test',
+                               case_names=case_names)
+                continue
+            if src.is_test_code(fn) or '/test_helpers/' in path or path.endswith('/test_helpers.rs'):
+                self.issue('test_helper_impact', item=change)
+                continue
+            owner = src.impl_for(fn) or fn
+            key = syntax.bounds(owner)
+            owners.setdefault(key, (owner, []))[1].append(change)
+        for owner in impls:
+            key = syntax.bounds(owner)
+            if key not in owners:
+                owners[key] = (owner, [])
+                self.issue('impl_header_or_shared_impact', item=src.record(owner, path))
+        for owner, methods in owners.values():
+            self.select_owner(src, path, owner, methods, targets, target_paths)
+
+    def select_owner(self, src, path, owner, methods, targets, target_paths):
+        unit = src.record(owner, path)
+        module = src.adjacent_module(owner)
+        if module is None:
+            self.issue('adjacent_test_not_identified', unit=unit)
+            return
+        for target, prefix in targets:
+            if module['text'].rstrip().endswith(';'):
+                expected = prefix + [syntax.item_name(m) for m in src.modules_for(module)] + [syntax.item_name(module)]
+                mapping = next(m for t, m in target_paths if t == target)
+                external = [(p, names) for p, names_list in mapping.items() for names in names_list
+                            if names == expected]
+                if len(external) != 1:
+                    self.issue('external_test_module_unresolved', unit=unit, module=src.record(module, path))
+                    continue
+                test_path, test_prefix = external[0]
+                test_src = self.source(self.head, test_path)
+                test_nodes = [n for n in test_src.of_kind('function') if test_src.is_test(n)]
+                if test_nodes:
+                    self.placements.append({'reason': 'external_unit_test_module',
+                                            'module': src.record(module, path),
+                                            'test_path': test_path})
+            else:
+                test_path, test_prefix, test_src = path, prefix, src
+                test_nodes = [n for n in src.of_kind('function') if syntax.contains(module, n) and src.is_test(n)]
+            if not test_nodes:
+                self.issue('no_identifiable_test_cases', unit=unit, module=src.record(module, path))
+            for node in test_nodes:
+                self.cases(target, test_prefix, node, test_src, unit, unit, methods, test_path)
+
+    def run(self):
+        paths = list(changed_paths(self.base, self.head))
+        if not paths:
+            return
+        self.load_targets()
+        rust_paths = [path for _, old, new in paths for path in (old, new) if path.endswith('.rs')]
+        target_paths = [(target, self.module_paths(target)) for target in self.targets
+                        if any(target['package_root'] == '.' or path.startswith(target['package_root'] + '/')
+                               for path in rust_paths)]
+        for status, old, new in paths:
+            if any(Path(p).name in ('build.rs', 'rust-toolchain', 'rust-toolchain.toml') for p in (old, new)):
+                self.issue('configuration_impact', old=old, new=new)
+            if not old.endswith('.rs') and not new.endswith('.rs'):
+                if any(p.endswith(('Cargo.toml', 'Cargo.lock', '.toml', '.yaml', '.yml', '.json', '.sql', '.snap')) for p in (old, new)):
+                    self.issue('configuration_impact', old=old, new=new)
+                continue
+            old_ranges, new_ranges = changes(self.base, self.head, old, new)
+            if not old_ranges and not new_ranges:
+                self.issue('diff_without_line_ranges', old=old, new=new, status=status)
+            if status.startswith('R'):
+                self.issue('renamed_source', old=old, new=new)
+            if old_ranges and not new_ranges:
+                self.issue('removed_source_impact', old=old, new=new, ranges=old_ranges)
+            self.process(self.base, 'old', old, old_ranges, target_paths)
+            self.process(self.head, 'new', new, new_ranges, target_paths)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('base')
+    parser.add_argument('head')
+    parser.add_argument('--features', action='append', default=[])
+    parser.add_argument('--all-features', action='store_true')
+    parser.add_argument('--no-default-features', action='store_true')
+    args = parser.parse_args()
+    root = Path(git('rev-parse', '--show-toplevel').decode().strip()).resolve()
+    os.chdir(root)
+    base, head = revision(args.base), revision(args.head)
+    if revision('HEAD') != head or git('status', '--porcelain', '--untracked-files=normal'):
+        raise ValueError('worktree must be clean and match the head revision')
+    features = [item for value in args.features for item in ('--features', value)]
+    if args.all_features:
+        features.append('--all-features')
+    if args.no_default_features:
+        features.append('--no-default-features')
+    with tempfile.TemporaryDirectory(prefix='sql-fun-selection-') as temp:
+        checkout = Path(temp)
+        archive = subprocess.Popen(['git', 'archive', head], stdout=subprocess.PIPE)
+        try:
+            subprocess.run(['tar', '-x', '-C', str(checkout)], stdin=archive.stdout, check=True)
+        finally:
+            archive.stdout.close()
+        if archive.wait():
+            raise ValueError('could not create isolated head snapshot')
+        selector = Selector(root, checkout, base, head, features)
+        selector.run()
+        for key in ('CARGO_BUILD_TARGET', 'NEXTEST_PROFILE', 'RUSTUP_TOOLCHAIN', 'RUSTFLAGS'):
+            if os.environ.get(key):
+                selector.issue('measurement_configuration_unverified', setting=key)
+    output = {'schema_version': 1, 'status': 'unresolved' if selector.unresolved else 'resolved',
+              'base': base, 'head': head, 'features': features,
+              'analyzer_version': command(['ast-grep', '--version']).decode().strip(),
+              'nextest_version': command(['cargo', 'nextest', '--version']).decode().splitlines()[0],
+              'rustc_version': command(['rustc', '-vV']).decode().strip(),
+              'configuration': {key: os.environ.get(key) for key in
+                                ('CARGO_BUILD_TARGET', 'NEXTEST_PROFILE', 'RUSTUP_TOOLCHAIN', 'RUSTFLAGS')},
+              'changed': selector.changed, 'selections': selector.selections,
+              'placement': selector.placements, 'unresolved': selector.unresolved}
+    for key in ('changed', 'selections', 'placement', 'unresolved'):
+        unique = {json.dumps(item, sort_keys=True): item for item in output[key]}
+        output[key] = [unique[item] for item in sorted(unique)]
+    print(json.dumps(output, sort_keys=True, indent=2))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f'select-unit-tests: {error}')

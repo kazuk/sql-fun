@@ -157,27 +157,19 @@ than `pub` inside a private module.
 
 ### Test design and review
 
-A unit test verifies a contract owned by the implementation under test. Choose
-the smallest inputs and context sufficient for that contract, and assert directly
-when that is enough. Avoid routing a focused assertion through a broad harness
-or relying on incidental execution of the implementation. Review invariants and
-boundary cases as well as ordinary behavior; add tests for meaningful missing
-unit contracts within the authorized scope.
-
-Review production code for testability as well as the tests themselves. When a
-unit is difficult to exercise independently, investigate whether ordinary
-separation of responsibilities would make its contract accessible. Do not add
-public APIs, mocks, or abstractions solely to make a test possible. Keep any
-refactoring within the task's authorized scope.
+Unit tests verify contracts owned by their implementation, using the smallest
+sufficient inputs and context and direct assertions when sufficient. Review
+production testability, test assertions, and missing meaningful unit contracts,
+including invariants and boundary cases. Investigate ordinary responsibility
+separation when testing is difficult. Do not add public APIs, mocks, or
+abstractions solely for testability.
 
 Coverage is an important measure for identifying missing focused unit tests.
 Incidental execution by broad tests can conceal unit-test deficiencies, and
-coverage alone does not establish assertion correctness. Integration execution
-does not establish unit-test sufficiency. Review the assertions and flag both
-poor tests and missing meaningful unit contracts,
-even when all checks pass. Different layers may cover the same behavior when
-they verify different contracts. Use SQL regression fixtures for SQL-observable
-contracts and Scrut for CLI-observable contracts.
+coverage alone does not establish assertion correctness. Flag poor tests and
+missing meaningful unit contracts even when checks pass. Different layers may
+cover the same behavior when they verify different contracts. Use SQL regression
+fixtures for SQL-observable contracts and Scrut for CLI-observable contracts.
 
 ### Test placement
 

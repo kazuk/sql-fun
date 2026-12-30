@@ -11,7 +11,25 @@ use std::{
 };
 
 pub(super) type TargetKey = (String, String, String);
-pub(super) type ModuleMap = BTreeMap<String, Vec<Vec<String>>>;
+pub(super) type ModuleMap = BTreeMap<String, Vec<ModuleContext>>;
+
+pub(super) struct ModuleContext {
+    prefix: Vec<String>,
+    test_only: bool,
+}
+
+impl ModuleContext {
+    pub(super) fn prefix(&self) -> &[String] {
+        &self.prefix
+    }
+    pub(super) fn is_test_only(&self) -> bool {
+        self.test_only
+    }
+}
+
+pub(super) fn has_runnable_context(contexts: &[ModuleContext], test: bool) -> bool {
+    test || contexts.iter().any(|context| !context.test_only)
+}
 
 pub(super) struct Targets(Vec<Target>);
 
@@ -142,19 +160,25 @@ struct ModuleVisitor<'a> {
     head: &'a str,
     cache: &'a mut BTreeMap<String, Source>,
     found: &'a mut ModuleMap,
-    visited: BTreeSet<(String, Vec<String>)>,
+    visited: BTreeSet<(String, Vec<String>, bool)>,
     unresolved: &'a mut Vec<Value>,
 }
 
 impl ModuleVisitor<'_> {
-    fn visit(&mut self, path: &str, prefix: &[String], is_root: bool) {
-        if !self.visited.insert((path.to_owned(), prefix.to_vec())) {
+    fn visit(&mut self, path: &str, prefix: &[String], is_root: bool, test_only: bool) {
+        if !self
+            .visited
+            .insert((path.to_owned(), prefix.to_vec(), test_only))
+        {
             return;
         }
         self.found
             .entry(path.into())
             .or_default()
-            .push(prefix.to_vec());
+            .push(ModuleContext {
+                prefix: prefix.to_vec(),
+                test_only,
+            });
         let parsed = match parse_cached(self.cache, self.head, path) {
             Ok(value) => value,
             Err(error) => {
@@ -170,9 +194,6 @@ impl ModuleVisitor<'_> {
             return;
         }
         for external in parsed.external_modules() {
-            if external.is_test() {
-                continue;
-            }
             if external.has_custom_path() {
                 self.unresolved.push(
                     ::serde_json::json!({"kind":"custom_module_path", "path":path, "module":external.name()}),
@@ -198,7 +219,12 @@ impl ModuleVisitor<'_> {
                 continue;
             }
             let next = external.module_path(prefix);
-            self.visit(&candidates[0], &next, false);
+            self.visit(
+                &candidates[0],
+                &next,
+                false,
+                test_only || external.is_test(),
+            );
         }
     }
 }
@@ -217,7 +243,7 @@ pub(super) fn discover_modules(
         visited: BTreeSet::new(),
         unresolved,
     }
-    .visit(root, &[], true);
+    .visit(root, &[], true, false);
     found
 }
 

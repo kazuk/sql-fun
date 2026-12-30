@@ -29,7 +29,8 @@ recurring check. It does not alter the complexity audit.
 Only directly identifiable library and binary cases are selected. Unsupported
 or ambiguous syntax, changes to shared items or configuration, missing cases,
 ignored cases, unavailable inventories and uncertain boundaries are reported in
-`unresolved`. External test modules and custom module paths may be unresolved.
+`unresolved`. Cases in external test modules can be selected, but their
+implementation ownership requires review. Custom module paths may be unresolved.
 Rust macros, configuration combinations, indirect dependencies and semantic
 ownership are not fully analyzed; the listed cases are not a completeness
 claim. Review placement findings and unknown impacts before interpreting an

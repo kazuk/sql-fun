@@ -704,7 +704,25 @@ impl CreateTable {
         self.resolve_declared_not_null(ast, context)?;
         let mut effective: Vec<(DeclaredKey<'_>, Constraint)> = Vec::new();
         for declaration in DeclaredKey::ordered(ast, postgres) {
-            let key = declaration.resolve(self, context)?;
+            let mut key = declaration.resolve(self, context)?;
+            if context.dialect() == AstDialect::sqlite() && declaration.column.is_none() {
+                let mut terms = declaration.syntax.sqlite_key_terms();
+                let integer_primary_key = key.as_primary_key_constraint().is_some()
+                    && terms
+                        .next()
+                        .is_some_and(|(column, _)| ast.sqlite_column_is_exact_integer(column))
+                    && terms.next().is_none();
+                // SQLite keeps the declared column collation for a single INTEGER primary key.
+                if !integer_primary_key {
+                    key.retain_sqlite_key_collations(
+                        declaration
+                            .syntax
+                            .sqlite_key_terms()
+                            .map(|(_, collation)| collation.map(str::to_owned))
+                            .collect(),
+                    );
+                }
+            }
             if postgres
                 && let Some((_, prior)) = effective.iter_mut().find(|(candidate, prior)| {
                     candidate.matches(&declaration)

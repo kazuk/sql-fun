@@ -25,6 +25,7 @@ pub(crate) struct ConstraintIndex {
     partition_parent: Option<IndexId>,
     classes: Vec<Option<Box<IndexOperatorClass>>>,
     tablespace: Option<String>,
+    sqlite_key_collations: Vec<Option<String>>,
 }
 
 impl Default for ConstraintIndex {
@@ -35,11 +36,33 @@ impl Default for ConstraintIndex {
             partition_parent: None,
             classes: Vec::new(),
             tablespace: None,
+            sqlite_key_collations: Vec::new(),
         }
     }
 }
 
 impl ConstraintIndex {
+    pub(crate) fn retain_sqlite_key_collations(&mut self, collations: Vec<Option<String>>) {
+        self.sqlite_key_collations = collations;
+    }
+
+    pub(crate) fn supports_sqlite_foreign_key(
+        &self,
+        key: &[ColumnName],
+        columns: &[ColumnName],
+        parent: &ColumnCollection,
+    ) -> bool {
+        key.len() == columns.len()
+            && key.iter().enumerate().all(|(position, column)| {
+                let collation = if let Some(collation) = self.sqlite_key_collations.get(position) {
+                    collation.as_deref()
+                } else {
+                    None
+                };
+                parent.sqlite_foreign_key_term_matches(column, collation, columns)
+            })
+    }
+
     pub(crate) fn retain_tablespace(&mut self, name: Option<&str>) {
         self.tablespace = name.map(str::to_owned);
     }

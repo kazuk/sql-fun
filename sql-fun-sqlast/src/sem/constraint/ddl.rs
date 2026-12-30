@@ -3,7 +3,7 @@
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterDefinition as AstAlterDefinition,
-        ColumnConstraint as AstColumnConstraint, ForeignReference as AstForeignReference,
+        ColumnConstraint as AstColumnConstraint, Dialect, ForeignReference as AstForeignReference,
         TableConstraint as AstTableConstraint,
     },
     catalog_objects::Table,
@@ -199,7 +199,13 @@ impl Constraint {
             return Ok(None);
         }
 
-        let keys = Self::columns_from_ast(ast);
+        let keys = if context.dialect() == Dialect::sqlite() {
+            ast.sqlite_key_terms()
+                .map(|(column, _)| ColumnName::from(column))
+                .collect()
+        } else {
+            Self::columns_from_ast(ast)
+        };
         let valid = table.check_reference_columns(context, table.name(), &keys)?;
         let mut constraint = Self::from_ast_column_table(
             ast.constraint(),

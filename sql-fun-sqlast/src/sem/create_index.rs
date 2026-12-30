@@ -22,8 +22,8 @@ use crate::{
     catalog_objects::{Table, TablespaceId},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
-        SemanticVisitor, SemanticVisitorMut,
+        AnalysisError, ColumnCollection, ColumnDrop, ColumnReferenceExpr, ColumnRename,
+        ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
         problem::IndexProblemKind,
         traversal::{ColumnReferenceKind, ColumnRenamer, RelationRenamer, optional},
     },
@@ -177,6 +177,27 @@ pub struct IndexElementWithOrder {
 }
 
 impl IndexElementWithOrder {
+    fn sqlite_foreign_key_term_matches(
+        &self,
+        columns: &[ColumnName],
+        parent: &ColumnCollection,
+    ) -> bool {
+        let (column, lookup) = if let IndexElement::Expr(expression) = &self.element
+            && let Some(collate) = expression.as_collate()
+        {
+            (
+                collate.argument().index_column_name(),
+                Some(collate.collation()),
+            )
+        } else {
+            (self.element.column_name(), self.collation())
+        };
+        let collation = lookup.map(|lookup| lookup.requested().name().as_str());
+        column.is_some_and(|column| {
+            parent.sqlite_foreign_key_term_matches(column, collation, columns)
+        })
+    }
+
     /// Explicit collation and its lookup outcome.
     pub fn collation(&self) -> Option<&CatalogNameLookup> {
         self.collation.as_deref()
@@ -280,6 +301,18 @@ impl IndexElementCollection {
 
     pub(crate) fn has_expression_keys(&self) -> bool {
         self.key_column_names().count() != self.0.len()
+    }
+
+    pub(crate) fn supports_sqlite_foreign_key(
+        &self,
+        columns: &[ColumnName],
+        parent: &ColumnCollection,
+    ) -> bool {
+        self.0.len() == columns.len()
+            && self
+                .0
+                .iter()
+                .all(|key| key.sqlite_foreign_key_term_matches(columns, parent))
     }
 
     pub(crate) fn supports_foreign_key(&self, columns: &[ColumnName]) -> bool {

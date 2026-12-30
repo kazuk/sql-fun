@@ -10,7 +10,7 @@ use crate::{
         AlterCommand, AlterRelationKind, Call, CallKind, Column as AstColumn, ColumnConstraint,
         CreateTableMode, Expr, FdwOption, IndexExpression, Into as AstInto, Literal, Name,
         PartitionBound, Query, Relation as AstRelation, Role as AstRole, StatementNode,
-        SyntaxOption, TableConstraint, TypeName, VariableSet,
+        SyntaxOption, Table, TableConstraint, TypeName, VariableSet,
     },
     error::AnalysisError,
     names::FullName,
@@ -957,5 +957,47 @@ impl Index {
         } else {
             Some(&self.tablespace)
         }
+    }
+}
+
+impl TableConstraint {
+    pub(crate) fn sqlite_key_terms(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.order
+            .iter()
+            .filter_map(|term| term.expression().sqlite_key_term())
+    }
+}
+
+impl Expr {
+    fn sqlite_key_term(&self) -> Option<(&str, Option<&str>)> {
+        match self {
+            Self::Column(name) => match name.parts() {
+                [column] => Some((column.as_str(), None)),
+                _ => None,
+            },
+            Self::Literal(Literal::String(column)) => Some((column.as_str(), None)),
+            Self::Parenthesized(expressions) => match expressions.as_slice() {
+                [expression] => expression.sqlite_key_term(),
+                _ => None,
+            },
+            Self::Collate(collate) => {
+                let (column, _) = collate.argument().sqlite_key_term()?;
+                Some((column, collate.name().parts().last().map(String::as_str)))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Table {
+    pub(crate) fn sqlite_column_is_exact_integer(&self, column: &str) -> bool {
+        self.columns.iter().any(|definition| {
+            definition.name.eq_ignore_ascii_case(column)
+                && definition.type_name.as_ref().is_some_and(|ty| {
+                    matches!(ty.name.parts(), [name] if name.eq_ignore_ascii_case("integer"))
+                        && ty.sqlite_modifiers.is_none()
+                        && ty.modifiers.is_empty()
+                })
+        })
     }
 }

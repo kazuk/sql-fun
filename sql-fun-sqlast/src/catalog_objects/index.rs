@@ -510,6 +510,18 @@ impl Index {
     pub(crate) const fn is_immediate(&self) -> bool {
         !self.deferrable
     }
+    pub(crate) fn supports_sqlite_foreign_key(
+        &self,
+        columns: &[ColumnName],
+        parent: &Table,
+    ) -> bool {
+        self.is_unique()
+            && !self.is_partial()
+            && self
+                .key_columns
+                .supports_sqlite_foreign_key(columns, parent.declared_columns())
+    }
+
     pub(crate) fn foreign_key_candidate(
         &self,
         columns: &[ColumnName],

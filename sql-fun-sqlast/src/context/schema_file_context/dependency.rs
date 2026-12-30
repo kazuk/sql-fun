@@ -37,9 +37,9 @@ use crate::{
             view_info::DependentView,
         },
     },
-    names::{ColumnName, ConstraintName, FullName, TableName},
+    names::{ColumnName, ConstraintName, FullName},
     sem::{
-        AlterTable, AnalysisError, AnalysisProblem, ColumnCollection, ColumnConstraint, Constraint,
+        AlterTable, AnalysisError, ColumnCollection, ColumnConstraint, Constraint,
         CreateCompositeType, DropFunction, ExtensionMembershipChange, IndexId, RuleEvent,
         RuleIdentity, SourcePathWithSpan, TableId, TypeReference, ViewId,
     },
@@ -2750,6 +2750,7 @@ impl SchemaFileContext {
         let (_, definition) = self.get_table_by_id(parent).ok_or_else(|| {
             AnalysisError::unexpected_input_error("published SQLite foreign key parent is absent")
         })?;
+        let indexes = self.indexes_for_table_id(parent);
         let mut problems = Vec::new();
         let mut updates = Vec::with_capacity(pending.len());
         for (&id, identities) in pending {
@@ -2765,9 +2766,12 @@ impl SchemaFileContext {
                         "pending SQLite foreign key constraint",
                     );
                 };
-                if let Some(problem) =
-                    self.sqlite_pending_key_problem(&name, definition, arity, columns.as_deref())
-                {
+                if let Some(problem) = definition.sqlite_foreign_key_problem(
+                    &name,
+                    arity,
+                    columns.as_deref(),
+                    indexes.iter().copied(),
+                ) {
                     problems.push(problem);
                 }
             }
@@ -2785,80 +2789,6 @@ impl SchemaFileContext {
             self.report_problem(problem)?;
         }
         Ok(())
-    }
-
-    fn sqlite_pending_key_problem(
-        &self,
-        name: &FullName,
-        parent: &Table,
-        arity: usize,
-        columns: Option<&[ColumnName]>,
-    ) -> Option<AnalysisProblem> {
-        let name = TableName::from(name.clone());
-        let primary = parent.primary_key_columns();
-        let Some(columns) = columns else {
-            return if primary.len() == arity {
-                None
-            } else {
-                Some(AnalysisProblem::foreign_key_target_not_unique(&name))
-            };
-        };
-        let find_column = |column: &ColumnName| parent.declared_columns().find_column(column, true);
-        for column in columns {
-            if find_column(column).is_none() {
-                return Some(AnalysisProblem::column_not_found_in_table(&name, column));
-            }
-        }
-        let matches = |keys: &[&ColumnName]| {
-            keys.len() == columns.len()
-                && keys.iter().all(|key| {
-                    columns
-                        .iter()
-                        .any(|column| key.as_str().eq_ignore_ascii_case(column.as_str()))
-                })
-        };
-        let eligible = matches!(columns, [column] if find_column(column).is_some_and(|definition| definition.has_unique_key()))
-            || parent
-                .constraint_view()
-                .unique_key_columns()
-                .any(|key| matches(&key.iter().collect::<Vec<_>>()))
-            || matches(&primary)
-            || self.indexes_for_table_id(parent.id()).iter().any(|index| {
-                index.is_unique()
-                    && !index.is_partial()
-                    && !index.has_expression_keys()
-                    && matches(&index.key_column_names().collect::<Vec<_>>())
-                    && index
-                        .keys()
-                        .zip(index.key_column_names())
-                        .all(|(key, column)| {
-                            key.collation().is_none_or(|collation| {
-                                let expected = if let Some(column) = find_column(column)
-                                    && let Some(declared) = column.explicit_collation()
-                                {
-                                    if let Some(name) = declared.inline_name() {
-                                        name
-                                    } else if let Some(lookup) = declared.lookup() {
-                                        lookup.requested().name().as_str()
-                                    } else {
-                                        "binary"
-                                    }
-                                } else {
-                                    "binary"
-                                };
-                                collation
-                                    .requested()
-                                    .name()
-                                    .as_str()
-                                    .eq_ignore_ascii_case(expected)
-                            })
-                        })
-            });
-        if eligible {
-            None
-        } else {
-            Some(AnalysisProblem::foreign_key_target_not_unique(&name))
-        }
     }
 
     fn register_foreign_key(
@@ -2896,6 +2826,134 @@ mod sqlite_fk_registration {
         sem::ColumnConstraintTrait,
         test_helpers,
     };
+
+    #[test]
+    fn pending_keys_use_the_parent_columns_collations() -> testresult::TestResult {
+        use crate::{
+            names::{AliasName, TableName},
+            sem::{
+                CollateExpr, ColumnReferenceExpr, CreateIndex, IndexElement,
+                IndexElementCollection, IndexElementWithOrder, SemScalarExpr, SortOrder,
+            },
+        };
+
+        let child = FullName::with_schema("main", "child");
+        let parent = FullName::with_schema("main", "parent");
+        for (columns, reference, indexed, mismatch) in [
+            (
+                "a, b, UNIQUE(a COLLATE nocase, b)",
+                "parent(a, b)",
+                false,
+                true,
+            ),
+            (
+                "a COLLATE nocase, b, UNIQUE(a COLLATE NOCASE, b)",
+                "parent(a, b)",
+                false,
+                false,
+            ),
+            (
+                "a, b, PRIMARY KEY(a COLLATE nocase, b)",
+                "parent(a, b)",
+                false,
+                true,
+            ),
+            (
+                "a, b, PRIMARY KEY(a COLLATE nocase, b)",
+                "parent",
+                false,
+                false,
+            ),
+            ("a, b", "parent(a, b)", true, true),
+            ("a COLLATE nocase, b", "parent(a, b)", true, false),
+        ] {
+            let declare_child =
+                format!("CREATE TABLE child(x, y, FOREIGN KEY(x, y) REFERENCES {reference})");
+            let parent_name = if indexed { "original" } else { "parent" };
+            let declare_parent = format!("CREATE TABLE {parent_name}({columns})");
+            let rename = "ALTER TABLE original RENAME TO parent";
+            let create_index = "CREATE UNIQUE INDEX u ON original(a COLLATE nocase, b)";
+            let mut context = test_helpers::sqlite_schema(&[&declare_child])?;
+            let result = if indexed {
+                context = test_helpers::checks_apply(context, &declare_parent)?.into_context();
+                let original = FullName::with_schema("main", "original");
+                let definition = context.get_table_impl(&original).unwrap();
+                let a = ColumnName::from("a");
+                let column = SemScalarExpr::column_reference(ColumnReferenceExpr::table_column(
+                    &AliasName::from("original"),
+                    &a,
+                    definition.id(),
+                    definition.get_column_def(&a),
+                    false,
+                ));
+                let collate =
+                    CollateExpr::resolve(&mut context, &column, &"nocase".parse()?, &None)?;
+                let mut keys = IndexElementCollection::default();
+                keys.push(IndexElementWithOrder::new(
+                    &IndexElement::from(&SemScalarExpr::collate(collate)),
+                    SortOrder::Asc,
+                    &None,
+                ));
+                keys.push(IndexElementWithOrder::new(
+                    &IndexElement::from(&ColumnName::from("b")),
+                    SortOrder::Asc,
+                    &None,
+                ));
+                // SQLite CREATE INDEX SQL analysis is tracked in #552.
+                context = CreateIndex::new(
+                    &FullName::with_schema("main", "u"),
+                    &TableName::from(original),
+                    &keys,
+                )
+                .analyze_generated_and_apply(context)?;
+                test_helpers::checks_apply(context, rename)?
+            } else {
+                test_helpers::checks_apply(context, &declare_parent)?
+            };
+            let context = result.context();
+            let parent_id = context.get_table_impl(&parent).unwrap().id();
+            let child_table = context.get_table_impl(&child).unwrap();
+            let key = child_table.foreign_keys().next().unwrap();
+            assert_eq!(key.target_table_id(), Some(parent_id));
+            assert_eq!(
+                context
+                    .registered_dependents(&DependencyIdentity::Table(parent_id))
+                    .len(),
+                1
+            );
+            assert_eq!(
+                context
+                    .problems()
+                    .iter()
+                    .any(|problem| problem.code() == "foreign_key_target_not_unique"),
+                mismatch,
+                "{declare_parent}: {:?}",
+                context.problems()
+            );
+
+            let oracle = ::rusqlite::Connection::open_in_memory()?;
+            oracle.execute_batch("PRAGMA foreign_keys=ON")?;
+            oracle.execute_batch(&declare_child)?;
+            oracle.execute_batch(&declare_parent)?;
+            if indexed {
+                oracle.execute_batch(create_index)?;
+                oracle.execute_batch(rename)?;
+            }
+            oracle.execute_batch("INSERT INTO parent VALUES ('a', 'b')")?;
+            let insert = oracle.execute_batch("INSERT INTO child VALUES ('a', 'b')");
+            if mismatch {
+                assert!(
+                    insert
+                        .unwrap_err()
+                        .to_string()
+                        .contains("foreign key mismatch")
+                );
+            } else {
+                insert?;
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn pending_key_diagnostics_do_not_prevent_publication() -> testresult::TestResult {

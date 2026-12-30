@@ -40,6 +40,9 @@ impl TestParseContext {
     }
 }
 impl<Constraints: std::fmt::Debug> ConflictInfoRead for TestContext<Constraints> {
+    fn collation_id(&self, name: &FullName) -> Option<CollationId> {
+        self.collation_definition(name)?.id()
+    }
     fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
         self.masters.as_ref()?.collation_by_id(id)
     }

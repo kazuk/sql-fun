@@ -1006,7 +1006,9 @@ impl SchemaCatalog {
         };
         definition.visit_operands(|left, right| {
             if let (Some(left), Some(right)) = (left, right) {
-                let previous = OperatorIdentity::bound(old, Some(left), right).bind_in(self);
+                let previous = OperatorIdentity::bound(old, Some(left), right);
+                let id = self.operator_id(&previous);
+                let previous = previous.with_id(id);
                 let replacement = previous.renamed(new);
                 self.move_exclusion_overload(&previous, &replacement);
             }

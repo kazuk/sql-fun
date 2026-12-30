@@ -910,6 +910,17 @@ mod test_move {
                 .unwrap()
                 .test_binary_declarations()
         );
+        let definition = identity
+            .exact_declaration(root.get_operator_op(&name, OperatorKind::Binary).unwrap())
+            .unwrap();
+        catalog.create(&identity, definition, &OperatorLinks::default())?;
+        let replacement_id = catalog.id(&identity).unwrap();
+        assert_ne!(replacement_id, provider_id);
+        assert_eq!(catalog.by_id(provider_id).unwrap().name(), &new);
+        assert_eq!(catalog.by_id(replacement_id).unwrap().name(), &name);
+        assert_eq!(root.operator_id(&identity), Some(provider_id));
+        let sibling = OperatorCatalog::new(&root);
+        assert_eq!(sibling.id(&identity), Some(provider_id));
         let mut updated = OperatorCatalog::new(&root);
         let target =
             CascadeTarget::OperatorFamily(OperatorFamilyId::allocate(), OperatorId::allocate());
@@ -928,6 +939,7 @@ mod test_move {
         let mut dropped = OperatorCatalog::new(&root);
         dropped.remove(&identity, None)?;
         assert!(dropped.records.deleted(&source).is_some());
+        assert!(dropped.by_id(provider_id).is_none());
         assert!(dropped.group(&name, OperatorKind::Binary).is_none());
         assert!(root.get_operator_op(&name, OperatorKind::Binary).is_some());
         Ok(())

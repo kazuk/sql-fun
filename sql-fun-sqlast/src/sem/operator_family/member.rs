@@ -214,7 +214,7 @@ fn resolve_operator(
             right: Arc::new(right),
         },
         FamilyMember {
-            object: MemberObject::Operator(operator.name().clone()),
+            object: MemberObject::Operator(operator.name().clone(), operator.id()),
             order_family: order_family.map(Box::new),
             owner,
         },

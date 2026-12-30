@@ -7,7 +7,7 @@ mod seed;
 
 pub use self::{alter::AlterOperatorFamily, drop::DropOperatorFamily};
 pub(crate) use self::{member::resolve_family_member, seed::load as load_operator_families};
-use crate::sem::OperatorClassId;
+use crate::sem::{OperatorClassId, OperatorId};
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -142,7 +142,7 @@ impl OperatorFamily {
     pub(crate) fn insert(&mut self, slot: FamilySlot, member: FamilyMember) -> Result<(), String> {
         if let Some(existing) = self.members.get(&slot) {
             let occupied = match &existing.object {
-                MemberObject::Operator(operator) => operator.to_string(),
+                MemberObject::Operator(operator, _) => operator.to_string(),
                 MemberObject::Function(name) => name.to_string(),
             };
             return Err(format!(
@@ -150,9 +150,9 @@ impl OperatorFamily {
                 slot.kind, slot.number, slot.left, slot.right
             ));
         }
-        if let MemberObject::Operator(operator) = &member.object
+        if let MemberObject::Operator(operator, _) = &member.object
             && self.members.iter().any(|(existing_slot, existing)| {
-                matches!(&existing.object, MemberObject::Operator(other) if operator == other)
+                matches!(&existing.object, MemberObject::Operator(other, _) if operator == other)
                     && slot.left == existing_slot.left
                     && slot.right == existing_slot.right
                     && member.order_family.is_some() == existing.order_family.is_some()
@@ -228,14 +228,29 @@ impl FamilyMember {
     pub(crate) const fn object(&self) -> &MemberObject {
         &self.object
     }
+    pub(crate) const fn operator_id(&self) -> Option<OperatorId> {
+        match self.object {
+            MemberObject::Operator(_, id) => id,
+            MemberObject::Function(_) => None,
+        }
+    }
+
     pub(crate) const fn owner(&self) -> &MemberOwner {
         &self.owner
     }
     pub(crate) fn order_family(&self) -> Option<&OperatorFamilyKey> {
         self.order_family.as_deref()
     }
+    pub(crate) const fn bind_operator(&mut self, id: Option<OperatorId>) {
+        if let MemberObject::Operator(_, current) = &mut self.object
+            && current.is_none()
+        {
+            *current = id;
+        }
+    }
+
     pub(crate) fn rename_operator(&mut self, old: &OperatorName, new: &OperatorName) {
-        if let MemberObject::Operator(name) = &mut self.object
+        if let MemberObject::Operator(name, _) = &mut self.object
             && name == old
         {
             name.clone_from(new);
@@ -260,7 +275,7 @@ impl FamilyMember {
 #[derive(Clone, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub(crate) enum MemberObject {
-    Operator(OperatorName),
+    Operator(OperatorName, Option<OperatorId>),
     Function(FullName),
 }
 
@@ -400,7 +415,7 @@ impl<'a> OperatorFamilyMember<'a> {
     /// Object name, if valid.
     pub fn name(&self) -> Option<FullName> {
         match &self.member.object {
-            MemberObject::Operator(name) => name.full_name(),
+            MemberObject::Operator(name, _) => name.full_name(),
             MemberObject::Function(name) => Some(name.clone()),
         }
     }

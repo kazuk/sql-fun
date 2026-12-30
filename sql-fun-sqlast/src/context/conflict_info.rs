@@ -45,14 +45,10 @@ pub trait ConflictInfoRead {
     fn collation_definition(&self, name: &FullName) -> Option<&Collation>;
 
     /// Resolve a collation to its declaration identity.
-    fn collation_id(&self, name: &FullName) -> Option<CollationId> {
-        self.collation_definition(name)?.id()
-    }
+    fn collation_id(&self, name: &FullName) -> Option<CollationId>;
 
     /// Read the effective declaration for a collation identity.
-    fn collation_by_id(&self, _id: CollationId) -> Option<&Collation> {
-        None
-    }
+    fn collation_by_id(&self, id: CollationId) -> Option<&Collation>;
 
     /// Read one PostgreSQL operator class at an exact schema-qualified name for
     /// the explicitly supplied access method. Does not select a default class.

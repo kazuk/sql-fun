@@ -515,6 +515,9 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::ConflictInfoRead for $context {
+            fn collation_id(&self, name: &crate::names::FullName) -> Option<crate::catalog_objects::CollationId> {
+                self.$catalog().collation_id(name)
+            }
             fn collation_by_id(&self, id: crate::catalog_objects::CollationId) -> Option<&crate::catalog_objects::Collation> {
                 self.$catalog().collation_by_id(id)
             }

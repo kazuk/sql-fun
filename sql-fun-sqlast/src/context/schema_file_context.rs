@@ -88,7 +88,7 @@ use crate::{
         TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
-            DependencyRemovalSource, OperatorFamilySortIdentity,
+            DependencyRemovalSource, OperatorFamilySortIdentity, relation_triggers,
         },
         operator_family_info::RegistrationIndex,
         ownership::{ConfiguredRoles, OwnershipCatalog},
@@ -110,8 +110,7 @@ use crate::{
         SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, TypeReferences, VariableSet,
         ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
         infer_from_catalog, lookup_collation as conflict_masters_lookup_collation,
-        lookup_operator_class as conflict_masters_lookup_operator_class,
-        problem::{CreationProblem, TriggerProblem},
+        lookup_operator_class as conflict_masters_lookup_operator_class, problem::CreationProblem,
     },
 };
 
@@ -1028,9 +1027,6 @@ mod test_diagnostic_context {
 }
 
 impl crate::context::RuleInfoRead for SchemaCatalog {
-    fn rule_entry(&self, identity: &RuleIdentity) -> Option<Option<&Rule>> {
-        self.rules.entry(&identity.clone().bind_in_catalog(self))
-    }
     fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
         let binding = identity.clone().bind_in_catalog(self);
         binding.current_target(self)?;
@@ -1065,10 +1061,6 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
     fn register_rule_replacement(self, rule: &CreateRule) -> Result<Self, AnalysisError> {
         let installed = Rule::from_replacement(rule, &self);
         self.register_installed_rule(&installed)
-    }
-
-    fn store_rule_view(&mut self, target: &FullName, view: &View) {
-        self.inner.catalog.insert_view(target, view);
     }
 }
 
@@ -1698,8 +1690,9 @@ mod generated_inventory {
         expected: ActivationMode,
     ) {
         let name = FullName::with_schema("public", table);
-        let members =
-            context.relation_activation_triggers(&name, TriggerInventoryScope::complete());
+        let members = context
+            .relation_activation_triggers(&name, TriggerInventoryScope::complete())
+            .unwrap();
         assert_eq!(members.len(), count, "{members:?}");
         let mut ids = std::collections::HashSet::new();
         for member in members {
@@ -1712,6 +1705,7 @@ mod generated_inventory {
         assert!(
             context
                 .relation_activation_triggers(&name, TriggerInventoryScope::non_internal())
+                .unwrap()
                 .is_empty()
         );
     }
@@ -1777,7 +1771,9 @@ mod generated_inventory {
         .freeze();
         let name = FullName::with_schema("public", "t");
         let inventory = |context: &dyn TriggerInfoRead| {
-            context.relation_activation_triggers(&name, TriggerInventoryScope::complete())
+            context
+                .relation_activation_triggers(&name, TriggerInventoryScope::complete())
+                .unwrap()
         };
         let original = inventory(&base);
         let [TriggerInventoryMember::Generated(recheck)] = original.as_slice() else {
@@ -1902,26 +1898,25 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         &self,
         relation: &FullName,
         scope: TriggerInventoryScope,
-    ) -> Vec<TriggerInventoryMember> {
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
         let mut members = Vec::new();
-        let refs = if let Some(table) = self.get_table_impl(relation) {
+        let owner = if let Some(table) = self.get_table_impl(relation) {
             if scope.includes_internal() {
                 self.generated_inventory(table, &mut members);
             }
-            table.triggers()
+            DependencyIdentity::Table(table.id())
         } else {
-            self.foreign_table(relation)
-                .expect("resolved activation relation")
-                .triggers()
+            let table = self.foreign_table(relation).ok_or_else(|| {
+                AnalysisError::unexpected_input_error("resolved activation relation is absent")
+            })?;
+            DependencyIdentity::ForeignTable(table.id())
         };
         members.extend(
-            refs.names()
-                .iter()
-                .map(|name| TriggerIdentity::postgres(relation, name))
-                .filter(|identity| self.trigger(identity).is_some())
-                .map(|identity| TriggerInventoryMember::user_defined(&identity)),
+            relation_triggers(self, &owner)?
+                .into_iter()
+                .map(|trigger| TriggerInventoryMember::user_defined(trigger.identity())),
         );
-        members
+        Ok(members)
     }
 
     fn partition_trigger_clones(&self, identity: &TriggerIdentity) -> Vec<TriggerIdentity> {
@@ -1948,20 +1943,13 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         }
         result
     }
-    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&Trigger>> {
-        self.triggers.entry(identity)
-    }
-    fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
-        let binding = identity.clone().bind_in_catalog(self);
-        matches!(self.trigger_entry(&binding), Some(None))
-    }
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&Trigger> {
         let binding = identity.clone().bind_in_catalog(self);
         if let Some(id) = binding.view_id() {
             self.get_view_by_id(id)?;
         }
         // Schema-scoped triggers remain visible until explicitly removed.
-        self.trigger_entry(&binding)?
+        self.triggers.entry(&binding)?
     }
 }
 
@@ -2173,7 +2161,8 @@ mod test_internal_activation {
              CREATE TABLE c(id integer REFERENCES p(id))",
         )?;
         let name = FullName::with_schema("public", "c");
-        let members = first.relation_activation_triggers(&name, TriggerInventoryScope::complete());
+        let members =
+            first.relation_activation_triggers(&name, TriggerInventoryScope::complete())?;
         let [
             TriggerInventoryMember::Generated(a),
             TriggerInventoryMember::Generated(b),
@@ -2218,33 +2207,7 @@ impl SchemaFileContext {
         source: Option<&SourcePathWithSpan>,
         identity: &TriggerIdentity,
     ) -> Result<(), AnalysisError> {
-        let target = identity.current_relation(self).cloned().ok_or_else(|| {
-            AnalysisError::unexpected_input_error("dependent trigger owner is absent")
-        })?;
-        self.dissociate_trigger_from_relation(&target, identity.name())?;
         self.inner.catalog.mask_trigger(identity, source);
-        Ok(())
-    }
-
-    fn dissociate_trigger_from_relation(
-        &mut self,
-        target: &FullName,
-        name: &FullName,
-    ) -> Result<(), AnalysisError> {
-        if let Some(mut table) = self.get_table_impl(target).cloned() {
-            table.dissociate_trigger(name);
-            self.inner.catalog.tables.insert_create_table(target, table);
-        } else if let Some(mut table) = self.foreign_table(target).cloned() {
-            table.dissociate_trigger(name);
-            self.inner.catalog.foreign_tables.insert(target, table);
-        } else if let Some(mut view) = self.get_view_impl(target).cloned() {
-            view.dissociate_trigger(name);
-            self.inner.catalog.insert_view(target, &view);
-        } else {
-            self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
-                target,
-            )))?;
-        }
         Ok(())
     }
 
@@ -2255,65 +2218,62 @@ impl SchemaFileContext {
 
 impl SchemaFileContext {
     fn register_trigger_definition(&mut self, trigger: &Trigger) -> Result<(), AnalysisError> {
-        if self.dialect() == Dialect::postgres() {
-            let mut references = TypeReferences::default();
+        let identity = Arc::new(trigger.identity().clone());
+        let dependent = DependencyIdentity::Trigger(identity.clone());
+        let Some(target) = trigger.target_binding() else {
+            return AnalysisError::raise_unexpected_input("published trigger has no bound owner");
+        };
+        let owner = target.dependency_identity().ok_or_else(|| {
+            AnalysisError::unexpected_input_error("published trigger has no bound owner")
+        })?;
+        let action = Arc::new(DependentTrigger::new(identity));
+        let normal =
+            DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action.clone());
+        let dialect = self.dialect();
+        let catalog = &mut self.inner.catalog;
+        let mut references = TypeReferences::default();
+        let mut targets = Vec::new();
+        if dialect == Dialect::postgres() {
             trigger.visit_references(&mut references)?;
-            let identity = Arc::new(trigger.identity().clone());
-            let dependent = DependencyIdentity::Trigger(identity.clone());
-            let owner = dependent.rule_or_trigger_owner(self).ok_or_else(|| {
-                AnalysisError::unexpected_input_error(
-                    "published PostgreSQL trigger has no bound owner",
-                )
-            })?;
             let function = trigger.body().function_reference().ok_or_else(|| {
                 AnalysisError::unexpected_input_error(
                     "published PostgreSQL trigger has no function",
                 )
             })?;
-            let routine = DependencyIdentity::Routine(Arc::new(OwnershipIdentity::with_arguments(
-                ObjectKind::FUNCTION,
-                function.name(),
-                &[],
+            targets.push(DependencyIdentity::Routine(Arc::new(
+                OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, function.name(), &[]),
             )));
-            let action = Arc::new(DependentTrigger::new(identity));
-            let normal = DependencyRegistration::new(
-                dependent.clone(),
-                DependencyKind::Normal,
-                action.clone(),
-            );
-            let catalog = &mut self.inner.catalog;
-            catalog.clear_dependency_sources(&dependent);
-            catalog.register_dependency(
-                owner,
-                DependencyRegistration::new(dependent, DependencyKind::Owned, action),
-            );
-            catalog.register_dependency(routine, normal.clone());
             if trigger.identity().foreign_table_id().is_some() {
-                let targets = catalog
-                    .semantic_dependency_targets(|visitor| trigger.visit_references(visitor))?;
-                for target in targets.into_vec() {
-                    if matches!(target, DependencyIdentity::ForeignColumn(..)) {
-                        catalog.register_dependency(target, normal.clone());
-                    }
-                }
+                targets.extend(
+                    catalog
+                        .semantic_dependency_targets(|visitor| trigger.visit_references(visitor))?
+                        .into_vec()
+                        .into_iter()
+                        .filter(|target| matches!(target, DependencyIdentity::ForeignColumn(..))),
+                );
             }
-            for reference in references.into_types() {
-                catalog.register_type_action(&reference, normal.clone());
-            }
-        } else if self.dialect() == Dialect::sqlite() {
-            // Attachment is tracked separately on the owning table or view.
-            let identity = Arc::new(trigger.identity().clone());
-            let registration = DependencyRegistration::new(
-                DependencyIdentity::Trigger(identity.clone()),
-                DependencyKind::Normal,
-                Arc::new(DependentTrigger::new(identity)),
+        } else if dialect == Dialect::sqlite() {
+            targets.extend(
+                catalog
+                    .semantic_dependency_targets(|visitor| {
+                        trigger.visit_program_references(visitor)
+                    })?
+                    .into_vec(),
             );
-            self.inner
-                .catalog
-                .refresh_semantic_dependencies(registration, |visitor| {
-                    trigger.visit_program_references(visitor)
-                })?;
         }
+        catalog.clear_dependency_sources(&dependent);
+        for target in targets {
+            if target != owner {
+                catalog.register_dependency(target, normal.clone());
+            }
+        }
+        for reference in references.into_types() {
+            catalog.register_type_action(&reference, normal.clone());
+        }
+        catalog.register_dependency(
+            owner,
+            DependencyRegistration::new(dependent, DependencyKind::Owned, action),
+        );
         self.store_trigger(trigger);
         Ok(())
     }
@@ -2385,6 +2345,28 @@ mod test_sqlite_trigger_registration {
     }
 
     #[test]
+    fn sqlite_trigger_owner_is_registered_when_program_references_it() -> testresult::TestResult {
+        let context = sqlite_schema(&[
+            "CREATE TABLE events(id)",
+            "CREATE TRIGGER audit AFTER INSERT ON events BEGIN DELETE FROM events; END",
+        ])?;
+        let owner = context
+            .get_table_impl(&FullName::with_schema("main", "events"))
+            .unwrap()
+            .id();
+        let identity = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+        let dependent = DependencyIdentity::Trigger(Arc::new(identity));
+        let edges = context.direct_dependencies(&dependent);
+        let ownership: Vec<_> = edges
+            .iter()
+            .filter(|edge| edge.target() == &DependencyIdentity::Table(owner))
+            .collect();
+        assert_eq!(ownership.len(), 1);
+        assert_eq!(ownership[0].kind(), DependencyKind::Owned);
+        Ok(())
+    }
+
+    #[test]
     fn relation_reference_is_separate_from_attachment() -> testresult::TestResult {
         let context = sqlite_schema(&[
             "CREATE TABLE t(a)",
@@ -2398,6 +2380,14 @@ mod test_sqlite_trigger_registration {
         let identity = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
         let dependent = DependencyIdentity::Trigger(Arc::new(identity.clone()));
         let edges = context.direct_dependencies(&dependent);
+        let owner = context
+            .get_table_impl(&FullName::with_schema("main", "events"))
+            .unwrap()
+            .id();
+        assert!(edges.iter().any(|edge| {
+            edge.target() == &DependencyIdentity::Table(owner)
+                && edge.kind() == DependencyKind::Owned
+        }));
         let reference = edges
             .iter()
             .find(|edge| edge.target() == &DependencyIdentity::Table(table))
@@ -2418,41 +2408,12 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
         self.register_trigger_definition(&trigger)?;
         Ok(self)
     }
-    fn associate_trigger(
-        mut self,
-        target: &FullName,
-        name: &FullName,
-    ) -> Result<Self, AnalysisError> {
-        if let Some(mut table) = self.get_table_impl(target).cloned() {
-            table.associate_trigger(name);
-            self.inner.catalog.tables.insert_create_table(target, table);
-        } else if let Some(mut table) = self.foreign_table(target).cloned() {
-            table.associate_trigger(name);
-            self.inner.catalog.foreign_tables.insert(target, table);
-        } else if let Some(mut view) = self.get_view_impl(target).cloned() {
-            view.associate_trigger(name);
-            self.inner.catalog.insert_view(target, &view);
-        } else {
-            self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
-                target,
-            )))?;
-        }
-        Ok(self)
-    }
     fn cancel_trigger(
         mut self,
         identity: &TriggerIdentity,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<Self, AnalysisError> {
         self.inner.catalog.mask_trigger(identity, source);
-        Ok(self)
-    }
-    fn dissociate_trigger(
-        mut self,
-        target: &FullName,
-        name: &FullName,
-    ) -> Result<Self, AnalysisError> {
-        self.dissociate_trigger_from_relation(target, name)?;
         Ok(self)
     }
 }

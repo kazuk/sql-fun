@@ -47,7 +47,8 @@ columns that use extension-member types while preserving their tables.
 
 After a successful DROP TABLE, later statements can no longer resolve the
 table, even when an earlier schema file defined it. CREATE TABLE can reuse
-the name. IF EXISTS skips a missing table without a diagnostic.
+the name. IF EXISTS skips a missing table without a diagnostic. SQLite also
+removes triggers owned by the dropped table.
 
 ## Diagnostics
 

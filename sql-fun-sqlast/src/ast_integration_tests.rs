@@ -2079,8 +2079,8 @@ mod test_structural_ast_analysis {
 #[cfg(test)]
 mod test_rule_lifecycle {
     use crate::{
-        context::{BaseParseContext, ParseContext, RuleInfoRead, RuleInfoWrite},
-        names::{FullName, TableName as NamesTableName},
+        context::{ParseContext, RuleInfoRead, RuleInfoWrite},
+        names::FullName,
         sem::RuleIdentity,
         test_helpers,
     };
@@ -2164,16 +2164,7 @@ mod test_rule_lifecycle {
             has_rule_problem |= problem.code() == "rule_invalid_definition";
         }
         assert!(has_rule_problem);
-        assert!(
-            context
-                .get_table(&crate::names::TableName::from(
-                    identity.target().unwrap().clone()
-                ))
-                .unwrap()
-                .rules()
-                .identities()
-                .is_empty()
-        );
+        assert!(test_helpers::owned_rules(&context, identity.target().unwrap()).is_empty());
     }
 
     #[test]
@@ -2192,55 +2183,24 @@ mod test_rule_lifecycle {
         assert!(context.rule(&identity).is_some());
         assert!(context.rule(&view_identity).is_some());
         assert_eq!(
-            context
-                .get_table(&crate::names::TableName::from(
-                    identity.target().unwrap().clone()
-                ))
-                .unwrap()
-                .rules()
-                .resolve(&context)
-                .len(),
+            test_helpers::owned_rules(&context, identity.target().unwrap()).len(),
             2
         );
         assert_eq!(
-            context
-                .get_view(&crate::names::ViewName::from_full_name(
-                    view_identity.target().unwrap()
-                ))
-                .unwrap()
-                .rules()
-                .unwrap()
-                .resolve(&context)
-                .len(),
+            test_helpers::owned_rules(&context, view_identity.target().unwrap()).len(),
             1
         );
         let parent = context.freeze();
         let sibling = test_helpers::layer(&parent);
-        let child = test_helpers::layer(&parent)
-            .cancel_rule(&identity)?
-            .dissociate_rule(identity.target().unwrap(), &identity)?;
+        let child = test_helpers::layer(&parent).cancel_rule(&identity)?;
         assert!(child.rule(&identity).is_none());
         assert_eq!(
-            child
-                .get_table(&crate::names::TableName::from(
-                    identity.target().unwrap().clone()
-                ))
-                .unwrap()
-                .rules()
-                .resolve(&child)
-                .len(),
+            test_helpers::owned_rules(&child, identity.target().unwrap()).len(),
             1
         );
         assert!(parent.rule(&identity).is_some());
         assert_eq!(
-            parent
-                .get_table(&crate::names::TableName::from(
-                    identity.target().unwrap().clone()
-                ))
-                .unwrap()
-                .rules()
-                .resolve(&parent)
-                .len(),
+            test_helpers::owned_rules(&parent, identity.target().unwrap()).len(),
             2
         );
         assert!(sibling.rule(&identity).is_some());
@@ -2253,14 +2213,7 @@ mod test_rule_lifecycle {
         )?;
         assert!(recreated.rule(&identity).unwrap().instead());
         assert_eq!(
-            recreated
-                .get_table(&crate::names::TableName::from(
-                    identity.target().unwrap().clone()
-                ))
-                .unwrap()
-                .rules()
-                .resolve(&recreated)
-                .len(),
+            test_helpers::owned_rules(&recreated, identity.target().unwrap()).len(),
             2
         );
         Ok(())
@@ -2294,11 +2247,7 @@ mod test_rule_lifecycle {
             let identity = RuleIdentity::new(&target, name);
             let registered = context.rule(&identity).unwrap();
             assert_eq!(registered.target(&context), Some(&target));
-            let linked = context
-                .get_table(&NamesTableName::from(target.clone()))
-                .unwrap()
-                .rules()
-                .resolve(&context);
+            let linked = test_helpers::owned_rules(&context, &target);
             assert_eq!(linked.len(), 1);
             assert!(std::ptr::eq(linked[0], registered));
         }
@@ -2326,7 +2275,7 @@ mod test_trigger_lifecycle {
 
     use crate::{
         ast::Dialect,
-        context::{ParseContext, TableInfoRead, TriggerInfoRead},
+        context::{ParseContext, TriggerInfoRead},
         names::FullName,
         sem::TriggerIdentity,
         test_helpers,
@@ -2411,21 +2360,8 @@ mod test_trigger_lifecycle {
         let target = FullName::with_schema("public", "items");
         let sibling = test_helpers::trigger_layer(&root);
         assert!(test_helpers::trigger_apply("CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN (missing IS NULL) EXECUTE FUNCTION audit_fn()", test_helpers::trigger_layer(&root)).is_ok_and(|pair| matches!(pair.ast(), crate::sem::SemAst::UnresolvedStatement) && !pair.context().problems().is_empty()));
-        assert!(
-            root.get_table_impl(&target)
-                .unwrap()
-                .triggers()
-                .names()
-                .is_empty()
-        );
-        assert!(
-            sibling
-                .get_table_impl(&target)
-                .unwrap()
-                .triggers()
-                .names()
-                .is_empty()
-        );
+        assert!(crate::test_helpers::trigger_names(&root, &target).is_empty());
+        assert!(crate::test_helpers::trigger_names(&sibling, &target).is_empty());
         assert!(
             test_helpers::trigger_apply(
                 "CREATE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",

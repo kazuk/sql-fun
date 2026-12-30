@@ -12,7 +12,7 @@ use crate::{
         ForeignChecks, ForeignColumnOptions, ForeignOptionChange, ForeignTableDefinition,
         ForeignTableId, GeneratedColumnConstraint, InheritanceRow, InheritedDeclarations,
         MissingForeignServer, OwnerSpecification, PartitionChange, Relation, ScalarAnalysisContext,
-        SemanticVisitor, SourcePathWithSpan, TablePartitionBound, TriggerReferences, TypeStorage,
+        SemanticVisitor, SourcePathWithSpan, TablePartitionBound, TypeStorage,
         bind_foreign_expressions,
     },
 };
@@ -36,7 +36,6 @@ pub struct ForeignTable {
     column_options: ForeignColumnOptions,
     check_positions: std::collections::HashMap<ConstraintName, usize>,
     inherited_alter_sources: Vec<SourcePathWithSpan>,
-    triggers: TriggerReferences,
 }
 
 impl ForeignTable {
@@ -381,7 +380,6 @@ impl ForeignTable {
             column_options: dto.column_options_state().clone(),
             check_positions: Self::check_positions(dto.checks()),
             inherited_alter_sources: Vec::new(),
-            triggers: TriggerReferences::default(),
         }
     }
 
@@ -523,16 +521,6 @@ impl ForeignTable {
         if let Some(storage) = storage {
             self.storage.push((name.clone(), storage));
         }
-    }
-    /// Directly associated triggers.
-    pub const fn triggers(&self) -> &TriggerReferences {
-        &self.triggers
-    }
-    pub(crate) fn associate_trigger(&mut self, name: &FullName) {
-        self.triggers.associate(name)
-    }
-    pub(crate) fn dissociate_trigger(&mut self, name: &FullName) {
-        self.triggers.dissociate(name)
     }
     /// Logical relation identity.
     pub const fn id(&self) -> ForeignTableId {

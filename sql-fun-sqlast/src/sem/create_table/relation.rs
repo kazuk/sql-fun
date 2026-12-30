@@ -9,7 +9,7 @@ use crate::{
     catalog_objects::{ForeignTable, Table as CatalogTable},
     context::{
         ParseContext,
-        dependency::{DependencyIdentity, DependencyTargets},
+        dependency::{DependencyIdentity, DependencyTargets, relation_triggers},
     },
     names::{AliasName, ColumnName, ConstraintName, FullName, OperatorName, TableName},
     sem::{
@@ -1614,9 +1614,9 @@ impl PartitionChange {
         if let Some(problem) = child.validate_attachment(parent, context)? {
             return Ok(Some(problem));
         }
-        for name in parent.triggers().names() {
-            if let Some(t) = context.trigger(&TriggerIdentity::on_table(parent.id(), name))
-                && t.granularity() == TriggerGranularity::Row
+        for trigger in relation_triggers(context, &DependencyIdentity::Table(parent.id()))? {
+            let name = trigger.identity().name();
+            if trigger.granularity() == TriggerGranularity::Row
                 && child.trigger_conflict(name, context)
             {
                 return Ok(Some(format!("trigger {name} already exists on partition")));

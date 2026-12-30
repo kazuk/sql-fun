@@ -41,6 +41,9 @@ mod type_info;
 mod view_info;
 
 #[cfg(test)]
+pub(crate) use self::{rule_info::DependentRule, trigger_info::DependentTrigger};
+
+#[cfg(test)]
 pub(crate) use self::schema_file_context::layered_map::ConfigurationCatalog;
 
 #[cfg(test)]

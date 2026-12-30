@@ -21,12 +21,15 @@ use ::sql_fun_server_api::payloads::{
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
     catalog_objects::{ForeignTable, Table},
-    context::{BaseParseContext, NamedCatalogKind, ParseContext, dependency::DependencyIdentity},
+    context::{
+        BaseParseContext, NamedCatalogKind, ParseContext,
+        dependency::{DependencyIdentity, relation_rules, relation_triggers},
+    },
     names::{ColumnName, FullName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
         Constraint, ExclusionConstraint, PrimaryKeyColumnConstraint, ReplicaIdentity,
-        SemScalarExpr, TableId, TriggerIdentity,
+        SemScalarExpr, TableId,
     },
 };
 
@@ -105,7 +108,7 @@ impl<C: ParseContext> DescribeTarget for TableTarget<'_, C> {
                 .iter()
                 .map(declaration)
                 .collect(),
-            self.links(),
+            self.links()?,
         )))
     }
 
@@ -173,7 +176,7 @@ impl DescribeTarget for ForeignTableTarget<'_> {
         let links = DescribeTableLinks::new(
             vec![],
             vec![],
-            trigger_ids(self.catalog, self.name, self.table.triggers().names()),
+            trigger_ids(self.catalog, self.name, &id)?,
             vec![],
             inheritance_ids(self.catalog, self.table.parents()),
             inheritance_ids(self.catalog, self.catalog.inheritance_children(&id)),
@@ -517,7 +520,7 @@ impl<C: ParseContext> TableTarget<'_, C> {
             .map(|index| format!("index:{}", resource_name(index.name())))
     }
 
-    fn links(&self) -> DescribeTableLinks {
+    fn links(&self) -> Result<DescribeTableLinks, JsonRpcError> {
         let mut indexes: Vec<_> = self
             .catalog
             .indexes_for_relation(self.name)
@@ -532,19 +535,17 @@ impl<C: ParseContext> TableTarget<'_, C> {
             .into_iter()
             .map(|sequence| format!("sequence:{}", resource_name(sequence.name())))
             .collect();
-        let triggers = trigger_ids(self.catalog, self.name, self.table.triggers().names());
-        let rules = self
-            .table
-            .rules()
-            .identities()
-            .iter()
-            .filter_map(|identity| {
-                self.catalog.rule(identity)?;
-                Some(named_resource_id(
+        let owner = DependencyIdentity::Table(self.table.id());
+        let triggers = trigger_ids(self.catalog, self.name, &owner)?;
+        let rules = relation_rules(self.catalog, &owner)
+            .map_err(|_| JsonRpcError::describe_error(-32603, "could not resolve owned rules"))?
+            .into_iter()
+            .map(|rule| {
+                named_resource_id(
                     NamedCatalogKind::Rule(self.name),
                     "rule",
-                    identity.name(),
-                ))
+                    rule.identity().name(),
+                )
             })
             .collect();
         let parents = if self.table.is_partition() {
@@ -559,7 +560,7 @@ impl<C: ParseContext> TableTarget<'_, C> {
             .table
             .of_type()
             .map(|ty| type_reference(self.catalog, ty, None));
-        DescribeTableLinks::new(
+        Ok(DescribeTableLinks::new(
             indexes,
             sequences,
             triggers,
@@ -579,32 +580,27 @@ impl<C: ParseContext> TableTarget<'_, C> {
                 self.catalog
                     .partition_children(&DependencyIdentity::Table(self.table.id())),
             ),
-        )
+        ))
     }
 }
 
 fn trigger_ids(
     catalog: &dyn BaseParseContext,
     owner: &FullName,
-    names: &[FullName],
-) -> Vec<String> {
+    identity: &DependencyIdentity,
+) -> Result<Vec<String>, JsonRpcError> {
     let sqlite = Dialect::from(catalog.metadata()) == Dialect::sqlite();
-    names
-        .iter()
-        .filter_map(|name| {
-            let identity = if sqlite {
-                TriggerIdentity::sqlite(name)
-            } else {
-                TriggerIdentity::postgres(owner, name)
-            };
-            catalog.trigger(&identity)?;
-            Some(named_resource_id(
+    Ok(relation_triggers(catalog, identity)
+        .map_err(|_| JsonRpcError::describe_error(-32603, "could not resolve owned triggers"))?
+        .into_iter()
+        .map(|trigger| {
+            named_resource_id(
                 NamedCatalogKind::Trigger(if sqlite { None } else { Some(owner) }),
                 "trigger",
-                name,
-            ))
+                trigger.identity().name(),
+            )
         })
-        .collect()
+        .collect())
 }
 fn inheritance_ids(
     catalog: &dyn BaseParseContext,

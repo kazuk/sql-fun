@@ -1,23 +1,20 @@
 use std::sync::Arc;
 
 use crate::{
-    catalog_objects::{Rule, View},
+    catalog_objects::Rule,
     context::{
         BaseParseContext, ParseContext, SchemaFileContext, TableInfoWrite,
         dependency::{CatalogDependent, DependencyRemovalSource},
     },
-    names::{FullName, TableName, ViewName},
-    sem::{
-        AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, RuleReferences,
-        SourcePathWithSpan, problem::RuleProblem,
-    },
+    names::FullName,
+    sem::{AnalysisError, CreateRule, RuleIdentity, SourcePathWithSpan},
 };
 
 #[derive(Debug)]
-pub(super) struct DependentRule(Arc<RuleIdentity>);
+pub(crate) struct DependentRule(Arc<RuleIdentity>);
 
 impl DependentRule {
-    pub(super) const fn new(identity: Arc<RuleIdentity>) -> Self {
+    pub(crate) const fn new(identity: Arc<RuleIdentity>) -> Self {
         Self(identity)
     }
 }
@@ -32,36 +29,21 @@ impl CatalogDependent for DependentRule {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        self.0.remove_rule(context, source.source_span())
+        self.0.remove_rule(context, source.source_span());
+        Ok(())
     }
 }
 
 /// Read named rules through context layers without falling through tombstones.
-///
-/// Rule names belong to their target relation. `RuleInfoRead::rule` retrieves an
-/// exact `RuleIdentity`; `Table::rules`, `CreateView::rules` and
-/// `View::rules` expose target links whose `resolve` method yields the
-/// effective analyzed definitions.
-///
+/// Rules belonging to a relation can be retrieved through the dependency graph.
 pub trait RuleInfoRead {
-    /// Effective entry, distinguishing cancellation from absence.
-    fn rule_entry(&self, _identity: &RuleIdentity) -> Option<Option<&Rule>> {
-        None
-    }
     /// Look up an exact identity, stopping at a cancellation in any layer.
-    fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
-        self.rule_entry(identity).flatten()
+    fn rule(&self, _identity: &RuleIdentity) -> Option<&Rule> {
+        None
     }
 }
 
-/// Explicit definition and target-link operations selected by rule DDL.
-///
-/// `RuleInfoWrite` provides explicit registration, cancellation and target-link
-/// updates, with shared defaults for layered lookup and association. Resolving
-/// alone has no catalog effects. Applying a valid statement registers its
-/// definition and target link in the current layer; replacement leaves frozen
-/// parents and siblings intact.
-///
+/// Registration and removal operations selected by rule DDL.
 pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     /// Store an installed rule or cancellation in this layer.
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&Rule>);
@@ -71,9 +53,6 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
         identity: &RuleIdentity,
         source: Option<&SourcePathWithSpan>,
     );
-    /// Store a cloned view whose rule links were explicitly updated.
-    fn store_rule_view(&mut self, target: &FullName, view: &View);
-
     /// Register the supplied analyzed rule, replacing a cancellation.
     fn register_rule(self, rule: &CreateRule) -> Result<Self, AnalysisError>
     where
@@ -91,44 +70,9 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
         let installed = Rule::from_replacement(rule, &self);
         Ok(store_registered_rule(self, &installed))
     }
-    /// Mask an identity. DDL must separately request target-link removal.
+    /// Mask an identity and remove its dependency registrations.
     fn cancel_rule(mut self, identity: &RuleIdentity) -> Result<Self, AnalysisError> {
         self.store_rule(identity, None);
-        Ok(self)
-    }
-    /// Attach an explicitly supplied identity to a cloned target in this layer.
-    fn associate_rule(
-        self,
-        target: &FullName,
-        identity: &RuleIdentity,
-    ) -> Result<Self, AnalysisError>
-    where
-        Self: ParseContext,
-    {
-        self.update_rule_link(target, identity, true)
-    }
-    /// Remove an explicitly supplied target link, without inferring a DROP.
-    fn dissociate_rule(
-        self,
-        target: &FullName,
-        identity: &RuleIdentity,
-    ) -> Result<Self, AnalysisError>
-    where
-        Self: ParseContext,
-    {
-        self.update_rule_link(target, identity, false)
-    }
-    /// Update a target link using the caller's explicit association decision.
-    fn update_rule_link(
-        mut self,
-        target: &FullName,
-        identity: &RuleIdentity,
-        associate: bool,
-    ) -> Result<Self, AnalysisError>
-    where
-        Self: ParseContext,
-    {
-        identity.update_rule_link(&mut self, target, associate)?;
         Ok(self)
     }
 }
@@ -143,41 +87,8 @@ impl RuleIdentity {
         &self,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
-    ) -> Result<(), AnalysisError> {
-        if let Some(target) = self.current_target(context).cloned() {
-            self.update_rule_link(context, &target, false)?;
-        }
+    ) {
         context.remove_rule_definition(self, source);
-        Ok(())
-    }
-
-    fn update_rule_link(
-        &self,
-        context: &mut impl ParseContext,
-        target: &FullName,
-        associate: bool,
-    ) -> Result<(), AnalysisError> {
-        let binding = self.clone().bind_in_catalog(context);
-        let identity = &binding;
-        if let Some(mut table) = context.get_table(&TableName::from(target.clone())).cloned() {
-            if associate {
-                table.associate_rule(identity);
-            } else {
-                table.dissociate_rule(identity);
-            }
-            context.insert_create_table(target, &table);
-        } else if let Some(mut view) = context.get_view(&ViewName::from_full_name(target)).cloned()
-        {
-            if associate {
-                view.associate_rule(identity);
-            } else {
-                view.dissociate_rule(identity);
-            }
-            context.store_rule_view(target, &view);
-        } else {
-            context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(target)))?;
-        }
-        Ok(())
     }
 
     pub(crate) fn bind_in_catalog(self, catalog: &impl BaseParseContext) -> Self {
@@ -205,16 +116,5 @@ impl RuleIdentity {
         } else {
             self.target()
         }
-    }
-}
-
-impl RuleReferences {
-    /// Currently effective installed rules, in attachment order.
-    /// Tombstones are excluded, and replacement uses the current definition.
-    pub fn resolve<'a>(&self, context: &'a (impl BaseParseContext + ?Sized)) -> Vec<&'a Rule> {
-        self.identities()
-            .iter()
-            .filter_map(|identity| context.rule(identity))
-            .collect()
     }
 }

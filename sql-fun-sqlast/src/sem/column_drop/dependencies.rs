@@ -5,13 +5,14 @@ use crate::{
     catalog_objects::Table,
     context::{
         ParseContext,
-        dependency::{DependencyIdentity, DependencyRemovalSource},
+        dependency::{
+            DependencyIdentity, DependencyRemovalSource, relation_rules, relation_triggers,
+        },
     },
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, DropDependency, DropDependencyDecision, DropDependencyKind,
-        DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr, SemanticVisitorMut, TableId,
-        TriggerReferences, WholeRowExpr,
+        DropKnowledgeGap, QueryAccess, SemScalarExpr, SemanticVisitorMut, TableId, WholeRowExpr,
     },
 };
 
@@ -105,7 +106,7 @@ impl ColumnDrop {
             if name != self.table.full_name() {
                 table.collect_drop_dependencies(context, self, name)?;
             }
-            self.analyze_links(context, name, Some(table.triggers()), Some(table.rules()))?;
+            self.analyze_links(context, name, &DependencyIdentity::Table(table.id()))?;
         }
         if let Some(view) = context.get_view_impl(name) {
             let mut probe = self.probe(context);
@@ -131,7 +132,7 @@ impl ColumnDrop {
                 });
             }
             self.retain_probe(&probe);
-            self.analyze_links(context, name, view.triggers(), view.rules())?;
+            self.analyze_links(context, name, &DependencyIdentity::View(view.id()))?;
         }
         Ok(())
     }
@@ -139,54 +140,49 @@ impl ColumnDrop {
         &mut self,
         context: &impl ParseContext,
         name: &FullName,
-        triggers: Option<&TriggerReferences>,
-        rules: Option<&RuleReferences>,
+        owner: &DependencyIdentity,
     ) -> Result<(), AnalysisError> {
-        if let Some(triggers) = triggers {
-            for trigger in triggers.resolve(context, name) {
-                let mut probe = self.probe(context);
-                trigger.clone().walk_column_dependencies(&mut probe)?;
-                // SQLite retains UPDATE OF names even when the column is absent.
-                if probe.found
-                    || (context.dialect() != Dialect::sqlite()
-                        && trigger.drop_event_depends_on(context, self))
-                {
-                    self.named_dependency(
-                        name.clone(),
-                        trigger.identity().name(),
-                        DropDependencyKind::trigger(),
-                        false,
-                    );
-                    self.dependencies
-                        .last_mut()
-                        .expect("inserted trigger dependency")
-                        .bound_identity = Some(DependencyIdentity::Trigger(
-                        trigger.identity().clone().into(),
-                    ));
-                }
-                self.retain_probe(&probe);
+        for trigger in relation_triggers(context, owner)? {
+            let mut probe = self.probe(context);
+            trigger.clone().walk_column_dependencies(&mut probe)?;
+            // SQLite retains UPDATE OF names even when the column is absent.
+            if probe.found
+                || (context.dialect() != Dialect::sqlite()
+                    && trigger.drop_event_depends_on(context, self))
+            {
+                self.named_dependency(
+                    name.clone(),
+                    trigger.identity().name(),
+                    DropDependencyKind::trigger(),
+                    false,
+                );
+                self.dependencies
+                    .last_mut()
+                    .expect("inserted trigger dependency")
+                    .bound_identity = Some(DependencyIdentity::Trigger(
+                    trigger.identity().clone().into(),
+                ));
             }
+            self.retain_probe(&probe);
         }
-        if let Some(rules) = rules {
-            for rule in rules.resolve(context) {
-                let mut probe = self.probe(context);
-                rule.clone().walk(&mut probe)?;
-                if probe.found {
-                    self.named_dependency(
-                        name.clone(),
-                        rule.identity().name(),
-                        DropDependencyKind::rule(),
-                        false,
-                    );
-                    self.dependencies
-                        .last_mut()
-                        .expect("inserted rule dependency")
-                        .bound_identity = Some(DependencyIdentity::Rule(
-                        rule.identity().clone().bind_in_catalog(context).into(),
-                    ));
-                }
-                self.retain_probe(&probe);
+        for rule in relation_rules(context, owner)? {
+            let mut probe = self.probe(context);
+            rule.clone().walk(&mut probe)?;
+            if probe.found {
+                self.named_dependency(
+                    name.clone(),
+                    rule.identity().name(),
+                    DropDependencyKind::rule(),
+                    false,
+                );
+                self.dependencies
+                    .last_mut()
+                    .expect("inserted rule dependency")
+                    .bound_identity = Some(DependencyIdentity::Rule(
+                    rule.identity().clone().bind_in_catalog(context).into(),
+                ));
             }
+            self.retain_probe(&probe);
         }
         Ok(())
     }

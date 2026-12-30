@@ -6,12 +6,13 @@ mod tests;
 use crate::{
     ast::Dialect,
     catalog_objects::{Rule, Trigger, View},
+    context::dependency::{DependencyIdentity, relation_rules, relation_triggers},
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference,
         InsertConflict, ParseContext, ResolutionFailure, SelectStatement, SemScalarExpr,
-        TriggerEvent as SemTriggerEvent, TriggerGranularity, TriggerIdentity, TriggerTiming,
-        ViewId, ViewInsertSupport, ViewUpdateSupport, problem::ViewProblem,
+        TriggerEvent as SemTriggerEvent, TriggerGranularity, TriggerTiming, ViewId,
+        ViewInsertSupport, ViewUpdateSupport, problem::ViewProblem,
     },
 };
 
@@ -162,42 +163,33 @@ struct EvaluationView<'a> {
     name: FullName,
     id: ViewId,
     definition: &'a View,
+    rules: Vec<&'a Rule>,
+    triggers: Vec<&'a Trigger>,
     source: Option<FullName>,
     projections: Vec<(ColumnDefinition, Option<ColumnName>)>,
     expressions: Vec<(ColumnName, SemScalarExpr)>,
 }
 impl<'a> EvaluationView<'a> {
-    fn matching_rules<'c>(
-        &self,
-        context: &'c impl ParseContext,
-        event: WriteEvent,
-    ) -> Vec<&'c Rule> {
-        self.definition
-            .rules()
-            .expect("ordinary view")
-            .resolve(context)
-            .into_iter()
+    fn matching_rules(&self, _context: &impl ParseContext, event: WriteEvent) -> Vec<&'a Rule> {
+        self.rules
+            .iter()
+            .copied()
             .filter(|rule| rule.event().write_event() == Some(event))
             .collect()
     }
-    fn has_conflict_rules(&self, context: &impl ParseContext) -> bool {
-        self.definition
-            .rules()
-            .expect("ordinary view")
-            .resolve(context)
-            .into_iter()
-            .any(Rule::blocks_insert_on_conflict)
+    fn has_conflict_rules(&self, _context: &impl ParseContext) -> bool {
+        self.rules
+            .iter()
+            .any(|rule| rule.blocks_insert_on_conflict())
     }
-    fn matching_triggers<'c>(
+    fn matching_triggers(
         &self,
-        context: &'c impl ParseContext,
+        _context: &impl ParseContext,
         event: WriteEvent,
-    ) -> Vec<&'c Trigger> {
-        self.definition
-            .triggers()
-            .expect("ordinary view")
-            .resolve(context, &self.name)
-            .into_iter()
+    ) -> Vec<&'a Trigger> {
+        self.triggers
+            .iter()
+            .copied()
             .filter(|trigger| {
                 trigger.timing() == TriggerTiming::instead_of()
                     && trigger.granularity() == TriggerGranularity::row()
@@ -214,23 +206,9 @@ impl<'a> EvaluationView<'a> {
             return Err(missing_definition(name));
         }
         let definition = view;
-        for identity in definition.rules().expect("ordinary view").identities() {
-            if context.rule(identity).is_none()
-                && !matches!(context.rule_entry(identity), Some(None))
-            {
-                return Err(missing_definition(identity.name()));
-            }
-        }
-        for trigger in definition.triggers().expect("ordinary view").names() {
-            let identity = if Dialect::from(context.metadata()) == Dialect::sqlite() {
-                TriggerIdentity::sqlite(trigger)
-            } else {
-                TriggerIdentity::postgres(name, trigger)
-            };
-            if context.trigger(&identity).is_none() && !context.trigger_is_cancelled(&identity) {
-                return Err(missing_definition(trigger));
-            }
-        }
+        let owner = DependencyIdentity::View(view.id());
+        let rules = relation_rules(context, &owner)?;
+        let triggers = relation_triggers(context, &owner)?;
         let source = automatic_view_source(context, definition.query())?;
         let projections = definition
             .column_lineage()
@@ -240,6 +218,8 @@ impl<'a> EvaluationView<'a> {
             name: name.clone(),
             id: view.id(),
             definition,
+            rules,
+            triggers,
             source,
             projections,
             expressions: definition.result_columns().view_expressions(),

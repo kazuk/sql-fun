@@ -629,7 +629,14 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
     let child =
         schema.layer("CREATE OR REPLACE VIEW public.v AS SELECT DISTINCT id FROM public.items")?;
     let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
-    assert_eq!(view.rules().unwrap().resolve(&child).len(), 2);
+    assert_eq!(
+        ::sql_fun_sqlast::context::dependency::relation_rules(
+            &child,
+            &::sql_fun_sqlast::context::dependency::DependencyIdentity::View(view.id())
+        )?
+        .len(),
+        2
+    );
     let identity = RuleIdentity::new(&name, "_RETURN");
     let rule = child.rule(&identity).unwrap();
     assert!(
@@ -674,13 +681,9 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
     let name = FullName::with_schema("public", "v");
     let identity = RuleIdentity::new(&name, "r");
     let child = schema.mask_rule(&identity)?;
-    let references = child
-        .get_view(&ViewName::from_full_name(&name))
-        .unwrap()
-        .rules()
-        .unwrap();
-    assert_eq!(references.identities().len(), 1);
-    assert!(references.resolve(&child).is_empty());
+    let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
+    let owner = ::sql_fun_sqlast::context::dependency::DependencyIdentity::View(view.id());
+    assert!(::sql_fun_sqlast::context::dependency::relation_rules(&child, &owner)?.is_empty());
     assert!(
         !ViewWriteEvaluation::new(&mut schema.analysis_context_at(&child))
             .insert(&name)
@@ -700,13 +703,7 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
             .is_writable()
     );
     assert_eq!(
-        recreated
-            .get_view(&::sql_fun_sqlast::names::ViewName::from_full_name(&name))
-            .unwrap()
-            .rules()
-            .unwrap()
-            .resolve(&recreated)
-            .len(),
+        ::sql_fun_sqlast::context::dependency::relation_rules(&recreated, &owner)?.len(),
         1
     );
     assert!(
@@ -742,7 +739,7 @@ fn evaluation_excludes_cancelled_trigger_links_and_accepts_recreation()
     let name = FullName::with_schema("public", "v");
     let identity = TriggerIdentity::postgres(&name, &FullName::with_schema("public", "t"));
     let child = schema.mask_trigger(&identity)?;
-    assert!(child.trigger_is_cancelled(&identity));
+    assert!(child.trigger(&identity).is_none());
     assert!(
         !ViewWriteEvaluation::new(&mut schema.analysis_context_at(&child))
             .insert(&name)
@@ -751,7 +748,7 @@ fn evaluation_excludes_cancelled_trigger_links_and_accepts_recreation()
             .is_writable()
     );
     let recreated = schema.layer_at(&child, declaration)?;
-    assert!(!recreated.trigger_is_cancelled(&identity));
+    assert!(recreated.trigger(&identity).is_some());
     assert!(
         ViewWriteEvaluation::new(&mut schema.analysis_context_at(&recreated))
             .insert(&name)

@@ -3,7 +3,10 @@
 use crate::{
     ast::Dialect,
     catalog_objects::{Trigger, View},
-    context::{ParseContext, dependency::DependencyIdentity},
+    context::{
+        ParseContext,
+        dependency::{DependencyIdentity, relation_triggers},
+    },
     names::{ColumnName, FullName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, QueryProblem,
@@ -174,14 +177,14 @@ impl<'a, C: ParseContext> RenameNamespaces<'a, C> {
         for name in DependencyIdentity::affected_relations(context, self.rename.table().full_name())
         {
             let triggers = if let Some(table) = context.get_table_impl(&name) {
-                Some(table.triggers())
-            } else if let Some(view) = context.get_view_impl(&name) {
-                view.triggers()
+                Some(DependencyIdentity::Table(table.id()))
             } else {
-                None
+                context
+                    .get_view_impl(&name)
+                    .map(|view| DependencyIdentity::View(view.id()))
             };
             if let Some(triggers) = triggers {
-                for trigger in triggers.resolve(context, &name) {
+                for trigger in relation_triggers(context, &triggers)? {
                     let mut trigger = trigger.clone();
                     let checkpoint = self.problems.len();
                     self.affected =

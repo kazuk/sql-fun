@@ -10,8 +10,8 @@ use crate::{
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
         ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
         dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalSource,
+            CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
+            DependencyRegistration, DependencyRemovalSource, relation_triggers,
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -27,8 +27,7 @@ use crate::{
         DescendantChange, DropTable, ExtensionMembershipChange, ForeignTableId, IndexRename,
         InheritedDeclarations, Kind, OwnershipIdentity, PartitionChange, PartitionChild,
         PartitionIndexAction, PartitionIndexPlan, SemAst, SourcePathWithSpan, TableAlterRequest,
-        TableId, TriggerGranularity, TriggerIdentity, expand_relation_search_path,
-        problem::CreationProblem,
+        TableId, TriggerGranularity, expand_relation_search_path, problem::CreationProblem,
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -49,14 +48,6 @@ impl<'a> PartitionTarget<'a> {
         match self {
             Self::Table(t) => PartitionChild::table(t.id()),
             Self::Foreign(t) => PartitionChild::foreign_table(t.id()),
-        }
-    }
-    fn update_trigger(&mut self, name: &FullName, attach: bool) {
-        match (self, attach) {
-            (Self::Table(t), true) => t.associate_trigger(name),
-            (Self::Table(t), false) => t.dissociate_trigger(name),
-            (Self::Foreign(t), true) => t.associate_trigger(name),
-            (Self::Foreign(t), false) => t.dissociate_trigger(name),
         }
     }
 }
@@ -882,7 +873,10 @@ mod foreign_partition_tests {
         assert!(retained.partition_parent().is_none());
         assert!(retained.partition_bound().is_none());
         assert!(rejected.partition_children(&parent).is_empty());
-        assert_eq!(retained.triggers().names(), table.triggers().names());
+        assert_eq!(
+            test_helpers::trigger_names(&rejected, &f),
+            test_helpers::trigger_names(&base, &f)
+        );
         assert!(rejected.trigger(&earlier).is_none());
         assert_eq!(
             rejected.dependency_targets(&id),
@@ -1008,15 +1002,13 @@ impl SchemaFileContext {
         attach: bool,
         location: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
-        for name in parent.triggers().names() {
-            let identity = TriggerIdentity::on_table(parent.id(), name);
-            let Some(trigger) = self.trigger(&identity) else {
-                continue;
-            };
-            if trigger.granularity() != TriggerGranularity::Row {
-                continue;
-            }
-            self.change_partition_trigger(&trigger.clone(), child, attach, location)?;
+        let triggers = relation_triggers(self, &DependencyIdentity::Table(parent.id()))?
+            .into_iter()
+            .filter(|trigger| trigger.granularity() == TriggerGranularity::Row)
+            .cloned()
+            .collect::<Vec<_>>();
+        for trigger in &triggers {
+            self.change_partition_trigger(trigger, child, attach, location)?;
         }
         Ok(())
     }
@@ -1029,7 +1021,6 @@ impl SchemaFileContext {
         location: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         let copy = source.clone_for_partition(child.id());
-        let name = copy.identity().name();
         if attach {
             self.register_trigger_definition(&copy)?;
         } else {
@@ -1041,7 +1032,6 @@ impl SchemaFileContext {
             }
             self.inner.catalog.mask_trigger(copy.identity(), location);
         }
-        child.update_trigger(name, attach);
         let PartitionTarget::Table(child) = child else {
             return Ok(());
         };
@@ -1152,27 +1142,16 @@ mod foreign_partition_trigger_tests {
             assert_eq!(binding.definition().name(), &old);
             assert_eq!(binding.definition().partition_parent().is_some(), linked);
             assert_eq!(
-                binding.definition().triggers().names().contains(&audit),
+                test_helpers::trigger_names(layer, &key).contains(&audit),
                 cloned
             );
             assert!(
-                binding
-                    .definition()
-                    .triggers()
-                    .names()
-                    .contains(&stored_local_name),
+                test_helpers::trigger_names(layer, &key).contains(&stored_local_name),
                 "linked={linked}, cloned={cloned}, names={:?}",
-                binding.definition().triggers().names()
+                test_helpers::trigger_names(layer, &key)
             );
             assert_eq!(layer.foreign_table(&old).unwrap().id(), replacement);
-            assert!(
-                layer
-                    .foreign_table(&old)
-                    .unwrap()
-                    .triggers()
-                    .names()
-                    .is_empty()
-            );
+            assert!(test_helpers::trigger_names(layer, &old).is_empty());
             let retained = layer.trigger(&local).unwrap();
             assert_eq!(retained.activation(), ActivationMode::Always);
             assert!(retained.partition_parent().is_none());
@@ -2236,6 +2215,10 @@ impl TableInfoWrite for SchemaFileContext {
                 return AnalysisError::raise_unexpected_none("table deletion source");
             };
             if self.dialect() == Dialect::sqlite() {
+                let source = DependencyRemovalSource::from_sqlite_table_drop(&deletion);
+                let owned = DependencyDropAnalysis::default()
+                    .resolve_owned(&self, &[DependencyIdentity::Table(table.id())])?;
+                self.apply_dependency_removals(&owned, source)?;
                 self.remove_sqlite_table_indexes(table.id(), &deletion)?;
             }
             self.inner.catalog.tables.remove(&key, table, deletion);
@@ -2287,6 +2270,56 @@ impl TableInfoWrite for SchemaFileContext {
             DependentTable::registration(create_table.id(), DependencyKind::Normal),
         );
         self.record_named_extension_member(ObjectKind::TABLE, name);
+    }
+}
+
+#[cfg(feature = "sqlite")]
+#[cfg(test)]
+mod test_sqlite_drop_owned_triggers {
+    use crate::{
+        context::{
+            BaseParseContext, ParseContext, TriggerInfoRead, dependency::DependencyIdentity,
+        },
+        names::FullName,
+        sem::TriggerIdentity,
+        test_helpers::{schema_creation_child, sqlite, sqlite_schema},
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn sqlite_drop_owner_removes_only_its_triggers() -> testresult::TestResult {
+        let statements = [
+            "CREATE TABLE events(id)",
+            "CREATE TABLE other(id)",
+            "CREATE TRIGGER audit AFTER INSERT ON events BEGIN SELECT 1; END",
+            "CREATE TRIGGER keep AFTER INSERT ON other BEGIN SELECT 1; END",
+        ];
+        let oracle = ::rusqlite::Connection::open_in_memory()?;
+        for sql in statements {
+            oracle.execute_batch(sql)?;
+        }
+        oracle.execute_batch("DROP TABLE events")?;
+        let count: i64 = oracle.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'trigger' AND name = 'audit'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(count, 0);
+        let context = sqlite_schema(&statements)?;
+        let audit = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+        let keep = TriggerIdentity::sqlite(&FullName::with_schema("main", "keep"));
+        let parent = context.freeze();
+        let child =
+            sqlite(schema_creation_child(parent.clone()), "DROP TABLE events")?.into_context();
+        assert!(child.trigger(&audit).is_none());
+        assert!(child.trigger(&keep).is_some());
+        assert!(
+            child
+                .dependency_targets(&DependencyIdentity::Trigger(Arc::new(audit.clone())))
+                .is_empty()
+        );
+        assert!(parent.trigger(&audit).is_some());
+        Ok(())
     }
 }
 

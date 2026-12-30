@@ -337,9 +337,15 @@ fn trigger_and_rule_bindings_are_retained_without_dropping_their_registrations()
             .any(|dep| dep.kind() == DropDependencyKind::Rule)
     );
     assert_eq!(change.outcome(), ColumnDropOutcome::Applicable);
-    let table = result.context().get_table(change.table()).unwrap();
-    assert_eq!(table.triggers().names().len(), 1);
-    assert_eq!(table.rules().identities().len(), 1);
+    let owner = change.table().full_name();
+    assert_eq!(
+        test_helpers::trigger_names(result.context(), owner).len(),
+        1
+    );
+    assert_eq!(
+        test_helpers::rule_identities(result.context(), owner).len(),
+        1
+    );
     Ok(())
 }
 

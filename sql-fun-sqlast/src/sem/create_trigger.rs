@@ -29,7 +29,7 @@ pub(crate) enum TriggerRelation {
 }
 
 impl TriggerRelation {
-    const fn dependency_identity(&self) -> Option<DependencyIdentity> {
+    pub(crate) const fn dependency_identity(&self) -> Option<DependencyIdentity> {
         match self {
             Self::Table(id) => Some(DependencyIdentity::table(*id)),
             Self::View(id) => Some(DependencyIdentity::view(*id)),
@@ -242,46 +242,6 @@ mod identity_display_tests {
             TriggerIdentity::sqlite(&name).to_string(),
             r#"public."changed.items""#
         );
-    }
-}
-
-/// Names of triggers attached to one relation; definitions live only in the context.
-///
-/// Use a table's `triggers()` or an ordinary view's `triggers()` to read the
-/// stored names. [`Self::resolve`] resolves them
-/// through the same effective context as direct
-/// [`crate::context::TriggerInfoRead::trigger`] lookup. Changes in a child schema layer
-/// preserve frozen parents and sibling contexts. Registering these definitions
-/// does not itself calculate view writability.
-///
-#[derive(Debug, Clone, Default)]
-pub struct TriggerReferences(Vec<FullName>);
-impl TriggerReferences {
-    /// Stored fully qualified trigger names.
-    pub fn names(&self) -> &[FullName] {
-        &self.0
-    }
-    pub(crate) fn inheritance_conflict(
-        &self,
-        relation: &FullName,
-        context: &impl ParseContext,
-    ) -> Option<&FullName> {
-        self.0.iter().find(|name| {
-            let identity = TriggerIdentity::postgres(relation, name);
-            context.trigger(&identity).is_some_and(|trigger| {
-                trigger.granularity() == TriggerGranularity::Row
-                    && !trigger.transitions().is_empty()
-            })
-        })
-    }
-
-    pub(crate) fn associate(&mut self, name: &FullName) {
-        if !self.0.contains(name) {
-            self.0.push(name.clone());
-        }
-    }
-    pub(crate) fn dissociate(&mut self, name: &FullName) {
-        self.0.retain(|stored| stored != name);
     }
 }
 
@@ -899,10 +859,9 @@ impl CreateTrigger {
                 return Ok(context);
             }
         }
-        let Some(target) = self.target(&context).cloned() else {
+        if self.target(&context).is_none() {
             return AnalysisError::raise_unexpected_none("bound trigger target");
-        };
-        let context = context.associate_trigger(&target, self.identity.name())?;
+        }
         context.register_trigger(self)
     }
 }
@@ -910,11 +869,11 @@ impl CreateTrigger {
 #[cfg(test)]
 mod test_named_lookup_and_target_links_agree_across_layers {
     #[cfg(feature = "sqlite")]
-    use crate::{context::ViewInfoRead as ContextViewInfoRead, sem::SemAst};
+    use crate::sem::SemAst;
 
     use crate::{
         ast::Dialect,
-        context::{ParseContext, TableInfoRead, TriggerInfoRead},
+        context::{ParseContext, TriggerInfoRead},
         names::FullName,
         sem::TriggerIdentity,
         test_helpers,
@@ -937,9 +896,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
         )?
         .into_context();
         let target = FullName::with_schema("public", "items");
-        let names = child.get_table_impl(&target).unwrap().triggers();
-        assert_eq!(names.names().len(), 2);
-        let definitions = names.resolve(&child, &target);
+        let definitions = test_helpers::owned_triggers(&child, &target);
         assert_eq!(definitions.len(), 2);
         for definition in definitions {
             assert!(std::ptr::eq(
@@ -948,33 +905,15 @@ mod test_named_lookup_and_target_links_agree_across_layers {
             ));
         }
         assert_eq!(
-            parent
-                .get_table_impl(&target)
-                .unwrap()
-                .triggers()
-                .names()
-                .len(),
+            crate::test_helpers::trigger_names(&parent, &target).len(),
             1
         );
         assert_eq!(
-            sibling
-                .get_table_impl(&target)
-                .unwrap()
-                .triggers()
-                .names()
-                .len(),
+            crate::test_helpers::trigger_names(&sibling, &target).len(),
             1
         );
         let child = test_helpers::trigger_apply("CREATE OR REPLACE TRIGGER audit BEFORE UPDATE ON items EXECUTE FUNCTION audit_fn('changed')", child)?.into_context();
-        assert_eq!(
-            child
-                .get_table_impl(&target)
-                .unwrap()
-                .triggers()
-                .names()
-                .len(),
-            2
-        );
+        assert_eq!(crate::test_helpers::trigger_names(&child, &target).len(), 2);
         let identity =
             TriggerIdentity::postgres(&target, &FullName::with_schema("public", "audit"));
         assert_eq!(
@@ -998,15 +937,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
                 .is_empty()
         );
         let descendant = test_helpers::trigger_layer(&child.freeze());
-        assert_eq!(
-            descendant
-                .get_table_impl(&target)
-                .unwrap()
-                .triggers()
-                .resolve(&descendant, &target)
-                .len(),
-            2
-        );
+        assert_eq!(test_helpers::owned_triggers(&descendant, &target).len(), 2);
         assert!(
             test_helpers::trigger_apply(
                 "CREATE TRIGGER audit BEFORE UPDATE ON items EXECUTE FUNCTION audit_fn()",
@@ -1100,11 +1031,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
             Some(&FullName::with_schema("main", "items"))
         );
         assert!(
-            context
-                .get_table_impl(&FullName::with_schema("main", "other"))
-                .unwrap()
-                .triggers()
-                .names()
+            test_helpers::trigger_names(&context, &FullName::with_schema("main", "other"))
                 .is_empty()
         );
         Ok(())
@@ -1132,21 +1059,10 @@ mod test_named_lookup_and_target_links_agree_across_layers {
         };
         let context =
             test_helpers::trigger_apply(sql, test_helpers::trigger_layer(&root))?.into_context();
-        let view = ContextViewInfoRead::get_view_impl(&context, &target).unwrap();
-        let references = view.triggers().unwrap();
-        assert_eq!(references.names().len(), 1);
-        assert_eq!(
-            references.resolve(&context, &target)[0].target(&context),
-            Some(&target)
-        );
-        assert!(
-            crate::context::ViewInfoRead::get_view_impl(&root, &target)
-                .unwrap()
-                .triggers()
-                .unwrap()
-                .names()
-                .is_empty()
-        );
+        let references = test_helpers::owned_triggers(&context, &target);
+        assert_eq!(references.len(), 1);
+        assert_eq!(references[0].target(&context), Some(&target));
+        assert!(test_helpers::owned_triggers(&root, &target).is_empty());
         Ok(())
     }
 }

@@ -117,11 +117,7 @@ impl SemCreateTrigger {
 mod test_resolves_postgres_statement_without_applying {
 
     use crate::{
-        ast::Dialect,
-        context::{TableInfoRead, TriggerInfoRead},
-        names::FullName,
-        sem::SemScalarExpr,
-        test_helpers,
+        ast::Dialect, context::TriggerInfoRead, names::FullName, sem::SemScalarExpr, test_helpers,
     };
 
     #[test]
@@ -135,10 +131,10 @@ mod test_resolves_postgres_statement_without_applying {
                  WHEN (NEW.enabled) EXECUTE FUNCTION public.audit_fn();",
         )?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let table = context
-            .get_table_impl(&FullName::with_schema("public", "items"))
-            .unwrap();
-        assert_eq!(table.triggers().names().len(), 1);
+        assert_eq!(
+            test_helpers::trigger_names(&context, &FullName::with_schema("public", "items")).len(),
+            1
+        );
         Ok(())
     }
 
@@ -202,12 +198,7 @@ mod test_resolves_postgres_statement_without_applying {
         );
         assert!(context.trigger(trigger.identity()).is_none());
         assert!(
-            context
-                .get_table_impl(trigger.target(&context).unwrap())
-                .unwrap()
-                .triggers()
-                .names()
-                .is_empty()
+            test_helpers::trigger_names(&context, trigger.target(&context).unwrap()).is_empty()
         );
         let function = trigger.body().function_reference().unwrap();
         assert_eq!(
@@ -519,7 +510,7 @@ mod test_postgres_preserves_quoted_trigger_identity {
 
     use crate::{
         ast::Dialect,
-        context::{ParseContext, TableInfoRead, TriggerInfoRead},
+        context::{ParseContext, TriggerInfoRead},
         names::FullName,
         sem::TriggerIdentity,
         test_helpers,
@@ -537,8 +528,8 @@ mod test_postgres_preserves_quoted_trigger_identity {
         let identity = TriggerIdentity::postgres(&target, &name);
         assert_eq!(context.trigger(&identity).unwrap().identity().name(), &name);
         assert_eq!(
-            context.get_table_impl(&target).unwrap().triggers().names(),
-            &[name]
+            crate::test_helpers::trigger_names(&context, &target),
+            [name]
         );
         assert!(
             context
@@ -592,14 +583,8 @@ mod test_postgres_preserves_quoted_trigger_identity {
             trigger.target(&context),
             Some(&FullName::with_schema("main", "items"))
         );
-        let names = context
-            .get_table_impl(trigger.target(&context).unwrap())
-            .unwrap()
-            .triggers();
-        assert!(std::ptr::eq(
-            names.resolve(&context, trigger.target(&context).unwrap())[0],
-            trigger
-        ));
+        let triggers = test_helpers::owned_triggers(&context, trigger.target(&context).unwrap());
+        assert!(std::ptr::eq(triggers[0], trigger));
         Ok(())
     }
 }

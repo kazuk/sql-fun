@@ -1,15 +1,14 @@
 use crate::{
     AstAndContextPair,
     ast::{Dialect, Statement},
-    context::BaseParseContext as _,
     parse_statements,
     sem::AnalysisError,
-    test_helpers::statements,
+    test_helpers::{owned_rules, statements},
 };
 
 use crate::{
     context::{FrozenBaseContext, SchemaFileContext},
-    names::{FullName, ViewName},
+    names::FullName,
     sem::RuleIdentity,
 };
 pub(crate) const CREATE_AUDIT: &str =
@@ -35,11 +34,5 @@ pub(crate) fn apply(
 }
 pub(crate) fn active_count(context: &FrozenBaseContext) -> usize {
     let target = FullName::with_schema("public", "item_view");
-    context
-        .get_view(&ViewName::from_full_name(&target))
-        .unwrap()
-        .rules()
-        .unwrap()
-        .resolve(context)
-        .len()
+    owned_rules(context, &target).len()
 }

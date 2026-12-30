@@ -121,13 +121,11 @@ impl DropTrigger {
             .identity
             .as_ref()
             .expect("found trigger has resolved identity");
-        let Some(target) = self.target(&context).cloned() else {
+        if self.target(&context).is_none() {
             return Ok(context);
-        };
+        }
         let source = context.get_source_path_with_span().cloned();
-        context
-            .cancel_trigger(identity, source.as_ref())?
-            .dissociate_trigger(&target, identity.name())
+        context.cancel_trigger(identity, source.as_ref())
     }
 }
 

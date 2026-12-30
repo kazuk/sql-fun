@@ -531,7 +531,9 @@ impl DependencyIdentity {
                 );
             }
             Self::Extension(id) => {
-                return Some((&FullName::from_local_name(context.extension_name_by_id(*id)?)).into());
+                return Some(
+                    (&FullName::from_local_name(context.extension_name_by_id(*id)?)).into(),
+                );
             }
             Self::Schema(name) | Self::AccessMethod(name) => {
                 return Some((&FullName::from_local_name(name)).into());

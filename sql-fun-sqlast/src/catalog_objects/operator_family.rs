@@ -2,7 +2,10 @@ mod removal;
 
 use std::collections::HashMap;
 
-use crate::{names::FullName, sem::OperatorClassId};
+use crate::{
+    names::FullName,
+    sem::{OperatorClassId, OperatorId},
+};
 
 use crate::{
     catalog_objects::OperatorClass,
@@ -45,6 +48,18 @@ impl OperatorFamily {
     pub(crate) fn bind_classes(&mut self, resolve: &impl Fn(&FullName) -> Option<OperatorClassId>) {
         for member in self.members.values_mut() {
             member.bind_class(resolve);
+        }
+    }
+
+    pub(crate) fn bind_operators(
+        &mut self,
+        resolve: &impl Fn(&OperatorIdentity) -> Option<OperatorId>,
+    ) {
+        for (slot, member) in &mut self.members {
+            if let MemberObject::Operator(name, _) = member.object() {
+                let signature = OperatorIdentity::bound(name, Some(slot.left()), slot.right());
+                member.bind_operator(resolve(&signature));
+            }
         }
     }
 
@@ -129,7 +144,7 @@ impl OperatorFamily {
         &self,
     ) -> impl Iterator<Item = (OperatorIdentity, Option<i32>)> + '_ {
         self.members.iter().filter_map(|(slot, member)| {
-            let MemberObject::Operator(name) = member.object() else {
+            let MemberObject::Operator(name, _) = member.object() else {
                 return None;
             };
             let search = if member.order_family().is_none() {
@@ -138,7 +153,8 @@ impl OperatorFamily {
                 None
             };
             Some((
-                OperatorIdentity::bound(name, Some(slot.left()), slot.right()),
+                OperatorIdentity::bound(name, Some(slot.left()), slot.right())
+                    .with_id(member.operator_id()),
                 search,
             ))
         })
@@ -160,13 +176,13 @@ impl OperatorFamily {
         input: &TypeReference,
     ) -> Option<OperatorIdentity> {
         let slot = FamilySlot::for_strategy(strategy, input);
-        let MemberObject::Operator(name) = self.members.get(&slot)?.object() else {
+        let member = self.members.get(&slot)?;
+        let MemberObject::Operator(name, _) = member.object() else {
             return None;
         };
-        Some(OperatorIdentity::from_signature(
-            name.clone(),
-            Some(input.clone()),
-            input.clone(),
-        ))
+        Some(
+            OperatorIdentity::from_signature(name.clone(), Some(input.clone()), input.clone())
+                .with_id(member.operator_id()),
+        )
     }
 }

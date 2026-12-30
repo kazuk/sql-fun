@@ -4,6 +4,12 @@ use crate::{
     sem::{OperatorId, OperatorIdentity, OperatorKind, OperatorLinks},
 };
 
+// The immutable provider groups overloads by name rather than storing one
+// catalog binding per overload. This index assigns IDs once when those groups
+// are loaded and supports reverse lookup without copying their definitions.
+// LayeredCatalogMap overlays a frozen provider and cannot serve as that
+// provider without duplicating its groups. Mutable layers use it instead;
+// when an overload is materialized, its record retains the provider ID.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct OperatorIdentities {
     by_signature: std::collections::HashMap<OperatorIdentity, OperatorId>,
@@ -30,14 +36,10 @@ impl OperatorIdentities {
 /// get operator definition
 pub trait OperatorInfoRead {
     /// Resolve an exact operator signature to its declaration identity.
-    fn operator_id(&self, _identity: &OperatorIdentity) -> Option<OperatorId> {
-        None
-    }
+    fn operator_id(&self, identity: &OperatorIdentity) -> Option<OperatorId>;
 
     /// Read the effective signature of an operator declaration.
-    fn operator_by_id(&self, _id: OperatorId) -> Option<OperatorIdentity> {
-        None
-    }
+    fn operator_by_id(&self, id: OperatorId) -> Option<OperatorIdentity>;
 
     /// Whether an identified operator is required by the system catalog.
     fn operator_id_is_system_required(&self, id: OperatorId) -> bool {

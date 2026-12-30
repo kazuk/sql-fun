@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::{
     catalog_objects::OperatorFamily,
-    sem::{MemberObject, MemberOwner, OperatorClassId, SourcePathWithSpan},
+    sem::{MemberOwner, OperatorClassId, SourcePathWithSpan},
 };
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, CascadeRemoval, CascadeTarget, FamilySlot, OperatorFamilyId,
-        OperatorFamilyKey, OperatorId, OperatorIdentity,
+        OperatorFamilyKey, OperatorId,
     },
 };
 
@@ -116,11 +116,7 @@ impl OperatorFamily {
             if let Some(class) = &class {
                 by_class.entry(class.clone()).or_default().push(slot);
             }
-            let MemberObject::Operator(name) = member.object() else {
-                continue;
-            };
-            let operator = OperatorIdentity::bound(name, Some(slot.left()), slot.right());
-            let Some(operator) = context.operator_id(&operator) else {
+            let Some(operator) = member.operator_id() else {
                 continue;
             };
             let registration = by_operator

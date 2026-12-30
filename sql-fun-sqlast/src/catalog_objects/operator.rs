@@ -528,8 +528,15 @@ impl Operator {
             .iter()
             .find(|entry| entry.matches_catalog_operands(left, right, context))?;
         Some((
-            OperatorIdentity::bound(name, Some(entry.left_arg_type()), entry.right_arg_type())
-                .bind_in(context),
+            {
+                let identity = OperatorIdentity::bound(
+                    name,
+                    Some(entry.left_arg_type()),
+                    entry.right_arg_type(),
+                );
+                let id = context.operator_id(&identity);
+                identity.with_id(id)
+            },
             entry.get_return_type(),
         ))
     }
@@ -544,7 +551,11 @@ impl Operator {
             .iter()
             .find(|entry| context.same_catalog_type(right, entry.arg_type()))?;
         Some((
-            OperatorIdentity::bound(name, None, entry.arg_type()).bind_in(context),
+            {
+                let identity = OperatorIdentity::bound(name, None, entry.arg_type());
+                let id = context.operator_id(&identity);
+                identity.with_id(id)
+            },
             entry.get_return_type(),
         ))
     }

@@ -86,8 +86,40 @@ mod tests {
         context::{OperatorInfoRead, ParseContext, ViewInfoRead},
         names::{FullName, OperatorName},
         sem::{OperatorIdentity, PgBuiltInType},
-        test_helpers::{apply, postgres, schema_creation_child},
+        test_helpers::{apply, heavy::postgres_root, postgres, schema_creation_child},
     };
+
+    #[test]
+    fn cycle_view_keeps_negator_dependency() -> testresult::TestResult {
+        let context = apply(
+            schema_creation_child(postgres_root("18")?),
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             CREATE TYPE public.cycle_mark AS ENUM ('a', 'b');
+             CREATE FUNCTION public.mark_eq(public.cycle_mark, public.cycle_mark) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE FUNCTION public.mark_ne(public.cycle_mark, public.cycle_mark) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR public.=== (LEFTARG=public.cycle_mark, RIGHTARG=public.cycle_mark, FUNCTION=public.mark_eq, NEGATOR=OPERATOR(public.!==));
+             CREATE OPERATOR public.!== (LEFTARG=public.cycle_mark, RIGHTARG=public.cycle_mark, FUNCTION=public.mark_ne, NEGATOR=OPERATOR(public.===));
+             CREATE OPERATOR CLASS public.cycle_ops DEFAULT FOR TYPE public.cycle_mark USING btree AS OPERATOR 3 public.===;
+             CREATE VIEW public.cycle_view AS WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n FROM t WHERE false)
+               CYCLE n SET mark TO public.cycle_mark 'a' DEFAULT public.cycle_mark 'b' USING path SELECT n, mark FROM t;",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let blocked = apply(
+            context,
+            "DROP OPERATOR public.!== (public.cycle_mark, public.cycle_mark) RESTRICT;",
+        )?;
+        assert_eq!(blocked.problems().len(), 1, "{:?}", blocked.problems());
+        let removed = apply(
+            blocked,
+            "DROP OPERATOR public.!== (public.cycle_mark, public.cycle_mark) CASCADE;",
+        )?;
+        assert!(
+            removed
+                .get_view_impl(&FullName::with_schema("public", "cycle_view"))
+                .is_none()
+        );
+        Ok(())
+    }
 
     #[test]
     fn moved_operator_keeps_dependents_after_name_reuse() -> testresult::TestResult {
@@ -103,9 +135,9 @@ mod tests {
         let new = OperatorName::from_parts(Some("moved"), "===");
         let integer = PgBuiltInType::int4();
         let bigint = PgBuiltInType::int8();
-        let original = parent
-            .operator_id(&OperatorIdentity::bound(&old, Some(&integer), &integer))
-            .unwrap();
+        let signature = OperatorIdentity::bound(&old, Some(&integer), &integer);
+        let original = parent.operator_id(&signature).unwrap();
+        let bound = signature.with_id(Some(original));
         let other_overload = parent
             .operator_id(&OperatorIdentity::bound(&old, Some(&bigint), &bigint))
             .unwrap();
@@ -114,6 +146,7 @@ mod tests {
              CREATE SCHEMA original;
              CREATE OPERATOR original.=== (LEFTARG=integer, RIGHTARG=integer, FUNCTION=public.combine);")?;
         assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        assert_eq!(bound.bind_in(&moved).id(), Some(original));
         assert_eq!(
             OperatorIdentity::resolve(&new, Some(&integer), &integer, &moved)
                 .unwrap()

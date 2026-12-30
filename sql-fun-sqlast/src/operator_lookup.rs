@@ -537,7 +537,13 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         } else {
             self.family_equality(&base, "hash", OperatorFamilyStrategy::HASH_EQUALITY)?
         };
-        self.0.operator_links(&equality)?.target(false).cloned()
+        Some(
+            self.0
+                .operator_links(&equality)?
+                .target(false)?
+                .clone()
+                .bind_in(self.0),
+        )
     }
 
     pub(crate) fn partition_equality(

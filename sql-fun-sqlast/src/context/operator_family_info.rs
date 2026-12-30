@@ -130,14 +130,10 @@ pub trait OperatorFamilyInfoRead {
     }
 
     /// Resolve an operator class to the identity of its declaration.
-    fn operator_class_id(&self, _name: &FullName, _method: &str) -> Option<OperatorClassId> {
-        None
-    }
+    fn operator_class_id(&self, name: &FullName, method: &str) -> Option<OperatorClassId>;
 
     /// Read the effective definition of one operator class declaration.
-    fn operator_class_by_id(&self, _id: OperatorClassId) -> Option<&OperatorClass> {
-        None
-    }
+    fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClass>;
 
     /// Default class candidates for one method and input type.
     fn operator_class_defaults(
@@ -173,14 +169,10 @@ pub trait OperatorFamilyInfoRead {
     }
 
     /// Resolve a family key to the identity of its declaration.
-    fn operator_family_id(&self, _key: &OperatorFamilyKey) -> Option<OperatorFamilyId> {
-        None
-    }
+    fn operator_family_id(&self, key: &OperatorFamilyKey) -> Option<OperatorFamilyId>;
 
     /// Read a family by its declaration identity.
-    fn operator_family_by_id(&self, _id: OperatorFamilyId) -> Option<&OperatorFamily> {
-        None
-    }
+    fn operator_family_by_id(&self, id: OperatorFamilyId) -> Option<&OperatorFamily>;
 }
 
 /// Write access to the current schema layer's operator family catalog.

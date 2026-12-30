@@ -137,6 +137,49 @@ mod test_operator_family_removal {
     }
 
     #[test]
+    fn family_mutations_keep_moved_operator_binding_after_name_reuse() -> testresult::TestResult {
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let parent = test_helpers::apply(test_helpers::schema_creation_child(builtin.freeze()),
+            "CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
+             CREATE SCHEMA original;
+             CREATE FUNCTION public.matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR original.=== (LEFTARG=integer, RIGHTARG=integer, FUNCTION=public.matches);
+             CREATE OPERATOR public.@@@ (LEFTARG=integer, RIGHTARG=integer, FUNCTION=public.matches);
+             CREATE OPERATOR FAMILY public.probe USING gist;
+             ALTER OPERATOR FAMILY public.probe USING gist ADD OPERATOR 1 original.=== (integer, integer);")?.freeze();
+        let key = OperatorFamilyKey::new(FullName::with_schema("public", "probe"), "gist");
+        let original = parent
+            .operator_family(&key)
+            .unwrap()
+            .removal_registrations(&parent)[0]
+            .operator();
+        let moved = test_helpers::apply(test_helpers::schema_creation_child(parent.clone()),
+            "ALTER SCHEMA original RENAME TO moved;
+             CREATE SCHEMA original;
+             CREATE OPERATOR original.=== (LEFTARG=integer, RIGHTARG=integer, FUNCTION=public.matches);
+             ALTER OPERATOR FAMILY public.probe USING gist ADD OPERATOR 2 public.@@@ (integer, integer);
+             ALTER OPERATOR FAMILY public.probe USING gist DROP OPERATOR 2 (integer, integer);")?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        let family = moved.operator_family(&key).unwrap();
+        assert_eq!(family.member_count(), 1);
+        assert_eq!(family.removal_registrations(&moved)[0].operator(), original);
+        let replaced = test_helpers::apply(
+            moved,
+            "DROP OPERATOR original.=== (integer, integer) CASCADE;",
+        )?;
+        assert_eq!(replaced.operator_family(&key).unwrap().member_count(), 1);
+        let removed = test_helpers::apply(
+            replaced,
+            "DROP OPERATOR moved.=== (integer, integer) CASCADE;",
+        )?;
+        assert_eq!(removed.operator_family(&key).unwrap().member_count(), 0);
+        assert_eq!(parent.operator_family(&key).unwrap().member_count(), 1);
+        Ok(())
+    }
+
+    #[test]
     fn moved_sort_family_removes_only_its_own_members() -> testresult::TestResult {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::bool());

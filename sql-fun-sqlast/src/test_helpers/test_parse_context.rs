@@ -12,9 +12,10 @@ use crate::{
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     catalog_objects::{
         AccessMethod, Cast, Conversion, EventTrigger, ForeignDataWrapper, ForeignServer,
-        ForeignTable, Function, Index, Operator, OperatorClass, Role as CatalogRole, Rule,
-        Sequence, Table, Tablespace, TablespaceId, TextSearchConfiguration, TextSearchDictionary,
-        TextSearchParser, TextSearchTemplate, Transform, Trigger, Type, View,
+        ForeignTable, Function, Index, Operator, OperatorClass,
+        OperatorFamily as CatalogOperatorFamily, Role as CatalogRole, Rule, Sequence, Table,
+        Tablespace, TablespaceId, TextSearchConfiguration, TextSearchDictionary, TextSearchParser,
+        TextSearchTemplate, Transform, Trigger, Type, View,
     },
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConfigurationCatalog,
@@ -43,16 +44,17 @@ use crate::{
         ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
         ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
         InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
-        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleIdentity,
-        SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId, SourcePathWithSpan,
-        TableAlterRequest, TableId, TablespaceChange, TextSearchConfigurationDefinition,
-        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchDictionaryId,
-        TextSearchParserDefinition, TextSearchParserId, TextSearchTemplateDefinition,
-        TextSearchTemplateId, TransformDefinition, TransformIdentity, TriggerIdentity,
-        TypeDefinition, TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, WithClause,
-        expand_search_path_inst, model_definitions, problem::TriggerProblem, search_schemas,
+        OperatorFamily, OperatorFamilyId, OperatorFamilyKey, OperatorIdentity, OperatorKind,
+        OverloadVariant, OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints,
+        RenameSchema, Role, RuleIdentity, SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId,
+        SourcePathWithSpan, TableAlterRequest, TableId, TablespaceChange,
+        TextSearchConfigurationDefinition, TextSearchConfigurationId,
+        TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
+        TextSearchParserId, TextSearchTemplateDefinition, TextSearchTemplateId,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
+        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
+        model_definitions, problem::TriggerProblem, search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -692,6 +694,13 @@ impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constra
 
     fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClass> {
         self.masters.as_ref()?.operator_class_by_id(id)
+    }
+
+    fn operator_family_id(&self, _key: &OperatorFamilyKey) -> Option<OperatorFamilyId> {
+        None
+    }
+    fn operator_family_by_id(&self, _id: OperatorFamilyId) -> Option<&CatalogOperatorFamily> {
+        None
     }
 
     fn operator_registrations(&self, _: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {

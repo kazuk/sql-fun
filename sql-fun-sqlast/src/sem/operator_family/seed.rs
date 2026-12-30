@@ -109,9 +109,10 @@ impl SeedFamily {
                     right: right.intern(types, bind),
                 },
                 FamilyMember {
-                    object: MemberObject::Operator(OperatorName::from_full_name(
-                        &operator.full_name(),
-                    )),
+                    object: MemberObject::Operator(
+                        OperatorName::from_full_name(&operator.full_name()),
+                        None,
+                    ),
                     order_family: order_family
                         .map(|name| Box::new(OperatorFamilyKey::new(name.full_name(), "btree"))),
                     owner: owner(dependency),

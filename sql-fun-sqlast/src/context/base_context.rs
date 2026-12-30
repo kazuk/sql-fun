@@ -26,8 +26,9 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        Cast, Collation, Conversion, Function, Index, Operator, OperatorClass, OperatorFamily,
-        Role, Schema, Sequence, Table, TextSearchParser, TextSearchTemplate, Trigger, Type, View,
+        Cast, Collation, Conversion, EventTrigger, EventTriggerId, Function, Index, Operator,
+        OperatorClass, OperatorFamily, Role, Schema, Sequence, Table, TextSearchParser,
+        TextSearchTemplate, Trigger, Type, View,
     },
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
@@ -346,6 +347,7 @@ impl BaseContext {
         for mut family in family_seeds.into_values() {
             let method = family.key().method().to_owned();
             family.bind_classes(&|name| masters.operator_class(name, &method)?.id());
+            family.bind_operators(&|identity| operator_ids.id(identity));
             registration_index.insert(&family);
             operator_families.store(family);
         }
@@ -739,7 +741,14 @@ impl GetSourcePathWithSpanOpt for BaseContext {
     }
 }
 
-impl crate::context::EventTriggerInfoRead for BaseContext {}
+impl crate::context::EventTriggerInfoRead for BaseContext {
+    fn event_trigger_id(&self, _name: &str) -> Option<EventTriggerId> {
+        None
+    }
+    fn event_trigger_by_id(&self, _id: EventTriggerId) -> Option<(&str, &EventTrigger)> {
+        None
+    }
+}
 
 impl crate::context::ForeignDataWrapperInfoRead for BaseContext {}
 impl crate::context::ForeignTableInfoRead for BaseContext {}
@@ -1013,6 +1022,9 @@ where
 }
 
 impl crate::context::ConflictInfoRead for BaseContext {
+    fn collation_id(&self, name: &FullName) -> Option<CollationId> {
+        self.collation_definition(name)?.id()
+    }
     fn database_collation(&self) -> Option<&DatabaseCollation> {
         self.masters.database()
     }

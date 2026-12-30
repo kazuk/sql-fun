@@ -45,3 +45,13 @@ ALTER VIEW public.operator_defaults ALTER COLUMN n SET DEFAULT OPERATOR(public.%
 CREATE OPERATOR public.## (
     LEFTARG = integer, RIGHTARG = integer, FUNCTION = public.drop_operator_binary
 );
+
+-- CYCLE stores the selected comparison operator as a view dependency.
+CREATE TYPE public.cycle_mark AS ENUM ('a', 'b');
+CREATE FUNCTION public.cycle_mark_eq(public.cycle_mark, public.cycle_mark) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+CREATE FUNCTION public.cycle_mark_ne(public.cycle_mark, public.cycle_mark) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+CREATE OPERATOR public.=== (LEFTARG=public.cycle_mark, RIGHTARG=public.cycle_mark, FUNCTION=public.cycle_mark_eq, NEGATOR=OPERATOR(public.!==));
+CREATE OPERATOR public.!== (LEFTARG=public.cycle_mark, RIGHTARG=public.cycle_mark, FUNCTION=public.cycle_mark_ne, NEGATOR=OPERATOR(public.===));
+CREATE OPERATOR CLASS public.cycle_ops DEFAULT FOR TYPE public.cycle_mark USING btree AS OPERATOR 3 public.===;
+CREATE VIEW public.cycle_view AS WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n FROM t WHERE false)
+    CYCLE n SET mark TO public.cycle_mark 'a' DEFAULT public.cycle_mark 'b' USING path SELECT n, mark FROM t;

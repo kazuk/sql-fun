@@ -2,7 +2,7 @@ mod binary_cast_candidate;
 pub(crate) use self::binary_cast_candidate::BinaryCastCandidate;
 
 use crate::{
-    context::BaseParseContext,
+    context::{BaseParseContext, ParseContext},
     names::OperatorName,
     sem::{
         CascadeRemoval, CascadeTarget, OperatorIdentity, OperatorLinks, TypeReference,
@@ -84,7 +84,7 @@ impl BinaryOperatorDefinition {
     pub(crate) fn with_declaration_name(
         mut self,
         name: &OperatorName,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
     ) -> Self {
         self.declaration = Some(Box::new(
             OperatorIdentity::from_signature(

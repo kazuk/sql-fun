@@ -11,14 +11,10 @@ pub trait EventTriggerInfoRead {
     }
 
     /// Resolve the declaration identity of an event trigger.
-    fn event_trigger_id(&self, _name: &str) -> Option<EventTriggerId> {
-        None
-    }
+    fn event_trigger_id(&self, name: &str) -> Option<EventTriggerId>;
 
     /// Read the current name and definition for an event trigger identity.
-    fn event_trigger_by_id(&self, _id: EventTriggerId) -> Option<(&str, &EventTrigger)> {
-        None
-    }
+    fn event_trigger_by_id(&self, id: EventTriggerId) -> Option<(&str, &EventTrigger)>;
 }
 
 /// Store event trigger definitions in the analysis catalog.

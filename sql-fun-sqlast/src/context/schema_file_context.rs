@@ -3546,6 +3546,9 @@ mod test_search_path {
 }
 
 impl ConflictInfoRead for SchemaCatalog {
+    fn collation_id(&self, name: &FullName) -> Option<CollationId> {
+        self.collation_definition(name)?.id()
+    }
     fn collation_by_id(&self, id: CollationId) -> Option<&Collation> {
         self.collations.by_id(id)
     }

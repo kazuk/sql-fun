@@ -189,5 +189,10 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "cycle-negator-restrict",
+    "sql": "DROP OPERATOR public.!== (public.cycle_mark, public.cycle_mark) RESTRICT",
+    "expected": {"diagnostics": ["invalid_operator_declaration"], "columns": []}
   }
 ]

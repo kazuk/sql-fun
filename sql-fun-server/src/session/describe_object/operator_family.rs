@@ -21,7 +21,7 @@ use ::sql_fun_sqlast::{
 
 pub(super) struct OperatorFamilyTarget<'a> {
     catalog: &'a dyn BaseParseContext,
-    identity: DependencyIdentity,
+    identity: Option<DependencyIdentity>,
     family: &'a OperatorFamily,
 }
 
@@ -29,7 +29,9 @@ impl<'a> OperatorFamilyTarget<'a> {
     pub(super) fn new(catalog: &'a dyn BaseParseContext, family: &'a OperatorFamily) -> Self {
         Self {
             catalog,
-            identity: DependencyIdentity::OperatorFamily(family.key().clone()),
+            identity: catalog
+                .operator_family_id(family.key())
+                .map(DependencyIdentity::OperatorFamily),
             family,
         }
     }
@@ -68,22 +70,28 @@ impl DescribeTarget for OperatorFamilyTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        let Some(identity) = &self.identity else {
+            return DescribeMetadata::NotRetained;
+        };
         related_references(
             self.catalog,
-            &self.identity,
+            identity,
             self.catalog
-                .direct_dependencies(&self.identity)
+                .direct_dependencies(identity)
                 .iter()
                 .map(DependencyEdge::target),
         )
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        let Some(identity) = &self.identity else {
+            return DescribeMetadata::NotRetained;
+        };
         related_references(
             self.catalog,
-            &self.identity,
+            identity,
             self.catalog
-                .direct_dependents(&self.identity)
+                .direct_dependents(identity)
                 .iter()
                 .map(DependencyEdge::dependent),
         )

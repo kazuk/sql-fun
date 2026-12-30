@@ -124,7 +124,7 @@ impl CatalogDependent for DependentTextSearchConfiguration {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let member = OwnershipIdentity::TextSearchConfiguration(self.id);
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -147,6 +147,7 @@ mod tests {
         },
         names::FullName,
         sem::OwnershipIdentity,
+        test_helpers,
         test_helpers::{
             apply, mapping_context, postgres, schema_creation_child as child,
             with_mapping_dictionaries,
@@ -167,7 +168,7 @@ mod tests {
         let name = FullName::with_schema("public", "src");
         let old = parent.text_search_configuration(&name).unwrap();
         let member = DependencyIdentity::TextSearchConfiguration(old.id());
-        let owner = DependencyIdentity::Extension("owner_probe".into());
+        let owner = test_helpers::extension_identity(&parent, "owner_probe");
         let edges = parent.direct_dependencies(&member);
         assert_eq!(edges.len(), 2);
         assert_eq!(parent.direct_dependents(&owner), edges[1..]);

@@ -449,7 +449,7 @@ impl CatalogDependent for ForeignTableId {
             );
         }
         let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
-        if let Some(extension) = catalog.extension_membership(&member) {
+        if let Some(extension) = catalog.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             catalog.apply_extension_membership(&change);
@@ -480,6 +480,7 @@ mod tests {
         },
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, RemovalCause},
+        test_helpers,
         test_helpers::{
             apply_ownership_sql, ownership_context, schema_creation_child as child, schema_postgres,
         },
@@ -585,7 +586,7 @@ ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
         let name = FullName::with_schema("public", "f");
         let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
         let table = DependencyIdentity::ForeignTable(parent.foreign_table(&name).unwrap().id());
-        let extension = DependencyIdentity::Extension("tables".to_owned());
+        let extension = test_helpers::extension_identity(&parent, "tables");
         assert_eq!(parent.extension_membership(&member), Some("tables"));
         assert!(parent.dependency_targets(&table).contains(&extension));
         assert!(parent.dependency_targets(&extension).contains(&table));

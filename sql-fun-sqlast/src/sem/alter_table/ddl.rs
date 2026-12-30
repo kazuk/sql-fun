@@ -651,13 +651,13 @@ impl AlterObjSubCommand {
         let AstAlterCommand::Postgres(ast) = command else {
             return match command {
                 AstAlterCommand::Owner(_) => Self::from_ast_owner(command, context).map(Some),
-                AstAlterCommand::ExtensionDependency(extension, remove)
-                    if context.extension_exists(extension) =>
-                {
-                    Ok(Some(if *remove {
-                        Self::NoDependsOnExtension(extension.clone())
-                    } else {
-                        Self::DependsOnExtension(extension.clone())
+                AstAlterCommand::ExtensionDependency(extension, remove) => {
+                    Ok(context.extension_definition(extension).map(|extension| {
+                        if *remove {
+                            Self::NoDependsOnExtension(extension.id())
+                        } else {
+                            Self::DependsOnExtension(extension.id())
+                        }
                     }))
                 }
                 _ => Ok(None),

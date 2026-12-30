@@ -10,7 +10,7 @@ use crate::{
             DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::{
-            dependency::OwnedIndex,
+            dependency::{OwnedIndex, index_dependency_registration},
             layered_map::{Definition, IdentifiedDefinition},
         },
     },
@@ -463,6 +463,12 @@ impl SchemaFileContext {
         };
         self.register_index_methods(index);
         self.register_partition_index(index);
+        for id in index.extension_dependencies() {
+            self.register_dependency(
+                DependencyIdentity::Extension(*id),
+                index_dependency_registration(index, DependencyKind::Owned),
+            );
+        }
         let mut registered = HashSet::new();
         for target in automatic
             .into_iter()

@@ -38,7 +38,7 @@ impl CatalogDependent for DependentLanguage {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let identity = OwnershipIdentity::named(ObjectKind::LANGUAGE, &self.0);
-        if let Some(extension) = context.extension_membership(&identity) {
+        if let Some(extension) = context.recorded_extension_membership(&identity) {
             let change =
                 ExtensionMembershipChange::removed(extension, &identity, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -85,6 +85,7 @@ mod tests {
             CreateFunction, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
             PgBuiltInType,
         },
+        test_helpers,
         test_helpers::{
             apply_ownership_sql, graph, language_catalog as catalog, ownership_statement, routine,
             schema_layer, source_span,
@@ -273,8 +274,8 @@ mod tests {
         let invoke = routine(ObjectKind::PROCEDURE, "invoke", &[]);
         let run_node = DependencyIdentity::Routine(run.clone().into());
         let invoke_node = DependencyIdentity::Routine(invoke.clone().into());
-        let lang_owner = DependencyIdentity::Extension("lang_owner".into());
-        let routine_owner = DependencyIdentity::Extension("routine_owner".into());
+        let lang_owner = test_helpers::extension_identity(&parent, "lang_owner");
+        let routine_owner = test_helpers::extension_identity(&parent, "routine_owner");
         let handler = routine(ObjectKind::FUNCTION, "first", &[]);
         let handler_node = DependencyIdentity::opaque(&["public".into(), "first".into()]);
         let nodes = [
@@ -439,7 +440,7 @@ mod tests {
         let mut child = schema_layer(std::path::Path::new("replace-pinned.sql"), &parent);
         child.set_source_path_with_span(&source_span());
         let language_node = DependencyIdentity::Language(name.clone());
-        let extension_node = DependencyIdentity::Extension("lang_owner".into());
+        let extension_node = test_helpers::extension_identity(&parent, "lang_owner");
         let parent_graph = graph(&parent, &[language_node.clone(), extension_node.clone()]);
         let mut child = apply_ownership_sql(
             child,
@@ -541,7 +542,7 @@ mod tests {
         let mut child = schema_layer(std::path::Path::new("pinned.sql"), &parent);
         child.set_source_path_with_span(&source_span());
         let nodes = [
-            DependencyIdentity::Extension("mixed".into()),
+            test_helpers::extension_identity(&parent, "mixed"),
             DependencyIdentity::Language(name.clone()),
             DependencyIdentity::Language(pinned),
             DependencyIdentity::Routine(routine(ObjectKind::FUNCTION, "second", &[]).into()),

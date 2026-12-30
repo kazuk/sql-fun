@@ -223,3 +223,4 @@ table-relations	project	table-relations.sql	23	17,18,19
 alter-partition	project	alter-partition.sql	29	17,18,19
 tablespaces	builtin	-	5	17,18,19
 tablespace-placement	project	tablespace-placement.sql	7	17,18,19
+index-extension	project	index-extension.sql	7	17,18,19

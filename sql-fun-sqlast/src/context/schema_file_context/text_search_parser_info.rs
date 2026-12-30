@@ -87,7 +87,7 @@ impl CatalogDependent for DependentTextSearchParser {
             .text_search_parsers
             .remove(self.0, source.source_span())?;
         let member = OwnershipIdentity::text_search_parser(self.0);
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -163,7 +163,7 @@ mod tests {
         let id = parent.text_search_parser(&name).unwrap().id();
         let member = OwnershipIdentity::text_search_parser(id);
         let parser = DependencyIdentity::text_search_parser(id);
-        let owner = DependencyIdentity::Extension("parsers".into());
+        let owner = test_helpers::extension_identity(&parent, "parsers");
         let callbacks = callback_targets(&parent, &name);
         assert_eq!(callbacks.len(), 5);
         assert_eq!(parent.extension_membership(&member), Some("parsers"));
@@ -219,7 +219,7 @@ mod tests {
         let other_parser =
             DependencyIdentity::text_search_parser(parent.text_search_parser(&other).unwrap().id());
         let member = OwnershipIdentity::text_search_parser(id);
-        let owner = DependencyIdentity::Extension("parsers".into());
+        let owner = test_helpers::extension_identity(&parent, "parsers");
         let old_targets = callback_targets(&parent, &name);
         let child = test_helpers::schema_creation_child(parent.clone());
         let start = parent
@@ -570,7 +570,7 @@ mod tests {
             assert_same_edges(
                 catalog,
                 baseline,
-                &DependencyIdentity::Extension(name.into()),
+                &test_helpers::extension_identity(catalog, name),
             );
         }
     }
@@ -624,7 +624,7 @@ mod tests {
                 baseline.direct_dependents(&callback)
             );
         }
-        let owner = DependencyIdentity::Extension("parsers".into());
+        let owner = test_helpers::extension_identity(&context, "parsers");
         assert_same_edges(&context, &baseline, &owner);
 
         let context = test_helpers::apply(

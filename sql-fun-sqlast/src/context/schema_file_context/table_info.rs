@@ -464,7 +464,7 @@ impl SchemaFileContext {
             return AnalysisError::raise_unexpected_none("table deletion source");
         };
         let member = OwnershipIdentity::named(ObjectKind::TABLE, &name);
-        if let Some(extension) = self.extension_membership(&member) {
+        if let Some(extension) = self.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);

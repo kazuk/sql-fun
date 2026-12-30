@@ -1011,14 +1011,21 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 let depends = statement_payload(value.as_alter_object_depends_stmt())?;
                 if matches!(
                     depends.get_object_type().as_inner(),
-                    Some(syn::ObjectType::ObjectMatview)
+                    Some(syn::ObjectType::ObjectMatview | syn::ObjectType::ObjectIndex)
                 ) {
                     let relation =
                         required(depends.get_relation().as_inner(), "dependency relation")?;
                     let extension = required(depends.get_extname().get_sval(), "extension name")?;
                     Ok(Self::alter_relation(AlterRelation {
                         name: Name::try_from(&relation)?,
-                        kind: AlterRelationKind::MaterializedView,
+                        kind: if matches!(
+                            depends.get_object_type().as_inner(),
+                            Some(syn::ObjectType::ObjectIndex)
+                        ) {
+                            AlterRelationKind::Index
+                        } else {
+                            AlterRelationKind::MaterializedView
+                        },
                         commands: vec![AlterCommand::ExtensionDependency(
                             extension,
                             depends.get_remove(),
@@ -1143,6 +1150,18 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             _ => unexpected_statement(),
         }
+    }
+}
+
+#[cfg(test)]
+mod test_index_extension_dependency_dispatch {
+    use crate::test_helpers::assert_postgres_structure;
+
+    #[rstest::rstest]
+    #[case(r#"ALTER INDEX "App"."Index" DEPENDS ON EXTENSION "Ext""#)]
+    #[case(r#"ALTER INDEX "App"."Index" NO DEPENDS ON EXTENSION "Ext""#)]
+    fn preserves_index_extension_forms(#[case] sql: &str) {
+        assert_postgres_structure(sql);
     }
 }
 

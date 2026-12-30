@@ -55,7 +55,7 @@ impl CatalogDependent for DependentOperatorFamily {
             key.name(),
             key.method(),
         );
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -212,7 +212,7 @@ mod test_operator_family_removal {
         let member =
             OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, &name, "btree");
         let family = DependencyIdentity::OperatorFamily(key.clone());
-        let extension = DependencyIdentity::Extension("family_probe".into());
+        let extension = test_helpers::extension_identity(&install, "family_probe");
         let sort_members = [&loose_consumer, &class_consumer].map(|consumer| {
             DependencyIdentity::OperatorFamilySortMembers(Arc::new(
                 OperatorFamilySortIdentity::new(consumer, &key),

@@ -520,8 +520,8 @@ impl DropView {
                 ObjectKind::VIEW
             };
             let member = OwnershipIdentity::named(kind, name);
-            if let Some(extension) = context.extension_membership(&member)
-                && context.active_extension() != Some(extension)
+            if let Some(extension) = context.extension_membership_id(&member)
+                && context.active_extension_id() != Some(extension)
             {
                 if self.dependent_views.contains(id) {
                     if self.applicable {

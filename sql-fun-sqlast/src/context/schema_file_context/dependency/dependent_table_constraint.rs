@@ -58,24 +58,29 @@ impl CatalogDependent for DependentTableConstraint {
     }
 }
 
+pub fn index_dependency_registration(
+    index: &Index,
+    ordinary_kind: DependencyKind,
+) -> DependencyRegistration {
+    let identity = DependencyIdentity::Index(index.id());
+    match (index.target().table_id(), index.owning_constraint()) {
+        (Some(id), Some(name)) => DependencyRegistration::new(
+            identity,
+            DependencyKind::Normal,
+            Arc::new(DependentTableConstraint(id, name.into())),
+        )
+        .with_removal_target(DependencyIdentity::Constraint(id, name.into())),
+        _ => DependencyRegistration::new(
+            identity,
+            ordinary_kind,
+            Arc::new(OwnedIndex::new(index.id())),
+        ),
+    }
+}
+
 impl SchemaFileContext {
     pub(crate) fn register_index_methods(&mut self, index: &Index) {
-        let target = index.target();
-        let identity = DependencyIdentity::Index(index.id());
-        let removal = Arc::new(OwnedIndex(index.id()));
-        let normal = match (target.table_id(), index.owning_constraint()) {
-            (Some(id), Some(name)) => DependencyRegistration::new(
-                identity.clone(),
-                DependencyKind::Normal,
-                Arc::new(DependentTableConstraint(id, name.into())),
-            )
-            .with_removal_target(DependencyIdentity::Constraint(id, name.into())),
-            _ => DependencyRegistration::new(
-                identity.clone(),
-                DependencyKind::Normal,
-                removal.clone(),
-            ),
-        };
+        let normal = index_dependency_registration(index, DependencyKind::Normal);
         for dependency in self.exclusion_dependencies(index) {
             self.register_dependency(dependency, normal.clone());
         }

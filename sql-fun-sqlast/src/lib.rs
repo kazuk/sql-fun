@@ -385,7 +385,7 @@ impl PostgresDialect {
             }
             SnapshotKind::Extension(extension) => {
                 context.enter_extension_script(extension.name, extension.schema);
-                context.register_extension_requirements(extension.name, extension.requires);
+                context.register_extension_requirements(extension.name, extension.requires)?;
                 let previous = context.get_search_path().to_vec();
                 context.set_search_path(extension.search_path);
                 Some(previous)

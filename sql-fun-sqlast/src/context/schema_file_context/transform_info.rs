@@ -199,7 +199,7 @@ impl CatalogDependent for DependentTransform {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let member = self.0.member();
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);

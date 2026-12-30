@@ -46,7 +46,7 @@ impl CatalogDependent for DependentCollation {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let member = OwnershipIdentity::named(ObjectKind::COLLATION, &self.0);
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -95,7 +95,7 @@ mod test_collation_removal {
         assert_eq!(project.problems()[0].code(), "collation_drop_blocked");
         assert_eq!(project.extension_membership(&member), Some("locale_probe"));
         assert_eq!(
-            project.dependency_targets(&DependencyIdentity::Extension("locale_probe".into())),
+            project.dependency_targets(&test_helpers::extension_identity(&project, "locale_probe")),
             [
                 DependencyIdentity::Schema("public".into()),
                 DependencyIdentity::collation(&name)
@@ -143,7 +143,7 @@ mod test_collation_removal {
         let composite = FullName::with_schema("public", "data");
         let member = OwnershipIdentity::named(ObjectKind::COLLATION, &name);
         let collation = DependencyIdentity::collation(&name);
-        let extension = DependencyIdentity::Extension("locale_probe".into());
+        let extension = test_helpers::extension_identity(&parent, "locale_probe");
         let table_id = parent.get_table_impl(&table).unwrap().id();
         let payload = DependencyIdentity::TableColumn(table_id, "payload".into());
         let default = DependencyIdentity::ColumnDefault(table_id, "keep".into());

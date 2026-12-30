@@ -1,0 +1,37 @@
+[
+  {
+    "name": "add-dependency",
+    "sql": "ALTER INDEX extension_index_extra DEPENDS ON EXTENSION index_bundle",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "remove-absent-dependency",
+    "sql": "ALTER INDEX extension_index_extra NO DEPENDS ON EXTENSION index_bundle",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "missing-extension",
+    "sql": "ALTER INDEX extension_index_extra DEPENDS ON EXTENSION absent_bundle",
+    "expected": {"diagnostics": ["extension_not_found"], "columns": []}
+  },
+  {
+    "name": "missing-index",
+    "sql": "ALTER INDEX absent_index DEPENDS ON EXTENSION index_bundle",
+    "expected": {"diagnostics": ["index_invalid_alteration"], "columns": []}
+  },
+  {
+    "name": "wrong-relation-kind",
+    "sql": "ALTER INDEX extension_index_items DEPENDS ON EXTENSION index_bundle",
+    "expected": {"diagnostics": ["index_invalid_alteration"], "columns": []}
+  },
+  {
+    "name": "constraint-restrict",
+    "sql": "DROP EXTENSION index_constraint_bundle RESTRICT",
+    "expected": {"diagnostics": ["drop_extension_dependency"], "columns": []}
+  },
+  {
+    "name": "constraint-cascade",
+    "sql": "DROP EXTENSION index_constraint_bundle CASCADE",
+    "expected": {"diagnostics": [], "columns": []}
+  }
+]

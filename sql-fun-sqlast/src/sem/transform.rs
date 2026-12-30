@@ -278,8 +278,8 @@ impl CreateTransform {
             if !replace {
                 return Err("transform already exists");
             }
-            if let Some(extension) = context.active_extension()
-                && context.extension_membership(&identity.member()) != Some(extension)
+            if let Some(extension) = context.active_extension_id()
+                && context.extension_membership_id(&identity.member()) != Some(extension)
             {
                 return Err("existing transform does not belong to this extension");
             }

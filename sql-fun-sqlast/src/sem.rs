@@ -149,8 +149,9 @@ pub use self::{
     },
     alter_function::{AlterFunction, FunctionVolatility, ParallelSafety},
     alter_index::{
-        AlterIndex, IndexAlteration, IndexStatisticsChange, IndexStorageChange,
-        IndexStorageParameter, IndexTablespaceChange, IndexTablespaceMove, IndexTarget,
+        AlterIndex, IndexAlteration, IndexExtensionChange, IndexStatisticsChange,
+        IndexStorageChange, IndexStorageParameter, IndexTablespaceChange, IndexTablespaceMove,
+        IndexTarget,
     },
     alter_owner::{AlterOwner, OwnershipArgumentFailure, OwnershipLookup},
     alter_procedure::{AlterProcedure, ProcedureAction, ProcedureAttribute, ProcedureSetting},

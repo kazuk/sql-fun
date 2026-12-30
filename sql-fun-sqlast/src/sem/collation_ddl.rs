@@ -431,8 +431,8 @@ impl DropCollation {
                 .is_some_and(|d| d.is_system_required(context))
             {
                 self.block(format!("system-required collation {key}"))
-            } else if let Some(extension) = context.extension_membership(&member)
-                && context.active_extension() != Some(extension)
+            } else if let Some(extension) = context.extension_membership_id(&member)
+                && context.active_extension_id() != Some(extension)
             {
                 self.block(format!("extension membership of {key}"))
             }

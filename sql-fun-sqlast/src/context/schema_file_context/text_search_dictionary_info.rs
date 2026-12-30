@@ -80,7 +80,7 @@ impl CatalogDependent for DependentTextSearchDictionary {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let member = OwnershipIdentity::TextSearchDictionary(self.0);
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -150,7 +150,7 @@ mod tests {
             parent.text_search_template(&shared).unwrap().id(),
         );
         let member = OwnershipIdentity::TextSearchDictionary(old_id);
-        let extension = DependencyIdentity::Extension("dictionary_probe".into());
+        let extension = test_helpers::extension_identity(&parent, "dictionary_probe");
         let before = parent.direct_dependencies(&dictionary);
         let before_dependents = parent.direct_dependents(&dictionary);
         let before_template = parent.direct_dependents(&template);
@@ -296,7 +296,7 @@ mod tests {
         let template = DependencyIdentity::TextSearchTemplate(
             parent.text_search_template(&shared).unwrap().id(),
         );
-        let extension = DependencyIdentity::Extension("dictionary_probe".into());
+        let extension = test_helpers::extension_identity(&parent, "dictionary_probe");
 
         let detached = test_helpers::apply(
             test_helpers::schema_creation_child(parent.clone()),
@@ -392,8 +392,8 @@ mod tests {
                 );
             }
             for identity in [
-                DependencyIdentity::Extension("dictionary_probe".into()),
-                DependencyIdentity::Extension("another_extension".into()),
+                test_helpers::extension_identity(&parent, "dictionary_probe"),
+                test_helpers::extension_identity(&parent, "another_extension"),
                 DependencyIdentity::TextSearchTemplate(
                     parent
                         .text_search_template(&FullName::with_schema("public", "shared"))

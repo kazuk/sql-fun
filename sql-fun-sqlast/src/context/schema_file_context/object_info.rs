@@ -6,8 +6,9 @@ use crate::{
     catalog_objects::{Index, Sequence, Table, Type, View},
     context::{
         AccessMethodInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionDefinition,
-        ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
-        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TypeInfoRead, ViewInfoRead,
+        ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead,
+        TableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TypeInfoRead,
+        ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -86,6 +87,14 @@ impl ExtensionInfoRead for SchemaCatalog {
     }
     fn extension_definition(&self, name: &str) -> Option<ExtensionDefinition<'_>> {
         self.extensions.get(name)
+    }
+
+    fn extension_definition_by_id(&self, id: ExtensionId) -> Option<ExtensionDefinition<'_>> {
+        self.extensions.get_by_id(id)
+    }
+
+    fn extension_name_by_id(&self, id: ExtensionId) -> Option<&str> {
+        self.extensions.name_by_id(id)
     }
 
     fn extension_membership_history(
@@ -332,11 +341,11 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn register_installation_schema(&mut self, name: &str, schema: Option<&str>) {
+    pub(super) fn register_installation_schema(&mut self, id: ExtensionId, schema: Option<&str>) {
         if let Some(schema) = schema {
             self.register_dependency(
                 DependencyIdentity::Schema(schema.to_owned()),
-                DependencyRegistration::extension_removal(name, DependencyKind::Normal),
+                DependencyRegistration::extension_removal(id, DependencyKind::Normal),
             );
         }
     }
@@ -414,10 +423,17 @@ impl SchemaCatalog {
         let Some(member) = change.member().filter(|_| change.applicable()) else {
             return;
         };
+        let mut change = change.clone();
+        if change.extension_id().is_none()
+            && let Some(previous) = self.extension_membership_history(member).last()
+            && let Some(id) = previous.extension_id()
+        {
+            change.bind_extension(id);
+        }
         self.extension_memberships
             .entry(member.clone())
             .or_insert_with(|| self.base.extension_membership_history(member).to_vec())
-            .push(change.clone());
+            .push(change);
     }
 }
 
@@ -548,10 +564,9 @@ impl SchemaFileContext {
         ))
     }
     pub(crate) fn enter_extension_script(&mut self, name: &str, schema: Option<&str>) {
-        self.inner.catalog.extensions.install(name, schema);
-        self.inner
-            .catalog
-            .register_installation_schema(name, schema);
+        let id = self.inner.catalog.extensions.install(name, schema);
+        self.inner.catalog.register_installation_schema(id, schema);
+        self.inner.active_extension_id = Some(id);
         self.inner.active_extension = Some(name.to_owned());
     }
 
@@ -563,11 +578,14 @@ impl SchemaFileContext {
 
     pub(super) fn record_extension_member(&mut self, member: &OwnershipIdentity) {
         if let Some(extension) = &self.inner.active_extension {
-            let change = ExtensionMembershipChange::created(
+            let mut change = ExtensionMembershipChange::created(
                 extension,
                 member,
                 self.inner.catalog.source.as_ref(),
             );
+            if let Some(id) = self.inner.active_extension_id {
+                change.bind_extension(id);
+            }
             self.update_extension_dependencies(&change);
             self.inner.catalog.apply_extension_membership(&change);
         }
@@ -584,6 +602,7 @@ mod test_extension_membership_history {
         context::{ExtensionInfoRead, MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{OwnershipIdentity, PgBuiltInType, SourcePathWithSpan},
+        test_helpers,
         test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
     };
 
@@ -621,6 +640,34 @@ mod test_extension_membership_history {
             &[Some(operand.clone()), Some(operand)],
         );
         assert!(catalog.extension_membership_history(&shell).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn old_membership_cannot_rebind_a_recreated_extension() -> testresult::TestResult {
+        let original = test_helpers::postgres(
+            "CREATE EXTENSION bundle; CREATE TABLE items (id integer); ALTER EXTENSION bundle ADD TABLE items;",
+        )?;
+        let member =
+            OwnershipIdentity::named(ObjectKind::TABLE, &FullName::with_schema("public", "items"));
+        let old = original
+            .extension_membership_history(&member)
+            .last()
+            .unwrap()
+            .clone();
+        let old_id = old.extension_id().unwrap();
+        let original = original.freeze();
+        let mut current = test_helpers::apply(
+            test_helpers::schema_creation_child(original),
+            "DROP EXTENSION bundle CASCADE; CREATE EXTENSION bundle; CREATE TABLE items (id integer); ALTER EXTENSION bundle ADD TABLE items;",
+        )?;
+        assert!(current.problems().is_empty(), "{:?}", current.problems());
+        let new_id = current.extension_membership_id(&member).unwrap();
+        assert_ne!(old_id, new_id);
+        let before = current.extension_membership_history(&member).len();
+        current.apply_extension_membership(&old);
+        assert_eq!(current.extension_membership_id(&member), Some(new_id));
+        assert_eq!(current.extension_membership_history(&member).len(), before);
         Ok(())
     }
 

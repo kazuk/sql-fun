@@ -40,7 +40,7 @@ impl CatalogDependent for DependentAccessMethod {
             ObjectKind::ACCESS_METHOD,
             &FullName::from_local_name(&self.0),
         );
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -65,6 +65,7 @@ mod test_access_method_removal {
         },
         names::{FullName, SchemaName},
         sem::{AccessMethodKind, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
+        test_helpers,
         test_helpers::{Masters, apply, postgres, schema_creation_child as child},
     };
 
@@ -143,7 +144,7 @@ mod test_access_method_removal {
         assert!(parent.get_index_impl(&index).is_some());
 
         let method = DependencyIdentity::AccessMethod("Table Method".into());
-        let extension = DependencyIdentity::Extension("method_probe".into());
+        let extension = test_helpers::extension_identity(&parent, "method_probe");
         let table_id = DependencyIdentity::Table(parent.get_table_impl(&table).unwrap().id());
         assert!(!parent.direct_dependencies(&method).is_empty());
         assert_eq!(parent.direct_dependents(&method).len(), 2);

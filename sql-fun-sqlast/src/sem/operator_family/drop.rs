@@ -145,7 +145,7 @@ mod tests {
         let protected =
             OperatorFamilyKey::new(FullName::with_schema("pg_catalog", "integer_ops"), "btree");
         context.register_dependency(
-            DependencyIdentity::extension("probe"),
+            DependencyIdentity::extension(context.extension_definition("probe").unwrap().id()),
             DependentOperatorFamily::drop_registration(&protected),
         );
         let parent = context.freeze();

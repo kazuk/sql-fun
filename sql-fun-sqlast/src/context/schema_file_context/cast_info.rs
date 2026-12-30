@@ -63,7 +63,7 @@ impl CatalogDependent for DependentCast {
             Some(self.0.source().clone()),
             Some(self.0.target().clone()),
         ]);
-        if let Some(extension) = context.extension_membership(&member) {
+        if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);

@@ -65,7 +65,7 @@ impl CatalogDependent for DependentRoutine {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if let Some(extension) = context.extension_membership(&self.0) {
+        if let Some(extension) = context.recorded_extension_membership(&self.0) {
             let change =
                 ExtensionMembershipChange::removed(extension, &self.0, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
@@ -97,11 +97,14 @@ impl SchemaFileContext {
         catalog.clear_dependencies(&DependencyIdentity::routine(&from.clone().into()));
         catalog.move_extension_member(from.clone(), to.clone());
         if let Some(extension) = self.extension_membership(to) {
-            let change = ExtensionMembershipChange::created(
+            let mut change = ExtensionMembershipChange::created(
                 extension,
                 to,
                 self.inner.catalog.source.as_ref(),
             );
+            if let Some(id) = self.extension_membership_id(to) {
+                change.bind_extension(id);
+            }
             self.update_extension_dependencies(&change);
         }
     }
@@ -556,9 +559,9 @@ impl SchemaCatalog {
         });
         self.register_namespace(identity.routine_name(), edge.clone());
         for extension in routine.procedure_extensions() {
-            if self.extension_membership(&identity) != Some(extension.as_str()) {
+            if self.extension_membership_id(&identity) != Some(*extension) {
                 self.register_dependency(
-                    DependencyIdentity::extension(extension),
+                    DependencyIdentity::extension(*extension),
                     DependentRoutine::automatic_dependency(&identity),
                 );
             }

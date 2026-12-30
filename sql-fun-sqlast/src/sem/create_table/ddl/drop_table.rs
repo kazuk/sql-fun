@@ -219,8 +219,8 @@ fn resolve_target(name: &FullName, context: &impl ParseContext) -> Result<TableI
     expand_relation_search_path(context, &local, |key| {
         if let Some(table) = context.get_table_impl(key) {
             let member = OwnershipIdentity::named(ObjectKind::TABLE, key);
-            if let Some(extension) = context.extension_membership(&member)
-                && context.active_extension() != Some(extension)
+            if let Some(extension) = context.extension_membership_id(&member)
+                && context.active_extension_id() != Some(extension)
             {
                 return Some(Err(LookupFailure::ExtensionMember));
             }

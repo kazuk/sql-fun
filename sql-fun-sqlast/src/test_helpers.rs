@@ -403,7 +403,9 @@ pub(crate) use self::{
 
 use crate::{
     CacheContext, StringSpan,
-    context::{FrozenBaseContext, SchemaFileContext},
+    context::{
+        ExtensionInfoRead, FrozenBaseContext, SchemaFileContext, dependency::DependencyIdentity,
+    },
     names::{ColumnName, FullName, TableName},
     sem::{
         FunctionParam, OverloadVariant, ScalarConstExpr, SemScalarExpr, SourcePathWithSpan,
@@ -578,4 +580,17 @@ pub(crate) fn constr_attr_deferred() -> Constraint {
 
 pub(crate) fn constr_attr_immediate() -> Constraint {
     SynBuilder::new().constraint_attr_immediate()
+}
+
+/// Resolve a fixture's installed extension to its dependency identity.
+pub(crate) fn extension_identity(
+    context: &impl ExtensionInfoRead,
+    name: &str,
+) -> DependencyIdentity {
+    DependencyIdentity::Extension(
+        context
+            .extension_definition(name)
+            .expect("fixture extension")
+            .id(),
+    )
 }

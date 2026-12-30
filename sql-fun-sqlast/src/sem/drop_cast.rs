@@ -137,12 +137,18 @@ impl DropCast {
             );
         }
         let member = OwnershipIdentity::cast(&self.endpoints);
-        if let Some(extension) = context.extension_membership(&member)
-            && context.active_extension() != Some(extension)
+        if let Some(extension) = context.extension_membership_id(&member)
+            && context.active_extension_id() != Some(extension)
         {
             return Self::report(
                 context,
-                format!("extension {extension} requires {}", describe(context)),
+                format!(
+                    "extension {} requires {}",
+                    context
+                        .extension_name_by_id(extension)
+                        .expect("live extension identity"),
+                    describe(context)
+                ),
             );
         }
         let root = DependencyIdentity::cast(source, target);

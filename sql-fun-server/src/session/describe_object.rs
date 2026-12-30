@@ -204,10 +204,9 @@ fn describe(
         (ResourceKey::ForeignServer(_), ResolvedTarget::ForeignServer(server)) => {
             Some(assemble(wire, &ForeignServerTarget::new(catalog, server)))
         }
-        (ResourceKey::Extension(_), ResolvedTarget::Extension(name, definition)) => Some(assemble(
-            wire,
-            &ExtensionTarget::new(catalog, name, definition),
-        )),
+        (ResourceKey::Extension(_), ResolvedTarget::Extension(definition)) => {
+            Some(assemble(wire, &ExtensionTarget::new(catalog, definition)))
+        }
         (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
@@ -703,8 +702,8 @@ fn reference(
             global_name = FullName::from_local_name(name);
             (ListObjectKind::AccessMethod.resource_token(), &global_name)
         }
-        DependencyIdentity::Extension(name) => {
-            global_name = FullName::from_local_name(name);
+        DependencyIdentity::Extension(id) => {
+            global_name = FullName::from_local_name(catalog.extension_name_by_id(*id)?);
             (ListObjectKind::Extension.resource_token(), &global_name)
         }
         DependencyIdentity::Language(name) => (ListObjectKind::Language.resource_token(), name),

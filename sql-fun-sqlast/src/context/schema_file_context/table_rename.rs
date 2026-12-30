@@ -20,7 +20,6 @@ impl SchemaFileContext {
         &mut self,
         alteration: &AlterTable,
         destination: &TableName,
-        publishing: bool,
     ) -> Result<(), AnalysisError> {
         let Some(original) = alteration.resolved_target(self) else {
             return AnalysisError::raise_unexpected_none("applicable rename target");
@@ -68,7 +67,7 @@ impl SchemaFileContext {
             .catalog
             .store_table(destination.full_name(), &definition);
         updates.commit(&mut self.inner.catalog);
-        self.table_available(destination.full_name(), definition.id(), publishing)?;
+        self.table_available(destination.full_name(), definition.id())?;
         Ok(())
     }
 }

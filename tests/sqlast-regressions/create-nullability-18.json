@@ -1,0 +1,76 @@
+[
+  {
+    "name": "null-not-null",
+    "sql": "CREATE TABLE probe (id integer NULL NOT NULL)",
+    "expected": {
+      "diagnostics": [
+        "column_nullability_conflict"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "not-null-null",
+    "sql": "CREATE TABLE probe (id integer NOT NULL NULL)",
+    "expected": {
+      "diagnostics": [
+        "column_nullability_conflict"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "repeated-null",
+    "sql": "CREATE TABLE probe (id integer NULL NULL)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "repeated-not-null",
+    "sql": "CREATE TABLE probe (id integer NOT NULL NOT NULL)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "table-key",
+    "sql": "CREATE TABLE probe (id integer NULL, PRIMARY KEY (id))",
+    "expected": {
+      "diagnostics": [
+        "primary_key_overrides_null"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "plain-key",
+    "sql": "CREATE TABLE probe (id integer PRIMARY KEY)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "inline-key-first",
+    "sql": "CREATE TABLE probe (id integer PRIMARY KEY NULL)",
+    "expected": {
+      "diagnostics": [
+        "column_nullability_conflict"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "null-first",
+    "sql": "CREATE TABLE probe (id integer NULL PRIMARY KEY)",
+    "expected": {
+      "diagnostics": [
+        "column_nullability_conflict"
+      ],
+      "columns": []
+    }
+  }
+]

@@ -56,6 +56,16 @@ declared before or after it in the same table. For example,
 is supported. A generated expression cannot contain a subquery or
 reference itself or another generated column.
 
+### Explicit nullability
+
+PostgreSQL rejects a column with both explicit `NULL` and `NOT NULL`.
+On PostgreSQL 18 and later, an inline `PRIMARY KEY` also conflicts with an
+explicit `NULL`; on PostgreSQL 15–17 the declaration is accepted. A
+table-level `PRIMARY KEY` with explicit `NULL` is accepted. When PostgreSQL
+accepts an explicit `NULL` overridden by a primary key, sql-fun warns that the
+column is effectively `NOT NULL`. SQLite permits both `NULL` and `NOT NULL`;
+its column remains `NOT NULL` in either order.
+
 ### PostgreSQL serial columns
 
 Schema loading accepts `smallserial`/`serial2`, `serial`/`serial4`, and
@@ -267,14 +277,6 @@ SQLite declarations currently require named types to be present in the selected
 analysis catalog. Legal arbitrary type strings such as `arbitrary_type_name`
 can therefore receive `column_type_not_found`; SQLite affinity-based declaration
 resolution remains [#1069](https://github.com/kazuk/sql-fun/issues/1069).
-
-PostgreSQL CREATE TABLE analysis does not reliably reject contradictory
-NULL/NOT NULL declarations, including NULL combined with PRIMARY KEY; later
-nullability normalization can conceal the contradiction. SQLite permits NULL
-alongside NOT NULL, which must remain NOT NULL, but CREATE analysis can retain
-the last declaration instead. These CREATE limitations remain
-[#1066](https://github.com/kazuk/sql-fun/issues/1066); ADD COLUMN handles each
-dialect's nullability rules independently.
 
 When `CREATE TABLE` or `CREATE TABLE AS` explicitly names a registered table
 access method with `USING`, schema analysis tracks the dependency for

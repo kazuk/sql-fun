@@ -577,6 +577,10 @@ pub enum AnalysisProblem {
     Lint(LintProblem),
     /// An invalid CHECK constraint definition.
     Check(CheckProblem),
+    /// Contradictory explicit nullability declarations.
+    ColumnNullabilityConflict(TableName, ColumnName),
+    /// A primary key overrides an explicit NULL declaration.
+    PrimaryKeyOverridesNull(TableName, ColumnName),
     /// An invalid serial column declaration.
     Serial(SerialProblem),
     /// A PostgreSQL sequence validation failure.
@@ -928,6 +932,7 @@ impl AnalysisProblem {
             Self::AlterColumn(problem) => problem.reason().severity(),
             Self::Index(problem) => problem.severity(),
             Self::Lint(_)
+            | Self::PrimaryKeyOverridesNull(..)
             | Self::UnreachableCoalesceArgument(..)
             | Self::IgnoredDomainCast(..)
             | Self::UnverifiedBinaryCastCompatibility(_)
@@ -1263,6 +1268,8 @@ impl AnalysisProblem {
             Self::Array(problem) => problem.code(),
             Self::InvalidOidAliasLiteral(_) => "invalid_oid_alias_literal",
             Self::TruthTest(problem) => problem.code(),
+            Self::ColumnNullabilityConflict(..) => "column_nullability_conflict",
+            Self::PrimaryKeyOverridesNull(..) => "primary_key_overrides_null",
             Self::Check(problem) => problem.code(),
             Self::Collate(problem) => problem.code(),
             Self::TableSample(problem) => problem.code(),
@@ -1343,7 +1350,9 @@ impl AnalysisProblem {
     pub fn render_metadata(&self) -> Option<DiagnosticMetadata> {
         Some(match self {
             Self::Lint(problem) => problem.render_metadata(),
-            Self::RowSecurityRequiresTable
+            Self::ColumnNullabilityConflict(..)
+            | Self::PrimaryKeyOverridesNull(..)
+            | Self::RowSecurityRequiresTable
             | Self::ReplicaIdentity(..)
             | Self::IncompatibleEngineVersion(_)
             | Self::Sequence(_)
@@ -1587,6 +1596,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::InvalidFunctionSignature(problem) => problem.diagnostic_message(),
             Self::InvalidForeignServer(problem) => problem.diagnostic_message(),
 Self::InvalidUserMapping(problem) => problem.diagnostic_message(),
+            Self::ColumnNullabilityConflict(table, column) => format!("conflicting NULL/NOT NULL declarations for column {column} of table {table}"),
+            Self::PrimaryKeyOverridesNull(table, column) => format!("PRIMARY KEY overrides explicit NULL for column {column} of table {table}; the column is NOT NULL"),
             Self::InvalidConversionDeclaration(problem, _) => problem.to_string(),
             Self::InvalidTextSearchTemplate(message, _)
             | Self::InvalidTextSearchParser(message, _)

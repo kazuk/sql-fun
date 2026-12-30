@@ -12,10 +12,9 @@ use ::sql_fun_server_api::payloads::{
     DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption,
     DescribeViewQuery, ListObjectKind,
 };
-use ::sql_fun_sqlast::catalog_objects::RelationDependencies;
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    catalog_objects::View,
+    catalog_objects::{RelationDependencies, View},
     context::{
         BaseParseContext, NamedCatalogKind,
         dependency::{DependencyIdentity, DependencyRegistration},

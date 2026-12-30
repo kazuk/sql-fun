@@ -3,10 +3,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::Dialect,
-    catalog_objects::{Rule, Trigger, View},
+    catalog_objects::{RelationDependencies, Rule, Trigger, View},
     names::{AliasName, ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference,

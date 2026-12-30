@@ -18,10 +18,9 @@ use ::sql_fun_server_api::payloads::{
     DescribeTableConstraintKind, DescribeTableLinks, DescribeTablePartitioning,
     DescribeTableRowSecurity, DescribeTableStorage,
 };
-use ::sql_fun_sqlast::catalog_objects::RelationDependencies;
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
-    catalog_objects::{ForeignTable, Table},
+    catalog_objects::{ForeignTable, RelationDependencies, Table},
     context::{BaseParseContext, NamedCatalogKind, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{

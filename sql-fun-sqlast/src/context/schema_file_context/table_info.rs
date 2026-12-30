@@ -2,10 +2,9 @@
 #[cfg(test)]
 mod drop_table_tests;
 
-use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{ForeignTable, Index, Sequence, Table, Trigger},
+    catalog_objects::{ForeignTable, Index, RelationDependencies, Sequence, Table, Trigger},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,

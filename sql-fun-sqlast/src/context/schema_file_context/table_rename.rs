@@ -1,9 +1,8 @@
 //! Stage dependent metadata before committing one catalog identity transition.
 
-use crate::catalog_objects::RelationDependencies;
 use crate::{
     ast::{Dialect, ObjectKind},
-    catalog_objects::{Index, Rule, Table, Trigger, View},
+    catalog_objects::{Index, RelationDependencies, Rule, Table, Trigger, View},
     context::{
         ForeignTableInfoRead, IndexInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
         dependency::DependencyIdentity,

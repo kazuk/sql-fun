@@ -1,6 +1,5 @@
 //! Resolve relation declarations against the effective row before catalog publication.
-use crate::catalog_objects::CollationId;
-use crate::catalog_objects::RelationDependencies;
+use crate::catalog_objects::{CollationId, RelationDependencies};
 
 use crate::{
     ast::{

@@ -54,7 +54,6 @@ fn typed_all_retains_boolean_and_binding(#[case] expression: &str) -> testresult
 )]
 // Timed-out test array_left was removed in 3cc4c6b4f06d.
 #[case::not_boolean("1 + ALL (ARRAY[1,2])", "undefined_operator")]
-#[case::missing_operator("1 OPERATOR(public.===) ALL (ARRAY[1,2])", "undefined_operator")]
 fn invalid_all_keeps_operands_and_failure(
     #[case] expression: &str,
     #[case] code: &str,

@@ -70,8 +70,6 @@ pub struct ColumnDefinition {
 struct ColumnDeclaration {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rejected: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    nullability_conflict: bool,
     requested_type: Option<WithTypmod<TypeReference>>,
     collation: DeclarationCollation,
 }
@@ -323,18 +321,6 @@ impl ColumnDefinition {
             .report(context, self.type_ref.as_ref())
     }
 
-    /// Whether explicit declarations have conflicting nullability.
-    pub fn has_nullability_conflict(&self) -> bool {
-        self.declaration
-            .as_ref()
-            .is_some_and(|d| d.nullability_conflict)
-    }
-
-    pub(crate) fn reject_nullability(&mut self) {
-        let declaration = self.declaration.get_or_insert_default();
-        declaration.nullability_conflict = true;
-    }
-
     pub(crate) fn reject_declaration(&mut self) {
         self.declaration.get_or_insert_default().rejected = true;
     }
@@ -399,10 +385,7 @@ impl ColumnDefinition {
         // An absent type is not itself a failed declaration (SQLite permits
         // typeless columns, and query-derived columns may remain unknown).
         let type_resolved = declaration.requested_type.is_none() || self.type_ref.is_some();
-        !declaration.rejected
-            && !declaration.nullability_conflict
-            && type_resolved
-            && declaration.collation.can_apply()
+        !declaration.rejected && type_resolved && declaration.collation.can_apply()
     }
 
     pub(super) fn rename_expressions(
@@ -1108,5 +1091,5 @@ crate::sem::definition::definition_struct!(
 crate::sem::definition::definition_struct!(ColumnDeclaration {
     plain: [],
     nested: [requested_type, collation],
-    analysis: [rejected, nullability_conflict],
+    analysis: [rejected],
 });

@@ -426,7 +426,7 @@ impl ColumnDefinition {
         match DeclaredNullability::from_ast(ast).create_outcome(context, table_primary_key) {
             CreateNullability::Valid => {}
             CreateNullability::Conflict => {
-                self.reject_nullability();
+                self.reject_declaration();
                 context.report_problem(AnalysisProblem::ColumnNullabilityConflict(
                     table.into(),
                     (&name).into(),
@@ -500,8 +500,8 @@ mod explicit_nullability_tests {
             table
                 .get_column_def(&ColumnName::from("id"))
                 .unwrap()
-                .has_nullability_conflict(),
-            !applicable
+                .declaration_can_apply(),
+            applicable
         );
         let problems = pair.context().problems();
         assert_eq!(

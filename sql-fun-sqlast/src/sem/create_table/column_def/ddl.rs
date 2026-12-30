@@ -297,7 +297,12 @@ impl ColumnDefinition {
                     constraint.name().as_deref(),
                     constraint.extras().no_inherit(),
                 );
-                column.set_not_null(Some(nullability.is_not_null()));
+                if context.dialect() != AstDialect::sqlite()
+                    || nullability.is_not_null()
+                    || column.explicit_not_null().is_none()
+                {
+                    column.set_not_null(Some(nullability.is_not_null()));
+                }
             }
             if let ColumnConstraint::ForeignKey(key) = &mut resolved {
                 key.retain_name(constraint.name().as_deref());
@@ -309,7 +314,55 @@ impl ColumnDefinition {
         }
         Ok(())
     }
+}
 
+#[cfg(test)]
+#[cfg(feature = "sqlite")]
+mod sqlite_nullability_tests {
+    use crate::{
+        ast::Dialect,
+        context::BaseParseContext,
+        names::{ColumnName, FullName, TableName},
+        test_helpers::{checks_apply, checks_context},
+    };
+
+    #[rstest::rstest]
+    #[case("NULL NOT NULL", true)]
+    #[case("NOT NULL NULL", true)]
+    #[case("NULL NULL", false)]
+    #[case("PRIMARY KEY NULL", false)]
+    #[case("NULL PRIMARY KEY", false)]
+    fn sqlite_accumulates_explicit_not_null(
+        #[case] declaration: &str,
+        #[case] expected: bool,
+    ) -> testresult::TestResult {
+        let sql = format!("CREATE TABLE t(id integer {declaration})");
+        let oracle = rusqlite::Connection::open_in_memory()?;
+        oracle.execute_batch(&sql)?;
+        let actual: bool = oracle.query_row(
+            r#"SELECT "notnull" FROM pragma_table_info('t')"#,
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(actual, expected);
+        let pair = checks_apply(checks_context(Dialect::sqlite()), &sql)?;
+        assert!(pair.context().problems().is_empty());
+        let table = pair
+            .context()
+            .get_table(&TableName::from(FullName::with_schema("public", "t")))
+            .unwrap();
+        assert_eq!(
+            table
+                .get_column_def(&ColumnName::from("id"))
+                .unwrap()
+                .is_not_null(),
+            Some(expected)
+        );
+        Ok(())
+    }
+}
+
+impl ColumnDefinition {
     fn resolve_column_constraint(
         constraint: &AstColumnConstraint,
         context: &mut impl ParseContext,

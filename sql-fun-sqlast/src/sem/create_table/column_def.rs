@@ -70,6 +70,8 @@ pub struct ColumnDefinition {
 struct ColumnDeclaration {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rejected: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    nullability_conflict: bool,
     requested_type: Option<WithTypmod<TypeReference>>,
     collation: DeclarationCollation,
 }
@@ -319,6 +321,19 @@ impl ColumnDefinition {
         declaration
             .collation
             .report(context, self.type_ref.as_ref())
+    }
+
+    /// Whether explicit declarations have conflicting nullability.
+    pub fn has_nullability_conflict(&self) -> bool {
+        self.declaration
+            .as_ref()
+            .is_some_and(|d| d.nullability_conflict)
+    }
+
+    pub(crate) fn reject_nullability(&mut self) {
+        let declaration = self.declaration.get_or_insert_default();
+        declaration.nullability_conflict = true;
+        declaration.rejected = true;
     }
 
     pub(crate) fn reject_declaration(&mut self) {
@@ -1091,5 +1106,5 @@ crate::sem::definition::definition_struct!(
 crate::sem::definition::definition_struct!(ColumnDeclaration {
     plain: [],
     nested: [requested_type, collation],
-    analysis: [rejected],
+    analysis: [rejected, nullability_conflict],
 });

@@ -524,6 +524,52 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Contradictory explicit nullability declarations.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnNullabilityConflict": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/TableName"
+                        },
+                        {
+                          "$ref": "#/$defs/ColumnName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ColumnNullabilityConflict"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A primary key overrides an explicit NULL declaration.",
+                  "type": "object",
+                  "properties": {
+                    "PrimaryKeyOverridesNull": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/TableName"
+                        },
+                        {
+                          "$ref": "#/$defs/ColumnName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "PrimaryKeyOverridesNull"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An invalid serial column declaration.",
                   "type": "object",
                   "properties": {
@@ -2291,6 +2337,14 @@
                 }
               ]
             },
+            "TableName": {
+              "description": "Retained diagnostic text for `TableName`.",
+              "type": "string"
+            },
+            "ColumnName": {
+              "description": "Retained diagnostic text for `ColumnName`.",
+              "type": "string"
+            },
             "SerialProblem": {
               "description": "An invalid `PostgreSQL` serial-family column declaration.",
               "oneOf": [
@@ -3236,14 +3290,6 @@
                 "column",
                 "reason"
               ]
-            },
-            "TableName": {
-              "description": "Retained diagnostic text for `TableName`.",
-              "type": "string"
-            },
-            "ColumnName": {
-              "description": "Retained diagnostic text for `ColumnName`.",
-              "type": "string"
             },
             "AlterColumnProblem": {
               "description": "A completed ALTER COLUMN binding or validation outcome.",
@@ -15781,6 +15827,52 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Contradictory explicit nullability declarations.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnNullabilityConflict": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/TableName"
+                        },
+                        {
+                          "$ref": "#/$defs/ColumnName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ColumnNullabilityConflict"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A primary key overrides an explicit NULL declaration.",
+                  "type": "object",
+                  "properties": {
+                    "PrimaryKeyOverridesNull": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/TableName"
+                        },
+                        {
+                          "$ref": "#/$defs/ColumnName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "PrimaryKeyOverridesNull"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An invalid serial column declaration.",
                   "type": "object",
                   "properties": {
@@ -17548,6 +17640,14 @@
                 }
               ]
             },
+            "TableName": {
+              "description": "Retained diagnostic text for `TableName`.",
+              "type": "string"
+            },
+            "ColumnName": {
+              "description": "Retained diagnostic text for `ColumnName`.",
+              "type": "string"
+            },
             "SerialProblem": {
               "description": "An invalid `PostgreSQL` serial-family column declaration.",
               "oneOf": [
@@ -18493,14 +18593,6 @@
                 "column",
                 "reason"
               ]
-            },
-            "TableName": {
-              "description": "Retained diagnostic text for `TableName`.",
-              "type": "string"
-            },
-            "ColumnName": {
-              "description": "Retained diagnostic text for `ColumnName`.",
-              "type": "string"
             },
             "AlterColumnProblem": {
               "description": "A completed ALTER COLUMN binding or validation outcome.",
@@ -23203,6 +23295,52 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Contradictory explicit nullability declarations.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnNullabilityConflict": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/TableName"
+                        },
+                        {
+                          "$ref": "#/$defs/ColumnName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ColumnNullabilityConflict"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A primary key overrides an explicit NULL declaration.",
+                  "type": "object",
+                  "properties": {
+                    "PrimaryKeyOverridesNull": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/TableName"
+                        },
+                        {
+                          "$ref": "#/$defs/ColumnName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "PrimaryKeyOverridesNull"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An invalid serial column declaration.",
                   "type": "object",
                   "properties": {
@@ -24970,6 +25108,14 @@
                 }
               ]
             },
+            "TableName": {
+              "description": "Retained diagnostic text for `TableName`.",
+              "type": "string"
+            },
+            "ColumnName": {
+              "description": "Retained diagnostic text for `ColumnName`.",
+              "type": "string"
+            },
             "SerialProblem": {
               "description": "An invalid `PostgreSQL` serial-family column declaration.",
               "oneOf": [
@@ -25915,14 +26061,6 @@
                 "column",
                 "reason"
               ]
-            },
-            "TableName": {
-              "description": "Retained diagnostic text for `TableName`.",
-              "type": "string"
-            },
-            "ColumnName": {
-              "description": "Retained diagnostic text for `ColumnName`.",
-              "type": "string"
             },
             "AlterColumnProblem": {
               "description": "A completed ALTER COLUMN binding or validation outcome.",

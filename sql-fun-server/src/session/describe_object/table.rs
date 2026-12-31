@@ -423,7 +423,7 @@ impl<C: ParseContext> TableTarget<'_, C> {
             )),
             Constraint::NotNull(value, _) => Wire::NotNull(nullability(value)),
             Constraint::PrimaryKey(key) => Wire::PrimaryKey(DescribeKeyConstraint::new(
-                key.keys().iter().map(ToString::to_string).collect(),
+                key.keys().map(ToString::to_string).collect(),
                 Some(key.is_deferrable()),
                 None,
                 key.period_column().map(ToString::to_string),

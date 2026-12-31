@@ -1025,46 +1025,57 @@ impl Table {
         &self,
         fk: &ForeignKeyRef<'_>,
         context: &mut impl ParseContext,
-    ) -> bool {
-        let dialect = context.dialect();
-        let sqlite = dialect == Dialect::sqlite();
-        let name = if let Some((name, _)) = context.get_table_by_id(self.id()) {
+    ) -> Result<bool, AnalysisError> {
+        let sqlite = context.dialect() == Dialect::sqlite();
+        if let Some(columns) = fk.target_columns()
+            && let Some(column) = columns
+                .iter()
+                .find(|column| self.columns.find_column(column, sqlite).is_none())
+        {
+            let name = self.effective_name_for_fk(context);
+            context.report_problem(AnalysisProblem::column_not_found_in_table(&name, column))?;
+            return Ok(false);
+        }
+        if sqlite && self.sqlite_declared_key_supports_fk(fk) {
+            return Ok(true);
+        }
+        if context
+            .indexes_for_table_id(self.id())
+            .into_iter()
+            .any(|index| index.supports_foreign_key_target(fk, self, context))
+        {
+            return Ok(true);
+        }
+        let name = self.effective_name_for_fk(context);
+        context.report_problem(AnalysisProblem::foreign_key_target_not_unique(&name))?;
+        Ok(false)
+    }
+
+    fn effective_name_for_fk(&self, context: &impl ParseContext) -> TableName {
+        if let Some((name, _)) = context.get_table_by_id(self.id()) {
             TableName::from(name.clone())
         } else {
             self.name().clone()
-        };
-        let primary;
-        let (columns, constraint) = if let Some(columns) = fk.target_columns() {
-            (columns, None)
-        } else {
-            primary = self.primary_key_column_names();
-            if sqlite && primary.len() == fk.arity() {
-                return true;
-            }
-            (primary.as_slice(), self.retained_primary_key_identity())
-        };
-        for column in columns {
-            if self.columns.find_column(column, sqlite).is_none() {
-                let _ = context
-                    .report_problem(AnalysisProblem::column_not_found_in_table(&name, column));
-                return false;
-            }
         }
-        if columns.len() == fk.arity()
-            && (sqlite
-                && (matches!(columns, [column] if self.columns.find_column(column, true)
-                .is_some_and(ColumnDefinition::has_unique_key))
-                    || self
-                        .constraint_view()
-                        .supports_sqlite_foreign_key(columns, &self.columns))
-                || context
-                    .foreign_key_target_index(self.id(), columns, constraint)
-                    .is_some())
+    }
+
+    fn sqlite_declared_key_supports_fk(&self, fk: &ForeignKeyRef<'_>) -> bool {
+        let Some(columns) = fk.target_columns() else {
+            return self.primary_key_columns().len() == fk.arity();
+        };
+        if columns.len() != fk.arity() {
+            return false;
+        }
+        if let [column] = columns
+            && self
+                .columns
+                .find_column(column, true)
+                .is_some_and(ColumnDefinition::has_unique_key)
         {
             return true;
         }
-        let _ = context.report_problem(AnalysisProblem::foreign_key_target_not_unique(&name));
-        false
+        self.constraint_view()
+            .supports_sqlite_foreign_key(columns, &self.columns)
     }
 
     pub(crate) fn bind_pending_sqlite_foreign_key(

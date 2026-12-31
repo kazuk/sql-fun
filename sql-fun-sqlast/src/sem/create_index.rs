@@ -295,7 +295,7 @@ impl IndexElementCollection {
         self.0.iter()
     }
 
-    pub(crate) fn key_column_names(&self) -> impl Iterator<Item = &ColumnName> {
+    pub(crate) fn key_column_names(&self) -> impl DoubleEndedIterator<Item = &ColumnName> {
         self.0.iter().filter_map(|key| key.element.column_name())
     }
 

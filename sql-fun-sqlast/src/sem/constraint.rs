@@ -77,7 +77,7 @@ impl Constraint {
     }
     pub(crate) fn first_key(&self) -> Option<&ColumnName> {
         if let Self::PrimaryKey(key) = self {
-            key.keys().first()
+            key.keys().next()
         } else {
             None
         }
@@ -242,7 +242,7 @@ impl Constraint {
 
     pub(crate) fn unique_key_columns(&self) -> Vec<ColumnName> {
         match self {
-            Self::PrimaryKey(key) => key.keys().to_vec(),
+            Self::PrimaryKey(key) => key.keys().cloned().collect(),
             Self::Unique(key) => key.key_columns(),
             Self::Exclusion(_) | Self::Foreign(_) | Self::Check(_) | Self::NotNull(..) => {
                 Vec::new()
@@ -321,8 +321,7 @@ impl Constraint {
         }
         match self {
             Self::PrimaryKey(key) => {
-                key.keys().len() == columns.len()
-                    && key.keys().iter().all(|name| columns.contains(name))
+                key.keys().count() == columns.len() && key.keys().all(|name| columns.contains(name))
             }
             Self::Unique(key) => key.matches_columns(columns),
             Self::Exclusion(_) | Self::Foreign(_) | Self::Check(_) | Self::NotNull(..) => false,
@@ -567,11 +566,7 @@ impl Constraint {
             }
             Self::NotNull(value, _) => owned && change.matches_name(context, value.column_name()),
             Self::PrimaryKey(key) => {
-                owned
-                    && key
-                        .keys()
-                        .iter()
-                        .any(|name| change.matches_name(context, name))
+                owned && key.keys().any(|name| change.matches_name(context, name))
             }
             Self::Exclusion(value) => {
                 owned && value.declared_index().depends_on_column(context, change)?

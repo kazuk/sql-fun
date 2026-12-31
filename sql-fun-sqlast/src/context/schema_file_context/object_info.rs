@@ -441,7 +441,8 @@ impl SchemaFileContext {
             ),
             OwnershipIdentity::TextSearchParser(id) => {
                 Some(DependentTextSearchParser::registration(
-                    self.text_search_parser_by_id(*id)?,
+                    self.text_search_parser_by_id(*id)
+                        .expect("extension member parser identity must resolve"),
                     DependencyKind::ExtensionMember,
                 ))
             }

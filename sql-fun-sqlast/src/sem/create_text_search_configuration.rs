@@ -3,7 +3,6 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{DeclarationOption, DeclarationOptionValue, Literal, OptionDeclaration},
-    catalog_objects::TextSearchParser,
     context::ParseContext,
     names::FullName,
     sem::{
@@ -384,7 +383,7 @@ fn analyze_sources(
     context: &impl ParseContext,
 ) -> (
     Vec<ConfigurationSource>,
-    Result<(TextSearchParserId, MappingState), Rejection>,
+    Result<ConfigurationInput, Rejection>,
 ) {
     let mut input = None;
     let mut sources = Vec::new();
@@ -394,48 +393,20 @@ fn analyze_sources(
             first_error.get_or_insert_with(|| invalid_source(option.location()));
             continue;
         };
-        let source = match option.key() {
-            "parser" => {
-                let resolution = resolve_source(
-                    &parts,
-                    option.location(),
-                    context,
-                    "text search parser",
-                    |name| context.text_search_parser(name),
-                )
-                .map(|source: &TextSearchParser| {
-                    input = Some((source.id(), MappingState::default()));
-                    source.id()
-                })
-                .map_err(|error| retain_source_error(&mut first_error, error));
-                ConfigurationSource::Parser(ConfigurationParser {
-                    requested: parts,
-                    resolution,
-                })
-            }
-            "copy" => {
-                let resolution = resolve_source(
-                    &parts,
-                    option.location(),
-                    context,
-                    "text search configuration",
-                    |name| context.text_search_configuration(name),
-                )
-                .map(|source| {
-                    input = Some((source.parser(), source.mappings().clone()));
-                    source.id()
-                })
-                .map_err(|error| retain_source_error(&mut first_error, error));
-                ConfigurationSource::Copy(ConfigurationCopy {
-                    requested: parts,
-                    resolution,
-                })
-            }
+        let (source, resolved) = match option.key() {
+            "parser" => analyze_parser_source(parts, option.location(), context),
+            "copy" => analyze_copy_source(parts, option.location(), context),
             _ => {
                 first_error.get_or_insert_with(|| invalid_source(option.location()));
                 continue;
             }
         };
+        match resolved {
+            Ok(resolved) => input = Some(resolved),
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
         sources.push(source);
     }
     let has_parser = sources
@@ -454,13 +425,57 @@ fn analyze_sources(
     (sources, validation)
 }
 
-fn retain_source_error(
-    first_error: &mut Option<Rejection>,
-    error: Rejection,
-) -> TextSearchConfigurationFailure {
-    let failure = error.0;
-    first_error.get_or_insert(error);
-    failure
+type ConfigurationInput = (TextSearchParserId, MappingState);
+type AnalyzedSource = (ConfigurationSource, Result<ConfigurationInput, Rejection>);
+
+fn analyze_parser_source(
+    requested: Vec<String>,
+    location: Option<StringSpan>,
+    context: &impl ParseContext,
+) -> AnalyzedSource {
+    let parser = resolve_source(
+        &requested,
+        location,
+        context,
+        "text search parser",
+        |name| context.text_search_parser(name),
+    );
+    let resolution = parser
+        .as_ref()
+        .map(|parser| parser.id())
+        .map_err(|error| error.0);
+    (
+        ConfigurationSource::Parser(ConfigurationParser {
+            requested,
+            resolution,
+        }),
+        parser.map(|parser| (parser.id(), MappingState::default())),
+    )
+}
+
+fn analyze_copy_source(
+    requested: Vec<String>,
+    location: Option<StringSpan>,
+    context: &impl ParseContext,
+) -> AnalyzedSource {
+    let source = resolve_source(
+        &requested,
+        location,
+        context,
+        "text search configuration",
+        |name| context.text_search_configuration(name),
+    );
+    let resolution = source
+        .as_ref()
+        .map(|source| source.id())
+        .map_err(|error| error.0);
+    (
+        ConfigurationSource::Copy(ConfigurationCopy {
+            requested,
+            resolution,
+        }),
+        source.map(|source| (source.parser(), source.mappings().clone())),
+    )
 }
 
 fn invalid_source(location: Option<StringSpan>) -> Rejection {

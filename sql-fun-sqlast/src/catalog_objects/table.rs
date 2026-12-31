@@ -23,8 +23,8 @@ use crate::{
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
         CreateTable, DefaultColumnConstraint, DependencyExpression, ForeignKeyConstraint,
-        GeneratedSequenceView, IndexStorageChange, IndexStorageParameter, InheritanceChange,
-        InheritanceRow, InheritedDeclarations, InlineForeignKey, InsertArbiter,
+        ForeignKeyRef, GeneratedSequenceView, IndexStorageChange, IndexStorageParameter,
+        InheritanceChange, InheritanceRow, InheritedDeclarations, InlineForeignKey, InsertArbiter,
         ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification, PartitionChange,
         PartitionChild, PartitionConstraints, PartitionRow, PartitionStrategy, PendingForeignKey,
         Relation, RelationRenamer, ReplicaIdentity, ScalarAnalysisContext, SemScalarExpr,
@@ -1021,37 +1021,50 @@ impl Table {
     ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {
         self.constraints.catalog_foreign_keys()
     }
-    pub(crate) fn sqlite_foreign_key_problem<'a>(
+    pub(crate) fn is_valid_target_for_fk(
         &self,
-        name: &FullName,
-        arity: usize,
-        columns: Option<&[ColumnName]>,
-        indexes: impl IntoIterator<Item = &'a Index>,
-    ) -> Option<AnalysisProblem> {
-        let name = TableName::from(name.clone());
-        let eligible = if let Some(columns) = columns {
-            if let Some(column) = columns
-                .iter()
-                .find(|column| self.columns.find_column(column, true).is_none())
-            {
-                return Some(AnalysisProblem::column_not_found_in_table(&name, column));
-            }
-            matches!(columns, [column] if self.columns.find_column(column, true)
-                .is_some_and(ColumnDefinition::has_unique_key))
-                || self
-                    .constraint_view()
-                    .supports_sqlite_foreign_key(columns, &self.columns)
-                || indexes
-                    .into_iter()
-                    .any(|index| index.supports_sqlite_foreign_key(columns, self))
+        fk: &ForeignKeyRef<'_>,
+        context: &mut impl ParseContext,
+    ) -> bool {
+        let dialect = context.dialect();
+        let sqlite = dialect == Dialect::sqlite();
+        let name = if let Some((name, _)) = context.get_table_by_id(self.id()) {
+            TableName::from(name.clone())
         } else {
-            self.primary_key_columns().len() == arity
+            self.name().clone()
         };
-        if eligible {
-            None
+        let primary;
+        let (columns, constraint) = if let Some(columns) = fk.target_columns() {
+            (columns, None)
         } else {
-            Some(AnalysisProblem::foreign_key_target_not_unique(&name))
+            primary = self.primary_key_column_names();
+            if sqlite && primary.len() == fk.arity() {
+                return true;
+            }
+            (primary.as_slice(), self.retained_primary_key_identity())
+        };
+        for column in columns {
+            if self.columns.find_column(column, sqlite).is_none() {
+                let _ = context
+                    .report_problem(AnalysisProblem::column_not_found_in_table(&name, column));
+                return false;
+            }
         }
+        if columns.len() == fk.arity()
+            && (sqlite
+                && (matches!(columns, [column] if self.columns.find_column(column, true)
+                .is_some_and(ColumnDefinition::has_unique_key))
+                    || self
+                        .constraint_view()
+                        .supports_sqlite_foreign_key(columns, &self.columns))
+                || context
+                    .foreign_key_target_index(self.id(), columns, constraint)
+                    .is_some())
+        {
+            return true;
+        }
+        let _ = context.report_problem(AnalysisProblem::foreign_key_target_not_unique(&name));
+        false
     }
 
     pub(crate) fn bind_pending_sqlite_foreign_key(
@@ -1059,17 +1072,14 @@ impl Table {
         identity: &str,
         parent: &FullName,
         id: TableId,
-    ) -> Option<(usize, Option<Vec<ColumnName>>)> {
+    ) -> Option<ForeignKeyRef<'_>> {
         let Some(Constraint::Foreign(key)) = self.constraints.get_mut(identity) else {
             return None;
         };
         if !key.bind_pending_sqlite(parent, id) {
             return None;
         }
-        Some((
-            key.source_columns().len(),
-            key.target_columns().map(<[ColumnName]>::to_vec),
-        ))
+        Some(ForeignKeyRef::Table(key))
     }
 
     pub(crate) fn bind_pending_sqlite_inline_foreign_key(
@@ -1077,7 +1087,7 @@ impl Table {
         slot: usize,
         parent: &FullName,
         id: TableId,
-    ) -> Option<(usize, Option<Vec<ColumnName>>)> {
+    ) -> Option<ForeignKeyRef<'_>> {
         let &(column, constraint) = self.inline_slots.get(&slot)?;
         let ColumnConstraint::ForeignKey(key) = self.columns.constraint_at_mut(column, constraint)
         else {
@@ -1086,10 +1096,7 @@ impl Table {
         if !key.bind_pending_sqlite(parent, id) {
             return None;
         }
-        Some((
-            1,
-            key.primary_key_column().map(|column| vec![column.clone()]),
-        ))
+        Some(ForeignKeyRef::Inline(key))
     }
 
     pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {

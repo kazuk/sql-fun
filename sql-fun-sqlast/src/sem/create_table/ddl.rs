@@ -714,12 +714,12 @@ impl CreateTable {
                     && terms.next().is_none();
                 // SQLite keeps the declared column collation for a single INTEGER primary key.
                 if !integer_primary_key {
-                    key.retain_sqlite_key_collations(
+                    key.bind_key_collations(
                         declaration
                             .syntax
                             .sqlite_key_terms()
-                            .map(|(_, collation)| collation.map(str::to_owned))
-                            .collect(),
+                            .map(|(_, collation)| collation),
+                        context,
                     );
                 }
             }

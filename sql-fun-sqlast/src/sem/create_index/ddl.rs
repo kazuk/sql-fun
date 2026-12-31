@@ -7,11 +7,12 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateIndex,
-        FromClause, IndexElement, IndexElementCollection, IndexElementWithOrder, IndexId,
-        IndexStorageChange, IndexStorageParameter, IndexTargetBinding, PgBuiltInType,
-        ScalarAnalysisContext, SemAst, SemScalarExpr, SemanticVisitor, SortOrder, TypeReference,
-        WithClause, conflict_masters::OperatorClasses, create_index::IndexOperatorClass,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnCollection, ColumnDefinition,
+        ColumnRename, CreateIndex, FromClause, IndexElement, IndexElementCollection,
+        IndexElementWithOrder, IndexId, IndexStorageChange, IndexStorageParameter,
+        IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr,
+        SemanticVisitor, SortOrder, TypeReference, WithClause, conflict_masters::OperatorClasses,
+        create_index::IndexOperatorClass,
     },
 };
 
@@ -23,9 +24,8 @@ pub(crate) struct ConstraintIndex {
     id: IndexId,
     temporal: bool,
     partition_parent: Option<IndexId>,
-    classes: Vec<Option<Box<IndexOperatorClass>>>,
+    keys: IndexElementCollection,
     tablespace: Option<String>,
-    sqlite_key_collations: Vec<Option<String>>,
 }
 
 impl Default for ConstraintIndex {
@@ -34,16 +34,48 @@ impl Default for ConstraintIndex {
             id: IndexId::next(),
             temporal: false,
             partition_parent: None,
-            classes: Vec::new(),
+            keys: IndexElementCollection::default(),
             tablespace: None,
-            sqlite_key_collations: Vec::new(),
         }
     }
 }
 
 impl ConstraintIndex {
-    pub(crate) fn retain_sqlite_key_collations(&mut self, collations: Vec<Option<String>>) {
-        self.sqlite_key_collations = collations;
+    pub(crate) fn bind_key_collations<'a>(
+        &mut self,
+        keys: &[ColumnName],
+        collations: impl Iterator<Item = Option<&'a str>>,
+        context: &impl ParseContext,
+    ) {
+        self.keys = IndexElementCollection::from_column_names(&keys.to_vec().into());
+        for (key, collation) in self.keys.0.iter_mut().zip(collations) {
+            if let Some(collation) = collation {
+                let name = FullName::new(&None, &None, &LocalName::from(collation));
+                let lookup = if context.dialect() == Dialect::sqlite() {
+                    if let Some(resolved) = context.resolve_sqlite_collation(&name) {
+                        CatalogNameLookup::found(&name, &resolved)
+                    } else {
+                        CatalogNameLookup::missing(&name)
+                    }
+                } else {
+                    context.lookup_collation(&name)
+                };
+                key.collation_id = if let Some(resolved) = lookup.resolved_name() {
+                    context.collation_id(resolved)
+                } else {
+                    None
+                };
+                key.collation = Some(Box::new(lookup));
+            }
+        }
+    }
+
+    pub(crate) fn rename_key_columns(&mut self, rename: &ColumnRename) {
+        for key in &mut self.keys.0 {
+            if let IndexElement::ColumnName(name) = &mut key.element {
+                rename.rename_name(name);
+            }
+        }
     }
 
     pub(crate) fn supports_sqlite_foreign_key(
@@ -52,15 +84,14 @@ impl ConstraintIndex {
         columns: &[ColumnName],
         parent: &ColumnCollection,
     ) -> bool {
-        key.len() == columns.len()
-            && key.iter().enumerate().all(|(position, column)| {
-                let collation = if let Some(collation) = self.sqlite_key_collations.get(position) {
-                    collation.as_deref()
-                } else {
-                    None
-                };
-                parent.sqlite_foreign_key_term_matches(column, collation, columns)
-            })
+        if self.keys.0.is_empty() {
+            key.len() == columns.len()
+                && key
+                    .iter()
+                    .all(|column| parent.sqlite_foreign_key_term_matches(column, None, columns))
+        } else {
+            self.keys.supports_sqlite_foreign_key(columns, parent)
+        }
     }
 
     pub(crate) fn retain_tablespace(&mut self, name: Option<&str>) {
@@ -100,14 +131,16 @@ impl ConstraintIndex {
         table: &ColumnCollection,
         context: &impl ParseContext,
     ) {
-        self.classes = keys
-            .iter()
-            .map(|name| {
-                let ty = table.get_column_def(name)?.get_type()?;
-                IndexElementWithOrder::default_for_type(ty, self.method(), context)
-                    .map(IndexOperatorClass::default_class)
-            })
-            .collect();
+        self.keys = IndexElementCollection::from_column_names(&keys.to_vec().into());
+        let method = self.method();
+        for (entry, name) in self.keys.0.iter_mut().zip(keys) {
+            if let Some(column) = table.get_column_def(name)
+                && let Some(ty) = column.get_type()
+            {
+                entry.operator_class = IndexElementWithOrder::default_for_type(ty, method, context)
+                    .map(IndexOperatorClass::default_class);
+            }
+        }
     }
 
     pub(crate) fn apply(&self, index: &mut CreateIndex) {
@@ -116,8 +149,10 @@ impl ConstraintIndex {
         if let Some(parent) = self.partition_parent {
             index.attach_to_index(parent);
         }
-        for (key, class) in index.key_columns.0.iter_mut().zip(&self.classes) {
-            key.operator_class.clone_from(class);
+        for (key, retained) in index.key_columns.0.iter_mut().zip(&self.keys.0) {
+            key.operator_class.clone_from(&retained.operator_class);
+            key.collation.clone_from(&retained.collation);
+            key.collation_id = retained.collation_id;
         }
     }
 }

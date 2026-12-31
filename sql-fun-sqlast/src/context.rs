@@ -130,16 +130,13 @@ pub(crate) use self::{
 #[cfg(test)]
 pub(crate) use self::{frozen_base_context::forward_catalog_reads, ownership::OwnershipCatalog};
 
-use crate::{
-    catalog_objects::{Index, Type},
-    sem::{TableId, TypeReference},
-};
+use crate::{catalog_objects::Type, sem::TypeReference};
 
 use crate::{
     AstAndContextPair, CacheContext, StringSpan,
     ast::Dialect,
     context::dependency::DependencyIdentity,
-    names::{ColumnName, FullName, SchemaName, TableName},
+    names::{FullName, SchemaName, TableName},
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
         Comment, CreateCast, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
@@ -447,19 +444,6 @@ where
             Ok(true)
         }
     }
-    /// Find an eligible index for the referenced columns of the installed parent table.
-    fn foreign_key_target_index(
-        &self,
-        table: TableId,
-        columns: &[ColumnName],
-        primary: Option<&str>,
-    ) -> Option<&Index> {
-        let (_, parent) = self.get_table_by_id(table)?;
-        self.indexes_for_table_id(table).into_iter().find(|index| {
-            index.supports_foreign_key_target(parent, columns, primary, self.dialect())
-        })
-    }
-
     /// Dialect of the explicitly supplied metadata for this analysis.
     /// Engine identity and SQL dialect are independent metadata fields.
     /// Historical configuration retained by a frozen catalog is not consulted.

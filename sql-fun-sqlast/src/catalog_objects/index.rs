@@ -5,7 +5,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterIndex, AnalysisError, ColumnDrop, ColumnRename, ColumnRenamer, Constraint,
-        CreateIndex, ForeignKeyCandidate, IndexAdoptionRejection, IndexAlteration,
+        CreateIndex, ForeignKeyCandidate, ForeignKeyRef, IndexAdoptionRejection, IndexAlteration,
         IndexElementCollection, IndexElementWithOrder, IndexId, IndexStorageChange,
         IndexStorageParameter, IndexStorageTarget, IndexStorageValue, IndexTargetBinding,
         InsertConflict, OwnerMatch, OwnerSpecification, RelationRenamer, SemScalarExpr,
@@ -513,16 +513,32 @@ impl Index {
     }
     pub(crate) fn supports_foreign_key_target(
         &self,
+        fk: &ForeignKeyRef<'_>,
         parent: &Table,
-        columns: &[ColumnName],
-        primary: Option<&str>,
-        dialect: Dialect,
+        context: &impl ParseContext,
     ) -> bool {
-        if dialect == Dialect::sqlite() {
-            self.supports_sqlite_foreign_key(columns, parent)
-        } else {
-            self.is_immediate() && self.foreign_key_candidate(columns, primary).is_some()
+        if context.dialect() == Dialect::sqlite() {
+            return fk.target_columns().is_some_and(|columns| {
+                columns.len() == fk.arity() && self.supports_sqlite_foreign_key(columns, parent)
+            });
         }
+        let primary_columns;
+        let (columns, primary) = if let Some(columns) = fk.target_columns() {
+            (columns, None)
+        } else {
+            let Some(identity) = parent.retained_primary_key_identity() else {
+                return false;
+            };
+            primary_columns = parent
+                .primary_key_columns()
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>();
+            (primary_columns.as_slice(), Some(identity))
+        };
+        columns.len() == fk.arity()
+            && self.is_immediate()
+            && self.foreign_key_candidate(columns, primary).is_some()
     }
 
     fn supports_sqlite_foreign_key(&self, columns: &[ColumnName], parent: &Table) -> bool {

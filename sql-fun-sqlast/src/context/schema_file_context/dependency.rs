@@ -2769,7 +2769,7 @@ impl SchemaFileContext {
                         "pending SQLite foreign key constraint",
                     );
                 };
-                definition.is_valid_target_for_fk(&fk, self);
+                definition.is_valid_target_for_fk(&fk, self)?;
             }
             updates.push((child_name, child, identities));
         }

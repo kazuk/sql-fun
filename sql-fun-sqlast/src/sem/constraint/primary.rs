@@ -2,20 +2,16 @@ use crate::{
     names::ConstraintName,
     sem::{ColumnCollection, ColumnRename, ParseContext, create_index::ConstraintIndex},
 };
-use ::sql_fun_core::IVec;
 
 use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
-    sem::{
-        AnalysisError, CreateIndex, ImplicitChange, IndexId, create_index::IndexElementCollection,
-    },
+    sem::{AnalysisError, CreateIndex, ImplicitChange, IndexId},
 };
 
 /// analyzed primary key constraint
 #[derive(Debug, Clone)]
 pub struct PrimaryKeyConstraint {
     name: ConstraintName,
-    keys: IVec<ColumnName>,
     index: ConstraintIndex,
     applicable: bool,
     deferrable: bool,
@@ -28,8 +24,7 @@ impl PrimaryKeyConstraint {
         collations: impl Iterator<Item = Option<&'a str>>,
         context: &impl ParseContext,
     ) {
-        self.index
-            .bind_key_collations(&self.keys, collations, context);
+        self.index.bind_key_collations(collations, context);
     }
 
     pub(super) fn supports_sqlite_foreign_key(
@@ -37,12 +32,11 @@ impl PrimaryKeyConstraint {
         columns: &[ColumnName],
         parent: &ColumnCollection,
     ) -> bool {
-        self.index
-            .supports_sqlite_foreign_key(&self.keys, columns, parent)
+        self.index.supports_sqlite_foreign_key(columns, parent)
     }
 
     pub(super) fn bind_index(&mut self, table: &ColumnCollection, context: &impl ParseContext) {
-        self.index.bind(&self.keys, table, context);
+        self.index.bind(table, context);
     }
 
     pub(super) const fn bind_partition_index(&mut self, id: IndexId, parent: Option<IndexId>) {
@@ -54,14 +48,11 @@ impl PrimaryKeyConstraint {
     }
 
     pub(crate) fn column_names(&self) -> Vec<&ColumnName> {
-        self.keys.iter().collect()
+        self.keys().collect()
     }
 
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {
         if owned {
-            let mut keys: Vec<_> = self.keys.iter().cloned().collect();
-            rename.rename_names(&mut keys);
-            self.keys = keys.into();
             self.index.rename_key_columns(rename);
         }
     }
@@ -69,8 +60,7 @@ impl PrimaryKeyConstraint {
     pub(crate) fn new(name: &str, keys: &[ColumnName]) -> Self {
         Self {
             name: name.into(),
-            keys: keys.to_vec().into(),
-            index: ConstraintIndex::default(),
+            index: ConstraintIndex::new(keys),
             applicable: true,
             deferrable: false,
             inline: false,
@@ -119,7 +109,7 @@ impl PrimaryKeyConstraint {
     /// The final key column constrained by WITHOUT OVERLAPS.
     pub fn period_column(&self) -> Option<&ColumnName> {
         if self.index.temporal() {
-            self.keys.last()
+            self.index.keys().key_column_names().next_back()
         } else {
             None
         }
@@ -130,8 +120,6 @@ impl PrimaryKeyConstraint {
         &self,
         table: &TableName,
     ) -> Result<Vec<ImplicitChange>, AnalysisError> {
-        let key_columns = IndexElementCollection::from_column_names(&self.keys);
-
         let mut index = CreateIndex::with_id(
             &FullName::new(
                 &table.full_name().catalog().cloned(),
@@ -139,7 +127,7 @@ impl PrimaryKeyConstraint {
                 &LocalName::from(self.catalog_identity().as_str()),
             ),
             table,
-            &key_columns,
+            self.index.keys(),
             self.index.id(),
         );
         index.mark_constraint_owned();
@@ -149,8 +137,7 @@ impl PrimaryKeyConstraint {
     }
 
     /// list of primary key columns
-    #[must_use]
-    pub const fn keys(&self) -> &IVec<ColumnName> {
-        &self.keys
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &ColumnName> {
+        self.index.keys().key_column_names()
     }
 }

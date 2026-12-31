@@ -4,14 +4,11 @@ use std::collections::BTreeMap;
 
 use crate::{
     AstAndContextPair, StringSpan,
-    ast::{
-        DeclarationOption, DeclarationOptionValue, Literal, Name, ObjectKind,
-        OptionDeclaration as Syntax,
-    },
+    ast::{DeclarationOption, DeclarationOptionValue, Literal, Name, OptionDeclaration as Syntax},
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipIdentity, SemAst, TypeReference,
+        AnalysisError, AnalysisProblem, SemAst,
         search_path::{DatabaseNameError, postgres_creation_schema, postgres_local_name},
     },
 };
@@ -37,11 +34,11 @@ impl TextSearchParserId {
     }
 }
 
-/// Catalog identity and resolved routines for a PostgreSQL text search parser.
+/// Catalog name and opaque callbacks for a PostgreSQL text search parser.
 #[derive(Clone, Debug)]
 pub struct TextSearchParserDefinition {
     name: FullName,
-    callbacks: BTreeMap<TextSearchParserCallbackKind, OwnershipIdentity>,
+    callbacks: BTreeMap<TextSearchParserCallbackKind, Vec<String>>,
 }
 
 impl TextSearchParserDefinition {
@@ -52,7 +49,7 @@ impl TextSearchParserDefinition {
 
     pub(crate) const fn callback_bindings(
         &self,
-    ) -> &BTreeMap<TextSearchParserCallbackKind, OwnershipIdentity> {
+    ) -> &BTreeMap<TextSearchParserCallbackKind, Vec<String>> {
         &self.callbacks
     }
 }
@@ -75,48 +72,38 @@ impl TextSearchParserCallbackKind {
         Self::Headline,
     ];
 
-    const fn signature(self) -> (&'static str, bool, &'static [&'static str], &'static str) {
+    const fn key(self) -> &'static str {
         match self {
-            Self::Start => ("start", true, &["internal", "int4"], "internal"),
-            Self::GetToken => (
-                "gettoken",
-                true,
-                &["internal", "internal", "internal"],
-                "internal",
-            ),
-            Self::End => ("end", true, &["internal"], "void"),
-            Self::LexTypes => ("lextypes", true, &["internal"], "internal"),
-            Self::Headline => (
-                "headline",
-                false,
-                &["internal", "internal", "tsquery"],
-                "internal",
-            ),
+            Self::Start => "start",
+            Self::GetToken => "gettoken",
+            Self::End => "end",
+            Self::LexTypes => "lextypes",
+            Self::Headline => "headline",
         }
     }
 
     fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.signature().0 == key)
+        Self::ALL.into_iter().find(|kind| kind.key() == key)
     }
 }
 
 #[derive(Clone, Debug, Default)]
 struct AnalyzedParserOptions {
     outcomes: Vec<TextSearchParserOption>,
-    bindings: BTreeMap<TextSearchParserCallbackKind, OwnershipIdentity>,
+    bindings: BTreeMap<TextSearchParserCallbackKind, Vec<String>>,
 }
 
 impl AnalyzedParserOptions {
-    fn analyze(syntax: &Syntax, context: &impl ParseContext) -> (Self, Option<ValidationError>) {
+    fn analyze(syntax: &Syntax) -> (Self, Option<ValidationError>) {
         let mut options = Self::default();
         let mut first_error = None;
         for option in syntax.options() {
             let kind = TextSearchParserCallbackKind::from_key(option.key());
-            let (outcome, error) = analyze_option(option, kind, context);
+            let (outcome, error) = analyze_option(option, kind);
             if error.is_none()
-                && let (Some(kind), Some(routine)) = (kind, outcome.resolved())
+                && let (Some(kind), Some(identifier)) = (kind, outcome.requested())
             {
-                options.bindings.insert(kind, routine.clone());
+                options.bindings.insert(kind, identifier.to_vec());
             }
             first_error = first_error.or(error);
             options.outcomes.push(outcome);
@@ -126,8 +113,9 @@ impl AnalyzedParserOptions {
 
     fn validate_required(&self) -> Result<(), ValidationError> {
         for kind in TextSearchParserCallbackKind::ALL {
-            let (key, required, _, _) = kind.signature();
-            if required && !self.bindings.contains_key(&kind) {
+            let key = kind.key();
+            if kind != TextSearchParserCallbackKind::Headline && !self.bindings.contains_key(&kind)
+            {
                 return Err(ValidationError {
                     failure: Failure::MissingCallbackOption,
                     message: format!("text search parser requires {key}"),
@@ -154,10 +142,6 @@ pub enum TextSearchParserFailure {
     UnknownOption,
     /// The callback value is not a usable routine name.
     InvalidCallbackName,
-    /// No routine matched the required input signature.
-    MissingCallback,
-    /// The resolved routine has the wrong result type.
-    WrongReturnType,
     /// A required callback option was omitted.
     MissingCallbackOption,
     /// The target already names a registered parser.
@@ -169,7 +153,6 @@ pub enum TextSearchParserFailure {
 pub struct TextSearchParserOption {
     key: String,
     requested: Option<Vec<String>>,
-    resolved: Option<OwnershipIdentity>,
     failure: Option<TextSearchParserFailure>,
 }
 
@@ -182,11 +165,6 @@ impl TextSearchParserOption {
     /// Written routine name components, when the value names a routine.
     pub fn requested(&self) -> Option<&[String]> {
         self.requested.as_deref()
-    }
-
-    /// Exact routine identity, including when its return type is invalid.
-    pub const fn resolved(&self) -> Option<&OwnershipIdentity> {
-        self.resolved.as_ref()
     }
 
     /// Validation outcome for this option.
@@ -240,7 +218,7 @@ impl CreateTextSearchParser {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let target = creation_name(syntax.name(), context);
-        let (options, first_error) = AnalyzedParserOptions::analyze(syntax, context);
+        let (options, first_error) = AnalyzedParserOptions::analyze(syntax);
         let name = target.as_ref().ok().cloned();
         let applicability = target.and_then(|name| match first_error {
             Some(error) => Err(error),
@@ -309,97 +287,34 @@ fn finish_definition(
 fn analyze_option(
     option: &DeclarationOption,
     kind: Option<TextSearchParserCallbackKind>,
-    context: &impl ParseContext,
 ) -> (TextSearchParserOption, Option<ValidationError>) {
-    let (requested, callback) = match option.value() {
-        Some(DeclarationOptionValue::Name(name)) => (
-            Some(name.parts().to_vec()),
-            postgres_local_name(name.parts(), context).map(Some),
-        ),
-        Some(DeclarationOptionValue::Literal(Literal::String(name))) => (
-            Some(vec![name.clone()]),
-            Ok(Some(FullName::from_local_name(name))),
-        ),
-        _ => (None, Ok(None)),
+    let requested = match option.value() {
+        Some(DeclarationOptionValue::Name(name)) => Some(name.parts().to_vec()),
+        Some(DeclarationOptionValue::Literal(Literal::String(name))) => Some(vec![name.clone()]),
+        _ => None,
     };
-    let mut option_outcome = TextSearchParserOption {
-        key: option.key().to_owned(),
-        requested,
-        resolved: None,
-        failure: None,
-    };
-    let error = bind_callback(&mut option_outcome, kind, callback, context)
-        .err()
-        .map(|(failure, message)| ValidationError {
-            failure,
-            message,
-            location: option.location(),
-        });
-    option_outcome.failure = error.as_ref().map(|error| error.failure);
-    (option_outcome, error)
-}
-
-fn bind_callback(
-    option: &mut TextSearchParserOption,
-    kind: Option<TextSearchParserCallbackKind>,
-    callback: Result<Option<FullName>, DatabaseNameError<'_>>,
-    context: &impl ParseContext,
-) -> Result<(), (Failure, String)> {
-    let Some(kind) = kind else {
-        return Err((
+    let error = match kind {
+        None => Some((
             Failure::UnknownOption,
             format!("unrecognized text search parser option {:?}", option.key()),
-        ));
-    };
-    let (key, _, arguments, result) = kind.signature();
-    let callback = callback.map_err(|error| {
-        (
-            Failure::from_name_error(&error, Failure::InvalidCallbackName),
-            error.to_string(),
-        )
-    })?;
-    let callback = callback.ok_or_else(|| {
-        (
+        )),
+        Some(kind) if option.is_array() || requested.is_none() => Some((
             Failure::InvalidCallbackName,
-            format!("{key} requires a function name"),
-        )
-    })?;
-    let builtin =
-        |name| TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", name), false);
-    let signature = arguments
-        .iter()
-        .map(|name| Some(builtin(name)))
-        .collect::<Vec<_>>();
-    let function = context
-        .find_exact_function(&callback, &signature)
-        .ok_or_else(|| {
-            (
-                Failure::MissingCallback,
-                format!(
-                    "{key} function {callback}({}) does not exist",
-                    arguments.join(", ")
-                ),
-            )
-        })?;
-    let failure = if function
-        .overload()
-        .ret_type()
-        .as_ref()
-        .is_some_and(|ty| ty.same_catalog_type(&builtin(result), context))
-    {
-        Ok(())
-    } else {
-        Err((
-            Failure::WrongReturnType,
-            format!("{key} function {callback} must return {result}"),
-        ))
+            format!("{} requires a function name", kind.key()),
+        )),
+        Some(_) => None,
     };
-    option.resolved = Some(OwnershipIdentity::with_arguments(
-        ObjectKind::FUNCTION,
-        function.name(),
-        &function.overload().identity_arguments(),
-    ));
-    failure
+    let outcome = TextSearchParserOption {
+        key: option.key().to_owned(),
+        requested,
+        failure: error.as_ref().map(|(failure, _)| *failure),
+    };
+    let error = error.map(|(failure, message)| ValidationError {
+        failure,
+        message,
+        location: option.location(),
+    });
+    (outcome, error)
 }
 
 fn creation_name(written: &Name, context: &impl ParseContext) -> Result<FullName, ValidationError> {

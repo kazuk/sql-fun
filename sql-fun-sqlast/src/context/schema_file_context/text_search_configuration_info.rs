@@ -58,6 +58,10 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
         definition.protect_snapshot(name, self.inner.builtin_snapshot);
         let catalog = &mut self.inner.catalog;
         catalog.update_configuration_dependencies(&definition, &Default::default());
+        catalog.register_dependency(
+            DependencyIdentity::text_search_parser(definition.parser()),
+            DependentTextSearchConfiguration::registration(&definition, DependencyKind::Normal),
+        );
         let member = OwnershipIdentity::TextSearchConfiguration(definition.id());
         catalog.register_namespace(
             name,
@@ -159,7 +163,8 @@ mod tests {
         let parent = postgres(
             "CREATE EXTENSION owner_probe;
             CREATE EXTENSION other_probe;
-            CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = missing.parser);
+            CREATE TEXT SEARCH PARSER public.opaque (START = a, GETTOKEN = b, END = c, LEXTYPES = d);
+             CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = public.opaque);
             CREATE TEXT SEARCH CONFIGURATION public.snapshot (COPY = public.src);
             ALTER EXTENSION owner_probe ADD TEXT SEARCH CONFIGURATION public.src;",
         )?;
@@ -167,11 +172,15 @@ mod tests {
         let parent = parent.freeze();
         let name = FullName::with_schema("public", "src");
         let old = parent.text_search_configuration(&name).unwrap();
+        let copy = parent
+            .text_search_configuration(&FullName::with_schema("public", "snapshot"))
+            .unwrap();
+        assert_eq!(copy.parser(), old.parser());
         let member = DependencyIdentity::TextSearchConfiguration(old.id());
         let owner = test_helpers::extension_identity(&parent, "owner_probe");
         let edges = parent.direct_dependencies(&member);
-        assert_eq!(edges.len(), 2);
-        assert_eq!(parent.direct_dependents(&owner), edges[1..]);
+        assert_eq!(edges.len(), 3);
+        assert_eq!(parent.direct_dependents(&owner), edges[2..]);
         let reverse = parent.direct_dependents(&member);
         assert_eq!(reverse.len(), 1);
         assert_eq!(parent.direct_dependencies(&owner), reverse);
@@ -182,7 +191,7 @@ mod tests {
         )?;
         assert!(!failed.problems().is_empty());
         assert_eq!(failed.direct_dependencies(&member), edges);
-        assert_eq!(failed.direct_dependents(&owner), edges[1..]);
+        assert_eq!(failed.direct_dependents(&owner), edges[2..]);
         assert_eq!(failed.direct_dependents(&member), reverse);
 
         let detached = apply(
@@ -196,7 +205,10 @@ mod tests {
         );
         assert_eq!(
             detached.dependency_targets(&member),
-            &[DependencyIdentity::Schema("public".into())]
+            &[
+                DependencyIdentity::text_search_parser(old.parser()),
+                DependencyIdentity::Schema("public".into())
+            ]
         );
         assert!(detached.direct_dependents(&owner).is_empty());
         assert!(detached.direct_dependents(&member).is_empty());
@@ -245,7 +257,8 @@ mod tests {
             with_mapping_dictionaries(mapping_context())?,
             "CREATE SCHEMA src;
              CREATE EXTENSION owner_probe;
-             CREATE TEXT SEARCH CONFIGURATION src.cfg (PARSER = missing.parser);
+             CREATE TEXT SEARCH PARSER public.opaque (START = a, GETTOKEN = b, END = c, LEXTYPES = d);
+             CREATE TEXT SEARCH CONFIGURATION src.cfg (PARSER = public.opaque);
              ALTER TEXT SEARCH CONFIGURATION src.cfg ADD MAPPING FOR word WITH public.d, public.e;
              CREATE TEXT SEARCH CONFIGURATION public.snapshot (COPY = src.cfg);
              ALTER EXTENSION owner_probe ADD TEXT SEARCH CONFIGURATION src.cfg;",
@@ -284,6 +297,10 @@ mod tests {
             moved
                 .dependency_targets(&dependency)
                 .contains(&DependencyIdentity::Schema("dst".into()))
+        );
+        assert_eq!(
+            moved.text_search_configuration(&new).unwrap().parser(),
+            original.parser()
         );
         let replacement = moved.text_search_configuration(&old).unwrap().id();
         assert_ne!(replacement, id);

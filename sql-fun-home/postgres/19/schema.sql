@@ -4187,6 +4187,7 @@ CREATE TEXT SEARCH DICTIONARY "pg_catalog"."swedish_stem" (TEMPLATE = "pg_catalo
 CREATE TEXT SEARCH DICTIONARY "pg_catalog"."tamil_stem" (TEMPLATE = "pg_catalog"."snowball", language = 'tamil');
 CREATE TEXT SEARCH DICTIONARY "pg_catalog"."turkish_stem" (TEMPLATE = "pg_catalog"."snowball", language = 'turkish', stopwords = 'turkish');
 CREATE TEXT SEARCH DICTIONARY "pg_catalog"."yiddish_stem" (TEMPLATE = "pg_catalog"."snowball", language = 'yiddish');
+CREATE TEXT SEARCH PARSER "pg_catalog"."default" (START = pg_catalog.prsd_start, GETTOKEN = pg_catalog.prsd_nexttoken, END = pg_catalog.prsd_end, LEXTYPES = pg_catalog.prsd_lextype, HEADLINE = pg_catalog.prsd_headline);
 CREATE TEXT SEARCH CONFIGURATION "pg_catalog"."arabic" (PARSER = "pg_catalog"."default");
 CREATE TEXT SEARCH CONFIGURATION "pg_catalog"."armenian" (PARSER = "pg_catalog"."default");
 CREATE TEXT SEARCH CONFIGURATION "pg_catalog"."basque" (PARSER = "pg_catalog"."default");

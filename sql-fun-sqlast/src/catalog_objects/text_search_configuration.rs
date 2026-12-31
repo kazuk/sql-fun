@@ -3,7 +3,10 @@
 use crate::{
     context::ParseContext,
     names::FullName,
-    sem::{MappingState, TextSearchConfigurationDefinition, TextSearchConfigurationId},
+    sem::{
+        MappingState, TextSearchConfigurationDefinition, TextSearchConfigurationId,
+        TextSearchParserId,
+    },
 };
 
 /// A text search configuration installed under a separate catalog key.
@@ -11,6 +14,7 @@ use crate::{
 pub struct TextSearchConfiguration {
     id: TextSearchConfigurationId,
     protected: bool,
+    parser: TextSearchParserId,
     mappings: MappingState,
 }
 
@@ -22,6 +26,7 @@ impl TextSearchConfiguration {
         Self {
             id: definition.id(),
             protected: false,
+            parser: definition.parser(),
             mappings: definition.mappings().clone(),
         }
     }
@@ -30,6 +35,11 @@ impl TextSearchConfiguration {
     #[must_use]
     pub const fn id(&self) -> TextSearchConfigurationId {
         self.id
+    }
+
+    /// Parser used by the configuration.
+    pub const fn parser(&self) -> TextSearchParserId {
+        self.parser
     }
 
     /// Ordered dictionary bindings retained for subsequent schema statements.
@@ -59,6 +69,6 @@ impl TextSearchConfiguration {
         &self,
         mappings: MappingState,
     ) -> TextSearchConfigurationDefinition {
-        TextSearchConfigurationDefinition::with_mappings(self.id, mappings)
+        TextSearchConfigurationDefinition::with_mappings(self.id, mappings, self.parser)
     }
 }

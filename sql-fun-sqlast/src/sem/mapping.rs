@@ -351,7 +351,8 @@ mod tests {
         let mut context = apply(
             context,
             "
-            CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);
+            CREATE TEXT SEARCH PARSER public.opaque (START = a, GETTOKEN = b, END = c, LEXTYPES = d);
+             CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);
             ALTER TEXT SEARCH CONFIGURATION src ADD MAPPING FOR word WITH d;",
         )?;
         assert!(context.problems().is_empty());
@@ -417,7 +418,8 @@ mod tests {
         builtin.enter_builtin_snapshot();
         let builtin = apply(
             with_mapping_dictionaries(builtin)?,
-            "CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);
+            "CREATE TEXT SEARCH PARSER public.opaque (START = a, GETTOKEN = b, END = c, LEXTYPES = d);
+             CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);
              ALTER TEXT SEARCH CONFIGURATION src ADD MAPPING FOR initial WITH e;",
         )?
         .freeze();

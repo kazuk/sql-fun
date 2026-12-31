@@ -107,18 +107,35 @@
     }
   },
   {
-    "name": "opaque-parser",
+    "name": "missing-parser",
     "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = missing)",
     "expected": {
       "diagnostics": [
+        "invalid_text_search_configuration",
         "query_deparse"
       ],
       "columns": []
     }
   },
   {
+    "name": "builtin-parser",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = pg_catalog.default)",
+    "expected": {
+      "diagnostics": ["query_deparse"],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-earlier-parser",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = missing, PARSER = second_parser)",
+    "expected": {
+      "diagnostics": ["invalid_text_search_configuration", "query_deparse"],
+      "columns": []
+    }
+  },
+  {
     "name": "conflicting-options",
-    "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = missing, COPY = public.keep)",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = first_parser, COPY = public.keep)",
     "expected": {
       "diagnostics": [
         "invalid_text_search_configuration",
@@ -304,6 +321,14 @@
   {
     "name": "copy-from-retired-schema",
     "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = config_before.moved)",
+    "expected": {
+      "diagnostics": ["invalid_text_search_configuration", "query_deparse"],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade-removes-parser-copy",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = public.owned_copy)",
     "expected": {
       "diagnostics": ["invalid_text_search_configuration", "query_deparse"],
       "columns": []

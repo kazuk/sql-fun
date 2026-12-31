@@ -5,10 +5,7 @@ use std::collections::BTreeMap;
 use crate::{
     context::ParseContext,
     names::FullName,
-    sem::{
-        OwnershipIdentity, TextSearchParserCallbackKind, TextSearchParserDefinition,
-        TextSearchParserId,
-    },
+    sem::{TextSearchParserCallbackKind, TextSearchParserDefinition, TextSearchParserId},
 };
 
 /// A text search parser installed in the catalog.
@@ -16,7 +13,8 @@ use crate::{
 pub struct TextSearchParser {
     id: TextSearchParserId,
     name: FullName,
-    callbacks: BTreeMap<TextSearchParserCallbackKind, OwnershipIdentity>,
+    protected: bool,
+    callbacks: BTreeMap<TextSearchParserCallbackKind, Vec<String>>,
 }
 
 impl TextSearchParser {
@@ -27,6 +25,7 @@ impl TextSearchParser {
         Self {
             id: TextSearchParserId::allocate(),
             name: definition.name().clone(),
+            protected: false,
             callbacks: definition.callback_bindings().clone(),
         }
     }
@@ -40,14 +39,22 @@ impl TextSearchParser {
         self.name = name.clone();
     }
 
+    pub(crate) const fn protect_snapshot(&mut self, builtin: bool) {
+        self.protected = builtin;
+    }
+
+    pub(crate) const fn is_protected(&self) -> bool {
+        self.protected
+    }
+
     /// Qualified parser name.
     #[must_use]
     pub const fn name(&self) -> &FullName {
         &self.name
     }
 
-    /// Exact callback identities, in declaration-role order.
-    pub fn callbacks(&self) -> impl Iterator<Item = &OwnershipIdentity> {
+    /// Opaque callback identifiers, in declaration-role order.
+    pub fn callbacks(&self) -> impl Iterator<Item = &Vec<String>> {
         self.callbacks.values()
     }
 }

@@ -101,11 +101,10 @@ such as `internal`, `c`, and `sql` can be extension members and prevent their
 extension from being dropped.
 
 An extension drop removes its [text search parser members](../statements.md#postgresql-text-search-parsers).
-A callback survives if it is outside the removal. Use
+Configurations outside the extension that depend on a removed parser
+block `RESTRICT` and are removed by `CASCADE`. Use
 `ALTER EXTENSION ... DROP TEXT SEARCH PARSER` before dropping the extension
-to preserve the parser and its callback dependencies.
-A parser name in a configuration declaration creates no dependency in
-schema analysis.
+to preserve the parser and configurations that depend on it.
 
 Dropping an extension removes its member text search configurations.
 A stored view referencing a member by name through `regconfig` blocks

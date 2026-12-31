@@ -1,6 +1,8 @@
 use crate::{
     names::ConstraintName,
-    sem::{ColumnCollection, ColumnRename, ParseContext, create_index::ConstraintIndex},
+    sem::{
+        ColumnCollection, ColumnRename, ForeignKeyRef, ParseContext, create_index::ConstraintIndex,
+    },
 };
 
 use crate::{
@@ -28,10 +30,10 @@ impl UniqueConstraint {
 
     pub(super) fn supports_sqlite_foreign_key(
         &self,
-        columns: &[ColumnName],
+        fk: &ForeignKeyRef<'_>,
         parent: &ColumnCollection,
     ) -> bool {
-        self.index.supports_sqlite_foreign_key(columns, parent)
+        self.index.supports_sqlite_foreign_key(fk, parent)
     }
 
     pub(super) fn bind_index(&mut self, table: &ColumnCollection, context: &impl ParseContext) {

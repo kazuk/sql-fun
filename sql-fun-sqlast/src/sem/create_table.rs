@@ -40,11 +40,11 @@ use crate::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnConstraint, ColumnConstraintTrait,
         ColumnDrop, ColumnRename, Constraint, ConstraintNames, ConstraintTarget, CreateIndex,
         CreateSequence, DependencyExpression, ForeignKeyColumnConstraint, ForeignKeyConstraint,
-        GeneratedSequenceView, IndirectionExpr, InlineForeignKey, Kind, PartitionConstraints,
-        PendingForeignKey, SemScalarExpr, SemanticVisitor, SemanticVisitorMut, SequenceId,
-        SourcePathWithSpan, SystemColumnRef, TableConstraintView, TableConstraints,
-        TableDeclaration, TableExpression, TableGeneratedSequences, TypeReference,
-        problem::CreationProblem,
+        ForeignKeyRef, GeneratedSequenceView, IndexElementWithOrder, IndirectionExpr,
+        InlineForeignKey, Kind, PartitionConstraints, PendingForeignKey, SemScalarExpr,
+        SemanticVisitor, SemanticVisitorMut, SequenceId, SourcePathWithSpan, SystemColumnRef,
+        TableConstraintView, TableConstraints, TableDeclaration, TableExpression,
+        TableGeneratedSequences, TypeReference, problem::CreationProblem,
     },
 };
 use std::{
@@ -459,17 +459,23 @@ impl ColumnCollection {
 
     pub(crate) fn sqlite_foreign_key_term_matches(
         &self,
-        key: &ColumnName,
-        collation: Option<&str>,
-        columns: &[ColumnName],
+        key: &IndexElementWithOrder,
+        fk: &ForeignKeyRef<'_>,
     ) -> bool {
-        columns
-            .iter()
-            .any(|column| column.as_str().eq_ignore_ascii_case(key.as_str()))
-            && collation.is_none_or(|name| {
-                self.find_column(key, true)
-                    .is_some_and(|column| column.sqlite_collation_name().eq_ignore_ascii_case(name))
+        let Some((key_column, collation)) = key.sqlite_column_key() else {
+            return false;
+        };
+        fk.target_columns().is_some_and(|columns| {
+            columns
+                .iter()
+                .any(|column| column.as_str().eq_ignore_ascii_case(key_column.as_str()))
+        }) && collation.is_none_or(|lookup| {
+            self.find_column(key_column, true).is_some_and(|column| {
+                column
+                    .sqlite_collation_name()
+                    .eq_ignore_ascii_case(lookup.requested().name().as_str())
             })
+        })
     }
 
     pub(crate) fn find_column(&self, name: &ColumnName, sqlite: bool) -> Option<&ColumnDefinition> {

@@ -1075,7 +1075,7 @@ impl Table {
             return true;
         }
         self.constraint_view()
-            .supports_sqlite_foreign_key(columns, &self.columns)
+            .supports_sqlite_foreign_key(fk, &self.columns)
     }
 
     pub(crate) fn bind_pending_sqlite_foreign_key(

@@ -20,10 +20,10 @@ use crate::sem::{CatalogNameLookup, IndexStorageParameter, TableId};
 
 use crate::{
     catalog_objects::{Table, TablespaceId},
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AnalysisError, ColumnCollection, ColumnDrop, ColumnReferenceExpr, ColumnRename,
-        ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
+        ForeignKeyRef, ParseContext, SemScalarExpr, SemanticVisitor, SemanticVisitorMut,
         problem::IndexProblemKind,
         traversal::{ColumnReferenceKind, ColumnRenamer, RelationRenamer, optional},
     },
@@ -177,25 +177,56 @@ pub struct IndexElementWithOrder {
 }
 
 impl IndexElementWithOrder {
-    fn sqlite_foreign_key_term_matches(
-        &self,
-        columns: &[ColumnName],
-        parent: &ColumnCollection,
-    ) -> bool {
-        let (column, lookup) = if let IndexElement::Expr(expression) = &self.element
+    pub(crate) fn sqlite_column_key(&self) -> Option<(&ColumnName, Option<&CatalogNameLookup>)> {
+        if let IndexElement::Expr(expression) = &self.element
             && let Some(collate) = expression.as_collate()
         {
-            (
-                collate.argument().index_column_name(),
+            return Some((
+                collate.argument().index_column_name()?,
                 Some(collate.collation()),
-            )
+            ));
+        }
+        Some((self.element.column_name()?, self.collation()))
+    }
+
+    fn bind_collation(&mut self, collation: &str, context: &impl ParseContext) {
+        let name = FullName::new(&None, &None, &LocalName::from(collation));
+        let lookup = if context.dialect() == Dialect::sqlite() {
+            if let Some(resolved) = context.resolve_sqlite_collation(&name) {
+                CatalogNameLookup::found(&name, &resolved)
+            } else {
+                CatalogNameLookup::missing(&name)
+            }
         } else {
-            (self.element.column_name(), self.collation())
+            context.lookup_collation(&name)
         };
-        let collation = lookup.map(|lookup| lookup.requested().name().as_str());
-        column.is_some_and(|column| {
-            parent.sqlite_foreign_key_term_matches(column, collation, columns)
-        })
+        self.collation_id = if let Some(name) = lookup.resolved_name() {
+            context.collation_id(name)
+        } else {
+            None
+        };
+        self.collation = Some(Box::new(lookup));
+    }
+
+    fn rename_declared_column(&mut self, rename: &ColumnRename) {
+        if let IndexElement::ColumnName(name) = &mut self.element {
+            rename.rename_name(name);
+        }
+    }
+
+    fn bind_default_operator_class(
+        &mut self,
+        table: &ColumnCollection,
+        method: &str,
+        context: &impl ParseContext,
+    ) {
+        if let Some(name) = self.element.column_name()
+            && let Some(column) = table.get_column_def(name)
+            && let Some(ty) = column.get_type()
+        {
+            self.operator_class =
+                Self::default_for_type(ty, method, context).map(IndexOperatorClass::default_class);
+        }
     }
 
     /// Explicit collation and its lookup outcome.
@@ -303,16 +334,47 @@ impl IndexElementCollection {
         self.key_column_names().count() != self.0.len()
     }
 
+    fn bind_collations<'a>(
+        &mut self,
+        collations: impl Iterator<Item = Option<&'a str>>,
+        context: &impl ParseContext,
+    ) {
+        for (key, collation) in self.0.iter_mut().zip(collations) {
+            if let Some(collation) = collation {
+                key.bind_collation(collation, context);
+            }
+        }
+    }
+
+    fn rename_declared_columns(&mut self, rename: &ColumnRename) {
+        for key in &mut self.0 {
+            key.rename_declared_column(rename);
+        }
+    }
+
+    fn bind_default_operator_classes(
+        &mut self,
+        table: &ColumnCollection,
+        method: &str,
+        context: &impl ParseContext,
+    ) {
+        for key in &mut self.0 {
+            key.bind_default_operator_class(table, method, context);
+        }
+    }
+
     pub(crate) fn supports_sqlite_foreign_key(
         &self,
-        columns: &[ColumnName],
+        fk: &ForeignKeyRef<'_>,
         parent: &ColumnCollection,
     ) -> bool {
-        self.0.len() == columns.len()
+        fk.target_columns()
+            .is_some_and(|columns| columns.len() == self.0.len())
+            && self.0.len() == fk.arity()
             && self
                 .0
                 .iter()
-                .all(|key| key.sqlite_foreign_key_term_matches(columns, parent))
+                .all(|key| parent.sqlite_foreign_key_term_matches(key, fk))
     }
 
     pub(crate) fn supports_foreign_key(&self, columns: &[ColumnName]) -> bool {

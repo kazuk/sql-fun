@@ -85,9 +85,7 @@ impl LanguageCatalog {
         name: &FullName,
         source: Option<&SourcePathWithSpan>,
     ) {
-        if let Some(binding) = self.0.get(name) {
-            self.0.remove(name, binding.clone(), source.cloned());
-        }
+        self.0.remove(name, source.cloned());
     }
     pub(in crate::context) fn list(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (_, slot) in self.0.slots.iter() {

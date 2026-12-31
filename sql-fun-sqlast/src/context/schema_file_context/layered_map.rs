@@ -196,6 +196,23 @@ impl<K: ToString, V: Definition<K>, I> LayeredCatalogMap<K, V, I> {
             None => V::inherited_deletion(self.base.as_ref()?, key),
         }
     }
+
+    fn drop_slot(&mut self, key: &K, deletion: V::Deletion) {
+        let encoded = key.to_string();
+        if let Some(slot) = self.slots.get_mut(&encoded) {
+            if slot.live().is_some() {
+                let Slot::Live(value) = std::mem::replace(slot, Slot::Masked) else {
+                    unreachable!("validated live catalog slot");
+                };
+                *slot = Slot::Dropped(Box::new(value), deletion);
+            }
+        } else if let Some(base) = &self.base
+            && let Some(value) = V::inherited(base, key)
+        {
+            self.slots
+                .insert(&encoded, Slot::Dropped(Box::new(value.clone()), deletion));
+        }
+    }
 }
 
 impl<K: ToString, V: Definition<K>> LayeredCatalogMap<K, V, KeyOnly> {
@@ -204,18 +221,23 @@ impl<K: ToString, V: Definition<K>> LayeredCatalogMap<K, V, KeyOnly> {
     }
 
     fn remove_keyed(&mut self, key: &K, deletion: V::Deletion) {
-        if let Some(value) = self.get(key).cloned() {
-            self.replace_slot(key, Slot::Dropped(Box::new(value), deletion));
-        }
+        self.drop_slot(key, deletion);
     }
 }
 
 impl<K: Eq + Clone + ToString, V: IdentifiedDefinition<K>> LayeredCatalogMap<K, V> {
     pub(in crate::context) fn by_id(&self, id: V::Id) -> Option<(&K, &V)> {
-        let key = match self.keys.get(&id) {
-            Some(key) => key,
-            None => V::inherited_key(self.base.as_ref()?, id)?,
-        };
+        if let Some(key) = self.keys.get(&id) {
+            let Some(Slot::Live(value)) = self.slots.get(&key.to_string()) else {
+                panic!("local reverse binding has no matching live catalog slot");
+            };
+            assert!(
+                value.identity() == id,
+                "local reverse binding points to a different identity"
+            );
+            return Some((key, value));
+        }
+        let key = V::inherited_key(self.base.as_ref()?, id)?;
         let value = self.get(key)?;
         if value.identity() == id {
             Some((key, value))
@@ -242,18 +264,22 @@ impl<K: Eq + Clone + ToString, V: IdentifiedDefinition<K>> LayeredCatalogMap<K, 
         self.keys.insert(id, key.clone());
     }
 
-    pub(in crate::context) fn remove(
-        &mut self,
-        key: &K,
-        definition: V,
-        deletion: V::Deletion,
-    ) -> Option<(&V, &V::Deletion)> {
-        if self.get(key)?.identity() != definition.identity() {
-            return None;
+    pub(in crate::context) fn remove(&mut self, key: &K, deletion: V::Deletion) {
+        if let Some(Slot::Live(value)) = self.slots.get(&key.to_string()) {
+            let id = value.identity();
+            assert!(
+                self.keys.get(&id) == Some(key),
+                "live catalog slot has no matching local reverse binding"
+            );
+            self.keys.remove(&id);
         }
-        // The retained definition owns the object's semantic history.
-        self.replace_indexed(key, Slot::Dropped(Box::new(definition), deletion));
-        self.deleted(key)
+        self.drop_slot(key, deletion);
+    }
+
+    pub(in crate::context) fn remove_by_id(&mut self, id: V::Id, deletion: V::Deletion) {
+        if let Some((key, _)) = self.by_id(id) {
+            self.remove(&key.clone(), deletion);
+        }
     }
 
     fn mask(&mut self, key: &K) {
@@ -287,7 +313,7 @@ mod tests {
     };
 
     #[test]
-    fn inherited_move_is_atomic_and_preserves_history() -> testresult::TestResult {
+    fn inherited_move_and_removal_preserve_history() -> testresult::TestResult {
         let parent = postgres(
             "CREATE TABLE t(a integer);
              ALTER TABLE t ADD COLUMN b integer;
@@ -298,15 +324,24 @@ mod tests {
         let destination = FullName::with_schema("public", "u");
         let id = parent.get_table_impl(&source).unwrap().id();
         let mut map = LayeredCatalogMap::<FullName, Table>::new(&parent);
-        let other = map.get(&destination).unwrap().clone();
+        let other_id = map.get(&destination).unwrap().id();
         assert_eq!(
             map.rekey(&source, &destination),
             Err(RekeyError::OccupiedDestination)
         );
         assert_eq!(map.by_id(id).unwrap().0, &source);
-        assert_eq!(map.by_id(other.id()).unwrap().0, &destination);
-        map.remove(&destination, other.clone(), source_span())
-            .unwrap();
+        assert_eq!(map.by_id(other_id).unwrap().0, &destination);
+        let deletion = source_span();
+        map.remove(
+            &FullName::with_schema("public", "missing"),
+            deletion.clone(),
+        );
+        map.remove_by_id(other_id, deletion.clone());
+        let (removed, recorded) = map.deleted(&destination).unwrap();
+        assert_eq!(removed.id(), other_id);
+        assert_eq!(recorded.source_path(), deletion.source_path());
+        assert_eq!(recorded.span(), deletion.span());
+        assert_eq!(parent.get_table_impl(&destination).unwrap().id(), other_id);
         assert_eq!(
             map.rekey(&destination, &source),
             Err(RekeyError::MissingSource)
@@ -315,11 +350,35 @@ mod tests {
         assert!(map.deleted(&source).is_none());
         assert!(map.deleted(&destination).is_none());
         assert!(map.get(&source).is_none());
-        assert!(map.by_id(other.id()).is_none());
+        map.remove(&source, deletion.clone());
+        assert!(map.deleted(&source).is_none());
+        assert!(map.by_id(other_id).is_none());
         let (key, moved) = map.by_id(id).unwrap();
         assert_eq!(key, &destination);
         assert_eq!(moved.alter_statements().len(), 1);
+        let local_history = moved.alter_statements().as_ptr();
+        map.remove_by_id(other_id, deletion.clone());
+        assert_eq!(map.get(&destination).unwrap().id(), id);
+        map.remove_by_id(id, deletion.clone());
+        map.remove_by_id(id, deletion.clone());
+        let (removed, recorded) = map.deleted(&destination).unwrap();
+        assert_eq!(removed.id(), id);
+        assert_eq!(removed.alter_statements().as_ptr(), local_history);
+        assert_eq!(recorded.source_path(), deletion.source_path());
+        assert_eq!(recorded.span(), deletion.span());
+        assert!(map.by_id(id).is_none());
         assert_eq!(parent.get_table_impl(&source).unwrap().id(), id);
         Ok(())
+    }
+
+    #[test]
+    #[should_panic(expected = "local reverse binding has no matching live catalog slot")]
+    fn removal_panics_on_dangling_local_reverse_binding() {
+        let parent = postgres("CREATE TABLE t(a integer)").unwrap().freeze();
+        let key = FullName::with_schema("public", "t");
+        let mut map = LayeredCatalogMap::<FullName, Table>::new(&parent);
+        let id = map.get(&key).unwrap().id();
+        map.keys.insert(id, key);
+        map.remove_by_id(id, source_span());
     }
 }

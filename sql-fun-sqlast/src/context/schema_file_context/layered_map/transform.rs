@@ -90,10 +90,8 @@ impl TransformCatalog {
         identity: &TransformIdentity,
         source: Option<&SourcePathWithSpan>,
     ) {
-        if let Some(key) = storage_key(identity)
-            && let Some(entry) = self.0.get(&key).cloned()
-        {
-            self.0.remove(&key, entry, source.cloned());
+        if let Some(key) = storage_key(identity) {
+            self.0.remove(&key, source.cloned());
         }
     }
 }

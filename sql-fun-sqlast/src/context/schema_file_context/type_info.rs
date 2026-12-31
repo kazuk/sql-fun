@@ -119,12 +119,10 @@ impl SchemaCatalog {
         name: &FullName,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some(entry) = self.types.get(name).cloned() else {
+        if self.types.get(name).is_none() {
             return AnalysisError::raise_unexpected_input("missing type during removal");
-        };
-        if self.types.remove(name, entry, source.into()).is_none() {
-            return AnalysisError::raise_unexpected_input("failed type removal");
         }
+        self.types.remove(name, source.into());
         Ok(())
     }
 }

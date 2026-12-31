@@ -220,7 +220,7 @@ impl RoutineCatalog {
     ) -> Result<(), AnalysisError> {
         let key = RoutineKey(identity.clone());
         self.materialize(&key);
-        let Some(entry) = self.map.get(&key).cloned() else {
+        let Some(entry) = self.map.get(&key) else {
             return AnalysisError::raise_unexpected_none("routine removal target");
         };
         let id = entry.id;
@@ -228,9 +228,7 @@ impl RoutineCatalog {
             cause: source.removal_cause(),
             source: source.source_span().cloned(),
         };
-        if self.map.remove(&key, entry, deletion).is_none() {
-            return AnalysisError::raise_unexpected_none("routine removal");
-        };
+        self.map.remove(&key, deletion);
         self.retire(&key, id);
         Ok(())
     }

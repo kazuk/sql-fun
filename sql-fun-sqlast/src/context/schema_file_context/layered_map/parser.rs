@@ -63,20 +63,12 @@ impl ParserCatalog {
         id: TextSearchParserId,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
-        let Some((key, definition)) = self.0.by_id(id) else {
+        if self.0.by_id(id).is_none() {
             return Err(AnalysisError::unexpected_input_error(
                 "text search parser scheduled for removal is missing",
             ));
-        };
-        if self
-            .0
-            .remove(&key.clone(), definition.clone(), source.cloned())
-            .is_none()
-        {
-            return Err(AnalysisError::unexpected_input_error(
-                "missing text search parser during removal",
-            ));
         }
+        self.0.remove_by_id(id, source.cloned());
         Ok(())
     }
 

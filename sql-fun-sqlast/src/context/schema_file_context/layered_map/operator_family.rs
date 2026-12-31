@@ -121,9 +121,7 @@ impl OperatorFamilyCatalog {
         source: Option<&SourcePathWithSpan>,
     ) {
         let key = storage_key(key);
-        if let Some(binding) = self.0.get(&key).cloned() {
-            self.0.remove(&key, binding, source.cloned());
-        }
+        self.0.remove(&key, source.cloned());
     }
     pub(in crate::context) fn rekey(
         &mut self,

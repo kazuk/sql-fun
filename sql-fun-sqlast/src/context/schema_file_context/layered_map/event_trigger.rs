@@ -111,9 +111,7 @@ impl EventTriggerCatalog {
 
     pub(crate) fn remove(&mut self, name: &str, source: Option<&SourcePathWithSpan>) {
         let key = name.to_owned();
-        if let Some(binding) = self.0.get(&key) {
-            self.0.remove(&key, binding.clone(), source.cloned());
-        }
+        self.0.remove(&key, source.cloned());
     }
 }
 

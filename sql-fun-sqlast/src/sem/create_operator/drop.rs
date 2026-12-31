@@ -296,7 +296,8 @@ mod tests {
         let parent = parent.freeze();
         let table = FullName::with_schema("public", "t");
         let view = FullName::with_schema("public", "v");
-        let rules = test_helpers::rule_identities(&parent, &table);
+        let rules =
+            test_helpers::rule_identities(&test_helpers::ownership_test_layer(&parent), &table);
         assert_eq!(rules.len(), 3);
         let rejected = apply_ownership_sql(
             test_helpers::schema_creation_child(parent.clone()),

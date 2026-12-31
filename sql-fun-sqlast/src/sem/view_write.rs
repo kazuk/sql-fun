@@ -169,23 +169,19 @@ struct EvaluationView<'a> {
     expressions: Vec<(ColumnName, SemScalarExpr)>,
 }
 impl<'a> EvaluationView<'a> {
-    fn matching_rules(&self, _context: &impl ParseContext, event: WriteEvent) -> Vec<&'a Rule> {
+    fn matching_rules(&self, event: WriteEvent) -> Vec<&'a Rule> {
         self.rules
             .iter()
             .copied()
             .filter(|rule| rule.event().write_event() == Some(event))
             .collect()
     }
-    fn has_conflict_rules(&self, _context: &impl ParseContext) -> bool {
+    fn has_conflict_rules(&self) -> bool {
         self.rules
             .iter()
             .any(|rule| rule.blocks_insert_on_conflict())
     }
-    fn matching_triggers(
-        &self,
-        _context: &impl ParseContext,
-        event: WriteEvent,
-    ) -> Vec<&'a Trigger> {
+    fn matching_triggers(&self, event: WriteEvent) -> Vec<&'a Trigger> {
         self.triggers
             .iter()
             .copied()
@@ -272,9 +268,9 @@ impl<'a> EvaluationView<'a> {
         context: &impl ParseContext,
         event: WriteEvent,
     ) -> Option<Decision> {
-        let rules = self.matching_rules(context, event);
+        let rules = self.matching_rules(event);
         let unconditional = rules.iter().any(|rule| rule.replaces_unconditionally());
-        let triggers = self.matching_triggers(context, event);
+        let triggers = self.matching_triggers(event);
         if unconditional {
             let returning = rules
                 .iter()
@@ -282,14 +278,14 @@ impl<'a> EvaluationView<'a> {
             return Some(Decision::writable(
                 &self.visible_columns(),
                 returning,
-                !self.has_conflict_rules(context),
+                !self.has_conflict_rules(),
             ));
         }
         if !triggers.is_empty() {
             let mut decision = Decision::writable(
                 &self.visible_columns(),
                 !rules.iter().any(|rule| rule.instead()),
-                !self.has_conflict_rules(context),
+                !self.has_conflict_rules(),
             );
             if Dialect::from(context.metadata()) == Dialect::sqlite() {
                 decision.required_trigger_columns =
@@ -591,12 +587,10 @@ fn infer_view_arbiters(
         &mut vec![view.full_name().clone()],
     )?;
     if info
-        .matching_rules(context, WriteEvent::insert())
+        .matching_rules(WriteEvent::insert())
         .iter()
         .any(|rule| rule.instead())
-        || !info
-            .matching_triggers(context, WriteEvent::insert())
-            .is_empty()
+        || !info.matching_triggers(WriteEvent::insert()).is_empty()
     {
         return Ok(ConflictArbiterInference::complete(&[]));
     }

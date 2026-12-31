@@ -439,6 +439,7 @@ mod rename_tests {
         use crate::{
             context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
             sem::PartitionChild,
+            test_helpers::ownership_test_layer,
         };
         use std::sync::Arc;
         let parent = schema(&[
@@ -482,7 +483,7 @@ mod rename_tests {
             assert_eq!(
                 crate::test_helpers::trigger_names(&layer, layer.get_table_by_id(owner).unwrap().0),
                 crate::test_helpers::trigger_names(
-                    &parent,
+                    &ownership_test_layer(&parent),
                     parent.get_table_by_id(owner).unwrap().0
                 )
             );

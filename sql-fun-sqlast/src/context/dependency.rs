@@ -1,6 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::catalog_objects::{OperatorClass, Rule, Trigger};
+use crate::catalog_objects::OperatorClass;
 
 use crate::{
     catalog_objects::{
@@ -1904,42 +1904,4 @@ mod registered_root_tests {
         assert_eq!(*calls.lock().unwrap(), ["member", "c", "b", "a"]);
         Ok(())
     }
-}
-
-pub(crate) fn owned_rules<'a>(
-    context: &'a dyn BaseParseContext,
-    owner: &DependencyIdentity,
-) -> Result<Vec<&'a Rule>, AnalysisError> {
-    let mut rules = Vec::new();
-    for edge in context.registered_dependents(owner) {
-        if let DependencyIdentity::Rule(identity) = edge.dependent() {
-            let rule = context.rule(identity).ok_or_else(|| {
-                AnalysisError::unexpected_input_error("registered dependent rule is absent")
-            })?;
-            if rule.identity().dependency_owner().as_ref() == Some(owner) {
-                rules.push(rule);
-            }
-        }
-    }
-    Ok(rules)
-}
-
-pub(crate) fn owned_triggers<'a>(
-    context: &'a dyn BaseParseContext,
-    owner: &DependencyIdentity,
-) -> Result<Vec<&'a Trigger>, AnalysisError> {
-    let mut triggers = Vec::new();
-    for edge in context.registered_dependents(owner) {
-        if let DependencyIdentity::Trigger(identity) = edge.dependent() {
-            let trigger = context.trigger(identity).ok_or_else(|| {
-                AnalysisError::unexpected_input_error("registered dependent trigger is absent")
-            })?;
-            if let Some(target) = trigger.target_binding()
-                && target.dependency_identity().as_ref() == Some(owner)
-            {
-                triggers.push(trigger);
-            }
-        }
-    }
-    Ok(triggers)
 }

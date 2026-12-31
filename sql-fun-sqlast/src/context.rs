@@ -189,6 +189,15 @@ pub trait ParseContext:
 where
     Self: Sized,
 {
+    /// Collect trigger members for activation on a resolved relation.
+    fn activation_trigger_members(
+        &self,
+        relation: &FullName,
+        scope: TriggerInventoryScope,
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
+        self.relation_activation_triggers(relation, scope)
+    }
+
     /// Install a validated PostgreSQL collation.
     fn install_collation(self, definition: &CollationDefinition) -> Self;
     /// Apply a preflighted DROP COLLATION.

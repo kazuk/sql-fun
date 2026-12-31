@@ -50,7 +50,7 @@ pub(crate) use self::{
     },
 };
 use crate::{
-    catalog_objects::CollationId,
+    catalog_objects::{CollationId, RelationDependencies},
     sem::{OperatorFamilyId, OperatorId},
 };
 
@@ -88,7 +88,7 @@ use crate::{
         TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
-            DependencyRemovalSource, OperatorFamilySortIdentity, owned_triggers,
+            DependencyRemovalSource, OperatorFamilySortIdentity,
         },
         operator_family_info::RegistrationIndex,
         ownership::{ConfiguredRoles, OwnershipCatalog},
@@ -1900,22 +1900,11 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         scope: TriggerInventoryScope,
     ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
         let mut members = Vec::new();
-        let owner = if let Some(table) = self.get_table_impl(relation) {
-            if scope.includes_internal() {
-                self.generated_inventory(table, &mut members);
-            }
-            owned_triggers(self, &DependencyIdentity::Table(table.id()))?
-        } else {
-            let table = self.foreign_table(relation).ok_or_else(|| {
-                AnalysisError::unexpected_input_error("resolved activation relation is absent")
-            })?;
-            owned_triggers(self, &DependencyIdentity::ForeignTable(table.id()))?
-        };
-        members.extend(
-            owner
-                .into_iter()
-                .map(|trigger| TriggerInventoryMember::user_defined(trigger.identity())),
-        );
+        if let Some(table) = self.get_table_impl(relation)
+            && scope.includes_internal()
+        {
+            self.generated_inventory(table, &mut members);
+        }
         Ok(members)
     }
 
@@ -2602,6 +2591,27 @@ impl crate::context::TablespaceInfoWrite for SchemaFileContext {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn activation_trigger_members(
+        &self,
+        relation: &FullName,
+        scope: TriggerInventoryScope,
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
+        let mut members = self.relation_activation_triggers(relation, scope)?;
+        let triggers = if let Some(table) = self.get_table_impl(relation) {
+            table.owned_triggers(self)?
+        } else if let Some(table) = self.foreign_table(relation) {
+            table.owned_triggers(self)?
+        } else {
+            return AnalysisError::raise_unexpected_input("resolved activation relation is absent");
+        };
+        members.extend(
+            triggers
+                .into_iter()
+                .map(|trigger| TriggerInventoryMember::user_defined(trigger.identity())),
+        );
+        Ok(members)
+    }
+
     fn install_collation(mut self, definition: &CollationDefinition) -> Self {
         let collation = Collation::from_definition(definition, &self);
         let name = collation.qualified_name();

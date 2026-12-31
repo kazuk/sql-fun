@@ -6,10 +6,32 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, IndexId, TableDeclaration, TableId,
-        TypeReference, alter_table::IndexAdoptions, search_path::expand_relation_search_path,
+        AnalysisError, AnalysisProblem, CreateIndex, ForeignKeyColumnConstraint,
+        ForeignKeyConstraint, IndexId, TableDeclaration, TableId, TypeReference,
+        alter_table::IndexAdoptions, search_path::expand_relation_search_path,
     },
 };
+
+pub(crate) enum ForeignKeyRef<'a> {
+    Table(&'a ForeignKeyConstraint),
+    Inline(&'a ForeignKeyColumnConstraint),
+}
+
+impl<'a> ForeignKeyRef<'a> {
+    pub(crate) fn arity(&self) -> usize {
+        match self {
+            Self::Table(key) => key.source_columns().len(),
+            Self::Inline(_) => 1,
+        }
+    }
+
+    pub(crate) fn target_columns(&self) -> Option<&'a [ColumnName]> {
+        match self {
+            Self::Table(key) => key.target_columns(),
+            Self::Inline(key) => key.primary_key_column().map(std::slice::from_ref),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, Eq, Hash, PartialEq)]
 pub(crate) enum SupportingIndex {

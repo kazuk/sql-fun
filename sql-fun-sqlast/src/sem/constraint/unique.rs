@@ -22,8 +22,13 @@ pub struct UniqueConstraint {
 }
 
 impl UniqueConstraint {
-    pub(super) fn retain_sqlite_key_collations(&mut self, collations: Vec<Option<String>>) {
-        self.index.retain_sqlite_key_collations(collations);
+    pub(super) fn bind_key_collations<'a>(
+        &mut self,
+        collations: impl Iterator<Item = Option<&'a str>>,
+        context: &impl ParseContext,
+    ) {
+        self.index
+            .bind_key_collations(&self.keys, collations, context);
     }
 
     pub(super) fn supports_sqlite_foreign_key(
@@ -52,6 +57,7 @@ impl UniqueConstraint {
             let mut keys: Vec<_> = self.keys.iter().cloned().collect();
             rename.rename_names(&mut keys);
             self.keys = keys.into();
+            self.index.rename_key_columns(rename);
         }
     }
 

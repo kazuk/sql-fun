@@ -1,4 +1,5 @@
 use crate::{
+    ast::Dialect,
     catalog_objects::{Table, TablespaceId},
     context::{ExtensionId, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, LocalName, TableName},
@@ -510,11 +511,21 @@ impl Index {
     pub(crate) const fn is_immediate(&self) -> bool {
         !self.deferrable
     }
-    pub(crate) fn supports_sqlite_foreign_key(
+    pub(crate) fn supports_foreign_key_target(
         &self,
-        columns: &[ColumnName],
         parent: &Table,
+        columns: &[ColumnName],
+        primary: Option<&str>,
+        dialect: Dialect,
     ) -> bool {
+        if dialect == Dialect::sqlite() {
+            self.supports_sqlite_foreign_key(columns, parent)
+        } else {
+            self.is_immediate() && self.foreign_key_candidate(columns, primary).is_some()
+        }
+    }
+
+    fn supports_sqlite_foreign_key(&self, columns: &[ColumnName], parent: &Table) -> bool {
         self.is_unique()
             && !self.is_partial()
             && self

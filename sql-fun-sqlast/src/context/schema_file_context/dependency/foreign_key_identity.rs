@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use crate::{
     catalog_objects::Table,
     context::dependency::DependencyIdentity,
-    names::{ColumnName, ConstraintName, FullName},
-    sem::TableId,
+    names::{ConstraintName, FullName},
+    sem::{ForeignKeyRef, TableId},
 };
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -38,12 +38,12 @@ impl ForeignKeyIdentity {
         }
     }
 
-    pub fn bind_pending_sqlite(
+    pub fn bind_pending_sqlite<'a>(
         &self,
-        child: &mut Table,
+        child: &'a mut Table,
         name: &FullName,
         parent: TableId,
-    ) -> Option<(usize, Option<Vec<ColumnName>>)> {
+    ) -> Option<ForeignKeyRef<'a>> {
         match self {
             Self::Table(identity) => {
                 child.bind_pending_sqlite_foreign_key(identity.as_str(), name, parent)

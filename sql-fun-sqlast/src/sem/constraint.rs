@@ -82,10 +82,14 @@ impl Constraint {
             None
         }
     }
-    pub(crate) fn retain_sqlite_key_collations(&mut self, collations: Vec<Option<String>>) {
+    pub(crate) fn bind_key_collations<'a>(
+        &mut self,
+        collations: impl Iterator<Item = Option<&'a str>>,
+        context: &impl ParseContext,
+    ) {
         match self {
-            Self::PrimaryKey(key) => key.retain_sqlite_key_collations(collations),
-            Self::Unique(key) => key.retain_sqlite_key_collations(collations),
+            Self::PrimaryKey(key) => key.bind_key_collations(collations, context),
+            Self::Unique(key) => key.bind_key_collations(collations, context),
             _ => {}
         }
     }

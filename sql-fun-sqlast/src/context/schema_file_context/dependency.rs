@@ -20,9 +20,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Rule, Table},
     context::{
-        BaseParseContext, ConflictInfoRead, DiagnosticContext, ExtensionId, ExtensionInfoRead,
-        IndexInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
-        TypeInfoRead,
+        BaseParseContext, ConflictInfoRead, ExtensionId, ExtensionInfoRead, IndexInfoRead,
+        OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyEdge, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -2742,7 +2741,13 @@ impl SchemaFileContext {
         parent: TableId,
     ) -> Result<(), AnalysisError> {
         let name = name.sqlite_identity();
-        let Some(pending) = self.inner.catalog.tables.pending_sqlite_foreign_keys(&name) else {
+        let Some(pending) = self
+            .inner
+            .catalog
+            .tables
+            .pending_sqlite_foreign_keys(&name)
+            .cloned()
+        else {
             return Ok(());
         };
         // Stage every binding before publishing. A stale entry leaves the
@@ -2750,32 +2755,23 @@ impl SchemaFileContext {
         let (_, definition) = self.get_table_by_id(parent).ok_or_else(|| {
             AnalysisError::unexpected_input_error("published SQLite foreign key parent is absent")
         })?;
-        let indexes = self.indexes_for_table_id(parent);
-        let mut problems = Vec::new();
+        let definition = definition.clone();
         let mut updates = Vec::with_capacity(pending.len());
-        for (&id, identities) in pending {
+        for (id, identities) in pending {
             let (child_name, child) = self.get_table_by_id(id).ok_or_else(|| {
                 AnalysisError::unexpected_input_error("pending SQLite foreign key child is absent")
             })?;
+            let child_name = child_name.clone();
             let mut child = child.clone();
-            for identity in identities {
-                let Some((arity, columns)) =
-                    identity.bind_pending_sqlite(&mut child, &name, parent)
-                else {
+            for identity in &identities {
+                let Some(fk) = identity.bind_pending_sqlite(&mut child, &name, parent) else {
                     return AnalysisError::raise_unexpected_none(
                         "pending SQLite foreign key constraint",
                     );
                 };
-                if let Some(problem) = definition.sqlite_foreign_key_problem(
-                    &name,
-                    arity,
-                    columns.as_deref(),
-                    indexes.iter().copied(),
-                ) {
-                    problems.push(problem);
-                }
+                definition.is_valid_target_for_fk(&fk, self);
             }
-            updates.push((child_name.clone(), child, identities.clone()));
+            updates.push((child_name, child, identities));
         }
 
         for (child_name, child, identities) in updates {
@@ -2784,9 +2780,6 @@ impl SchemaFileContext {
             for identity in identities {
                 self.register_foreign_key(None, Some(parent), child.id(), identity);
             }
-        }
-        for problem in problems {
-            self.report_problem(problem)?;
         }
         Ok(())
     }

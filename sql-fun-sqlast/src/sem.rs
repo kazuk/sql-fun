@@ -397,7 +397,7 @@ pub(crate) use self::{
     delete_statement::{DeleteDestination, DeletePredicate},
     drop_function::RemovalCause,
     engine_features::EngineFeatureValidation,
-    foreign_key_target::{ForeignKeyIndexScope, ForeignKeyTarget, SupportingIndex},
+    foreign_key_target::{ForeignKeyIndexScope, ForeignKeyRef, ForeignKeyTarget, SupportingIndex},
     insert_statement::{
         InsertClauseSemantics, InsertClauseValues, InsertDestination, InsertTargetCollection,
         InsertValueCollection,

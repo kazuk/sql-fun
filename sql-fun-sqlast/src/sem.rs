@@ -184,7 +184,8 @@ pub use self::{
         OperatorClassDefinition, OperatorClassId, OperatorFamilyIdentity,
     },
     constraint::{
-        CheckConstraint, Constraint, ExclusionConstraint, ExclusionOperator, PrimaryKeyConstraint,
+        CheckConstraint, Constraint, ExclusionConstraint, ExclusionOperator, ForeignKeyConstraint,
+        PrimaryKeyConstraint, UniqueConstraint,
     },
     conversion_encoding::{DefaultConversionKey, Encoding, EncodingPair},
     create_access_method::{AccessMethodDefinition, CreateAccessMethod},
@@ -373,9 +374,8 @@ pub(crate) use self::{
     conflict_info::infer_from_catalog,
     conflict_masters::{OperatorClasses, lookup_collation, lookup_operator_class},
     constraint::{
-        ConstraintNames, ForeignKeyConstraint, InlineForeignKey, PartitionConstraints,
-        PendingForeignKey, TableConstraintView, TableConstraints, TableForeignKey,
-        UniqueConstraint,
+        ConstraintNames, InlineForeignKey, PartitionConstraints, PendingForeignKey,
+        TableConstraintView, TableConstraints, TableForeignKey,
     },
     create_foreign_table::{
         DestinationRow, ForeignActionStep, ForeignChecks, ForeignColumnOptions,

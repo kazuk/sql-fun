@@ -24,9 +24,10 @@ use ::sql_fun_sqlast::{
     context::{BaseParseContext, NamedCatalogKind, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
-        ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
-        Constraint, ExclusionConstraint, PrimaryKeyColumnConstraint, ReplicaIdentity,
-        SemScalarExpr, TableId,
+        CheckConstraint, ColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
+        ColumnNullabilityConstraint, Constraint, ExclusionConstraint, ForeignKeyConstraint,
+        PrimaryKeyColumnConstraint, PrimaryKeyConstraint, ReplicaIdentity, SemScalarExpr, TableId,
+        UniqueConstraint,
     },
 };
 
@@ -291,12 +292,18 @@ fn column_declaration(
     ))
 }
 
-fn nullability(value: &ColumnNullabilityConstraint) -> DescribeNullabilityConstraint {
-    DescribeNullabilityConstraint::new(
-        value.column_name().to_string(),
-        value.no_inherit(),
-        value.is_validated(),
-    )
+trait DescribeNullabilityConstraintConversion {
+    fn from_nullability(value: &ColumnNullabilityConstraint) -> Self;
+}
+
+impl DescribeNullabilityConstraintConversion for DescribeNullabilityConstraint {
+    fn from_nullability(value: &ColumnNullabilityConstraint) -> Self {
+        Self::new(
+            value.column_name().to_string(),
+            value.no_inherit(),
+            value.is_validated(),
+        )
+    }
 }
 
 fn inline_constraints(
@@ -317,7 +324,7 @@ fn inline_constraints(
                 )),
             ),
             ColumnConstraint::Nullability(value) => {
-                let definition = nullability(value);
+                let definition = DescribeNullabilityConstraint::from_nullability(value);
                 let kind = if value.is_not_null() {
                     Wire::NotNull(definition)
                 } else {
@@ -407,94 +414,101 @@ fn describe_column(
     ))
 }
 
-impl<C: ParseContext> TableTarget<'_, C> {
-    fn constraint(
-        &self,
+trait DescribeCheckConstraintConversion: Sized {
+    fn from_check(
+        check: &CheckConstraint,
+        catalog: &impl ParseContext,
+    ) -> Result<Self, JsonRpcError>;
+}
+
+impl DescribeCheckConstraintConversion for DescribeCheckConstraint {
+    fn from_check(
+        check: &CheckConstraint,
+        catalog: &impl ParseContext,
+    ) -> Result<Self, JsonRpcError> {
+        Ok(Self::new(
+            expression(catalog, check.expression())?,
+            check.no_inherit(),
+            check.enforced(),
+            Some(check.validated()),
+        ))
+    }
+}
+
+trait DescribeKeyConstraintConversion {
+    fn from_primary_key(
+        key: &PrimaryKeyConstraint,
         name: &str,
-        constraint: &Constraint,
-    ) -> Result<DescribeTableConstraint, JsonRpcError> {
-        use self::DescribeTableConstraintKind as Wire;
-        let kind = match constraint {
-            Constraint::Check(check) => Wire::Check(DescribeCheckConstraint::new(
-                expression(self.catalog, check.expression())?,
-                check.no_inherit(),
-                check.enforced(),
-                Some(check.validated()),
-            )),
-            Constraint::NotNull(value, _) => Wire::NotNull(nullability(value)),
-            Constraint::PrimaryKey(key) => Wire::PrimaryKey(DescribeKeyConstraint::new(
-                key.keys().map(ToString::to_string).collect(),
-                Some(key.is_deferrable()),
-                None,
-                key.period_column().map(ToString::to_string),
-                self.owned_index(name),
-            )),
-            Constraint::Exclusion(value) => Wire::Exclusion(self.exclusion(value)?),
-            Constraint::Unique(key) => Wire::Unique(DescribeKeyConstraint::new(
-                key.key_columns().iter().map(ToString::to_string).collect(),
-                Some(key.is_deferrable()),
-                None,
-                key.period_column().map(ToString::to_string),
-                self.owned_index(name),
-            )),
-            Constraint::Foreign(key) => Wire::ForeignKey(DescribeForeignKeyConstraint::new(
-                key.source_columns()
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect(),
-                table_resource_id(self.catalog, key.target_table_id()),
-                key.target_columns()
-                    .map(|columns| columns.iter().map(ToString::to_string).collect()),
-                key.supporting_index()
-                    .map(|name| format!("index:{}", resource_name(name))),
-                DescribeForeignKeyActions::new(
-                    key.delete_action().map(foreign_key_action),
-                    key.update_action().map(foreign_key_action),
-                    key.delete_columns()
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect(),
-                ),
-                foreign_options(key.match_type(), key.deferrability(), key.validated()),
-                if let Some(Some(constraint)) = key.temporal_key()
-                    && let Some(owner) = key.target_table_id()
-                {
-                    constraint_reference(self.catalog, owner, constraint)
-                } else {
-                    None
-                },
-            )),
-        };
-        let name = if constraint.name().is_empty() {
-            None
-        } else {
-            Some(constraint.name().to_owned())
-        };
-        Ok(DescribeTableConstraint::new(name, kind))
+        target: &TableTarget<'_, impl ParseContext>,
+    ) -> Self;
+
+    fn from_unique(
+        key: &UniqueConstraint,
+        name: &str,
+        target: &TableTarget<'_, impl ParseContext>,
+    ) -> Self;
+}
+
+impl DescribeKeyConstraintConversion for DescribeKeyConstraint {
+    fn from_primary_key(
+        key: &PrimaryKeyConstraint,
+        name: &str,
+        target: &TableTarget<'_, impl ParseContext>,
+    ) -> Self {
+        Self::new(
+            key.keys().map(ToString::to_string).collect(),
+            Some(key.is_deferrable()),
+            None,
+            key.period_column().map(ToString::to_string),
+            target.owned_index(name),
+        )
     }
 
-    fn exclusion(
-        &self,
+    fn from_unique(
+        key: &UniqueConstraint,
+        name: &str,
+        target: &TableTarget<'_, impl ParseContext>,
+    ) -> Self {
+        Self::new(
+            key.key_columns().iter().map(ToString::to_string).collect(),
+            Some(key.is_deferrable()),
+            None,
+            key.period_column().map(ToString::to_string),
+            target.owned_index(name),
+        )
+    }
+}
+
+trait DescribeExclusionConstraintConversion: Sized {
+    fn from_exclusion(
         value: &ExclusionConstraint,
-    ) -> Result<DescribeExclusionConstraint, JsonRpcError> {
+        catalog: &impl ParseContext,
+    ) -> Result<Self, JsonRpcError>;
+}
+
+impl DescribeExclusionConstraintConversion for DescribeExclusionConstraint {
+    fn from_exclusion(
+        value: &ExclusionConstraint,
+        catalog: &impl ParseContext,
+    ) -> Result<Self, JsonRpcError> {
         let index = value
-            .current_index(self.catalog)
+            .current_index(catalog)
             .ok_or_else(|| JsonRpcError::describe_error(-32603, "missing exclusion index"))?;
         let keys = index
             .keys()
-            .map(|key| entry(self.catalog, key))
+            .map(|key| entry(catalog, key))
             .collect::<Result<_, _>>()?;
         let operators = value
             .operators()
             .map(|operator| match operator.identity() {
-                Some(id) => operator_reference(self.catalog, id),
+                Some(id) => operator_reference(catalog, id),
                 None => None,
             })
             .collect();
         let owned = index
             .sql_name()
             .map(|name| format!("index:{}", resource_name(name)));
-        Ok(DescribeExclusionConstraint::new(
+        Ok(Self::new(
             keys,
             operators,
             index.access_method(),
@@ -503,6 +517,78 @@ impl<C: ParseContext> TableTarget<'_, C> {
             owned,
             value.tablespace(),
         ))
+    }
+}
+
+trait DescribeForeignKeyConstraintConversion {
+    fn from_foreign_key(key: &ForeignKeyConstraint, catalog: &impl ParseContext) -> Self;
+}
+
+impl DescribeForeignKeyConstraintConversion for DescribeForeignKeyConstraint {
+    fn from_foreign_key(key: &ForeignKeyConstraint, catalog: &impl ParseContext) -> Self {
+        Self::new(
+            key.source_columns()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            table_resource_id(catalog, key.target_table_id()),
+            key.target_columns()
+                .map(|columns| columns.iter().map(ToString::to_string).collect()),
+            key.supporting_index()
+                .map(|name| format!("index:{}", resource_name(name))),
+            DescribeForeignKeyActions::new(
+                key.delete_action().map(foreign_key_action),
+                key.update_action().map(foreign_key_action),
+                key.delete_columns()
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+            ),
+            foreign_options(key.match_type(), key.deferrability(), key.validated()),
+            if let Some(Some(constraint)) = key.temporal_key()
+                && let Some(owner) = key.target_table_id()
+            {
+                constraint_reference(catalog, owner, constraint)
+            } else {
+                None
+            },
+        )
+    }
+}
+
+impl<C: ParseContext> TableTarget<'_, C> {
+    fn constraint(
+        &self,
+        name: &str,
+        constraint: &Constraint,
+    ) -> Result<DescribeTableConstraint, JsonRpcError> {
+        use self::DescribeTableConstraintKind as Wire;
+        let kind = match constraint {
+            Constraint::Check(check) => {
+                Wire::Check(DescribeCheckConstraint::from_check(check, self.catalog)?)
+            }
+            Constraint::NotNull(value, _) => {
+                Wire::NotNull(DescribeNullabilityConstraint::from_nullability(value))
+            }
+            Constraint::PrimaryKey(key) => {
+                Wire::PrimaryKey(DescribeKeyConstraint::from_primary_key(key, name, self))
+            }
+            Constraint::Exclusion(value) => Wire::Exclusion(
+                DescribeExclusionConstraint::from_exclusion(value, self.catalog)?,
+            ),
+            Constraint::Unique(key) => {
+                Wire::Unique(DescribeKeyConstraint::from_unique(key, name, self))
+            }
+            Constraint::Foreign(key) => Wire::ForeignKey(
+                DescribeForeignKeyConstraint::from_foreign_key(key, self.catalog),
+            ),
+        };
+        let name = if constraint.name().is_empty() {
+            None
+        } else {
+            Some(constraint.name().to_owned())
+        };
+        Ok(DescribeTableConstraint::new(name, kind))
     }
 
     fn owned_index(&self, constraint: &str) -> Option<String> {

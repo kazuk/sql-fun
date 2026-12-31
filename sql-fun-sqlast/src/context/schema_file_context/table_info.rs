@@ -2242,7 +2242,7 @@ impl TableInfoWrite for SchemaFileContext {
     ) -> Result<(), AnalysisError> {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
-        self.table_available(name, table.id())?;
+        self.resolve_pending_sqlite_foreign_keys(name, table.id())?;
         if self.dialect() == Dialect::postgres() {
             self.sync_associations(table, None);
             if let Some(DependencyIdentity::Table(parent)) = table.partition_parent()

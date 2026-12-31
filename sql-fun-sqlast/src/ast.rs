@@ -235,6 +235,19 @@ pub(crate) struct Table {
 }
 
 impl Table {
+    pub(crate) fn sqlite_column_is_exact_integer(&self, column: &str) -> bool {
+        self.columns.iter().any(|definition| {
+            definition.name.eq_ignore_ascii_case(column)
+                && definition.type_name.as_ref().is_some_and(|ty| {
+                    matches!(ty.name.parts(), [name] if name.eq_ignore_ascii_case("integer"))
+                        && ty.sqlite_modifiers.is_none()
+                        && ty.modifiers.is_empty()
+                })
+        })
+    }
+}
+
+impl Table {
     pub(crate) fn access_method(&self) -> Option<&str> {
         self.extras.access_method.as_deref()
     }
@@ -1464,6 +1477,27 @@ impl Literal {
 }
 
 impl Expr {
+    fn sqlite_key_term(&self) -> Option<(&str, Option<&str>)> {
+        match self {
+            Self::Column(name) => match name.parts() {
+                [column] => Some((column.as_str(), None)),
+                _ => None,
+            },
+            Self::Literal(Literal::String(column)) => Some((column.as_str(), None)),
+            Self::Parenthesized(expressions) => match expressions.as_slice() {
+                [expression] => expression.sqlite_key_term(),
+                _ => None,
+            },
+            Self::Collate(collate) => {
+                let (column, _) = collate.argument().sqlite_key_term()?;
+                Some((column, collate.name().parts().last().map(String::as_str)))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Expr {
     // The common AST retains the spelling of SQL value functions that share a
     // semantic variant. A cast or CASE with an ELSE can inherit that spelling.
     pub(crate) fn postgres_sql_value_projection_name(&self) -> Option<&str> {
@@ -2554,6 +2588,14 @@ impl StatementNode {
 impl ColumnConstraint {
     pub(crate) const fn test_primary_key() -> Self {
         Self::PrimaryKey(None, None)
+    }
+}
+
+impl TableConstraint {
+    pub(crate) fn sqlite_key_terms(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.order
+            .iter()
+            .filter_map(|term| term.expression().sqlite_key_term())
     }
 }
 

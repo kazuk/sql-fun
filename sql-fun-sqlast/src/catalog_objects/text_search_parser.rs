@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::FullName,
     sem::{TextSearchParserCallbackKind, TextSearchParserDefinition, TextSearchParserId},
 };
@@ -53,8 +53,9 @@ impl TextSearchParser {
         &self.name
     }
 
-    /// Opaque callback identifiers, in declaration-role order.
-    pub fn callbacks(&self) -> impl Iterator<Item = &Vec<String>> {
-        self.callbacks.values()
+    pub(crate) fn callback_dependencies(&self) -> impl Iterator<Item = DependencyIdentity> {
+        self.callbacks
+            .values()
+            .map(|callback| DependencyIdentity::opaque(callback))
     }
 }

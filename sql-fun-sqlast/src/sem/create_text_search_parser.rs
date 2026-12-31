@@ -94,12 +94,12 @@ struct AnalyzedParserOptions {
 }
 
 impl AnalyzedParserOptions {
-    fn analyze(syntax: &Syntax) -> (Self, Option<ValidationError>) {
+    fn analyze(syntax: &Syntax, context: &impl ParseContext) -> (Self, Option<ValidationError>) {
         let mut options = Self::default();
         let mut first_error = None;
         for option in syntax.options() {
             let kind = TextSearchParserCallbackKind::from_key(option.key());
-            let (outcome, error) = analyze_option(option, kind);
+            let (outcome, error) = analyze_option(option, kind, context);
             if error.is_none()
                 && let (Some(kind), Some(identifier)) = (kind, outcome.requested())
             {
@@ -218,7 +218,7 @@ impl CreateTextSearchParser {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let target = creation_name(syntax.name(), context);
-        let (options, first_error) = AnalyzedParserOptions::analyze(syntax);
+        let (options, first_error) = AnalyzedParserOptions::analyze(syntax, context);
         let name = target.as_ref().ok().cloned();
         let applicability = target.and_then(|name| match first_error {
             Some(error) => Err(error),
@@ -287,6 +287,7 @@ fn finish_definition(
 fn analyze_option(
     option: &DeclarationOption,
     kind: Option<TextSearchParserCallbackKind>,
+    _context: &impl ParseContext,
 ) -> (TextSearchParserOption, Option<ValidationError>) {
     let requested = match option.value() {
         Some(DeclarationOptionValue::Name(name)) => Some(name.parts().to_vec()),

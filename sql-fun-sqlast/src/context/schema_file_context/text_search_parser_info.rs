@@ -41,8 +41,8 @@ impl TextSearchParserInfoWrite for SchemaFileContext {
         let name = parser.name();
         self.inner.catalog.text_search_parsers.insert(&parser);
         let action = DependentTextSearchParser::registration(&parser, DependencyKind::Normal);
-        for callback in parser.callbacks() {
-            self.register_dependency(DependencyIdentity::opaque(callback), action.clone());
+        for callback in parser.callback_dependencies() {
+            self.register_dependency(callback, action.clone());
         }
         self.inner.catalog.register_namespace(name, action);
         self.record_extension_member(&OwnershipIdentity::text_search_parser(parser.id()));
@@ -51,7 +51,10 @@ impl TextSearchParserInfoWrite for SchemaFileContext {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentTextSearchParser(TextSearchParserId, bool);
+pub(super) struct DependentTextSearchParser {
+    parser_id: TextSearchParserId,
+    protected: bool,
+}
 
 impl DependentTextSearchParser {
     pub(super) fn registration(
@@ -61,14 +64,17 @@ impl DependentTextSearchParser {
         DependencyRegistration::new(
             DependencyIdentity::text_search_parser(parser.id()),
             kind,
-            Arc::new(Self(parser.id(), parser.is_protected())),
+            Arc::new(Self {
+                parser_id: parser.id(),
+                protected: parser.is_protected(),
+            }),
         )
     }
 }
 
 impl CatalogDependent for DependentTextSearchParser {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        !self.1
+        !self.protected
     }
 
     fn remove(
@@ -80,8 +86,8 @@ impl CatalogDependent for DependentTextSearchParser {
             .inner
             .catalog
             .text_search_parsers
-            .remove(self.0, source.source_span());
-        let member = OwnershipIdentity::text_search_parser(self.0);
+            .remove(self.parser_id, source.source_span());
+        let member = OwnershipIdentity::text_search_parser(self.parser_id);
         if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -218,10 +224,9 @@ mod tests {
             parent
                 .text_search_parser(&name)
                 .unwrap()
-                .callbacks()
-                .next()
-                .unwrap(),
-            &["parser_start"]
+                .callback_dependencies()
+                .next(),
+            Some(DependencyIdentity::opaque(&["parser_start".into()]))
         );
 
         let child = test_helpers::apply(child, drop_sql)?;
@@ -415,8 +420,7 @@ mod tests {
         catalog
             .text_search_parser(name)
             .unwrap()
-            .callbacks()
-            .map(|callback| DependencyIdentity::opaque(callback))
+            .callback_dependencies()
             .collect()
     }
 
@@ -502,7 +506,7 @@ mod tests {
             let callbacks = |definition: &TextSearchParser| {
                 (
                     definition.id(),
-                    definition.callbacks().cloned().collect::<Vec<_>>(),
+                    definition.callback_dependencies().collect::<Vec<_>>(),
                 )
             };
             assert_eq!(
@@ -520,9 +524,8 @@ mod tests {
                     baseline,
                     &DependencyIdentity::text_search_parser(parser.id()),
                 );
-                for callback in parser.callbacks() {
-                    let identity = DependencyIdentity::opaque(callback);
-                    assert_same_edges(catalog, baseline, &identity);
+                for callback in parser.callback_dependencies() {
+                    assert_same_edges(catalog, baseline, &callback);
                 }
             }
         }

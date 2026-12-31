@@ -258,13 +258,13 @@ impl TableDefinitionCollection {
         self.definitions.insert(name, definition);
     }
 
-    fn remove(&mut self, key: &FullName, table: Table, source: SourcePathWithSpan) {
-        let (removed, _) = self
-            .definitions
-            .remove(key, table, source)
-            .expect("resolved table");
-        self.constraints.update(key, removed, false);
-        self.pending_sqlite_foreign_keys.update(removed, false);
+    fn remove(&mut self, key: &FullName, id: TableId, source: SourcePathWithSpan) {
+        let Some(table) = self.definitions.get(key).filter(|table| table.id() == id) else {
+            return;
+        };
+        self.constraints.update(key, table, false);
+        self.pending_sqlite_foreign_keys.update(table, false);
+        self.definitions.remove(key, source);
     }
 
     pub(in crate::context) fn pending_sqlite_foreign_keys(
@@ -477,7 +477,7 @@ impl SchemaFileContext {
         self.inner
             .catalog
             .tables
-            .remove(&name, table, deletion.clone());
+            .remove(&name, id, deletion.clone());
         self.inner.catalog.renamed_relations.insert(name);
         Ok(())
     }
@@ -2208,14 +2208,15 @@ impl TableInfoWrite for SchemaFileContext {
         }
         let table_names = drop_table.table_names();
         for table_name in table_names {
-            let Some((key, table)) = self.table_for_update(table_name) else {
+            let target = expand_relation_search_path(&self, table_name.full_name(), |key| {
+                Some((key.clone(), self.get_table_impl(key)?.id()))
+            });
+            let Some((key, id)) = target else {
                 if !drop_table.if_exists() {
                     self.report_analysis_problem(AnalysisProblem::table_not_found(table_name))?;
                 }
                 continue;
             };
-            let mut table = table;
-            table.push_drop_statement(drop_table);
             let key = self.inner.catalog.relation_identity(&key);
             let Some(deletion) = self.inner.catalog.source.clone() else {
                 return AnalysisError::raise_unexpected_none("table deletion source");
@@ -2223,11 +2224,11 @@ impl TableInfoWrite for SchemaFileContext {
             if self.dialect() == Dialect::sqlite() {
                 let source = DependencyRemovalSource::from_sqlite_table_drop(&deletion);
                 let owned = DependencyDropAnalysis::default()
-                    .resolve_owned(&self, &[DependencyIdentity::Table(table.id())])?;
+                    .resolve_owned(&self, &[DependencyIdentity::Table(id)])?;
                 self.apply_dependency_removals(&owned, source)?;
-                self.remove_sqlite_table_indexes(table.id(), &deletion)?;
+                self.remove_sqlite_table_indexes(id, &deletion)?;
             }
-            self.inner.catalog.tables.remove(&key, table, deletion);
+            self.inner.catalog.tables.remove(&key, id, deletion);
             self.inner.catalog.renamed_relations.insert(key);
         }
         Ok(self)

@@ -65,10 +65,7 @@ impl ConfigurationCatalog {
         id: TextSearchConfigurationId,
         source: Option<&SourcePathWithSpan>,
     ) {
-        if let Some((key, definition)) = self.by_id(id) {
-            self.0
-                .remove(&key.clone(), definition.clone(), source.cloned());
-        }
+        self.0.remove_by_id(id, source.cloned());
     }
 
     pub(in crate::context) fn rekey(

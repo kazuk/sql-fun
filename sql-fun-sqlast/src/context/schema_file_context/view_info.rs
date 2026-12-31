@@ -387,9 +387,7 @@ impl SchemaCatalog {
         }
         self.clear_relation_types(&name, source)?;
         let name = self.relation_identity(&name);
-        if self.views.remove(&name, view, cause).is_none() {
-            return AnalysisError::raise_unexpected_input("missing view during removal");
-        }
+        self.views.remove_by_id(id, cause);
         self.renamed_relations.insert(name);
         Ok(())
     }

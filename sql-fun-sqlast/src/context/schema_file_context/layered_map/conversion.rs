@@ -83,17 +83,15 @@ impl ConversionCatalog {
 
     pub(in crate::context) fn remove(
         &mut self,
-        definition: Conversion,
+        id: ConversionId,
         source: Option<&SourcePathWithSpan>,
     ) {
-        let name = definition.name().clone();
+        let Some((_, definition)) = self.definitions.by_id(id) else {
+            return;
+        };
         let key = definition.default_key();
-        if self
-            .definitions
-            .remove(&name, definition, source.cloned())
-            .is_some()
-            && let Some(key) = key
-        {
+        self.definitions.remove_by_id(id, source.cloned());
+        if let Some(key) = key {
             self.defaults.insert(key, None);
         }
     }

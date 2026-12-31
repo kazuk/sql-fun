@@ -111,10 +111,7 @@ impl ExtensionCatalog {
         id: ExtensionId,
         source: Option<&SourcePathWithSpan>,
     ) {
-        if let Some((name, binding)) = self.0.by_id(id) {
-            self.0
-                .remove(&name.clone(), binding.clone(), source.cloned());
-        }
+        self.0.remove_by_id(id, source.cloned());
     }
     pub(in crate::context) fn list(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         for (name, slot) in self.0.slots.iter() {

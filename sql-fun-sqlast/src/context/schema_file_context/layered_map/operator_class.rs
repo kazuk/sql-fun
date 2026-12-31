@@ -164,16 +164,15 @@ impl OperatorClassCatalog {
         if self.materialize(id).is_none() {
             return;
         }
-        let Some((key, binding)) = self.map.by_id(id) else {
+        let Some((_, binding)) = self.map.by_id(id) else {
             return;
         };
-        let (key, binding) = (key.clone(), binding.clone());
         if let Some(types) = self.defaults.get_mut(binding.class.access_method())
             && let Some(ids) = types.get_mut(&binding.class.input_reference())
         {
             ids.retain(|candidate| *candidate != id);
         }
-        self.map.remove(&key, binding, source.cloned());
+        self.map.remove_by_id(id, source.cloned());
     }
 
     pub(in crate::context) fn rekey(

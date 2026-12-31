@@ -708,10 +708,9 @@ impl SchemaFileContext {
         id: SequenceId,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some((name, definition)) = self.get_sequence_by_id(id) else {
+        let Some((name, _)) = self.get_sequence_by_id(id) else {
             return Ok(());
         };
-        let definition = definition.clone();
         let name = name.clone();
         let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &name);
         if let Some(extension) = self.recorded_extension_membership(&member) {
@@ -720,13 +719,7 @@ impl SchemaFileContext {
             self.inner.catalog.apply_extension_membership(&change);
         }
         let catalog = &mut self.inner.catalog;
-        if catalog
-            .sequences
-            .remove(&name, definition, source.into())
-            .is_none()
-        {
-            return AnalysisError::raise_unexpected_input("missing sequence during removal");
-        }
+        catalog.sequences.remove_by_id(id, source.into());
         catalog.renamed_relations.insert(name);
         Ok(())
     }

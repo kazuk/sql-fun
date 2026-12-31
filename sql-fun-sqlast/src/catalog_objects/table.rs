@@ -22,9 +22,9 @@ use crate::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome,
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
-        CreateTable, DefaultColumnConstraint, DependencyExpression, DropTable,
-        ForeignKeyConstraint, GeneratedSequenceView, IndexStorageChange, IndexStorageParameter,
-        InheritanceChange, InheritanceRow, InheritedDeclarations, InlineForeignKey, InsertArbiter,
+        CreateTable, DefaultColumnConstraint, DependencyExpression, ForeignKeyConstraint,
+        GeneratedSequenceView, IndexStorageChange, IndexStorageParameter, InheritanceChange,
+        InheritanceRow, InheritedDeclarations, InlineForeignKey, InsertArbiter,
         ObjectPrivilegeDeclaration, OperatorIdentity, OwnerSpecification, PartitionChange,
         PartitionChild, PartitionConstraints, PartitionRow, PartitionStrategy, PendingForeignKey,
         Relation, RelationRenamer, ReplicaIdentity, ScalarAnalysisContext, SemScalarExpr,
@@ -248,7 +248,6 @@ pub struct Table {
     source: SourcePathWithSpan,
     row_type_privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
-    drop_statements: Vec<DropTable>,
     alter_statements: Vec<AlterTable>,
     resolved_tablespace: Option<TablespaceId>,
     creation_tablespace: Option<TablespaceReference>,
@@ -390,7 +389,6 @@ impl Table {
             source: dto.get_source_path_with_span().clone(),
             row_type_privilege_declarations: Vec::new(),
             privilege_declarations: Vec::new(),
-            drop_statements: Vec::new(),
             alter_statements: Vec::new(),
             resolved_tablespace: None,
             creation_tablespace: dto.creation_tablespace().cloned(),
@@ -1209,9 +1207,6 @@ mod test_primary_key_columns {
 }
 
 impl Table {
-    pub(crate) fn push_drop_statement(&mut self, drop_table: &DropTable) {
-        self.drop_statements.push(drop_table.clone());
-    }
     pub(crate) fn collect_drop_dependencies(
         &self,
         context: &impl ParseContext,

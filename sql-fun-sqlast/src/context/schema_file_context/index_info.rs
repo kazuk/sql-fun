@@ -77,16 +77,7 @@ impl SchemaFileContext {
         };
         let name = name.clone();
         let table_id = index.target().table_id();
-        let index = index.clone();
-        if self
-            .inner
-            .catalog
-            .indexes
-            .remove(&name, index, source.into())
-            .is_none()
-        {
-            return AnalysisError::raise_unexpected_input("missing index during removal");
-        }
+        self.inner.catalog.indexes.remove_by_id(id, source.into());
         if let Some(id) = table_id
             && let Some((key, table)) = self.get_table_by_id(id)
         {

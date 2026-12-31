@@ -124,11 +124,10 @@ impl TablespaceCatalog {
         target: TablespaceId,
         source: Option<SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
-        let Some((name, space)) = self.0.by_id(target) else {
+        if self.0.by_id(target).is_none() {
             return AnalysisError::raise_unexpected_none("resolved tablespace");
-        };
-        let (name, space) = (name.clone(), space.clone());
-        self.0.remove(&name, space, source);
+        }
+        self.0.remove_by_id(target, source);
         Ok(())
     }
 

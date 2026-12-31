@@ -66,9 +66,9 @@ impl CatalogDependent for DependentConversion {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some(definition) = context.conversion_by_id(self.0).cloned() else {
+        if context.conversion_by_id(self.0).is_none() {
             return Ok(());
-        };
+        }
         let member = OwnershipIdentity::Conversion(self.0);
         if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
@@ -79,7 +79,7 @@ impl CatalogDependent for DependentConversion {
             .inner
             .catalog
             .conversions
-            .remove(definition, source.source_span());
+            .remove(self.0, source.source_span());
         Ok(())
     }
 }

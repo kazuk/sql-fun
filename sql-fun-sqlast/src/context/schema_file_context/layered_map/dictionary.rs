@@ -60,10 +60,7 @@ impl DictionaryCatalog {
         id: TextSearchDictionaryId,
         source: Option<&SourcePathWithSpan>,
     ) {
-        if let Some((key, definition)) = self.0.by_id(id) {
-            self.0
-                .remove(&key.clone(), definition.clone(), source.cloned());
-        }
+        self.0.remove_by_id(id, source.cloned());
     }
 
     pub(in crate::context) fn rename(

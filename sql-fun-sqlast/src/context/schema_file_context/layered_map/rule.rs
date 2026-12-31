@@ -142,8 +142,8 @@ impl RuleCatalog {
     }
     pub(crate) fn remove(&mut self, identity: &RuleIdentity, source: Option<&SourcePathWithSpan>) {
         let key = storage_key(identity);
-        if let Some(binding) = self.0.get(&key).cloned() {
-            self.0.remove(&key, binding, source.cloned());
+        if self.0.get(&key).is_some() {
+            self.0.remove(&key, source.cloned());
         } else if self.entry(identity).is_none() {
             self.0.mask(&key);
         }

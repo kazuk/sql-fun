@@ -435,16 +435,13 @@ impl CatalogDependent for ForeignTableId {
             return Ok(());
         };
         let name = binding.name().clone();
-        let table = binding.definition().clone();
-        catalog.sync_inheritance(
-            &DependencyIdentity::ForeignTable(*self),
-            table.parents(),
-            &[],
-        );
-        if let Some(parent) = table.partition_parent() {
+        let parents = binding.definition().parents().to_vec();
+        let partition = binding.definition().partition_parent().cloned();
+        catalog.sync_inheritance(&DependencyIdentity::ForeignTable(*self), &parents, &[]);
+        if let Some(parent) = partition {
             catalog.sync_partitions(
                 &DependencyIdentity::ForeignTable(*self),
-                std::slice::from_ref(parent),
+                std::slice::from_ref(&parent),
                 &[],
             );
         }
@@ -457,13 +454,7 @@ impl CatalogDependent for ForeignTableId {
         if let Some(id) = catalog.type_id_impl(&name) {
             catalog.remove_named_type(id, source)?;
         }
-        if catalog
-            .foreign_tables
-            .remove(&name, table, source.into())
-            .is_none()
-        {
-            return AnalysisError::raise_unexpected_input("missing foreign table during removal");
-        }
+        catalog.foreign_tables.remove_by_id(*self, source.into());
         catalog.renamed_relations.insert(name);
         context.clear_dependencies(&DependencyIdentity::ForeignTable(*self));
         Ok(())

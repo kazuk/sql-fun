@@ -449,27 +449,28 @@ impl OperatorCatalog {
         source: Option<&SourcePathWithSpan>,
     ) -> Result<(), AnalysisError> {
         let key = exact_key(identity);
-        let Some(record) = self.effective_record(identity) else {
-            return AnalysisError::raise_unexpected_input("resolved operator missing from catalog");
-        };
         let Some(mut group) = self.candidates(identity).cloned() else {
             return AnalysisError::raise_unexpected_input("resolved operator missing from index");
         };
+        if self.records.get(&key).is_none() {
+            let Some(record) = self.effective_record(identity) else {
+                return AnalysisError::raise_unexpected_input(
+                    "resolved operator missing from catalog",
+                );
+            };
+            self.records.insert(&key, record);
+        }
+        let links = &self.records.get(&key).expect("materialized operator").links;
+        let related = [links.target(true).cloned(), links.target(false).cloned()];
         identity.remove_from(&mut group);
-        for related in [record.links.target(true), record.links.target(false)]
-            .into_iter()
-            .flatten()
-        {
-            if related != identity
-                && let Some(links) = self.links(related).cloned()
+        for related in related.into_iter().flatten() {
+            if &related != identity
+                && let Some(links) = self.links(&related).cloned()
             {
-                self.set_links(related, links.without_target(identity));
+                self.set_links(&related, links.without_target(identity));
             }
         }
-        if self.records.get(&key).is_none() {
-            self.records.insert(&key, record.clone());
-        }
-        self.records.remove(&key, record, source.cloned());
+        self.records.remove(&key, source.cloned());
         self.publish(identity, group);
         Ok(())
     }

@@ -115,9 +115,7 @@ impl MappingCatalog {
         source: Option<&SourcePathWithSpan>,
     ) {
         let key = mapping_key(key.server().raw(), key.principal());
-        if let Some(&binding) = self.0.get(&key) {
-            self.0.remove(&key, binding, source.cloned());
-        }
+        self.0.remove(&key, source.cloned());
     }
 }
 

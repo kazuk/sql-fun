@@ -75,9 +75,7 @@ impl WrapperCatalog {
         id: ForeignDataWrapperId,
         source: Option<&SourcePathWithSpan>,
     ) {
-        if let Some((key, entry)) = self.0.by_id(id) {
-            self.0.remove(&key.clone(), entry.clone(), source.cloned());
-        }
+        self.0.remove_by_id(id, source.cloned());
     }
 }
 

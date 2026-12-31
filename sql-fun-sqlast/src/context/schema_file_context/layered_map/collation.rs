@@ -119,12 +119,18 @@ impl CollationCatalog {
     }
 
     // Builtins live in the qualified provider until a mutation needs a binding.
-    fn materialize(&mut self, name: &FullName, definition: Collation) -> CollationId {
+    fn materialize(&mut self, name: &FullName, definition: &Collation) -> CollationId {
         if let Some(binding) = self.0.get(name) {
             return binding.id;
         }
         let id = definition.id().expect("provider collation is bound");
-        self.0.insert(name, CollationBinding { id, definition });
+        self.0.insert(
+            name,
+            CollationBinding {
+                id,
+                definition: definition.clone(),
+            },
+        );
         id
     }
 
@@ -133,10 +139,11 @@ impl CollationCatalog {
         name: &FullName,
         source: Option<&SourcePathWithSpan>,
     ) {
-        if self.0.get(name).is_none() {
-            let Some(definition) = self.lookup(name).cloned() else {
-                return;
-            };
+        if self.0.get(name).is_none()
+            && !self.0.is_locally_masked(name)
+            && let Some(base) = self.0.base.clone()
+            && let Some(definition) = base.collation_definition(name)
+        {
             self.materialize(name, definition);
         }
         self.0.remove(name, source.cloned());
@@ -241,7 +248,7 @@ impl CollationCatalog {
             return Err(RekeyError::OccupiedDestination);
         }
         let definition = original.copy_as(new);
-        let id = self.materialize(old, original);
+        let id = self.materialize(old, &original);
         self.0.rekey(old, new)?;
         self.0.insert(new, CollationBinding { id, definition });
         Ok(true)

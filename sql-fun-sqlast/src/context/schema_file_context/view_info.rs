@@ -94,7 +94,8 @@ impl CascadeRemoval for DependentView {
         let Some((name, _)) = context.get_view_by_id(self.0) else {
             return Ok(());
         };
-        context.remove_operator_dependent_view(&name.clone())
+        context.remove_operator_dependent_view(&name.clone());
+        Ok(())
     }
 }
 
@@ -152,11 +153,9 @@ impl SchemaCatalog {
 }
 
 impl SchemaFileContext {
-    fn remove_operator_dependent_view(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+    fn remove_operator_dependent_view(&mut self, name: &FullName) {
         let Some(definition) = self.get_view_impl(name).cloned() else {
-            return AnalysisError::raise_unexpected_input(
-                "resolved dependent view missing from catalog",
-            );
+            return;
         };
         let location = self.inner.catalog.source.clone();
         self.inner.catalog.mask_view(
@@ -164,8 +163,7 @@ impl SchemaFileContext {
             definition,
             ViewDropCause::Operator,
             DependencyRemovalSource::from_operator_drop(location.as_ref()),
-        )?;
-        Ok(())
+        );
     }
 }
 
@@ -231,7 +229,7 @@ impl SchemaFileContext {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let Some(view) = self.get_view_impl(name).cloned() else {
-            return AnalysisError::raise_unexpected_input("view scheduled for removal is missing");
+            return Ok(());
         };
         let kind = if view.is_materialized() {
             ObjectKind::MATERIALIZED_VIEW
@@ -251,7 +249,7 @@ impl SchemaFileContext {
         }
         self.inner
             .catalog
-            .mask_view(name.clone(), view, source.view_drop_cause(), source)?;
+            .mask_view(name.clone(), view, source.view_drop_cause(), source);
         Ok(())
     }
 }
@@ -376,7 +374,7 @@ impl SchemaCatalog {
         view: View,
         cause: ViewDropCause,
         source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
+    ) {
         self.clear_dependencies(&DependencyIdentity::Relation(name.clone()));
         let id = view.id();
         self.clear_view_query_dependencies(id);
@@ -385,11 +383,10 @@ impl SchemaCatalog {
         for column in view.column_dependencies() {
             self.clear_dependencies(&column);
         }
-        self.clear_relation_types(&name, source)?;
+        self.clear_relation_types(&name, source);
         let name = self.relation_identity(&name);
         self.views.remove_by_id(id, cause);
         self.renamed_relations.insert(name);
-        Ok(())
     }
 }
 

@@ -76,7 +76,8 @@ impl CatalogDependent for DependentOperator {
                 action.remove(context, source.source_span())?;
             }
         }
-        context.remove_operator(&identity, source.source_span())
+        context.remove_operator(&identity, source.source_span());
+        Ok(())
     }
 }
 

@@ -447,17 +447,25 @@ impl OperatorCatalog {
         &mut self,
         identity: &OperatorIdentity,
         source: Option<&SourcePathWithSpan>,
-    ) -> Result<(), AnalysisError> {
+    ) {
         let key = exact_key(identity);
-        let Some(mut group) = self.candidates(identity).cloned() else {
-            return AnalysisError::raise_unexpected_input("resolved operator missing from index");
-        };
+        let candidates = self.candidates(identity);
+        if !identity.exists_in(|_| candidates) {
+            assert!(
+                self.records
+                    .get(&key)
+                    .is_none_or(|record| record.declaration.is_none()),
+                "live operator declaration is missing from the candidate index"
+            );
+            return;
+        }
+        let mut group = candidates
+            .expect("indexed operator has a candidate group")
+            .clone();
         if self.records.get(&key).is_none() {
-            let Some(record) = self.effective_record(identity) else {
-                return AnalysisError::raise_unexpected_input(
-                    "resolved operator missing from catalog",
-                );
-            };
+            let record = self
+                .effective_record(identity)
+                .expect("indexed operator has no provider record");
             self.records.insert(&key, record);
         }
         let links = &self.records.get(&key).expect("materialized operator").links;
@@ -472,7 +480,6 @@ impl OperatorCatalog {
         }
         self.records.remove(&key, source.cloned());
         self.publish(identity, group);
-        Ok(())
     }
 }
 #[cfg(test)]
@@ -938,7 +945,8 @@ mod test_move {
         );
         assert!(updated.shells(&name).is_empty());
         let mut dropped = OperatorCatalog::new(&root);
-        dropped.remove(&identity, None)?;
+        dropped.remove(&identity, None);
+        dropped.remove(&identity, None);
         assert!(dropped.records.deleted(&source).is_some());
         assert!(dropped.by_id(provider_id).is_none());
         assert!(dropped.group(&name, OperatorKind::Binary).is_none());

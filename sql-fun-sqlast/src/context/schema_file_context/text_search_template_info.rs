@@ -89,7 +89,7 @@ impl CatalogDependent for DependentTextSearchTemplate {
             .inner
             .catalog
             .text_search_templates
-            .remove(self.0, source.source_span())?;
+            .remove(self.0, source.source_span());
         let member = OwnershipIdentity::text_search_template(self.0);
         if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
@@ -228,14 +228,10 @@ mod tests {
         let replacement_id = recreated.text_search_template(&name).unwrap().id();
         assert_ne!(replacement_id, template_id);
         let stale = DependentTextSearchTemplate(template_id);
-        assert!(
-            stale
-                .remove(
-                    &mut recreated,
-                    DependencyRemovalSource::from_type_drop(None)
-                )
-                .is_err()
-        );
+        stale.remove(
+            &mut recreated,
+            DependencyRemovalSource::from_type_drop(None),
+        )?;
         let replacement = recreated.text_search_template(&name).unwrap();
         assert_eq!(replacement.id(), replacement_id);
         assert!(recreated.text_search_template_by_id(template_id).is_none());

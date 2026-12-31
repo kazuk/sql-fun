@@ -70,7 +70,8 @@ impl CatalogDependent for DependentRoutine {
                 ExtensionMembershipChange::removed(extension, &self.0, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        context.inner.catalog.functions.remove(&self.0, source)
+        context.inner.catalog.functions.remove(&self.0, source);
+        Ok(())
     }
 }
 impl SchemaFileContext {
@@ -347,7 +348,7 @@ impl FunctionInfoWrite for SchemaFileContext {
             self.inner.catalog.functions.remove(
                 identity,
                 DependencyRemovalSource::from_function_drop(&cause),
-            )?;
+            );
         }
         Ok(self)
     }

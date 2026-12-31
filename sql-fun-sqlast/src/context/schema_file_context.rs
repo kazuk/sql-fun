@@ -822,9 +822,12 @@ impl SchemaFileContext {
         &mut self,
         identity: &OperatorIdentity,
         source: Option<&SourcePathWithSpan>,
-    ) -> Result<(), AnalysisError> {
+    ) {
         let id = self.operator_id(identity);
-        self.inner.catalog.operators.remove(identity, source)?;
+        self.inner.catalog.operators.remove(identity, source);
+        let Some(id) = id else {
+            return;
+        };
         if let Some(member) = identity.extension_member()
             && let Some(extension) = self.recorded_extension_membership(&member)
         {
@@ -835,12 +838,9 @@ impl SchemaFileContext {
             );
             self.inner.catalog.apply_extension_membership(&change);
         }
-        if let Some(id) = id {
-            self.inner
-                .catalog
-                .clear_dependency_sources(&DependencyIdentity::operator(id));
-        }
-        Ok(())
+        self.inner
+            .catalog
+            .clear_dependency_sources(&DependencyIdentity::operator(id));
     }
 }
 

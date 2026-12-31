@@ -448,7 +448,7 @@ impl SchemaFileContext {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let Some((name, table)) = self.get_table_by_id(id) else {
-            return AnalysisError::raise_unexpected_input("table scheduled for removal is missing");
+            return Ok(());
         };
         let (name, table) = (name.clone(), table.clone());
         let Some(deletion) = source.source_span() else {

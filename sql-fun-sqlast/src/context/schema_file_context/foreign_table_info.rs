@@ -452,7 +452,7 @@ impl CatalogDependent for ForeignTableId {
             catalog.apply_extension_membership(&change);
         }
         if let Some(id) = catalog.type_id_impl(&name) {
-            catalog.remove_named_type(id, source)?;
+            catalog.remove_named_type(id, source);
         }
         catalog.foreign_tables.remove_by_id(*self, source.into());
         catalog.renamed_relations.insert(name);

@@ -9,7 +9,7 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{AnalysisError, SourcePathWithSpan, TextSearchTemplateId},
+    sem::{SourcePathWithSpan, TextSearchTemplateId},
 };
 
 impl Definition<FullName> for TextSearchTemplate {
@@ -62,14 +62,8 @@ impl TemplateCatalog {
         &mut self,
         id: TextSearchTemplateId,
         source: Option<&SourcePathWithSpan>,
-    ) -> Result<(), AnalysisError> {
-        if self.0.by_id(id).is_none() {
-            return Err(AnalysisError::unexpected_input_error(
-                "text search template scheduled for removal is missing",
-            ));
-        }
+    ) {
         self.0.remove_by_id(id, source.cloned());
-        Ok(())
     }
 
     pub(in crate::context) fn rename(

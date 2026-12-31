@@ -9,7 +9,7 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{AnalysisError, SourcePathWithSpan, TextSearchParserId},
+    sem::{SourcePathWithSpan, TextSearchParserId},
 };
 
 impl Definition<FullName> for TextSearchParser {
@@ -62,14 +62,8 @@ impl ParserCatalog {
         &mut self,
         id: TextSearchParserId,
         source: Option<&SourcePathWithSpan>,
-    ) -> Result<(), AnalysisError> {
-        if self.0.by_id(id).is_none() {
-            return Err(AnalysisError::unexpected_input_error(
-                "text search parser scheduled for removal is missing",
-            ));
-        }
+    ) {
         self.0.remove_by_id(id, source.cloned());
-        Ok(())
     }
 
     pub(in crate::context) fn rename(

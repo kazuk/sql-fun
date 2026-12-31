@@ -217,11 +217,11 @@ impl RoutineCatalog {
         &mut self,
         identity: &OwnershipIdentity,
         source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
+    ) {
         let key = RoutineKey(identity.clone());
         self.materialize(&key);
         let Some(entry) = self.map.get(&key) else {
-            return AnalysisError::raise_unexpected_none("routine removal target");
+            return;
         };
         let id = entry.id;
         let deletion = RoutineDeletion {
@@ -230,7 +230,6 @@ impl RoutineCatalog {
         };
         self.map.remove(&key, deletion);
         self.retire(&key, id);
-        Ok(())
     }
     pub(in crate::context) fn registered_definition(
         &self,

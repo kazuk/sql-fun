@@ -333,9 +333,9 @@ impl SchemaCatalog {
         &mut self,
         name: &FullName,
         source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
+    ) {
         let Some(id) = self.type_id_impl(name) else {
-            return Ok(());
+            return;
         };
         let row = DependencyIdentity::Type(TypeReference::bound(id, false));
         let array = DependencyIdentity::Type(TypeReference::bound(id, true));
@@ -349,7 +349,7 @@ impl SchemaCatalog {
         }
         self.clear_dependencies(&array);
         self.clear_dependencies(&row);
-        self.drop_type_entry(name, source)
+        self.drop_type_entry(name, source);
     }
 
     pub(super) fn register_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {

@@ -26,7 +26,8 @@ impl CatalogDependent for GeneratedTableType {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         if source.removes_table(self.0) {
-            return context.inner.catalog.remove_named_type(self.1, source);
+            context.inner.catalog.remove_named_type(self.1, source);
+            return Ok(());
         }
         todo!(
             "remove generated type through its owning table when the owner must also be removed (#1506)"

@@ -38,6 +38,7 @@ impl CatalogDependent for DependentNamedType {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.inner.catalog.remove_named_type(self.0, source)
+        context.inner.catalog.remove_named_type(self.0, source);
+        Ok(())
     }
 }

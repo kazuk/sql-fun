@@ -85,7 +85,7 @@ impl CatalogDependent for DependentTextSearchParser {
             .inner
             .catalog
             .text_search_parsers
-            .remove(self.0, source.source_span())?;
+            .remove(self.0, source.source_span());
         let member = OwnershipIdentity::text_search_parser(self.0);
         if let Some(extension) = context.recorded_extension_membership(&member) {
             let change =
@@ -106,10 +106,7 @@ mod tests {
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
-        sem::{
-            AnalysisError, OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure,
-            TypeReference,
-        },
+        sem::{OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure, TypeReference},
         test_helpers,
         test_helpers::{TestParseContext, apply_ownership_sql},
     };
@@ -386,10 +383,7 @@ mod tests {
         assert!(recreated.text_search_parser_by_id(id).is_none());
         assert!(recreated.deleted_text_search_parser(&moved).is_none());
         assert!(recreated.direct_dependencies(&parser).is_empty());
-        assert!(matches!(
-            recreated.inner.catalog.text_search_parsers.remove(id, None),
-            Err(AnalysisError::UnexpectedInput(_))
-        ));
+        recreated.inner.catalog.text_search_parsers.remove(id, None);
         assert_eq!(
             recreated.text_search_parser(&moved).unwrap().id(),
             replacement

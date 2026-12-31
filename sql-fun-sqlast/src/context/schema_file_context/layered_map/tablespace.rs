@@ -67,7 +67,10 @@ impl TablespaceCatalog {
             Some(TablespaceUpdate::Rename(target, new_name)) => {
                 self.apply_rename(*target, new_name, space)
             }
-            Some(TablespaceUpdate::Drop(target)) => self.apply_drop(*target, source),
+            Some(TablespaceUpdate::Drop(target)) => {
+                self.0.remove_by_id(*target, source);
+                Ok(())
+            }
             None => Ok(()),
         }
     }
@@ -116,18 +119,6 @@ impl TablespaceCatalog {
         let new_name = new_name.to_owned();
         self.0.rekey(&name, &new_name)?;
         self.0.insert(&new_name, space);
-        Ok(())
-    }
-
-    fn apply_drop(
-        &mut self,
-        target: TablespaceId,
-        source: Option<SourcePathWithSpan>,
-    ) -> Result<(), AnalysisError> {
-        if self.0.by_id(target).is_none() {
-            return AnalysisError::raise_unexpected_none("resolved tablespace");
-        }
-        self.0.remove_by_id(target, source);
         Ok(())
     }
 

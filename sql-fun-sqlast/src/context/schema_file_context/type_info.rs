@@ -90,13 +90,9 @@ impl SchemaCatalog {
         self.types.masks_type(name)
     }
 
-    pub(super) fn remove_named_type(
-        &mut self,
-        id: TypeId,
-        source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
+    pub(super) fn remove_named_type(&mut self, id: TypeId, source: DependencyRemovalSource<'_>) {
         let Some((name, definition)) = self.type_declaration_impl(id) else {
-            return AnalysisError::raise_unexpected_input("DROP TYPE definition missing");
+            return;
         };
         let name = name.clone();
         let kind = if definition.is_domain() {
@@ -112,18 +108,10 @@ impl SchemaCatalog {
         }
         let identity = DependencyIdentity::Type(TypeReference::bound(id, false));
         self.clear_dependencies(&identity);
-        self.drop_type_entry(&name, source)
+        self.types.remove_by_id(id, source.into());
     }
-    pub(super) fn drop_type_entry(
-        &mut self,
-        name: &FullName,
-        source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        if self.types.get(name).is_none() {
-            return AnalysisError::raise_unexpected_input("missing type during removal");
-        }
+    pub(super) fn drop_type_entry(&mut self, name: &FullName, source: DependencyRemovalSource<'_>) {
         self.types.remove(name, source.into());
-        Ok(())
     }
 }
 #[cfg(test)]
@@ -602,7 +590,7 @@ impl TypeInfoWrite for SchemaFileContext {
         let source = DependencyRemovalSource::from_type_drop(drop.source());
         self.apply_dependency_removals(drop.dependency_removals(), source)?;
         for id in drop.roots() {
-            self.inner.catalog.remove_named_type(*id, source)?;
+            self.inner.catalog.remove_named_type(*id, source);
         }
         Ok(self)
     }

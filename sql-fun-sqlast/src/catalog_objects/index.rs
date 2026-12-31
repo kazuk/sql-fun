@@ -518,9 +518,7 @@ impl Index {
         context: &impl ParseContext,
     ) -> bool {
         if context.dialect() == Dialect::sqlite() {
-            return fk.target_columns().is_some_and(|columns| {
-                columns.len() == fk.arity() && self.supports_sqlite_foreign_key(columns, parent)
-            });
+            return self.supports_sqlite_foreign_key(fk, parent);
         }
         let primary_columns;
         let (columns, primary) = if let Some(columns) = fk.target_columns() {
@@ -541,12 +539,12 @@ impl Index {
             && self.foreign_key_candidate(columns, primary).is_some()
     }
 
-    fn supports_sqlite_foreign_key(&self, columns: &[ColumnName], parent: &Table) -> bool {
+    fn supports_sqlite_foreign_key(&self, fk: &ForeignKeyRef<'_>, parent: &Table) -> bool {
         self.is_unique()
             && !self.is_partial()
             && self
                 .key_columns
-                .supports_sqlite_foreign_key(columns, parent.declared_columns())
+                .supports_sqlite_foreign_key(fk, parent.declared_columns())
     }
 
     pub(crate) fn foreign_key_candidate(

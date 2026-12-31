@@ -25,8 +25,9 @@ use crate::{
     names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, ColumnCollection, ColumnConstraintTrait, ColumnDefinition, ColumnDrop,
-        ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ImplicitChange,
-        IndexId, ParseContext, SemanticVisitor, SemanticVisitorMut, TableExpression, TableId,
+        ColumnNullabilityConstraint, ColumnRename, CreateIndex, DropDependencyKind, ForeignKeyRef,
+        ImplicitChange, IndexId, ParseContext, SemanticVisitor, SemanticVisitorMut,
+        TableExpression, TableId,
     },
 };
 use std::collections::HashMap;
@@ -96,12 +97,12 @@ impl Constraint {
 
     fn supports_sqlite_foreign_key(
         &self,
-        columns: &[ColumnName],
+        fk: &ForeignKeyRef<'_>,
         parent: &ColumnCollection,
     ) -> bool {
         match self {
-            Self::PrimaryKey(key) => key.supports_sqlite_foreign_key(columns, parent),
-            Self::Unique(key) => key.supports_sqlite_foreign_key(columns, parent),
+            Self::PrimaryKey(key) => key.supports_sqlite_foreign_key(fk, parent),
+            Self::Unique(key) => key.supports_sqlite_foreign_key(fk, parent),
             _ => false,
         }
     }

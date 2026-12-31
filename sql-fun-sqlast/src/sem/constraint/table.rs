@@ -7,7 +7,7 @@ use crate::{
     sem::{
         AnalysisError, CheckConstraint, ColumnCollection, ColumnConstraintTrait, ColumnDefinition,
         ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintNames,
-        CreateIndex, DependencyExpression, ForeignKeyConstraint, InsertArbiter,
+        CreateIndex, DependencyExpression, ForeignKeyConstraint, ForeignKeyRef, InsertArbiter,
         PartitionConstraints, PartitionRow, PendingForeignKey, RelationRenamer, SemScalarExpr,
         TableExpression, TableForeignKey, TableId,
     },
@@ -32,12 +32,12 @@ impl<'a> TableConstraintView<'a> {
 
     pub(crate) fn supports_sqlite_foreign_key(
         self,
-        columns: &[ColumnName],
+        fk: &ForeignKeyRef<'_>,
         parent: &ColumnCollection,
     ) -> bool {
         self.0
             .values()
-            .any(|constraint| constraint.supports_sqlite_foreign_key(columns, parent))
+            .any(|constraint| constraint.supports_sqlite_foreign_key(fk, parent))
     }
 
     pub(crate) fn matching_temporal_key(

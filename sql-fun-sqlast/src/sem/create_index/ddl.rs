@@ -7,8 +7,8 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
-        AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnCollection, ColumnDefinition,
-        ColumnRename, CreateIndex, FromClause, IndexElement, IndexElementCollection,
+        AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, ColumnRename,
+        CreateIndex, ForeignKeyRef, FromClause, IndexElement, IndexElementCollection,
         IndexElementWithOrder, IndexId, IndexStorageChange, IndexStorageParameter,
         IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr,
         SemanticVisitor, SortOrder, TypeReference, WithClause, conflict_masters::OperatorClasses,
@@ -48,42 +48,19 @@ impl ConstraintIndex {
         collations: impl Iterator<Item = Option<&'a str>>,
         context: &impl ParseContext,
     ) {
-        for (key, collation) in self.keys.0.iter_mut().zip(collations) {
-            if let Some(collation) = collation {
-                let name = FullName::new(&None, &None, &LocalName::from(collation));
-                let lookup = if context.dialect() == Dialect::sqlite() {
-                    if let Some(resolved) = context.resolve_sqlite_collation(&name) {
-                        CatalogNameLookup::found(&name, &resolved)
-                    } else {
-                        CatalogNameLookup::missing(&name)
-                    }
-                } else {
-                    context.lookup_collation(&name)
-                };
-                key.collation_id = if let Some(resolved) = lookup.resolved_name() {
-                    context.collation_id(resolved)
-                } else {
-                    None
-                };
-                key.collation = Some(Box::new(lookup));
-            }
-        }
+        self.keys.bind_collations(collations, context);
     }
 
     pub(crate) fn rename_key_columns(&mut self, rename: &ColumnRename) {
-        for key in &mut self.keys.0 {
-            if let IndexElement::ColumnName(name) = &mut key.element {
-                rename.rename_name(name);
-            }
-        }
+        self.keys.rename_declared_columns(rename);
     }
 
     pub(crate) fn supports_sqlite_foreign_key(
         &self,
-        columns: &[ColumnName],
+        fk: &ForeignKeyRef<'_>,
         parent: &ColumnCollection,
     ) -> bool {
-        self.keys.supports_sqlite_foreign_key(columns, parent)
+        self.keys.supports_sqlite_foreign_key(fk, parent)
     }
 
     pub(crate) fn retain_tablespace(&mut self, name: Option<&str>) {
@@ -119,15 +96,8 @@ impl ConstraintIndex {
 
     pub(crate) fn bind(&mut self, table: &ColumnCollection, context: &impl ParseContext) {
         let method = self.method();
-        for entry in &mut self.keys.0 {
-            if let Some(name) = entry.element.column_name()
-                && let Some(column) = table.get_column_def(name)
-                && let Some(ty) = column.get_type()
-            {
-                entry.operator_class = IndexElementWithOrder::default_for_type(ty, method, context)
-                    .map(IndexOperatorClass::default_class);
-            }
-        }
+        self.keys
+            .bind_default_operator_classes(table, method, context);
     }
 
     pub(crate) fn apply(&self, index: &mut CreateIndex) {
@@ -157,7 +127,7 @@ impl IndexElementWithOrder {
         }
     }
 
-    fn default_for_type<'a>(
+    pub(super) fn default_for_type<'a>(
         ty: &TypeReference,
         method: &str,
         context: &'a impl ParseContext,

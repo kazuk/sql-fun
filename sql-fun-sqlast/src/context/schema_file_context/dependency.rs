@@ -1414,8 +1414,11 @@ mod type_dependency_tests {
             .get_table_impl(&FullName::with_schema("public", "sink"))
             .unwrap();
         let rule = Arc::new(
-            test_helpers::rule_identities(&base, &FullName::with_schema("public", "source"))[0]
-                .clone(),
+            test_helpers::rule_identities(
+                &test_helpers::ownership_test_layer(&base),
+                &FullName::with_schema("public", "source"),
+            )[0]
+            .clone(),
         );
         let dependent = DependencyIdentity::Rule(rule.clone());
         let owner = DependencyIdentity::Table(source.id());

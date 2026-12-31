@@ -875,7 +875,7 @@ mod foreign_partition_tests {
         assert!(rejected.partition_children(&parent).is_empty());
         assert_eq!(
             test_helpers::trigger_names(&rejected, &f),
-            test_helpers::trigger_names(&base, &f)
+            test_helpers::trigger_names(&test_helpers::ownership_test_layer(&base), &f)
         );
         assert!(rejected.trigger(&earlier).is_none());
         assert_eq!(
@@ -1143,16 +1143,21 @@ mod foreign_partition_trigger_tests {
             assert_eq!(binding.definition().name(), &old);
             assert_eq!(binding.definition().partition_parent().is_some(), linked);
             assert_eq!(
-                test_helpers::trigger_names(layer, &key).contains(&audit),
+                test_helpers::trigger_names(&test_helpers::ownership_test_layer(layer), &key)
+                    .contains(&audit),
                 cloned
             );
             assert!(
-                test_helpers::trigger_names(layer, &key).contains(&stored_local_name),
+                test_helpers::trigger_names(&test_helpers::ownership_test_layer(layer), &key)
+                    .contains(&stored_local_name),
                 "linked={linked}, cloned={cloned}, names={:?}",
-                test_helpers::trigger_names(layer, &key)
+                test_helpers::trigger_names(&test_helpers::ownership_test_layer(layer), &key)
             );
             assert_eq!(layer.foreign_table(&old).unwrap().id(), replacement);
-            assert!(test_helpers::trigger_names(layer, &old).is_empty());
+            assert!(
+                test_helpers::trigger_names(&test_helpers::ownership_test_layer(layer), &old)
+                    .is_empty()
+            );
             let retained = layer.trigger(&local).unwrap();
             assert_eq!(retained.activation(), ActivationMode::Always);
             assert!(retained.partition_parent().is_none());

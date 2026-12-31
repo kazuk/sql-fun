@@ -263,7 +263,7 @@ mod catalog_tests {
         for (catalog, present, absent) in [(&parent, &old, &new), (&updated, &new, &old)] {
             let table = catalog.get_table_impl(&owner).unwrap();
             assert_eq!(
-                test_helpers::rule_identities(catalog, &owner),
+                test_helpers::rule_identities(&test_helpers::ownership_test_layer(catalog), &owner),
                 vec![key.clone()]
             );
             let edges = catalog.direct_dependencies(&rule);
@@ -334,7 +334,10 @@ mod catalog_tests {
         assert_eq!(current.rules().unwrap().checked_id(&bound), id);
         assert!(current.rule(&named).is_none());
         assert_eq!(
-            test_helpers::rule_identities(&current, &name("renamed")),
+            test_helpers::rule_identities(
+                &test_helpers::ownership_test_layer(&current),
+                &name("renamed")
+            ),
             vec![bound.clone()]
         );
         let recreated = apply(
@@ -374,7 +377,10 @@ mod catalog_tests {
         let [s, t] = ["s", "t"].map(|table| parent.get_table_impl(&name(table)).unwrap().id());
         for (catalog, present, absent) in [(&parent, s, t), (&updated, t, s)] {
             assert_eq!(
-                test_helpers::rule_identities(catalog, &name("v")),
+                test_helpers::rule_identities(
+                    &test_helpers::ownership_test_layer(catalog),
+                    &name("v")
+                ),
                 vec![identity.clone()]
             );
             let tables = catalog.rule(&identity).unwrap().dependencies().tables();
@@ -498,7 +504,8 @@ mod update_tests {
         assert_eq!(catalog.checked_id(&a), id);
         assert_eq!(catalog.checked_id(&b), other);
         assert!(catalog.entry(&c).is_none());
-        let original = test_helpers::rule_identities(&parent, &name("t"));
+        let original =
+            test_helpers::rule_identities(&test_helpers::ownership_test_layer(&parent), &name("t"));
         assert_eq!(original.len(), 2);
         assert_eq!(test_helpers::rule_identities(&layer, &name("t")), original);
         for key in [&a, &b] {

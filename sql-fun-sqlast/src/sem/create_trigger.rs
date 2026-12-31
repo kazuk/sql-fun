@@ -905,7 +905,11 @@ mod test_named_lookup_and_target_links_agree_across_layers {
             ));
         }
         assert_eq!(
-            crate::test_helpers::trigger_names(&parent, &target).len(),
+            crate::test_helpers::trigger_names(
+                &test_helpers::ownership_test_layer(&parent),
+                &target
+            )
+            .len(),
             1
         );
         assert_eq!(
@@ -1062,7 +1066,10 @@ mod test_named_lookup_and_target_links_agree_across_layers {
         let references = test_helpers::owned_triggers(&context, &target);
         assert_eq!(references.len(), 1);
         assert_eq!(references[0].target(&context), Some(&target));
-        assert!(test_helpers::owned_triggers(&root, &target).is_empty());
+        assert!(
+            test_helpers::owned_triggers(&test_helpers::ownership_test_layer(&root), &target)
+                .is_empty()
+        );
         Ok(())
     }
 }

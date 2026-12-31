@@ -71,10 +71,7 @@ pub use self::{
 };
 
 use crate::{
-    context::{
-        ParseContext,
-        dependency::{DependencyIdentity, owned_rules, owned_triggers},
-    },
+    context::{ParseContext, dependency::DependencyIdentity},
     sem::AnalysisError,
 };
 
@@ -88,7 +85,19 @@ pub trait RelationDependencies {
         &self,
         context: &'a impl ParseContext,
     ) -> Result<Vec<&'a Rule>, AnalysisError> {
-        owned_rules(context, &self.dependency_identity())
+        let owner = &self.dependency_identity();
+        let mut rules = Vec::new();
+        for edge in context.registered_dependents(owner) {
+            if let DependencyIdentity::Rule(identity) = edge.dependent() {
+                let rule = context.rule(identity).ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("registered dependent rule is absent")
+                })?;
+                if rule.identity().dependency_owner().as_ref() == Some(owner) {
+                    rules.push(rule);
+                }
+            }
+        }
+        Ok(rules)
     }
 
     /// Installed triggers owned by this relation.
@@ -96,6 +105,20 @@ pub trait RelationDependencies {
         &self,
         context: &'a impl ParseContext,
     ) -> Result<Vec<&'a Trigger>, AnalysisError> {
-        owned_triggers(context, &self.dependency_identity())
+        let owner = &self.dependency_identity();
+        let mut triggers = Vec::new();
+        for edge in context.registered_dependents(owner) {
+            if let DependencyIdentity::Trigger(identity) = edge.dependent() {
+                let trigger = context.trigger(identity).ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("registered dependent trigger is absent")
+                })?;
+                if let Some(target) = trigger.target_binding()
+                    && target.dependency_identity().as_ref() == Some(owner)
+                {
+                    triggers.push(trigger);
+                }
+            }
+        }
+        Ok(triggers)
     }
 }

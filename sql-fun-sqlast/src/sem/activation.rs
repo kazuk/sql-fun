@@ -262,7 +262,7 @@ impl ActivationSelection {
         } else {
             TriggerInventoryScope::complete()
         };
-        for member in context.relation_activation_triggers(relation, scope)? {
+        for member in context.activation_trigger_members(relation, scope)? {
             if user_only && member.is_internal() {
                 continue;
             }

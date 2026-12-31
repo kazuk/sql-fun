@@ -404,10 +404,8 @@ use crate::{
     CacheContext, StringSpan,
     catalog_objects::{RelationDependencies, Rule, Trigger},
     context::{
-        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, SchemaFileContext,
-        dependency::{
-            DependencyIdentity, owned_rules as graph_rules, owned_triggers as graph_triggers,
-        },
+        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext, SchemaFileContext,
+        dependency::DependencyIdentity,
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -597,49 +595,51 @@ pub(crate) fn extension_identity(
     )
 }
 
-pub(crate) fn relation_owner(
-    context: &impl BaseParseContext,
-    name: &FullName,
-) -> DependencyIdentity {
-    if let Some(table) = context.get_table_impl(name) {
-        table.dependency_identity()
+pub(crate) fn owned_rules<'a>(context: &'a impl ParseContext, name: &FullName) -> Vec<&'a Rule> {
+    let definitions = if let Some(table) = context.get_table_impl(name) {
+        table.owned_rules(context)
     } else if let Some(view) = context.get_view_impl(name) {
-        view.dependency_identity()
+        view.owned_rules(context)
     } else {
         context
             .foreign_table(name)
             .expect("relation")
-            .dependency_identity()
-    }
-}
-
-pub(crate) fn owned_rules<'a>(
-    context: &'a impl BaseParseContext,
-    name: &FullName,
-) -> Vec<&'a Rule> {
-    graph_rules(context, &relation_owner(context, name)).expect("rule ownership")
+            .owned_rules(context)
+    };
+    definitions.expect("rules ownership")
 }
 
 pub(crate) fn owned_triggers<'a>(
-    context: &'a impl BaseParseContext,
+    context: &'a impl ParseContext,
     name: &FullName,
 ) -> Vec<&'a Trigger> {
-    graph_triggers(context, &relation_owner(context, name)).expect("trigger ownership")
+    let definitions = if let Some(table) = context.get_table_impl(name) {
+        table.owned_triggers(context)
+    } else if let Some(view) = context.get_view_impl(name) {
+        view.owned_triggers(context)
+    } else {
+        context
+            .foreign_table(name)
+            .expect("relation")
+            .owned_triggers(context)
+    };
+    definitions.expect("triggers ownership")
 }
 
-pub(crate) fn trigger_names(context: &impl BaseParseContext, name: &FullName) -> Vec<FullName> {
+pub(crate) fn trigger_names(context: &impl ParseContext, name: &FullName) -> Vec<FullName> {
     owned_triggers(context, name)
         .into_iter()
         .map(|trigger| trigger.identity().name().clone())
         .collect()
 }
 
-pub(crate) fn rule_identities(
-    context: &impl BaseParseContext,
-    name: &FullName,
-) -> Vec<RuleIdentity> {
+pub(crate) fn rule_identities(context: &impl ParseContext, name: &FullName) -> Vec<RuleIdentity> {
     owned_rules(context, name)
         .into_iter()
         .map(|rule| rule.identity().clone())
         .collect()
+}
+
+pub(crate) fn ownership_test_layer(base: &FrozenBaseContext) -> SchemaFileContext {
+    statements::layer(base, std::path::Path::new("ownership.sql"))
 }

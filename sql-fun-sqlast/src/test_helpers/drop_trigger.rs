@@ -3,7 +3,7 @@ use crate::{
     ast::{Dialect, Statement},
     parse_statements,
     sem::AnalysisError,
-    test_helpers::{owned_triggers, statements},
+    test_helpers::{owned_triggers, ownership_test_layer, statements},
 };
 
 use crate::{
@@ -37,5 +37,5 @@ pub(crate) fn apply(
 }
 pub(crate) fn active_count(context: &FrozenBaseContext) -> usize {
     let target = FullName::with_schema("public", "item_view");
-    owned_triggers(context, &target).len()
+    owned_triggers(&ownership_test_layer(context), &target).len()
 }

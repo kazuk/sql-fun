@@ -2200,7 +2200,11 @@ mod test_rule_lifecycle {
         );
         assert!(parent.rule(&identity).is_some());
         assert_eq!(
-            test_helpers::owned_rules(&parent, identity.target().unwrap()).len(),
+            test_helpers::owned_rules(
+                &test_helpers::ownership_test_layer(&parent),
+                identity.target().unwrap()
+            )
+            .len(),
             2
         );
         assert!(sibling.rule(&identity).is_some());
@@ -2360,7 +2364,10 @@ mod test_trigger_lifecycle {
         let target = FullName::with_schema("public", "items");
         let sibling = test_helpers::trigger_layer(&root);
         assert!(test_helpers::trigger_apply("CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN (missing IS NULL) EXECUTE FUNCTION audit_fn()", test_helpers::trigger_layer(&root)).is_ok_and(|pair| matches!(pair.ast(), crate::sem::SemAst::UnresolvedStatement) && !pair.context().problems().is_empty()));
-        assert!(crate::test_helpers::trigger_names(&root, &target).is_empty());
+        assert!(
+            crate::test_helpers::trigger_names(&test_helpers::ownership_test_layer(&root), &target)
+                .is_empty()
+        );
         assert!(crate::test_helpers::trigger_names(&sibling, &target).is_empty());
         assert!(
             test_helpers::trigger_apply(

@@ -67,7 +67,7 @@ impl SchemaFileContext {
             .catalog
             .store_table(destination.full_name(), &definition);
         updates.commit(&mut self.inner.catalog);
-        self.table_available(destination.full_name(), definition.id())?;
+        self.resolve_pending_sqlite_foreign_keys(destination.full_name(), definition.id())?;
         Ok(())
     }
 }

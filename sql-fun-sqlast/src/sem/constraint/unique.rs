@@ -10,6 +10,7 @@ use crate::{
     sem::{AnalysisError, CreateIndex, ImplicitChange, IndexId},
 };
 
+/// Analyzed table-level unique constraint.
 #[derive(Debug, Clone)]
 pub struct UniqueConstraint {
     name: ConstraintName,
@@ -77,6 +78,7 @@ impl UniqueConstraint {
             inline: false,
         }
     }
+    /// Constraint name, or an empty string for an unnamed constraint.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -124,6 +126,7 @@ impl UniqueConstraint {
         }
     }
 
+    /// Returns the implicit index creation for this unique constraint.
     pub fn implicit_changes(
         &self,
         table: &TableName,

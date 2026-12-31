@@ -64,6 +64,7 @@ impl<'a> InlineForeignKey<'a> {
     }
 }
 
+/// Analyzed table-level foreign key constraint.
 #[derive(Debug, Clone)]
 pub struct ForeignKeyConstraint {
     name: ConstraintName,
@@ -481,10 +482,12 @@ impl ForeignKeyConstraint {
         self.target_table.relation(context)
     }
 
+    /// Constraint name, or an empty string for an unnamed constraint.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Returns the implicit catalog changes for this constraint. Foreign keys create no implicit objects.
     pub const fn implicit_changes(&self) -> Result<Vec<ImplicitChange>, AnalysisError> {
         Ok(Vec::new())
     }

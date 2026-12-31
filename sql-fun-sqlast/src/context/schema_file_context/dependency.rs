@@ -2705,17 +2705,6 @@ mod test_index_operator_classes {
 }
 
 impl SchemaFileContext {
-    pub(super) fn table_available(
-        &mut self,
-        name: &FullName,
-        id: TableId,
-    ) -> Result<(), AnalysisError> {
-        if self.dialect() == Dialect::sqlite() {
-            self.resolve_pending_sqlite_foreign_keys(name, id)?;
-        }
-        Ok(())
-    }
-
     pub(super) fn register_new_foreign_keys(&mut self, table: &Table, previous: Option<&Table>) {
         for foreign_key in table.new_table_foreign_keys(previous) {
             self.register_foreign_key(
@@ -2740,6 +2729,9 @@ impl SchemaFileContext {
         name: &FullName,
         parent: TableId,
     ) -> Result<(), AnalysisError> {
+        if self.dialect() != Dialect::sqlite() {
+            return Ok(());
+        }
         let name = name.sqlite_identity();
         let Some(pending) = self
             .inner

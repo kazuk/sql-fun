@@ -129,10 +129,12 @@ impl CreateTextSearchConfiguration {
         let target = resolve_target(syntax, context);
         let name = target.as_ref().ok().cloned();
         let (sources, validation) = analyze_sources(syntax, context);
-        let applicability = target.and_then(|target| {
-            let (parser, mappings) = validation?;
-            finish_definition(&target, context, parser, mappings)
-        });
+        let applicability = match (target, validation) {
+            (Err(error), _) | (Ok(_), Err(error)) => Err(error),
+            (Ok(target), Ok((parser, mappings))) => {
+                finish_definition(&target, context, parser, mappings)
+            }
+        };
         let definition = match applicability {
             Ok(definition) => Ok(definition),
             Err((failure, problem)) => {
@@ -429,24 +431,20 @@ type ConfigurationInput = (TextSearchParserId, MappingState);
 type AnalyzedSource = (ConfigurationSource, Result<ConfigurationInput, Rejection>);
 
 fn analyze_parser_source(
-    requested: Vec<String>,
+    requested: &[String],
     location: Option<StringSpan>,
     context: &impl ParseContext,
 ) -> AnalyzedSource {
-    let parser = resolve_source(
-        &requested,
-        location,
-        context,
-        "text search parser",
-        |name| context.text_search_parser(name),
-    );
+    let parser = resolve_source(requested, location, context, "text search parser", |name| {
+        context.text_search_parser(name)
+    });
     let resolution = parser
         .as_ref()
         .map(|parser| parser.id())
         .map_err(|error| error.0);
     (
         ConfigurationSource::Parser(ConfigurationParser {
-            requested,
+            requested: requested.to_vec(),
             resolution,
         }),
         parser.map(|parser| (parser.id(), MappingState::default())),
@@ -454,12 +452,12 @@ fn analyze_parser_source(
 }
 
 fn analyze_copy_source(
-    requested: Vec<String>,
+    requested: &[String],
     location: Option<StringSpan>,
     context: &impl ParseContext,
 ) -> AnalyzedSource {
     let source = resolve_source(
-        &requested,
+        requested,
         location,
         context,
         "text search configuration",
@@ -471,7 +469,7 @@ fn analyze_copy_source(
         .map_err(|error| error.0);
     (
         ConfigurationSource::Copy(ConfigurationCopy {
-            requested,
+            requested: requested.to_vec(),
             resolution,
         }),
         source.map(|source| (source.parser(), source.mappings().clone())),
@@ -483,13 +481,13 @@ fn invalid_source(location: Option<StringSpan>) -> Rejection {
         .problem("specify PARSER or COPY, without mixing them", location)
 }
 
-fn identifier(option: &DeclarationOption) -> Option<Vec<String>> {
+fn identifier(option: &DeclarationOption) -> Option<&[String]> {
     if option.is_array() {
         return None;
     }
     match option.value()? {
-        DeclarationOptionValue::Name(name) => Some(name.parts().to_vec()),
-        DeclarationOptionValue::Literal(Literal::String(name)) => Some(vec![name.to_string()]),
+        DeclarationOptionValue::Name(name) => Some(name.parts()),
+        DeclarationOptionValue::Literal(Literal::String(name)) => Some(std::slice::from_ref(name)),
         _ => None,
     }
 }

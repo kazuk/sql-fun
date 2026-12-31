@@ -62,6 +62,10 @@ impl Renderer {
                 include_str!("templates/text_search_mappings.hbs"),
             ),
             (
+                "text_search_parsers",
+                include_str!("templates/text_search_parsers.hbs"),
+            ),
+            (
                 "text_search_configurations",
                 include_str!("templates/text_search_configurations.hbs"),
             ),

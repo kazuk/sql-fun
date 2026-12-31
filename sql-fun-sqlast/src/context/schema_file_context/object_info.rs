@@ -8,7 +8,7 @@ use crate::{
         AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
         SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TypeInfoRead, ViewInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -439,9 +439,12 @@ impl SchemaFileContext {
             OwnershipIdentity::TextSearchDictionary(id) => Some(
                 DependentTextSearchDictionary::registration(*id, DependencyKind::ExtensionMember),
             ),
-            OwnershipIdentity::TextSearchParser(id) => Some(
-                DependentTextSearchParser::registration(*id, DependencyKind::ExtensionMember),
-            ),
+            OwnershipIdentity::TextSearchParser(id) => {
+                Some(DependentTextSearchParser::registration(
+                    self.text_search_parser_by_id(*id)?,
+                    DependencyKind::ExtensionMember,
+                ))
+            }
             OwnershipIdentity::TextSearchTemplate(id) => Some(
                 DependentTextSearchTemplate::registration(*id, DependencyKind::ExtensionMember),
             ),

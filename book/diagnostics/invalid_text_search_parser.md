@@ -13,15 +13,13 @@ callback options is missing, unknown, or invalid.
 
 ## What analysis knows and does not know
 
-Analysis checks the exact callback argument and result types in the selected
-catalog. A callback omitted from that catalog can still exist on the
-database server. Analysis resolves callbacks without running them.
+Analysis retains callback names as identifiers. PostgreSQL checks callback
+existence and signatures when it executes the declaration.
 
 ## How to address it
 
-Choose an unused parser name in an existing schema and supply the four
-required callbacks. Verify that every callback name resolves to a function
-with the required signature. See the
+Choose an unused parser name in an existing schema and supply identifiers for
+the four required callbacks. See the
 [text search parser declaration rules](../sql-analysis/statements.md#postgresql-text-search-parsers).
 
 ## Example

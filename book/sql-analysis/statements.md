@@ -504,38 +504,24 @@ Query SQL rendering for template declarations is unsupported.
 
 Schema analysis registers valid `CREATE TEXT SEARCH PARSER` declarations from
 project schemas and extension scripts. An unqualified declaration uses the
-first existing schema in the active search path. Unqualified callback names
-and parser membership targets use the active search path, excluding temporary
-schemas. A qualified name selects the named schema.
+first existing schema in the active search path. Unqualified parser membership
+targets use the active search path, excluding temporary schemas. A qualified
+parser name selects the named schema.
+Builtin parsers are available alongside parsers declared in schema scripts.
 
-| Option | Exact argument types | Result type |
-| --- | --- | --- |
-| `START` | `internal, integer` | `internal` |
-| `GETTOKEN` | `internal, internal, internal` | `internal` |
-| `END` | `internal` | `void` |
-| `LEXTYPES` | `internal` | `internal` |
-| `HEADLINE` (optional) | `internal, internal, tsquery` | `internal` |
-
-The bundled PostgreSQL catalogs do not currently include standard parser
-callbacks such as `pg_catalog.prsd_start`, so declarations using them are
-rejected ([#2108](https://github.com/kazuk/sql-fun/issues/2108)).
-
-Every occurrence of a repeated option must resolve with the required signature.
-The last occurrence supplies the callback. Analysis resolves callbacks from
-their declarations without executing them. A rejected declaration leaves the
-catalog unchanged and reports
+The required callback options are `START`, `GETTOKEN`, `END`, and
+`LEXTYPES`. `HEADLINE` is optional. sql-fun retains these callback names
+as written. PostgreSQL checks the callback functions and their signatures
+when it executes the statement. For repeated options, each value must name
+an identifier and the last supplies the callback. A rejected declaration
+leaves the catalog unchanged and reports
 [invalid_text_search_parser](../diagnostics/invalid_text_search_parser.md).
 
 `ALTER EXTENSION ... ADD TEXT SEARCH PARSER` attaches an existing parser.
 `ALTER EXTENSION ... DROP TEXT SEARCH PARSER` detaches it while preserving
-its definition and callback dependencies. See
-[DROP EXTENSION](statements/drop-extension.md) for removal behavior.
+its definition. See [DROP EXTENSION](statements/drop-extension.md) for
+removal behavior.
 
-The shipped catalog omits builtin parser definitions and callbacks such as
-`pg_catalog.prsd_start`. These objects are unavailable to lookup in the
-shipped catalog ([#1541](https://github.com/kazuk/sql-fun/issues/1541)).
-`DROP FUNCTION` analysis does not yet check parser dependents
-([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
 Query SQL rendering for parser declarations is unsupported.
 
 ## PostgreSQL text search configurations
@@ -552,11 +538,16 @@ CREATE TEXT SEARCH CONFIGURATION public.custom (COPY = pg_catalog.english);
 ALTER EXTENSION my_extension ADD TEXT SEARCH CONFIGURATION public.custom;
 ```
 
-You can repeat `COPY` or repeat `PARSER` within a declaration. The last
-value takes effect. Every `COPY` source must exist. Mixing the two options
-is invalid. The copy remains available if
-the source is later removed. With `PARSER`, analysis checks identifier syntax
-only. It does not verify parser existence or track parser dependencies.
+You can repeat `COPY` or repeat `PARSER` within a declaration. Every named
+source must exist and the last value takes effect. Mixing the two options
+is invalid. A qualified parser name selects the named schema. Unqualified
+parser names use the active search path, excluding temporary schemas.
+
+A configuration depends on its parser. `COPY` inherits that parser and
+remains available if the source configuration is removed. If an extension
+owns the parser, dropping that extension with `RESTRICT` rejects removal
+when a configuration outside the extension depends on the parser.
+`CASCADE` removes those configurations, including copies.
 Analysis does not evaluate full-text function arguments or reproduce text
 search execution.
 

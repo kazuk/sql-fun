@@ -1,0 +1,3 @@
+{{#each this}}
+CREATE TEXT SEARCH PARSER {{ident schema}}.{{ident name}} (START = {{sql start}}, GETTOKEN = {{sql gettoken}}, END = {{sql end}}, LEXTYPES = {{sql lextypes}}{{#if headline}}, HEADLINE = {{sql headline}}{{/if}});
+{{/each}}

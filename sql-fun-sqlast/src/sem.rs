@@ -232,7 +232,7 @@ pub use self::{
     },
     create_table_as::CreateTableAs,
     create_text_search_configuration::{
-        ConfigurationCopy, ConfigurationSource, CreateTextSearchConfiguration,
+        ConfigurationCopy, ConfigurationParser, ConfigurationSource, CreateTextSearchConfiguration,
         TextSearchConfigurationDefinition, TextSearchConfigurationFailure,
         TextSearchConfigurationId,
     },

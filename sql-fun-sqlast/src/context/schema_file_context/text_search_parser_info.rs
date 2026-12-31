@@ -36,18 +36,13 @@ impl TextSearchParserInfoRead for SchemaCatalog {
 
 impl TextSearchParserInfoWrite for SchemaFileContext {
     fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
-        let parser = TextSearchParser::from_definition(definition, &self);
+        let mut parser = TextSearchParser::from_definition(definition, &self);
+        parser.protect_snapshot(self.inner.builtin_snapshot);
         let name = parser.name();
         self.inner.catalog.text_search_parsers.insert(&parser);
-        // Keep exact routine bindings in the analysis graph. PostgreSQL omits
-        // physical rows for pinned objects, but routine identities here carry
-        // no pinning metadata. Removing a parser never follows its prerequisites.
-        let action = DependentTextSearchParser::registration(parser.id(), DependencyKind::Normal);
+        let action = DependentTextSearchParser::registration(&parser, DependencyKind::Normal);
         for callback in parser.callbacks() {
-            self.register_dependency(
-                DependencyIdentity::Routine(Arc::new(callback.clone())),
-                action.clone(),
-            );
+            self.register_dependency(DependencyIdentity::opaque(callback), action.clone());
         }
         self.inner.catalog.register_namespace(name, action);
         self.record_extension_member(&OwnershipIdentity::text_search_parser(parser.id()));
@@ -56,24 +51,24 @@ impl TextSearchParserInfoWrite for SchemaFileContext {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentTextSearchParser(TextSearchParserId);
+pub(super) struct DependentTextSearchParser(TextSearchParserId, bool);
 
 impl DependentTextSearchParser {
     pub(super) fn registration(
-        id: TextSearchParserId,
+        parser: &TextSearchParser,
         kind: DependencyKind,
     ) -> DependencyRegistration {
         DependencyRegistration::new(
-            DependencyIdentity::text_search_parser(id),
+            DependencyIdentity::text_search_parser(parser.id()),
             kind,
-            Arc::new(Self(id)),
+            Arc::new(Self(parser.id(), parser.is_protected())),
         )
     }
 }
 
 impl CatalogDependent for DependentTextSearchParser {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        true
+        !self.1
     }
 
     fn remove(
@@ -106,7 +101,7 @@ mod tests {
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
-        sem::{OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure, TypeReference},
+        sem::{OwnershipIdentity, SemAst, TextSearchParserFailure, TypeReference},
         test_helpers,
         test_helpers::{TestParseContext, apply_ownership_sql},
     };
@@ -219,17 +214,14 @@ mod tests {
         let owner = test_helpers::extension_identity(&parent, "parsers");
         let old_targets = callback_targets(&parent, &name);
         let child = test_helpers::schema_creation_child(parent.clone());
-        let start = parent
-            .text_search_parser(&name)
-            .unwrap()
-            .callbacks()
-            .next()
-            .unwrap();
-        assert!(
-            start.arguments().unwrap()[1]
-                .as_ref()
+        assert_eq!(
+            parent
+                .text_search_parser(&name)
                 .unwrap()
-                .same_catalog_type(&PgBuiltInType::int4(), &child)
+                .callbacks()
+                .next()
+                .unwrap(),
+            &["parser_start"]
         );
 
         let child = test_helpers::apply(child, drop_sql)?;
@@ -242,7 +234,7 @@ mod tests {
             assert!(child.direct_dependencies(removed).is_empty());
             assert!(child.direct_dependents(removed).is_empty());
         }
-        assert_old_callbacks_survive(&child, &parent, &name, &parser, &old_targets);
+        assert_old_callbacks_survive(&child, &parent, &parser, &old_targets);
         let other_targets = callback_targets(&child, &other);
         assert_eq!(other_targets, callback_targets(&parent, &other));
         assert_callback_edges(&child, &other_parser, &other_targets);
@@ -277,7 +269,7 @@ mod tests {
             &DependencyIdentity::text_search_parser(replacement),
             &new_targets,
         );
-        assert_old_callbacks_survive(&child, &parent, &name, &parser, &old_targets);
+        assert_old_callbacks_survive(&child, &parent, &parser, &old_targets);
         assert_callback_edges(&child, &other_parser, &other_targets);
         assert_eq!(child.extension_membership(&member), None);
         assert!(child.text_search_parser(&other).is_some());
@@ -424,7 +416,7 @@ mod tests {
             .text_search_parser(name)
             .unwrap()
             .callbacks()
-            .map(|callback| DependencyIdentity::Routine(callback.clone().into()))
+            .map(|callback| DependencyIdentity::opaque(callback))
             .collect()
     }
 
@@ -452,15 +444,10 @@ mod tests {
     fn assert_old_callbacks_survive(
         catalog: &impl BaseParseContext,
         parent: &FrozenBaseContext,
-        name: &FullName,
         parser: &DependencyIdentity,
         old_targets: &[DependencyIdentity],
     ) {
-        for (target, routine) in old_targets
-            .iter()
-            .zip(parent.text_search_parser(name).unwrap().callbacks())
-        {
-            assert_same_routine(catalog, parent, routine);
+        for target in old_targets {
             assert_eq!(
                 catalog.dependency_targets(target),
                 parent.dependency_targets(target)
@@ -480,22 +467,6 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(catalog.direct_dependents(target), expected);
         }
-    }
-
-    fn assert_same_routine(
-        catalog: &impl BaseParseContext,
-        baseline: &FrozenBaseContext,
-        routine: &OwnershipIdentity,
-    ) {
-        let arguments = routine.arguments().unwrap();
-        let expected = baseline
-            .find_exact_function(routine.routine_name(), arguments)
-            .unwrap();
-        let actual = catalog
-            .find_exact_function(routine.routine_name(), arguments)
-            .unwrap();
-        assert_eq!(actual.name(), expected.name());
-        assert_eq!(actual.overload().ret_type(), expected.overload().ret_type());
     }
 
     fn assert_clean(context: &SchemaFileContext) {
@@ -550,8 +521,7 @@ mod tests {
                     &DependencyIdentity::text_search_parser(parser.id()),
                 );
                 for callback in parser.callbacks() {
-                    assert_same_routine(catalog, baseline, callback);
-                    let identity = DependencyIdentity::Routine(callback.clone().into());
+                    let identity = DependencyIdentity::opaque(callback);
                     assert_same_edges(catalog, baseline, &identity);
                 }
             }
@@ -588,10 +558,7 @@ mod tests {
             context,
             &format!(
                 "CREATE TEXT SEARCH PARSER invalid ({});",
-                OPTIONS.replace(
-                    "START = parser_start",
-                    "START = missing, START = parser_start"
-                )
+                OPTIONS.replace("START = parser_start", "START = 42, START = parser_start")
             ),
         )?;
         let SemAst::CreateTextSearchParser(statement) = result.ast() else {
@@ -599,9 +566,12 @@ mod tests {
         };
         assert_eq!(
             statement.applicability().as_ref().unwrap_err(),
-            &TextSearchParserFailure::MissingCallback
+            &TextSearchParserFailure::InvalidCallbackName
         );
-        assert!(statement.options()[1].resolved().is_some());
+        assert_eq!(
+            statement.options()[1].requested(),
+            Some(["parser_start".to_owned()].as_slice())
+        );
         let mut context = result.into_context();
         if suppress_diagnostics {
             assert_eq!(context.analysis_state_mut().take_problems().len(), 1);

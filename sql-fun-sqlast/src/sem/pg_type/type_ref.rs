@@ -1,7 +1,7 @@
 use crate::{
     ast::{Dialect, Name, TypeName},
     catalog_objects::Type,
-    context::{ParseContext, TypeId, TypeInfoRead, is_catalog_enum},
+    context::{BaseParseContext, ParseContext, TypeId, TypeInfoRead},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
@@ -1007,8 +1007,19 @@ impl TypeReference {
         self.is_array() != Some(true) && self.full_name().is_some_and(FullName::is_any_enum)
     }
 
-    pub(crate) fn is_catalog_enum(&self, context: &impl ParseContext) -> bool {
-        is_catalog_enum(context, self)
+    pub(crate) fn is_catalog_enum(&self, catalog: &impl BaseParseContext) -> bool {
+        let kind = match self {
+            Self::Bound(bound) => Some(
+                catalog
+                    .type_definition_impl(bound.id())
+                    .expect("bound type must have a catalog definition")
+                    .kind(),
+            ),
+            Self::Unresolved(written) => catalog.get_type(written.full_name()).map(Type::kind),
+            Self::Dynamic(owned) => Some(owned.type_definition().kind()),
+            Self::Failed(_) => None,
+        };
+        self.is_array() == Some(false) && kind == Some(TypeKind::Enum)
     }
 
     pub(crate) fn declared_category(&self, context: &impl ParseContext) -> Option<(char, bool)> {

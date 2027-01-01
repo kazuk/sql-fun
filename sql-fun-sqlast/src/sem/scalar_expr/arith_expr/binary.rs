@@ -10,10 +10,11 @@ use crate::sem::{
 use crate::sem::operators::BinaryCastCandidate;
 
 use crate::{
+    ast::Dialect,
     names::OperatorName,
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, OperatorDefinition,
-        SemScalarExpr, scalar_expr::arith_expr::ArithExpr,
+        SemScalarExpr, TypeReference, scalar_expr::arith_expr::ArithExpr,
     },
 };
 
@@ -63,8 +64,8 @@ impl ArithExpr {
     pub(super) fn binary_operand_type(
         context: &impl ParseContext,
         expr: &SemScalarExpr,
-    ) -> Option<crate::sem::TypeReference> {
-        if context.dialect() == crate::ast::Dialect::postgres() {
+    ) -> Option<TypeReference> {
+        if context.dialect() == Dialect::postgres() {
             expr.common_type_input()
         } else {
             expr.get_type()

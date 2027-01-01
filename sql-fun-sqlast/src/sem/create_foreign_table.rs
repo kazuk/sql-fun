@@ -12,14 +12,15 @@ use crate::{
     names::{AliasName, ColumnName, ConstraintName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnDefinition,
-        ColumnRename, Constraint, CreateSequence, Kind, ScalarAnalysisContext, SemScalarExpr,
-        SemanticVisitor, TablePartitionBound,
+        ColumnRename, Constraint, ConstraintNames, CreateSequence, Kind, ScalarAnalysisContext,
+        SemScalarExpr, SemanticVisitor, TablePartitionBound,
         create_table::{GeneratedSequences, InheritedDeclarations, Relation},
     },
 };
 use ::indexmap::IndexMap;
 use std::{
     borrow::Cow,
+    ops::Range,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -215,8 +216,8 @@ impl CreateForeignTable {
             partition: None,
             column_options: ForeignColumnOptions::default(),
         };
-        table.resolve_columns(ast, context, &mut failures)?;
-        table.resolve_checks(ast, context, &mut failures)?;
+        let inherited_checks = table.resolve_columns(ast, context, &mut failures)?;
+        table.resolve_checks(ast, context, &mut failures, inherited_checks)?;
         if !table.columns.declarations_can_apply() && failures.is_empty() {
             failures.push("invalid column or constraint".into());
         }
@@ -242,7 +243,7 @@ impl ForeignTableDefinition {
         ast: &ForeignTable,
         context: &mut impl ParseContext,
         failures: &mut Vec<String>,
-    ) -> Result<(), AnalysisError> {
+    ) -> Result<usize, AnalysisError> {
         let target = TableName::from(self.name.clone());
         let mut sequences = GeneratedSequences::default();
         let mut declared = ColumnCollection::default();
@@ -261,7 +262,7 @@ impl ForeignTableDefinition {
         for parent in ast.parents() {
             failures.extend(self.copy_source(context, parent, None, &mut inherited, &overrides)?);
         }
-        self.checks.finish_inheritance();
+        let inherited_checks = self.checks.items.len();
         for element in ast.elements() {
             if let Some(like) = element.like_clause() {
                 failures.extend(self.copy_source(
@@ -303,7 +304,7 @@ impl ForeignTableDefinition {
         failures.extend(sequences.foreign_name_conflict(context, &self.name)?);
         self.sequences = sequences.into_foreign_sequences(self.id);
         self.inherited = InheritedDeclarations::from_columns(&inherited, &declared);
-        for check in self.checks.items.iter().take(self.checks.inherited) {
+        for check in self.checks.items.iter().take(inherited_checks) {
             self.inherited
                 .inherit_check(&ConstraintName::from(check.name()));
         }
@@ -311,7 +312,7 @@ impl ForeignTableDefinition {
         self.columns = inherited;
         self.resolve_column_constraints(ast, context, &target, failures)?;
         self.resolve_not_null(ast, &target, failures);
-        Ok(())
+        Ok(inherited_checks)
     }
     fn resolve_column_constraints(
         &mut self,
@@ -426,6 +427,7 @@ impl ForeignTableDefinition {
         ast: &ForeignTable,
         context: &mut impl ParseContext,
         failures: &mut Vec<String>,
+        inherited_checks: usize,
     ) -> Result<(), AnalysisError> {
         let target = TableName::from(self.name.clone());
         let scope = ScalarAnalysisContext::declared_columns(
@@ -433,7 +435,7 @@ impl ForeignTableDefinition {
             &target,
             None,
         );
-        self.checks.finish_copies();
+        let copied_checks = self.checks.items.len();
         for element in ast.elements() {
             if let Some(constraint) = element.constraint() {
                 if !constraint.is_check() {
@@ -451,32 +453,25 @@ impl ForeignTableDefinition {
                 }
             }
         }
-        self.bind_expressions(context, failures, None)?;
-        Ok(())
-    }
-
-    fn bind_expressions(
-        &mut self,
-        context: &mut impl ParseContext,
-        failures: &mut Vec<String>,
-        rename: Option<&ColumnRename>,
-    ) -> Result<(), AnalysisError> {
-        let local_checks = bind_foreign_expressions(
+        let mut report = |_: &mut _, problem: ForeignAlterProblem| {
+            failures.push(problem.to_string());
+            Ok(())
+        };
+        bind_foreign_expressions(
             self.id,
             &self.name,
             &mut self.columns,
             &mut self.checks,
             context,
-            rename,
-            &mut |_, problem| {
-                failures.push(problem.to_string());
-                Ok(())
-            },
+            None,
+            &mut report,
         )?;
-        for name in local_checks {
-            self.inherited.release_check(&name);
-        }
-        Ok(())
+        self.checks.merge_and_validate(
+            inherited_checks..copied_checks,
+            &mut self.inherited,
+            context,
+            &mut report,
+        )
     }
 }
 
@@ -488,7 +483,7 @@ pub(crate) fn bind_foreign_expressions<C: ParseContext>(
     context: &mut C,
     rename: Option<&ColumnRename>,
     report: &mut impl FnMut(&mut C, ForeignAlterProblem) -> Result<(), AnalysisError>,
-) -> Result<Vec<ConstraintName>, AnalysisError> {
+) -> Result<(), AnalysisError> {
     let mut row = DestinationRow::new(id, name, columns, rename);
     for check in &mut checks.items {
         check.bind_foreign_row();
@@ -505,8 +500,7 @@ pub(crate) fn bind_foreign_expressions<C: ParseContext>(
             report(context, ForeignAlterProblem::expression())?;
         }
     }
-    validate_generated_columns(columns, context, report)?;
-    checks.merge_and_validate(context, report)
+    validate_generated_columns(columns, context, report)
 }
 
 fn validate_generated_columns<C: ParseContext>(
@@ -852,8 +846,6 @@ impl<C: ParseContext> SemanticVisitor for GenerationScope<'_, C> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ForeignChecks {
     items: Vec<CheckConstraint>,
-    inherited: usize,
-    copied: usize,
 }
 impl ForeignChecks {
     pub(crate) fn as_slice(&self) -> &[CheckConstraint] {
@@ -898,13 +890,6 @@ impl ForeignChecks {
         Ok(())
     }
 
-    const fn finish_inheritance(&mut self) {
-        self.inherited = self.items.len();
-    }
-    const fn finish_copies(&mut self) {
-        self.copied = self.items.len();
-    }
-
     fn copy_from(
         &mut self,
         source: &ColumnCollection,
@@ -931,50 +916,47 @@ impl ForeignChecks {
             );
         }
     }
-    fn merge_and_validate<C: ParseContext>(
+    /// The LIKE copies separate the inherited prefix from explicit declarations.
+    /// Pass an empty prefix when validating checks on an existing table.
+    pub(crate) fn merge_and_validate<C: ParseContext>(
         &mut self,
+        like_copies: Range<usize>,
+        origins: &mut InheritedDeclarations,
         context: &mut C,
         report: &mut impl FnMut(&mut C, ForeignAlterProblem) -> Result<(), AnalysisError>,
-    ) -> Result<Vec<ConstraintName>, AnalysisError> {
-        let inherited = std::mem::take(&mut self.inherited);
-        let copied = std::mem::take(&mut self.copied);
-        let mut names = IndexMap::new();
+    ) -> Result<(), AnalysisError> {
+        let mut names = ConstraintNames::default();
         let mut duplicates = Vec::new();
-        let mut local_checks = Vec::new();
         for index in 0..self.items.len() {
             let check = &self.items[index];
             if !check.can_apply() {
                 report(context, ForeignAlterProblem::invalid_check(index + 1))?;
                 continue;
             }
-            if check.name().is_empty() {
-                continue;
-            }
-            let name = ConstraintName::from(check.name());
-            let Some((first, has_local)) = names.get_mut(&name) else {
-                names.insert(name, (index, false));
+            let Some(first) = names.reserve_at(check.name(), index) else {
                 continue;
             };
-            let merges_local = index >= copied && !*has_local && !check.no_inherit();
-            if *first >= inherited
-                || !(index < inherited || merges_local)
-                || !self.items[*first].same_inherited_check(check)
-            {
-                self.items[index].disallow();
-                report(context, ForeignAlterProblem::conflicting_check(index + 1))?;
-                continue;
+            if first < like_copies.start && self.items[first].same_inherited_check(check) {
+                if index < like_copies.start {
+                    duplicates.push(index);
+                    continue;
+                }
+                if index >= like_copies.end
+                    && !check.no_inherit()
+                    && origins.release_check(&ConstraintName::from(check.name()))
+                {
+                    self.items.swap(first, index);
+                    duplicates.push(index);
+                    continue;
+                }
             }
-            if merges_local {
-                *has_local = true;
-                self.items.swap(*first, index);
-                local_checks.push(name);
-            }
-            duplicates.push(index);
+            self.items[index].disallow();
+            report(context, ForeignAlterProblem::conflicting_check(index + 1))?;
         }
         for index in duplicates.into_iter().rev() {
             self.items.remove(index);
         }
-        Ok(local_checks)
+        Ok(())
     }
 }
 

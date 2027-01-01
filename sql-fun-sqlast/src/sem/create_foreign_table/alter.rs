@@ -1498,9 +1498,6 @@ impl ForeignChecks {
         for index in (0..self.items.len()).rev() {
             if ForeignColumnUses::in_expression(self.items[index].expression(), id, names)? {
                 self.items.remove(index);
-                if index < self.inherited {
-                    self.inherited -= 1;
-                }
             }
         }
         Ok(())

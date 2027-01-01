@@ -1313,16 +1313,7 @@ impl StatementNode {
                 AlterFunction::try_from_with_tokens(set_schema, tokens).map(Self::alter_function)
             }
             Some(syn::ObjectType::ObjectType) => {
-                let object = required(set_schema.get_object().as_inner(), "set_schema.object")?;
-                Ok(Self::alter_relation(AlterRelation {
-                    name: Name::try_from(object.as_list().get_items())?,
-                    kind: AlterRelationKind::CompositeType,
-                    commands: vec![AlterCommand::SetSchema(Name::local(
-                        &set_schema.get_newschema(),
-                    ))],
-                    if_exists: false,
-                    only: false,
-                }))
+                AlterRelation::from_type_set_schema(set_schema).map(Self::alter_relation)
             }
             Some(syn::ObjectType::ObjectProcedure) => {
                 AlterProcedure::try_from_with_tokens(set_schema, tokens).map(Self::alter_procedure)

@@ -748,26 +748,27 @@ impl TypeInfoWrite for SchemaFileContext {
 
     fn move_type_to_schema(
         &mut self,
-        old: &FullName,
+        id: TypeId,
         new: &FullName,
         array_destination: Option<&FullName>,
     ) -> Result<(), AnalysisError> {
-        let Some(mut definition) = self.get_type_impl(old).cloned() else {
-            return AnalysisError::raise_unexpected_none("validated type schema move");
-        };
+        let (old, definition) = self
+            .type_declaration_impl(id)
+            .expect("validated type schema move identity");
+        let old = old.clone();
+        let mut definition = definition.clone();
         definition.extend_applied_alter_locations(
             self.get_source_path_with_span()
                 .map_or(&[], std::slice::from_ref),
         );
 
         let catalog = &mut self.inner.catalog;
-        let id = definition.id();
         let kind = if definition.is_domain() {
             ObjectKind::DOMAIN
         } else {
             ObjectKind::TYPE
         };
-        catalog.types.rekey(old, new)?;
+        catalog.types.rekey(&old, new)?;
         if definition.is_composite_type() {
             catalog.renamed_relations.insert(old.clone());
             catalog.renamed_relations.remove(new);
@@ -776,8 +777,8 @@ impl TypeInfoWrite for SchemaFileContext {
                 .insert(&new.to_string(), Kind::composite_type());
         }
         catalog.types.store_definition(new, definition);
-        catalog.move_type_namespace(old, new, id, array_destination);
-        catalog.rename_extension_member(kind, old, new);
+        catalog.move_type_namespace(&old, new, id, array_destination);
+        catalog.rename_extension_member(kind, &old, new);
         Ok(())
     }
 

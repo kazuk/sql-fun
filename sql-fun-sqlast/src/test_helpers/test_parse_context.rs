@@ -29,7 +29,7 @@ use crate::{
         SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
         TextSearchParserDeletion, TextSearchTemplateDeletion, TransformCatalog,
         TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
-        TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
+        TypeId, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyLayer,
             DependencyRegistration,
@@ -1190,6 +1190,15 @@ impl TypeInfoWrite for TestParseContext {
     }
 
     fn insert_shell_or_base_type(&mut self, _name: &FullName, _definition: &TypeDefinition) {
+        todo!()
+    }
+
+    fn move_type_to_schema(
+        &mut self,
+        _id: TypeId,
+        _new: &FullName,
+        _array_destination: Option<&FullName>,
+    ) -> Result<(), AnalysisError> {
         todo!()
     }
 

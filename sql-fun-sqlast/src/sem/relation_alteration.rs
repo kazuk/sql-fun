@@ -12,7 +12,8 @@ use crate::{
     },
     catalog_objects::{TablespaceMember, View},
     context::{
-        AlterTableApplicationError, ParseContext, SchemaFileContext, dependency::DependencyIdentity,
+        AlterTableApplicationError, ParseContext, SchemaFileContext, TypeId,
+        dependency::DependencyIdentity,
     },
     names::{FullName, LocalName, SchemaName, TableName},
     sem::{
@@ -510,8 +511,19 @@ pub struct TypeRename {
     requested_source: FullName,
     resolved_source: Option<FullName>,
     requested_destination: FullName,
-    destination: Result<FullName, &'static str>,
-    schema_move: bool,
+    outcome: Result<(FullName, TypeNameChange), &'static str>,
+}
+
+#[derive(Debug, Clone)]
+enum TypeNameChange {
+    Rename,
+    SameSchema,
+    Move(TypeSchemaMove),
+}
+
+#[derive(Debug, Clone)]
+struct TypeSchemaMove {
+    id: TypeId,
     array_destination: Option<FullName>,
 }
 
@@ -528,7 +540,10 @@ impl TypeRename {
 
     /// The catalog destination when the change can be applied.
     pub fn destination(&self) -> Option<&FullName> {
-        self.destination.as_ref().ok()
+        self.outcome
+            .as_ref()
+            .ok()
+            .map(|(destination, _)| destination)
     }
 
     /// The destination as written in the statement.
@@ -538,22 +553,24 @@ impl TypeRename {
 
     /// The reason this change cannot be applied.
     pub fn rejection(&self) -> Option<&str> {
-        self.destination.as_ref().err().copied()
+        self.outcome.as_ref().err().copied()
     }
 
     pub(super) fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
-        if let (Some(source), Some(destination)) = (self.resolved_source(), self.destination()) {
-            if !self.schema_move {
-                context.rename_type(source, destination)?;
-            } else if source != destination {
-                context.move_type_to_schema(
-                    source,
-                    destination,
-                    self.array_destination.as_ref(),
-                )?;
+        match &self.outcome {
+            Ok((destination, TypeNameChange::Rename)) => {
+                let source = self
+                    .resolved_source()
+                    .expect("validated type rename source");
+                context.rename_type(source, destination)
             }
+            Ok((destination, TypeNameChange::Move(change))) => context.move_type_to_schema(
+                change.id,
+                destination,
+                change.array_destination.as_ref(),
+            ),
+            Ok((_, TypeNameChange::SameSchema)) | Err(_) => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -1065,9 +1082,7 @@ impl RelationAlteration {
                 requested_source: requested,
                 resolved_source: source,
                 requested_destination: target,
-                destination,
-                schema_move: false,
-                array_destination: None,
+                outcome: destination.map(|name| (name, TypeNameChange::Rename)),
             })));
         }
         if matches!(ast.kind(), AstAlterRelationKind::Table) {
@@ -1094,28 +1109,22 @@ impl RelationAlteration {
                 None
             }
         });
-        let result = resolved_source
+        let outcome = resolved_source
             .as_ref()
             .map_or(Err("type does not exist"), |old| {
                 Self::resolve_type_schema_move(old, &requested_destination, context)
             });
-        let (destination, array_destination) = match result {
-            Ok((name, array)) => (Ok(name), array),
-            Err(reason) => {
-                context.report_analysis_problem(AnalysisProblem::query_analysis(
-                    ::sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
-                    reason,
-                ))?;
-                (Err(reason), None)
-            }
-        };
+        if let Err(reason) = outcome {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                ::sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
+                reason,
+            ))?;
+        }
         Ok(SemAst::RenameType(TypeRename {
             requested_source,
             resolved_source,
             requested_destination,
-            destination,
-            schema_move: true,
-            array_destination,
+            outcome,
         }))
     }
 
@@ -1123,7 +1132,7 @@ impl RelationAlteration {
         old: &FullName,
         target: &FullName,
         context: &impl ParseContext,
-    ) -> Result<(FullName, Option<FullName>), &'static str> {
+    ) -> Result<(FullName, TypeNameChange), &'static str> {
         let definition = context
             .get_type_impl(old)
             .ok_or("cannot move a generated array type directly")?;
@@ -1136,7 +1145,7 @@ impl RelationAlteration {
         let schema = SchemaName::from(target.name().as_str());
         let new = old.replace_schema(&schema);
         if &new == old {
-            return Ok((new, None));
+            return Ok((new, TypeNameChange::SameSchema));
         }
         if schema.is_pg_temp_or_toast() || old.schema().is_some_and(SchemaName::is_pg_temp_or_toast)
         {
@@ -1159,7 +1168,13 @@ impl RelationAlteration {
         if array.as_ref().is_some_and(occupied) {
             return Err("type move generated array destination already exists");
         }
-        Ok((new, array))
+        Ok((
+            new,
+            TypeNameChange::Move(TypeSchemaMove {
+                id: definition.id(),
+                array_destination: array,
+            }),
+        ))
     }
 
     fn resolve_type_rename(

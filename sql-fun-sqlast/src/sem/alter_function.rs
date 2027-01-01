@@ -142,8 +142,9 @@ impl AlterFunction {
         };
         let source = identity.routine_name();
         if let Some(schema) = ast.schema() {
-            let destination = source.replace_schema(&SchemaName::from(schema.as_str()));
-            let problem = match OwnershipIdentity::routine_schema_problem(schema, context) {
+            let schema = SchemaName::from(schema.as_str());
+            let destination = source.replace_schema(&schema);
+            let problem = match OwnershipIdentity::routine_schema_problem(&schema, context) {
                 None if &destination != source => {
                     identity.routine_destination_problem(&destination, context)
                 }

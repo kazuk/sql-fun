@@ -123,7 +123,7 @@ pub enum ProcedureAction {
     /// New local name.
     Rename(String),
     /// Destination namespace.
-    SetSchema(String),
+    SetSchema(SchemaName),
     /// Add an automatic extension dependency.
     AddDependency(String),
     /// Remove the automatic dependency on this extension.
@@ -155,7 +155,7 @@ impl ProcedureAction {
         Self::Rename(name.to_owned())
     }
     fn set_schema(name: &str) -> Self {
-        Self::SetSchema(name.to_owned())
+        Self::SetSchema(SchemaName::from(name))
     }
     fn add_dependency(name: &str) -> Self {
         Self::AddDependency(name.to_owned())
@@ -211,9 +211,7 @@ impl ProcedureAction {
     fn destination(&self, name: &FullName) -> Option<FullName> {
         match self {
             Self::Rename(local) => Some(name.replace_local_name(local)),
-            Self::SetSchema(schema) => {
-                Some(name.replace_schema(&SchemaName::from(schema.as_str())))
-            }
+            Self::SetSchema(schema) => Some(name.replace_schema(schema)),
             _ => None,
         }
     }

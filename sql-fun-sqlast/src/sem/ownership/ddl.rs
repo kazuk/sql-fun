@@ -413,9 +413,10 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
 
 impl OwnershipIdentity {
     pub(crate) fn routine_schema_problem(
-        schema: &str,
+        schema: &SchemaName,
         context: &impl ParseContext,
     ) -> Option<AnalysisProblem> {
+        let schema = schema.as_str();
         if context.schema_definition(schema).is_some() {
             return None;
         }

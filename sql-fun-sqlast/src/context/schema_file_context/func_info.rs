@@ -319,10 +319,7 @@ impl FunctionInfoWrite for SchemaFileContext {
             if source.schema() != destination.schema() {
                 self.inner
                     .catalog
-                    .move_schema_routine(identity.clone().into(), target.clone())?;
-                self.inner
-                    .catalog
-                    .register_routine_dependencies(target, &definition)?;
+                    .move_schema_routine(identity.clone().into(), target)?;
             } else {
                 self.inner
                     .catalog
@@ -443,7 +440,7 @@ mod test_alter_function_schema {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext,
+            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext, ViewInfoRead,
             dependency::DependencyIdentity,
         },
         names::FullName,
@@ -454,12 +451,17 @@ mod test_alter_function_schema {
     #[test]
     fn moves_namespace_dependency_and_preserves_frozen_parent() -> testresult::TestResult {
         let mut context = ownership_context();
-        for sql in ["CREATE SCHEMA src", "CREATE SCHEMA dst"] {
+        for sql in [
+            "CREATE SCHEMA src",
+            "CREATE SCHEMA dst",
+            "CREATE TYPE public.move_result AS ENUM ('one')",
+        ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         context.enter_extension_script("move_probe", Some("src"));
         for sql in [
-            "CREATE FUNCTION src.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
+            "CREATE FUNCTION src.f(integer) RETURNS public.move_result LANGUAGE sql AS 'SELECT NULL'",
+            "CREATE VIEW public.move_consumer AS SELECT src.f(1) AS value",
             "ALTER FUNCTION src.f(integer) OWNER TO alice",
             "ALTER FUNCTION src.f(integer) STABLE PARALLEL SAFE",
         ] {
@@ -482,22 +484,63 @@ mod test_alter_function_schema {
         assert!(parent.exact_routine_definition(&destination).is_none());
         let before = parent.exact_routine_definition(&source).unwrap();
         let moved = child.exact_routine_definition(&destination).unwrap();
+        let before_binding = &parent.routine_definitions(source.routine_name())[0];
+        let moved_binding = &child.routine_definitions(destination.routine_name())[0];
+        let routine_id = before_binding
+            .overloads()
+            .iter()
+            .next()
+            .unwrap()
+            .routine_id()
+            .unwrap();
+        assert_eq!(
+            moved_binding
+                .overloads()
+                .iter()
+                .next()
+                .unwrap()
+                .routine_id(),
+            Some(routine_id)
+        );
+        assert_eq!(
+            parent.routine_identity_by_id(routine_id),
+            Some(source.clone())
+        );
+        assert_eq!(
+            child.routine_identity_by_id(routine_id),
+            Some(destination.clone())
+        );
         assert_eq!(parent.extension_membership(&source), Some("move_probe"));
         assert_eq!(child.extension_membership(&source), None);
         assert_eq!(child.extension_membership(&destination), Some("move_probe"));
         assert_eq!(moved.owner(), before.owner());
         assert_eq!(moved.parallel_safety(), before.parallel_safety());
         assert_eq!(moved.volatility(), before.volatility());
-        assert!(
-            child
-                .dependency_targets(&DependencyIdentity::routine(&source.into()))
-                .is_empty()
-        );
-        let extension = child.extension_membership_id(&destination).unwrap();
-        let targets = child.dependency_targets(&DependencyIdentity::routine(&destination.into()));
-        assert!(targets.contains(&DependencyIdentity::Schema("dst".into())));
-        assert!(!targets.contains(&DependencyIdentity::Schema("src".into())));
-        assert!(targets.contains(&DependencyIdentity::Extension(extension)));
+        let old_routine = DependencyIdentity::routine(&source.into());
+        let new_routine = DependencyIdentity::routine(&destination.into());
+        let old_schema = DependencyIdentity::Schema("src".into());
+        let new_schema = DependencyIdentity::Schema("dst".into());
+        assert!(child.dependency_targets(&old_routine).is_empty());
+        let before_targets = parent.dependency_targets(&old_routine);
+        let targets = child.dependency_targets(&new_routine);
+        assert!(before_targets.contains(&old_schema));
+        assert!(targets.contains(&new_schema));
+        assert!(!targets.contains(&old_schema));
+        assert_eq!(targets.len(), before_targets.len());
+        for target in before_targets
+            .iter()
+            .filter(|target| **target != old_schema)
+        {
+            assert!(targets.contains(target));
+        }
+
+        let view_name = FullName::with_schema("public", "move_consumer");
+        let view = parent.get_view_impl(&view_name).unwrap().id();
+        assert_eq!(child.get_view_impl(&view_name).unwrap().id(), view);
+        let consumer = DependencyIdentity::View(view);
+        assert!(parent.dependency_targets(&consumer).contains(&old_routine));
+        assert!(child.dependency_targets(&consumer).contains(&new_routine));
+        assert!(!child.dependency_targets(&consumer).contains(&old_routine));
         Ok(())
     }
 
@@ -637,8 +680,15 @@ impl SchemaCatalog {
         let original = DependencyIdentity::routine(&from);
         let destination = DependencyIdentity::Routine(to.clone().into());
         self.rekey_dependency_target(&original, &destination);
-        // Removal actions capture the dependent identity. Rebuild them with
-        // the new key while retaining each edge's original dependency kind.
+        let source_schema = from
+            .routine_name()
+            .schema()
+            .map(|schema| DependencyIdentity::Schema(schema.as_str().to_owned()));
+        if let Some(schema) = source_schema {
+            self.unregister_dependency(&schema, &original);
+        }
+        // Outgoing edges store both the name-based key and the removal action
+        // that uses it. Retain their targets and kinds while rekeying the routine.
         for target in self.dependency_targets(&original).to_vec() {
             let Some(edge) = self
                 .registered_dependents(&target)
@@ -651,6 +701,10 @@ impl SchemaCatalog {
             self.unregister_dependency(&target, &original);
             self.register_dependency(target, registration);
         }
+        self.register_namespace(
+            to.routine_name(),
+            DependentRoutine::registration(to.clone(), DependencyKind::normal()),
+        );
         self.move_extension_member(from.as_ref().clone(), to);
         Ok(())
     }

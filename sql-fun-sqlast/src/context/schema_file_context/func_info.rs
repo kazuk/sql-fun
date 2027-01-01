@@ -311,10 +311,24 @@ impl FunctionInfoWrite for SchemaFileContext {
             );
         };
         if let Some(destination) = statement.destination() {
-            self.inner
-                .catalog
-                .functions
-                .move_binding(identity, &identity.with_name(destination))?;
+            let source = identity.routine_name();
+            if source == destination {
+                return Ok(self);
+            }
+            let target = identity.with_name(destination);
+            if source.schema() != destination.schema() {
+                self.inner
+                    .catalog
+                    .move_schema_routine(identity.clone().into(), target.clone())?;
+                self.inner
+                    .catalog
+                    .register_routine_dependencies(target, &definition)?;
+            } else {
+                self.inner
+                    .catalog
+                    .functions
+                    .move_binding(identity, &target)?;
+            }
             self.move_function_view_rows(identity.routine_name(), destination, &definition);
             definition.move_routine(destination);
         } else {
@@ -419,6 +433,106 @@ impl FunctionInfoWrite for SchemaFileContext {
             self.record_extension_member(&member);
         }
         self.apply_function_view_rows(create_function, preserves_rows)
+    }
+}
+
+#[cfg(test)]
+mod test_alter_function_schema {
+    use std::path::Path;
+
+    use crate::{
+        ast::ObjectKind,
+        context::{
+            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext,
+            dependency::DependencyIdentity,
+        },
+        names::FullName,
+        sem::{OwnershipIdentity, PgBuiltInType},
+        test_helpers::{apply_ownership_sql, ownership_context, schema_layer},
+    };
+
+    #[test]
+    fn moves_namespace_dependency_and_preserves_frozen_parent() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in ["CREATE SCHEMA src", "CREATE SCHEMA dst"] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        context.enter_extension_script("move_probe", Some("src"));
+        for sql in [
+            "CREATE FUNCTION src.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
+            "ALTER FUNCTION src.f(integer) OWNER TO alice",
+            "ALTER FUNCTION src.f(integer) STABLE PARALLEL SAFE",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let source = OwnershipIdentity::with_arguments(
+            ObjectKind::FUNCTION,
+            &FullName::with_schema("src", "f"),
+            &[Some(PgBuiltInType::int4())],
+        );
+        let destination = source.with_name(&FullName::with_schema("dst", "f"));
+        let parent = context.freeze();
+        let child = apply_ownership_sql(
+            schema_layer(Path::new("move.sql"), &parent),
+            "ALTER FUNCTION src.f SET SCHEMA dst",
+        )?
+        .into_context();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.exact_routine_definition(&source).is_none());
+        assert!(parent.exact_routine_definition(&destination).is_none());
+        let before = parent.exact_routine_definition(&source).unwrap();
+        let moved = child.exact_routine_definition(&destination).unwrap();
+        assert_eq!(parent.extension_membership(&source), Some("move_probe"));
+        assert_eq!(child.extension_membership(&source), None);
+        assert_eq!(child.extension_membership(&destination), Some("move_probe"));
+        assert_eq!(moved.owner(), before.owner());
+        assert_eq!(moved.parallel_safety(), before.parallel_safety());
+        assert_eq!(moved.volatility(), before.volatility());
+        assert!(
+            child
+                .dependency_targets(&DependencyIdentity::routine(&source.into()))
+                .is_empty()
+        );
+        let extension = child.extension_membership_id(&destination).unwrap();
+        let targets = child.dependency_targets(&DependencyIdentity::routine(&destination.into()));
+        assert!(targets.contains(&DependencyIdentity::Schema("dst".into())));
+        assert!(!targets.contains(&DependencyIdentity::Schema("src".into())));
+        assert!(targets.contains(&DependencyIdentity::Extension(extension)));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case("missing", "ownership_target_not_found")]
+    #[case("dst", "conflicting_creation")]
+    fn rejected_move_preserves_both_definitions(
+        #[case] schema: &str,
+        #[case] diagnostic: &str,
+    ) -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE SCHEMA src",
+            "CREATE SCHEMA dst",
+            "CREATE FUNCTION src.f() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+            "CREATE FUNCTION dst.f() RETURNS text LANGUAGE sql AS 'SELECT ''x'''",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let result = apply_ownership_sql(
+            context,
+            &format!("ALTER FUNCTION src.f() SET SCHEMA {schema}"),
+        )?;
+        let context = result.context();
+        assert_eq!(context.problems().len(), 1);
+        assert_eq!(context.problems()[0].code(), diagnostic);
+        for name in ["src", "dst"] {
+            let key = OwnershipIdentity::with_arguments(
+                ObjectKind::FUNCTION,
+                &FullName::with_schema(name, "f"),
+                &[],
+            );
+            assert!(context.exact_routine_definition(&key).is_some());
+        }
+        Ok(())
     }
 }
 

@@ -1031,6 +1031,10 @@ impl SqlEmit for AlterFunction {
             writer.sql(" RENAME TO ");
             return writer.ident(name);
         }
+        if let Some(schema) = &self.schema {
+            writer.sql(" SET SCHEMA ");
+            return writer.ident(schema);
+        }
         for option in &self.options {
             writer.sql(" ");
             option.emit(writer)?;
@@ -1054,6 +1058,8 @@ mod test_alter_function_emit {
     #[case("f()", r#""f"()"#, "STABLE PARALLEL SAFE")]
     #[case("f(bool)", r#""f"("bool")"#, "PARALLEL UNSAFE VOLATILE")]
     #[case("f()", r#""f"()"#, r#"RENAME TO "New Name""#)]
+    #[case(r#""My.Schema".f"#, r#""My.Schema"."f""#, r#"SET SCHEMA "New Schema""#)]
+    #[case("f()", r#""f"()"#, r#"SET SCHEMA "public""#)]
     fn preserves_function_identity_and_mode(
         #[case] target: &str,
         #[case] rendered_target: &str,

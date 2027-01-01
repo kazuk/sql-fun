@@ -1309,6 +1309,9 @@ impl StatementNode {
                     only: false,
                 }))
             }
+            Some(syn::ObjectType::ObjectFunction) => {
+                AlterFunction::try_from_with_tokens(set_schema, tokens).map(Self::alter_function)
+            }
             Some(syn::ObjectType::ObjectProcedure) => {
                 AlterProcedure::try_from_with_tokens(set_schema, tokens).map(Self::alter_procedure)
             }
@@ -1675,6 +1678,27 @@ impl TryFromWithTokens<&syn::RenameStmt> for AlterFunction {
         Ok(Self {
             target: ObjectTarget::try_from_object_with_args(&signature, tokens)?,
             rename: Some(rename.get_newname()),
+            schema: None,
+            options: Vec::new(),
+        })
+    }
+}
+
+impl TryFromWithTokens<&syn::AlterObjectSchemaStmt> for AlterFunction {
+    type Error = AnalysisError;
+
+    fn try_from_with_tokens(
+        schema: &syn::AlterObjectSchemaStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        let signature = required(
+            schema.get_object().as_object_with_args().as_inner(),
+            "function target",
+        )?;
+        Ok(Self {
+            target: ObjectTarget::try_from_object_with_args(&signature, tokens)?,
+            rename: None,
+            schema: Some(schema.get_newschema()),
             options: Vec::new(),
         })
     }
@@ -1711,6 +1735,7 @@ impl TryFromWithTokens<&syn::AlterFunctionStmt> for AlterFunction {
         Ok(Self {
             target: ObjectTarget::try_from_object_with_args(&target, tokens)?,
             rename: None,
+            schema: None,
             options,
         })
     }

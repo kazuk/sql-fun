@@ -2404,6 +2404,7 @@ impl ProcedureChange {
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct AlterFunction {
     rename: Option<String>,
+    schema: Option<String>,
     target: ObjectTarget,
     options: Vec<ddl::FunctionOption>,
 }

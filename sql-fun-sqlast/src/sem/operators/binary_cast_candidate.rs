@@ -4,7 +4,7 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, CastContext, CommonType,
         OperatorDefinition, OperatorIdentity, ParseContext, SemScalarExpr, TypeReference,
-        overload_rank::{OverloadRank, declared_category, filter_unknown_position},
+        overload_rank::{OverloadRank, UnknownArgumentPreference},
         type_system::SimpleInferContext,
     },
 };
@@ -135,7 +135,7 @@ impl BinaryCastCandidate {
                     .ok()?;
             }
         }
-        let substitution = inference.get_inference_result(context).ok()?;
+        let substitution = inference.get_inference_result().ok()?;
         let mut left = overload.left_arg_type().clone();
         let mut right = overload.right_arg_type().clone();
         let mut result = overload.get_return_type().clone();
@@ -186,7 +186,7 @@ impl BinaryCastCandidate {
             return candidates;
         }
         let unknown = CommonType::unknown();
-        let mut keep = vec![true; candidates.len()];
+        let mut filters = Vec::new();
         for (index, source) in [left, right].into_iter().enumerate() {
             if source != &unknown {
                 continue;
@@ -195,20 +195,34 @@ impl BinaryCastCandidate {
                 .iter()
                 .map(|entry| {
                     if let Some(target) = &entry.unknown_targets[index] {
-                        declared_category(context, target)
+                        target.declared_category(context)
                     } else {
                         None
                     }
                 })
                 .collect();
-            if filter_unknown_position(&facts, &mut keep).is_none() {
-                keep.fill(true);
+            let Some(preference) = UnknownArgumentPreference::select(&facts) else {
+                // PostgreSQL skips category filtering when a category cannot be
+                // determined. The same-known-type step still gets a chance.
+                filters.clear();
                 break;
-            }
+            };
+            filters.push((index, preference));
         }
-        if keep.contains(&true) {
-            let mut flags = keep.into_iter();
-            candidates.retain(|_| flags.next().unwrap_or_default());
+        let accepts = |candidate: &Self| {
+            filters.iter().all(|(index, preference)| {
+                let fact = if let Some(target) = &candidate.unknown_targets[*index] {
+                    target.declared_category(context)
+                } else {
+                    None
+                };
+                preference.accepts(fact)
+            })
+        };
+        // Preferences come from the original tied set. If their intersection
+        // is empty, PostgreSQL keeps that set for the final tie-break.
+        if !filters.is_empty() && candidates.iter().any(&accepts) {
+            candidates.retain(accepts);
         }
         if candidates.len() > 1
             && let Some(index) = Self::same_known_type_candidate(context, &candidates, left, right)
@@ -225,19 +239,19 @@ impl BinaryCastCandidate {
         right: &TypeReference,
     ) -> Option<usize> {
         let unknown = CommonType::unknown();
-        let (known, unknown_on_left) = match (left == &unknown, right == &unknown) {
-            (true, false) => (right, true),
-            (false, true) => (left, false),
+        let known = match (left == &unknown, right == &unknown) {
+            (true, false) => right,
+            (false, true) => left,
             _ => return None,
         };
         let known = known.domain_base_type(context)?;
         let mut compatible = candidates.iter().enumerate().filter(|(_, candidate)| {
-            let target = if unknown_on_left {
-                candidate.operator.left_arg_type()
-            } else {
-                candidate.operator.right_arg_type()
-            };
-            known.implicit_match_context(target, context).is_some()
+            [
+                candidate.operator.left_arg_type(),
+                candidate.operator.right_arg_type(),
+            ]
+            .into_iter()
+            .all(|target| known.implicit_match_context(target, context).is_some())
         });
         let (index, _) = compatible.next()?;
         if compatible.next().is_none() {

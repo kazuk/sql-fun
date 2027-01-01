@@ -1,11 +1,11 @@
 use crate::{
     ast::{Dialect, Name, TypeName},
     catalog_objects::Type,
-    context::{ParseContext, TypeId, TypeInfoRead},
+    context::{ParseContext, TypeId, TypeInfoRead, is_catalog_enum},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
-        ColumnCollection as SemColumnCollection, CommonType, TypeKind,
+        ColumnCollection as SemColumnCollection, CommonType, PgBuiltInType, TypeKind,
         cast_resolution::CastResolution,
         definition::Catalog,
         pg_type::{
@@ -1007,17 +1007,16 @@ impl TypeReference {
         self.is_array() != Some(true) && self.full_name().is_some_and(FullName::is_any_enum)
     }
 
-    pub(crate) fn is_catalog_enum(&self, context: &impl TypeInfoRead) -> bool {
-        self.is_array() == Some(false)
-            && match self {
-                Self::Bound(bound) => context.type_definition_impl(bound.id()).map(Type::kind),
-                Self::Unresolved(written) => {
-                    context.get_type_impl(written.full_name()).map(Type::kind)
-                }
-                Self::Dynamic(owned) => Some(owned.type_definition().kind()),
-                Self::Failed(_) => None,
-            }
-            .is_some_and(|kind| kind == TypeKind::Enum)
+    pub(crate) fn is_catalog_enum(&self, context: &impl ParseContext) -> bool {
+        is_catalog_enum(context, self)
+    }
+
+    pub(crate) fn declared_category(&self, context: &impl ParseContext) -> Option<(char, bool)> {
+        if self.same_catalog_type(&PgBuiltInType::text(), context) {
+            Some(('S', true))
+        } else {
+            CommonType::category(context, self).ok()
+        }
     }
 
     /// type is just `anyrange`

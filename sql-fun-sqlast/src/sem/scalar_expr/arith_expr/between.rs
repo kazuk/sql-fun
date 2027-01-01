@@ -16,23 +16,13 @@ impl ArithExpr {
     ) -> Result<SemScalarExpr, AnalysisError> {
         // Match PostgreSQL's transformAExprBetween. In particular, the negative
         // predicate binds </> independently of the positive predicate's >=/<=.
-        let forward = Self::between_comparisons(context, value, start, end, negated)?;
-        let reverse = Self::between_comparisons(context, value, end, start, negated)?;
+        let forward = Self::ordinary_between(context, value, start, end, negated)?;
+        let reverse = Self::ordinary_between(context, value, end, start, negated)?;
         Ok(if negated {
             SemScalarExpr::logical_and(&[forward, reverse])
         } else {
             SemScalarExpr::logical_or(&[forward, reverse])
         })
-    }
-
-    fn between_comparisons(
-        context: &mut impl ParseContext,
-        value: &SemScalarExpr,
-        start: &SemScalarExpr,
-        end: &SemScalarExpr,
-        negated: bool,
-    ) -> Result<SemScalarExpr, AnalysisError> {
-        Self::bound_comparisons(context, (value, start), (value, end), negated)
     }
 
     pub(crate) fn ordinary_between(

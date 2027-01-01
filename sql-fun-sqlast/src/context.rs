@@ -40,6 +40,8 @@ mod type_hint;
 mod type_info;
 mod view_info;
 
+pub(crate) use self::type_info::is_catalog_enum;
+
 #[cfg(test)]
 pub(crate) use self::{rule_info::DependentRule, trigger_info::DependentTrigger};
 

@@ -36,6 +36,23 @@ impl TryFrom<syn::ObjectType> for AstAlterRelationKind {
     }
 }
 
+impl AlterRelation {
+    pub(super) fn from_type_set_schema(
+        value: &syn::AlterObjectSchemaStmt,
+    ) -> Result<Self, AnalysisError> {
+        let object = required(value.get_object().as_inner(), "set_schema.object")?;
+        Ok(Self {
+            name: Name::try_from(object.as_list().get_items())?,
+            kind: AstAlterRelationKind::CompositeType,
+            commands: vec![AstAlterCommand::SetSchema(Name::local(
+                &value.get_newschema(),
+            ))],
+            if_exists: false,
+            only: false,
+        })
+    }
+}
+
 impl TryFromWithTokens<&syn::RenameStmt> for AlterRelation {
     type Error = AnalysisError;
     fn try_from_with_tokens(

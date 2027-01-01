@@ -137,6 +137,18 @@ where
         ))
     }
 
+    /// Move a validated type and its optional generated array into another schema.
+    fn move_type_to_schema(
+        &mut self,
+        _old: &FullName,
+        _new: &FullName,
+        _array_destination: Option<&FullName>,
+    ) -> Result<(), AnalysisError> {
+        Err(AnalysisError::unexpected_input_error(
+            "type schema move requires a writable schema catalog",
+        ))
+    }
+
     /// register enum type
     fn insert_create_enum(&mut self, name: &FullName, create_enum_type: &CreateEnum);
 }

@@ -163,9 +163,14 @@ also accepts domains.
 Existing casts remain associated with the renamed declaration. A new type
 created under the retired name does not inherit those casts.
 
-PostgreSQL accepts `ALTER TYPE ... SET SCHEMA`, but sql-fun can stop analysis
-before applying the schema move
-([#1919](https://github.com/kazuk/sql-fun/issues/1919)).
+In PostgreSQL schema analysis, `ALTER TYPE name SET SCHEMA target_schema`
+moves a type to an existing schema. Unqualified source names follow the
+search path. The type and its generated array retain their local catalog names,
+and existing references follow both to the destination. A move to the current
+schema succeeds without changing the catalog. A name conflict for either
+binding prevents the entire move. To move a generated array or a relation's
+row type, move its owning type or relation. An incomplete shell cannot move.
+PostgreSQL prohibits moves into or out of temporary and TOAST schemas.
 
 For enums, `ALTER TYPE ... ADD VALUE` appends a label or inserts it next to
 the label specified by `BEFORE` or `AFTER`. `RENAME VALUE` replaces a label

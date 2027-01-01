@@ -1,7 +1,7 @@
 #[cfg(feature = "sqlite")]
 use crate::ast::Dialect;
 use crate::{
-    context::{BaseParseContext, ConflictInfoRead, SchemaFileContext, SearchPathWrite},
+    context::{BaseParseContext, ConflictInfoRead, SchemaFileContext},
     names::{FullName, SchemaName},
     sem::{CatalogNameLookup, ParseContext, conflict_masters::lookup_collation},
     test_helpers,
@@ -15,7 +15,7 @@ fn child_lookup_uses_current_path_and_freeze_preserves_it() {
     let mut parent = fixture.context();
     parent.set_search_path(&[SchemaName::from("first")]);
     let args = parent.get_args().clone();
-    let metadata = parent.metadata().clone();
+    let metadata = parent.as_catalog().metadata().clone();
     let frozen = parent.freeze();
     let mut child = SchemaFileContext::new(
         std::path::Path::new("selected.sql"),
@@ -94,7 +94,7 @@ fn active_sqlite_dialect_does_not_use_frozen_postgres_namespace() {
         std::path::Path::new("sqlite.sql"),
         &frozen,
         &args,
-        sqlite.metadata(),
+        sqlite.as_catalog().metadata(),
     );
     assert!(
         child

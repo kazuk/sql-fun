@@ -70,12 +70,6 @@ fn full_name(key: &mut String, name: &FullName) {
 
 pub(in crate::context) trait Definition<K>: Clone {
     type Deletion: Clone + std::fmt::Debug;
-    fn inherited_deletion<'a>(
-        _base: &'a FrozenBaseContext,
-        _key: &K,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        None
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &K) -> Option<&'a Self>;
 }
 
@@ -90,7 +84,14 @@ enum Slot<V, D> {
     Live(V),
     // A move or explicit cancellation without a retained definition.
     Masked,
-    Dropped(Box<V>, D),
+    Dropped(
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "retain the dropped definition locally")
+        )]
+        Box<V>,
+        D,
+    ),
 }
 
 impl<V, D> Slot<V, D> {
@@ -197,11 +198,11 @@ impl<K: ToString, V: Definition<K>, I> LayeredCatalogMap<K, V, I> {
         )
     }
 
+    #[cfg(test)]
     pub(in crate::context) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {
         match self.slots.get(&key.to_string()) {
             Some(Slot::Dropped(value, source)) => Some((value, source)),
-            Some(Slot::Live(_) | Slot::Masked) => None,
-            None => V::inherited_deletion(self.base.as_ref()?, key),
+            Some(Slot::Live(_) | Slot::Masked) | None => None,
         }
     }
 

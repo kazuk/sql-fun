@@ -274,7 +274,7 @@ impl QueryOrder {
 #[cfg(test)]
 mod ordering_operator_tests {
     use crate::{
-        context::SearchPathWrite,
+        context::ParseContext,
         sem::QueryNameResolution,
         test_helpers::{addition_context, operator_names_analyze as analyze},
     };

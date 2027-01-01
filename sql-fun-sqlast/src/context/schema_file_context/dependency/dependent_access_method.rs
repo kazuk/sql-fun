@@ -60,8 +60,7 @@ mod test_access_method_removal {
         ast::ObjectKind,
         context::{
             AccessMethodInfoRead, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
-            ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
-            ViewInfoRead,
+            ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
             dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{FullName, SchemaName},
@@ -169,18 +168,17 @@ mod test_access_method_removal {
 
         let old_handler = DependencyIdentity::opaque(&["heap_tableam_handler".into()]);
         let new_handler = DependencyIdentity::opaque(&["bthandler".into()]);
-        let removed = removed.freeze();
-        let inherited_removal = child(removed);
-        assert!(inherited_removal.access_method("Table Method").is_none());
-        let (dropped, deletion) = inherited_removal
+        let (dropped, deletion) = removed
             .inner
             .catalog
             .access_methods
             .deleted("Table Method")
-            .expect("inherited removal retains its tombstone");
+            .expect("removal retains its local tombstone");
         assert_eq!(dropped.kind(), AccessMethodKind::Table);
         assert_eq!(dropped.handler(), &["heap_tableam_handler"]);
         assert!(deletion.is_some());
+        let inherited_removal = child(removed.freeze());
+        assert!(inherited_removal.access_method("Table Method").is_none());
 
         for recreated in [
             apply(

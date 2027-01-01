@@ -484,7 +484,7 @@ mod tests {
             Path::new("operator-settings.sql"),
             &base,
             base.get_args(),
-            base.metadata(),
+            base.catalog().metadata(),
         );
         for sql in [
             "CREATE FUNCTION op(integer, integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",

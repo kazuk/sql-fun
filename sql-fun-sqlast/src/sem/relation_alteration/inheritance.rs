@@ -622,7 +622,7 @@ impl ChildPlan {
 mod tests {
     use crate::{
         context::{
-            ForeignTableInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
+            ForeignTableInfoRead, ParseContext, TableInfoRead,
             dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::ColumnName,
@@ -774,7 +774,7 @@ mod tests {
             std::path::Path::new("schema.sql"),
             &base,
             base.get_args(),
-            base.metadata(),
+            base.catalog().metadata(),
         );
         let context = schema_postgres(
             "CREATE FOREIGN DATA WRAPPER w; CREATE SERVER srv FOREIGN DATA WRAPPER w;

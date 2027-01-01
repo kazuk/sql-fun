@@ -1,16 +1,11 @@
 use crate::{
     ast::Dialect,
-    context::ObjectInfoRead,
+    context::{CatalogMetadataRead, ObjectInfoRead},
     names::{FullName, OperatorName, SchemaName},
-    sem::{SearchPathAssignment, SearchPathValue},
 };
 
 /// search path
-pub trait SearchPathRead {
-    /// SQL dialect used to expand the current search path.
-    #[doc(hidden)]
-    fn search_path_dialect(&self) -> Dialect;
-
+pub trait SearchPathRead: CatalogMetadataRead {
     /// get search path
     fn get_search_path(&self) -> &[SchemaName];
 
@@ -20,25 +15,6 @@ pub trait SearchPathRead {
     ///
     /// returns first item of current search path
     fn get_default_schema(&self) -> Option<SchemaName>;
-}
-
-/// Update the active analysis search path.
-pub trait SearchPathWrite: SearchPathRead + Sized {
-    /// Apply a SQL search path assignment to subsequent statements in the current context.
-    fn apply_search_path_assignment(mut self, assignment: &SearchPathAssignment) -> Self {
-        if !assignment.is_local()
-            && let SearchPathValue::Names(names) = assignment.value()
-            && !names.iter().any(|name| name == "$user")
-        {
-            // Each argument is one name, even when it contains commas.
-            let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
-            self.set_search_path(&path);
-        }
-        self
-    }
-
-    /// Replace the search path for subsequent statements.
-    fn set_search_path(&mut self, search_path: &[SchemaName]);
 }
 
 /// Look up an unqualified routine name in its effective search path.
@@ -111,7 +87,7 @@ pub(crate) fn search_schemas(
     context: &(impl SearchPathRead + ?Sized),
     temporary: bool,
 ) -> Vec<SchemaName> {
-    let postgres = context.search_path_dialect() == Dialect::postgres();
+    let postgres = Dialect::from(context.metadata()) == Dialect::postgres();
     let temp = SchemaName::from(if postgres { "pg_temp" } else { "temp" });
     let catalog = SchemaName::from("pg_catalog");
     let path = context.get_search_path();
@@ -151,7 +127,7 @@ pub(crate) fn operator_search_keys(
     let Some(full_name) = name.full_name() else {
         return Vec::new();
     };
-    if full_name.schema().is_some() || context.search_path_dialect() == Dialect::sqlite() {
+    if full_name.schema().is_some() || Dialect::from(context.metadata()) == Dialect::sqlite() {
         return vec![name.clone()];
     }
     search_schemas(context, false)

@@ -5,7 +5,6 @@ use crate::{
     ast::{StatementNode, TryFromWithTokens},
     context::{
         FrozenBaseContext, MutSourcePathWithSpan, ParseContext, RoleInfoWrite, SchemaFileContext,
-        SearchPathWrite,
     },
     names::{FullName, SchemaName},
     sem::{

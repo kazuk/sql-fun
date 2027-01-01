@@ -3,8 +3,8 @@ use crate::context::NamedCatalogKind;
 use crate::{
     catalog_objects::OperatorClass,
     context::{
-        ConflictInfoRead, DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess,
-        OperatorClassInfoRead, OperatorFamilyInfoRead,
+        CatalogLayerAccess, ConflictInfoRead, FrozenBaseContext, OperatorClassInfoRead,
+        OperatorFamilyInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
@@ -31,18 +31,7 @@ impl Definition<String> for OperatorClassBinding {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        OperatorClassInfoRead::frozen_operator_class_binding(base, FrozenCatalogAccess(()), key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        OperatorClassInfoRead::frozen_deleted_operator_class_binding(
-            base,
-            FrozenCatalogAccess(()),
-            key,
-        )
+        base.operator_class_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -52,7 +41,7 @@ impl IdentifiedDefinition<String> for OperatorClassBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        OperatorClassInfoRead::frozen_operator_class_key(base, FrozenCatalogAccess(()), id)
+        base.operator_class_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -299,21 +288,11 @@ impl OperatorClassCatalog {
 }
 
 impl OperatorClassCatalog {
-    pub(crate) fn frozen_operator_class_binding(
-        &self,
-        key: &String,
-    ) -> Option<&OperatorClassBinding> {
+    pub(crate) fn operator_class_binding(&self, key: &String) -> Option<&OperatorClassBinding> {
         self.map.get(key)
     }
 
-    pub(crate) fn frozen_deleted_operator_class_binding(
-        &self,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorClassBinding>> {
-        self.map.deleted(key)
-    }
-
-    pub(crate) fn frozen_operator_class_key(&self, id: OperatorClassId) -> Option<&String> {
+    pub(crate) fn operator_class_key(&self, id: OperatorClassId) -> Option<&String> {
         self.map.by_id(id).map(|(key, _)| key)
     }
 }

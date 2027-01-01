@@ -1,7 +1,7 @@
 use crate::{
     ast::{CreateTableMode, Dialect},
     catalog_objects::View,
-    context::{GetSourcePathWithSpan, SearchPathWrite, TableInfoRead},
+    context::{GetSourcePathWithSpan, ParseContext, TableInfoRead},
     names::{ColumnName, FullName, SchemaName, TableName},
     parse_statements,
     sem::{

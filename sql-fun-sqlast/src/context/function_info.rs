@@ -1,11 +1,9 @@
-#[cfg(test)]
-use crate::context::RoutineCatalog;
 use crate::{
     ast::ObjectKind,
     catalog_objects::Function,
     context::{
-        FrozenCatalogAccess, OwnershipInfoRead, ParseContext, RoutineCandidates, RoutineDeletion,
-        RoutineEntry, RoutineKey, SearchPathRead, TypeInfoRead,
+        CatalogLayerAccess, OwnershipInfoRead, ParseContext, RoutineCandidates, RoutineEntry,
+        RoutineKey, SearchPathRead, TypeInfoRead,
     },
     sem::{ExactFunction, SamplingMethodLookup, TypeReference, expand_search_path_inst},
 };
@@ -97,35 +95,23 @@ pub trait FunctionInfoRead: SearchPathRead + OwnershipInfoRead + TypeInfoRead {
     /// discovery is authorized here. Production acquisition is tracked by #895.
     fn lookup_sampling_method(&self, name: &FullName) -> SamplingMethodLookup;
 
-    #[cfg(test)]
     #[doc(hidden)]
-    fn test_routines(&self, access: FrozenCatalogAccess) -> Option<&RoutineCatalog>;
-
-    #[doc(hidden)]
-    fn frozen_routine_binding(
+    fn routine_binding(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         key: &RoutineKey,
     ) -> Option<&RoutineEntry>;
 
     #[doc(hidden)]
-    fn frozen_deleted_routine_binding(
+    fn routine_key(&self, access: CatalogLayerAccess, id: RoutineId) -> Option<&RoutineKey>;
+
+    #[doc(hidden)]
+    fn has_routine_binding(&self, access: CatalogLayerAccess, key: &RoutineKey) -> bool;
+
+    #[doc(hidden)]
+    fn routine_candidates(
         &self,
-        access: FrozenCatalogAccess,
-        key: &RoutineKey,
-    ) -> Option<(&RoutineEntry, &RoutineDeletion)>;
-
-    #[doc(hidden)]
-    fn frozen_routine_key(&self, access: FrozenCatalogAccess, id: RoutineId)
-    -> Option<&RoutineKey>;
-
-    #[doc(hidden)]
-    fn has_frozen_routine_binding(&self, access: FrozenCatalogAccess, key: &RoutineKey) -> bool;
-
-    #[doc(hidden)]
-    fn frozen_routine_candidates(
-        &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         name: &FullName,
     ) -> Option<RoutineCandidates<'_>>;
 

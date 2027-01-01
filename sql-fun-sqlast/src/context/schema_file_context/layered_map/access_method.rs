@@ -1,7 +1,7 @@
 use crate::{
     catalog_objects::AccessMethod,
     context::{
-        AccessMethodInfoRead, DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess,
+        AccessMethodInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{Definition, KeyOnly, LayeredCatalogMap},
     },
     sem::SourcePathWithSpan,
@@ -12,13 +12,6 @@ impl Definition<String> for AccessMethod {
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.access_method(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.frozen_deleted_access_method(FrozenCatalogAccess(()), key)
     }
 }
 
@@ -77,11 +70,4 @@ impl AccessMethodCatalog {
     }
 }
 
-impl AccessMethodCatalog {
-    pub(crate) fn frozen_deleted_access_method(
-        &self,
-        name: &String,
-    ) -> Option<DeletedCatalogBinding<'_, AccessMethod>> {
-        self.0.deleted(name)
-    }
-}
+impl AccessMethodCatalog {}

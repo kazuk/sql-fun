@@ -7,7 +7,7 @@ use crate::{
     test_helpers::{create_cache_context, project_with_database_name},
 };
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, SearchPathRead, TableInfoRead},
+    context::BaseParseContext,
     names::{FullName, SchemaName, TableName},
     sem::SemAst,
 };
@@ -42,10 +42,14 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
         )
         .await
         .unwrap();
-    assert_eq!(first.base_context().metadata().database_name(), None);
+    assert_eq!(
+        first.base_context().catalog().metadata().database_name(),
+        None
+    );
     assert!(
         first
             .base_context()
+            .catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .is_some()
     );
@@ -54,6 +58,7 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
     assert!(
         first
             .base_context()
+            .catalog()
             .get_table(&TableName::from(FullName::with_schema(
                 "app",
                 "long_application_table"
@@ -91,10 +96,10 @@ async fn new_analysis_uses_selected_environment_over_shared_normalized_catalog()
     let selection = project.selection("products", &[], &dump, &SchemaProject::hash(&dump));
     let schema = service.initialize(&selection).await.unwrap();
     let context = project.analysis_context_over(schema.base_context(), "products");
-    assert_eq!(context.metadata().name(), "products");
+    assert_eq!(context.as_catalog().metadata().name(), "products");
     assert_ne!(
-        context.metadata().name(),
-        schema.base_context().metadata().name()
+        context.as_catalog().metadata().name(),
+        schema.base_context().catalog().metadata().name()
     );
     let query = SemAst::from_ast(
         &::sql_fun_sqlast::parse_statements(
@@ -108,7 +113,7 @@ async fn new_analysis_uses_selected_environment_over_shared_normalized_catalog()
         &mut cache_context,
     )
     .unwrap();
-    assert_eq!(query.context().metadata().name(), "products");
+    assert_eq!(query.context().as_catalog().metadata().name(), "products");
     assert!(query.context().problems().is_empty());
 }
 
@@ -134,19 +139,22 @@ async fn shares_prefix_and_preserves_analysis_parameter_evidence() {
         second.analysis().base_context()
     ));
     assert!(std::ptr::eq(
-        first.base_context().metadata(),
-        second.base_context().metadata()
+        first.base_context().catalog().metadata(),
+        second.base_context().catalog().metadata()
     ));
     assert!(std::ptr::eq(
         first.base_context().get_args(),
         second.base_context().get_args()
     ));
-    assert_eq!(second.base_context().metadata().connector(), &None);
+    assert_eq!(
+        second.base_context().catalog().metadata().connector(),
+        &None
+    );
     assert_eq!(
         second
             .base_context()
             .get_args()
-            .postgres_search_path(second.base_context().metadata())
+            .postgres_search_path(second.base_context().catalog().metadata())
             .unwrap(),
         vec!["public"]
     );
@@ -154,6 +162,7 @@ async fn shares_prefix_and_preserves_analysis_parameter_evidence() {
     assert!(
         second
             .base_context()
+            .catalog()
             .get_table(&TableName::from(FullName::with_schema(
                 "public",
                 "app_table"
@@ -285,8 +294,20 @@ async fn different_dumps_share_extension_prefix_but_keep_separate_final_layers()
         &second.analysis().diagnostics()[1]
     ));
     let products_name = TableName::from(FullName::with_schema("public", "products"));
-    assert!(first.base_context().get_table(&products_name).is_some());
-    assert!(second.base_context().get_table(&products_name).is_none());
+    assert!(
+        first
+            .base_context()
+            .catalog()
+            .get_table(&products_name)
+            .is_some()
+    );
+    assert!(
+        second
+            .base_context()
+            .catalog()
+            .get_table(&products_name)
+            .is_none()
+    );
 }
 
 #[test]
@@ -354,6 +375,7 @@ async fn removed_file_does_not_change_an_already_read_snapshot() {
         SchemaCacheService::successful(&loaded.outcome)
             .unwrap()
             .base_context()
+            .catalog()
             .get_table(&table)
             .is_some()
     );
@@ -468,13 +490,17 @@ async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_fi
     } else {
         "builtin_probe"
     };
-    assert_eq!(base.get_search_path(), [SchemaName::from(replay_schema)]);
     assert_eq!(
-        base.get_table(&TableName::from(FullName::with_schema(
-            "builtin_probe",
-            "builtin_after_set"
-        )))
-        .is_some(),
+        base.catalog().get_search_path(),
+        [SchemaName::from(replay_schema)]
+    );
+    assert_eq!(
+        base.catalog()
+            .get_table(&TableName::from(FullName::with_schema(
+                "builtin_probe",
+                "builtin_after_set"
+            )))
+            .is_some(),
         depth >= 1,
     );
     for (index, (schema, name)) in [
@@ -486,7 +512,7 @@ async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_fi
     .enumerate()
     {
         let name = TableName::from(FullName::with_schema(schema, name));
-        assert_eq!(base.get_table(&name).is_some(), index < depth);
+        assert_eq!(base.catalog().get_table(&name).is_some(), index < depth);
     }
     // A nonexistent excluded file cannot have entered the path/hash-watch registry.
     let known = service.known_paths.lock().unwrap();

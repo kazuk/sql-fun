@@ -1,12 +1,9 @@
-#[cfg(test)]
-use crate::context::RoutineCatalog;
 use crate::{
     ast::ObjectKind,
     catalog_objects::{Function, Type},
     context::{
-        ExtensionInfoRead, FrozenCatalogAccess, FunctionInfoRead, FunctionInfoWrite,
-        OwnershipInfoRead, ParseContext, RoutineCandidates, RoutineDeletion, RoutineEntry,
-        RoutineId, RoutineKey,
+        CatalogLayerAccess, ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite,
+        OwnershipInfoRead, ParseContext, RoutineCandidates, RoutineEntry, RoutineId, RoutineKey,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyInfoRead, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -119,45 +116,28 @@ impl FunctionInfoRead for SchemaCatalog {
         SamplingMethodLookup::unavailable()
     }
 
-    #[cfg(test)]
-    fn test_routines(&self, _access: FrozenCatalogAccess) -> Option<&RoutineCatalog> {
-        Some(&self.functions)
-    }
-
-    fn frozen_routine_binding(
+    fn routine_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &RoutineKey,
     ) -> Option<&RoutineEntry> {
-        self.functions.frozen_routine_binding(key)
+        self.functions.routine_binding(key)
     }
 
-    fn frozen_deleted_routine_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &RoutineKey,
-    ) -> Option<(&RoutineEntry, &RoutineDeletion)> {
-        self.functions.frozen_deleted_routine_binding(key)
+    fn routine_key(&self, _access: CatalogLayerAccess, id: RoutineId) -> Option<&RoutineKey> {
+        self.functions.routine_key(id)
     }
 
-    fn frozen_routine_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: RoutineId,
-    ) -> Option<&RoutineKey> {
-        self.functions.frozen_routine_key(id)
-    }
-
-    fn has_frozen_routine_binding(&self, _access: FrozenCatalogAccess, key: &RoutineKey) -> bool {
+    fn has_routine_binding(&self, _access: CatalogLayerAccess, key: &RoutineKey) -> bool {
         self.functions.has_binding(key)
     }
 
-    fn frozen_routine_candidates(
+    fn routine_candidates(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         name: &FullName,
     ) -> Option<RoutineCandidates<'_>> {
-        Some(self.functions.frozen_candidates(name))
+        Some(self.functions.layer_candidates(name))
     }
 
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &Function)) {
@@ -1154,7 +1134,9 @@ mod test_drop_function {
 
     use crate::{
         ast::ObjectKind,
-        context::{FunctionInfoRead, MutSourcePathWithSpan, ParseContext, ViewInfoRead},
+        context::{
+            FunctionInfoRead, MutSourcePathWithSpan, OwnershipInfoRead, ParseContext, ViewInfoRead,
+        },
         names::FullName,
         sem::{OwnershipIdentity, PgBuiltInType, SemAst, SourcePathWithSpan, ViewDropCause},
         test_helpers,
@@ -1224,15 +1206,16 @@ mod test_drop_function {
         context.set_source_path_with_span(&drop_source);
         let result = apply_ownership_sql(context, "DROP FUNCTION public.f(integer) CASCADE")?;
         assert!(result.context().problems().is_empty());
-        let child = result.into_context().freeze();
+        let dropped = result.into_context();
         let (definition, ViewDropCause::Function(initiator), source) =
-            child.routines().unwrap().deleted(&identity).unwrap()
+            dropped.catalog().functions.deleted(&identity).unwrap()
         else {
             panic!("expected function deletion")
         };
         assert_eq!(source.unwrap().source_path(), cascade_path);
+        let child = dropped.retain_catalog();
         let grandchild = schema_layer(Path::new("next.sql"), &child);
-        assert!(grandchild.catalog().functions.deleted(&identity).is_some());
+        assert!(grandchild.exact_routine_definition(&identity).is_none());
         let (_, view_cause) = child.deleted_view(&view).unwrap();
         assert!(definition.source().is_some());
         assert_eq!(initiator.source().unwrap().source_path(), cascade_path);
@@ -1243,7 +1226,7 @@ mod test_drop_function {
         assert!(child.get_view_impl(&view).is_none());
         test_helpers::assert_view_sequence_cascade(&parent, &child, &view);
         assert!(parent.get_view_impl(&view).is_some());
-        assert!(parent.routines().unwrap().deleted(&identity).is_none());
+        assert!(parent.exact_routine_definition(&identity).is_some());
         assert!(
             child
                 .get_function_impl(&function)

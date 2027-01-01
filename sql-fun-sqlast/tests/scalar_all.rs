@@ -4,8 +4,6 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use ::sql_fun_sqlast::context::TypeInfoRead;
-
 use self::test_helpers::heavy;
 use ::sql_fun_sqlast::sem::PgBuiltInType;
 
@@ -37,6 +35,7 @@ fn typed_all_retains_boolean_and_binding(#[case] expression: &str) -> testresult
     assert!(
         analyzed
             .context()
+            .as_catalog()
             .same_catalog_type(column.col_type().as_ref().unwrap(), &PgBuiltInType::bool(),)
     );
     assert_eq!(column.is_not_null(), &None);

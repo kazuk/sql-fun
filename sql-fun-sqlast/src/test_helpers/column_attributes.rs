@@ -3,8 +3,8 @@ use crate::{
     ast::{CreateTableMode, GeneratedColumnMode},
     catalog_objects::Table,
     context::{
-        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _,
-        SchemaFileContext, SearchPathWrite, TableInfoRead, TableInfoWrite,
+        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext,
+        SchemaFileContext, TableInfoRead, TableInfoWrite,
     },
     names::{AliasName, ColumnName, FullName, SchemaName, TableName},
     sem::{
@@ -66,7 +66,7 @@ pub(crate) fn child(parent: FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("attributes.sql"),
         &parent,
         parent.get_args(),
-        parent.metadata(),
+        parent.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context

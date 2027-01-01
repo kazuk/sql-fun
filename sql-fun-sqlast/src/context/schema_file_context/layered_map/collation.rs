@@ -2,8 +2,7 @@
 use crate::{
     catalog_objects::{Collation, CollationId},
     context::{
-        CollationInfoRead, ConflictInfoRead, DeletedCatalogBinding, FrozenBaseContext,
-        FrozenCatalogAccess,
+        CatalogLayerAccess, CollationInfoRead, ConflictInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -21,13 +20,7 @@ pub struct CollationBinding {
 impl Definition<FullName> for CollationBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        CollationInfoRead::frozen_collation_binding(base, FrozenCatalogAccess(()), key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        CollationInfoRead::frozen_deleted_collation_binding(base, FrozenCatalogAccess(()), key)
+        base.collation_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -37,7 +30,7 @@ impl IdentifiedDefinition<FullName> for CollationBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        CollationInfoRead::frozen_collation_key(base, FrozenCatalogAccess(()), id)
+        base.collation_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -153,6 +146,8 @@ impl CollationCatalog {
 
 #[cfg(test)]
 mod removal_tests {
+    use crate::context::{CatalogLayerAccess, CollationInfoRead};
+
     use crate::{
         StringSpan,
         context::{ConflictInfoRead, MutSourcePathWithSpan, ParseContext},
@@ -171,6 +166,9 @@ mod removal_tests {
         let request = FullName::from_local_name("locale_probe");
         assert_eq!(layer.lookup_collation(&request).resolved_name(), Some(&key));
         layer.inner.catalog.collations.remove(&key, None);
+        let (removed, _) = layer.catalog().collations.0.deleted(&key).unwrap();
+        assert_eq!(&removed.definition, original);
+        let removed_id = removed.id;
         let frozen = child(layer.freeze()).freeze();
         assert!(frozen.collation_definition(&key).is_none());
         assert_eq!(
@@ -181,10 +179,11 @@ mod removal_tests {
             frozen.collation_definition(&other),
             parent.collation_definition(&other)
         );
-        let map = &frozen.collations().unwrap().0;
-        let (removed, _) = map.deleted(&key).unwrap();
-        assert_eq!(&removed.definition, original);
-        assert!(map.by_id(removed.id).is_none());
+        assert!(
+            frozen
+                .collation_key(CatalogLayerAccess(()), removed_id)
+                .is_none()
+        );
     }
 
     #[rstest::rstest]
@@ -198,18 +197,29 @@ mod removal_tests {
         .freeze();
         let key = FullName::with_schema("other", "c");
         let copy = FullName::with_schema("public", "c");
-        let before = &parent.collations().unwrap().0;
-        let binding = before.get(&key).unwrap();
+        let binding = parent
+            .collation_binding(CatalogLayerAccess(()), &key)
+            .unwrap();
         let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(17, 45));
         let mut layer = child(parent.clone());
         layer.set_source_path_with_span(&source);
         let removed = apply(layer, sql)?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
-        let frozen = child(removed.freeze()).freeze();
-        let map = &frozen.collations().unwrap().0;
+        let frozen = child(removed.retain_catalog()).freeze();
+        let map = &removed.catalog().collations.0;
         assert!(frozen.collation_definition(&key).is_none());
+        assert!(
+            frozen
+                .collation_key(CatalogLayerAccess(()), binding.id)
+                .is_none()
+        );
         let mut expected_copy = binding.definition.copy_as(&copy);
-        expected_copy.bind(before.get(&copy).unwrap().id);
+        expected_copy.bind(
+            parent
+                .collation_binding(CatalogLayerAccess(()), &copy)
+                .unwrap()
+                .id,
+        );
         assert_eq!(frozen.collation_definition(&copy), Some(&expected_copy));
         assert!(map.by_id(binding.id).is_none());
         let (retired, location) = map.deleted(&key).unwrap();
@@ -221,9 +231,8 @@ mod removal_tests {
         let recreated = apply(
             child(frozen.clone()),
             "CREATE SCHEMA IF NOT EXISTS other; CREATE COLLATION other.c (locale='POSIX')",
-        )?
-        .freeze();
-        let current = &recreated.collations().unwrap().0;
+        )?;
+        let current = &recreated.catalog().collations.0;
         let fresh = current.get(&key).unwrap();
         assert_ne!(fresh.id, binding.id);
         assert_ne!(fresh.definition, binding.definition);
@@ -231,7 +240,12 @@ mod removal_tests {
         assert!(current.by_id(binding.id).is_none());
         assert!(current.deleted(&key).is_none());
         assert!(map.deleted(&key).is_some());
-        assert_eq!(before.by_id(binding.id).unwrap().0, &key);
+        assert_eq!(
+            parent
+                .collation_key(CatalogLayerAccess(()), binding.id)
+                .unwrap(),
+            &key
+        );
         Ok(())
     }
 }
@@ -258,6 +272,8 @@ impl CollationCatalog {
 
 #[cfg(test)]
 mod rename_tests {
+    use crate::context::{CatalogLayerAccess, CollationInfoRead};
+
     use crate::{
         context::{ConflictInfoRead, ParseContext, schema_file_context::layered_map::RekeyError},
         names::FullName,
@@ -312,8 +328,10 @@ mod rename_tests {
         let moved = layer.freeze();
         let descendant = child(moved.clone()).freeze();
         for snapshot in [&moved, &descendant] {
-            let map = &snapshot.collations().unwrap().0;
-            let (key, binding) = map.by_id(id).unwrap();
+            let key = snapshot.collation_key(CatalogLayerAccess(()), id).unwrap();
+            let binding = snapshot
+                .collation_binding(CatalogLayerAccess(()), key)
+                .unwrap();
             assert_eq!(key, &new);
             assert_eq!(binding.definition.qualified_name(), new);
             assert_eq!(binding.definition, expected);
@@ -324,7 +342,7 @@ mod rename_tests {
             assert_eq!(snapshot.collation_definition(&old), Some(&original));
             assert!(snapshot.collation_definition(&new).is_none());
         }
-        assert!(parent.collations().unwrap().0.by_id(id).is_none());
+        assert!(parent.collation_key(CatalogLayerAccess(()), id).is_none());
     }
 
     #[test]
@@ -379,6 +397,8 @@ mod rename_tests {
 
 #[cfg(test)]
 mod schema_rename_integration {
+    use crate::context::{CatalogLayerAccess, CollationInfoRead};
+
     use crate::{
         ast::ObjectKind,
         context::{
@@ -401,8 +421,9 @@ mod schema_rename_integration {
         .freeze();
         let old = FullName::with_schema("other", "c");
         let new = FullName::with_schema("dst", "c");
-        let before = &parent.collations().unwrap().0;
-        let binding = before.get(&old).unwrap();
+        let binding = parent
+            .collation_binding(CatalogLayerAccess(()), &old)
+            .unwrap();
         let layer = apply(
             child(parent.clone()),
             "CREATE COLLATION other.local_copy FROM other.c",
@@ -417,13 +438,15 @@ mod schema_rename_integration {
             new
         );
         let frozen = child(moved.freeze()).freeze();
-        let map = &frozen.collations().unwrap().0;
         for (from, to, id) in [
             (&old, new.clone(), binding.id),
             (&local, FullName::with_schema("dst", "local_copy"), copy_id),
         ] {
             assert!(frozen.collation_definition(from).is_none());
-            let (key, value) = map.by_id(id).unwrap();
+            let key = frozen.collation_key(CatalogLayerAccess(()), id).unwrap();
+            let value = frozen
+                .collation_binding(CatalogLayerAccess(()), key)
+                .unwrap();
             assert_eq!(key, &to);
             assert_eq!(value.definition.qualified_name(), to);
             let mut expected = binding.definition.copy_as(&to);
@@ -437,8 +460,17 @@ mod schema_rename_integration {
             frozen.extension_membership(&OwnershipIdentity::named(ObjectKind::COLLATION, &new)),
             Some("bundle")
         );
-        assert_eq!(before.by_id(binding.id).unwrap().0, &old);
-        assert!(before.get(&new).is_none());
+        assert_eq!(
+            parent
+                .collation_key(CatalogLayerAccess(()), binding.id)
+                .unwrap(),
+            &old
+        );
+        assert!(
+            parent
+                .collation_binding(CatalogLayerAccess(()), &new)
+                .is_none()
+        );
         // Schema-side registrations move. Rebinding dependent names is tracked in #1828.
         let source = DependencyIdentity::Schema("other".into());
         let destination = DependencyIdentity::Schema("dst".into());
@@ -459,18 +491,11 @@ mod schema_rename_integration {
 }
 
 impl CollationCatalog {
-    pub(crate) fn frozen_collation_binding(&self, key: &FullName) -> Option<&CollationBinding> {
+    pub(crate) fn collation_binding(&self, key: &FullName) -> Option<&CollationBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn frozen_deleted_collation_binding(
-        &self,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, CollationBinding>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_collation_key(&self, id: CollationId) -> Option<&FullName> {
+    pub(crate) fn collation_key(&self, id: CollationId) -> Option<&FullName> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

@@ -485,8 +485,8 @@ mod implicit_shell_tests {
     use crate::{
         ast::{ObjectKind, StatementNode},
         context::{
-            ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead,
-            ParseContext, TypeInfoRead,
+            BaseParseContext, ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite,
+            OwnershipInfoRead, ParseContext, TypeInfoRead,
         },
         names::FullName,
         sem::{CreateFunction, OwnershipIdentity, SemAst, TypeReference},

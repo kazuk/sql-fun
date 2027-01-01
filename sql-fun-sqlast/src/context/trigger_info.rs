@@ -1,7 +1,5 @@
-#[cfg(test)]
-use crate::context::TriggerCatalog;
 use crate::{
-    context::{DeletedCatalogBinding, FrozenCatalogAccess, TriggerBinding, TriggerId},
+    context::{CatalogLayerAccess, TriggerBinding, TriggerId},
     names::ConstraintName,
 };
 use std::sync::Arc;
@@ -285,18 +283,14 @@ pub trait TriggerInfoRead {
         self.relation_activation_triggers(relation, scope)
     }
 
-    #[cfg(test)]
-    #[doc(hidden)]
-    fn test_triggers(&self, access: FrozenCatalogAccess) -> Option<&TriggerCatalog>;
-
     #[doc(hidden)]
     #[allow(
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_trigger_binding(
+    fn trigger_binding_entry(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         key: &String,
     ) -> Option<Option<&TriggerBinding>>;
 
@@ -305,18 +299,7 @@ pub trait TriggerInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_deleted_trigger_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, TriggerBinding>>;
-
-    #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_trigger_key(&self, access: FrozenCatalogAccess, id: TriggerId) -> Option<&String>;
+    fn trigger_key(&self, access: CatalogLayerAccess, id: TriggerId) -> Option<&String>;
 
     /// Direct trigger identities and internal classification for activation.
     /// When internal triggers are requested, return complete membership.

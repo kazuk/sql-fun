@@ -72,6 +72,6 @@ pub(crate) fn schema_from_base(
     path: &std::path::Path,
 ) -> SchemaFileContext {
     let args = base.get_args().clone();
-    let metadata = base.metadata().clone();
+    let metadata = base.as_catalog().metadata().clone();
     SchemaFileContext::new(path, &base.freeze(), &args, &metadata)
 }

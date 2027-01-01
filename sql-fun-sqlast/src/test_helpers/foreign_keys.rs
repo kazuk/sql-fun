@@ -1,6 +1,5 @@
 //! Small explicit catalog and SQL fixtures for foreign-key binding contracts.
 
-use crate::context::SearchPathWrite;
 #[cfg(feature = "sqlite")]
 use crate::{
     ast::Dialect, parse_statements, sem::SemAst,
@@ -38,7 +37,7 @@ pub(crate) fn child(base: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("foreign-keys.sql"),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context

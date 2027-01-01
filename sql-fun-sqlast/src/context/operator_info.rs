@@ -1,11 +1,6 @@
-#[cfg(test)]
-use crate::context::OperatorCatalog;
 use crate::{
     catalog_objects::Operator,
-    context::{
-        DeletedCatalogBinding, FrozenCatalogAccess, OperatorRecord, OperatorSignatureVisitor,
-        SearchPathRead,
-    },
+    context::{CatalogLayerAccess, OperatorRecord, OperatorSignatureVisitor, SearchPathRead},
     error::AnalysisError,
     names::OperatorName,
     sem::{
@@ -69,43 +64,25 @@ pub trait OperatorInfoRead: SearchPathRead {
         self.operator_result_is_not_null(&name)
     }
 
-    #[cfg(test)]
     #[doc(hidden)]
-    fn test_operators(&self, access: FrozenCatalogAccess) -> Option<&OperatorCatalog>;
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn operator_binding(&self, access: CatalogLayerAccess, key: &String)
+    -> Option<&OperatorRecord>;
 
     #[doc(hidden)]
     #[allow(
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_operator_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<&OperatorRecord>;
+    fn operator_key(&self, access: CatalogLayerAccess, id: OperatorId) -> Option<&String>;
 
     #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_deleted_operator_binding(
+    fn operator_shells(
         &self,
-        access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorRecord>>;
-
-    #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_operator_key(&self, access: FrozenCatalogAccess, id: OperatorId) -> Option<&String>;
-
-    #[doc(hidden)]
-    fn frozen_operator_shells(
-        &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         name: &OperatorName,
     ) -> &[OperatorIdentity];
 
@@ -136,7 +113,7 @@ pub trait OperatorInfoRead: SearchPathRead {
     fn operator_result_is_not_null(&self, _name: &OperatorName) -> Option<bool>;
 
     /// Read an exact catalog identity, without search-path expansion.
-    /// Use `BaseParseContext::get_operator` to resolve SQL references.
+    /// Use `OperatorInfoRead::get_operator` to resolve SQL references.
     fn get_operator_op(&self, name: &OperatorName, kind: OperatorKind) -> Option<&Operator>;
 }
 

@@ -2,8 +2,8 @@
 use crate::{
     catalog_objects::Extension,
     context::{
-        DeletedCatalogBinding, ExtensionDefinition, ExtensionId, ExtensionInfoRead,
-        FrozenBaseContext, FrozenCatalogAccess, NamedCatalogKind,
+        CatalogLayerAccess, ExtensionDefinition, ExtensionId, ExtensionInfoRead, FrozenBaseContext,
+        NamedCatalogKind,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
         },
@@ -21,13 +21,7 @@ pub struct ExtensionBinding {
 impl Definition<String> for ExtensionBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        ExtensionInfoRead::frozen_extension_binding(base, FrozenCatalogAccess(()), key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        ExtensionInfoRead::frozen_deleted_extension_binding(base, FrozenCatalogAccess(()), key)
+        base.extension_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -37,7 +31,7 @@ impl IdentifiedDefinition<String> for ExtensionBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        ExtensionInfoRead::frozen_extension_key(base, FrozenCatalogAccess(()), id)
+        base.extension_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -131,7 +125,7 @@ mod tests {
     use crate::{
         StringSpan,
         context::{
-            MutSourcePathWithSpan, ParseContext,
+            ExtensionInfoRead, MutSourcePathWithSpan, ParseContext,
             dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::SourcePathWithSpan,
@@ -157,12 +151,12 @@ mod tests {
         let mut script = child(parent.clone());
         script.enter_extension_script(&name, Some("public"));
         let installed = script.freeze();
-        let binding = installed.extensions().unwrap().0.by_id(id).unwrap().1;
-        assert!(binding.declaration.is_none());
-        assert_eq!(binding.schema.as_deref(), Some("public"));
-        let previous = parent.extensions().unwrap().0.by_id(id).unwrap().1;
-        assert!(previous.declaration.is_some());
-        assert!(previous.schema.is_none());
+        let binding = installed.extension_definition_by_id(id).unwrap();
+        assert!(binding.declaration().is_none());
+        assert_eq!(binding.schema(), Some("public"));
+        let previous = parent.extension_definition_by_id(id).unwrap();
+        assert!(previous.declaration().is_some());
+        assert!(previous.schema().is_none());
         Ok(())
     }
 
@@ -194,13 +188,12 @@ mod tests {
         let name = "bundle".to_owned();
         let parent =
             postgres("CREATE SCHEMA owned; CREATE EXTENSION bundle WITH SCHEMA owned")?.freeze();
-        let id = parent.extensions().unwrap().0.get(&name).unwrap().id;
+        let id = parent.extension_definition(&name).unwrap().id();
         let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(23, sql.len()));
         let mut layer = child(parent.clone());
         layer.set_source_path_with_span(&source);
-        let dropped = apply(layer, sql)?.freeze();
-        let next = child(dropped.clone());
-        let map = &next.catalog().extensions.0;
+        let dropped = apply(layer, sql)?;
+        let map = &dropped.catalog().extensions.0;
         assert!(map.by_id(id).is_none());
         assert!(map.get(&name).is_none());
         let (deleted, location) = map.deleted(&name).unwrap();
@@ -210,14 +203,17 @@ mod tests {
         let location = location.as_ref().unwrap();
         assert_eq!(location.source_path(), source.source_path());
         assert_eq!(location.span(), source.span());
-        let recreated = apply(next, "CREATE EXTENSION bundle WITH SCHEMA public")?.freeze();
-        let current = &recreated.extensions().unwrap().0;
-        assert_ne!(current.get(&name).unwrap().id, id);
-        assert!(current.by_id(id).is_none());
-        assert!(current.deleted(&name).is_none());
-        assert!(dropped.extensions().unwrap().0.get(&name).is_none());
-        let original = parent.extensions().unwrap().0.by_id(id).unwrap().1;
-        assert_eq!(original.schema.as_deref(), Some("owned"));
+        let dropped = dropped.freeze();
+        let next = child(dropped.clone());
+        assert!(next.extension_definition_by_id(id).is_none());
+        assert!(next.extension_definition(&name).is_none());
+        let recreated = apply(next, "CREATE EXTENSION bundle WITH SCHEMA public")?;
+        assert_ne!(recreated.extension_definition(&name).unwrap().id(), id);
+        assert!(recreated.extension_definition_by_id(id).is_none());
+        assert!(recreated.catalog().extensions.0.deleted(&name).is_none());
+        assert!(dropped.extension_definition(&name).is_none());
+        let original = parent.extension_definition_by_id(id).unwrap();
+        assert_eq!(original.schema(), Some("owned"));
         Ok(())
     }
 
@@ -247,18 +243,11 @@ mod tests {
 }
 
 impl ExtensionCatalog {
-    pub(crate) fn frozen_extension_binding(&self, key: &String) -> Option<&ExtensionBinding> {
+    pub(crate) fn extension_binding(&self, key: &String) -> Option<&ExtensionBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn frozen_deleted_extension_binding(
-        &self,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ExtensionBinding>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_extension_key(&self, id: ExtensionId) -> Option<&String> {
+    pub(crate) fn extension_key(&self, id: ExtensionId) -> Option<&String> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

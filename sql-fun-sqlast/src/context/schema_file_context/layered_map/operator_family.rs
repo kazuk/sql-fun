@@ -1,7 +1,7 @@
 use crate::{
     catalog_objects::OperatorFamily,
     context::{
-        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, OperatorFamilyInfoRead,
+        CatalogLayerAccess, FrozenBaseContext, OperatorFamilyInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
@@ -58,17 +58,7 @@ impl Definition<String> for OperatorFamilyBinding {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        OperatorFamilyInfoRead::frozen_operator_family_binding(base, FrozenCatalogAccess(()), key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        OperatorFamilyInfoRead::frozen_deleted_operator_family_binding(
-            base,
-            FrozenCatalogAccess(()),
-            key,
-        )
+        base.operator_family_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -78,7 +68,7 @@ impl IdentifiedDefinition<String> for OperatorFamilyBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        OperatorFamilyInfoRead::frozen_operator_family_key(base, FrozenCatalogAccess(()), id)
+        base.operator_family_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -173,21 +163,11 @@ impl OperatorFamilyCatalog {
 }
 
 impl OperatorFamilyCatalog {
-    pub(crate) fn frozen_operator_family_binding(
-        &self,
-        key: &String,
-    ) -> Option<&OperatorFamilyBinding> {
+    pub(crate) fn operator_family_binding(&self, key: &String) -> Option<&OperatorFamilyBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn frozen_deleted_operator_family_binding(
-        &self,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorFamilyBinding>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_operator_family_key(&self, id: OperatorFamilyId) -> Option<&String> {
+    pub(crate) fn operator_family_key(&self, id: OperatorFamilyId) -> Option<&String> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

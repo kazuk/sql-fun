@@ -1,5 +1,4 @@
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::context::SearchPathWrite;
 
 use ::sql_fun_sqlast::{
     ParsedSchemaDump, PostgresDialect,

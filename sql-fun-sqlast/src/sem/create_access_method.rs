@@ -157,7 +157,7 @@ mod test_analyze_and_apply {
             &snapshot,
             &input,
             input.get_args(),
-            input.metadata(),
+            input.catalog().metadata(),
             &[SchemaName::from("public")],
             ("bloom", Some("public"), &[]),
         )?;

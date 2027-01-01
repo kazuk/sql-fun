@@ -45,7 +45,7 @@ mod view_info;
 use crate::{
     catalog_objects::{LargeObject, UserMapping},
     context::{
-        CollationBinding, DeletedCatalogBinding, FrozenCatalogAccess, OperatorClassBinding,
+        CatalogLayerAccess, CatalogMetadataRead, CollationBinding, OperatorClassBinding,
         OperatorFamilyBinding, OperatorRecord, RuleBinding, RuleId, TriggerBinding, TriggerId,
     },
 };
@@ -449,6 +449,11 @@ impl SchemaFileContext {
         std::mem::take(&mut self.inner.problems)
     }
 
+    /// Borrow the effective catalog through the shared read interface.
+    pub fn as_catalog(&self) -> &dyn BaseParseContext {
+        self
+    }
+
     pub(super) fn catalog(&self) -> &SchemaCatalog {
         &self.inner.catalog
     }
@@ -611,10 +616,7 @@ impl IndexInfoRead for SchemaCatalog {
 #[cfg(test)]
 mod test_index_lookup {
     use crate::{
-        context::{
-            IndexInfoRead, IndexInfoWrite, ParseContext, SearchPathWrite,
-            dependency::DependencyInfoRead,
-        },
+        context::{IndexInfoRead, IndexInfoWrite, ParseContext, dependency::DependencyInfoRead},
         names::{FullName, SchemaName as NamesSchemaName},
         test_helpers::{apply_index, index, index_layers_layer as layer, schema_layer},
     };
@@ -896,37 +898,24 @@ impl SchemaCatalog {
 }
 
 impl OperatorInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_operators(&self, _access: FrozenCatalogAccess) -> Option<&OperatorCatalog> {
-        Some(&self.operators)
-    }
-
-    fn frozen_operator_binding(
+    fn operator_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&OperatorRecord> {
-        self.operators.frozen_operator_binding(key)
+        self.operators.operator_binding(key)
     }
 
-    fn frozen_deleted_operator_binding(
+    fn operator_key(&self, _access: CatalogLayerAccess, id: OperatorId) -> Option<&String> {
+        self.operators.operator_key(id)
+    }
+
+    fn operator_shells(
         &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorRecord>> {
-        self.operators.frozen_deleted_operator_binding(key)
-    }
-
-    fn frozen_operator_key(&self, _access: FrozenCatalogAccess, id: OperatorId) -> Option<&String> {
-        self.operators.frozen_operator_key(id)
-    }
-
-    fn frozen_operator_shells(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         name: &OperatorName,
     ) -> &[OperatorIdentity] {
-        self.operators.frozen_operator_shells(name)
+        self.operators.operator_shells(name)
     }
 
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
@@ -1000,7 +989,7 @@ mod test_operator_layers {
         #[case] has_left: bool,
         #[case] has_right: bool,
     ) {
-        let child = test_helpers::operator_layer(has_left, has_right);
+        let (_, child) = test_helpers::operator_layer(has_left, has_right);
         let kind = OperatorKind::from_operands(has_left, has_right).unwrap();
         let local = child
             .get_operator(&OperatorName::new("+"), kind)
@@ -1014,10 +1003,6 @@ mod test_operator_layers {
 }
 
 impl SearchPathRead for SchemaCatalog {
-    fn search_path_dialect(&self) -> Dialect {
-        Dialect::from(BaseParseContext::metadata(self))
-    }
-
     fn get_default_schema(&self) -> Option<SchemaName> {
         self.search_path.first().cloned()
     }
@@ -1104,29 +1089,16 @@ mod test_diagnostic_context {
 }
 
 impl crate::context::RuleInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_rules(&self, _access: FrozenCatalogAccess) -> Option<&RuleCatalog> {
-        Some(&self.rules)
-    }
-
-    fn frozen_rule_binding(
+    fn rule_binding_entry(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<Option<&RuleBinding>> {
-        self.rules.frozen_rule_binding(key)
+        self.rules.rule_binding_entry(key)
     }
 
-    fn frozen_deleted_rule_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, RuleBinding>> {
-        self.rules.frozen_deleted_rule_binding(key)
-    }
-
-    fn frozen_rule_key(&self, _access: FrozenCatalogAccess, id: RuleId) -> Option<&String> {
-        self.rules.frozen_rule_key(id)
+    fn rule_key(&self, _access: CatalogLayerAccess, id: RuleId) -> Option<&String> {
+        self.rules.rule_key(id)
     }
 
     fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
@@ -1200,37 +1172,20 @@ impl SchemaCatalog {
 }
 
 impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_operator_families(
+    fn operator_family_binding(
         &self,
-        _access: FrozenCatalogAccess,
-    ) -> Option<&OperatorFamilyCatalog> {
-        Some(&self.operator_families)
-    }
-
-    fn frozen_operator_family_binding(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&OperatorFamilyBinding> {
-        self.operator_families.frozen_operator_family_binding(key)
+        self.operator_families.operator_family_binding(key)
     }
 
-    fn frozen_deleted_operator_family_binding(
+    fn operator_family_key(
         &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorFamilyBinding>> {
-        self.operator_families
-            .frozen_deleted_operator_family_binding(key)
-    }
-
-    fn frozen_operator_family_key(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         id: OperatorFamilyId,
     ) -> Option<&String> {
-        self.operator_families.frozen_operator_family_key(id)
+        self.operator_families.operator_family_key(id)
     }
 
     fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {
@@ -1485,17 +1440,9 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
 }
 
 impl crate::context::AccessMethodInfoRead for SchemaCatalog {
-    fn frozen_deleted_access_method(
+    fn visit_local_access_method_bindings(
         &self,
-        _access: FrozenCatalogAccess,
-        name: &String,
-    ) -> Option<DeletedCatalogBinding<'_, AccessMethod>> {
-        self.access_methods.frozen_deleted_access_method(name)
-    }
-
-    fn frozen_visit_local_access_methods(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         visit: &mut dyn FnMut(&AccessMethod),
     ) {
         #[cfg(not(test))]
@@ -2051,29 +1998,16 @@ mod generated_inventory {
 }
 
 impl crate::context::TriggerInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_triggers(&self, _access: FrozenCatalogAccess) -> Option<&TriggerCatalog> {
-        Some(&self.triggers)
-    }
-
-    fn frozen_trigger_binding(
+    fn trigger_binding_entry(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<Option<&TriggerBinding>> {
-        self.triggers.frozen_trigger_binding(key)
+        self.triggers.trigger_binding_entry(key)
     }
 
-    fn frozen_deleted_trigger_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, TriggerBinding>> {
-        self.triggers.frozen_deleted_trigger_binding(key)
-    }
-
-    fn frozen_trigger_key(&self, _access: FrozenCatalogAccess, id: TriggerId) -> Option<&String> {
-        self.triggers.frozen_trigger_key(id)
+    fn trigger_key(&self, _access: CatalogLayerAccess, id: TriggerId) -> Option<&String> {
+        self.triggers.trigger_key(id)
     }
 
     fn internal_trigger_mode(&self, identity: &InternalTriggerIdentity) -> ActivationMode {
@@ -2217,11 +2151,13 @@ impl crate::context::dependency::DependencyInfoRead for SchemaCatalog {
     }
 }
 
-impl BaseParseContext for SchemaCatalog {
+impl crate::context::CatalogMetadataRead for SchemaCatalog {
     fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata {
         &self.metadata
     }
+}
 
+impl BaseParseContext for SchemaCatalog {
     fn get_args(&self) -> &SqlFunArgs {
         &self.args
     }
@@ -2855,12 +2791,6 @@ impl crate::context::LanguageInfoWrite for SchemaFileContext {
     }
 }
 
-impl crate::context::SearchPathWrite for SchemaFileContext {
-    fn set_search_path(&mut self, search_path: &[SchemaName]) {
-        self.inner.catalog.search_path = search_path.to_vec();
-    }
-}
-
 impl SchemaFileContext {
     pub(super) fn analyze_activation_trigger_members(
         &self,
@@ -2885,6 +2815,10 @@ impl SchemaFileContext {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn set_search_path(&mut self, search_path: &[SchemaName]) {
+        self.inner.catalog.search_path = search_path.to_vec();
+    }
+
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
         &self.inner.lint_configuration
     }
@@ -3038,7 +2972,7 @@ fn search_path_assignment_updates_current_context(
 #[test]
 fn reset_search_path_preserves_schema_lookup() -> testresult::TestResult {
     use crate::{
-        context::{SearchPathRead, SearchPathWrite},
+        context::SearchPathRead,
         names::SchemaName,
         sem::{SearchPathValue, SemAst},
         test_helpers::{apply_ownership_sql, ownership_context},
@@ -3161,7 +3095,7 @@ mod test_freeze {
         StringSpan,
         context::{
             BaseParseContext, GetSourcePathWithSpanOpt, ParseContext, SearchPathRead,
-            SearchPathWrite, TableInfoRead, TableInfoWrite,
+            TableInfoRead, TableInfoWrite,
         },
         names::{ColumnName, SchemaName},
         test_helpers,
@@ -3266,7 +3200,7 @@ mod test_freeze {
 #[cfg(test)]
 mod test_search_path {
     use crate::{
-        context::{FunctionInfoRead, ParseContext, SearchPathRead, SearchPathWrite, TypeInfoRead},
+        context::{FunctionInfoRead, ParseContext, SearchPathRead, TypeInfoRead},
         names::{FullName, SchemaName},
         test_helpers,
         test_helpers::schema_layer,
@@ -3481,106 +3415,58 @@ impl crate::context::CollationInfoRead for SchemaCatalog {
         None
     }
 
-    #[cfg(test)]
-    fn test_collations(&self, _access: FrozenCatalogAccess) -> Option<&CollationCatalog> {
-        Some(&self.collations)
-    }
-
-    fn frozen_collation_binding(
+    fn collation_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &FullName,
     ) -> Option<&CollationBinding> {
-        self.collations.frozen_collation_binding(key)
+        self.collations.collation_binding(key)
     }
 
-    fn frozen_deleted_collation_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, CollationBinding>> {
-        self.collations.frozen_deleted_collation_binding(key)
-    }
-
-    fn frozen_collation_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: CollationId,
-    ) -> Option<&FullName> {
-        self.collations.frozen_collation_key(id)
+    fn collation_key(&self, _access: CatalogLayerAccess, id: CollationId) -> Option<&FullName> {
+        self.collations.collation_key(id)
     }
 }
 
 impl crate::context::OperatorClassInfoRead for SchemaCatalog {
-    fn frozen_operator_class_binding(
+    fn operator_class_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&OperatorClassBinding> {
-        self.operator_classes.frozen_operator_class_binding(key)
+        self.operator_classes.operator_class_binding(key)
     }
 
-    fn frozen_deleted_operator_class_binding(
+    fn operator_class_key(
         &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorClassBinding>> {
-        self.operator_classes
-            .frozen_deleted_operator_class_binding(key)
-    }
-
-    fn frozen_operator_class_key(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         id: OperatorClassId,
     ) -> Option<&String> {
-        self.operator_classes.frozen_operator_class_key(id)
+        self.operator_classes.operator_class_key(id)
     }
 }
 
 impl crate::context::UserMappingInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_mappings(&self, _access: FrozenCatalogAccess) -> Option<&MappingCatalog> {
-        Some(&self.user_mappings)
-    }
-
-    fn frozen_user_mapping_binding(
+    fn user_mapping_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&UserMapping> {
-        self.user_mappings.frozen_user_mapping_binding(key)
+        self.user_mappings.user_mapping_binding(key)
     }
 
-    fn frozen_deleted_user_mapping_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, UserMapping>> {
-        self.user_mappings.frozen_deleted_user_mapping_binding(key)
-    }
-
-    fn frozen_user_mapping_key(&self, _access: FrozenCatalogAccess, id: u64) -> Option<&String> {
-        self.user_mappings.frozen_user_mapping_key(id)
+    fn user_mapping_key(&self, _access: CatalogLayerAccess, id: u64) -> Option<&String> {
+        self.user_mappings.user_mapping_key(id)
     }
 }
 
 impl crate::context::LargeObjectInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_large_objects(&self, _access: FrozenCatalogAccess) -> Option<&LargeObjectCatalog> {
-        Some(&self.large_objects)
+    fn large_object_binding(&self, _access: CatalogLayerAccess, key: &u32) -> Option<&LargeObject> {
+        self.large_objects.large_object_binding(key)
     }
 
-    fn frozen_large_object_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &u32,
-    ) -> Option<&LargeObject> {
-        self.large_objects.frozen_large_object_binding(key)
-    }
-
-    fn frozen_large_object_key(&self, _access: FrozenCatalogAccess, id: u32) -> Option<&u32> {
-        self.large_objects.frozen_large_object_key(id)
+    fn large_object_key(&self, _access: CatalogLayerAccess, id: u32) -> Option<&u32> {
+        self.large_objects.large_object_key(id)
     }
 }
 
@@ -3684,7 +3570,7 @@ impl crate::context::ExtensionInfoWrite for SchemaFileContext {
         create_extension: &CreateExtension,
     ) -> Result<Self, AnalysisError> {
         let name = create_extension.name();
-        if ExtensionInfoRead::extension_exists(&self, name) {
+        if self.extension_exists(name) {
             if !create_extension.if_not_exists() {
                 self.report_problem(AnalysisProblem::creation(CreationProblem::named(
                     &FullName::from_local_name(name),
@@ -3766,7 +3652,7 @@ impl crate::context::RoleInfoWrite for SchemaFileContext {
         self,
         declaration: &RoleMembershipDeclaration,
     ) -> Result<Self, AnalysisError> {
-        Ok(Self::apply_role_membership(self, declaration))
+        Ok(self.apply_role_membership(declaration))
     }
 }
 
@@ -3783,7 +3669,7 @@ impl crate::context::OwnershipInfoWrite for SchemaFileContext {
         self,
         change: &ObjectPrivilegeChange,
     ) -> Result<Self, AnalysisError> {
-        Ok(Self::apply_object_privileges(self, change))
+        Ok(self.apply_object_privileges(change))
     }
 }
 
@@ -3813,7 +3699,7 @@ impl crate::context::ObjectInfoWrite for SchemaFileContext {
 impl crate::context::SchemaInfoWrite for SchemaFileContext {
     fn apply_create_schema(mut self, create_schema: &CreateSchema) -> Result<Self, AnalysisError> {
         let name = create_schema.name();
-        if OwnershipInfoRead::schema_definition(&self, name).is_some() {
+        if self.schema_definition(name).is_some() {
             if !create_schema.if_not_exists() {
                 self.report_problem(AnalysisProblem::creation(CreationProblem::named(
                     &FullName::from_local_name(name),

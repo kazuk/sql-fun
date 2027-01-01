@@ -14,7 +14,10 @@ use crate::{
 };
 use std::path::Path;
 
-pub(crate) fn operator_layer(has_left: bool, has_right: bool) -> FrozenBaseContext {
+pub(crate) fn operator_layer(
+    has_left: bool,
+    has_right: bool,
+) -> (FrozenBaseContext, FrozenBaseContext) {
     let root = TestParseContext::default().freeze();
     let mut parent = schema_layer(Path::new("parent.sql"), &root);
     register(
@@ -31,9 +34,10 @@ pub(crate) fn operator_layer(has_left: bool, has_right: bool) -> FrozenBaseConte
         has_right,
         &PgBuiltInType::int4(),
     );
-    let mut child = schema_layer(Path::new("child.sql"), &parent.freeze());
+    let parent = parent.freeze();
+    let mut child = schema_layer(Path::new("child.sql"), &parent);
     register(&mut child, "+", has_left, has_right, &PgBuiltInType::int8());
-    child.freeze()
+    (parent, child.freeze())
 }
 
 fn register(

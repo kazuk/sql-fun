@@ -1,4 +1,3 @@
-use crate::context::{DeletedCatalogBinding, FrozenCatalogAccess};
 use std::collections::HashMap;
 
 use crate::{
@@ -17,14 +16,7 @@ impl Definition<FullName> for Conversion {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        ConversionInfoRead::frozen_conversion_binding(base, FrozenCatalogAccess(()), key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        ConversionInfoRead::frozen_deleted_conversion_binding(base, FrozenCatalogAccess(()), key)
+        base.conversion(key)
     }
 }
 
@@ -34,7 +26,7 @@ impl IdentifiedDefinition<FullName> for Conversion {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        ConversionInfoRead::frozen_conversion_key(base, FrozenCatalogAccess(()), id)
+        base.conversion_by_id(id).map(Self::name)
     }
 }
 
@@ -120,19 +112,4 @@ impl ConversionCatalog {
     }
 }
 
-impl ConversionCatalog {
-    pub(crate) fn frozen_conversion_binding(&self, key: &FullName) -> Option<&Conversion> {
-        self.definitions.get(key)
-    }
-
-    pub(crate) fn frozen_deleted_conversion_binding(
-        &self,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, Conversion>> {
-        self.definitions.deleted(key)
-    }
-
-    pub(crate) fn frozen_conversion_key(&self, id: ConversionId) -> Option<&FullName> {
-        self.definitions.by_id(id).map(|(key, _)| key)
-    }
-}
+impl ConversionCatalog {}

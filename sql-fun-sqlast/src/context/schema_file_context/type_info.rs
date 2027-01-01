@@ -2,16 +2,16 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Type,
     context::{
-        BaseParseContext, ExtensionInfoRead, FrozenCatalogAccess, GetSourcePathWithSpanOpt, TypeId,
-        TypeInfoRead, TypeInfoWrite,
+        BaseParseContext, CatalogLayerAccess, CatalogMetadataRead, ExtensionInfoRead,
+        GetSourcePathWithSpanOpt, TypeId, TypeInfoRead, TypeInfoWrite,
         dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
+            CatalogDependent, DependencyIdentity, DependencyInfoRead, DependencyKind,
+            DependencyRemovalSource,
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext, dependency::DependentNamedType,
             table_rename::RenameUpdates,
         },
-        type_info,
     },
     error::AnalysisError,
     names::{ColumnName, FullName, LocalName, TableName},
@@ -279,11 +279,7 @@ impl SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaCatalog {
-    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
-        type_info::type_creation_location(self, name)
-    }
-
-    fn frozen_type_entry(&self, _access: FrozenCatalogAccess, name: &FullName) -> Option<&Type> {
+    fn type_catalog_entry(&self, _access: CatalogLayerAccess, name: &FullName) -> Option<&Type> {
         self.types.get(name)
     }
 
@@ -364,12 +360,8 @@ impl TypeInfoRead for SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaFileContext {
-    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
-        type_info::type_creation_location(self, name)
-    }
-
-    fn frozen_type_entry(&self, access: FrozenCatalogAccess, name: &FullName) -> Option<&Type> {
-        self.inner.catalog.frozen_type_entry(access, name)
+    fn type_catalog_entry(&self, access: CatalogLayerAccess, name: &FullName) -> Option<&Type> {
+        self.inner.catalog.type_catalog_entry(access, name)
     }
 
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
@@ -417,7 +409,7 @@ impl TypeInfoRead for SchemaFileContext {
 mod creation_location_tests {
     // Exercise DDL analysis, layered catalog lookup, and relation-backed types together.
     use crate::{
-        context::{ParseContext, TypeInfoRead},
+        context::{BaseParseContext, ParseContext, TypeInfoRead},
         names::FullName,
         test_helpers::{
             apply_located_ownership_sql, apply_ownership_sql, ownership_context, schema_layer,
@@ -731,7 +723,10 @@ impl TypeInfoWrite for SchemaFileContext {
 #[cfg(test)]
 mod type_schema_move_tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
+        context::{
+            ParseContext, TypeInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
+        },
         names::{FullName, SchemaName},
         sem::{SemAst, TypeReference},
         test_helpers::{apply, apply_ownership_sql, postgres, schema_creation_child},

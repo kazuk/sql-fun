@@ -467,7 +467,7 @@ mod tests {
         ast::ObjectKind,
         context::{
             ExtensionInfoRead, ForeignServerInfoRead, ForeignTableInfoRead, ObjectInfoRead,
-            ParseContext, SearchPathWrite, TypeInfoRead,
+            ParseContext, TypeInfoRead,
             dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{FullName, SchemaName},

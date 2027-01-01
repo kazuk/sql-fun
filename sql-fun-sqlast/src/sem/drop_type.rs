@@ -210,7 +210,7 @@ fn resolve_target(
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ObjectInfoRead, ParseContext, TypeInfoRead},
+        context::{BaseParseContext, ObjectInfoRead, ParseContext, TypeInfoRead},
         names::FullName,
         test_helpers::{apply, postgres, schema_creation_child as child},
     };

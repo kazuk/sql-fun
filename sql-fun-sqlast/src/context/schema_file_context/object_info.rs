@@ -1,8 +1,4 @@
-#[cfg(test)]
-use crate::context::ExtensionCatalog;
-use crate::context::{
-    DeletedCatalogBinding, ExtensionBinding, FrozenCatalogAccess, NamedCatalogKind, object_info,
-};
+use crate::context::{CatalogLayerAccess, CatalogMetadataRead, ExtensionBinding, NamedCatalogKind};
 use std::sync::Arc;
 
 use crate::{
@@ -10,10 +6,10 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Sequence, Table, Type, View},
     context::{
-        AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, EventTriggerInfoRead,
-        ExtensionDefinition, ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TypeInfoRead, ViewInfoRead,
+        AccessMethodInfoRead, ConflictInfoRead, EventTriggerInfoRead, ExtensionDefinition,
+        ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead,
+        TableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
+        TextSearchParserInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -45,10 +41,6 @@ use crate::{
 };
 
 impl ObjectInfoRead for SchemaCatalog {
-    fn resolve_relation_name(&self, name: &FullName) -> Option<FullName> {
-        object_info::resolve_relation_name(self, name)
-    }
-
     #[cfg(not(test))]
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         self.visit_local_names(visit);
@@ -101,33 +93,16 @@ impl ObjectInfoRead for SchemaCatalog {
     }
 }
 impl ExtensionInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_extensions(&self, _access: FrozenCatalogAccess) -> Option<&ExtensionCatalog> {
-        Some(&self.extensions)
-    }
-
-    fn frozen_extension_binding(
+    fn extension_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&ExtensionBinding> {
-        self.extensions.frozen_extension_binding(key)
+        self.extensions.extension_binding(key)
     }
 
-    fn frozen_deleted_extension_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ExtensionBinding>> {
-        self.extensions.frozen_deleted_extension_binding(key)
-    }
-
-    fn frozen_extension_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: ExtensionId,
-    ) -> Option<&String> {
-        self.extensions.frozen_extension_key(id)
+    fn extension_key(&self, _access: CatalogLayerAccess, id: ExtensionId) -> Option<&String> {
+        self.extensions.extension_key(id)
     }
 
     fn active_extension_id(&self) -> Option<ExtensionId> {

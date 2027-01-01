@@ -214,8 +214,8 @@ mod test_semantic_dependency_registration {
     use crate::{
         catalog_objects::Function,
         context::{
-            BaseParseContext, FunctionInfoRead, OwnershipInfoRead, ParseContext, RuleInfoRead,
-            SearchPathWrite, TextSearchDictionaryInfoRead, ViewInfoRead,
+            FunctionInfoRead, OwnershipInfoRead, ParseContext, RuleInfoRead,
+            TextSearchDictionaryInfoRead, ViewInfoRead,
             dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{FullName, SchemaName},

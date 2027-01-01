@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Trigger,
     context::{
-        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, TriggerInfoRead,
+        CatalogLayerAccess, FrozenBaseContext, TriggerInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, field, full_name,
         },
@@ -119,13 +119,8 @@ mod key_tests {
 impl Definition<String> for TriggerBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        TriggerInfoRead::frozen_trigger_binding(base, FrozenCatalogAccess(()), key).flatten()
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        TriggerInfoRead::frozen_deleted_trigger_binding(base, FrozenCatalogAccess(()), key)
+        base.trigger_binding_entry(CatalogLayerAccess(()), key)
+            .flatten()
     }
 }
 
@@ -135,7 +130,7 @@ impl IdentifiedDefinition<String> for TriggerBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        TriggerInfoRead::frozen_trigger_key(base, FrozenCatalogAccess(()), id)
+        base.trigger_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -147,7 +142,7 @@ impl TriggerCatalog {
         Self(LayeredCatalogMap::new(base))
     }
     pub(crate) fn entry(&self, identity: &TriggerIdentity) -> Option<Option<&Trigger>> {
-        self.frozen_trigger_binding(&storage_key(identity))
+        self.trigger_binding_entry(&storage_key(identity))
             .map(|slot| slot.map(|binding| &binding.definition))
     }
     pub(crate) fn store(&mut self, definition: &Trigger) {
@@ -187,6 +182,15 @@ impl TriggerCatalog {
 
 #[cfg(test)]
 mod catalog_tests {
+    use crate::context::{CatalogLayerAccess, FrozenBaseContext};
+    fn checked_id(catalog: &FrozenBaseContext, identity: &TriggerIdentity) -> TriggerId {
+        catalog
+            .trigger_binding_entry(CatalogLayerAccess(()), &storage_key(identity))
+            .flatten()
+            .unwrap()
+            .id
+    }
+
     use crate::{
         StringSpan,
         context::{
@@ -210,7 +214,7 @@ mod catalog_tests {
             id
         }
 
-        fn assert_deleted(
+        pub(crate) fn assert_deleted(
             &self,
             identity: &TriggerIdentity,
             id: TriggerId,
@@ -258,16 +262,16 @@ mod catalog_tests {
         let statement = pair.ast().trigger().unwrap();
         let root = TestParseContext::default().register_trigger(statement)?;
         let snapshot = root.clone().freeze();
-        let id = snapshot.triggers().unwrap().checked_id(key);
+        let id = checked_id(&snapshot, key);
         let source = SourcePathWithSpan::new("mask.sql", &StringSpan::new(12, 34));
-        let masked = root.cancel_trigger(key, Some(&source))?.freeze();
-        let next = child(masked).freeze();
-        next.triggers().unwrap().assert_deleted(key, id, &source);
+        let masked = root.cancel_trigger(key, Some(&source))?;
+        masked.assert_trigger_removal(key, id, &source);
+        let next = child(masked.freeze()).freeze();
         assert!(next.trigger(key).is_none());
         let replacement = child(next).register_trigger(statement)?.freeze();
-        assert_ne!(replacement.triggers().unwrap().checked_id(key), id);
+        assert_ne!(checked_id(&replacement, key), id);
         assert!(replacement.trigger(key).is_some());
-        assert_eq!(snapshot.triggers().unwrap().checked_id(key), id);
+        assert_eq!(checked_id(&snapshot, key), id);
         Ok(())
     }
 
@@ -283,15 +287,18 @@ mod catalog_tests {
         .freeze();
         let identity =
             TriggerIdentity::postgres(&name("t"), &name("audit")).bind_in_catalog(&parent);
-        let id = parent.triggers().unwrap().checked_id(&identity);
+        let id = checked_id(&parent, &identity);
         let mut layer = child(parent.clone());
         let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(17, sql.len()));
         layer.set_source_path_with_span(&source);
-        let next = child(apply(layer, sql)?.freeze()).freeze();
-        next.triggers()
-            .unwrap()
+        let dropped = apply(layer, sql)?;
+        dropped
+            .catalog()
+            .triggers
             .assert_deleted(&identity, id, &source);
-        assert_eq!(parent.triggers().unwrap().checked_id(&identity), id);
+        let next = child(dropped.freeze());
+        assert!(next.trigger(&identity).is_none());
+        assert_eq!(checked_id(&parent, &identity), id);
         Ok(())
     }
 
@@ -309,15 +316,18 @@ mod catalog_tests {
         ])?
         .freeze();
         let identity = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
-        let id = parent.triggers().unwrap().checked_id(&identity);
+        let id = checked_id(&parent, &identity);
         let mut layer = child(parent);
         let sql = "DROP VIEW v";
         let source = SourcePathWithSpan::new("view.sql", &StringSpan::new(37, sql.len()));
         layer.set_source_path_with_span(&source);
-        let next = child(apply_sqlite(layer, sql)?.freeze()).freeze();
-        next.triggers()
-            .unwrap()
+        let dropped = apply_sqlite(layer, sql)?;
+        dropped
+            .catalog()
+            .triggers
             .assert_deleted(&identity, id, &source);
+        let next = child(dropped.freeze());
+        assert!(next.trigger(&identity).is_none());
         Ok(())
     }
 
@@ -336,33 +346,32 @@ mod catalog_tests {
         let keys = ["p", "a", "b"].map(|owner| {
             TriggerIdentity::postgres(&name(owner), &name("audit")).bind_in_catalog(&parent)
         });
-        let ids = keys
-            .each_ref()
-            .map(|key| parent.triggers().unwrap().checked_id(key));
+        let ids = keys.each_ref().map(|key| checked_id(&parent, key));
         assert_ne!(ids[0], ids[1]);
         assert_ne!(ids[0], ids[2]);
         assert_ne!(ids[1], ids[2]);
         let updated = apply(child(parent), "ALTER TABLE p ENABLE ALWAYS TRIGGER audit")?.freeze();
         for (key, id) in keys.iter().zip(ids) {
-            assert_eq!(updated.triggers().unwrap().checked_id(key), id);
+            assert_eq!(checked_id(&updated, key), id);
         }
         let mut layer = child(updated);
         let sql = "ALTER TABLE p DETACH PARTITION a";
         let source = SourcePathWithSpan::new("detach.sql", &StringSpan::new(51, sql.len()));
         layer.set_source_path_with_span(&source);
-        let detached = child(apply(layer, sql)?.freeze()).freeze();
-        detached
-            .triggers()
-            .unwrap()
+        let dropped = apply(layer, sql)?;
+        dropped
+            .catalog()
+            .triggers
             .assert_deleted(&keys[1], ids[1], &source);
+        let detached = child(dropped.freeze()).freeze();
+        assert!(detached.trigger(&keys[1]).is_none());
         let again = apply(
             child(detached),
             "ALTER TABLE p ATTACH PARTITION a FOR VALUES IN (1)",
         )?
         .freeze();
-        let catalog = again.triggers().unwrap();
-        assert_ne!(catalog.checked_id(&keys[1]), ids[1]);
-        assert_eq!(catalog.checked_id(&keys[2]), ids[2]);
+        assert_ne!(checked_id(&again, &keys[1]), ids[1]);
+        assert_eq!(checked_id(&again, &keys[2]), ids[2]);
         assert_eq!(
             again.trigger(&keys[1]).unwrap().partition_parent(),
             Some(&keys[0])
@@ -425,6 +434,15 @@ impl TriggerUpdates {
 
 #[cfg(test)]
 mod rename_tests {
+    use crate::context::{CatalogLayerAccess, FrozenBaseContext, TriggerId};
+    fn checked_id(catalog: &FrozenBaseContext, identity: &TriggerIdentity) -> TriggerId {
+        catalog
+            .trigger_binding_entry(CatalogLayerAccess(()), &storage_key(identity))
+            .flatten()
+            .unwrap()
+            .id
+    }
+
     use crate::{
         context::{
             ParseContext, TriggerInfoRead,
@@ -492,12 +510,18 @@ mod rename_tests {
         let mut accepted = TriggerUpdates::default();
         accepted.prepare(catalog, &a, first)?;
         accepted.commit(&mut layer.inner.catalog.triggers);
+        assert!(
+            layer
+                .catalog()
+                .triggers
+                .0
+                .deleted(&storage_key(&a))
+                .is_none()
+        );
         let next = child(layer.freeze()).freeze();
         assert!(next.trigger(&a).is_none());
-        let moved = next.triggers().unwrap();
-        assert!(moved.0.deleted(&storage_key(&a)).is_none());
-        assert_eq!(moved.checked_id(&c), id);
-        assert_eq!(parent.triggers().unwrap().checked_id(&a), id);
+        assert_eq!(checked_id(&next, &c), id);
+        assert_eq!(checked_id(&parent, &a), id);
         Ok(())
     }
 
@@ -511,7 +535,7 @@ mod rename_tests {
         ])?
         .freeze();
         let key = TriggerIdentity::postgres(&name("t"), &name("audit")).bind_in_catalog(&parent);
-        let id = parent.triggers().unwrap().checked_id(&key);
+        let id = checked_id(&parent, &key);
         let layer = apply(child(parent.clone()), "ALTER TABLE t RENAME TO renamed")?;
         assert_eq!(layer.inner.catalog.triggers.checked_id(&key), id);
         let mut owners = Vec::new();
@@ -528,20 +552,13 @@ mod rename_tests {
 }
 
 impl TriggerCatalog {
-    pub(crate) fn frozen_trigger_binding(&self, key: &String) -> Option<Option<&TriggerBinding>> {
+    pub(crate) fn trigger_binding_entry(&self, key: &String) -> Option<Option<&TriggerBinding>> {
         self.0.effective_entry(key, |base, key| {
-            TriggerInfoRead::frozen_trigger_binding(base, FrozenCatalogAccess(()), key)
+            base.trigger_binding_entry(CatalogLayerAccess(()), key)
         })
     }
 
-    pub(crate) fn frozen_deleted_trigger_binding(
-        &self,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, TriggerBinding>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_trigger_key(&self, id: TriggerId) -> Option<&String> {
+    pub(crate) fn trigger_key(&self, id: TriggerId) -> Option<&String> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

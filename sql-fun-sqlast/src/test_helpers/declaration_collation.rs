@@ -3,8 +3,7 @@
 use crate::{
     ast::Dialect,
     context::{
-        MutSourcePathWithSpan, ParseContext, SchemaFileContext, SearchPathWrite, TableInfoWrite,
-        TypeInfoWrite,
+        MutSourcePathWithSpan, ParseContext, SchemaFileContext, TableInfoWrite, TypeInfoWrite,
     },
     names::{FullName, SchemaName},
     sem::{AnalysisError, DeclarationCollation, SemAst, TypeDefinition, TypeReference, WithTypmod},

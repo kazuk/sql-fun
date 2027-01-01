@@ -8,9 +8,9 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{ForeignTable, Index, RelationDependencies, Sequence, Table, Trigger},
     context::{
-        AlterTableApplication, AlterTableApplicationError, ExtensionInfoRead, ForeignTableInfoRead,
-        FrozenBaseContext, FrozenCatalogAccess, GetSourcePathWithSpan, IndexInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
+        AlterTableApplication, AlterTableApplicationError, CatalogLayerAccess, ExtensionInfoRead,
+        ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
+        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyInfoRead,
             DependencyKind, DependencyRegistration, DependencyRemovalSource,
@@ -21,7 +21,6 @@ use crate::{
             layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError},
             pending_sqlite_foreign_keys::PendingSqliteForeignKeyIndex,
         },
-        table_info,
     },
     names::{ColumnName, ConstraintName, FullName, TableName},
     sem::{
@@ -386,13 +385,9 @@ impl SchemaCatalog {
 }
 
 impl TableInfoRead for SchemaCatalog {
-    fn table_dependency_targets(&self, id: TableId) -> Option<Vec<DependencyIdentity>> {
-        table_info::table_dependency_targets(self, id)
-    }
-
-    fn frozen_pending_sqlite_foreign_keys(
+    fn pending_foreign_key_entries(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         name: &FullName,
     ) -> Option<FrozenPendingSqliteForeignKeys<'_>> {
         self.tables
@@ -805,8 +800,7 @@ impl SchemaFileContext {
 mod foreign_partition_tests {
     use crate::{
         context::{
-            ForeignTableInfoRead, ParseContext, SearchPathWrite, TableInfoRead, TriggerInfoRead,
-            TypeInfoRead,
+            ForeignTableInfoRead, ParseContext, TableInfoRead, TriggerInfoRead, TypeInfoRead,
             dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, SchemaName},
@@ -2351,7 +2345,7 @@ mod test_sqlite_drop_owned_triggers {
 #[cfg(test)]
 mod partition_dependencies {
     use crate::{
-        context::{ParseContext, SearchPathWrite, TableInfoRead},
+        context::{ParseContext, TableInfoRead},
         names::{FullName, SchemaName},
         sem::PgBuiltInType,
         test_helpers,
@@ -2795,7 +2789,7 @@ mod alter_table_application_tests {
 #[cfg(test)]
 mod test_not_null_constraint_application {
     use crate::{
-        context::{ParseContext, SearchPathWrite, TableInfoRead},
+        context::{ParseContext, TableInfoRead},
         names::{FullName, SchemaName},
         sem::{Constraint, PgBuiltInType},
         test_helpers,

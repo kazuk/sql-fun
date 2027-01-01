@@ -18,7 +18,7 @@ pub(crate) fn analyze(sql: &str, dialect: Dialect) -> (SelectStatement, SchemaFi
         context.setup_type(TypeReference::from_master_type_name(ty));
     }
     let args = context.get_args().clone();
-    let metadata = context.metadata().clone();
+    let metadata = context.as_catalog().metadata().clone();
     let mut context = SchemaFileContext::new(
         std::path::Path::new("query.sql"),
         &context.freeze(),

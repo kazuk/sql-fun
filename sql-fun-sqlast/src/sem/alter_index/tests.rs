@@ -1,9 +1,9 @@
 //! Enduring parser-to-semantics and schema-chain coverage without database dependencies.
 
 use crate::{
-    context::{IndexInfoRead, SearchPathWrite},
+    context::{IndexInfoRead, ParseContext},
     names::{FullName, SchemaName, TableName},
-    sem::{Kind, ParseContext, problem::IndexProblemKind},
+    sem::{Kind, problem::IndexProblemKind},
 };
 
 #[rstest::rstest]

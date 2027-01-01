@@ -3,7 +3,7 @@
 use crate::{
     catalog_objects::TextSearchParser,
     context::{
-        FrozenBaseContext, TextSearchParserDeletion, TextSearchParserInfoRead,
+        FrozenBaseContext, TextSearchParserInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -17,14 +17,6 @@ impl Definition<FullName> for TextSearchParser {
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.text_search_parser(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        let deletion = base.deleted_text_search_parser(key)?;
-        Some((deletion.definition(), deletion.source()))
     }
 }
 
@@ -78,9 +70,12 @@ impl ParserCatalog {
         Ok(())
     }
 
-    pub(crate) fn deleted(&self, name: &FullName) -> Option<TextSearchParserDeletion<'_>> {
-        let (definition, source) = self.0.deleted(name)?;
-        Some(TextSearchParserDeletion::new(definition, source))
+    #[cfg(test)]
+    pub(in crate::context) fn deleted(
+        &self,
+        name: &FullName,
+    ) -> Option<(&TextSearchParser, &Option<SourcePathWithSpan>)> {
+        self.0.deleted(name)
     }
 
     #[cfg(not(test))]

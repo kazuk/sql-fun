@@ -1,7 +1,7 @@
 use crate::{
     ast::Dialect,
-    context::{FrozenCatalogAccess, ParseContext, SearchPathRead},
-    sem::{Kind, SourcePathWithSpan, expand_type_search_path},
+    context::{CatalogLayerAccess, ParseContext, SearchPathRead},
+    sem::{Kind, expand_type_search_path},
 };
 use ::sql_fun_core::analysis_problem::AnalysisProblem;
 
@@ -10,9 +10,7 @@ pub(in crate::context) use crate::context::schema_file_context::layered_map::typ
 use crate::{
     StringSpan,
     catalog_objects::Type,
-    context::{
-        BaseParseContext, DiagnosticContext, GetSourcePathWithSpan, GetSourcePathWithSpanOpt,
-    },
+    context::{DiagnosticContext, GetSourcePathWithSpanOpt},
     error::AnalysisError,
     names::{FullName, TableName},
     sem::{
@@ -120,12 +118,6 @@ pub trait TypeInfoRead: SearchPathRead {
                 })
     }
 
-    /// Return the originating SQL statement for an exact catalog type name.
-    ///
-    /// Generated array aliases use the effective element type's origin.
-    /// Definitions without originating SQL return no location.
-    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan>;
-
     /// Canonicalize a concrete reference through the search path; preserve owned definitions.
     fn canonicalize_type_ref(&self, type_ref: &TypeReference) -> Option<TypeReference> {
         if type_ref.is_dynamic() || matches!(type_ref, TypeReference::Bound(_)) {
@@ -175,7 +167,7 @@ pub trait TypeInfoRead: SearchPathRead {
     }
 
     #[doc(hidden)]
-    fn frozen_type_entry(&self, access: FrozenCatalogAccess, name: &FullName) -> Option<&Type>;
+    fn type_catalog_entry(&self, access: CatalogLayerAccess, name: &FullName) -> Option<&Type>;
 
     /// Identity of the nominal declaration visible under this catalog name.
     #[doc(hidden)]
@@ -434,23 +426,4 @@ fn resolve_type_reference(
         })
     })
     .flatten()
-}
-
-pub(crate) fn type_creation_location<'a>(
-    context: &'a (impl BaseParseContext + ?Sized),
-    name: &FullName,
-) -> Option<&'a SourcePathWithSpan> {
-    let definition = if let Some(array) = context.array_type_by_catalog_name(name) {
-        match array {
-            TypeReference::Bound(bound) => context.type_definition_impl(bound.id())?,
-            _ => context.get_type_impl(array.full_name()?)?,
-        }
-    } else {
-        context.get_type_impl(name)?
-    };
-    definition.creation_location(|id| {
-        context
-            .get_table_by_id(id)
-            .map(|(_, table)| table.get_source_path_with_span())
-    })
 }

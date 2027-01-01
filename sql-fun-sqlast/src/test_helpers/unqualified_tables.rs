@@ -1,5 +1,5 @@
 use crate::{
-    context::{SchemaFileContext, SearchPathWrite},
+    context::{ParseContext, SchemaFileContext},
     names::SchemaName,
 };
 

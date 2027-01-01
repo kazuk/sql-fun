@@ -6,7 +6,6 @@ use crate::{
     ast::{AlterRelation, StatementNode},
     context::{
         FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _, SchemaFileContext,
-        SearchPathWrite,
     },
     sem::{AnalysisError, SemAst},
     syn::Node,
@@ -19,7 +18,7 @@ pub(crate) fn child(parent: FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("creation.sql"),
         &parent,
         parent.get_args(),
-        parent.metadata(),
+        parent.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context

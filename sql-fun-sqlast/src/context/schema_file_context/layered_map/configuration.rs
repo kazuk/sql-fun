@@ -3,8 +3,7 @@
 use crate::{
     catalog_objects::TextSearchConfiguration,
     context::{
-        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess,
-        TextSearchConfigurationInfoRead,
+        FrozenBaseContext, TextSearchConfigurationInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -17,22 +16,7 @@ impl Definition<FullName> for TextSearchConfiguration {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        TextSearchConfigurationInfoRead::frozen_configuration_binding(
-            base,
-            FrozenCatalogAccess(()),
-            key,
-        )
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        TextSearchConfigurationInfoRead::frozen_deleted_configuration_binding(
-            base,
-            FrozenCatalogAccess(()),
-            key,
-        )
+        base.text_search_configuration(key)
     }
 }
 
@@ -42,7 +26,8 @@ impl IdentifiedDefinition<FullName> for TextSearchConfiguration {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        TextSearchConfigurationInfoRead::frozen_configuration_key(base, FrozenCatalogAccess(()), id)
+        base.text_search_configuration_binding(id)
+            .map(|(key, _)| key)
     }
 }
 
@@ -101,25 +86,4 @@ impl ConfigurationCatalog {
     }
 }
 
-impl ConfigurationCatalog {
-    pub(crate) fn frozen_configuration_binding(
-        &self,
-        key: &FullName,
-    ) -> Option<&TextSearchConfiguration> {
-        self.0.get(key)
-    }
-
-    pub(crate) fn frozen_deleted_configuration_binding(
-        &self,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, TextSearchConfiguration>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_configuration_key(
-        &self,
-        id: TextSearchConfigurationId,
-    ) -> Option<&FullName> {
-        self.0.by_id(id).map(|(key, _)| key)
-    }
-}
+impl ConfigurationCatalog {}

@@ -1,26 +1,13 @@
 use crate::{
-    catalog_objects::AccessMethod,
-    context::{DeletedCatalogBinding, FrozenCatalogAccess},
-    sem::AccessMethodDefinition,
+    catalog_objects::AccessMethod, context::CatalogLayerAccess, sem::AccessMethodDefinition,
 };
 
 /// Reads from the effective database-wide access-method catalog.
 pub trait AccessMethodInfoRead {
     #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_deleted_access_method(
+    fn visit_local_access_method_bindings(
         &self,
-        access: FrozenCatalogAccess,
-        name: &String,
-    ) -> Option<DeletedCatalogBinding<'_, AccessMethod>>;
-
-    #[doc(hidden)]
-    fn frozen_visit_local_access_methods(
-        &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         visit: &mut dyn FnMut(&AccessMethod),
     );
 

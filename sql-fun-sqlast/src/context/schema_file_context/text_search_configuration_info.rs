@@ -1,4 +1,3 @@
-use crate::context::{DeletedCatalogBinding, FrozenCatalogAccess};
 use std::sync::Arc;
 
 use crate::{
@@ -19,32 +18,6 @@ use crate::{
 };
 
 impl TextSearchConfigurationInfoRead for SchemaCatalog {
-    fn frozen_configuration_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<&TextSearchConfiguration> {
-        self.text_search_configurations
-            .frozen_configuration_binding(key)
-    }
-
-    fn frozen_deleted_configuration_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, TextSearchConfiguration>> {
-        self.text_search_configurations
-            .frozen_deleted_configuration_binding(key)
-    }
-
-    fn frozen_configuration_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: TextSearchConfigurationId,
-    ) -> Option<&FullName> {
-        self.text_search_configurations.frozen_configuration_key(id)
-    }
-
     fn text_search_configuration_binding(
         &self,
         id: TextSearchConfigurationId,

@@ -354,6 +354,7 @@ mod tests {
         assert_eq!(dropped.registered_dependents(&handler_node).len(), 1);
         assert_eq!(graph(&parent, &nodes), before);
 
+        assert!(dropped.inner.catalog.languages.was_removed(&name, id));
         let frozen = dropped.freeze();
         let dropped = schema_layer(std::path::Path::new("recreate.sql"), &frozen);
         assert!(dropped.language_definition(&name).is_none());
@@ -362,7 +363,6 @@ mod tests {
             .catalog
             .languages
             .list(&mut |_, _| panic!("unexpected local language"));
-        assert!(dropped.inner.catalog.languages.was_removed(&name, id));
         let recreated =
             apply_ownership_sql(dropped, "CREATE LANGUAGE sample HANDLER public.second")?
                 .into_context();

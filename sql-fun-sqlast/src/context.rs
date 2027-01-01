@@ -45,13 +45,6 @@ mod type_info;
 mod user_mapping_info;
 mod view_info;
 
-use crate::sem::SourcePathWithSpan;
-
-#[cfg(test)]
-pub(crate) use self::{
-    object_info::resolve_relation_name, table_info::table_dependency_targets,
-    type_info::type_creation_location,
-};
 #[cfg(test)]
 pub(crate) use self::{rule_info::DependentRule, trigger_info::DependentTrigger};
 
@@ -65,9 +58,7 @@ pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};
 pub(crate) use self::operator_info::OperatorIdentities;
 #[cfg(test)]
 pub(crate) use self::schema_file_context::layered_map::{
-    CollationCatalog, EventTriggerCatalog, ExtensionCatalog, LargeObjectCatalog, OperatorCatalog,
-    OperatorFamilyCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
-    routine_catalog::RoutineCatalog,
+    EventTriggerCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
 };
 #[doc(hidden)]
 pub use self::table_info::FrozenPendingSqliteForeignKeys;
@@ -84,7 +75,9 @@ pub(crate) use self::{
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
-    base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
+    base_parse_context::{
+        BaseParseContext, CatalogMetadataRead, NamedCatalogKind, OperatorSignatureVisitor,
+    },
     cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead, CastInfoWrite},
     collation_info::{CollationInfoRead, CollationInfoWrite},
     conflict_info::ConflictInfoRead,
@@ -116,7 +109,7 @@ pub use self::{
     rule_info::{RuleInfoRead, RuleInfoWrite},
     schema_file_context::SchemaFileContext,
     schema_info::{SchemaInfoRead, SchemaInfoWrite, SchemaMember},
-    search_path::{SearchPathRead, SearchPathWrite, expand_search_path_inst},
+    search_path::{SearchPathRead, expand_search_path_inst},
     sequence_info::{SequenceInfoRead, SequenceInfoWrite},
     source::{
         DefaultSourceAccessService, GetSourcePathWithSpan, GetSourcePathWithSpanOpt,
@@ -130,12 +123,8 @@ pub use self::{
         TextSearchConfigurationInfoRead, TextSearchConfigurationInfoWrite,
     },
     text_search_dictionary_info::{TextSearchDictionaryInfoRead, TextSearchDictionaryInfoWrite},
-    text_search_parser_info::{
-        TextSearchParserDeletion, TextSearchParserInfoRead, TextSearchParserInfoWrite,
-    },
-    text_search_template_info::{
-        TextSearchTemplateDeletion, TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite,
-    },
+    text_search_parser_info::{TextSearchParserInfoRead, TextSearchParserInfoWrite},
+    text_search_template_info::{TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite},
     transformation_info::{TransformationInfoRead, TransformationInfoWrite},
     trigger_info::{
         GeneratedTriggerMember, InlineTriggerConstraint, InternalTriggerGenerator,
@@ -160,7 +149,7 @@ pub(crate) use self::{
             CollationBinding, EventTriggerBinding, ExtensionBinding, ForeignDataWrapperBinding,
             LanguageBinding, OperatorClassBinding, OperatorFamilyBinding, OperatorRecord,
             RuleBinding, RuleId, TransformBinding, TransformId, TriggerBinding, TriggerId,
-            routine_catalog::{RoutineCandidates, RoutineDeletion, RoutineEntry, RoutineKey},
+            routine_catalog::{RoutineCandidates, RoutineEntry, RoutineKey},
         },
     },
     trigger_info::{bind_trigger_relation, trigger_relation_name},
@@ -169,13 +158,9 @@ pub(crate) use self::{
 #[cfg(test)]
 pub(crate) use self::{frozen_base_context::forward_catalog_reads, ownership::OwnershipCatalog};
 
-/// Authorizes internal lookups in a frozen catalog layer.
+/// Restricts access to internal catalog binding operations.
 #[doc(hidden)]
-pub struct FrozenCatalogAccess(());
-
-/// A deleted binding and its recorded source location, if available.
-#[doc(hidden)]
-pub type DeletedCatalogBinding<'a, T> = (&'a T, &'a Option<SourcePathWithSpan>);
+pub struct CatalogLayerAccess(());
 
 use crate::{
     AstAndContextPair, CacheContext, StringSpan,
@@ -184,7 +169,8 @@ use crate::{
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisState, CursorInfo, InputTypeConstraint, Kind, ParameterConstraints,
-        ParameterResolution, SelectStatement, SemScalarExpr, VariableSet, problem::CreationProblem,
+        ParameterResolution, SearchPathAssignment, SearchPathValue, SelectStatement, SemScalarExpr,
+        VariableSet, problem::CreationProblem,
     },
 };
 
@@ -220,7 +206,6 @@ pub trait ParseContext:
     + ViewInfoWrite
     + FunctionInfoWrite
     + BaseParseContext
-    + SearchPathWrite
     + LanguageInfoWrite
     + SchemaInfoWrite
     + ObjectInfoWrite
@@ -239,6 +224,22 @@ pub trait ParseContext:
 where
     Self: Sized,
 {
+    /// Set the explicitly selected search path for subsequent analysis.
+    fn set_search_path(&mut self, path: &[SchemaName]);
+
+    /// Apply a SQL search path assignment to subsequent statements in the current context.
+    fn apply_search_path_assignment(mut self, assignment: &SearchPathAssignment) -> Self {
+        if !assignment.is_local()
+            && let SearchPathValue::Names(names) = assignment.value()
+            && !names.iter().any(|name| name == "$user")
+        {
+            // Each argument is one name, even when it contains commas.
+            let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
+            self.set_search_path(&path);
+        }
+        self
+    }
+
     /// Immutable project lint declarations supplied for this analysis.
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations;
 

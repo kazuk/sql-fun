@@ -2,7 +2,7 @@
 
 use crate::{
     ast::ObjectKind,
-    context::SearchPathWrite,
+    context::ParseContext,
     names::{FullName, SchemaName},
     sem::{FunctionOverloadCollection, OverloadVariant, OwnershipIdentity, TypeReference},
     test_helpers::TestParseContext,

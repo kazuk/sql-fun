@@ -148,7 +148,7 @@ impl OwnershipIdentity {
 #[cfg(test)]
 mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
     use crate::{
-        context::{OwnershipInfoRead, SearchPathWrite},
+        context::{OwnershipInfoRead, ParseContext},
         names::{FullName, SchemaName},
         sem::Role,
         test_helpers::{apply_ownership_sql, ownership_context},
@@ -379,7 +379,7 @@ impl OwnershipIdentity {
 mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates {
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, SearchPathWrite},
+        context::{OwnershipInfoRead, ParseContext},
         names::{FullName, SchemaName},
         test_helpers::{apply_ownership_sql, ownership_context},
     };

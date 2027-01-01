@@ -12,14 +12,15 @@ use crate::{
     context::{
         AccessMethodInfoRead, CastInfoRead, ConflictInfoRead, ConversionInfoRead,
         EventTriggerInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead, FunctionInfoRead,
-        GetSourcePathWithSpanOpt, IndexInfoRead, LanguageInfoRead, OperatorFamilyInfoRead,
-        OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
-        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
-        TextSearchTemplateInfoRead, TransformationInfoRead, TriggerInfoRead, TypeInfoRead,
-        ViewInfoRead, dependency::DependencyInfoRead,
+        GetSourcePathWithSpan, GetSourcePathWithSpanOpt, IndexInfoRead, LanguageInfoRead,
+        OperatorFamilyInfoRead, OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead,
+        TableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
+        TextSearchParserInfoRead, TextSearchTemplateInfoRead, TransformationInfoRead,
+        TriggerInfoRead, TypeInfoRead, ViewInfoRead,
+        dependency::{DependencyIdentity, DependencyInfoRead},
     },
     names::FullName,
-    sem::{Kind, TypeReference},
+    sem::{Kind, SourcePathWithSpan, TableId, TypeReference, expand_relation_search_path},
 };
 
 /// A catalog object identified by its kind and name alone.
@@ -66,6 +67,12 @@ pub enum NamedCatalogKind<'a> {
 /// Visitor for one semantic operator signature.
 pub type OperatorSignatureVisitor<'a> =
     dyn FnMut(&FullName, Option<&TypeReference>, Option<&TypeReference>) + 'a;
+
+/// Read the database metadata explicitly selected for catalog analysis.
+pub trait CatalogMetadataRead {
+    /// Resolved metadata for the database selected by the caller.
+    fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata;
+}
 
 /// Read-only catalog and analysis environment.
 ///
@@ -116,8 +123,36 @@ pub trait BaseParseContext:
     + GetSourcePathWithSpanOpt
     + std::fmt::Debug
 {
-    /// Resolved metadata for the database selected by the caller.
-    fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata;
+    /// Exact outgoing targets of a visible table, including its expressions and declarations.
+    /// Returns None for an identity absent from this catalog layer and its parents.
+    fn table_dependency_targets(&self, id: TableId) -> Option<Vec<DependencyIdentity>> {
+        let (_, table) = self.get_table_by_id(id)?;
+        Some(table.dependency_targets(self))
+    }
+
+    /// Resolve a relation key in search-path order across both tables and views.
+    fn resolve_relation_name(&self, name: &FullName) -> Option<FullName> {
+        expand_relation_search_path(self, name, |key| relation_name_at(self, key))
+    }
+
+    /// Return the originating SQL statement for an exact catalog type name.
+    ///
+    /// Generated array aliases use the effective element type's origin.
+    /// Definitions without originating SQL return no location.
+    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
+        let definition = if let Some(array) = self.array_type_by_catalog_name(name) {
+            match array {
+                TypeReference::Bound(bound) => self.type_definition_impl(bound.id())?,
+                _ => self.get_type_impl(array.full_name()?)?,
+            }
+        } else {
+            self.get_type_impl(name)?
+        };
+        definition.creation_location(|id| {
+            self.get_table_by_id(id)
+                .map(|(_, table)| table.get_source_path_with_span())
+        })
+    }
 
     /// get context args
     fn get_args(&self) -> &SqlFunArgs;
@@ -136,10 +171,24 @@ pub trait BaseParseContext:
     fn get_source_file_path(&self) -> Option<&Path>;
 }
 
+fn relation_name_at(
+    context: &(impl BaseParseContext + ?Sized),
+    key: &FullName,
+) -> Option<FullName> {
+    if context.get_table_impl(key).is_some()
+        || context.get_view_impl(key).is_some()
+        || context.foreign_table(key).is_some()
+    {
+        Some(key.clone())
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod base_parse_context_tests {
     use crate::{
-        context::{OperatorInfoRead, SearchPathWrite, TypeInfoRead},
+        context::{OperatorInfoRead, ParseContext, TypeInfoRead},
         sem::{OperatorKind, PgBuiltInType},
         test_helpers::record,
     };

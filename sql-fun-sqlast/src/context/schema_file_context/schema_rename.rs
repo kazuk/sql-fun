@@ -794,7 +794,7 @@ mod test_operator_family_move {
         catalog_objects::OperatorFamily as InstalledFamily,
         context::{
             ConflictInfoRead, ExtensionInfoRead, FrozenBaseContext, OperatorFamilyInfoRead,
-            OperatorInfoRead, ParseContext, SearchPathWrite,
+            OperatorInfoRead, ParseContext,
             dependency::{DependencyIdentity, DependencyInfoRead},
             schema_file_context::{SchemaCatalog, layered_map::RekeyError},
         },
@@ -820,7 +820,7 @@ mod test_operator_family_move {
         if base.operator_family(&family).is_some() {
             assert_eq!(
                 catalog.operator_families.checked_id(&family),
-                base.operator_families().unwrap().checked_id(&family)
+                base.operator_family_id(&family).unwrap()
             );
         }
         let mut targets = vec![DependencyIdentity::operator_class(base, name, "btree")];
@@ -873,7 +873,7 @@ mod test_operator_family_move {
         let key = OperatorFamilyKey::new(old.clone(), "btree");
         let other = OperatorFamilyKey::new(occupied.clone(), "btree");
         let moved = OperatorFamilyKey::new(new.clone(), "btree");
-        let id = parent.operator_families().unwrap().checked_id(&key);
+        let id = parent.operator_family_id(&key).unwrap();
         let class_id = parent.operator_class_id(&old, "btree").unwrap();
         let class_owner = OwnershipIdentity::OperatorClass(class_id);
         assert_eq!(parent.extension_membership(&class_owner), Some("probe"));
@@ -957,7 +957,7 @@ mod test_operator_family_move {
         replacement.inner.catalog.store_operator_family(&family);
         assert_eq!(replacement.catalog().operator_families.checked_id(&key), id);
         assert!(replacement.operator_registrations(&operator).is_empty());
-        assert_eq!(parent.operator_families().unwrap().checked_id(&key), id);
+        assert_eq!(parent.operator_family_id(&key).unwrap(), id);
         assert_eq!(parent.operator_registrations(&operator).len(), 1);
         Ok(())
     }

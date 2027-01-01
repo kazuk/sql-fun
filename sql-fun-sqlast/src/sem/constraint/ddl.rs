@@ -587,7 +587,7 @@ impl Constraint {
 #[cfg(test)]
 mod temporal_foreign_key_tests {
     use crate::{
-        context::{ParseContext, SearchPathWrite, TableInfoRead},
+        context::{ParseContext, TableInfoRead},
         names::{ColumnName, FullName, SchemaName},
         sem::{TypeCategory, TypeDefinition, TypeReference},
         test_helpers,

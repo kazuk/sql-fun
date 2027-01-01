@@ -1,9 +1,6 @@
 use crate::{
     catalog_objects::Language,
-    context::{
-        DeletedCatalogBinding, FrozenCatalogAccess,
-        schema_file_context::layered_map::LanguageBinding,
-    },
+    context::{CatalogLayerAccess, schema_file_context::layered_map::LanguageBinding},
     names::FullName,
     sem::LanguageDefinition,
 };
@@ -16,17 +13,11 @@ pub trait LanguageInfoRead {
     #[doc(hidden)]
     fn language_binding(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         name: &FullName,
     ) -> Option<&LanguageBinding>;
     #[doc(hidden)]
-    fn deleted_language_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        name: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, LanguageBinding>>;
-    #[doc(hidden)]
-    fn language_binding_key(&self, access: FrozenCatalogAccess, id: u64) -> Option<&FullName>;
+    fn language_binding_key(&self, access: CatalogLayerAccess, id: u64) -> Option<&FullName>;
 }
 
 /// Apply validated changes to this catalog component.

@@ -1,8 +1,8 @@
 use crate::{
     catalog_objects::Type,
-    context::{FrozenBaseContext, FrozenCatalogAccess, TypeId, TypeInfoRead},
+    context::{CatalogLayerAccess, FrozenBaseContext, TypeId, TypeInfoRead},
     names::FullName,
-    sem::{AnalysisError, AnalysisProblem, SemAst, SourcePathWithSpan, TypeReference},
+    sem::{AnalysisError, AnalysisProblem, SemAst, TypeReference},
 };
 
 /// Error for reading schema dump
@@ -112,7 +112,7 @@ mod test_extension_catalog {
             &original,
             &catalog,
             environment.get_args(),
-            environment.metadata(),
+            environment.as_catalog().metadata(),
         )?;
         assert!(original.problems().is_empty());
         let duplicate = SqlFileSnapshot::from_text(
@@ -124,7 +124,7 @@ mod test_extension_catalog {
             &duplicate,
             original.base_context(),
             environment.get_args(),
-            environment.metadata(),
+            environment.as_catalog().metadata(),
         )?;
         let [SemAst::CreateFunction(function)] = duplicate._sem_results.as_slice() else {
             panic!("expected a semantic function declaration");
@@ -143,11 +143,7 @@ mod test_extension_catalog {
 }
 
 impl TypeInfoRead for ParsedSchemaDump {
-    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
-        self.base_context().type_creation_location(name)
-    }
-
-    fn frozen_type_entry(&self, _access: FrozenCatalogAccess, _name: &FullName) -> Option<&Type> {
+    fn type_catalog_entry(&self, _access: CatalogLayerAccess, _name: &FullName) -> Option<&Type> {
         None
     }
 

@@ -1,10 +1,6 @@
-#[cfg(test)]
-use crate::context::OperatorFamilyCatalog;
 use crate::{
     catalog_objects::{OperatorClass, OperatorFamily},
-    context::{
-        DeletedCatalogBinding, FrozenCatalogAccess, OperatorFamilyBinding, type_info::TypeMap,
-    },
+    context::{CatalogLayerAccess, OperatorFamilyBinding, type_info::TypeMap},
     names::FullName,
     sem::{
         AnalysisError, DropOperatorFamily, OperatorClassDefinition, OperatorClassId,
@@ -126,19 +122,14 @@ impl RegistrationIndex {
 
 /// Read access to the effective operator family catalog.
 pub trait OperatorFamilyInfoRead {
-    #[cfg(test)]
-    #[doc(hidden)]
-    fn test_operator_families(&self, access: FrozenCatalogAccess)
-    -> Option<&OperatorFamilyCatalog>;
-
     #[doc(hidden)]
     #[allow(
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_operator_family_binding(
+    fn operator_family_binding(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&OperatorFamilyBinding>;
 
@@ -147,20 +138,9 @@ pub trait OperatorFamilyInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_deleted_operator_family_binding(
+    fn operator_family_key(
         &self,
-        access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorFamilyBinding>>;
-
-    #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_operator_family_key(
-        &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         id: OperatorFamilyId,
     ) -> Option<&String>;
 

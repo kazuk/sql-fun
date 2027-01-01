@@ -2,8 +2,8 @@
 
 use crate::{
     context::{
-        FunctionInfoRead, ObjectInfoRead, OwnershipInfoRead, ParseContext, SearchPathWrite,
-        TableInfoRead, TypeInfoRead, ViewInfoRead,
+        FunctionInfoRead, ObjectInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead,
+        TypeInfoRead, ViewInfoRead,
     },
     names::{ColumnName, FullName},
     sem::Kind,
@@ -60,7 +60,7 @@ fn column_types_use_the_selected_database_over_a_shared_catalog() -> testresult:
         "engine": "postgres", "dialect": "postgres", "version": "17",
         "database-name": "db", "related-database-names": ["related"]
     }))?;
-    for metadata in [&selected, parent.metadata()] {
+    for metadata in [&selected, parent.catalog().metadata()] {
         let mut context = SchemaFileContext::new(
             std::path::Path::new("dump.sql"),
             &parent,

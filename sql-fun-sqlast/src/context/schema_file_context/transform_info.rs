@@ -1,10 +1,8 @@
-#[cfg(test)]
-use crate::context::TransformCatalog;
 use crate::{
     catalog_objects::Transform,
     context::{
-        DeletedCatalogBinding, ExtensionInfoRead, FrozenCatalogAccess, SchemaFileContext,
-        TransformBinding, TransformId, TransformationInfoRead, TransformationInfoWrite,
+        CatalogLayerAccess, ExtensionInfoRead, SchemaFileContext, TransformBinding, TransformId,
+        TransformationInfoRead, TransformationInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -19,33 +17,16 @@ use crate::{
 use std::sync::Arc;
 
 impl TransformationInfoRead for SchemaCatalog {
-    #[cfg(test)]
-    fn test_transforms(&self, _access: FrozenCatalogAccess) -> Option<&TransformCatalog> {
-        Some(&self.transforms)
-    }
-
-    fn frozen_transform_binding(
+    fn transform_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&TransformBinding> {
-        self.transforms.frozen_transform_binding(key)
+        self.transforms.transform_binding(key)
     }
 
-    fn frozen_deleted_transform_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, TransformBinding>> {
-        self.transforms.frozen_deleted_transform_binding(key)
-    }
-
-    fn frozen_transform_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: TransformId,
-    ) -> Option<&String> {
-        self.transforms.frozen_transform_key(id)
+    fn transform_key(&self, _access: CatalogLayerAccess, id: TransformId) -> Option<&String> {
+        self.transforms.transform_key(id)
     }
 
     fn transformation(&self, identity: &TransformIdentity) -> Option<&Transform> {

@@ -1,4 +1,4 @@
-use crate::{context::BaseParseContext, names::ColumnName, sem::PgBuiltInType, test_helpers};
+use crate::{names::ColumnName, sem::PgBuiltInType, test_helpers};
 
 #[rstest::rstest]
 #[case("select q.ax as n from (a) as q", false, true)]
@@ -50,13 +50,14 @@ fn parenthesized_sources_preserve_column_semantics(
     assert_eq!(column.get_type_cloned(), Some(expected_type));
     assert_eq!(column.is_not_null(), Some(not_null));
     assert_eq!(context.reported_problem_count(), 0);
-    assert_eq!(context.metadata().name(), "analytics");
+    assert_eq!(context.as_catalog().metadata().name(), "analytics");
     assert_eq!(
-        context.metadata().sql_dialect(),
+        context.as_catalog().metadata().sql_dialect(),
         ::sql_fun_core::SqlDialect::SQLite
     );
     assert_eq!(
         context
+            .as_catalog()
             .metadata()
             .engine_version()
             .as_ref()

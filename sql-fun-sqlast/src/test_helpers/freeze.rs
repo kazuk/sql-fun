@@ -1,9 +1,6 @@
 use crate::{
     ast::CreateTableMode,
-    context::{
-        FrozenBaseContext, ParseContext as _, SchemaFileContext, SearchPathWrite,
-        SourceAccessService,
-    },
+    context::{FrozenBaseContext, ParseContext, SchemaFileContext, SourceAccessService},
     names::{ColumnName, FullName, SchemaName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, ColumnDefinition, Constraint, CreateTable, PgBuiltInType,

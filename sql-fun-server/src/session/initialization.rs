@@ -118,10 +118,7 @@ mod tests {
         Api, schema_cache::SchemaProject, session::initialization::Initialization,
         test_helpers::extension_initialization_request,
     };
-    use ::sql_fun_sqlast::{
-        context::TableInfoRead,
-        names::{FullName, TableName},
-    };
+    use ::sql_fun_sqlast::names::{FullName, TableName};
 
     // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[tokio::test]
@@ -172,7 +169,10 @@ mod tests {
         let base = initialized.base_context();
         for (schema, name) in [("A Schema", "finished"), ("B Schema", "updated")] {
             let table = TableName::from(FullName::with_schema(schema, name));
-            assert!(base.get_table(&table).is_some(), "{schema}.{name}");
+            assert!(
+                base.catalog().get_table(&table).is_some(),
+                "{schema}.{name}"
+            );
         }
     }
 
@@ -224,7 +224,10 @@ mod tests {
             ("public", "earth_definition"),
         ] {
             let table = TableName::from(FullName::with_schema(schema, name));
-            assert!(base.get_table(&table).is_some(), "{schema}.{name}");
+            assert!(
+                base.catalog().get_table(&table).is_some(),
+                "{schema}.{name}"
+            );
         }
     }
 }

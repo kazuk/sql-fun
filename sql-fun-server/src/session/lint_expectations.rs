@@ -42,8 +42,12 @@ impl LintExpectations {
         }
         let base = schema.base_context();
         // These are configuration diagnostics, never SQL reference locations.
-        let mut context =
-            SchemaFileContext::new(state.source_path(), base, base.get_args(), base.metadata());
+        let mut context = SchemaFileContext::new(
+            state.source_path(),
+            base,
+            base.get_args(),
+            base.catalog().metadata(),
+        );
         context.set_lint_configuration(configuration);
         let observations = DeprecatedObservations::from_context(&mut context)
             .map_err(SqlFunServerApiError::new_schema_context_initialize_failed)?;

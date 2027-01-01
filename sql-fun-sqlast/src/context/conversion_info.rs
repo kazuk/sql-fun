@@ -1,33 +1,11 @@
 use crate::{
     catalog_objects::Conversion,
-    context::{DeletedCatalogBinding, FrozenCatalogAccess},
     names::FullName,
     sem::{ConversionDefinition, ConversionId, DefaultConversionKey},
 };
 
 /// Reads from the effective encoding conversion catalog.
 pub trait ConversionInfoRead {
-    #[doc(hidden)]
-    fn frozen_conversion_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<&Conversion>;
-
-    #[doc(hidden)]
-    fn frozen_deleted_conversion_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, Conversion>>;
-
-    #[doc(hidden)]
-    fn frozen_conversion_key(
-        &self,
-        access: FrozenCatalogAccess,
-        id: ConversionId,
-    ) -> Option<&FullName>;
-
     /// Look up a conversion by its exact qualified name.
     fn conversion(&self, _name: &FullName) -> Option<&Conversion>;
 

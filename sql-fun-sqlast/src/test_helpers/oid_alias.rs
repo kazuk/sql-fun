@@ -1,8 +1,6 @@
 use crate::{
     catalog_objects::Cast,
-    context::{
-        MutSourcePathWithSpan, ParseContext, RoleInfoWrite, SchemaFileContext, SearchPathWrite,
-    },
+    context::{MutSourcePathWithSpan, ParseContext, RoleInfoWrite, SchemaFileContext},
     names::SchemaName,
     sem::{CastContext, PgBuiltInType, Role, TypeReference},
     test_helpers::{TestParseContext, schema_layer, serial::register_nextval, source_span},

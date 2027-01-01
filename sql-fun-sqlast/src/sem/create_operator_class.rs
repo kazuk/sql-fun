@@ -339,7 +339,7 @@ impl MemberAnalysis {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ConflictInfoRead, OperatorFamilyInfoRead, ParseContext, SearchPathWrite},
+        context::{ConflictInfoRead, OperatorFamilyInfoRead, ParseContext},
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, PgBuiltInType},
         test_helpers,

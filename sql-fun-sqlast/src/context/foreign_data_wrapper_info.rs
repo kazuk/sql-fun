@@ -1,6 +1,6 @@
 use crate::{
     catalog_objects::ForeignDataWrapper,
-    context::{DeletedCatalogBinding, ForeignDataWrapperBinding, FrozenCatalogAccess},
+    context::{CatalogLayerAccess, ForeignDataWrapperBinding},
     sem::{
         AnalysisError, CreateForeignDataWrapper, DropForeignDataWrapper, OwnedObjectDefinition,
         OwnerSpecification, OwnershipIdentity,
@@ -40,9 +40,9 @@ pub trait ForeignDataWrapperInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_wrapper_binding(
+    fn wrapper_binding(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&ForeignDataWrapperBinding>;
 
@@ -51,22 +51,7 @@ pub trait ForeignDataWrapperInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_deleted_wrapper_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ForeignDataWrapperBinding>>;
-
-    #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_wrapper_key(
-        &self,
-        access: FrozenCatalogAccess,
-        id: ForeignDataWrapperId,
-    ) -> Option<&String>;
+    fn wrapper_key(&self, access: CatalogLayerAccess, id: ForeignDataWrapperId) -> Option<&String>;
 
     /// Resolve the effective binding for dependency registration.
     fn foreign_data_wrapper_id(&self, _name: &str) -> Option<ForeignDataWrapperId>;

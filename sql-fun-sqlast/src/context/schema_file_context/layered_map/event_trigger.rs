@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::{EventTrigger, EventTriggerId},
     context::{
-        DeletedCatalogBinding, EventTriggerInfoRead, FrozenBaseContext, FrozenCatalogAccess,
+        CatalogLayerAccess, EventTriggerInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -22,17 +22,7 @@ pub struct EventTriggerBinding {
 impl Definition<String> for EventTriggerBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        EventTriggerInfoRead::frozen_event_trigger_binding(base, FrozenCatalogAccess(()), key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        EventTriggerInfoRead::frozen_deleted_event_trigger_binding(
-            base,
-            FrozenCatalogAccess(()),
-            key,
-        )
+        base.event_trigger_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -42,7 +32,7 @@ impl IdentifiedDefinition<String> for EventTriggerBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        EventTriggerInfoRead::frozen_event_trigger_key(base, FrozenCatalogAccess(()), id)
+        base.event_trigger_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -145,7 +135,7 @@ impl EventTriggerCatalog {
 
 #[cfg(test)]
 mod tests {
-    use crate::context::{EventTriggerInfoRead, FrozenCatalogAccess};
+    use crate::context::EventTriggerInfoRead;
 
     use crate::{
         StringSpan,
@@ -178,16 +168,15 @@ mod tests {
             panic!("expected CREATE EVENT TRIGGER")
         };
         base.register_event_trigger(statement.applicability().as_ref().unwrap());
-        let id = EventTriggerInfoRead::test_event_triggers(&base, FrozenCatalogAccess(()))
-            .unwrap()
-            .binding_id("audit");
+        let id = base.event_trigger_id("audit").unwrap();
         let parent = base.freeze();
         let altered = apply(child(parent.clone()), "ALTER EVENT TRIGGER audit DISABLE")?;
         assert_eq!(altered.catalog().event_triggers.binding_id("audit"), id);
-        let moved = apply(altered, "ALTER EVENT TRIGGER audit RENAME TO renamed")?.freeze();
-        let catalog = moved.event_triggers().unwrap();
+        let moved = apply(altered, "ALTER EVENT TRIGGER audit RENAME TO renamed")?;
+        let catalog = &moved.catalog().event_triggers;
         assert_eq!(catalog.binding_id("renamed"), id);
         assert!(catalog.0.deleted(&"audit".to_owned()).is_none());
+        let moved = moved.freeze();
         assert!(
             child(moved.clone())
                 .ownership_definitions(kind, &name)
@@ -198,7 +187,7 @@ mod tests {
             &format!("{create}; ALTER EVENT TRIGGER audit OWNER TO CURRENT_USER"),
         )?
         .freeze();
-        assert_ne!(reused.event_triggers().unwrap().binding_id("audit"), id);
+        assert_ne!(reused.event_trigger_id("audit").unwrap(), id);
         let owners = reused.ownership_definitions(kind, &name);
         assert_eq!(owners.len(), 1);
         assert!(owners[0].owner().unwrap().is_session_dependent());
@@ -208,35 +197,26 @@ mod tests {
             SourcePathWithSpan::new("drop-trigger.sql", &StringSpan::new(17, drop_sql.len()));
         let mut layer = child(parent.clone());
         layer.set_source_path_with_span(&source);
-        let dropped = apply(layer, drop_sql)?.freeze();
-        let next = child(dropped);
-        assert!(next.ownership_definitions(kind, &name).is_empty());
-        next.catalog()
+        let dropped = apply(layer, drop_sql)?;
+        dropped
+            .catalog()
             .event_triggers
             .assert_removed_at("audit", id, &source);
+        let next = child(dropped.freeze());
+        assert!(next.ownership_definitions(kind, &name).is_empty());
         let recreated = apply(next, create)?;
         assert_ne!(recreated.catalog().event_triggers.binding_id("audit"), id);
-        assert_eq!(parent.event_triggers().unwrap().binding_id("audit"), id);
+        assert_eq!(parent.event_trigger_id("audit").unwrap(), id);
         Ok(())
     }
 }
 
 impl EventTriggerCatalog {
-    pub(crate) fn frozen_event_trigger_binding(
-        &self,
-        key: &String,
-    ) -> Option<&EventTriggerBinding> {
+    pub(crate) fn event_trigger_binding(&self, key: &String) -> Option<&EventTriggerBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn frozen_deleted_event_trigger_binding(
-        &self,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, EventTriggerBinding>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_event_trigger_key(&self, id: EventTriggerId) -> Option<&String> {
+    pub(crate) fn event_trigger_key(&self, id: EventTriggerId) -> Option<&String> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

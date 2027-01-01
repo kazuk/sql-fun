@@ -37,7 +37,7 @@ pub(crate) fn composite_query_with_catalog(
         );
     }
     let args = base.get_args().clone();
-    let metadata = base.metadata().clone();
+    let metadata = base.as_catalog().metadata().clone();
     let mut context = SchemaFileContext::new(
         std::path::Path::new("array-query.sql"),
         &base.freeze(),

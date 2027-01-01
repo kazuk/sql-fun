@@ -4,8 +4,6 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use ::sql_fun_sqlast::context::TypeInfoRead;
-
 use self::test_helpers::heavy;
 use ::sql_fun_sqlast::{context::ParseContext, sem::PgBuiltInType};
 use std::collections::BTreeMap;
@@ -37,6 +35,7 @@ fn shipped_catalog_preserves_semantics_and_constraints(
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(&test.argument().get_type().unwrap(), &PgBuiltInType::bool(),)
         );
     }

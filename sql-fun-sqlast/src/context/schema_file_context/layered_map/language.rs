@@ -2,8 +2,7 @@
 use crate::{
     catalog_objects::Language,
     context::{
-        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, LanguageInfoRead,
-        NamedCatalogKind,
+        CatalogLayerAccess, FrozenBaseContext, LanguageInfoRead, NamedCatalogKind,
         schema_file_context::{
             SchemaCatalog,
             layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
@@ -39,13 +38,7 @@ impl LanguageBinding {
 impl Definition<FullName> for LanguageBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.language_binding(FrozenCatalogAccess(()), key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.deleted_language_binding(FrozenCatalogAccess(()), key)
+        base.language_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -55,7 +48,7 @@ impl IdentifiedDefinition<FullName> for LanguageBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        base.language_binding_key(FrozenCatalogAccess(()), id)
+        base.language_binding_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -115,21 +108,13 @@ impl LanguageInfoRead for SchemaCatalog {
 
     fn language_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         name: &FullName,
     ) -> Option<&LanguageBinding> {
         self.languages.0.get(name)
     }
 
-    fn deleted_language_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        name: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, LanguageBinding>> {
-        self.languages.0.deleted(name)
-    }
-
-    fn language_binding_key(&self, _access: FrozenCatalogAccess, id: u64) -> Option<&FullName> {
+    fn language_binding_key(&self, _access: CatalogLayerAccess, id: u64) -> Option<&FullName> {
         self.languages.0.by_id(id).map(|(key, _)| key)
     }
 }

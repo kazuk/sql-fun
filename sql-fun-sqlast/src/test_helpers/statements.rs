@@ -75,7 +75,7 @@ pub(crate) fn apply(
 
 pub(crate) fn layer(base: &FrozenBaseContext, path: &std::path::Path) -> SchemaFileContext {
     use crate::context::BaseParseContext;
-    SchemaFileContext::new(path, base, base.get_args(), base.metadata())
+    SchemaFileContext::new(path, base, base.get_args(), base.catalog().metadata())
 }
 
 pub(crate) fn foreign_schema(sql: &str) -> Result<SchemaFileContext, Box<dyn std::error::Error>> {

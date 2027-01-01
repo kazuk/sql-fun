@@ -84,7 +84,7 @@ fn schema_query(ddl: &str, sql: &str) -> (SelectStatement, SchemaFileContext) {
         )],
     );
     let args = base.get_args().clone();
-    let metadata = base.metadata().clone();
+    let metadata = base.as_catalog().metadata().clone();
     let mut context = SchemaFileContext::new(
         std::path::Path::new("whole_rows.sql"),
         &base.freeze(),

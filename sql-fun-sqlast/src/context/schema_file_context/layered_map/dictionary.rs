@@ -1,8 +1,7 @@
 use crate::{
     catalog_objects::TextSearchDictionary,
     context::{
-        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess,
-        TextSearchDictionaryInfoRead,
+        FrozenBaseContext, TextSearchDictionaryInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -15,18 +14,7 @@ impl Definition<FullName> for TextSearchDictionary {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        TextSearchDictionaryInfoRead::frozen_dictionary_binding(base, FrozenCatalogAccess(()), key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        TextSearchDictionaryInfoRead::frozen_deleted_dictionary_binding(
-            base,
-            FrozenCatalogAccess(()),
-            key,
-        )
+        base.text_search_dictionary(key)
     }
 }
 
@@ -36,7 +24,7 @@ impl IdentifiedDefinition<FullName> for TextSearchDictionary {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        TextSearchDictionaryInfoRead::frozen_dictionary_key(base, FrozenCatalogAccess(()), id)
+        base.text_search_dictionary_by_id(id).map(Self::name)
     }
 }
 
@@ -98,22 +86,4 @@ impl DictionaryCatalog {
     }
 }
 
-impl DictionaryCatalog {
-    pub(crate) fn frozen_dictionary_binding(
-        &self,
-        key: &FullName,
-    ) -> Option<&TextSearchDictionary> {
-        self.0.get(key)
-    }
-
-    pub(crate) fn frozen_deleted_dictionary_binding(
-        &self,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, TextSearchDictionary>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_dictionary_key(&self, id: TextSearchDictionaryId) -> Option<&FullName> {
-        self.0.by_id(id).map(|(key, _)| key)
-    }
-}
+impl DictionaryCatalog {}

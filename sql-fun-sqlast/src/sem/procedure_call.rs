@@ -289,7 +289,7 @@ impl ProcedureCall {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::SearchPathWrite,
+        context::ParseContext,
         sem::{ProcedureBinding, SemAst},
         test_helpers,
         test_helpers::resolve_postgres,

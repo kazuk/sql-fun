@@ -2131,7 +2131,7 @@ mod test_sqlite_drop_view {
             std::path::Path::new("drop-view.sql"),
             &parent,
             parent.get_args(),
-            engine.metadata(),
+            engine.as_catalog().metadata(),
         );
         let pair = sqlite(context, "DROP VIEW v")?;
         let drop = pair.ast().as_drop_view().unwrap();
@@ -2228,7 +2228,7 @@ mod test_sqlite_drop_view {
 
 #[cfg(test)]
 mod drop_view_tests {
-    use crate::context::SearchPathWrite;
+
     use std::path::Path;
 
     use crate::{

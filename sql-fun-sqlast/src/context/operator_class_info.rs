@@ -1,5 +1,5 @@
 use crate::{
-    context::{DeletedCatalogBinding, FrozenCatalogAccess, OperatorClassBinding},
+    context::{CatalogLayerAccess, OperatorClassBinding},
     error::AnalysisError,
     sem::{DropOperatorClass, OperatorClassId},
 };
@@ -17,9 +17,9 @@ pub trait OperatorClassInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_operator_class_binding(
+    fn operator_class_binding(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&OperatorClassBinding>;
 
@@ -28,20 +28,9 @@ pub trait OperatorClassInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_deleted_operator_class_binding(
+    fn operator_class_key(
         &self,
-        access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorClassBinding>>;
-
-    #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_operator_class_key(
-        &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         id: OperatorClassId,
     ) -> Option<&String>;
 }

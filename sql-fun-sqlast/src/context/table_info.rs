@@ -2,8 +2,8 @@ use crate::{
     ast::Dialect,
     catalog_objects::Table,
     context::{
-        BaseParseContext, FrozenCatalogAccess, ObjectInfoRead, ParseContext,
-        PendingSqliteForeignKeys, dependency::DependencyIdentity,
+        CatalogLayerAccess, ObjectInfoRead, ParseContext, PendingSqliteForeignKeys,
+        dependency::DependencyIdentity,
     },
     names::{FullName, TableName},
     sem::{
@@ -28,10 +28,6 @@ impl<'a> FrozenPendingSqliteForeignKeys<'a> {
 
 /// get table definition
 pub trait TableInfoRead: ObjectInfoRead {
-    /// Exact outgoing targets of a visible table, including its expressions and declarations.
-    /// Returns None for an identity absent from this catalog layer and its parents.
-    fn table_dependency_targets(&self, id: TableId) -> Option<Vec<DependencyIdentity>>;
-
     /// Whether another relation in the same namespace has this constraint name.
     fn constraint_name_exists_in_namespace(&self, target: &FullName, name: &str) -> bool {
         let Some(ids) = self.constraint_bindings(&target.replace_local_name(name)) else {
@@ -59,9 +55,9 @@ pub trait TableInfoRead: ObjectInfoRead {
     }
 
     #[doc(hidden)]
-    fn frozen_pending_sqlite_foreign_keys(
+    fn pending_foreign_key_entries(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         name: &FullName,
     ) -> Option<FrozenPendingSqliteForeignKeys<'_>>;
 
@@ -167,12 +163,4 @@ where
 
     /// Install a table under its resolved name.
     fn insert_create_table(&mut self, name: &FullName, create_table: &Table);
-}
-
-pub(crate) fn table_dependency_targets(
-    context: &(impl BaseParseContext + ?Sized),
-    id: TableId,
-) -> Option<Vec<DependencyIdentity>> {
-    let (_, table) = context.get_table_by_id(id)?;
-    Some(table.dependency_targets(context))
 }

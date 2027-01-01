@@ -343,7 +343,7 @@ impl SemDropTrigger {
 #[cfg(test)]
 mod test_relation_search_path_does_not_fall_through_to_a_later_trigger {
     use crate::{
-        context::{SearchPathWrite, TriggerInfoRead},
+        context::{ParseContext, TriggerInfoRead},
         names::{FullName, SchemaName},
         test_helpers,
         test_helpers::heavy,

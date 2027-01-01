@@ -83,7 +83,7 @@ mod test_operator_family_removal {
         ast::ObjectKind,
         context::{
             ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, MutSourcePathWithSpan,
-            OperatorFamilyInfoRead, OperatorInfoRead, ParseContext, SearchPathWrite,
+            OperatorFamilyInfoRead, OperatorInfoRead, ParseContext,
             dependency::{
                 DependencyIdentity, DependencyInfoRead, DependencyKind, OperatorFamilySortIdentity,
             },
@@ -261,7 +261,7 @@ mod test_operator_family_removal {
         child.set_search_path(&[SchemaName::from("public")]);
         let original = parent.operator_family(&key).unwrap();
         assert_eq!(original.member_count(), 2);
-        let id = parent.operator_families().unwrap().checked_id(&key);
+        let id = parent.operator_family_id(&key).unwrap();
         let operator = parent
             .operator_by_id(original.removal_registrations(&parent)[0].operator())
             .unwrap();
@@ -287,11 +287,13 @@ mod test_operator_family_removal {
                 .is_some()
         );
         assert!(parent.operator_family(&key).is_some());
-        let removed = test_helpers::schema_creation_child(removed.freeze());
         removed
             .catalog()
             .operator_families
             .assert_deleted(&key, original, &source);
+        let removed = test_helpers::schema_creation_child(removed.freeze());
+        assert!(removed.operator_family(&key).is_none());
+        assert!(removed.operator_family_by_id(id).is_none());
         let recreated =
             test_helpers::apply(removed, "CREATE OPERATOR FAMILY public.family USING btree;")?;
         assert_eq!(recreated.operator_family(&key).unwrap().member_count(), 0);
@@ -299,7 +301,7 @@ mod test_operator_family_removal {
         assert!(!recreated.catalog().operator_families.has_id(id));
         assert!(recreated.operator_registrations(&operator).is_empty());
         assert_eq!(parent.operator_registrations(&operator).len(), 1);
-        assert_eq!(parent.operator_families().unwrap().checked_id(&key), id);
+        assert_eq!(parent.operator_family_id(&key).unwrap(), id);
         Ok(())
     }
 
@@ -405,20 +407,23 @@ mod test_operator_family_removal {
         let child = test_helpers::apply(child, drop)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
 
+        child.catalog().operator_families.assert_deleted(
+            &key,
+            parent.operator_family(&key).unwrap(),
+            &source,
+        );
+        child.catalog().operator_classes.assert_deleted(
+            parent.operator_class_definition(&name, "btree").unwrap(),
+            &source,
+        );
         let child = child.freeze();
-        test_helpers::schema_creation_child(child.clone())
-            .catalog()
-            .operator_families
-            .assert_deleted(&key, parent.operator_family(&key).unwrap(), &source);
-        assert!(child.operator_family(&key).is_none());
-        assert!(child.operator_class_definition(&name, "btree").is_none());
-        test_helpers::schema_creation_child(child.clone())
-            .catalog()
-            .operator_classes
-            .assert_deleted(
-                parent.operator_class_definition(&name, "btree").unwrap(),
-                &source,
-            );
+        let descendant = test_helpers::schema_creation_child(child.clone());
+        assert!(descendant.operator_family(&key).is_none());
+        assert!(
+            descendant
+                .operator_class_definition(&name, "btree")
+                .is_none()
+        );
         assert!(child.operator_family(&other_method).is_some());
         assert!(child.operator_family(&other_schema).is_some());
         assert_eq!(

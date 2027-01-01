@@ -1,30 +1,17 @@
 mod cast_info;
 mod conflict_info;
 
-use crate::context::CollationCatalog;
-#[cfg(test)]
-use crate::context::ExtensionCatalog;
-#[cfg(test)]
-use crate::context::LargeObjectCatalog;
-#[cfg(test)]
-use crate::context::OperatorCatalog;
-#[cfg(test)]
-use crate::context::OperatorFamilyCatalog;
-#[cfg(test)]
-use crate::context::RoutineCatalog;
 #[cfg(test)]
 use crate::context::search_schemas;
 
 use crate::{
     catalog_objects::{CollationId, Language, LargeObject, Schema, UserMapping},
     context::{
-        CollationBinding, DeletedCatalogBinding, EventTriggerBinding, ExtensionBinding,
-        ForeignDataWrapperBinding, FrozenCatalogAccess, FrozenPendingSqliteForeignKeys,
-        InternalTriggerIdentity, LanguageBinding, NamedCatalogKind, OperatorClassBinding,
-        OperatorFamilyBinding, OperatorRecord, OperatorSignatureVisitor, RoutineCandidates,
-        RoutineDeletion, RoutineEntry, RoutineKey, RuleBinding, RuleId, TransformBinding,
-        TransformId, TriggerBinding, TriggerId, TypeId, resolve_relation_name,
-        table_dependency_targets, type_creation_location,
+        CatalogLayerAccess, CollationBinding, EventTriggerBinding, ExtensionBinding,
+        ForeignDataWrapperBinding, FrozenPendingSqliteForeignKeys, InternalTriggerIdentity,
+        LanguageBinding, NamedCatalogKind, OperatorClassBinding, OperatorFamilyBinding,
+        OperatorRecord, OperatorSignatureVisitor, RoutineCandidates, RoutineEntry, RoutineKey,
+        RuleBinding, RuleId, TransformBinding, TransformId, TriggerBinding, TriggerId, TypeId,
     },
     sem::{
         ActivationMode, AlterFunction, AlterOperator, AlterProcedure, CreateCast, CreateOperator,
@@ -60,9 +47,9 @@ use crate::{
         OperatorInfoRead, OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext,
         ParserCatalog, RoutineId, RuleCatalog, SchemaMember, SearchPathRead, SequenceInfoRead,
         SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
-        TextSearchParserDeletion, TextSearchTemplateDeletion, TransformCatalog,
-        TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember, TriggerInventoryScope,
-        TypeId, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite, WrapperCatalog,
+        TransformCatalog, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
+        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
+        WrapperCatalog,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyLayer,
             DependencyRegistration,
@@ -180,6 +167,19 @@ pub fn test_context() -> TestParseContext {
 }
 
 impl TestParseContext {
+    pub(crate) fn assert_trigger_removal(
+        &self,
+        identity: &TriggerIdentity,
+        id: TriggerId,
+        source: &SourcePathWithSpan,
+    ) {
+        self.triggers.assert_deleted(identity, id, source);
+    }
+
+    pub(crate) fn as_catalog(&self) -> &dyn BaseParseContext {
+        self
+    }
+
     fn register_owned(
         &mut self,
         owner: DependencyIdentity,
@@ -285,8 +285,6 @@ impl TestParseContext {
         mut self,
         engine: &str,
     ) -> Result<Self, serde_json::Error> {
-        use crate::context::SearchPathWrite;
-
         self.metadata = Some(serde_json::from_value(serde_json::json!({
             "engine": engine, "dialect": "SQLite"
         }))?);
@@ -390,10 +388,6 @@ impl MutSourcePathWithSpan for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> SearchPathRead for TestContext<Constraints> {
-    fn search_path_dialect(&self) -> Dialect {
-        Dialect::from(BaseParseContext::metadata(self))
-    }
-
     fn get_search_path(&self) -> &[SchemaName] {
         self.search_path.as_slice()
     }
@@ -511,10 +505,6 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
-    fn table_dependency_targets(&self, id: TableId) -> Option<Vec<DependencyIdentity>> {
-        table_dependency_targets(self, id)
-    }
-
     fn inheritance_children(&self, _parent: &DependencyIdentity) -> &[DependencyIdentity] {
         &[]
     }
@@ -527,9 +517,9 @@ impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
         None
     }
 
-    fn frozen_pending_sqlite_foreign_keys(
+    fn pending_foreign_key_entries(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _name: &FullName,
     ) -> Option<FrozenPendingSqliteForeignKeys<'_>> {
         None
@@ -595,10 +585,6 @@ impl TableInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> TypeInfoRead for TestContext<Constraints> {
-    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
-        type_creation_location(self, name)
-    }
-
     fn type_id_impl(&self, _name: &FullName) -> Option<TypeId> {
         None
     }
@@ -623,7 +609,7 @@ impl<Constraints: std::fmt::Debug> TypeInfoRead for TestContext<Constraints> {
         None
     }
 
-    fn frozen_type_entry(&self, _access: FrozenCatalogAccess, _name: &FullName) -> Option<&Type> {
+    fn type_catalog_entry(&self, _access: CatalogLayerAccess, _name: &FullName) -> Option<&Type> {
         None
     }
 
@@ -751,38 +737,21 @@ impl<Constraints: std::fmt::Debug> OperatorInfoRead for TestContext<Constraints>
         None
     }
 
-    #[cfg(test)]
-    fn test_operators(&self, _access: FrozenCatalogAccess) -> Option<&OperatorCatalog> {
-        None
-    }
-
-    fn frozen_operator_binding(
+    fn operator_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _key: &String,
     ) -> Option<&OperatorRecord> {
         None
     }
 
-    fn frozen_deleted_operator_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        _key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorRecord>> {
+    fn operator_key(&self, _access: CatalogLayerAccess, _id: OperatorId) -> Option<&String> {
         None
     }
 
-    fn frozen_operator_key(
+    fn operator_shells(
         &self,
-        _access: FrozenCatalogAccess,
-        _id: OperatorId,
-    ) -> Option<&String> {
-        None
-    }
-
-    fn frozen_operator_shells(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _name: &OperatorName,
     ) -> &[OperatorIdentity] {
         &[]
@@ -822,42 +791,25 @@ impl<Constraints: std::fmt::Debug> FunctionInfoRead for TestContext<Constraints>
             .unwrap_or_else(SamplingMethodLookup::not_found)
     }
 
-    #[cfg(test)]
-    fn test_routines(&self, _access: FrozenCatalogAccess) -> Option<&RoutineCatalog> {
-        None
-    }
-
-    fn frozen_routine_binding(
+    fn routine_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _key: &RoutineKey,
     ) -> Option<&RoutineEntry> {
         None
     }
 
-    fn frozen_deleted_routine_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        _key: &RoutineKey,
-    ) -> Option<(&RoutineEntry, &RoutineDeletion)> {
+    fn routine_key(&self, _access: CatalogLayerAccess, _id: RoutineId) -> Option<&RoutineKey> {
         None
     }
 
-    fn frozen_routine_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        _id: RoutineId,
-    ) -> Option<&RoutineKey> {
-        None
-    }
-
-    fn has_frozen_routine_binding(&self, _access: FrozenCatalogAccess, _key: &RoutineKey) -> bool {
+    fn has_routine_binding(&self, _access: CatalogLayerAccess, _key: &RoutineKey) -> bool {
         false
     }
 
-    fn frozen_routine_candidates(
+    fn routine_candidates(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _name: &FullName,
     ) -> Option<RoutineCandidates<'_>> {
         None
@@ -995,33 +947,17 @@ impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constra
         None
     }
 
-    #[cfg(test)]
-    fn test_operator_families(
+    fn operator_family_binding(
         &self,
-        _access: FrozenCatalogAccess,
-    ) -> Option<&OperatorFamilyCatalog> {
-        None
-    }
-
-    fn frozen_operator_family_binding(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _key: &String,
     ) -> Option<&OperatorFamilyBinding> {
         None
     }
 
-    fn frozen_deleted_operator_family_binding(
+    fn operator_family_key(
         &self,
-        _access: FrozenCatalogAccess,
-        _key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorFamilyBinding>> {
-        None
-    }
-
-    fn frozen_operator_family_key(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _id: OperatorFamilyId,
     ) -> Option<&String> {
         None
@@ -1074,17 +1010,9 @@ impl<Constraints> crate::context::AccessMethodInfoRead for TestContext<Constrain
         None
     }
 
-    fn frozen_deleted_access_method(
+    fn visit_local_access_method_bindings(
         &self,
-        _access: FrozenCatalogAccess,
-        _name: &String,
-    ) -> Option<DeletedCatalogBinding<'_, AccessMethod>> {
-        None
-    }
-
-    fn frozen_visit_local_access_methods(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _visit: &mut dyn FnMut(&AccessMethod),
     ) {
     }
@@ -1100,30 +1028,6 @@ impl<Constraints> crate::context::ConversionInfoRead for TestContext<Constraints
     }
 
     fn default_conversion(&self, _key: &DefaultConversionKey) -> Option<&FullName> {
-        None
-    }
-
-    fn frozen_conversion_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        _key: &FullName,
-    ) -> Option<&Conversion> {
-        None
-    }
-
-    fn frozen_deleted_conversion_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        _key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, Conversion>> {
-        None
-    }
-
-    fn frozen_conversion_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        _id: ConversionId,
-    ) -> Option<&FullName> {
         None
     }
 
@@ -1143,13 +1047,6 @@ impl<Constraints> crate::context::TextSearchTemplateInfoRead for TestContext<Con
             .values()
             .find(|template| template.id() == id)
     }
-
-    fn deleted_text_search_template(
-        &self,
-        _name: &FullName,
-    ) -> Option<TextSearchTemplateDeletion<'_>> {
-        None
-    }
 }
 
 impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Constraints> {
@@ -1160,39 +1057,9 @@ impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Const
     fn text_search_parser_by_id(&self, id: TextSearchParserId) -> Option<&TextSearchParser> {
         self.text_search_parsers.by_id(id)
     }
-
-    fn deleted_text_search_parser(&self, name: &FullName) -> Option<TextSearchParserDeletion<'_>> {
-        self.text_search_parsers.deleted(name)
-    }
 }
 
 impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContext<Constraints> {
-    fn frozen_configuration_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<&TextSearchConfiguration> {
-        self.text_search_configurations
-            .frozen_configuration_binding(key)
-    }
-
-    fn frozen_deleted_configuration_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, TextSearchConfiguration>> {
-        self.text_search_configurations
-            .frozen_deleted_configuration_binding(key)
-    }
-
-    fn frozen_configuration_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: TextSearchConfigurationId,
-    ) -> Option<&FullName> {
-        self.text_search_configurations.frozen_configuration_key(id)
-    }
-
     fn text_search_configuration_binding(
         &self,
         id: TextSearchConfigurationId,
@@ -1205,40 +1072,15 @@ impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContex
     }
 }
 impl<Constraints> crate::context::TextSearchDictionaryInfoRead for TestContext<Constraints> {
-    fn frozen_visit_local_text_search_dictionaries(
+    fn visit_local_dictionary_bindings(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         visit: &mut dyn FnMut(&TextSearchDictionary),
     ) {
         #[cfg(not(test))]
         self.text_search_dictionaries.visit_local(visit);
         #[cfg(test)]
         let _ = visit;
-    }
-
-    fn frozen_dictionary_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<&TextSearchDictionary> {
-        self.text_search_dictionaries.frozen_dictionary_binding(key)
-    }
-
-    fn frozen_deleted_dictionary_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, TextSearchDictionary>> {
-        self.text_search_dictionaries
-            .frozen_deleted_dictionary_binding(key)
-    }
-
-    fn frozen_dictionary_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: TextSearchDictionaryId,
-    ) -> Option<&FullName> {
-        self.text_search_dictionaries.frozen_dictionary_key(id)
     }
 
     fn text_search_dictionary_by_id(
@@ -1312,28 +1154,16 @@ impl crate::context::TextSearchDictionaryInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::ForeignServerInfoRead for TestContext<Constraints> {
-    fn frozen_server_binding(
+    fn server_binding_by_key(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&ForeignServerBinding> {
-        self.foreign_servers.frozen_server_binding(key)
+        self.foreign_servers.server_binding_by_key(key)
     }
 
-    fn frozen_deleted_server_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ForeignServerBinding>> {
-        self.foreign_servers.frozen_deleted_server_binding(key)
-    }
-
-    fn frozen_server_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: ForeignServerId,
-    ) -> Option<&String> {
-        self.foreign_servers.frozen_server_key(id)
+    fn server_key(&self, _access: CatalogLayerAccess, id: ForeignServerId) -> Option<&String> {
+        self.foreign_servers.server_key(id)
     }
 
     fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
@@ -1401,34 +1231,20 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constraints> {
-    #[cfg(test)]
-    fn test_event_triggers(&self, _access: FrozenCatalogAccess) -> Option<&EventTriggerCatalog> {
-        Some(&self.event_triggers)
-    }
-
-    fn frozen_event_trigger_binding(
+    fn event_trigger_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&EventTriggerBinding> {
-        self.event_triggers.frozen_event_trigger_binding(key)
+        self.event_triggers.event_trigger_binding(key)
     }
 
-    fn frozen_deleted_event_trigger_binding(
+    fn event_trigger_key(
         &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, EventTriggerBinding>> {
-        self.event_triggers
-            .frozen_deleted_event_trigger_binding(key)
-    }
-
-    fn frozen_event_trigger_key(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         id: EventTriggerId,
     ) -> Option<&String> {
-        self.event_triggers.frozen_event_trigger_key(id)
+        self.event_triggers.event_trigger_key(id)
     }
 
     fn event_trigger_id(&self, name: &str) -> Option<EventTriggerId> {
@@ -1462,29 +1278,20 @@ impl crate::context::EventTriggerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Constraints> {
-    fn frozen_wrapper_binding(
+    fn wrapper_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&ForeignDataWrapperBinding> {
-        self.foreign_data_wrappers.frozen_wrapper_binding(key)
+        self.foreign_data_wrappers.wrapper_binding(key)
     }
 
-    fn frozen_deleted_wrapper_binding(
+    fn wrapper_key(
         &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ForeignDataWrapperBinding>> {
-        self.foreign_data_wrappers
-            .frozen_deleted_wrapper_binding(key)
-    }
-
-    fn frozen_wrapper_key(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         id: ForeignDataWrapperId,
     ) -> Option<&String> {
-        self.foreign_data_wrappers.frozen_wrapper_key(id)
+        self.foreign_data_wrappers.wrapper_key(id)
     }
 
     fn foreign_data_wrapper_id(&self, name: &str) -> Option<ForeignDataWrapperId> {
@@ -1514,29 +1321,16 @@ impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<Constraints> {
-    #[cfg(test)]
-    fn test_rules(&self, _access: FrozenCatalogAccess) -> Option<&RuleCatalog> {
-        Some(&self.rules)
-    }
-
-    fn frozen_rule_binding(
+    fn rule_binding_entry(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<Option<&RuleBinding>> {
-        self.rules.frozen_rule_binding(key)
+        self.rules.rule_binding_entry(key)
     }
 
-    fn frozen_deleted_rule_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, RuleBinding>> {
-        self.rules.frozen_deleted_rule_binding(key)
-    }
-
-    fn frozen_rule_key(&self, _access: FrozenCatalogAccess, id: RuleId) -> Option<&String> {
-        self.rules.frozen_rule_key(id)
+    fn rule_key(&self, _access: CatalogLayerAccess, id: RuleId) -> Option<&String> {
+        self.rules.rule_key(id)
     }
 
     fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
@@ -1583,29 +1377,16 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
         ActivationMode::Ordinary
     }
 
-    #[cfg(test)]
-    fn test_triggers(&self, _access: FrozenCatalogAccess) -> Option<&TriggerCatalog> {
-        Some(&self.triggers)
-    }
-
-    fn frozen_trigger_binding(
+    fn trigger_binding_entry(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<Option<&TriggerBinding>> {
-        self.triggers.frozen_trigger_binding(key)
+        self.triggers.trigger_binding_entry(key)
     }
 
-    fn frozen_deleted_trigger_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, TriggerBinding>> {
-        self.triggers.frozen_deleted_trigger_binding(key)
-    }
-
-    fn frozen_trigger_key(&self, _access: FrozenCatalogAccess, id: TriggerId) -> Option<&String> {
-        self.triggers.frozen_trigger_key(id)
+    fn trigger_key(&self, _access: CatalogLayerAccess, id: TriggerId) -> Option<&String> {
+        self.triggers.trigger_key(id)
     }
 
     fn relation_activation_triggers(
@@ -1637,33 +1418,16 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
 impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
     for TestContext<Constraints>
 {
-    #[cfg(test)]
-    fn test_transforms(&self, _access: FrozenCatalogAccess) -> Option<&TransformCatalog> {
-        Some(&self.transforms)
-    }
-
-    fn frozen_transform_binding(
+    fn transform_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&TransformBinding> {
-        self.transforms.frozen_transform_binding(key)
+        self.transforms.transform_binding(key)
     }
 
-    fn frozen_deleted_transform_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, TransformBinding>> {
-        self.transforms.frozen_deleted_transform_binding(key)
-    }
-
-    fn frozen_transform_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: TransformId,
-    ) -> Option<&String> {
-        self.transforms.frozen_transform_key(id)
+    fn transform_key(&self, _access: CatalogLayerAccess, id: TransformId) -> Option<&String> {
+        self.transforms.transform_key(id)
     }
 
     fn transformation(&self, key: &TransformIdentity) -> Option<&Transform> {
@@ -1701,21 +1465,13 @@ impl<Constraints: std::fmt::Debug> crate::context::LanguageInfoRead for TestCont
 
     fn language_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _name: &FullName,
     ) -> Option<&LanguageBinding> {
         None
     }
 
-    fn deleted_language_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        _name: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, LanguageBinding>> {
-        None
-    }
-
-    fn language_binding_key(&self, _access: FrozenCatalogAccess, _id: u64) -> Option<&FullName> {
+    fn language_binding_key(&self, _access: CatalogLayerAccess, _id: u64) -> Option<&FullName> {
         None
     }
 }
@@ -1732,7 +1488,9 @@ impl<Constraints: std::fmt::Debug> crate::context::dependency::DependencyInfoRea
     }
 }
 
-impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
+impl<Constraints: std::fmt::Debug> crate::context::CatalogMetadataRead
+    for TestContext<Constraints>
+{
     fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata {
         static DEFAULT_METADATA: std::sync::LazyLock<::sql_fun_core::SqlFunMetadata> =
             std::sync::LazyLock::new(|| {
@@ -1746,7 +1504,9 @@ impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints>
             });
         self.metadata.as_ref().unwrap_or(&DEFAULT_METADATA)
     }
+}
 
+impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
     fn get_args(&self) -> &sql_fun_core::SqlFunArgs {
         static ARGS: std::sync::LazyLock<::sql_fun_core::SqlFunArgs> =
             std::sync::LazyLock::new(|| {
@@ -2015,13 +1775,11 @@ impl crate::context::LanguageInfoWrite for TestParseContext {
     fn publish_language_definition(&mut self, _: &LanguageDefinition, _: bool) {}
 }
 
-impl crate::context::SearchPathWrite for TestParseContext {
+impl ParseContext for TestParseContext {
     fn set_search_path(&mut self, search_path: &[SchemaName]) {
         self.search_path = search_path.to_vec();
     }
-}
 
-impl ParseContext for TestParseContext {
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
         &self.lint_configuration
     }
@@ -2157,7 +1915,7 @@ impl ParseContext for TestParseContext {
 #[cfg(test)]
 mod test_search_path {
     use crate::{
-        context::{SearchPathRead, SearchPathWrite},
+        context::{ParseContext, SearchPathRead},
         names::SchemaName,
         test_helpers::test_parse_context::TestParseContext,
     };
@@ -2349,9 +2107,9 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
         None
     }
 
-    fn frozen_exact_ownership(
+    fn ownership_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         identity: &OwnershipIdentity,
     ) -> Option<&OwnedObjectDefinition> {
         self.ownership.get(identity)
@@ -2416,10 +2174,6 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::ObjectInfoRead for TestContext<Constraints> {
-    fn resolve_relation_name(&self, name: &FullName) -> Option<FullName> {
-        resolve_relation_name(self, name)
-    }
-
     fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
         panic!("This API is for external use only");
     }
@@ -2465,32 +2219,15 @@ impl<Constraints: std::fmt::Debug> crate::context::ExtensionInfoRead for TestCon
         None
     }
 
-    #[cfg(test)]
-    fn test_extensions(&self, _access: FrozenCatalogAccess) -> Option<&ExtensionCatalog> {
-        None
-    }
-
-    fn frozen_extension_binding(
+    fn extension_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _key: &String,
     ) -> Option<&ExtensionBinding> {
         None
     }
 
-    fn frozen_deleted_extension_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        _key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ExtensionBinding>> {
-        None
-    }
-
-    fn frozen_extension_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        _id: ExtensionId,
-    ) -> Option<&String> {
+    fn extension_key(&self, _access: CatalogLayerAccess, _id: ExtensionId) -> Option<&String> {
         None
     }
 
@@ -2530,56 +2267,31 @@ impl<Constraints> crate::context::CollationInfoRead for TestContext<Constraints>
         None
     }
 
-    #[cfg(test)]
-    fn test_collations(&self, _access: FrozenCatalogAccess) -> Option<&CollationCatalog> {
-        None
-    }
-
-    fn frozen_collation_binding(
+    fn collation_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _key: &FullName,
     ) -> Option<&CollationBinding> {
         None
     }
 
-    fn frozen_deleted_collation_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        _key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, CollationBinding>> {
-        None
-    }
-
-    fn frozen_collation_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        _id: CollationId,
-    ) -> Option<&FullName> {
+    fn collation_key(&self, _access: CatalogLayerAccess, _id: CollationId) -> Option<&FullName> {
         None
     }
 }
 
 impl<Constraints> crate::context::OperatorClassInfoRead for TestContext<Constraints> {
-    fn frozen_operator_class_binding(
+    fn operator_class_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _key: &String,
     ) -> Option<&OperatorClassBinding> {
         None
     }
 
-    fn frozen_deleted_operator_class_binding(
+    fn operator_class_key(
         &self,
-        _access: FrozenCatalogAccess,
-        _key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, OperatorClassBinding>> {
-        None
-    }
-
-    fn frozen_operator_class_key(
-        &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _id: OperatorClassId,
     ) -> Option<&String> {
         None
@@ -2587,47 +2299,29 @@ impl<Constraints> crate::context::OperatorClassInfoRead for TestContext<Constrai
 }
 
 impl<Constraints> crate::context::UserMappingInfoRead for TestContext<Constraints> {
-    #[cfg(test)]
-    fn test_mappings(&self, _access: FrozenCatalogAccess) -> Option<&MappingCatalog> {
-        Some(&self.user_mappings)
-    }
-
-    fn frozen_user_mapping_binding(
+    fn user_mapping_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&UserMapping> {
-        self.user_mappings.frozen_user_mapping_binding(key)
+        self.user_mappings.user_mapping_binding(key)
     }
 
-    fn frozen_deleted_user_mapping_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, UserMapping>> {
-        self.user_mappings.frozen_deleted_user_mapping_binding(key)
-    }
-
-    fn frozen_user_mapping_key(&self, _access: FrozenCatalogAccess, id: u64) -> Option<&String> {
-        self.user_mappings.frozen_user_mapping_key(id)
+    fn user_mapping_key(&self, _access: CatalogLayerAccess, id: u64) -> Option<&String> {
+        self.user_mappings.user_mapping_key(id)
     }
 }
 
 impl<Constraints> crate::context::LargeObjectInfoRead for TestContext<Constraints> {
-    #[cfg(test)]
-    fn test_large_objects(&self, _access: FrozenCatalogAccess) -> Option<&LargeObjectCatalog> {
-        None
-    }
-
-    fn frozen_large_object_binding(
+    fn large_object_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         _key: &u32,
     ) -> Option<&LargeObject> {
         None
     }
 
-    fn frozen_large_object_key(&self, _access: FrozenCatalogAccess, _id: u32) -> Option<&u32> {
+    fn large_object_key(&self, _access: CatalogLayerAccess, _id: u32) -> Option<&u32> {
         None
     }
 }

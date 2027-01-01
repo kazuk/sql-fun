@@ -37,8 +37,6 @@ pub mod syn;
 pub mod test_helpers;
 mod trie_map;
 
-use crate::context::SearchPathWrite;
-
 pub use self::{
     cache_context::CacheContext,
     parse_statements::{ParseStatementError, parse_statements},
@@ -54,10 +52,7 @@ pub use ::sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
 
 use crate::{
     ast::{Dialect, Statement, StatementNode, TryFromWithTokens},
-    context::{
-        BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, ParseContext,
-        SchemaFileContext,
-    },
+    context::{FrozenBaseContext, GetSourcePathWithSpanOpt, ParseContext, SchemaFileContext},
     parse_statements::split_postgres_statements,
     sem::{AnalysisError, DeprecatedObservations, SemAst},
     syn::{ListOpt, ParseResult, ScanToken},
@@ -189,10 +184,7 @@ impl PostgresDialect {
 
 #[cfg(test)]
 mod test_schema_content_hash {
-    use crate::{
-        PostgresDialect, ast::Dialect, context::BaseParseContext, test_helpers,
-        test_helpers::TestParseContext,
-    };
+    use crate::{PostgresDialect, ast::Dialect, test_helpers, test_helpers::TestParseContext};
 
     use ::sql_fun_core::Hasher;
 
@@ -214,8 +206,8 @@ mod test_schema_content_hash {
                 file.path(),
                 analysis_base,
                 &mut hash,
-                BaseParseContext::get_args(&environment),
-                BaseParseContext::metadata(&environment),
+                environment.as_catalog().get_args(),
+                environment.as_catalog().metadata(),
             )
         };
         assert_eq!(result.is_ok(), succeeds, "{result:?}");
@@ -234,8 +226,8 @@ mod test_schema_content_hash {
                 &directory.path().join("missing.sql"),
                 analysis_base,
                 &mut hash,
-                BaseParseContext::get_args(&environment),
-                BaseParseContext::metadata(&environment),
+                environment.as_catalog().get_args(),
+                environment.as_catalog().metadata(),
             )
         }
         .unwrap_err();
@@ -372,8 +364,12 @@ impl PostgresDialect {
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
         let mut context = if matches!(kind, SnapshotKind::SharedProject(_)) {
-            let mut project =
-                SchemaFileContext::new(dump_file, input_context, args, input_context.metadata());
+            let mut project = SchemaFileContext::new(
+                dump_file,
+                input_context,
+                args,
+                input_context.catalog().metadata(),
+            );
             project.set_project_metadata(metadata);
             let search_path = args
                 .postgres_search_path(metadata)
@@ -462,7 +458,7 @@ mod test_extension_function_attributes {
             &snapshot,
             &input,
             environment.get_args(),
-            environment.metadata(),
+            environment.as_catalog().metadata(),
             &[SchemaName::from("public")],
             ("parallel_probe", Some("public"), &[]),
         )?;

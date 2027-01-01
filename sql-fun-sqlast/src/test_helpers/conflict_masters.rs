@@ -1,9 +1,6 @@
 use crate::{
     ast::Dialect,
-    context::{
-        BaseContext, BaseParseContext, ConflictMasters, ParseContext, SchemaFileContext,
-        SearchPathWrite,
-    },
+    context::{BaseContext, ConflictMasters, ParseContext, SchemaFileContext},
     names::SchemaName,
     sem::{AnalysisError, PgBuiltInType, TypeDefinition},
     test_helpers::{TestParseContext, schema_creation},
@@ -42,10 +39,7 @@ fn empty_base(
         .builtin_schema_dir(directory)
         .build()?;
     let metadata = TestParseContext::default().with_dialect(dialect);
-    Ok(BaseContext::new(
-        &args,
-        BaseParseContext::metadata(&metadata),
-    )?)
+    Ok(BaseContext::new(&args, metadata.as_catalog().metadata())?)
 }
 
 pub(crate) struct Masters {
@@ -146,7 +140,7 @@ impl Masters {
     pub(crate) fn context(&self) -> TestParseContext {
         let mut context = TestParseContext::default();
         context.set_conflict_masters(&self.load().unwrap());
-        SearchPathWrite::set_search_path(&mut context, &[SchemaName::from("public")]);
+        context.set_search_path(&[SchemaName::from("public")]);
         context
     }
 }

@@ -48,7 +48,7 @@ pub(crate) fn schema(
     }
     if frozen {
         let args = context.get_args().clone();
-        let metadata = context.metadata().clone();
+        let metadata = context.as_catalog().metadata().clone();
         context = SchemaFileContext::new(
             std::path::Path::new("query.sql"),
             &context.freeze(),

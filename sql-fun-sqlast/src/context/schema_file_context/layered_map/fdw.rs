@@ -1,8 +1,7 @@
 use crate::{
     catalog_objects::ForeignDataWrapper,
     context::{
-        DeletedCatalogBinding, ForeignDataWrapperId, ForeignDataWrapperInfoRead, FrozenBaseContext,
-        FrozenCatalogAccess,
+        CatalogLayerAccess, ForeignDataWrapperId, ForeignDataWrapperInfoRead, FrozenBaseContext,
         schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     sem::SourcePathWithSpan,
@@ -19,17 +18,7 @@ pub struct ForeignDataWrapperBinding {
 impl Definition<String> for ForeignDataWrapperBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        ForeignDataWrapperInfoRead::frozen_wrapper_binding(base, FrozenCatalogAccess(()), key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        ForeignDataWrapperInfoRead::frozen_deleted_wrapper_binding(
-            base,
-            FrozenCatalogAccess(()),
-            key,
-        )
+        base.wrapper_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -39,7 +28,7 @@ impl IdentifiedDefinition<String> for ForeignDataWrapperBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        ForeignDataWrapperInfoRead::frozen_wrapper_key(base, FrozenCatalogAccess(()), id)
+        base.wrapper_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -150,9 +139,8 @@ mod test_wrapper_catalog {
             (None, original)
         };
         let removed =
-            apply_located_ownership_sql(layer, &format!("-- drop\n{statement};"), statement)?
-                .freeze();
-        let next = child(removed);
+            apply_located_ownership_sql(layer, &format!("-- drop\n{statement};"), statement)?;
+        let next = child(removed.retain_catalog());
         if statement.starts_with("DROP FUNCTION") {
             let wrapper = next.foreign_data_wrapper("w").unwrap();
             assert_eq!(
@@ -167,7 +155,7 @@ mod test_wrapper_catalog {
             return Ok(());
         }
         let key = "w".to_owned();
-        let (entry, source) = next
+        let (entry, source) = removed
             .catalog()
             .foreign_data_wrappers
             .0
@@ -223,21 +211,11 @@ mod test_wrapper_catalog {
 }
 
 impl WrapperCatalog {
-    pub(crate) fn frozen_wrapper_binding(
-        &self,
-        key: &String,
-    ) -> Option<&ForeignDataWrapperBinding> {
+    pub(crate) fn wrapper_binding(&self, key: &String) -> Option<&ForeignDataWrapperBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn frozen_deleted_wrapper_binding(
-        &self,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ForeignDataWrapperBinding>> {
-        self.0.deleted(key)
-    }
-
-    pub(crate) fn frozen_wrapper_key(&self, id: ForeignDataWrapperId) -> Option<&String> {
+    pub(crate) fn wrapper_key(&self, id: ForeignDataWrapperId) -> Option<&String> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

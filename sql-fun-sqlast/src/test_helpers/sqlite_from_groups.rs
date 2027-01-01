@@ -1,7 +1,7 @@
 use crate::{
     CacheContext, StringSpan,
     ast::{Dialect, Statement, StatementNode},
-    context::{BaseParseContext as _, MutSourcePathWithSpan as _},
+    context::MutSourcePathWithSpan as _,
 };
 
 use crate::{
@@ -54,7 +54,7 @@ pub(crate) fn analyze(sql: &str) -> Result<(SelectStatement, TestParseContext), 
     let (ast, context) =
         SemAst::from_ast(&statement, context, &mut CacheContext::new())?.into_parts();
     assert_eq!(
-        context.metadata().connector().as_deref(),
+        context.as_catalog().metadata().connector().as_deref(),
         Some("selected-connector")
     );
     Ok((ast.into_select_statemtnt().expect("SELECT"), context))

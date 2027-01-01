@@ -1,6 +1,6 @@
 use crate::{
     catalog_objects::ForeignServer,
-    context::{DeletedCatalogBinding, FrozenCatalogAccess},
+    context::CatalogLayerAccess,
     sem::{
         ForeignServerDefinition, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
         UserMappingIdentity,
@@ -71,9 +71,9 @@ pub trait ForeignServerInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_server_binding(
+    fn server_binding_by_key(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         key: &String,
     ) -> Option<&ForeignServerBinding>;
 
@@ -82,22 +82,7 @@ pub trait ForeignServerInfoRead {
         clippy::ptr_arg,
         reason = "Use the existing layered map key without allocating a new String"
     )]
-    fn frozen_deleted_server_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        key: &String,
-    ) -> Option<DeletedCatalogBinding<'_, ForeignServerBinding>>;
-
-    #[doc(hidden)]
-    #[allow(
-        clippy::ptr_arg,
-        reason = "Use the existing layered map key without allocating a new String"
-    )]
-    fn frozen_server_key(
-        &self,
-        access: FrozenCatalogAccess,
-        id: ForeignServerId,
-    ) -> Option<&String>;
+    fn server_key(&self, access: CatalogLayerAccess, id: ForeignServerId) -> Option<&String>;
 
     /// Whether this server/principal pair has a visible mapping.
     fn has_user_mapping(&self, _key: &UserMappingIdentity) -> bool;

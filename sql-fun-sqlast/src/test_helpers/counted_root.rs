@@ -3,9 +3,9 @@ use crate::{
         EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence, Table, Trigger,
         Type,
     },
-    context::{FrozenBaseContext, FrozenCatalogAccess, ParseContext, TypeId, TypeInfoRead},
+    context::{CatalogLayerAccess, FrozenBaseContext, ParseContext, TypeId, TypeInfoRead},
     names::FullName,
-    sem::{SequenceId, SourcePathWithSpan, TableId, TypeReference},
+    sem::{SequenceId, TableId, TypeReference},
     test_helpers::TestParseContext,
 };
 use std::sync::{
@@ -28,10 +28,6 @@ impl CountingRoot {
 crate::context::forward_catalog_reads!(CountingRoot, base, |_: &CountingRoot| None);
 
 impl TypeInfoRead for CountingRoot {
-    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
-        self.base().type_creation_location(name)
-    }
-
     fn type_id_impl(&self, _name: &FullName) -> Option<TypeId> {
         None
     }
@@ -56,7 +52,7 @@ impl TypeInfoRead for CountingRoot {
         None
     }
 
-    fn frozen_type_entry(&self, _access: FrozenCatalogAccess, _name: &FullName) -> Option<&Type> {
+    fn type_catalog_entry(&self, _access: CatalogLayerAccess, _name: &FullName) -> Option<&Type> {
         None
     }
 

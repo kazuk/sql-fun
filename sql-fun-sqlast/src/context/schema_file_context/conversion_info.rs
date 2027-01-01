@@ -1,4 +1,3 @@
-use crate::context::{DeletedCatalogBinding, FrozenCatalogAccess};
 use std::sync::Arc;
 
 use crate::{
@@ -19,30 +18,6 @@ use crate::{
 };
 
 impl ConversionInfoRead for SchemaCatalog {
-    fn frozen_conversion_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<&Conversion> {
-        self.conversions.frozen_conversion_binding(key)
-    }
-
-    fn frozen_deleted_conversion_binding(
-        &self,
-        _access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, Conversion>> {
-        self.conversions.frozen_deleted_conversion_binding(key)
-    }
-
-    fn frozen_conversion_key(
-        &self,
-        _access: FrozenCatalogAccess,
-        id: ConversionId,
-    ) -> Option<&FullName> {
-        self.conversions.frozen_conversion_key(id)
-    }
-
     fn conversion(&self, name: &FullName) -> Option<&Conversion> {
         self.conversions.get(name)
     }
@@ -180,8 +155,7 @@ mod tests {
         assert!(removed.conversion_by_id(id).is_none());
         assert!(removed.conversion(&new_name).is_none());
         assert!(removed.default_conversion(&new_default).is_none());
-        let descendant = test_helpers::schema_creation_child(removed.freeze());
-        let tombstone = descendant
+        let tombstone = removed
             .inner
             .catalog
             .conversions
@@ -189,6 +163,9 @@ mod tests {
             .unwrap();
         assert_eq!(tombstone.id(), id);
         assert_eq!(tombstone.callback(), original.callback());
+        let descendant = test_helpers::schema_creation_child(removed.freeze());
+        assert!(descendant.conversion_by_id(id).is_none());
+        assert!(descendant.conversion(&new_name).is_none());
         assert_eq!(descendant.extension_membership(&member), None);
         assert!(descendant.dependency_targets(&dependency).is_empty());
         assert_eq!(parent.conversion_by_id(id).unwrap().name(), &old_name);

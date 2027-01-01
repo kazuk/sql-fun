@@ -1,7 +1,5 @@
 use crate::{
-    context::{
-        BaseContext, FrozenBaseContext, ParseContext as _, SchemaFileContext, SearchPathWrite,
-    },
+    context::{BaseContext, FrozenBaseContext, ParseContext, SchemaFileContext},
     test_helpers::drop_trigger_sqlite::{CREATE_AUDIT, apply, layer},
 };
 

@@ -1,4 +1,4 @@
-use crate::context::SearchPathWrite;
+use crate::context::ParseContext;
 #[cfg(feature = "sqlite")]
 use crate::{
     AstAndContextPair, ast::Dialect, parse_statements, sem::SemAst,
@@ -7,8 +7,7 @@ use crate::{
 
 use crate::{
     context::{
-        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _,
-        SchemaFileContext,
+        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, SchemaFileContext,
     },
     names::{FullName, SchemaName},
     sem::{AnalysisError, PgBuiltInType, TypeReference},
@@ -36,7 +35,7 @@ pub(crate) fn child(base: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("rename.sql"),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context

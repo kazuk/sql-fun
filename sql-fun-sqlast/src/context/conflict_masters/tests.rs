@@ -17,7 +17,7 @@ fn sqlite_namespace_is_explicit_case_insensitive_and_retained() -> testresult::T
         .with_dialect(Dialect::sqlite());
     fixture.set_conflict_masters(&masters);
     let args = fixture.get_args().clone();
-    let metadata = fixture.metadata().clone();
+    let metadata = fixture.as_catalog().metadata().clone();
     let frozen = fixture.freeze();
     let child = SchemaFileContext::new(
         std::path::Path::new("sqlite.sql"),

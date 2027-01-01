@@ -76,7 +76,7 @@ pub(crate) fn layer(base: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("rule.sql"),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     )
 }
 pub(crate) fn apply(

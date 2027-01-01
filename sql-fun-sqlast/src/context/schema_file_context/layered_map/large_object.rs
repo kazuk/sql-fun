@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::LargeObject,
     context::{
-        FrozenBaseContext, FrozenCatalogAccess, LargeObjectInfoRead,
+        CatalogLayerAccess, FrozenBaseContext, LargeObjectInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
         },
@@ -14,7 +14,7 @@ impl Definition<u32> for LargeObject {
     type Deletion = ();
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &u32) -> Option<&'a Self> {
-        LargeObjectInfoRead::frozen_large_object_binding(base, FrozenCatalogAccess(()), key)
+        base.large_object_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -24,7 +24,7 @@ impl IdentifiedDefinition<u32> for LargeObject {
         self.oid()
     }
     fn inherited_key(base: &FrozenBaseContext, id: u32) -> Option<&u32> {
-        LargeObjectInfoRead::frozen_large_object_key(base, FrozenCatalogAccess(()), id)
+        base.large_object_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -62,6 +62,8 @@ impl LargeObjectCatalog {
 
 #[cfg(test)]
 mod test_large_object_catalog {
+    use crate::context::{CatalogLayerAccess, LargeObjectInfoRead};
+
     use crate::{
         context::{OwnershipInfoRead, ParseContext},
         sem::PrivilegeOperation,
@@ -109,16 +111,29 @@ mod test_large_object_catalog {
         assert_eq!(grandchild.large_object_privilege_declarations(7), history);
 
         for layer in [&parent, &child, &grandchild] {
-            let catalog = layer.large_objects().expect("schema catalog");
-            assert_eq!(catalog.declarations(8), &history[..1]);
-            assert!(catalog.declarations(9).is_empty());
-            assert!(catalog.0.get(&9).is_none());
-            assert!(catalog.0.by_id(9).is_none());
+            assert_eq!(layer.large_object_privilege_declarations(8), &history[..1]);
+            assert!(layer.large_object_privilege_declarations(9).is_empty());
+            assert!(
+                layer
+                    .large_object_binding(CatalogLayerAccess(()), &9)
+                    .is_none()
+            );
+            assert!(layer.large_object_key(CatalogLayerAccess(()), 9).is_none());
             for oid in [7, 8] {
-                let (key, record) = catalog.0.by_id(oid).expect("bound OID");
+                let key = layer
+                    .large_object_key(CatalogLayerAccess(()), oid)
+                    .expect("bound OID");
+                let record = layer
+                    .large_object_binding(CatalogLayerAccess(()), key)
+                    .expect("live OID");
                 assert_eq!(*key, oid);
                 assert_eq!(record.oid(), oid);
-                assert!(std::ptr::eq(record, catalog.0.get(&oid).expect("live OID")));
+                assert!(std::ptr::eq(
+                    record,
+                    layer
+                        .large_object_binding(CatalogLayerAccess(()), &oid)
+                        .expect("live OID"),
+                ));
             }
         }
         Ok(())
@@ -126,11 +141,11 @@ mod test_large_object_catalog {
 }
 
 impl LargeObjectCatalog {
-    pub(crate) fn frozen_large_object_binding(&self, key: &u32) -> Option<&LargeObject> {
+    pub(crate) fn large_object_binding(&self, key: &u32) -> Option<&LargeObject> {
         self.0.get(key)
     }
 
-    pub(crate) fn frozen_large_object_key(&self, id: u32) -> Option<&u32> {
+    pub(crate) fn large_object_key(&self, id: u32) -> Option<&u32> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

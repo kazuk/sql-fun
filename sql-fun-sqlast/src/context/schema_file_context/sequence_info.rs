@@ -777,7 +777,7 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod sequence_dependency_lifecycle_tests {
     //! Integration tests for sequence DDL, table changes, and frozen catalog layers.
-    use crate::context::{SearchPathWrite, dependency::DependencyInfoRead};
+    use crate::context::dependency::DependencyInfoRead;
     use std::path::Path;
 
     use crate::{

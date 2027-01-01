@@ -1,5 +1,5 @@
 use crate::{
-    context::{FrozenBaseContext, ParseContext as _, SearchPathWrite},
+    context::{FrozenBaseContext, ParseContext as _},
     names::{FullName, SchemaName},
     sem::{FunctionOverloadCollection, OverloadVariant, TypeDefinition, TypeReference},
     test_helpers::TestParseContext,

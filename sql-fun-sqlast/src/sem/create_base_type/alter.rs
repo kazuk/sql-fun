@@ -79,7 +79,7 @@ impl BaseTypeSettingsChange {
 #[cfg(test)]
 mod catalog_transition_tests {
     use crate::{
-        context::{TypeInfoRead, TypeInfoWrite},
+        context::{BaseParseContext, TypeInfoRead, TypeInfoWrite},
         names::FullName,
         sem::{
             AnalysisProblem, BaseTypeSettingValue, SemAst, TypeDefinition,

@@ -2,9 +2,7 @@ use ::clap::Parser;
 use ::sql_fun_core::{SqlFunArgs, SqlFunMetadataCollection};
 use ::sql_fun_sqlast::{
     ParseDumpFileError, ParsedSchemaDump, PostgresDialect,
-    context::{
-        BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, TableInfoRead, TypeInfoRead,
-    },
+    context::{BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt},
     names::{FullName, TableName},
     sem::{AnalysisProblem, problem::NameResolution},
 };
@@ -77,12 +75,18 @@ pub(crate) fn assert_loaded_schema_and_provenance(
     table: &str,
 ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
     let table_name = TableName::from(FullName::with_schema(schema, table));
-    assert!(base.get_table(&table_name).is_none());
+    assert!(base.catalog().get_table(&table_name).is_none());
 
     let parsed = loader(file.path(), base)?;
 
-    assert!(parsed.get_table(&table_name).is_some());
-    assert!(base.get_table(&table_name).is_none());
+    assert!(
+        parsed
+            .base_context()
+            .catalog()
+            .get_table(&table_name)
+            .is_some()
+    );
+    assert!(base.catalog().get_table(&table_name).is_none());
     let provenance = parsed
         .get_source_path_with_span()
         .expect("loaded statement provenance");
@@ -113,7 +117,13 @@ pub(crate) fn assert_recoverable_problem_is_per_file(
 
     assert!(!parsed.problems().is_empty());
     assert!(has_missing_table_problem(parsed.problems(), &missing_table));
-    assert!(parsed.get_table(&created_table).is_some());
+    assert!(
+        parsed
+            .base_context()
+            .catalog()
+            .get_table(&created_table)
+            .is_some()
+    );
     assert_eq!(
         parsed
             .get_source_path_with_span()
@@ -138,14 +148,21 @@ pub(crate) fn assert_fatal_file_leaves_base_reusable(
     let followup_table = TableName::from(FullName::with_schema(schema, "usable_base"));
     let failure = loader(fatal_file.path(), base).expect_err("fatal file syntax");
 
-    assert!(base.get_table(&partial_table).is_none());
+    assert!(base.catalog().get_table(&partial_table).is_none());
     assert!(
-        base.get_type(&FullName::with_schema("pg_catalog", "int4"))
+        base.catalog()
+            .get_type(&FullName::with_schema("pg_catalog", "int4"))
             .is_some()
     );
     let followup = loader(followup_file.path(), base)?;
-    assert!(followup.get_table(&followup_table).is_some());
-    assert!(base.get_table(&followup_table).is_none());
+    assert!(
+        followup
+            .base_context()
+            .catalog()
+            .get_table(&followup_table)
+            .is_some()
+    );
+    assert!(base.catalog().get_table(&followup_table).is_none());
     Ok(failure)
 }
 

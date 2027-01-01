@@ -5,7 +5,7 @@
 mod test_helpers;
 
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::{context::TypeInfoRead, sem::PgBuiltInType};
+use ::sql_fun_sqlast::sem::PgBuiltInType;
 
 #[rstest::rstest]
 // Timed-out test integers was removed in 3cc4c6b4f06d.
@@ -30,6 +30,7 @@ fn typed_any_retains_boolean_and_binding(#[case] expression: &str) -> testresult
     assert!(
         analyzed
             .context()
+            .as_catalog()
             .same_catalog_type(column.col_type().as_ref().unwrap(), &PgBuiltInType::bool(),)
     );
     assert_eq!(column.is_not_null(), &None);

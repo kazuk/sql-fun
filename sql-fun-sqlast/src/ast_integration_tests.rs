@@ -1991,7 +1991,7 @@ mod test_schema_authorization_lifecycle {
 mod test_parameter_analysis_lifecycle {
     use crate::{
         ast::Dialect,
-        context::{ParseContext, SearchPathWrite},
+        context::ParseContext,
         parse_statements,
         sem::{SemAst, inference_runs as parameter_resolution_inference_runs},
         test_helpers::{

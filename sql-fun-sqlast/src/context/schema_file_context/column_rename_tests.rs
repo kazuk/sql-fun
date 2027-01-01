@@ -3,7 +3,7 @@
 #[cfg(feature = "sqlite")]
 use crate::names::FullName as NamesFullName;
 use crate::{
-    context::{GetSourcePathWithSpan, ParseContext, SearchPathWrite, TableInfoRead, ViewInfoRead},
+    context::{GetSourcePathWithSpan, ParseContext, TableInfoRead, ViewInfoRead},
     names::{ColumnName, SchemaName, TableName},
     sem::{ColumnConstraint, IndirectionExpr, SemScalarExpr},
     test_helpers::{apply_ownership_sql, child as column_rename_child, name, schema},

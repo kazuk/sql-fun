@@ -1,7 +1,7 @@
 use crate::{
     ast::ObjectKind,
     catalog_objects::{Function, Role, Schema},
-    context::{FrozenCatalogAccess, RoutineId},
+    context::{CatalogLayerAccess, RoutineId},
     error::AnalysisError,
     names::FullName,
     sem::{
@@ -29,9 +29,9 @@ pub trait RoleInfoRead {
 /// Exact catalog reads used for ownership analysis (no search-path expansion here).
 pub trait OwnershipInfoRead {
     #[doc(hidden)]
-    fn frozen_exact_ownership(
+    fn ownership_binding(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         identity: &OwnershipIdentity,
     ) -> Option<&OwnedObjectDefinition>;
 

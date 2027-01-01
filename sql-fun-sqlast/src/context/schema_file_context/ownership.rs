@@ -2,7 +2,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Function, LargeObject, Role, Schema},
     context::{
-        FrozenCatalogAccess, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, RoutineId,
+        CatalogLayerAccess, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, RoutineId,
         SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -56,9 +56,9 @@ mod test_roles_are_retained_in_the_selected_catalog {
 }
 
 impl OwnershipInfoRead for SchemaCatalog {
-    fn frozen_exact_ownership(
+    fn ownership_binding(
         &self,
-        _access: FrozenCatalogAccess,
+        _access: CatalogLayerAccess,
         identity: &OwnershipIdentity,
     ) -> Option<&OwnedObjectDefinition> {
         if self.ownership.is_removed(identity) {
@@ -129,8 +129,8 @@ impl OwnershipInfoRead for SchemaCatalog {
                 return Vec::new();
             };
             return self
-                .frozen_exact_ownership(
-                    FrozenCatalogAccess(()),
+                .ownership_binding(
+                    CatalogLayerAccess(()),
                     &OwnershipIdentity::foreign_data_wrapper(id),
                 )
                 .cloned()
@@ -142,8 +142,8 @@ impl OwnershipInfoRead for SchemaCatalog {
                 return Vec::new();
             };
             return self
-                .frozen_exact_ownership(
-                    FrozenCatalogAccess(()),
+                .ownership_binding(
+                    CatalogLayerAccess(()),
                     &OwnershipIdentity::foreign_server(server.id()),
                 )
                 .cloned()
@@ -434,7 +434,7 @@ impl SchemaFileContext {
     fn id_backed_definition(&self, identity: &OwnershipIdentity) -> OwnedObjectDefinition {
         self.inner
             .catalog
-            .frozen_exact_ownership(FrozenCatalogAccess(()), identity)
+            .ownership_binding(CatalogLayerAccess(()), identity)
             .expect("resolved ID-backed object has an ownership definition")
             .clone()
     }
@@ -829,7 +829,7 @@ impl SchemaFileContext {
         if let Some(mut definition) = self
             .inner
             .catalog
-            .frozen_exact_ownership(FrozenCatalogAccess(()), &key)
+            .ownership_binding(CatalogLayerAccess(()), &key)
             .cloned()
         {
             definition.append_privilege(declaration);

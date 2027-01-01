@@ -5,12 +5,10 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use ::sql_fun_sqlast::context::ViewInfoRead;
-
 use ::sql_fun_core::analysis_problem::{InsertProblemKind, UpdateProblemKind};
 use ::sql_fun_sqlast::{
     catalog_objects::RelationDependencies,
-    context::{ParseContext, RuleInfoRead},
+    context::ParseContext,
     names::ViewName,
     sem::{RuleIdentity, ViewWriteEvaluation},
 };
@@ -631,13 +629,16 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
     let name = FullName::with_schema("public", "v");
     let child =
         schema.layer("CREATE OR REPLACE VIEW public.v AS SELECT DISTINCT id FROM public.items")?;
-    let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
+    let view = child
+        .catalog()
+        .get_view(&ViewName::from_full_name(&name))
+        .unwrap();
     assert_eq!(
         view.owned_rules(&schema.analysis_context_at(&child))?.len(),
         2
     );
     let identity = RuleIdentity::new(&name, "_RETURN");
-    let rule = child.rule(&identity).unwrap();
+    let rule = child.catalog().rule(&identity).unwrap();
     assert!(
         rule.actions()[0]
             .select_statement()
@@ -651,7 +652,12 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
             .is_some()
     );
     assert!(
-        schema.context().rule(&identity).unwrap().actions()[0]
+        schema
+            .context()
+            .catalog()
+            .rule(&identity)
+            .unwrap()
+            .actions()[0]
             .select_statement()
             .unwrap()
             .query_clauses()
@@ -678,7 +684,10 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
     let name = FullName::with_schema("public", "v");
     let identity = RuleIdentity::new(&name, "r");
     let child = schema.mask_rule(&identity)?;
-    let view = child.get_view(&ViewName::from_full_name(&name)).unwrap();
+    let view = child
+        .catalog()
+        .get_view(&ViewName::from_full_name(&name))
+        .unwrap();
     assert!(
         view.owned_rules(&schema.analysis_context_at(&child))?
             .is_empty()
@@ -703,6 +712,7 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
     );
     assert_eq!(
         recreated
+            .catalog()
             .get_view(&ViewName::from_full_name(&name))
             .unwrap()
             .owned_rules(&schema.analysis_context_at(&recreated))?

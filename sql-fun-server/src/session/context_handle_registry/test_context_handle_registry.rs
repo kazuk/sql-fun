@@ -2,7 +2,6 @@ use crate::{
     schema_cache::SchemaProject,
     session::{SessionWrapper, context_handle_registry::ContextHandleRegistry},
 };
-use ::sql_fun_sqlast::context::TableInfoRead;
 use std::sync::Arc;
 
 use ::sql_fun_server_api::payloads::ContextHandle;
@@ -92,7 +91,11 @@ async fn live_schema_and_cursor_borrows_survive_registration_growth() {
     let handle = wrapper.contexts.register(&schema).unwrap();
     let retained = wrapper.contexts.resolve(&handle).unwrap();
     let table_name = TableName::from(FullName::with_schema("public", "retained"));
-    let table = retained.base_context().get_table(&table_name).unwrap();
+    let table = retained
+        .base_context()
+        .catalog()
+        .get_table(&table_name)
+        .unwrap();
     // Stand in for a future collection cursor with an iterator borrowing real schema objects.
     let mut columns = (0..2).map(|index| table.get_column_at(index).unwrap());
     let first_column = columns.next().unwrap();
@@ -132,6 +135,7 @@ async fn registrations_survive_cache_drop_and_release_the_final_owner_on_teardow
             .resolve(&first_handle)
             .unwrap()
             .base_context()
+            .catalog()
             .get_table(&table_name)
             .is_some()
     );
@@ -143,6 +147,7 @@ async fn registrations_survive_cache_drop_and_release_the_final_owner_on_teardow
             .resolve(&second_handle)
             .unwrap()
             .base_context()
+            .catalog()
             .get_table(&table_name)
             .is_some()
     );
@@ -169,7 +174,11 @@ async fn cancelling_a_connection_task_drops_borrowed_state_before_schema_owners(
     let task = ::tokio::spawn(async move {
         let schema = wrapper.contexts.resolve(&handle).unwrap();
         let table_name = TableName::from(FullName::with_schema("public", "retained"));
-        let table = schema.base_context().get_table(&table_name).unwrap();
+        let table = schema
+            .base_context()
+            .catalog()
+            .get_table(&table_name)
+            .unwrap();
         let mut columns = (0..2).map(|index| table.get_column_at(index).unwrap());
         ready.send(()).unwrap();
         std::future::pending::<()>().await;

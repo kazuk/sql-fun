@@ -1,8 +1,6 @@
-#[cfg(test)]
-use crate::context::CollationCatalog;
 use crate::{
     catalog_objects::CollationId,
-    context::{CollationBinding, DeletedCatalogBinding, FrozenCatalogAccess},
+    context::{CatalogLayerAccess, CollationBinding},
     error::AnalysisError,
     names::FullName,
     sem::{CollationDefinition, DropCollation},
@@ -38,28 +36,13 @@ pub trait CollationInfoRead {
     /// No connection or ambient registry is inspected.
     fn resolve_sqlite_collation(&self, name: &FullName) -> Option<FullName>;
 
-    #[cfg(test)]
     #[doc(hidden)]
-    fn test_collations(&self, access: FrozenCatalogAccess) -> Option<&CollationCatalog>;
-
-    #[doc(hidden)]
-    fn frozen_collation_binding(
+    fn collation_binding(
         &self,
-        access: FrozenCatalogAccess,
+        access: CatalogLayerAccess,
         key: &FullName,
     ) -> Option<&CollationBinding>;
 
     #[doc(hidden)]
-    fn frozen_deleted_collation_binding(
-        &self,
-        access: FrozenCatalogAccess,
-        key: &FullName,
-    ) -> Option<DeletedCatalogBinding<'_, CollationBinding>>;
-
-    #[doc(hidden)]
-    fn frozen_collation_key(
-        &self,
-        access: FrozenCatalogAccess,
-        id: CollationId,
-    ) -> Option<&FullName>;
+    fn collation_key(&self, access: CatalogLayerAccess, id: CollationId) -> Option<&FullName>;
 }

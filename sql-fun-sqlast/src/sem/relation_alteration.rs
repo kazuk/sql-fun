@@ -25,10 +25,9 @@ use crate::{
         SourcePathWithSpan, TablespaceReference, ViewAlterRejection,
         alter_index::IndexTarget,
         alter_table::IndexAdoptions,
+        expand_type_search_path,
         problem::{IndexProblem, ViewProblem},
-        search_path::{
-            expand_relation_search_path, expand_type_search_path, postgres_creation_schema,
-        },
+        search_path::{expand_relation_search_path, postgres_creation_schema},
     },
 };
 

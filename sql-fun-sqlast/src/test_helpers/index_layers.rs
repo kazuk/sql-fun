@@ -1,7 +1,7 @@
 use crate::{
     ast::{Index, IndexExpression},
     catalog_objects::Table,
-    context::{ParseContext as _, SearchPathWrite},
+    context::ParseContext as _,
     sem::AnalysisError,
     test_helpers::schema_layer,
 };

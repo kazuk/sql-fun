@@ -2,7 +2,7 @@
 
 ## Tested versions
 
-This check used [Citus v14.0.0](https://github.com/citusdata/citus/releases/tag/v14.0.0),
+The initial check used [Citus v14.0.0](https://github.com/citusdata/citus/releases/tag/v14.0.0),
 the PostgreSQL 18 builtin catalog and sql-fun
 [b3c533f26](https://github.com/kazuk/sql-fun/tree/b3c533f26).
 The Debian package supplies two extensions, `citus` and `citus_columnar`.
@@ -57,14 +57,20 @@ change the extension name to `citus_columnar` and repeat both commands.
 
 ### Citus
 
-With the default version `14.0-1`, sql-fun reports
-`unexpected input :top-level PostgreSQL statement`. The first statement
-that stops conversion is line 9 of `citus--8.3-1--9.0-1.sql`
-([#1937](https://github.com/kazuk/sql-fun/issues/1937)).
+On the PostgreSQL 18 catalog, the function move on line 9 of
+`citus--8.3-1--9.0-1.sql` was verified in isolation with the package's
+function declaration and both schemas present.
 
 ```sql
 ALTER FUNCTION citus.find_groupid_for_node SET SCHEMA citus_internal;
 ```
+
+The function resolves under `citus_internal` after the move. Full
+initialization of the default version `14.0-1` still fails during
+schema setup. The upgrade declares the `pg_catalog.coord_combine_agg`
+aggregate with `FINALFUNC_EXTRA` in `citus--9.0-2--9.1-1.sql`.
+This option stops schema analysis
+([#987](https://github.com/kazuk/sql-fun/issues/987)).
 
 To see the earlier errors, set the following value in the datasource.
 
@@ -90,7 +96,7 @@ They report `relation_not_found` and `column_not_found_in_source`
 
 ## Unverified behavior
 
-The Citus upgrade statements after the conversion failure remain unchecked.
+The Citus upgrade statements after the aggregate declaration remain unchecked.
 Neither extension initialized, so object inspection, `USING columnar` and the
 [Citus examples](https://docs.citusdata.com/) remain unverified. These include
 table creation, inserts, joins and the effects of `create_distributed_table`

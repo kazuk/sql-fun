@@ -182,7 +182,7 @@ impl ProcedureAction {
             Self::AddDependency(name) | Self::RemoveDependency(name) => {
                 Self::validate_extension(name, extension_id)
             }
-            Self::SetSchema(schema) => Self::validate_schema(schema, context),
+            Self::SetSchema(schema) => OwnershipIdentity::routine_schema_problem(schema, context),
             Self::Rename(_) => None,
         }
     }
@@ -206,17 +206,6 @@ impl ProcedureAction {
         } else {
             Some(AnalysisProblem::extension_not_found(name))
         }
-    }
-
-    fn validate_schema(schema: &str, context: &impl ParseContext) -> Option<AnalysisProblem> {
-        if context.schema_definition(schema).is_some() {
-            return None;
-        }
-        let missing =
-            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(schema));
-        Some(AnalysisProblem::ownership_target(
-            OwnershipLookup::not_found(&missing).diagnostic(context),
-        ))
     }
 
     fn destination(&self, name: &FullName) -> Option<FullName> {

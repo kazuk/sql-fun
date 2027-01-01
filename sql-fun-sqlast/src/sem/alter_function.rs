@@ -3,10 +3,10 @@
 use crate::{
     ast::{self, FunctionOption, ObjectKind},
     context::ParseContext,
-    names::FullName,
+    names::{FullName, SchemaName},
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipLookup, SemanticVisitor, SourcePathWithSpan,
-        ownership::RequestedIdentity,
+        AnalysisError, AnalysisProblem, OwnershipIdentity, OwnershipLookup, SemanticVisitor,
+        SourcePathWithSpan, ownership::RequestedIdentity,
     },
 };
 
@@ -117,15 +117,10 @@ impl AlterFunction {
         if duplicate_attribute {
             context.report_analysis_problem(AnalysisProblem::AlterFunctionDuplicateAttribute)?;
         }
-        let mut destination = None;
-        let mut rejected = duplicate_attribute;
-        if let (Some(identity), Some(local)) = (target.identity(), ast.rename()) {
-            let name = identity.routine_name().replace_local_name(local);
-            if let Some(problem) = identity.routine_destination_problem(&name, context) {
-                context.report_analysis_problem(problem)?;
-                rejected = true;
-            }
-            destination = Some(name);
+        let (destination, problem) = Self::resolve_destination(ast, &target, context);
+        let rejected = duplicate_attribute || problem.is_some();
+        if let Some(problem) = problem {
+            context.report_analysis_problem(problem)?;
         }
         Ok(Self {
             parallel_safety,
@@ -135,6 +130,33 @@ impl AlterFunction {
             rejected,
             source: context.get_source_path_with_span().cloned(),
         })
+    }
+
+    fn resolve_destination(
+        ast: &ast::AlterFunction,
+        target: &OwnershipLookup,
+        context: &impl ParseContext,
+    ) -> (Option<FullName>, Option<AnalysisProblem>) {
+        let Some(identity) = target.identity() else {
+            return (None, None);
+        };
+        let source = identity.routine_name();
+        if let Some(schema) = ast.schema() {
+            let destination = source.replace_schema(&SchemaName::from(schema.as_str()));
+            let problem = match OwnershipIdentity::routine_schema_problem(schema, context) {
+                None if &destination != source => {
+                    identity.routine_destination_problem(&destination, context)
+                }
+                problem => problem,
+            };
+            return (Some(destination), problem);
+        }
+        if let Some(name) = ast.rename() {
+            let destination = source.replace_local_name(name);
+            let problem = identity.routine_destination_problem(&destination, context);
+            return (Some(destination), problem);
+        }
+        (None, None)
     }
 }
 
@@ -249,7 +271,7 @@ impl AlterFunction {
         &self.target
     }
 
-    /// Qualified new name requested by RENAME TO for a resolved target.
+    /// Qualified destination requested by RENAME TO or SET SCHEMA.
     pub const fn destination(&self) -> Option<&FullName> {
         self.destination.as_ref()
     }

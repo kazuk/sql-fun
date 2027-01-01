@@ -75,7 +75,8 @@ declarations with fixed input arguments and the options used by
 from `STYPE` or from `FINALFUNC` when supplied.
 
 Schema analysis stops at aggregate declarations whose argument form or options
-are outside this supported subset. See
+are outside this supported subset, including `FINALFUNC_EXTRA` in project
+schemas and extension scripts. See
 [#987](https://github.com/kazuk/sql-fun/issues/987) for the ordinary aggregate
 implementation.
 Semantic support for custom ordered-set and hypothetical-set aggregates, including
@@ -154,9 +155,16 @@ Specifying the same attribute more than once reports
 [`alter_function_duplicate_attribute`](../../diagnostics/alter_function_duplicate_attribute.md).
 Analysis continues after a rejected change using the existing definition.
 
-PostgreSQL accepts `ALTER FUNCTION f SET SCHEMA target_schema;` when the
-function name is unambiguous. sql-fun stops during conversion of this
-statement ([#1937](https://github.com/kazuk/sql-fun/issues/1937)).
+`ALTER FUNCTION f SET SCHEMA target_schema;` uses the same function
+signature rules. The destination schema must exist. Later statements can
+call the selected overload in its new schema. Other overloads stay in
+their original schemas. A routine with the same name and input signature
+in the destination reports
+[`conflicting_creation`](../../diagnostics/conflicting_creation.md).
+A missing destination schema reports
+[`ownership_target_not_found`](../../diagnostics/ownership_target_not_found.md).
+A rejected move leaves the catalog unchanged. Selecting the function's
+current schema succeeds without changing its definition.
 
 ## ALTER PROCEDURE
 

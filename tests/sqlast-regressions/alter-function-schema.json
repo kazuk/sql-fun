@@ -1,0 +1,94 @@
+[
+  {
+    "name": "moved_function_in_later_schema_statement",
+    "sql": "SELECT value FROM public.moved_result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "moved_overload_is_callable",
+    "sql": "SELECT \"Move Destination\".probe() AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sibling_overload_keeps_its_original_schema",
+    "sql": "SELECT move_source.probe('x'::text) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "original_schema_has_no_moved_signature",
+    "sql": "ALTER FUNCTION move_source.probe() SET SCHEMA public",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_destination",
+    "sql": "ALTER FUNCTION move_source.probe(text) SET SCHEMA missing_destination",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "ambiguous_omitted_signature",
+    "sql": "ALTER FUNCTION \"Move Destination\".probe SET SCHEMA public",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "same_schema_is_a_no_op",
+    "sql": "ALTER FUNCTION move_source.probe(text) SET SCHEMA move_source",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

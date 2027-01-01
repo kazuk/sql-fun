@@ -412,6 +412,19 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
 }
 
 impl OwnershipIdentity {
+    pub(crate) fn routine_schema_problem(
+        schema: &str,
+        context: &impl ParseContext,
+    ) -> Option<AnalysisProblem> {
+        if context.schema_definition(schema).is_some() {
+            return None;
+        }
+        let missing = Self::named(ObjectKind::SCHEMA, &FullName::from_local_name(schema));
+        Some(AnalysisProblem::ownership_target(
+            OwnershipLookup::not_found(&missing).diagnostic(context),
+        ))
+    }
+
     pub(crate) fn routine_destination_problem(
         &self,
         destination: &FullName,

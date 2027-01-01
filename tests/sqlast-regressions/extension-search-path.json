@@ -1,7 +1,7 @@
 [
   {
-    "name": "extension_path_is_scoped_to_each_script",
-    "sql": "SELECT project_view.n AS project_n, update_view.n AS update_n FROM project_view CROSS JOIN public.update_view",
+    "name": "search_path_is_scoped_to_each_loading_session",
+    "sql": "SELECT project_view.n AS project_n, update_view.n AS update_n FROM future_schema.project_view CROSS JOIN update_view",
     "expected": {
       "diagnostics": [],
       "columns": [

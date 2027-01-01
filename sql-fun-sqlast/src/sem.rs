@@ -425,7 +425,7 @@ pub(crate) use self::{
     },
     search_path::{
         expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
-        expand_type_search_path, operator_search_keys,
+        expand_type_search_path, operator_search_keys, postgres_creation_schema,
     },
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::{DependencyExpression, TableExpression},

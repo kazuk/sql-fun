@@ -146,7 +146,7 @@ use crate::{
         LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
         ParameterResolution, PreparedTableCreation, RenameSchema, Role, RoleMembershipDeclaration,
         SamplingMethodLookup, SearchPathAssignment, SearchPathValue, SelectStatement,
-        SemScalarExpr, VariableSet, problem::CreationProblem,
+        SemScalarExpr, VariableSet, postgres_creation_schema, problem::CreationProblem,
     },
 };
 
@@ -613,6 +613,11 @@ where
     /// Replace the search path for this parse context without updating its base.
     fn set_search_path(&mut self, search_path: &[SchemaName]);
 
+    /// Store a path and its origin, including when restoring a saved path.
+    fn store_search_path(&mut self, search_path: &[SchemaName], _from_sql: bool) {
+        self.set_search_path(search_path);
+    }
+
     /// Update location for the current statement.
     fn set_statement_span(&mut self, statement_span: StringSpan);
 
@@ -700,10 +705,19 @@ where
     /// apply `comment` statement to current schema
     fn apply_comment(self, comment: &Comment) -> Result<Self, AnalysisError>;
 
+    /// The default namespace for an unqualified declaration.
+    fn default_creation_schema(&self) -> Option<SchemaName> {
+        if self.search_path_from_sql() {
+            postgres_creation_schema(self, None)
+        } else {
+            self.get_default_schema()
+        }
+    }
+
     /// apply default schema when name not specify schema
     fn apply_default_schema(&self, name: &FullName) -> Result<FullName, AnalysisError> {
         let name = if name.schema().is_none() {
-            let Some(schema) = self.get_default_schema() else {
+            let Some(schema) = self.default_creation_schema() else {
                 AnalysisError::raise_unexpected_none("context.get_default_schema")?
             };
             name.clone().set_schema(schema)
@@ -783,22 +797,16 @@ where
     /// Read a configuration value replayed from schema statements.
     fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr>;
 
-    /// Whether this context is replaying a PostgreSQL extension script.
-    fn is_extension_script(&self) -> bool {
-        false
-    }
-
-    /// Apply a SQL search path assignment to subsequent extension statements.
+    /// Apply a SQL search path assignment to subsequent statements in the current context.
     fn apply_search_path_assignment(mut self, assignment: &SearchPathAssignment) -> Self {
-        if self.is_extension_script()
-            && !assignment.is_local()
+        if !assignment.is_local()
             && let SearchPathValue::Names(names) = assignment.value()
             && !names.iter().any(|name| name == "$user")
         {
             // Each argument is one name, even when it contains commas.
             // Keep missing names so later CREATE SCHEMA statements can activate them.
             let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
-            self.set_search_path(&path);
+            self.store_search_path(&path, true);
         }
         self
     }

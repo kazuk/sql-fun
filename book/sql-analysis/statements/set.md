@@ -16,29 +16,24 @@ inputs](../../installation.md).
 
 ## Dialect and engine-specific behavior
 
-PostgreSQL project schemas can contain search path assignments such as
+In PostgreSQL schema files and extension scripts, a top-level assignment
+with explicit schema names changes the path for subsequent statements in
+the same analysis environment.
 
 ```sql
 SET search_path TO public, callbacks, pg_catalog;
 ```
 
-sql-fun records the ordered arguments, including quoted names and empty
-strings. It also recognizes `SET LOCAL`, `SET SESSION`, `DEFAULT` and
-`FROM CURRENT`. A standalone `RESET search_path;` is recorded as a reset.
-It does not expand `"$user"` or simulate session settings.
-These statements leave the search path used for subsequent schema statements
-and application queries unchanged. Configure the analysis search path through
-the datasource independently of the session that produced the dump.
+After an explicit assignment, unqualified declarations use the first
+existing schema in the path.
+A schema that does not yet exist can take effect after it is created.
+Builtin initialization, each extension script, and project loading use
+their own analysis paths. Application queries start with the datasource
+search path.
 
-During PostgreSQL extension installation and updates, top-level
-`SET search_path` assignments with explicit schema names affect where later
-statements create and look up unqualified objects. Each script starts with
-its own installation search path. Application queries continue to use the
-datasource search path.
-
-`RESET search_path` is recorded in extension scripts and leaves the active
-analysis path in effect. A subsequent unqualified reference or declaration can
-therefore use a different schema than PostgreSQL would use after the reset
+sql-fun records `RESET search_path` and leaves the active analysis path
+in effect. A subsequent unqualified reference or declaration can therefore
+use a different schema than PostgreSQL would use after the reset
 ([#2118](https://github.com/kazuk/sql-fun/issues/2118)). `SET LOCAL`,
 `DEFAULT`, `FROM CURRENT` and assignments containing `"$user"` are also
 recorded without applying a path change.

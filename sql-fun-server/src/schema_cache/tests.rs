@@ -7,8 +7,8 @@ use crate::{
     test_helpers::{create_cache_context, project_with_database_name},
 };
 use ::sql_fun_sqlast::{
-    context::BaseParseContext,
-    names::{FullName, TableName},
+    context::{BaseParseContext, SearchPathRead},
+    names::{FullName, SchemaName, TableName},
     sem::SemAst,
 };
 use std::sync::Arc;
@@ -417,7 +417,10 @@ async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_fi
     let service = project.service();
     let builtin = project.schema(
         "postgres/17/schema.sql",
-        "CREATE TABLE builtin_sql (id int4);",
+        "CREATE TABLE builtin_sql (id int4);
+         CREATE SCHEMA builtin_probe;
+         SET search_path TO builtin_probe;
+         CREATE TABLE builtin_after_set (id int4);",
     );
     let extension = project.schema("extension.sql", "CREATE TABLE extension_sql (id int4);");
     let dump = project.schema("dump.sql", "CREATE TABLE project_sql (id int4);");
@@ -458,15 +461,26 @@ async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_fi
             None
         }
     );
-    for (index, name) in ["builtin_sql", "extension_sql", "project_sql"]
-        .iter()
-        .enumerate()
+    let base = first.base_context();
+    assert_eq!(base.get_search_path(), [SchemaName::from("public")]);
+    assert_eq!(
+        base.get_table(&TableName::from(FullName::with_schema(
+            "builtin_probe",
+            "builtin_after_set"
+        )))
+        .is_some(),
+        depth >= 1,
+    );
+    for (index, (schema, name)) in [
+        ("pg_catalog", "builtin_sql"),
+        ("public", "extension_sql"),
+        ("public", "project_sql"),
+    ]
+    .iter()
+    .enumerate()
     {
-        let name = TableName::from(FullName::with_schema("public", name));
-        assert_eq!(
-            first.base_context().get_table(&name).is_some(),
-            index < depth
-        );
+        let name = TableName::from(FullName::with_schema(schema, name));
+        assert_eq!(base.get_table(&name).is_some(), index < depth);
     }
     // A nonexistent excluded file cannot have entered the path/hash-watch registry.
     let known = service.known_paths.lock().unwrap();

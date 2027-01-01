@@ -116,6 +116,7 @@ fn explicit_cast_retains_domain_binding(
 }
 
 #[rstest::rstest]
+// Timed-out invalid_17 case was removed in b0e13e4d0310d68aa6ce1a7f09313ec5a79b2cbd.
 // Timed-out invalid PostgreSQL 18 case removed in fcca84d46b8ab4421ba5ce260dedc83f543fa33c.
 #[case::invalid_array_17(
     "17",

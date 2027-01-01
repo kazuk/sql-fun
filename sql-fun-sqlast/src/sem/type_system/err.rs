@@ -22,6 +22,9 @@ pub enum TypeError {
     #[error("simple inference failed, require non-array type {0}")]
     RequireNonArray(TypeReference),
 
+    #[error("simple inference failed, require enum type {0}")]
+    RequireEnum(TypeReference),
+
     #[error("range and multirange subtype metadata is unavailable")]
     RangeInferenceUnavailable,
 

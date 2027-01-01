@@ -1003,6 +1003,23 @@ impl TypeReference {
         }
     }
 
+    pub(crate) fn is_any_enum(&self) -> bool {
+        self.is_array() != Some(true) && self.full_name().is_some_and(FullName::is_any_enum)
+    }
+
+    pub(crate) fn is_catalog_enum(&self, context: &impl TypeInfoRead) -> bool {
+        self.is_array() == Some(false)
+            && match self {
+                Self::Bound(bound) => context.type_definition_impl(bound.id()).map(Type::kind),
+                Self::Unresolved(written) => {
+                    context.get_type_impl(written.full_name()).map(Type::kind)
+                }
+                Self::Dynamic(owned) => Some(owned.type_definition().kind()),
+                Self::Failed(_) => None,
+            }
+            .is_some_and(|kind| kind == TypeKind::Enum)
+    }
+
     /// type is just `anyrange`
     #[must_use]
     pub fn is_any_range(&self) -> bool {
@@ -1097,7 +1114,7 @@ impl TypeReference {
     /// Substitute a simple-family placeholder, retaining owned result definitions.
     /// Fixed types are unchanged.
     pub fn apply_simple_infer_result(&mut self, infer_result_type: &Self) {
-        if self.is_any_element() || self.is_any_non_array() {
+        if self.is_any_element() || self.is_any_non_array() || self.is_any_enum() {
             *self = infer_result_type.clone();
         } else if self.is_any_array() {
             *self = infer_result_type.array_type();

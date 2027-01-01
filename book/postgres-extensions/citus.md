@@ -71,19 +71,6 @@ aggregate with `FINALFUNC_EXTRA` in `citus--9.0-2--9.1-1.sql`.
 This option stops schema analysis
 ([#987](https://github.com/kazuk/sql-fun/issues/987)).
 
-To see the earlier errors, set the following value in the datasource.
-
-```toml
-extensions = [{ name = "citus", version = "8.0-1" }]
-```
-
-In `citus--8.0-1.sql`, the view on line 958 and the
-`CHECK` constraint on line 1136 both compare `noderole = 'primary'`.
-sql-fun treats the literal as `pg_catalog.text` and cannot resolve equality
-with `pg_catalog.noderole`. Each comparison reports
-`binary_operator_overload_resolution_failed` and `undefined_operator`
-([#1935](https://github.com/kazuk/sql-fun/issues/1935)).
-
 ### Citus Columnar
 
 Citus Columnar v14.0.0 initializes with the default SQL version `14.0-1`

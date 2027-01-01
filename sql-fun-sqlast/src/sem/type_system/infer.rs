@@ -1,5 +1,5 @@
 use crate::{
-    context::{BaseParseContext, is_catalog_enum},
+    context::BaseParseContext,
     sem::{
         CommonType, ParseContext, TypeReference,
         type_system::{
@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Simple-family substitution retains both element constraints and array identity.
 pub struct SimpleInferResult {
@@ -40,14 +40,8 @@ impl SimpleInferResult {
 #[derive(Default)]
 pub struct SimpleInferContext {
     parameters: HashSet<TypeReference>,
-    element_types: HashMap<TypeReference, ElementFacts>,
+    element_types: HashSet<TypeReference>,
     array_types: HashSet<TypeReference>,
-}
-
-struct ElementFacts {
-    is_enum: bool,
-    is_array: bool,
-    has_array: bool,
 }
 
 impl SimpleInferContext {
@@ -77,14 +71,7 @@ impl SimpleInferContext {
         } else {
             arg_type.clone()
         };
-        self.element_types
-            .entry(element.clone())
-            .or_insert_with(|| ElementFacts {
-                is_enum: is_catalog_enum(catalog, &element),
-                is_array: catalog.get_array_item_type(&element).is_some(),
-                has_array: catalog.get_array_item_type(&element.array_type()).as_ref()
-                    == Some(&element),
-            });
+        self.element_types.insert(element);
 
         Ok(())
     }
@@ -114,7 +101,7 @@ mod test_simple_infer_context {
         assert!(!context.is_require_infer());
         assert!(context.element_types.is_empty());
         assert!(matches!(
-            context.get_inference_result(),
+            context.get_inference_result(&TestParseContext::default()),
             Err(TypeError::SimpleInferNoArgs())
         ));
 
@@ -126,7 +113,7 @@ mod test_simple_infer_context {
         context.push_input_param(&param_type, &arg_type, &TestParseContext::default())?;
 
         assert!(context.is_require_infer());
-        assert!(context.element_types.contains_key(&arg_type));
+        assert!(context.element_types.contains(&arg_type));
 
         let param_type =
             TypeReference::from_full_name(FullName::with_schema("pg_catalog", "anyarray"));
@@ -138,7 +125,11 @@ mod test_simple_infer_context {
         context.push_input_param(&param_type, &arg_type, &TestParseContext::default())?;
         assert!(context.is_require_infer());
         assert_eq!(context.element_types.len(), 1);
-        assert!(context.get_inference_result().is_ok());
+        assert!(
+            context
+                .get_inference_result(&TestParseContext::default())
+                .is_ok()
+        );
 
         let param_type =
             TypeReference::from_full_name(FullName::with_schema("pg_catalog", "anyelement"));
@@ -148,7 +139,7 @@ mod test_simple_infer_context {
         context.push_input_param(&param_type, &arg_type, &TestParseContext::default())?;
         assert_eq!(context.element_types.len(), 2);
         assert!(matches!(
-            context.get_inference_result(),
+            context.get_inference_result(&TestParseContext::default()),
             Err(TypeError::SimpleInferAmbiguous(_))
         ));
 
@@ -158,26 +149,30 @@ mod test_simple_infer_context {
 
 impl SimpleInferContext {
     /// get inference result
-    pub fn get_inference_result(&self) -> Result<SimpleInferResult, TypeError> {
+    pub fn get_inference_result(
+        &self,
+        catalog: &impl BaseParseContext,
+    ) -> Result<SimpleInferResult, TypeError> {
         let mut elements = self.element_types.iter();
-        let (element, facts) = elements.next().ok_or(TypeError::SimpleInferNoArgs())?;
+        let element = elements.next().ok_or(TypeError::SimpleInferNoArgs())?;
         if elements.next().is_some() {
-            return Err(TypeError::SimpleInferAmbiguous(
-                self.element_types.keys().cloned().collect(),
-            ));
+            return Err(TypeError::simple_infer_ambiguous(&self.element_types));
         }
         if self.array_types.len() > 1 {
             return Err(TypeError::simple_infer_ambiguous(&self.array_types));
         }
         let array = self.array_types.iter().next();
         for parameter in &self.parameters {
-            if parameter.is_any_enum() && !facts.is_enum {
+            if parameter.is_any_enum() && !element.is_catalog_enum(catalog) {
                 return Err(TypeError::RequireEnum(element.clone()));
             }
-            if parameter.is_any_non_array() && facts.is_array {
+            if parameter.is_any_non_array() && catalog.get_array_item_type(element).is_some() {
                 return Err(TypeError::RequireNonArray(element.clone()));
             }
-            if parameter.is_any_array() && array.is_none() && !facts.has_array {
+            if parameter.is_any_array()
+                && array.is_none()
+                && catalog.get_array_item_type(&element.array_type()).as_ref() != Some(element)
+            {
                 return Err(TypeError::RequireArray(element.clone()));
             }
         }

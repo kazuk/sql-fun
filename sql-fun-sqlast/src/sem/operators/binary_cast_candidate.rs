@@ -135,7 +135,7 @@ impl BinaryCastCandidate {
                     .ok()?;
             }
         }
-        let substitution = inference.get_inference_result().ok()?;
+        let substitution = inference.get_inference_result(context).ok()?;
         let mut left = overload.left_arg_type().clone();
         let mut right = overload.right_arg_type().clone();
         let mut result = overload.get_return_type().clone();

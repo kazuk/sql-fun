@@ -242,7 +242,7 @@ impl FunctionOverloadCollection {
             param.collect_simple(&mut simple_infer_context, catalog)?;
         }
         if simple_infer_context.is_require_infer() {
-            let inferred_type = simple_infer_context.get_inference_result()?;
+            let inferred_type = simple_infer_context.get_inference_result(catalog)?;
             overload.apply_simple_infer_result(&inferred_type);
         }
         Ok(())

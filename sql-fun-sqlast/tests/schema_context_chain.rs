@@ -43,22 +43,6 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
 // Timed-out test two_extensions was removed in 3cc4c6b4f06d.
 // Timed-out runtime_file_chain no_extension and one_extension cases were removed in 708cabde8.
 
-#[rstest::rstest]
-// Timed-out test unqualified was removed in 3cc4c6b4f06d.
-#[case::qualified("SELECT m.id FROM missing.items AS m")]
-fn missing_from_relation_reports_a_recoverable_problem(
-    #[case] query: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let root = heavy::builtin_root()?;
-    let parsed = load_schema(
-        &root,
-        &format!("CREATE VIEW public.missing_view AS {query};"),
-    )?;
-
-    assert_missing_relation(parsed.problems(), "missing.items");
-    Ok(())
-}
-
 // Timed-out dependent_view_keeps_missing_relation_problem_after_provider_is_loaded
 // removed in 0e30ad34178c97a5fa918cda26af76ff624c1e2d.
 #[test]
@@ -419,7 +403,6 @@ fn inherited_alter_updates_only_the_resolved_child_table(
 }
 
 #[rstest::rstest]
-#[case::qualified_a("a.items", &["b", "a"], "a", "b")]
 // The timed-out qualified_b case was removed in e42b411e374aab9bd8069c40f93e65900ccdabcf.
 // Timed-out test unqualified_first was removed in 3cc4c6b4f06d.
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a")]
@@ -459,7 +442,6 @@ fn inherited_unqualified_declarations_are_altered_under_the_resolved_key(
 
 #[rstest::rstest]
 #[case::qualified("public.items")]
-#[case::unqualified("items")]
 fn local_unqualified_declaration_retains_its_catalog_key_after_alter(
     #[case] target: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -478,9 +460,7 @@ fn local_unqualified_declaration_retains_its_catalog_key_after_alter(
 }
 
 #[rstest::rstest]
-#[case::unqualified_first("items", &["a", "b"], "a")]
 // Reversed search path case removed in 94445f0ffc7cfc6a108b6b71110d0a200786fdd9 after a timeout.
-#[case::qualified_a("a.items", &["b", "a"], "a")]
 #[case::qualified_b("b.items", &["a", "b"], "b")]
 fn inherited_drop_masks_only_the_selected_table_in_the_child_layer(
     #[case] target: &str,

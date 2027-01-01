@@ -194,9 +194,11 @@ impl BinaryCastCandidate {
             let facts: Vec<_> = candidates
                 .iter()
                 .map(|entry| {
-                    entry.unknown_targets[index]
-                        .as_ref()
-                        .and_then(|target| declared_category(context, target))
+                    if let Some(target) = &entry.unknown_targets[index] {
+                        declared_category(context, target)
+                    } else {
+                        None
+                    }
                 })
                 .collect();
             if filter_unknown_position(&facts, &mut keep).is_none() {
@@ -238,7 +240,11 @@ impl BinaryCastCandidate {
             known.implicit_match_context(target, context).is_some()
         });
         let (index, _) = compatible.next()?;
-        compatible.next().is_none().then_some(index)
+        if compatible.next().is_none() {
+            Some(index)
+        } else {
+            None
+        }
     }
 
     /// An exclusion key must be usable on both sides without a conversion function.

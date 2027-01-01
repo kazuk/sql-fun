@@ -261,10 +261,6 @@ Direct `analyze` and `test` inputs support this statement. Rendered SQL
 preserves the routine clauses, including explicit `NO` clauses, and the
 option names and values.
 
-A direct `DROP FOREIGN DATA WRAPPER` currently fails during statement analysis
-and does not remove the wrapper from the analysis catalog. See
-[#2044](https://github.com/kazuk/sql-fun/issues/2044).
-
 PostgreSQL [`DROP PROCEDURE`](statements/create-function.md#drop-procedure)
 removes selected overloads from subsequent analysis. A rejected target or
 dependency check leaves the entire list unchanged.

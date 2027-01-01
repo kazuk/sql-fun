@@ -194,6 +194,8 @@
   - [drop_procedure_dependency](diagnostics/drop_procedure_dependency.md)
   - [drop_extension_dependency](diagnostics/drop_extension_dependency.md)
   - [drop_extension_unsupported_removal](diagnostics/drop_extension_unsupported_removal.md)
+  - [drop_foreign_data_wrapper_dependency](diagnostics/drop_foreign_data_wrapper_dependency.md)
+  - [drop_foreign_data_wrapper_unsupported_removal](diagnostics/drop_foreign_data_wrapper_unsupported_removal.md)
   - [drop_index_concurrent](diagnostics/drop_index_concurrent.md)
   - [drop_index_constraint_owned](diagnostics/drop_index_constraint_owned.md)
   - [drop_index_cross_database](diagnostics/drop_index_cross_database.md)

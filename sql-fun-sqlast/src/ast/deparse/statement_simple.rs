@@ -1,9 +1,9 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterProcedure, AlterSequence, CastTarget, Comment, Dialect,
-    DropBehavior, DropExtension, DropFunction, DropIndex, DropProcedure, DropSchema, DropSequence,
-    DropTable, DropType, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind,
-    ObjectTarget, ProcedureChange, RenameSchema, Role, Sequence, SyntaxOption, SyntaxValue,
-    VariableSet, VariableSetKind, View, ViewCheckOption,
+    DropBehavior, DropExtension, DropForeignDataWrapper, DropFunction, DropIndex, DropProcedure,
+    DropSchema, DropSequence, DropTable, DropType, EnumType, Expr, Extension, Literal, Name,
+    ObjectArgument, ObjectKind, ObjectTarget, ProcedureChange, RenameSchema, Role, Sequence,
+    SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     create_transform::CreateTransform,
     ddl::FunctionOption,
@@ -659,6 +659,33 @@ mod drop_type_tests {
         let statement = parse_statements(sql, dialect).next().unwrap().unwrap();
         assert_eq!(statement.deparse_sql(dialect).unwrap(), expected);
         assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for DropForeignDataWrapper {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP FOREIGN DATA WRAPPER")?;
+        writer.sql("DROP FOREIGN DATA WRAPPER ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.names(self.names(), ", ")?;
+        if self.behavior() == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_foreign_data_wrapper_tests {
+    use crate::test_helpers::assert_native_deparse_round_trip;
+
+    #[test]
+    fn retains_quoted_targets_and_cascade() {
+        assert_native_deparse_round_trip(
+            r#"DROP FOREIGN DATA WRAPPER IF EXISTS "Quoted.Wrapper", other CASCADE"#,
+        );
     }
 }
 

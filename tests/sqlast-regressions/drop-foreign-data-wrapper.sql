@@ -1,0 +1,14 @@
+CREATE FOREIGN DATA WRAPPER direct_wrapper;
+DROP FOREIGN DATA WRAPPER direct_wrapper;
+
+CREATE FOREIGN DATA WRAPPER "Quoted.Wrapper";
+CREATE FOREIGN DATA WRAPPER "quoted.wrapper";
+CREATE SERVER removed_server FOREIGN DATA WRAPPER "Quoted.Wrapper";
+CREATE FOREIGN TABLE public.removed_table (k integer) SERVER removed_server;
+CREATE USER MAPPING FOR PUBLIC SERVER removed_server;
+DROP FOREIGN DATA WRAPPER IF EXISTS missing_wrapper, "Quoted.Wrapper" CASCADE;
+
+CREATE FOREIGN DATA WRAPPER kept_wrapper;
+CREATE SERVER kept_server FOREIGN DATA WRAPPER kept_wrapper;
+CREATE FOREIGN DATA WRAPPER member_wrapper;
+ALTER EXTENSION lo ADD FOREIGN DATA WRAPPER member_wrapper;

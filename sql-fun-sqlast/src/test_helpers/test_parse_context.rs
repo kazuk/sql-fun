@@ -43,22 +43,22 @@ use crate::{
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence,
-        DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
-        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
-        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyId, OperatorFamilyKey, OperatorIdentity, OperatorKind,
-        OverloadVariant, OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints,
-        RenameSchema, Role, RuleEvent, RuleIdentity, SamplingMethodLookup, SemAst, SemScalarExpr,
-        SequenceId, SourcePathWithSpan, TableAlterRequest, TableId, TablespaceChange,
-        TextSearchConfigurationDefinition, TextSearchConfigurationId,
-        TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
-        TextSearchParserId, TextSearchTemplateDefinition, TextSearchTemplateId,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
-        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
-        model_definitions, search_schemas,
+        DropExtension, DropForeignDataWrapper, DropIndex, DropOperatorClass, DropOperatorFamily,
+        DropSchema, DropSequence, DropTable, DropType, DropView, EventTriggerChange,
+        EventTriggerDefinition, ExtensionMembershipChange, ForeignActions, ForeignServerDefinition,
+        ForeignTableDefinition, ForeignTableId, FromClause, FunctionOverloadCollection,
+        FunctionParam, IndexId, InsertArbiter, InsertInferenceModifiers, Kind,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyId,
+        OperatorFamilyKey, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleEvent, RuleIdentity,
+        SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId, SourcePathWithSpan,
+        TableAlterRequest, TableId, TablespaceChange, TextSearchConfigurationDefinition,
+        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchDictionaryId,
+        TextSearchParserDefinition, TextSearchParserId, TextSearchTemplateDefinition,
+        TextSearchTemplateId, TransformDefinition, TransformIdentity, TriggerIdentity,
+        TypeDefinition, TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, WithClause,
+        expand_search_path_inst, model_definitions, search_schemas,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -1564,6 +1564,12 @@ impl ParseContext for TestParseContext {
         todo!()
     }
 
+    fn apply_drop_foreign_data_wrapper(
+        self,
+        _statement: &DropForeignDataWrapper,
+    ) -> Result<Self, AnalysisError> {
+        Ok(self)
+    }
     fn apply_drop_extension(self, _statement: &DropExtension) -> Result<Self, AnalysisError> {
         todo!()
     }

@@ -41,6 +41,8 @@ impl SimpleInferResult {
 pub struct SimpleInferContext {
     require_infer: bool,
     require_enum: bool,
+    require_array: bool,
+    require_non_array: bool,
     element_types: HashSet<TypeReference>,
     array_types: HashSet<TypeReference>,
 }
@@ -49,7 +51,6 @@ impl SimpleInferContext {
     /// insert candidate for anyelement
     fn push_element(&mut self, ty: &TypeReference) {
         self.element_types.insert(ty.clone());
-        self.set_require_infer();
     }
 
     /// insert candidate for anyarray
@@ -61,23 +62,9 @@ impl SimpleInferContext {
         if let Some(element) = catalog.get_array_item_type(array_ty) {
             self.array_types.insert(array_ty.clone());
             self.element_types.insert(element);
-            self.set_require_infer();
             Ok(())
         } else {
             Err(TypeError::RequireArray(array_ty.clone()))
-        }
-    }
-
-    fn push_non_array_element(
-        &mut self,
-        ty: &TypeReference,
-        catalog: &impl BaseParseContext,
-    ) -> Result<(), TypeError> {
-        if catalog.get_array_item_type(ty).is_some() {
-            Err(TypeError::RequireNonArray(ty.clone()))
-        } else {
-            self.push_element(ty);
-            Ok(())
         }
     }
 
@@ -95,16 +82,17 @@ impl SimpleInferContext {
             return Err(TypeError::RangeInferenceUnavailable);
         }
         self.set_require_infer();
+        let array = param_type.is_any_array();
         self.require_enum |= param_type.is_any_enum();
+        self.require_array |= array;
+        self.require_non_array |= param_type.is_any_non_array();
         if *arg_type == CommonType::unknown() {
             return Ok(());
         }
-        if param_type.is_any_element() || param_type.is_any_enum() {
-            self.push_element(arg_type);
-        } else if param_type.is_any_array() {
+        if array {
             self.push_array(arg_type, catalog)?;
-        } else if param_type.is_any_non_array() {
-            self.push_non_array_element(arg_type, catalog)?;
+        } else {
+            self.push_element(arg_type);
         }
 
         Ok(())
@@ -200,10 +188,17 @@ impl SimpleInferContext {
         if self.require_enum && !element.is_catalog_enum(catalog) {
             return Err(TypeError::RequireEnum(element.clone()));
         }
-        Ok(SimpleInferResult::new(
-            element,
-            self.array_types.iter().next(),
-        ))
+        if self.require_non_array && catalog.get_array_item_type(element).is_some() {
+            return Err(TypeError::RequireNonArray(element.clone()));
+        }
+        let array = self.array_types.iter().next();
+        if self.require_array
+            && array.is_none()
+            && catalog.get_array_item_type(&element.array_type()).as_ref() != Some(element)
+        {
+            return Err(TypeError::RequireArray(element.clone()));
+        }
+        Ok(SimpleInferResult::new(element, array))
     }
 
     pub const fn set_require_infer(&mut self) {

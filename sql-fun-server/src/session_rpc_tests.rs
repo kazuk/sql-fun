@@ -311,8 +311,7 @@ async fn statistics_warning_and_rejection_retain_distinct_wire_severities(
 #[tokio::test(flavor = "multi_thread")]
 async fn initialization_accepts_core_configuration_transfer() {
     let project = SchemaProject::new();
-    let mut request =
-        project.rpc_request("CREATE SCHEMA chosen; CREATE TABLE chosen_table (id int4);");
+    let mut request = project.rpc_request("CREATE TABLE chosen_table (id int4);");
     // Core's environment override takes precedence over metadata's public search path.
     request["environments"]["SQL_FUN_PG_SEARCH_PATH"] = ::serde_json::json!("chosen");
     request["environments"]["SQL_FUN_TERM_COLOR"] = ::serde_json::json!("never");

@@ -57,7 +57,7 @@ use crate::{
         SchemaFileContext,
     },
     parse_statements::split_postgres_statements,
-    sem::{AnalysisError, CreateSchema, DeprecatedObservations, SemAst, postgres_schema_exists},
+    sem::{AnalysisError, DeprecatedObservations, SemAst},
     syn::{ListOpt, ParseResult, ScanToken},
 };
 
@@ -127,7 +127,6 @@ struct ExtensionSnapshot<'a> {
     name: &'a str,
     schema: Option<&'a str>,
     requires: &'a [String],
-    create_installation_schema: bool,
 }
 
 impl PostgresDialect {
@@ -334,8 +333,7 @@ impl PostgresDialect {
 
     /// Analyze prepared extension SQL under its installation search path.
     /// The extension tuple carries its name, installation schema and required
-    /// extension names. On initial installation, a schema forced by the control
-    /// file can be created before the script runs.
+    /// extension names.
     ///
     /// # Errors
     /// Returns syntax or fatal semantic analysis failures.
@@ -346,7 +344,6 @@ impl PostgresDialect {
         metadata: &::sql_fun_core::SqlFunMetadata,
         search_path: &[names::SchemaName],
         (extension, schema, requires): (&str, Option<&str>, &[String]),
-        create_installation_schema: bool,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         Self::parse_schema_text(
             snapshot.text().to_owned(),
@@ -359,7 +356,6 @@ impl PostgresDialect {
                 name: extension,
                 schema,
                 requires,
-                create_installation_schema,
             }),
         )
     }
@@ -396,12 +392,6 @@ impl PostgresDialect {
                 context.set_search_path(&[names::SchemaName::from("pg_catalog")]);
             }
             SnapshotKind::Extension(extension) => {
-                if extension.create_installation_schema
-                    && let Some(schema) = extension.schema
-                    && !postgres_schema_exists(&context, schema)
-                {
-                    context = context.apply_create_schema(&CreateSchema::new(schema, &[]))?;
-                }
                 context.enter_extension_script(extension.name, extension.schema);
                 context.register_extension_requirements(extension.name, extension.requires)?;
                 context.set_search_path(extension.search_path);
@@ -473,7 +463,6 @@ mod test_extension_function_attributes {
             environment.metadata(),
             &[SchemaName::from("public")],
             ("parallel_probe", Some("public"), &[]),
-            false,
         )?;
         assert!(parsed.problems().is_empty(), "{:?}", parsed.problems());
         let catalog = parsed.base_context();

@@ -341,7 +341,6 @@ pub use self::{
         SubLinkExpr, SubQueryColumnRef, SystemColumnRef, TableColumnRef, TruthTestExpr,
         TypeCastExpr, WholeRowExpr,
     },
-    search_path::postgres_schema_exists,
     select_statement::{
         ResultColumnCollection, SelectStatement, SetOperationKind, SetOperationQuery,
     },
@@ -426,7 +425,7 @@ pub(crate) use self::{
     },
     search_path::{
         expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
-        expand_type_search_path, operator_search_keys, postgres_creation_schema,
+        expand_type_search_path, operator_search_keys,
     },
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::{DependencyExpression, TableExpression},

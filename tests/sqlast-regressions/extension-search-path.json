@@ -1,7 +1,7 @@
 [
   {
     "name": "search_path_is_scoped_to_each_loading_session",
-    "sql": "SELECT project_view.n AS project_n, update_view.n AS update_n FROM future_schema.project_view CROSS JOIN update_view",
+    "sql": "SELECT project_view.n AS project_n, project_before_set.n AS initial_n FROM extension_internal.project_view CROSS JOIN project_before_set",
     "expected": {
       "diagnostics": [],
       "columns": [
@@ -11,7 +11,7 @@
           "nullability": "not_null"
         },
         {
-          "name": "update_n",
+          "name": "initial_n",
           "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
           "nullability": "not_null"
         }

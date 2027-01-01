@@ -142,7 +142,7 @@ impl CreateFunction {
     ) -> Option<AnalysisProblem> {
         let mut name = self.name().clone();
         if name.schema().is_none() {
-            name = name.set_schema(context.default_creation_schema()?);
+            name = name.set_schema(context.get_default_schema()?);
         }
         let existing = context.routine_definitions(&name);
         let mut candidates = Vec::new();

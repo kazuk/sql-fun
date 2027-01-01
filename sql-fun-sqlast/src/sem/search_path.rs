@@ -71,7 +71,12 @@ pub(crate) fn postgres_creation_schema(
     context: &impl BaseParseContext,
     requested: Option<&SchemaName>,
 ) -> Option<SchemaName> {
-    let exists = |schema: &SchemaName| postgres_schema_exists(context, schema.as_str());
+    let exists = |schema: &SchemaName| {
+        matches!(
+            schema.as_str(),
+            "public" | "pg_catalog" | "information_schema"
+        ) || context.schema_definition(schema.as_str()).is_some()
+    };
 
     if let Some(schema) = requested {
         if exists(schema) {
@@ -86,12 +91,6 @@ pub(crate) fn postgres_creation_schema(
             .find(|schema| exists(schema))
             .cloned()
     }
-}
-
-/// Whether a schema is available for PostgreSQL declarations.
-pub fn postgres_schema_exists(context: &impl BaseParseContext, schema: &str) -> bool {
-    matches!(schema, "public" | "pg_catalog" | "information_schema")
-        || context.schema_definition(schema).is_some()
 }
 
 pub(crate) fn search_schemas(

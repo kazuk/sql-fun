@@ -18,7 +18,7 @@ use crate::test_helpers::{assert_fatal_file_leaves_base_reusable, is_sqlite_synt
 #[case::postgres(
     load_postgres as SchemaFileLoader,
     "selected-postgres.toml",
-    "public",
+    "analytics",
     "direct_postgres_load",
     "CREATE TABLE direct_postgres_load (id INTEGER)"
 )]
@@ -50,7 +50,7 @@ fn direct_loader_keeps_catalog_and_file_provenance(
 #[case::postgres(
     load_postgres as SchemaFileLoader,
     "selected-postgres.toml",
-    "public",
+    "analytics",
     "DROP TABLE missing_from_layer; CREATE TABLE recovered_table (id INTEGER);",
     "CREATE TABLE clean_postgres_file (id INTEGER);"
 )]

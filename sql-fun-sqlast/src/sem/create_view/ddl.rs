@@ -57,7 +57,7 @@ impl CreateView {
         requested.name().lint_identifier_length(&mut context)?;
         if requested.schema().is_none()
             && !ast.temporary()
-            && context.default_creation_schema().is_none()
+            && context.get_default_schema().is_none()
         {
             context.report_analysis_problem(AnalysisProblem::view(
                 &ViewProblem::invalid_target(&requested),

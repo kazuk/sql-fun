@@ -1,13 +1,12 @@
 //! Resolve direct foreign-data wrapper drops and plan their catalog effects.
 
-use std::collections::HashSet;
+use ::itertools::{Either, Itertools as _};
 
 use crate::{
     ast::{self, ObjectKind},
     context::{
-        ForeignDataWrapperId, ParseContext,
+        DependentForeignData, ParseContext,
         dependency::{DependencyRemovalPlan, DependencyRemovalSource},
-        wrapper_removal,
     },
     names::FullName,
     sem::{
@@ -19,17 +18,11 @@ use crate::{
 /// A PostgreSQL DROP FOREIGN DATA WRAPPER statement and its analyzed catalog effects.
 #[derive(Clone, Debug)]
 pub struct DropForeignDataWrapper {
-    targets: Vec<ForeignDataWrapperId>,
     source: Option<SourcePathWithSpan>,
     removals: Option<DependencyRemovalPlan>,
 }
 
 impl DropForeignDataWrapper {
-    /// Resolved wrapper identities in statement order, without duplicates.
-    pub fn targets(&self) -> &[ForeignDataWrapperId] {
-        &self.targets
-    }
-
     /// Whether the statement passed resolution and dependency checks.
     pub const fn is_applicable(&self) -> bool {
         self.removals.is_some()
@@ -60,45 +53,25 @@ impl DropForeignDataWrapper {
         ast: &ast::DropForeignDataWrapper,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let mut statement = Self {
-            targets: Vec::new(),
-            source: context.get_source_path_with_span().cloned(),
-            removals: None,
-        };
-        if statement.resolve_targets(ast, context)? {
-            let roots = statement
-                .targets
-                .iter()
-                .copied()
-                .map(wrapper_removal)
-                .collect();
-            statement.removals = DependencyRemovalPlan::analyze_roots(
+        let source = context.get_source_path_with_span().cloned();
+        let (roots, missing): (Vec<_>, Vec<_>) =
+            ast.names().iter().unique().partition_map(|name| {
+                match context.foreign_data_wrapper_id(name) {
+                    Some(id) => Either::Left(DependentForeignData::drop_registration(id)),
+                    None => Either::Right(name),
+                }
+            });
+        let removals = if ast.if_exists() || missing.is_empty() {
+            DependencyRemovalPlan::analyze_roots(
                 context,
                 roots,
                 DropDependencyBehavior::from_ast(&ast.behavior()).is_cascade(),
-                DependencyRemovalSource::from_wrapper_drop(statement.source()),
+                DependencyRemovalSource::from_wrapper_drop(source.as_ref()),
                 AnalysisProblem::drop_foreign_data_wrapper_dependency,
                 AnalysisProblem::drop_foreign_data_wrapper_unsupported_removal,
-            )?;
-        }
-        Ok(statement)
-    }
-
-    fn resolve_targets(
-        &mut self,
-        ast: &ast::DropForeignDataWrapper,
-        context: &mut impl ParseContext,
-    ) -> Result<bool, AnalysisError> {
-        let mut seen = HashSet::new();
-        let mut applicable = true;
-        for name in ast.names() {
-            if !seen.insert(name) {
-                continue;
-            }
-            if let Some(id) = context.foreign_data_wrapper_id(name) {
-                self.targets.push(id);
-            } else if !ast.if_exists() {
-                applicable = false;
+            )?
+        } else {
+            for name in missing {
                 let request = OwnershipIdentity::named(
                     ObjectKind::FOREIGN_DATA_WRAPPER,
                     &FullName::from_local_name(name),
@@ -107,8 +80,9 @@ impl DropForeignDataWrapper {
                     OwnershipLookup::not_found(&request).diagnostic(context),
                 ))?;
             }
-        }
-        Ok(applicable)
+            None
+        };
+        Ok(Self { source, removals })
     }
 }
 
@@ -116,17 +90,29 @@ impl DropForeignDataWrapper {
 mod tests {
     use crate::{
         ast::{Dialect, StatementNode},
-        context::{
-            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
-            ForeignTableInfoRead, ParseContext, SchemaFileContext, dependency::DependencyIdentity,
-        },
+        context::{ForeignDataWrapperId, ParseContext, dependency::DependencyIdentity},
         names::FullName,
-        sem::DropForeignDataWrapper,
+        sem::{AnalysisError, DropForeignDataWrapper},
         test_helpers::{
             ownership_context, public_analysis_statement, schema_creation_child as child,
             schema_postgres,
         },
     };
+
+    fn wrapper_id(context: &impl ParseContext, name: &str) -> Option<ForeignDataWrapperId> {
+        context.foreign_data_wrapper_id(name)
+    }
+
+    fn has_server(context: &impl ParseContext, name: &str) -> bool {
+        context.foreign_server(name).is_some()
+    }
+
+    fn apply_drop<C: ParseContext>(
+        context: C,
+        drop: &DropForeignDataWrapper,
+    ) -> Result<C, AnalysisError> {
+        context.apply_drop_foreign_data_wrapper(drop)
+    }
 
     #[rstest::rstest]
     #[case(
@@ -162,7 +148,7 @@ mod tests {
              ALTER EXTENSION probe ADD FOREIGN DATA WRAPPER member;",
             ownership_context(),
         )?;
-        let free = context.foreign_data_wrapper_id("free").unwrap();
+        let free = wrapper_id(&context, "free").unwrap();
         let statement = public_analysis_statement(sql, Dialect::postgres());
         let StatementNode::DropForeignDataWrapper(ast) = statement.node() else {
             panic!("expected DROP FOREIGN DATA WRAPPER");
@@ -174,14 +160,13 @@ mod tests {
         assert_eq!(problems[0].code(), diagnostic);
         context.finish_analysis(Ok(()))?;
         assert!(!drop.is_applicable());
-        assert_eq!(drop.targets()[0], free);
 
-        let context = context.apply_drop_foreign_data_wrapper(&drop)?;
-        assert_eq!(context.foreign_data_wrapper_id("free"), Some(free));
-        assert!(context.foreign_data_wrapper("member").is_some());
-        assert!(context.foreign_server("s").is_some());
+        let context = apply_drop(context, &drop)?;
+        assert_eq!(wrapper_id(&context, "free"), Some(free));
+        assert!(wrapper_id(&context, "member").is_some());
+        assert!(has_server(&context, "s"));
         let context = schema_postgres("CREATE SERVER next FOREIGN DATA WRAPPER free", context)?;
-        assert!(context.foreign_server("next").is_some());
+        assert!(has_server(&context, "next"));
         Ok(())
     }
 
@@ -196,10 +181,20 @@ mod tests {
             ownership_context(),
         )?
         .freeze();
+        let removed = schema_postgres(
+            "DROP FOREIGN DATA WRAPPER IF EXISTS absent, \"Exact.Name\" CASCADE",
+            child(parent.clone()),
+        )?;
+        let original = child(parent);
+        check_cascade(&original, &removed);
+        Ok(())
+    }
+
+    fn check_cascade<C: ParseContext>(original: &C, removed: &C) {
         let name = FullName::with_schema("public", "remote");
-        let server = parent.foreign_server("s").unwrap().id();
+        let server = original.foreign_server("s").unwrap().id();
         let server = DependencyIdentity::foreign_server(server);
-        let mapping = parent
+        let mapping = original
             .registered_dependents(&server)
             .iter()
             .find_map(|edge| match edge.dependent() {
@@ -207,7 +202,7 @@ mod tests {
                 _ => None,
             })
             .unwrap();
-        let assert_chain = |catalog: &SchemaFileContext, visible| {
+        let assert_chain = |catalog: &C, visible| {
             assert_eq!(
                 catalog.foreign_data_wrapper("Exact.Name").is_some(),
                 visible
@@ -217,12 +212,7 @@ mod tests {
             assert_eq!(catalog.foreign_table(&name).is_some(), visible);
             assert_eq!(catalog.has_user_mapping(mapping), visible);
         };
-        let removed = schema_postgres(
-            "DROP FOREIGN DATA WRAPPER IF EXISTS absent, \"Exact.Name\" CASCADE",
-            child(parent.clone()),
-        )?;
-        assert_chain(&removed, false);
-        assert_chain(&child(parent.clone()), true);
-        Ok(())
+        assert_chain(removed, false);
+        assert_chain(original, true);
     }
 }

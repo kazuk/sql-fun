@@ -992,6 +992,12 @@ impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Con
 }
 
 impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
+    fn apply_drop_foreign_data_wrapper(
+        self,
+        _statement: &DropForeignDataWrapper,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("test context does not apply wrapper removals")
+    }
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
         let installed = ForeignDataWrapper::from_create_foreign_data_wrapper(definition, &self);
         let id = self.foreign_data_wrappers.insert(installed);
@@ -1564,12 +1570,6 @@ impl ParseContext for TestParseContext {
         todo!()
     }
 
-    fn apply_drop_foreign_data_wrapper(
-        self,
-        _statement: &DropForeignDataWrapper,
-    ) -> Result<Self, AnalysisError> {
-        Ok(self)
-    }
     fn apply_drop_extension(self, _statement: &DropExtension) -> Result<Self, AnalysisError> {
         todo!()
     }

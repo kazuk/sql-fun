@@ -174,6 +174,7 @@ mod test_named_summaries {
             &metadata,
             &[SchemaName::from("public")],
             ("probe", Some("public"), &[]),
+            false,
         )
         .unwrap();
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());

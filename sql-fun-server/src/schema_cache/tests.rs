@@ -462,7 +462,13 @@ async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_fi
         }
     );
     let base = first.base_context();
-    assert_eq!(base.get_search_path(), [SchemaName::from("public")]);
+    assert_eq!(first.search_path(), [SchemaName::from("public")]);
+    let replay_schema = if depth == 0 {
+        "public"
+    } else {
+        "builtin_probe"
+    };
+    assert_eq!(base.get_search_path(), [SchemaName::from(replay_schema)]);
     assert_eq!(
         base.get_table(&TableName::from(FullName::with_schema(
             "builtin_probe",

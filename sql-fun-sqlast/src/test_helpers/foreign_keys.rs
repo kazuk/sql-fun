@@ -29,7 +29,7 @@ pub(crate) fn context() -> SchemaFileContext {
     base.set_search_path(&[SchemaName::from("a"), SchemaName::from("b")]);
     base.setup_type(PgBuiltInType::int4());
     base.setup_type(PgBuiltInType::text());
-    child(&base.freeze())
+    apply(child(&base.freeze()), "CREATE SCHEMA a;")
 }
 
 pub(crate) fn child(base: &FrozenBaseContext) -> SchemaFileContext {

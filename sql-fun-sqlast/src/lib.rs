@@ -54,10 +54,10 @@ use crate::{
     ast::{Dialect, Statement, StatementNode, TryFromWithTokens},
     context::{
         BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, ParseContext,
-        SchemaFileContext, SearchPathRead,
+        SchemaFileContext,
     },
     parse_statements::split_postgres_statements,
-    sem::{AnalysisError, DeprecatedObservations, SemAst},
+    sem::{AnalysisError, CreateSchema, DeprecatedObservations, SemAst, postgres_schema_exists},
     syn::{ListOpt, ParseResult, ScanToken},
 };
 
@@ -127,6 +127,7 @@ struct ExtensionSnapshot<'a> {
     name: &'a str,
     schema: Option<&'a str>,
     requires: &'a [String],
+    create_installation_schema: bool,
 }
 
 impl PostgresDialect {
@@ -287,7 +288,7 @@ impl PostgresDialect {
     }
 
     /// Analyze a shared dump with operation-specific metadata. The published
-    /// layer inherits its parent's database-independent metadata and search path.
+    /// layer inherits its parent's database-independent metadata.
     ///
     /// # Errors
     /// Returns syntax or fatal semantic analysis failures.
@@ -333,7 +334,8 @@ impl PostgresDialect {
 
     /// Analyze prepared extension SQL under its installation search path.
     /// The extension tuple carries its name, installation schema and required
-    /// extension names. The parent search path is restored on the resulting catalog.
+    /// extension names. On initial installation, a schema forced by the control
+    /// file can be created before the script runs.
     ///
     /// # Errors
     /// Returns syntax or fatal semantic analysis failures.
@@ -344,6 +346,7 @@ impl PostgresDialect {
         metadata: &::sql_fun_core::SqlFunMetadata,
         search_path: &[names::SchemaName],
         (extension, schema, requires): (&str, Option<&str>, &[String]),
+        create_installation_schema: bool,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         Self::parse_schema_text(
             snapshot.text().to_owned(),
@@ -356,6 +359,7 @@ impl PostgresDialect {
                 name: extension,
                 schema,
                 requires,
+                create_installation_schema,
             }),
         )
     }
@@ -373,25 +377,31 @@ impl PostgresDialect {
             let mut project =
                 SchemaFileContext::new(dump_file, input_context, args, input_context.metadata());
             project.set_project_metadata(metadata);
+            let search_path = args
+                .postgres_search_path(metadata)
+                .map_err(AnalysisError::from)?;
+            let path: Vec<_> = search_path
+                .iter()
+                .map(|name| names::SchemaName::from(name))
+                .collect();
+            project.set_search_path(&path);
             project
         } else {
             SchemaFileContext::new(dump_file, input_context, args, metadata)
         };
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        let previous_search_path = if matches!(kind, SnapshotKind::Project(_)) {
-            None
-        } else {
-            Some((
-                context.get_search_path().to_vec(),
-                context.search_path_from_sql(),
-            ))
-        };
         match kind {
             SnapshotKind::Builtin => {
                 context.enter_builtin_snapshot();
                 context.set_search_path(&[names::SchemaName::from("pg_catalog")]);
             }
             SnapshotKind::Extension(extension) => {
+                if extension.create_installation_schema
+                    && let Some(schema) = extension.schema
+                    && !postgres_schema_exists(&context, schema)
+                {
+                    context = context.apply_create_schema(&CreateSchema::new(schema, &[]))?;
+                }
                 context.enter_extension_script(extension.name, extension.schema);
                 context.register_extension_requirements(extension.name, extension.requires)?;
                 context.set_search_path(extension.search_path);
@@ -423,9 +433,6 @@ impl PostgresDialect {
                 SemAst::from_ast(&statement, context, &mut CacheContext::new())?.into_parts();
             sem_results.push(sem);
             context = rcontext;
-        }
-        if let Some((path, from_sql)) = previous_search_path {
-            context.store_search_path(&path, from_sql);
         }
         Ok(context.into_parsed(sem_results))
     }
@@ -466,6 +473,7 @@ mod test_extension_function_attributes {
             environment.metadata(),
             &[SchemaName::from("public")],
             ("parallel_probe", Some("public"), &[]),
+            false,
         )?;
         assert!(parsed.problems().is_empty(), "{:?}", parsed.problems());
         let catalog = parsed.base_context();

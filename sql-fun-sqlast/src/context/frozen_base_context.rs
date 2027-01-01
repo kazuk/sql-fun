@@ -776,10 +776,6 @@ macro_rules! forward_catalog_reads {
                 crate::context::SearchPathRead::get_search_path(self.$catalog())
             }
 
-            fn search_path_from_sql(&self) -> bool {
-                crate::context::SearchPathRead::search_path_from_sql(self.$catalog())
-            }
-
             fn get_default_schema(&self) -> Option<crate::names::SchemaName> {
                 crate::context::SearchPathRead::get_default_schema(self.$catalog())
             }

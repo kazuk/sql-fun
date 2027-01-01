@@ -341,6 +341,7 @@ pub use self::{
         SubLinkExpr, SubQueryColumnRef, SystemColumnRef, TableColumnRef, TruthTestExpr,
         TypeCastExpr, WholeRowExpr,
     },
+    search_path::postgres_schema_exists,
     select_statement::{
         ResultColumnCollection, SelectStatement, SetOperationKind, SetOperationQuery,
     },

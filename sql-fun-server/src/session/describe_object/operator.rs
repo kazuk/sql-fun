@@ -18,7 +18,7 @@ use ::sql_fun_sqlast::{
         dependency::{DependencyEdge, DependencyIdentity},
     },
     names::{FullName, OperatorName},
-    sem::{EstimatorSetting, OperatorIdentity, OperatorLinks, TypeReference},
+    sem::{EstimatorSetting, OperatorId, OperatorIdentity, OperatorLinks, TypeReference},
 };
 
 pub(super) struct OperatorTarget<'a> {
@@ -74,15 +74,19 @@ impl<'a> OperatorTarget<'a> {
         })
     }
 
-    fn link(
-        &self,
-        setting: Option<&Option<OperatorIdentity>>,
-    ) -> DescribeMetadata<DescribeReference> {
+    fn link(&self, setting: Option<&Option<OperatorId>>) -> DescribeMetadata<DescribeReference> {
         match setting {
             None => DescribeMetadata::NotRetained,
             Some(None) => DescribeMetadata::Absent,
-            Some(Some(id)) => operator_reference(self.catalog, id)
-                .map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present),
+            Some(Some(id)) => {
+                if let Some(identity) = self.catalog.operator_by_id(*id)
+                    && let Some(reference) = operator_reference(self.catalog, &identity)
+                {
+                    DescribeMetadata::Present(reference)
+                } else {
+                    DescribeMetadata::NotRetained
+                }
+            }
         }
     }
 

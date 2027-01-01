@@ -131,7 +131,7 @@ mod tests {
             "CREATE SCHEMA measures;
              CREATE SCHEMA families;
              CREATE ACCESS METHOD gist TYPE INDEX HANDLER pg_catalog.gisthandler;
-             CREATE OPERATOR measures.<#> (LEFTARG=point, RIGHTARG=point, FUNCTION=pg_catalog.point_distance);
+             CREATE OPERATOR measures.<#> (LEFTARG=point, RIGHTARG=point, FUNCTION=pg_catalog.point_distance, COMMUTATOR=OPERATOR(measures.<#>));
              CREATE OPERATOR FAMILY families.spatial USING gist;
              ALTER OPERATOR FAMILY families.spatial USING gist ADD
                 OPERATOR 15 measures.<#> (point, point) FOR ORDER BY pg_catalog.float_ops;",
@@ -158,6 +158,7 @@ mod tests {
                 .unwrap();
             assert_eq!(service.search_strategies(&identity, &key), Some(vec![]));
             assert_eq!(snapshot.operator_registrations(&identity).len(), 1);
+            assert_eq!(service.self_commutation(&identity), Some(Some(true)));
         }
         Ok(())
     }

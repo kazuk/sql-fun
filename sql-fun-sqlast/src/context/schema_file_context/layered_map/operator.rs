@@ -9,7 +9,7 @@ use crate::{
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, CascadeRemoval, CascadeTarget, OperatorId, OperatorIdentity, OperatorKind,
-        OperatorLinks, SourcePathWithSpan, TypeReference,
+        OperatorLinks, OperatorSettings, PendingOperatorLink, SourcePathWithSpan, TypeReference,
     },
 };
 use std::{collections::HashMap, fmt::Write};
@@ -305,7 +305,7 @@ impl OperatorCatalog {
         &mut self,
         identity: &OperatorIdentity,
         links: OperatorLinks,
-    ) {
+    ) -> OperatorId {
         let mut record = self.effective_record(identity).unwrap_or_else(|| {
             let mut shells = self.shells(identity.name()).to_vec();
             shells.push(identity.clone());
@@ -318,7 +318,9 @@ impl OperatorCatalog {
             }
         });
         record.links = links;
+        let id = record.id;
         self.records.insert(&exact_key(identity), record);
+        id
     }
 }
 
@@ -376,7 +378,7 @@ impl OperatorCatalog {
         &mut self,
         identity: &OperatorIdentity,
         definition: Operator,
-        links: &OperatorLinks,
+        links: &OperatorSettings<PendingOperatorLink>,
     ) -> Result<(), AnalysisError> {
         let key = exact_key(identity);
         let previous = self.effective_record(identity);
@@ -394,6 +396,17 @@ impl OperatorCatalog {
         } else {
             OperatorId::allocate()
         };
+        let links = links.bind(|target| match target {
+            PendingOperatorLink::Bound(id) => *id,
+            PendingOperatorLink::Reserve(target) if target.as_ref() == identity => id,
+            PendingOperatorLink::Reserve(target) => {
+                if let Some(id) = self.id(target) {
+                    id
+                } else {
+                    self.set_links(target, OperatorLinks::default())
+                }
+            }
+        });
         let mut group = definition.clone();
         if let Some(old) = self.candidates(identity) {
             group.append_previous(old);
@@ -410,14 +423,15 @@ impl OperatorCatalog {
         self.publish(identity, group);
         for commutator in [true, false] {
             if let Some(related) = links.target(commutator)
-                && related != identity
+                && related != id
+                && let Some(related) = self.by_id(related)
             {
                 let reciprocal = self
-                    .links(related)
+                    .links(&related)
                     .cloned()
                     .unwrap_or_default()
-                    .with_reciprocal(commutator, identity);
-                self.set_links(related, reciprocal);
+                    .with_reciprocal(commutator, id);
+                self.set_links(&related, reciprocal);
             }
         }
         Ok(())
@@ -468,14 +482,16 @@ impl OperatorCatalog {
                 .expect("indexed operator has no provider record");
             self.records.insert(&key, record);
         }
-        let links = &self.records.get(&key).expect("materialized operator").links;
-        let related = [links.target(true).cloned(), links.target(false).cloned()];
+        let record = self.records.get(&key).expect("materialized operator");
+        let id = record.id;
+        let related = [record.links.target(true), record.links.target(false)];
         identity.remove_from(&mut group);
         for related in related.into_iter().flatten() {
-            if &related != identity
+            if related != id
+                && let Some(related) = self.by_id(related)
                 && let Some(links) = self.links(&related).cloned()
             {
-                self.set_links(&related, links.without_target(identity));
+                self.set_links(&related, links.without_target(id));
             }
         }
         self.records.remove(&key, source.cloned());
@@ -631,6 +647,7 @@ mod tests {
             .unwrap()
             .target(true)
             .unwrap();
+        let shell = parent.operator_by_id(shell).unwrap();
         let key = storage_key(
             shell.name(),
             Some(entry.right_arg_type()),
@@ -668,7 +685,7 @@ mod tests {
         let remaining = removed.operators().unwrap().records.get(&key).unwrap();
         assert_eq!(remaining.id, original.id);
         assert!(remaining.links.target(true).is_none());
-        assert_eq!(live.links.target(true), Some(&identity));
+        assert_eq!(live.links.target(true), parent.operator_id(&identity));
         assert!(
             parent
                 .get_operator_op(shell.name(), OperatorKind::Binary)
@@ -921,7 +938,7 @@ mod test_move {
         let definition = identity
             .exact_declaration(root.get_operator_op(&name, OperatorKind::Binary).unwrap())
             .unwrap();
-        catalog.create(&identity, definition, &OperatorLinks::default())?;
+        catalog.create(&identity, definition, &Default::default())?;
         let replacement_id = catalog.id(&identity).unwrap();
         assert_ne!(replacement_id, provider_id);
         assert_eq!(catalog.by_id(provider_id).unwrap().name(), &new);
@@ -936,13 +953,10 @@ mod test_move {
         let id = updated.checked_id(&identity);
         updated.set_links(
             &identity,
-            OperatorLinks::default().with_reciprocal(true, &identity),
+            OperatorLinks::default().with_reciprocal(true, id),
         );
         assert_eq!(updated.checked_id(&identity), id);
-        assert_eq!(
-            updated.links(&identity).unwrap().target(true),
-            Some(&identity)
-        );
+        assert_eq!(updated.links(&identity).unwrap().target(true), Some(id));
         assert!(updated.shells(&name).is_empty());
         let mut dropped = OperatorCatalog::new(&root);
         dropped.remove(&identity, None);
@@ -990,11 +1004,20 @@ mod test_move {
         assert_eq!(record.links, current.links);
         assert!(moved.get_operator_op(&new, OperatorKind::Binary).is_none());
         assert_eq!(parent.operator_links(original), Some(&record.links));
-        // Embedded reciprocal targets retain the original spelling (#1940).
-        // Rename back before completing the shell to isolate record movement.
+        let owner = current.links.target(true).unwrap();
+        assert_eq!(
+            moved
+                .operator_links(&moved.operator_by_id(owner).unwrap())
+                .unwrap()
+                .target(true),
+            Some(record.id)
+        );
+        assert_eq!(parent.operator_by_id(record.id).unwrap().name(), &old);
+        assert_eq!(moved.operator_by_id(record.id).unwrap().name(), &new);
         let completed = apply(
             schema_creation_child(moved.clone()),
-            "ALTER SCHEMA moved RENAME TO pending;
+            "CREATE OPERATOR moved.## (LEFTARG=integer, RIGHTARG=integer, FUNCTION=public.iop);
+             CREATE SCHEMA pending;
              CREATE OPERATOR pending.## (LEFTARG=integer, RIGHTARG=integer, FUNCTION=public.iop);",
         )?;
         assert!(
@@ -1004,12 +1027,42 @@ mod test_move {
         );
         let completed = completed.freeze();
         let catalog = completed.operators().unwrap();
-        assert!(catalog.shells(&old).is_empty());
-        assert_eq!(catalog.checked_id(original), record.id);
+        assert!(catalog.shells(&new).is_empty());
+        assert_eq!(catalog.checked_id(&replacement), record.id);
+        assert_ne!(catalog.checked_id(original), record.id);
+        assert_eq!(
+            completed
+                .operator_links(&completed.operator_by_id(owner).unwrap())
+                .unwrap()
+                .target(true),
+            Some(record.id)
+        );
         assert!(
             completed
-                .get_operator_op(&old, OperatorKind::Binary)
+                .get_operator_op(&new, OperatorKind::Binary)
                 .is_some()
+        );
+        let dropped = apply(
+            schema_creation_child(completed.clone()),
+            "DROP OPERATOR moved.## (integer, integer);",
+        )?;
+        assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+        let dropped = dropped.freeze();
+        let owner_signature = dropped.operator_by_id(owner).unwrap();
+        assert_eq!(
+            dropped
+                .operator_links(&owner_signature)
+                .unwrap()
+                .commutator(),
+            Some(&None)
+        );
+        assert!(dropped.operator_by_id(record.id).is_none());
+        assert_eq!(
+            completed
+                .operator_links(&owner_signature)
+                .unwrap()
+                .commutator(),
+            Some(&Some(record.id))
         );
         Ok(())
     }

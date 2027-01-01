@@ -6,7 +6,8 @@ use crate::{
     names::{FullName, OperatorName, SchemaName},
     sem::{
         CommonType, OperatorClasses, OperatorDefinition, OperatorFamilyKey, OperatorFamilyStrategy,
-        OperatorIdentity, OperatorKind, TypeReference, operator_search_keys,
+        OperatorId, OperatorIdentity, OperatorKind, OperatorLinks, TypeReference,
+        operator_search_keys,
     },
 };
 
@@ -73,11 +74,18 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         )
     }
 
-    /// Read the current signature of the declaration's negator.
+    /// Resolve the declaration ID and its settings in the effective catalog.
     #[must_use]
-    pub fn negator(&self, declaration: &OperatorIdentity) -> Option<OperatorIdentity> {
-        let id = self.0.operator_links(declaration)?.negator()?;
-        Some(self.0.operator_by_id(id).expect("negator has no binding"))
+    pub fn settings(
+        &self,
+        declaration: &OperatorIdentity,
+    ) -> Option<(OperatorId, &'a OperatorLinks)> {
+        let id = match declaration.id() {
+            Some(id) => id,
+            None => self.0.operator_id(declaration)?,
+        };
+        let current = self.0.operator_by_id(id)?;
+        Some((id, self.0.operator_links(&current)?))
     }
 
     /// All search registrations in the effective catalog for this method.
@@ -102,20 +110,6 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
                 .then(left.strategy().cmp(&right.strategy()))
         });
         registrations
-    }
-
-    /// Whether the declaration refers to itself as its commutator.
-    #[must_use]
-    pub fn self_commutation(&self, declaration: &OperatorIdentity) -> bool {
-        if let Some(links) = self.0.operator_links(declaration) {
-            let id = self
-                .0
-                .operator_id(declaration)
-                .expect("operator has no binding");
-            links.self_commutation(id)
-        } else {
-            false
-        }
     }
 
     /// Resolve exact PostgreSQL operand types through the effective search path.
@@ -146,6 +140,7 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
 #[cfg(test)]
 mod test_search_registrations {
     use crate::{
+        context::OperatorInfoRead,
         names::{FullName, OperatorName},
         sem::{
             OperatorFamilyKey, OperatorIdentity, OperatorLookupService, PgBuiltInType,
@@ -190,14 +185,23 @@ mod test_search_registrations {
                     Some(vec![])
                 );
             }
-            assert!(service.self_commutation(&operator));
+            let (id, settings) = service.settings(&operator).unwrap();
+            assert!(settings.self_commutation(id));
         }
 
         let integer = PgBuiltInType::int4();
         let bigint = PgBuiltInType::int8();
+        let plus = OperatorName::from_parts(Some("pg_catalog"), "+");
+        let (addition, _) = service.exact(&plus, Some(&integer), &integer).unwrap();
+        let (_, settings) = service.settings(&addition).unwrap();
+        assert!(settings.negator().is_none());
+        let missing = OperatorName::from_parts(Some("missing"), "+");
+        let missing = OperatorIdentity::bound(&missing, Some(&integer), &integer);
+        assert!(service.settings(&missing).is_none());
         let equals = OperatorName::from_parts(Some("pg_catalog"), "=");
         let (cross_type, _) = service.exact(&equals, Some(&integer), &bigint).unwrap();
-        assert!(!service.self_commutation(&cross_type));
+        let (id, settings) = service.settings(&cross_type).unwrap();
+        assert!(!settings.self_commutation(id));
         assert!(
             !service
                 .search_registrations(&cross_type, "btree")
@@ -218,7 +222,10 @@ mod test_search_registrations {
                 &integer,
             )
             .unwrap();
-        let negator = service.negator(&unequal).expect("integer equality");
+        let (_, settings) = service.settings(&unequal).unwrap();
+        let negator = catalog
+            .operator_by_id(settings.negator().expect("integer equality"))
+            .unwrap();
         assert_eq!(negator, same_type);
         assert!(
             service
@@ -239,7 +246,8 @@ mod test_search_registrations {
             service.search_strategies(&less, &range_family),
             Some(vec![])
         );
-        assert!(!service.self_commutation(&less));
+        let (id, settings) = service.settings(&less).unwrap();
+        assert!(!settings.self_commutation(id));
         assert_eq!(service.exclusion_capability("gist"), Some(true));
         assert_eq!(service.exclusion_capability("gin"), Some(false));
         assert_eq!(service.exclusion_capability("unknown_method"), None);
@@ -528,19 +536,16 @@ mod test_visible {
 }
 
 impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
-    /// Negator of the equality operator selected by the default btree or hash
-    /// family. Ordinary overload resolution can select a different operator.
-    pub(crate) fn type_equality_negator(&self, ty: &TypeReference) -> Option<OperatorIdentity> {
+    /// Resolve the equality operator from the default B-tree or hash family.
+    pub(crate) fn type_equality(&self, ty: &TypeReference) -> Option<OperatorIdentity> {
         let base = CommonType::base_type(self.0, ty);
-        let equality = if let Some(equality) =
+        if let Some(equality) =
             self.family_equality(&base, "btree", OperatorFamilyStrategy::BTREE_EQUALITY)
         {
-            equality
+            Some(equality)
         } else {
-            self.family_equality(&base, "hash", OperatorFamilyStrategy::HASH_EQUALITY)?
-        };
-        self.negator(&equality)
-            .map(|identity| identity.bind_in(self.0))
+            self.family_equality(&base, "hash", OperatorFamilyStrategy::HASH_EQUALITY)
+        }
     }
 
     pub(crate) fn partition_equality(

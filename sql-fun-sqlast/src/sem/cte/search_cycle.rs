@@ -436,15 +436,25 @@ impl CycleColumns {
             reject(context, "CYCLE mark and default have incompatible types")?;
             return Ok((None, None));
         };
-        let Some(comparison) = OperatorLookupService::new(context).type_equality_negator(&ty)
-        else {
-            reject(
-                context,
-                &format!("CYCLE mark type {ty} has no equality operator with a negator"),
-            )?;
-            return Ok((None, None));
-        };
-        Ok((Some(ty), Some(comparison)))
+        let lookup = OperatorLookupService::new(context);
+        if let Some(equality) = lookup.type_equality(&ty)
+            && let Some(negator) = lookup
+                .settings(&equality)
+                .expect("resolved CYCLE equality operator has no binding or settings")
+                .1
+                .negator()
+        {
+            let comparison = context
+                .operator_by_id(negator)
+                .expect("CYCLE negator has no binding")
+                .with_id(Some(negator));
+            return Ok((Some(ty), Some(comparison)));
+        }
+        reject(
+            context,
+            &format!("CYCLE mark type {ty} has no equality operator with a negator"),
+        )?;
+        Ok((None, None))
     }
 
     fn not_null(&self) -> Option<bool> {

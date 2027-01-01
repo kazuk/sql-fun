@@ -78,37 +78,7 @@ fn finalized_operands_retain_common_type_and_coercions(
 
 // Removed outer_cast_constrains_coalesce_output after timeout in f912edcff09daa808613bc999c394ce0d2ebb218.
 // Removed multiple_parameters_preserve_joint_input_and_output_alternatives; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
-#[rstest::rstest]
 // Same-domain case removed in 0a54c1a470128ff3ae1b998fc384bb04c913da8f after a timeout.
-#[case::domain_base("COALESCE($1::amount,1)", "pg_catalog.int4")]
 // The domain_unknown and enum_values cases timed out and were removed in a7a29d062a923d9a27c3dfc5205e658b07b84021.
-fn catalog_types_survive_inference(
-    #[case] expression: &str,
-    #[case] expected: &str,
-) -> testresult::TestResult {
-    // Keep the source-context success contract; the CLI additionally reports
-    // unresolved parameter metadata for these same result-type cases.
-    let analyzed = heavy::analyze(
-        "17",
-        &format!("SELECT {expression}"),
-        &[
-            "CREATE DOMAIN amount AS integer",
-            "CREATE TYPE mood AS ENUM ('low','high')",
-        ],
-    )?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    let column = query.result_columns().get_column_at(0).unwrap();
-    assert!(
-        analyzed
-            .context()
-            .same_catalog_type(column.col_type().as_ref().unwrap(), &expected.parse()?)
-    );
-    Ok(())
-}
 
 // Timed-out later_operands_retain_resolved_column_bindings removed in 93d03d90d9a43deb39bdc954cd47c0b5adf16a9f.

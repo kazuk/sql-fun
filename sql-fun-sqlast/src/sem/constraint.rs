@@ -496,8 +496,15 @@ impl ConstraintNames {
     }
 
     /// Reserve a catalog name and return its original position on a collision.
+    ///
+    /// The first reservation of this name must also use this method.
     pub(crate) fn reserve_at(&mut self, name: &str, position: usize) -> Option<usize> {
-        self.record_duplicate(name, Some(position))?.first_position
+        let duplicate = self.record_duplicate(name, Some(position))?;
+        Some(
+            duplicate
+                .first_position
+                .expect("bug found! positional reservation requires an original position"),
+        )
     }
 
     fn record_duplicate(
@@ -533,6 +540,19 @@ impl ConstraintNames {
 
     pub(crate) fn first_duplicate(&self) -> Option<&str> {
         self.first_duplicate.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod test_constraint_names {
+    use crate::sem::ConstraintNames;
+
+    #[test]
+    #[should_panic(expected = "positional reservation requires an original position")]
+    fn positional_reservation_detects_an_existing_name_without_a_position() {
+        let mut names = ConstraintNames::default();
+        assert!(names.reserve("check_name"));
+        names.reserve_at("check_name", 1);
     }
 }
 

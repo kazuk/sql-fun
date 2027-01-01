@@ -43,6 +43,7 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
 // Timed-out test two_extensions was removed in 3cc4c6b4f06d.
 // Timed-out runtime_file_chain no_extension and one_extension cases were removed in 708cabde8.
 
+// Timed-out missing_from_relation case unqualified was removed in 3cc4c6b4f06d.
 // Timed-out missing_from_relation case qualified was removed in 839b9095f6f28cc6709716119e929b706512b609.
 
 // Timed-out dependent_view_keeps_missing_relation_problem_after_provider_is_loaded

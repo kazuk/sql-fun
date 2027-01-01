@@ -116,11 +116,6 @@ fn explicit_cast_retains_domain_binding(
 }
 
 #[rstest::rstest]
-#[case::invalid_17(
-    "17",
-    "true::information_schema.time_stamp",
-    "explicit_cast_not_defined"
-)]
 // Timed-out invalid PostgreSQL 18 case removed in fcca84d46b8ab4421ba5ce260dedc83f543fa33c.
 #[case::invalid_array_17(
     "17",

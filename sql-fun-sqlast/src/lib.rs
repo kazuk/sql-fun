@@ -287,7 +287,7 @@ impl PostgresDialect {
     }
 
     /// Analyze a shared dump with operation-specific metadata. The published
-    /// layer inherits its parent's database-independent metadata.
+    /// layer inherits its parent's database-independent metadata and search path.
     ///
     /// # Errors
     /// Returns syntax or fatal semantic analysis failures.
@@ -378,25 +378,30 @@ impl PostgresDialect {
             SchemaFileContext::new(dump_file, input_context, args, metadata)
         };
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        let previous_search_path = match kind {
+        let previous_search_path = if matches!(kind, SnapshotKind::Project(_)) {
+            None
+        } else {
+            Some((
+                context.get_search_path().to_vec(),
+                context.search_path_from_sql(),
+            ))
+        };
+        match kind {
             SnapshotKind::Builtin => {
                 context.enter_builtin_snapshot();
-                None
+                context.set_search_path(&[names::SchemaName::from("pg_catalog")]);
             }
             SnapshotKind::Extension(extension) => {
                 context.enter_extension_script(extension.name, extension.schema);
                 context.register_extension_requirements(extension.name, extension.requires)?;
-                let previous = context.get_search_path().to_vec();
                 context.set_search_path(extension.search_path);
-                Some(previous)
             }
             SnapshotKind::Project(configuration) | SnapshotKind::SharedProject(configuration) => {
                 if let Some(configuration) = configuration {
                     context.set_lint_configuration(configuration);
                 }
-                None
             }
-        };
+        }
         let mut sem_results = Vec::new();
         for statement in statements {
             context.set_statement_span(StringSpan::from_str_in_str(&sql_statements, statement));
@@ -419,8 +424,8 @@ impl PostgresDialect {
             sem_results.push(sem);
             context = rcontext;
         }
-        if let Some(path) = previous_search_path {
-            context.set_search_path(&path);
+        if let Some((path, from_sql)) = previous_search_path {
+            context.store_search_path(&path, from_sql);
         }
         Ok(context.into_parsed(sem_results))
     }

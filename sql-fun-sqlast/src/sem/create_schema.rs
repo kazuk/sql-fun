@@ -99,6 +99,7 @@ impl CreateSchema {
             None
         };
         let previous_path = context.get_search_path().to_vec();
+        let path_from_sql = context.search_path_from_sql();
         let mut schema_path = vec![crate::names::SchemaName::from(ast.name().as_str())];
         for schema in &previous_path {
             if !schema_path.contains(schema) {
@@ -112,7 +113,7 @@ impl CreateSchema {
             context = next;
             elements.push(element);
         }
-        context.set_search_path(&previous_path);
+        context.store_search_path(&previous_path, path_from_sql);
         let mut schema = Self::new(ast.name(), &elements).with_if_not_exists(ast.if_not_exists());
         if let Some(owner) = owner {
             schema.change_owner(&owner);

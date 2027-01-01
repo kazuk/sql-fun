@@ -238,6 +238,7 @@ pub(super) struct SchemaCatalog {
     args: SqlFunArgs,
     metadata: ::sql_fun_core::SqlFunMetadata,
     search_path: Vec<SchemaName>,
+    search_path_from_sql: bool,
     types: TypeMap,
     generated_arrays: GeneratedArrayNames,
     tables: TableDefinitionCollection,
@@ -364,6 +365,7 @@ impl SchemaCatalog {
             args: args.clone(),
             metadata: metadata.clone(),
             search_path: base.get_search_path().to_vec(),
+            search_path_from_sql: base.search_path_from_sql(),
             sql_source_file,
             types: TypeMap::new(base),
             generated_arrays: Default::default(),
@@ -941,6 +943,10 @@ mod test_operator_layers {
 }
 
 impl SearchPathRead for SchemaCatalog {
+    fn search_path_from_sql(&self) -> bool {
+        self.search_path_from_sql
+    }
+
     fn get_default_schema(&self) -> Option<SchemaName> {
         self.search_path.first().cloned()
     }
@@ -2954,7 +2960,12 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn set_search_path(&mut self, search_path: &[SchemaName]) {
+        self.store_search_path(search_path, false);
+    }
+
+    fn store_search_path(&mut self, search_path: &[SchemaName], from_sql: bool) {
         self.inner.catalog.search_path = search_path.to_vec();
+        self.inner.catalog.search_path_from_sql = from_sql;
     }
 
     fn set_statement_span(&mut self, statement_span: StringSpan) {
@@ -2998,10 +3009,6 @@ impl ParseContext for SchemaFileContext {
 
     fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr> {
         self.inner.catalog.variables.get(name)
-    }
-
-    fn is_extension_script(&self) -> bool {
-        self.inner.active_extension_id.is_some()
     }
 
     fn apply_variable_set(mut self, variable_set: &VariableSet) -> Result<Self, AnalysisError> {
@@ -3137,7 +3144,7 @@ impl ParseContext for SchemaFileContext {
 #[case::numeric("SET search_path TO 123", false, Some(vec!["123"]), false)]
 #[case::default("SET search_path TO DEFAULT", false, None, false)]
 #[case::current("SET search_path FROM CURRENT", false, None, true)]
-fn search_path_assignment_preserves_schema_context(
+fn search_path_assignment_updates_current_context(
     #[case] sql: &str,
     #[case] local: bool,
     #[case] names: Option<Vec<&str>>,
@@ -3165,12 +3172,19 @@ fn search_path_assignment_preserves_schema_context(
     };
     assert_eq!(setting.is_local(), local);
     match setting.value() {
-        SearchPathValue::Names(values) => assert_eq!(*values, names.expect("explicit names")),
+        SearchPathValue::Names(values) => {
+            assert_eq!(values, names.as_ref().expect("explicit names"))
+        }
         SearchPathValue::Default => assert!(names.is_none() && !current),
         SearchPathValue::Current => assert!(names.is_none() && current),
         SearchPathValue::Reset => panic!("unexpected reset"),
     }
-    assert_eq!(context.get_search_path(), base.get_search_path());
+    let expected = if local { None } else { names };
+    let expected = expected
+        .as_deref()
+        .map(test_helpers::search_path)
+        .unwrap_or_else(|| base.get_search_path().to_vec());
+    assert_eq!(context.get_search_path(), expected);
     assert_eq!(context.inner.catalog.variables.len(), 0);
     Ok(())
 }

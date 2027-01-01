@@ -3000,6 +3000,10 @@ impl ParseContext for SchemaFileContext {
         self.inner.catalog.variables.get(name)
     }
 
+    fn is_extension_script(&self) -> bool {
+        self.inner.active_extension_id.is_some()
+    }
+
     fn apply_variable_set(mut self, variable_set: &VariableSet) -> Result<Self, AnalysisError> {
         let name = variable_set.name();
         self.inner

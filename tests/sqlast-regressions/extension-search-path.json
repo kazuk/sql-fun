@@ -1,0 +1,21 @@
+[
+  {
+    "name": "extension_path_is_scoped_to_each_script",
+    "sql": "SELECT project_view.n AS project_n, update_view.n AS update_n FROM project_view CROSS JOIN public.update_view",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "project_n",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "not_null"
+        },
+        {
+          "name": "update_n",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

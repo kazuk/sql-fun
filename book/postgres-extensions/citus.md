@@ -51,8 +51,7 @@ do
 done
 ```
 
-The builtin check returns `n` of type `pg_catalog.int4`. Both extensions fail
-during initialization, before sql-fun can analyze the query. To check Columnar,
+The builtin check returns `n` of type `pg_catalog.int4`. To check Columnar,
 change the extension name to `citus_columnar` and repeat both commands.
 
 ### Citus
@@ -87,17 +86,20 @@ with `pg_catalog.noderole`. Each comparison reports
 
 ### Citus Columnar
 
-In `citus_columnar--11.1-1.sql`, line 146 reports
-`invalid_privilege_declaration` because `REVOKE SELECT ON columnar.chunk FROM PUBLIC`
-cannot find the table. The views on lines 341, 350, 357 and 367 cannot find
-`options`, `stripe`, `chunk_group` and `chunk` in `columnar_internal`.
-They report `relation_not_found` and `column_not_found_in_source`
+With Citus v14.0.0, the default SQL version `14.0-1`, and the PostgreSQL 18
+catalog, the extensions-level check returns `n` of type `pg_catalog.int4`.
+The unchanged script creates its tables under `columnar` after setting the
+search path. The grant and revoke statements resolve their targets, and the
+`columnar.options`, `columnar.stripe`, `columnar.chunk_group` and
+`columnar.chunk` views resolve against the renamed `columnar_internal` schema
 ([#1936](https://github.com/kazuk/sql-fun/issues/1936)).
+Initialization still reports [opaque_do_body](../diagnostics/opaque_do_body.md)
+for two `DO` blocks. Their effects are outside static analysis.
 
 ## Unverified behavior
 
 The Citus upgrade statements after the aggregate declaration remain unchecked.
-Neither extension initialized, so object inspection, `USING columnar` and the
+Object inspection, `USING columnar` and the
 [Citus examples](https://docs.citusdata.com/) remain unverified. These include
 table creation, inserts, joins and the effects of `create_distributed_table`
 and `create_reference_table` on table metadata and query restrictions.

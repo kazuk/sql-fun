@@ -1,7 +1,9 @@
 use crate::{
     TrieMap,
     catalog_objects::Operator,
-    context::{base_context::deserialize_from_path, type_info::TypeMap},
+    context::{
+        base_context::deserialize_from_path, operator_info::OperatorIdentities, type_info::TypeMap,
+    },
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, BinaryOperatorDefinition, OperatorIdentity, OperatorLinks, TypeReference,
@@ -32,9 +34,10 @@ struct OperatorSettingsDecl {
     restriction: Option<String>,
     join: Option<String>,
     join_arity: Option<usize>,
-    #[serde(default, deserialize_with = "present_commutator")]
+    #[serde(default, deserialize_with = "present_link")]
     commutator: Option<Option<CommutatorName>>,
-    negator: Option<String>,
+    #[serde(default, deserialize_with = "present_link")]
+    negator: Option<Option<String>>,
     hashes: bool,
     merges: bool,
 }
@@ -55,29 +58,44 @@ impl CommutatorName {
     }
 }
 
-fn present_commutator<'de, D>(deserializer: D) -> Result<Option<Option<CommutatorName>>, D::Error>
+fn present_link<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
 {
-    <Option<CommutatorName> as serde::Deserialize>::deserialize(deserializer).map(Some)
+    <Option<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
 impl OperatorSettingsDecl {
-    fn resolve(&self, left: Option<&TypeReference>, right: &TypeReference) -> OperatorLinks {
+    fn resolve(
+        &self,
+        left: Option<&TypeReference>,
+        right: &TypeReference,
+        ids: &OperatorIdentities,
+    ) -> OperatorLinks {
         let function = |name: &str| FullName::with_schema("pg_catalog", name);
-        let commutator = self.commutator.as_ref().map(|commutator| {
-            commutator.as_ref().zip(left).map(|(name, left)| {
-                OperatorIdentity::from_signature(
+        let commutator = match (self.commutator.as_ref(), left) {
+            (Some(Some(name)), Some(left)) => ids
+                .id(&OperatorIdentity::from_signature(
                     name.operator_name(),
                     Some(right.clone()),
                     left.clone(),
-                )
-            })
-        });
-        let negator = self
-            .negator
-            .as_deref()
-            .map(|name| OperatorIdentity::builtin_signature(name, left.cloned(), right.clone()));
+                ))
+                .map(Some),
+            (Some(None), _) => Some(None),
+            _ => None,
+        };
+        let negator = match self.negator.as_ref() {
+            Some(Some(name)) => ids
+                .id(&OperatorIdentity::builtin_signature(
+                    name,
+                    left.cloned(),
+                    right.clone(),
+                ))
+                .map(Some),
+            Some(None) => Some(None),
+            None => None,
+        };
         OperatorLinks::new(
             self.restriction.as_deref().map(|name| (function(name), 4)),
             self.join
@@ -99,12 +117,24 @@ impl PgBuiltinOperators {
     pub(super) fn load_binary<P>(
         path: P,
         types: &TypeMap,
+        ids: &mut OperatorIdentities,
     ) -> Result<TrieMap<Operator>, AnalysisError>
     where
         P: AsRef<Path>,
     {
         let master_definitions: HashMap<String, Vec<BinaryOperatorTypeDecl>> =
             deserialize_from_path(path)?;
+
+        for (name, overloads) in &master_definitions {
+            let name = OperatorName::from_parts(Some("pg_catalog"), name);
+            for overload in overloads {
+                ids.insert(OperatorIdentity::bound(
+                    &name,
+                    Some(&types.bind_signature_type(&overload.left)),
+                    &types.bind_signature_type(&overload.right),
+                ));
+            }
+        }
 
         let mut master = TrieMap::new();
         for (k, v) in &master_definitions {
@@ -119,7 +149,7 @@ impl PgBuiltinOperators {
                         overload
                             .settings
                             .as_ref()
-                            .map(|settings| settings.resolve(Some(&left), &right)),
+                            .map(|settings| settings.resolve(Some(&left), &right, ids)),
                     ),
                 );
             }
@@ -161,12 +191,24 @@ impl PgBuiltinOperators {
     pub(super) fn load_right_unary<P>(
         path: P,
         types: &TypeMap,
+        ids: &mut OperatorIdentities,
     ) -> Result<TrieMap<Operator>, AnalysisError>
     where
         P: AsRef<Path>,
     {
         let master_definitions: HashMap<String, Vec<UnaryOperatorTypeDecl>> =
             deserialize_from_path(path)?;
+        for (name, overloads) in &master_definitions {
+            let name = OperatorName::from_parts(Some("pg_catalog"), name);
+            for overload in overloads {
+                ids.insert(OperatorIdentity::bound(
+                    &name,
+                    None,
+                    &types.bind_signature_type(&overload.input),
+                ));
+            }
+        }
+
         let mut master = TrieMap::new();
         for (k, v) in &master_definitions {
             let mut overloads = Vec::new();
@@ -179,7 +221,7 @@ impl PgBuiltinOperators {
                         overload
                             .settings
                             .as_ref()
-                            .map(|settings| settings.resolve(None, &input)),
+                            .map(|settings| settings.resolve(None, &input, ids)),
                     ),
                 );
             }

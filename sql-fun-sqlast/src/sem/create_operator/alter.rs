@@ -7,7 +7,7 @@ use crate::{
     sem::{
         AnalysisError, SemanticVisitor, TypeReference,
         create_operator::{
-            Declaration, EstimatorSetting, OperatorIdentity, OperatorLinks, builtin,
+            Declaration, EstimatorSetting, OperatorId, OperatorIdentity, OperatorLinks, builtin,
         },
         search_path::expand_operator_search_path,
     },
@@ -18,7 +18,7 @@ use ::sql_fun_core::PostgresVersion;
 #[derive(Clone, Debug)]
 pub struct AlterOperator {
     identity: Option<OperatorIdentity>,
-    updates: Vec<(OperatorIdentity, OperatorLinks)>,
+    updates: Vec<(OperatorId, OperatorLinks)>,
     applicable: bool,
 }
 
@@ -28,7 +28,7 @@ impl AlterOperator {
         self.applicable
     }
 
-    pub(crate) fn updates(&self) -> &[(OperatorIdentity, OperatorLinks)] {
+    pub(crate) fn updates(&self) -> &[(OperatorId, OperatorLinks)] {
         if self.applicable { &self.updates } else { &[] }
     }
 
@@ -105,8 +105,13 @@ impl<C: ParseContext> Declaration<'_, C> {
         &mut self,
         syntax: &Syntax,
         identity: &OperatorIdentity,
-        updates: &mut Vec<(OperatorIdentity, OperatorLinks)>,
+        updates: &mut Vec<(OperatorId, OperatorLinks)>,
     ) -> Result<(), AnalysisError> {
+        let Some(id) = self.context.operator_id(identity) else {
+            return AnalysisError::raise_unexpected_input(
+                "resolved ALTER OPERATOR target has no ID",
+            );
+        };
         let modern = if let Ok(version) = self
             .context
             .get_args()
@@ -175,7 +180,7 @@ impl<C: ParseContext> Declaration<'_, C> {
                 )?,
             }
         }
-        updates.insert(0, (identity.clone(), settings));
+        updates.insert(0, (id, settings));
         Ok(())
     }
 
@@ -256,7 +261,7 @@ impl<C: ParseContext> Declaration<'_, C> {
         boolean: bool,
         option: &OperatorOption,
         settings: &mut OperatorLinks,
-        updates: &mut Vec<(OperatorIdentity, OperatorLinks)>,
+        updates: &mut Vec<(OperatorId, OperatorLinks)>,
     ) -> Result<(), AnalysisError> {
         let commutator = option.key() == "commutator";
         if commutator && !identity.binary() || !commutator && !boolean {
@@ -281,12 +286,22 @@ impl<C: ParseContext> Declaration<'_, C> {
                 option.location(),
             );
         };
-        if !commutator && &related == identity {
+        let Some(related_id) = self.context.operator_id(&related) else {
+            return self.reject(
+                "operator link requires an existing exact operator signature",
+                option.location(),
+            );
+        };
+        let id = self
+            .context
+            .operator_id(identity)
+            .expect("resolved ALTER OPERATOR target");
+        if !commutator && related_id == id {
             return self.reject("an operator cannot be its own negator", option.location());
         }
         if settings
             .target(commutator)
-            .is_some_and(|current| current != &related)
+            .is_some_and(|current| current != related_id)
         {
             return self.reject(
                 "an existing operator link cannot be changed",
@@ -301,9 +316,9 @@ impl<C: ParseContext> Declaration<'_, C> {
             commutator,
             option.location(),
         )?;
-        if &related != identity {
+        if related_id != id {
             let reciprocal = if let Some((_, settings)) =
-                updates.iter_mut().find(|(target, _)| target == &related)
+                updates.iter_mut().find(|(target, _)| *target == related_id)
             {
                 settings
             } else {
@@ -312,7 +327,7 @@ impl<C: ParseContext> Declaration<'_, C> {
                     .operator_links(&related)
                     .cloned()
                     .unwrap_or_default();
-                updates.push((related.clone(), settings));
+                updates.push((related_id, settings));
                 &mut updates.last_mut().expect("inserted update").1
             };
             if !reciprocal.flags_and_links_known {
@@ -321,9 +336,9 @@ impl<C: ParseContext> Declaration<'_, C> {
                     option.location(),
                 );
             }
-            *reciprocal = reciprocal.clone().with_reciprocal(commutator, identity);
+            *reciprocal = reciprocal.clone().with_reciprocal(commutator, id);
         }
-        *settings = settings.clone().with_reciprocal(commutator, &related);
+        *settings = settings.clone().with_reciprocal(commutator, related_id);
         Ok(())
     }
 }
@@ -518,12 +533,12 @@ mod tests {
         assert_eq!(settings.hashes, supported);
         assert_eq!(settings.merges, supported);
         if supported {
-            assert_eq!(settings.target(true), Some(&identity));
+            assert_eq!(settings.target(true), context.operator_id(&identity));
             let negator = settings.target(false).expect("assigned negator");
             let reciprocal = context
-                .operator_links(negator)
+                .operator_links(&context.operator_by_id(negator).unwrap())
                 .expect("reciprocal settings");
-            assert_eq!(reciprocal.target(false), Some(&identity));
+            assert_eq!(reciprocal.target(false), context.operator_id(&identity));
         } else {
             assert!(settings.target(true).is_none());
             assert!(settings.target(false).is_none());

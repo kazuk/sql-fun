@@ -310,24 +310,16 @@ impl BaseContext {
         }
         let search_path = Self::setup_search_path(context_args, metadata)?;
         let functions = PgBuiltInFunctions::load_from(builtin_functions, function_details)?;
-        let binary_operators = PgBuiltinOperators::load_binary(paths.binary_operators()?, &types)?;
+        let mut operator_ids = OperatorIdentities::default();
+        let binary_operators =
+            PgBuiltinOperators::load_binary(paths.binary_operators()?, &types, &mut operator_ids)?;
         let left_unary_operators =
             PgBuiltinOperators::load_left_unary(paths.left_unary_operators()?, &types)?;
-        let right_unary_operators =
-            PgBuiltinOperators::load_right_unary(paths.right_unary_operators()?, &types)?;
-        let mut operator_ids = OperatorIdentities::default();
-        for map in [&binary_operators, &right_unary_operators] {
-            for (key, group) in map.iter() {
-                let Some(name) = OperatorName::from_catalog_key(&key) else {
-                    continue;
-                };
-                group.visit_operands(|left, right| {
-                    if let Some(right) = right {
-                        operator_ids.insert(OperatorIdentity::bound(&name, left, right));
-                    }
-                });
-            }
-        }
+        let right_unary_operators = PgBuiltinOperators::load_right_unary(
+            paths.right_unary_operators()?,
+            &types,
+            &mut operator_ids,
+        )?;
         let masters = if Dialect::from(metadata) == Dialect::sqlite() {
             ConflictMasters::sqlite()
         } else {

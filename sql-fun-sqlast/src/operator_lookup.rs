@@ -75,8 +75,11 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
 
     /// Outer absence means the link is unavailable. Inner absence means no negator.
     #[must_use]
-    pub fn negator(&self, declaration: &OperatorIdentity) -> Option<Option<&'a OperatorIdentity>> {
-        Some(self.0.operator_links(declaration)?.negator()?.as_ref())
+    pub fn negator(&self, declaration: &OperatorIdentity) -> Option<Option<OperatorIdentity>> {
+        match self.0.operator_links(declaration)?.negator()? {
+            Some(id) => self.0.operator_by_id(*id).map(Some),
+            None => Some(None),
+        }
     }
 
     /// All search registrations in the effective catalog for this method.
@@ -110,7 +113,7 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
     pub fn self_commutation(&self, declaration: &OperatorIdentity) -> Option<Option<bool>> {
         self.0
             .operator_links(declaration)?
-            .self_commutation(declaration)
+            .self_commutation(self.0.operator_id(declaration)?)
     }
 
     /// Resolve exact PostgreSQL operand types through the effective search path.
@@ -217,10 +220,10 @@ mod test_search_registrations {
             .negator(&unequal)
             .flatten()
             .expect("integer equality");
-        assert_eq!(negator, &same_type);
+        assert_eq!(negator, same_type);
         assert!(
             service
-                .search_registrations(negator, "btree")
+                .search_registrations(&negator, "btree")
                 .iter()
                 .any(|entry| entry.strategy() == 3)
         );
@@ -537,13 +540,9 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         } else {
             self.family_equality(&base, "hash", OperatorFamilyStrategy::HASH_EQUALITY)?
         };
-        Some(
-            self.0
-                .operator_links(&equality)?
-                .target(false)?
-                .clone()
-                .bind_in(self.0),
-        )
+        self.negator(&equality)
+            .flatten()
+            .map(|identity| identity.bind_in(self.0))
     }
 
     pub(crate) fn partition_equality(

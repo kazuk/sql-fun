@@ -24,8 +24,9 @@ continue to refer to the original declarations after a rename. Creating a new
 object under an old name does not transfer those dependencies. For example,
 dropping a collation with `CASCADE` removes its dependent composite attributes
 from the moved type, even if a new type uses the old name.
-Operator commutator links have a separate
-[rename limitation](create-operator.md).
+Operator commutator and negator relationships also follow their target
+overloads. Use the new qualified name to
+[complete a reserved operator](create-operator.md).
 
 Text search configurations also follow the renamed schema. Use the new
 qualified name as the source in `CREATE TEXT SEARCH CONFIGURATION ... (COPY = ...)`

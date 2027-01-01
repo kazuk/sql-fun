@@ -125,7 +125,10 @@ mod view_write;
 mod wildcard_expansion;
 mod with_typmod;
 
-pub(crate) use self::create_function::{FunctionDeclarationOutcome, ProcedureMetadata};
+pub(crate) use self::{
+    create_function::{FunctionDeclarationOutcome, ProcedureMetadata},
+    create_operator::{OperatorSettings, PendingOperatorLink},
+};
 
 pub(crate) use self::{
     create_rule::{visit_rule_body, walk_rule},

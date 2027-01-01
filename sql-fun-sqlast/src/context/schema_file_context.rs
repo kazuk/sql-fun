@@ -2811,11 +2811,16 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_alter_operator(mut self, statement: &AlterOperator) -> Result<Self, AnalysisError> {
-        for (identity, links) in statement.updates() {
+        for (id, links) in statement.updates() {
+            let Some(identity) = self.operator_by_id(*id) else {
+                return AnalysisError::raise_unexpected_input(
+                    "resolved ALTER OPERATOR target has no binding",
+                );
+            };
             self.inner
                 .catalog
                 .operators
-                .set_links(identity, links.clone());
+                .set_links(&identity, links.clone());
         }
         Ok(self)
     }

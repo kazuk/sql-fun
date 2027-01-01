@@ -1,0 +1,66 @@
+{
+  "cases": [
+    {
+      "name": "completed-shell-is-callable",
+      "sql": "SELECT (1 OPERATOR(moved.##) 2) IS NULL AS completed",
+      "expected": {
+        "diagnostics": [],
+        "columns": [
+          {
+            "name": "completed",
+            "type": {
+              "schema_name": "pg_catalog",
+              "local_name": "bool",
+              "is_array": false
+            },
+            "nullability": "not_null"
+          }
+        ]
+      }
+    }
+  ],
+  "schema_snapshots": [
+    {
+      "name": "cross-schema-commutator",
+      "resource_id": "operator:public.%25%25:pg_catalog.int4:pg_catalog.int4",
+      "path": "$.definition.attributes.value.settings.commutator.value.resource_id",
+      "expected": "operator:moved.%23%23:pg_catalog.int4:pg_catalog.int4"
+    },
+    {
+      "name": "completed-shell-reciprocal",
+      "resource_id": "operator:moved.%23%23:pg_catalog.int4:pg_catalog.int4",
+      "path": "$.definition.attributes.value.settings.commutator.value.resource_id",
+      "expected": "operator:public.%25%25:pg_catalog.int4:pg_catalog.int4"
+    },
+    {
+      "name": "self-commutator",
+      "resource_id": "operator:moved.%3C%23%3E:pg_catalog.int4:pg_catalog.int4",
+      "path": "$.definition.attributes.value.settings.commutator.value.resource_id",
+      "expected": "operator:moved.%3C%23%3E:pg_catalog.int4:pg_catalog.int4"
+    },
+    {
+      "name": "moving-commutator-peers",
+      "resource_id": "operator:moved.%3D%3D%3D:pg_catalog.int4:pg_catalog.int4",
+      "path": "$.definition.attributes.value.settings.commutator.value.resource_id",
+      "expected": "operator:moved.~~:pg_catalog.int4:pg_catalog.int4"
+    },
+    {
+      "name": "moving-commutator-reciprocal",
+      "resource_id": "operator:moved.~~:pg_catalog.int4:pg_catalog.int4",
+      "path": "$.definition.attributes.value.settings.commutator.value.resource_id",
+      "expected": "operator:moved.%3D%3D%3D:pg_catalog.int4:pg_catalog.int4"
+    },
+    {
+      "name": "cross-schema-negator",
+      "resource_id": "operator:public.%21%3D%3D:pg_catalog.int4:pg_catalog.int4",
+      "path": "$.definition.attributes.value.settings.negator.value.resource_id",
+      "expected": "operator:moved.%3D%3D%3D:pg_catalog.int4:pg_catalog.int4"
+    },
+    {
+      "name": "cross-schema-negator-reciprocal",
+      "resource_id": "operator:moved.%3D%3D%3D:pg_catalog.int4:pg_catalog.int4",
+      "path": "$.definition.attributes.value.settings.negator.value.resource_id",
+      "expected": "operator:public.%21%3D%3D:pg_catalog.int4:pg_catalog.int4"
+    }
+  ]
+}

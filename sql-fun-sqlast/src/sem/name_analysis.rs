@@ -28,6 +28,7 @@ impl FullName {
             || self.is_any_range()
             || self.is_any_multi_range()
             || self.is_any_non_array()
+            || self.is_any_enum()
     }
 
     /// is common inference types
@@ -72,6 +73,10 @@ impl FullName {
     #[must_use]
     pub fn is_any_non_array(&self) -> bool {
         self.schema_is_pg_catalog() && *self.name() == LocalName::from("anynonarray")
+    }
+
+    pub(crate) fn is_any_enum(&self) -> bool {
+        self.schema_is_pg_catalog() && *self.name() == LocalName::from("anyenum")
     }
 
     /// just anycompatible

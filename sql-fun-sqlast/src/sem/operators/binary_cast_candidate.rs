@@ -4,7 +4,8 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, CastContext, CommonType,
         OperatorDefinition, OperatorIdentity, ParseContext, SemScalarExpr, TypeReference,
-        overload_rank::OverloadRank, type_system::SimpleInferContext,
+        overload_rank::{OverloadRank, declared_category, filter_unknown_position},
+        type_system::SimpleInferContext,
     },
 };
 
@@ -13,6 +14,7 @@ pub(crate) struct BinaryCastCandidate {
     right: CastContext,
     priority: OverloadRank,
     operator: BinaryOperatorDefinition,
+    unknown_targets: [Option<TypeReference>; 2],
 }
 
 impl BinaryCastCandidate {
@@ -27,6 +29,7 @@ impl BinaryCastCandidate {
             right,
             priority,
             operator,
+            unknown_targets: [None, None],
         }
     }
 
@@ -42,14 +45,14 @@ impl BinaryCastCandidate {
         let mut candidates = Vec::new();
         for overload in overloads {
             let Some(instantiated) =
-                Self::instantiate_array_overload(context, overload, left_type, right_type)
+                Self::instantiate_simple_overload(context, overload, left_type, right_type)
             else {
                 continue;
             };
             if let Some(left_cast) =
-                left_type.implicit_match_context(instantiated.left_arg_type(), context)
+                Self::argument_cast(context, left_type, instantiated.left_arg_type())
                 && let Some(right_cast) =
-                    right_type.implicit_match_context(instantiated.right_arg_type(), context)
+                    Self::argument_cast(context, right_type, instantiated.right_arg_type())
             {
                 let priority = Self::argument_rank(
                     context,
@@ -63,15 +66,38 @@ impl BinaryCastCandidate {
                     instantiated.right_arg_type(),
                 );
 
-                candidates.push(Self::new(left_cast, right_cast, priority, instantiated));
+                let mut candidate = Self::new(left_cast, right_cast, priority, instantiated);
+                for (index, (source, declared)) in [
+                    (left_type, overload.left_arg_type()),
+                    (right_type, overload.right_arg_type()),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if source == &CommonType::unknown() {
+                        candidate.unknown_targets[index] = Some(declared.clone());
+                    }
+                }
+                candidates.push(candidate);
             }
         }
         candidates
     }
 
-    // A simple polymorphic array declaration shares one element type across
-    // both operands. Instantiate a local signature, leaving catalog data intact.
-    fn instantiate_array_overload(
+    fn argument_cast(
+        context: &impl ParseContext,
+        source: &TypeReference,
+        target: &TypeReference,
+    ) -> Option<CastContext> {
+        if source == &CommonType::unknown() {
+            Some(CastContext::Implicit)
+        } else {
+            source.implicit_match_context(target, context)
+        }
+    }
+
+    // Instantiate the shared simple-family types for this call.
+    fn instantiate_simple_overload(
         context: &impl ParseContext,
         overload: &BinaryOperatorDefinition,
         left: &TypeReference,
@@ -81,10 +107,12 @@ impl BinaryCastCandidate {
             (overload.left_arg_type(), left),
             (overload.right_arg_type(), right),
         ];
-        if !inputs
-            .into_iter()
-            .any(|(declared, _)| !declared.is_dynamic() && declared.is_any_array())
-        {
+        if !inputs.into_iter().any(|(declared, _)| {
+            !declared.is_dynamic()
+                && declared.is_simple_infer_arg()
+                && !declared.is_any_range()
+                && !declared.is_any_multi_range()
+        }) {
             return Some(overload.clone());
         }
         let mut inference = SimpleInferContext::default();
@@ -92,18 +120,22 @@ impl BinaryCastCandidate {
             if !declared.is_dynamic() {
                 // Only array placeholders unwrap a domain container. An
                 // anyelement input must retain a domain element's identity.
-                let actual = if declared.is_any_array() {
+                let actual = if actual != &CommonType::unknown() && declared.is_any_array() {
                     actual.domain_base_type(context)?
                 } else {
                     actual.clone()
                 };
-                let actual = context.resolve_bound_type(&actual).unwrap_or(actual);
+                let actual = if actual == CommonType::unknown() {
+                    actual
+                } else {
+                    context.resolve_bound_type(&actual).unwrap_or(actual)
+                };
                 inference
                     .push_input_param(declared, &actual, context)
                     .ok()?;
             }
         }
-        let substitution = inference.get_inference_result().ok()?;
+        let substitution = inference.get_inference_result(context).ok()?;
         let mut left = overload.left_arg_type().clone();
         let mut right = overload.right_arg_type().clone();
         let mut result = overload.get_return_type().clone();
@@ -121,9 +153,8 @@ impl BinaryCastCandidate {
         declared: &TypeReference,
         instantiated: &TypeReference,
     ) -> OverloadRank {
-        // Substituting anyarray with an operand type establishes applicability,
-        // but must not earn the exact-match credit of a concrete declaration.
-        if declared == instantiated {
+        // Unknown inputs and substituted targets do not match a declared type.
+        if source != &CommonType::unknown() && declared == instantiated {
             OverloadRank::operator_argument(context, source, instantiated)
                 .expect("applicable operator argument")
         } else {
@@ -141,7 +172,73 @@ impl BinaryCastCandidate {
         if candidates.is_empty() {
             return candidates;
         }
-        Self::filter_best_candidate(candidates)
+        let candidates = Self::filter_best_candidate(candidates);
+        Self::select_unknown_candidates(context, candidates, left, right)
+    }
+
+    fn select_unknown_candidates(
+        context: &impl ParseContext,
+        mut candidates: Vec<Self>,
+        left: &TypeReference,
+        right: &TypeReference,
+    ) -> Vec<Self> {
+        if candidates.len() < 2 {
+            return candidates;
+        }
+        let unknown = CommonType::unknown();
+        let mut keep = vec![true; candidates.len()];
+        for (index, source) in [left, right].into_iter().enumerate() {
+            if source != &unknown {
+                continue;
+            }
+            let facts: Vec<_> = candidates
+                .iter()
+                .map(|entry| {
+                    entry.unknown_targets[index]
+                        .as_ref()
+                        .and_then(|target| declared_category(context, target))
+                })
+                .collect();
+            if filter_unknown_position(&facts, &mut keep).is_none() {
+                keep.fill(true);
+                break;
+            }
+        }
+        if keep.contains(&true) {
+            let mut flags = keep.into_iter();
+            candidates.retain(|_| flags.next().unwrap_or_default());
+        }
+        if candidates.len() > 1
+            && let Some(index) = Self::same_known_type_candidate(context, &candidates, left, right)
+        {
+            return vec![candidates.swap_remove(index)];
+        }
+        candidates
+    }
+
+    fn same_known_type_candidate(
+        context: &impl ParseContext,
+        candidates: &[Self],
+        left: &TypeReference,
+        right: &TypeReference,
+    ) -> Option<usize> {
+        let unknown = CommonType::unknown();
+        let (known, unknown_on_left) = match (left == &unknown, right == &unknown) {
+            (true, false) => (right, true),
+            (false, true) => (left, false),
+            _ => return None,
+        };
+        let known = known.domain_base_type(context)?;
+        let mut compatible = candidates.iter().enumerate().filter(|(_, candidate)| {
+            let target = if unknown_on_left {
+                candidate.operator.left_arg_type()
+            } else {
+                candidate.operator.right_arg_type()
+            };
+            known.implicit_match_context(target, context).is_some()
+        });
+        let (index, _) = compatible.next()?;
+        compatible.next().is_none().then_some(index)
     }
 
     /// An exclusion key must be usable on both sides without a conversion function.
@@ -192,7 +289,7 @@ impl BinaryCastCandidate {
     }
 
     /// Try the visible (known, known) declaration before reducing a domain.
-    pub(crate) fn resolve_with_unknown(
+    fn exact_with_unknown(
         context: &impl ParseContext,
         operator: &OperatorDefinition,
         left: &TypeReference,
@@ -241,6 +338,9 @@ impl BinaryCastCandidate {
         let Some(overloads) = operator.binary_overloads() else {
             return AnalysisError::raise_unexpected_input("binary operator expected");
         };
+        if let Some(exact) = Self::exact_with_unknown(context, operator, left, right) {
+            return Ok(vec![exact]);
+        }
         let candidates = Self::best_candidates(context, overloads, left, right);
         if candidates.is_empty() {
             context.report_analysis_problem(
@@ -362,7 +462,7 @@ mod tests {
         let declaration = BinaryOperatorDefinition::new(&placeholder, &placeholder, &element, true);
         let left = TypeReference::from_master_type_name(left);
         let right = TypeReference::from_master_type_name(right);
-        let instantiated = BinaryCastCandidate::instantiate_array_overload(
+        let instantiated = BinaryCastCandidate::instantiate_simple_overload(
             &TestParseContext::default(),
             &declaration,
             &left,
@@ -463,7 +563,7 @@ mod tests {
         let element = TypeReference::from_master_type_name("anyelement");
         let overload = BinaryOperatorDefinition::new(&anyarray, &element, &element, true);
         let instantiated =
-            BinaryCastCandidate::instantiate_array_overload(&context, &overload, &array, &domain)
+            BinaryCastCandidate::instantiate_simple_overload(&context, &overload, &array, &domain)
                 .unwrap();
         assert!(
             instantiated

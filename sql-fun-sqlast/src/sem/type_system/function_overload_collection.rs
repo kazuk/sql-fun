@@ -5,8 +5,8 @@ use crate::{
     context::{BaseParseContext, ParseContext, RoutineId},
     names::{ColumnName, FullName},
     sem::{
-        ColumnCollection, CommonType, ExactFunction, OverloadVariant, PgBuiltInType, TypeReference,
-        overload_rank::OverloadRank,
+        ColumnCollection, ExactFunction, OverloadVariant, TypeReference,
+        overload_rank::{OverloadRank, declared_category, filter_unknown_position},
         parameter_resolution::Signature,
         problem::CallArgumentProblem,
         type_system::{
@@ -242,7 +242,7 @@ impl FunctionOverloadCollection {
             param.collect_simple(&mut simple_infer_context, catalog)?;
         }
         if simple_infer_context.is_require_infer() {
-            let inferred_type = simple_infer_context.get_inference_result()?;
+            let inferred_type = simple_infer_context.get_inference_result(catalog)?;
             overload.apply_simple_infer_result(&inferred_type);
         }
         Ok(())
@@ -420,14 +420,14 @@ impl FunctionOverloadCollection {
                 .ok_or(SelectionFailure::Ambiguous)?;
             for (&position, facts) in positions.iter().zip(&mut categories) {
                 let target = inputs.get(position).ok_or(SelectionFailure::Ambiguous)?;
-                facts.push(Self::declared_category(context, target));
+                facts.push(declared_category(context, target));
             }
         }
         // Determine every position from the same tied set. Filtering early
         // would let one argument hide a conflicting preference at another.
         let mut keep = vec![true; candidates.len()];
         for facts in &categories {
-            Self::filter_unknown_position(facts, &mut keep)?;
+            filter_unknown_position(facts, &mut keep).ok_or(SelectionFailure::Ambiguous)?;
         }
         let mut winners = candidates.into_iter().zip(keep).filter(|(_, keep)| *keep);
         let (winner, _) = winners.next().ok_or(SelectionFailure::Ambiguous)?;
@@ -435,42 +435,6 @@ impl FunctionOverloadCollection {
             return Err(SelectionFailure::Ambiguous);
         }
         Ok(winner)
-    }
-
-    fn declared_category(
-        context: &impl ParseContext,
-        target: &TypeReference,
-    ) -> Option<(char, bool)> {
-        if target.same_catalog_type(&PgBuiltInType::text(), context) {
-            Some(('S', true))
-        } else {
-            CommonType::category(context, target).ok()
-        }
-    }
-
-    fn filter_unknown_position(
-        facts: &[Option<(char, bool)>],
-        keep: &mut [bool],
-    ) -> Result<(), SelectionFailure> {
-        let category = if facts.iter().flatten().any(|(category, _)| *category == 'S') {
-            'S'
-        } else {
-            let (first, _) = facts[0].ok_or(SelectionFailure::Ambiguous)?;
-            if facts
-                .iter()
-                .any(|fact| fact.is_none_or(|(category, _)| category != first))
-            {
-                return Err(SelectionFailure::Ambiguous);
-            }
-            first
-        };
-        let preferred = facts.contains(&Some((category, true)));
-        for (keep, fact) in keep.iter_mut().zip(facts) {
-            *keep &= fact.is_some_and(|(actual, is_preferred)| {
-                actual == category && (!preferred || is_preferred)
-            });
-        }
-        Ok(())
     }
 
     fn rank_call(
@@ -488,7 +452,8 @@ impl FunctionOverloadCollection {
         if self.shadows_expanded_variadic(&overload, &declared, arg_types) {
             return None;
         }
-        Self::infer_simple(&declared, &mut overload, context).ok()?;
+        let simple = overload.bind_args(arg_types.common_literal_types()).ok()?;
+        Self::infer_simple(&simple, &mut overload, context).ok()?;
         let common = overload.bind_args(arg_types.common_literal_types()).ok()?;
         Self::infer_common(&common, &mut overload, context).ok()?;
 

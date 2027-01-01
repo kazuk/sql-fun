@@ -223,5 +223,48 @@
         }
       ]
     }
+  },
+  {
+    "name": "enum_view_and_reversed_literal_equality",
+    "sql": "SELECT ready, 'ready' = status AS reversed FROM public.enum_ready CROSS JOIN public.enum_items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "ready",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "reversed",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "enum_explicit_text_has_no_equality_overload",
+    "sql": "SELECT status = 'ready'::text AS ready FROM public.enum_items",
+    "expected": {
+      "diagnostics": [
+        "binary_operator_overload_resolution_failed",
+        "undefined_operator"
+      ],
+      "columns": [
+        {
+          "name": "ready",
+          "nullability": "unknown"
+        }
+      ]
+    }
   }
 ]

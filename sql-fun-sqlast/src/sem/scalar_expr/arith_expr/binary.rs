@@ -60,6 +60,17 @@ impl ResolvedBinaryOperator {
 }
 
 impl ArithExpr {
+    pub(super) fn binary_operand_type(
+        context: &impl ParseContext,
+        expr: &SemScalarExpr,
+    ) -> Option<crate::sem::TypeReference> {
+        if context.dialect() == crate::ast::Dialect::postgres() {
+            expr.common_type_input()
+        } else {
+            expr.get_type()
+        }
+    }
+
     pub(crate) fn resolve_overload_binary<TParseContext>(
         context: &mut TParseContext,
         name: &OperatorName,
@@ -70,8 +81,8 @@ impl ArithExpr {
     where
         TParseContext: ParseContext,
     {
-        if let Some(left_type) = lexpr.get_type()
-            && let Some(right_type) = rexpr.get_type()
+        if let Some(left_type) = Self::binary_operand_type(context, &lexpr)
+            && let Some(right_type) = Self::binary_operand_type(context, &rexpr)
         {
             let filtered = BinaryCastCandidate::resolve(
                 context,
@@ -80,10 +91,9 @@ impl ArithExpr {
                 &left_type,
                 &right_type,
             )?;
-            if filtered.is_empty() {
+            let [candidate] = filtered.as_slice() else {
                 return Ok(ResolvedBinaryOperator::new(None, lexpr, rexpr));
-            }
-            let candidate = &filtered[0];
+            };
             // Comparison typing can wrap an unknown literal before overload selection.
             lexpr.bind_implicit_oid_alias(context)?;
             rexpr.bind_implicit_oid_alias(context)?;

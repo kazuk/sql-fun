@@ -19,10 +19,11 @@ sides. For example, if `public.%%` accepts both `(integer, integer)` and
 `(integer, text)`, `1 OPERATOR(public.%%) '2'` selects the integer pair.
 Use `1 OPERATOR(public.%%) '2'::text` to select the mixed signature.
 
-In the [Citus installation script](../../postgres-extensions/citus.md),
-sql-fun treats the bare literal in `noderole = 'primary'` as `text` and
-cannot resolve equality with the `noderole` enum
-([#1935](https://github.com/kazuk/sql-fun/issues/1935)).
+An enum expression can compare for equality with a bare string literal in
+either operand order. For example, with an enum column named `noderole`,
+`noderole = 'primary'` uses the column's enum type for the literal and
+produces a boolean result. An explicit `::text` cast gives the operand a text
+type and requires an overload that accepts it.
 
 ### BETWEEN
 

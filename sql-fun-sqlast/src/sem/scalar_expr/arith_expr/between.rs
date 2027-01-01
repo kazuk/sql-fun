@@ -32,7 +32,7 @@ impl ArithExpr {
         end: &SemScalarExpr,
         negated: bool,
     ) -> Result<SemScalarExpr, AnalysisError> {
-        Self::bound_comparisons(context, (value, start), (value, end), negated, false)
+        Self::bound_comparisons(context, (value, start), (value, end), negated)
     }
 
     pub(crate) fn ordinary_between(
@@ -42,7 +42,7 @@ impl ArithExpr {
         end: &SemScalarExpr,
         negated: bool,
     ) -> Result<SemScalarExpr, AnalysisError> {
-        Self::bound_comparisons(context, (value, start), (value, end), negated, true)
+        Self::bound_comparisons(context, (value, start), (value, end), negated)
     }
 
     fn bound_comparisons(
@@ -50,23 +50,10 @@ impl ArithExpr {
         lower_inputs: (&SemScalarExpr, &SemScalarExpr),
         upper_inputs: (&SemScalarExpr, &SemScalarExpr),
         negated: bool,
-        coerce_literals: bool,
     ) -> Result<SemScalarExpr, AnalysisError> {
         let (lower, upper) = if negated { ("<", ">") } else { (">=", "<=") };
-        let lower = Self::between_comparison(
-            context,
-            lower,
-            lower_inputs.0,
-            lower_inputs.1,
-            coerce_literals,
-        )?;
-        let upper = Self::between_comparison(
-            context,
-            upper,
-            upper_inputs.0,
-            upper_inputs.1,
-            coerce_literals,
-        )?;
+        let lower = Self::between_comparison(context, lower, lower_inputs.0, lower_inputs.1)?;
+        let upper = Self::between_comparison(context, upper, upper_inputs.0, upper_inputs.1)?;
         Ok(if negated {
             SemScalarExpr::logical_or(&[lower, upper])
         } else {
@@ -79,27 +66,17 @@ impl ArithExpr {
         name: &str,
         left: &SemScalarExpr,
         right: &SemScalarExpr,
-        coerce_literals: bool,
     ) -> Result<SemScalarExpr, AnalysisError> {
         let name = OperatorName::from_parts(None, name);
         let definition = OperatorLookupService::new(context).visible(&name, true, true);
         let binding = ResolvedOperator::from_visible(context, &name, definition.as_ref());
-        let (left, right) = if coerce_literals {
-            let overloads = match &definition {
-                Some(definition) => definition.binary_overloads(),
-                None => None,
-            };
-            SemScalarExpr::comparison_literal_operands(
-                context,
-                overloads,
-                left.clone(),
-                right.clone(),
-            )
-        } else {
-            (left.clone(), right.clone())
-        };
-        let (mut expression, _) =
-            Self::build_op_from_visible(context, &name, Some(left), Some(right), definition)?;
+        let (mut expression, _) = Self::build_op_from_visible(
+            context,
+            &name,
+            Some(left.clone()),
+            Some(right.clone()),
+            definition,
+        )?;
         expression.set_operator_binding(binding);
         Ok(expression)
     }

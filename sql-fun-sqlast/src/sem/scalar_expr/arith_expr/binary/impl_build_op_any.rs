@@ -350,7 +350,8 @@ impl super::ArithExpr {
                 context, name, lexpr, rexpr,
             );
         };
-        let (Some(left_type), Some(array_type)) = (lexpr.get_type(), rexpr.get_type()) else {
+        let (Some(left_type), Some(array_type)) = (lexpr.common_type_input(), rexpr.get_type())
+        else {
             return Ok((Self::deferred_any_operator(name, lexpr, rexpr), context));
         };
         let array_type = CommonType::base_type(context, &array_type);

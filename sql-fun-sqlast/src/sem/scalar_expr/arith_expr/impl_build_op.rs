@@ -34,12 +34,16 @@ impl ArithExpr {
         definition: Option<OperatorDefinition>,
     ) -> Result<(SemScalarExpr, &'context mut TParseContext), AnalysisError> {
         if let Some(operator_def) = definition {
-            if lexpr
-                .as_ref()
-                .is_some_and(|value| value.get_type().is_none())
-                || rexpr
-                    .as_ref()
-                    .is_some_and(|value| value.get_type().is_none())
+            let binary = lexpr.is_some() && rexpr.is_some();
+            let requires_type = |value: &SemScalarExpr| {
+                if binary {
+                    Self::binary_operand_type(context, value).is_none()
+                } else {
+                    value.get_type().is_none()
+                }
+            };
+            if lexpr.as_ref().is_some_and(requires_type)
+                || rexpr.as_ref().is_some_and(requires_type)
             {
                 return Ok((Self::deferred_operator(name, lexpr, rexpr), context));
             }

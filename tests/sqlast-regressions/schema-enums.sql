@@ -25,3 +25,7 @@ ALTER TYPE public.phase ADD VALUE IF NOT EXISTS 'first' AFTER 'absent';
 CREATE TYPE public.stage AS ENUM ('replacement');
 CREATE FUNCTION public.stage_dispatch(public.stage) RETURNS text
   LANGUAGE sql IMMUTABLE AS 'SELECT ''replacement''::text';
+CREATE VIEW public.enum_ready AS
+  SELECT status = 'ready' AS ready FROM public.enum_items;
+ALTER TABLE public.enum_items ADD CONSTRAINT enum_status_ready
+  CHECK (status = 'ready');

@@ -527,12 +527,6 @@ impl DistinctExpr {
             return Ok(DistinctComparison::deferred(left, right, binding));
         }
 
-        let overloads = match &definition {
-            Some(definition) => definition.binary_overloads(),
-            None => None,
-        };
-        let (left, right) =
-            SemScalarExpr::comparison_literal_operands(context, overloads, left, right);
         let mut equality =
             ArithExpr::build_op_from_visible(context, &name, Some(left), Some(right), definition)?
                 .0;

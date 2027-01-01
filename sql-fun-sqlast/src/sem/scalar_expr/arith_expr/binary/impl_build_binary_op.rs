@@ -1,9 +1,6 @@
 use crate::{
     names::OperatorName,
-    sem::{
-        AnalysisError, OperatorDefinition, ParseContext, SemScalarExpr,
-        operators::BinaryCastCandidate, scalar_expr::arith_expr::binary::ResolvedBinaryOperator,
-    },
+    sem::{AnalysisError, OperatorDefinition, ParseContext, SemScalarExpr},
 };
 
 impl super::ArithExpr {
@@ -75,37 +72,6 @@ impl super::ArithExpr {
     where
         TParseContext: ParseContext,
     {
-        let has_string = [&lexpr, &rexpr].into_iter().any(|operand| {
-            operand
-                .as_const()
-                .is_some_and(|value| value.as_string().is_some())
-        });
-        if has_string
-            && let Some(left) = lexpr.common_type_input()
-            && let Some(right) = rexpr.common_type_input()
-            && let Some(candidate) =
-                BinaryCastCandidate::resolve_with_unknown(context, &operator_def, &left, &right)
-        {
-            let (left, right) = candidate.wrap_implicit_cast(context, lexpr, rexpr)?;
-            return ResolvedBinaryOperator::new(Some(candidate.operator().clone()), left, right)
-                .into_call_site_expr(context, name);
-        }
-        // After an exact miss, retain domain literal coercion for mixed signatures.
-        let has_domain = [&lexpr, &rexpr].into_iter().any(|operand| {
-            operand
-                .get_type()
-                .is_some_and(|ty| ty.domain_base_type(context).is_some_and(|base| base != ty))
-        });
-        let (lexpr, rexpr) = if has_domain {
-            SemScalarExpr::comparison_literal_operands(
-                context,
-                operator_def.binary_overloads(),
-                lexpr,
-                rexpr,
-            )
-        } else {
-            (lexpr, rexpr)
-        };
         let resolved_bin_op =
             Self::resolve_overload_binary(context, name, operator_def, lexpr, rexpr)?;
         resolved_bin_op.into_call_site_expr(context, name)

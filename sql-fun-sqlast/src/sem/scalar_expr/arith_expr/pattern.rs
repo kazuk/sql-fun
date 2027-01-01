@@ -211,12 +211,6 @@ impl ArithExpr {
                 },
             ))));
         }
-        let overloads = match &definition {
-            Some(definition) => definition.binary_overloads(),
-            None => None,
-        };
-        let (left, right) =
-            SemScalarExpr::comparison_literal_operands(context, overloads, left, right);
         let (mut expression, _) =
             Self::build_op_from_visible(context, name, Some(left), Some(right), definition)?;
         expression.set_operator_binding(binding);

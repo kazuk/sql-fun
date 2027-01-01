@@ -252,7 +252,9 @@ impl MembershipComparison {
         name: &OperatorName,
         parameters: Option<&mut ParameterResolution<'_>>,
     ) -> Result<Self, AnalysisError> {
-        let (mut left, mut right) = if let Some(operator) = operator {
+        let (mut left, mut right) = if let Some(operator) = operator
+            && parameters.is_some()
+        {
             SemScalarExpr::comparison_literal_operands(
                 context,
                 operator.candidates.as_deref(),

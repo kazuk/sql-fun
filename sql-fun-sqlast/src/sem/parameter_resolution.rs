@@ -1729,8 +1729,16 @@ impl Signature {
         if let Some(element) = context.get_array_item_type(source) {
             seeds.push((element, Some(source)));
         }
+        let requires_enum = self
+            .inputs
+            .iter()
+            .chain([&self.result])
+            .any(TypeReference::is_any_enum);
         let mut signatures = Vec::new();
         for (element, array) in seeds {
+            if requires_enum && !element.is_catalog_enum(context) {
+                continue;
+            }
             if context.get_array_item_type(&element).is_some()
                 && self.inputs.iter().any(TypeReference::is_any_non_array)
             {
@@ -1780,8 +1788,13 @@ impl Signature {
         source: &TypeReference,
         index: usize,
     ) -> Option<OverloadRank> {
-        if self.exact_inputs.contains(&index) && source != &self.inputs[index] {
-            return None;
+        if self.exact_inputs.contains(&index) {
+            if source == &CommonType::unknown() {
+                return Some(OverloadRank::default());
+            }
+            if source != &self.inputs[index] {
+                return None;
+            }
         }
         if self.accepts_any_type(index) {
             return Some(OverloadRank::default());

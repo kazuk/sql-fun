@@ -40,6 +40,7 @@ impl SimpleInferResult {
 #[derive(Default)]
 pub struct SimpleInferContext {
     require_infer: bool,
+    require_enum: bool,
     element_types: HashSet<TypeReference>,
     array_types: HashSet<TypeReference>,
 }
@@ -87,14 +88,23 @@ impl SimpleInferContext {
         arg_type: &TypeReference,
         catalog: &impl BaseParseContext,
     ) -> Result<(), TypeError> {
-        if param_type.is_any_element() {
+        if !param_type.is_simple_infer_arg() {
+            return Ok(());
+        }
+        if param_type.is_any_range() || param_type.is_any_multi_range() {
+            return Err(TypeError::RangeInferenceUnavailable);
+        }
+        self.set_require_infer();
+        self.require_enum |= param_type.is_any_enum();
+        if *arg_type == CommonType::unknown() {
+            return Ok(());
+        }
+        if param_type.is_any_element() || param_type.is_any_enum() {
             self.push_element(arg_type);
         } else if param_type.is_any_array() {
             self.push_array(arg_type, catalog)?;
         } else if param_type.is_any_non_array() {
             self.push_non_array_element(arg_type, catalog)?;
-        } else if param_type.is_any_range() || param_type.is_any_multi_range() {
-            return Err(TypeError::RangeInferenceUnavailable);
         }
 
         Ok(())
@@ -125,7 +135,7 @@ mod test_simple_infer_context {
         assert!(!context.is_require_infer());
         assert!(context.element_types.is_empty());
         assert!(matches!(
-            context.get_inference_result(),
+            context.get_inference_result(&TestParseContext::default()),
             Err(TypeError::SimpleInferNoArgs())
         ));
 
@@ -149,7 +159,11 @@ mod test_simple_infer_context {
         context.push_input_param(&param_type, &arg_type, &TestParseContext::default())?;
         assert!(context.is_require_infer());
         assert_eq!(context.element_types.len(), 1);
-        assert!(context.get_inference_result().is_ok());
+        assert!(
+            context
+                .get_inference_result(&TestParseContext::default())
+                .is_ok()
+        );
 
         let param_type =
             TypeReference::from_full_name(FullName::with_schema("pg_catalog", "anyelement"));
@@ -159,7 +173,7 @@ mod test_simple_infer_context {
         context.push_input_param(&param_type, &arg_type, &TestParseContext::default())?;
         assert_eq!(context.element_types.len(), 2);
         assert!(matches!(
-            context.get_inference_result(),
+            context.get_inference_result(&TestParseContext::default()),
             Err(TypeError::SimpleInferAmbiguous(_))
         ));
 
@@ -169,7 +183,10 @@ mod test_simple_infer_context {
 
 impl SimpleInferContext {
     /// get inference result
-    pub fn get_inference_result(&self) -> Result<SimpleInferResult, TypeError> {
+    pub fn get_inference_result(
+        &self,
+        catalog: &impl BaseParseContext,
+    ) -> Result<SimpleInferResult, TypeError> {
         if self.element_types.is_empty() {
             return Err(TypeError::SimpleInferNoArgs());
         }
@@ -179,8 +196,12 @@ impl SimpleInferContext {
         if self.array_types.len() > 1 {
             return Err(TypeError::simple_infer_ambiguous(&self.array_types));
         }
+        let element = self.element_types.iter().next().unwrap();
+        if self.require_enum && !element.is_catalog_enum(catalog) {
+            return Err(TypeError::RequireEnum(element.clone()));
+        }
         Ok(SimpleInferResult::new(
-            self.element_types.iter().next().unwrap(),
+            element,
             self.array_types.iter().next(),
         ))
     }

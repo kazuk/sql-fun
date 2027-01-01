@@ -158,7 +158,8 @@ mod tests {
                 .unwrap();
             assert_eq!(service.search_strategies(&identity, &key), Some(vec![]));
             assert_eq!(snapshot.operator_registrations(&identity).len(), 1);
-            assert!(service.self_commutation(&identity));
+            let (id, settings) = service.settings(&identity).unwrap();
+            assert!(settings.self_commutation(id));
         }
         Ok(())
     }

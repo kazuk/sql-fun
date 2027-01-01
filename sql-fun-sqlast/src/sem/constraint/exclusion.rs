@@ -377,8 +377,12 @@ impl ExclusionConstraint {
             .result_type(context)
             .is_some_and(|result| context.same_catalog_type(result, &PgBuiltInType::bool()))
         {
-            Some(IndexProblemKind::ExclusionOperator)
-        } else if !lookup.self_commutation(identity) {
+            return Some(IndexProblemKind::ExclusionOperator);
+        }
+        let (id, settings) = lookup
+            .settings(identity)
+            .expect("resolved exclusion operator has no binding or settings");
+        if !settings.self_commutation(id) {
             Some(IndexProblemKind::ExclusionCommutator)
         } else if lookup
             .class_search_strategies(identity, class, method)

@@ -81,4 +81,6 @@ fn finalized_operands_retain_common_type_and_coercions(
 // Same-domain case removed in 0a54c1a470128ff3ae1b998fc384bb04c913da8f after a timeout.
 // The domain_unknown and enum_values cases timed out and were removed in a7a29d062a923d9a27c3dfc5205e658b07b84021.
 
+// Removed the timed-out catalog_types_survive_inference domain_base case in 91f9e1b9e387e489038f0efb3f6340489fab3ec1.
+
 // Timed-out later_operands_retain_resolved_column_bindings removed in 93d03d90d9a43deb39bdc954cd47c0b5adf16a9f.

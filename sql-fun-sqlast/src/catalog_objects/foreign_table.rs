@@ -65,6 +65,8 @@ impl ForeignTable {
             rename,
             report,
         )?;
+        self.checks
+            .merge_and_validate(0..0, &mut self.inherited, context, report)?;
         self.refresh_check_positions();
         Ok(())
     }

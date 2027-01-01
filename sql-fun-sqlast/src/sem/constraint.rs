@@ -480,29 +480,55 @@ impl Constraint {
 
 #[derive(Default)]
 pub(crate) struct ConstraintNames {
-    occurrences: HashMap<ConstraintName, usize>,
+    occurrences: HashMap<ConstraintName, ConstraintOccurrence>,
     first_duplicate: Option<ConstraintName>,
+}
+
+struct ConstraintOccurrence {
+    count: usize,
+    first_position: Option<usize>,
 }
 
 impl ConstraintNames {
     /// Reserve a catalog name. Unnamed constraints never conflict.
     pub(crate) fn reserve(&mut self, name: &str) -> bool {
+        self.record_duplicate(name, None).is_none()
+    }
+
+    /// Reserve a catalog name and return its original position on a collision.
+    pub(crate) fn reserve_at(&mut self, name: &str, position: usize) -> Option<usize> {
+        self.record_duplicate(name, Some(position))?.first_position
+    }
+
+    fn record_duplicate(
+        &mut self,
+        name: &str,
+        position: Option<usize>,
+    ) -> Option<&ConstraintOccurrence> {
         if name.is_empty() {
-            return true;
+            return None;
         }
-        let count = self.occurrences.entry(name.into()).or_default();
-        *count += 1;
-        if *count > 1 {
-            if self.first_duplicate.is_none() {
-                self.first_duplicate = Some(name.into());
-            }
-            return false;
+        let occurrence = self
+            .occurrences
+            .entry(name.into())
+            .or_insert(ConstraintOccurrence {
+                count: 0,
+                first_position: position,
+            });
+        occurrence.count += 1;
+        if occurrence.count == 1 {
+            return None;
         }
-        true
+        if self.first_duplicate.is_none() {
+            self.first_duplicate = Some(name.into());
+        }
+        Some(occurrence)
     }
 
     pub(crate) fn is_duplicate(&self, name: &str) -> bool {
-        self.occurrences.get(name).is_some_and(|count| *count > 1)
+        self.occurrences
+            .get(name)
+            .is_some_and(|entry| entry.count > 1)
     }
 
     pub(crate) fn first_duplicate(&self) -> Option<&str> {

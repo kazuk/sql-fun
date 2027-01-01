@@ -1459,6 +1459,8 @@ impl DependencyRemovalPlan {
         context.apply_dependency_removals(&self.0, source)
     }
 
+    // Only use this after preflight via analyze_roots. Plans constructed by
+    // resolve_registered_roots have undergone traversal but may lack preflight.
     pub(crate) fn apply_validated(
         &self,
         context: &mut SchemaFileContext,

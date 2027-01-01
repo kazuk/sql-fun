@@ -14,7 +14,7 @@ use crate::{
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     sem::{
-        AnalysisError, CreateForeignDataWrapper, ExtensionMembershipChange,
+        AnalysisError, CreateForeignDataWrapper, DropForeignDataWrapper, ExtensionMembershipChange,
         ForeignServerDefinition, OwnershipIdentity, UserMappingIdentity,
     },
 };
@@ -93,6 +93,18 @@ impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
 }
 
 impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
+    fn apply_drop_foreign_data_wrapper(
+        mut self,
+        statement: &DropForeignDataWrapper,
+    ) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            removals.apply_validated(
+                &mut self,
+                DependencyRemovalSource::from_wrapper_drop(statement.source()),
+            )?;
+        }
+        Ok(self)
+    }
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
         let installed = ForeignDataWrapper::from_create_foreign_data_wrapper(definition, &self);
         let id = self.inner.catalog.foreign_data_wrappers.insert(installed);
@@ -111,16 +123,16 @@ impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
 }
 
 #[derive(Debug)]
-pub(super) enum DependentForeignData {
+pub(crate) enum DependentForeignData {
     Wrapper(ForeignDataWrapperId),
     Server(ForeignServerId),
 }
 
-pub(crate) fn wrapper_removal(id: ForeignDataWrapperId) -> DependencyRegistration {
-    DependentForeignData::Wrapper(id).registration(DependencyKind::Normal)
-}
-
 impl DependentForeignData {
+    pub(crate) fn drop_registration(id: ForeignDataWrapperId) -> DependencyRegistration {
+        Self::Wrapper(id).registration(DependencyKind::Normal)
+    }
+
     pub(super) fn wrapper_member(id: ForeignDataWrapperId) -> DependencyRegistration {
         Self::Wrapper(id).registration(DependencyKind::ExtensionMember)
     }

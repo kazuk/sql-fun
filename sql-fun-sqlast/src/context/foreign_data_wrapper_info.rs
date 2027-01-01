@@ -1,6 +1,9 @@
 use crate::{
     catalog_objects::ForeignDataWrapper,
-    sem::{CreateForeignDataWrapper, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity},
+    sem::{
+        AnalysisError, CreateForeignDataWrapper, DropForeignDataWrapper, OwnedObjectDefinition,
+        OwnerSpecification, OwnershipIdentity,
+    },
 };
 
 /// Identity of one wrapper creation across catalog layers.
@@ -47,6 +50,11 @@ pub trait ForeignDataWrapperInfoRead {
 
 /// Register analyzed wrappers in the current catalog layer.
 pub trait ForeignDataWrapperInfoWrite: Sized {
+    /// Apply the resolved PostgreSQL wrapper removal plan.
+    fn apply_drop_foreign_data_wrapper(
+        self,
+        statement: &DropForeignDataWrapper,
+    ) -> Result<Self, AnalysisError>;
     /// Store a validated wrapper definition in this layer.
     fn register_foreign_data_wrapper(self, definition: &CreateForeignDataWrapper) -> Self;
 }

@@ -183,12 +183,14 @@ pub(super) fn type_reference_definition<'a>(
 }
 
 pub(crate) fn is_catalog_enum(context: &impl BaseParseContext, reference: &TypeReference) -> bool {
-    reference.is_array() == Some(false)
-        && reference
-            .type_definition()
-            .map(|definition| definition.kind())
-            .or_else(|| type_reference_definition(context, reference).map(Type::kind))
-            == Some(TypeKind::Enum)
+    if reference.is_array() != Some(false) {
+        return false;
+    }
+    if let Some(definition) = reference.type_definition() {
+        definition.kind() == TypeKind::Enum
+    } else {
+        type_reference_definition(context, reference).is_some_and(|ty| ty.kind() == TypeKind::Enum)
+    }
 }
 
 pub(super) fn composite_member_base<'a>(

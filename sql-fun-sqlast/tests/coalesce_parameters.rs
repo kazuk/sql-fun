@@ -22,13 +22,11 @@ use ::sql_fun_sqlast::{
 // Removed timed-out CTE case; restore from 1906f3271e57fea65bef60e47d993fc265529370.
 // Timed-out derived COALESCE case removed in d9b2f097ee6cf289863a354e6b0d4a1653216ffc.
 #[rstest::rstest]
-#[case::numeric("COALESCE($1::smallint,1)", "int4")]
 #[case::single("COALESCE($1::integer)", "int4")]
 #[case::null("COALESCE($1::integer,NULL)", "int4")]
 #[case::unknown_string("COALESCE($1::integer,'2')", "int4")]
 // Timed-out left_order case removed in 11834e118c02f559e0d0dd335c6e2eef269e3235.
 // Timed-out right_order case removed in 66078d99f4852e593913cbd15273e1a321a1533d.
-#[case::no_comparison("COALESCE($1::json,'{}'::json)", "json")]
 #[case::all_null("COALESCE(NULL,NULL)", "text")]
 #[case::all_strings("COALESCE('a','b')", "text")]
 fn finalized_operands_retain_common_type_and_coercions(

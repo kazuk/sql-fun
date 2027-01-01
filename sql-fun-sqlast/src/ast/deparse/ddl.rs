@@ -540,6 +540,18 @@ mod test_deparse_relation_rename {
 }
 
 #[cfg(test)]
+mod test_deparse_type_schema_move {
+    use crate::test_helpers::assert_native_deparse_round_trip;
+
+    #[test]
+    fn preserves_quoted_source_and_destination() {
+        assert_native_deparse_round_trip(
+            r#"ALTER TYPE "Source.Schema"."Item.Type" SET SCHEMA "Move.Destination""#,
+        );
+    }
+}
+
+#[cfg(test)]
 mod test_deparse_index_tablespace {
     use crate::test_helpers::assert_native_deparse_round_trip;
 

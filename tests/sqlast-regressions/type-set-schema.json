@@ -1,0 +1,179 @@
+[
+  {
+    "name": "existing_columns_follow_moved_types",
+    "sql": "SELECT shade, shades, pair, label, base_value FROM move_source.items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "shade",
+          "type": {
+            "schema_name": "Move.Destination",
+            "local_name": "shade",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "shades",
+          "type": {
+            "schema_name": "Move.Destination",
+            "local_name": "shade",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "pair",
+          "type": {
+            "schema_name": "Move.Destination",
+            "local_name": "pair",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "label",
+          "type": {
+            "schema_name": "Move.Destination",
+            "local_name": "label",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "base_value",
+          "type": {
+            "schema_name": "Move.Destination",
+            "local_name": "base_value",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "existing_routine_signature_follows_moved_type",
+    "sql": "SELECT move_source.echo_shade(shade) AS result FROM move_source.items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "type": {
+            "schema_name": "Move.Destination",
+            "local_name": "shade",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "retired_name_can_name_a_distinct_type",
+    "sql": "SELECT NULL::move_source.shade AS replacement, shade FROM move_source.items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "replacement",
+          "type": {
+            "schema_name": "move_source",
+            "local_name": "shade",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "shade",
+          "type": {
+            "schema_name": "Move.Destination",
+            "local_name": "shade",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "retired_binding_is_missing",
+    "sql": "ALTER TYPE move_source.retired SET SCHEMA move_source",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "same_schema_is_a_noop",
+    "sql": "ALTER TYPE \"Move.Destination\".shade SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "incoming_array_name_is_occupied",
+    "sql": "ALTER TYPE move_source.blocked SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "incoming_type_name_matches_an_array",
+    "sql": "ALTER TYPE move_source._paired SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_destination",
+    "sql": "ALTER TYPE move_source.shade SET SCHEMA absent",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "generated_array_cannot_move_directly",
+    "sql": "ALTER TYPE \"Move.Destination\"._pair SET SCHEMA move_source",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "row_type_cannot_move_directly",
+    "sql": "ALTER TYPE move_source.items SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "shell_cannot_move",
+    "sql": "ALTER TYPE move_source.shell SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  }
+]

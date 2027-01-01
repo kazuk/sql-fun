@@ -186,6 +186,38 @@ impl SchemaCatalog {
         }
     }
 
+    fn move_type_namespace(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        id: TypeId,
+        array_destination: Option<&FullName>,
+    ) {
+        if let Some(schema) = old.schema() {
+            let source = DependencyIdentity::Schema(schema.as_str().to_owned());
+            self.unregister_dependency(
+                &source,
+                &DependencyIdentity::Type(TypeReference::bound(id, false)),
+            );
+            if let Some(array_name) = array_destination {
+                let array = DependencyIdentity::Type(TypeReference::bound(id, true));
+                let registration = self
+                    .registered_dependents(&source)
+                    .iter()
+                    .find(|edge| edge.dependent() == &array)
+                    .cloned();
+                if let Some(registration) = registration {
+                    self.unregister_dependency(&source, &array);
+                    self.register_namespace(array_name, registration);
+                }
+            }
+        }
+        self.register_type_namespace(new);
+        if let Some(array_name) = array_destination {
+            self.generated_arrays.insert(id, array_name.clone());
+        }
+    }
+
     pub(super) fn store_type_definition(&mut self, name: &FullName, definition: Type) {
         self.types.store_definition(name, definition);
     }
@@ -714,6 +746,41 @@ impl TypeInfoWrite for SchemaFileContext {
         Ok(())
     }
 
+    fn move_type_to_schema(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        array_destination: Option<&FullName>,
+    ) -> Result<(), AnalysisError> {
+        let Some(mut definition) = self.get_type_impl(old).cloned() else {
+            return AnalysisError::raise_unexpected_none("validated type schema move");
+        };
+        definition.extend_applied_alter_locations(
+            self.get_source_path_with_span()
+                .map_or(&[], std::slice::from_ref),
+        );
+
+        let catalog = &mut self.inner.catalog;
+        let id = definition.id();
+        let kind = if definition.is_domain() {
+            ObjectKind::DOMAIN
+        } else {
+            ObjectKind::TYPE
+        };
+        catalog.types.rekey(old, new)?;
+        if definition.is_composite_type() {
+            catalog.renamed_relations.insert(old.clone());
+            catalog.renamed_relations.remove(new);
+            catalog
+                .objects
+                .insert(&new.to_string(), Kind::composite_type());
+        }
+        catalog.types.store_definition(new, definition);
+        catalog.move_type_namespace(old, new, id, array_destination);
+        catalog.rename_extension_member(kind, old, new);
+        Ok(())
+    }
+
     fn replace_type_settings(&mut self, name: &FullName, definition: &Type) {
         self.inner
             .catalog
@@ -727,6 +794,115 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner.catalog.register_array_dependency(name);
         self.inner.catalog.register_type_namespace(name);
         self.record_named_extension_member(ObjectKind::TYPE, name);
+    }
+}
+
+#[cfg(test)]
+mod type_schema_move_tests {
+    use crate::{
+        context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
+        names::{FullName, SchemaName},
+        sem::{SemAst, TypeReference},
+        test_helpers::{apply, apply_ownership_sql, postgres, schema_creation_child},
+    };
+
+    #[test]
+    fn moves_only_catalog_bindings_and_namespace_dependency() -> testresult::TestResult {
+        let parent = postgres(
+            "CREATE SCHEMA source;
+             CREATE SCHEMA destination;
+             CREATE TYPE source.shade AS ENUM ('blue');
+             CREATE TYPE source._shade AS ENUM ('occupied');
+             CREATE TABLE public.items (shade source.shade, shades source.shade[]);",
+        )?
+        .freeze();
+        let old = FullName::with_schema("source", "shade");
+        let new = FullName::with_schema("destination", "shade");
+        let id = parent.type_id_impl(&old).unwrap();
+        let old_array = parent.generated_array_name_impl(id).unwrap();
+        assert_ne!(old_array.name().as_str(), "_shade");
+        let new_array = old_array.replace_schema(&SchemaName::from("destination"));
+        let scalar = DependencyIdentity::Type(TypeReference::bound(id, false));
+        let array = DependencyIdentity::Type(TypeReference::bound(id, true));
+        let source = DependencyIdentity::Schema("source".into());
+        let destination = DependencyIdentity::Schema("destination".into());
+
+        let child = apply(
+            schema_creation_child(parent.clone()),
+            "ALTER TYPE source.shade SET SCHEMA destination;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_eq!(child.type_id_impl(&old), None);
+        assert_eq!(child.type_id_impl(&new), Some(id));
+        assert_eq!(child.array_type_by_catalog_name(old_array), None);
+        assert_eq!(
+            child.array_type_by_catalog_name(&new_array),
+            Some(TypeReference::bound(id, true))
+        );
+        assert_eq!(
+            child.registered_dependents(&scalar).len(),
+            parent.registered_dependents(&scalar).len()
+        );
+        assert_eq!(
+            child.registered_dependents(&array).len(),
+            parent.registered_dependents(&array).len()
+        );
+        assert_eq!(
+            child.dependency_targets(&array),
+            parent.dependency_targets(&array)
+        );
+        assert!(!child.dependency_targets(&scalar).contains(&source));
+        assert!(child.dependency_targets(&scalar).contains(&destination));
+        assert!(parent.dependency_targets(&scalar).contains(&source));
+        assert_eq!(parent.type_id_impl(&old), Some(id));
+        assert_eq!(
+            parent.array_type_by_catalog_name(old_array),
+            Some(TypeReference::bound(id, true))
+        );
+
+        let child = apply(child, "DROP SCHEMA source CASCADE;")?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_eq!(child.type_id_impl(&new), Some(id));
+        let child = apply(child, "DROP SCHEMA destination CASCADE;")?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_eq!(child.type_id_impl(&new), None);
+        Ok(())
+    }
+
+    #[test]
+    fn array_collision_leaves_both_bindings_at_source() -> testresult::TestResult {
+        let parent = postgres(
+            "CREATE SCHEMA destination;
+             CREATE TYPE public.shade AS ENUM ('blue');
+             CREATE TYPE destination._shade AS ENUM ('occupied');",
+        )?
+        .freeze();
+        let old = FullName::with_schema("public", "shade");
+        let new = FullName::with_schema("destination", "shade");
+        let id = parent.type_id_impl(&old).unwrap();
+        let array = FullName::with_schema("public", "_shade");
+        let result = apply_ownership_sql(
+            schema_creation_child(parent),
+            "ALTER TYPE public.shade SET SCHEMA destination;",
+        )?;
+        assert!(matches!(result.ast(), SemAst::RenameType(change)
+            if change.destination().is_none() && change.rejection().is_some()));
+        let child = result.into_context();
+        assert_eq!(child.problems()[0].code(), "query_analysis");
+        assert_eq!(child.type_id_impl(&old), Some(id));
+        assert_eq!(child.type_id_impl(&new), None);
+        assert_eq!(
+            child.array_type_by_catalog_name(&array),
+            Some(TypeReference::bound(id, true))
+        );
+
+        let child = apply(
+            child,
+            "CREATE TABLE public.after_rejection (value public.shade);",
+        )?;
+        assert_eq!(child.problems().len(), 1);
+        assert_eq!(child.type_id_impl(&old), Some(id));
+        Ok(())
     }
 }
 

@@ -655,7 +655,7 @@ pub enum SemAst {
 
     /// An analyzed PostgreSQL base-type settings change.
     AlterTypeSettings(Box<BaseTypeSettingsChange>),
-    /// A validated PostgreSQL type rename.
+    /// A PostgreSQL type rename or schema move, including rejected changes.
     RenameType(TypeRename),
     /// A PostgreSQL enum label alteration.
     AlterEnum(EnumLabelAlteration),

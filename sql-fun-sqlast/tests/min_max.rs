@@ -44,6 +44,7 @@ fn operation_and_arguments_are_retained(
 // The timed-out parameter_json case was removed in 55e4ee1a3a69d8ba2a184f11e3300af0c5968667.
 #[case::parameter_json_reverse("least('{}'::json,$1)", "min_max_not_ordered")]
 #[case::parameter_json_array("least($1,'{}'::json[])", "min_max_not_ordered")]
+// Timed-out dynamic_left case was removed in b0e13e4d0310d68aa6ce1a7f09313ec5a79b2cbd.
 // Timed-out test dynamic_right was removed in 3cc4c6b4f06d.
 // The timed-out json_array case was removed in 51b20642b2db23120b5af3749058988b3c04fd2a.
 fn invalid_operands_render_specific_diagnostics(

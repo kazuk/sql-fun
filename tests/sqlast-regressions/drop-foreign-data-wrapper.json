@@ -1,0 +1,47 @@
+[
+  {
+    "name": "wrapper_dropped_without_dependents_can_be_recreated",
+    "sql": "CREATE FOREIGN DATA WRAPPER direct_wrapper",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "absent_optional_wrapper_is_skipped",
+    "sql": "DROP FOREIGN DATA WRAPPER IF EXISTS direct_wrapper",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "dropped_quoted_name_can_be_recreated",
+    "sql": "CREATE FOREIGN DATA WRAPPER \"Quoted.Wrapper\"",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "differently_quoted_wrapper_survives",
+    "sql": "CREATE SERVER new_server FOREIGN DATA WRAPPER \"quoted.wrapper\"",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "cascade_removes_server_from_membership_lookup",
+    "sql": "ALTER EXTENSION cube ADD SERVER removed_server",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "cascade_removes_foreign_table_from_membership_lookup",
+    "sql": "ALTER EXTENSION cube ADD FOREIGN TABLE public.removed_table",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "required_wrapper_is_missing_after_drop",
+    "sql": "DROP FOREIGN DATA WRAPPER \"Quoted.Wrapper\"",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "default_restrict_blocks_drop",
+    "sql": "DROP FOREIGN DATA WRAPPER kept_wrapper",
+    "expected": {"diagnostics": ["drop_foreign_data_wrapper_dependency"], "columns": []}
+  },
+  {
+    "name": "cascade_cannot_drop_extension_member",
+    "sql": "DROP FOREIGN DATA WRAPPER member_wrapper CASCADE",
+    "expected": {"diagnostics": ["drop_foreign_data_wrapper_dependency"], "columns": []}
+  }
+]

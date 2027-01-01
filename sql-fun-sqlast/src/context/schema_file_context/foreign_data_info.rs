@@ -116,6 +116,10 @@ pub(super) enum DependentForeignData {
     Server(ForeignServerId),
 }
 
+pub(crate) fn wrapper_removal(id: ForeignDataWrapperId) -> DependencyRegistration {
+    DependentForeignData::Wrapper(id).registration(DependencyKind::Normal)
+}
+
 impl DependentForeignData {
     pub(super) fn wrapper_member(id: ForeignDataWrapperId) -> DependencyRegistration {
         Self::Wrapper(id).registration(DependencyKind::ExtensionMember)

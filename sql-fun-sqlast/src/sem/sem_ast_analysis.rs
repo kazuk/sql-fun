@@ -14,9 +14,9 @@ use crate::{
         CreateSequence, CreateTable, CreateTableAs, CreateTextSearchConfiguration,
         CreateTextSearchDictionary, CreateTextSearchParser, CreateTextSearchTemplate,
         CreateTransform, CreateTrigger, CreateView, DeleteStatement, DropCast, DropCollation,
-        DropExtension, DropFunction, DropIndex, DropOperator, DropOperatorClass,
-        DropOperatorFamily, DropProcedure, DropRule, DropSchema, DropSequence, DropTable,
-        DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
+        DropExtension, DropForeignDataWrapper, DropFunction, DropIndex, DropOperator,
+        DropOperatorClass, DropOperatorFamily, DropProcedure, DropRule, DropSchema, DropSequence,
+        DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
         ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
         ParameterConstraints, ProcedureCall, RelationAlteration, RenameSchema,
         RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, TablespaceChange,
@@ -59,6 +59,9 @@ impl SemAst {
             AstStatementNode::DropType(ast) => DropType::analyze(ast, context).map(Self::DropType),
             AstStatementNode::DropCast(ast) => {
                 DropCast::analyze(ast, context).map(|statement| Self::DropCast(Box::new(statement)))
+            }
+            AstStatementNode::DropForeignDataWrapper(ast) => {
+                DropForeignDataWrapper::analyze(ast, context).map(Self::drop_foreign_data_wrapper)
             }
             AstStatementNode::DropExtension(ast) => {
                 DropExtension::analyze(ast, context).map(Self::drop_extension)
@@ -402,6 +405,9 @@ impl SemAst {
                 ))
             }
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
+            AstStatementNode::DropForeignDataWrapper(ast) => {
+                DropForeignDataWrapper::analyze_and_apply(ast, context)
+            }
             AstStatementNode::DropExtension(ast) => DropExtension::analyze_and_apply(ast, context),
             AstStatementNode::DropIndex(ast) => DropIndex::analyze_and_apply(ast, context),
             AstStatementNode::RenameSchema(ast) => RenameSchema::analyze_and_apply(ast, context),
@@ -695,6 +701,9 @@ impl SemAst {
         Self::DropOperatorFamily(Box::new(statement))
     }
 
+    pub(crate) const fn drop_foreign_data_wrapper(value: DropForeignDataWrapper) -> Self {
+        Self::DropForeignDataWrapper(value)
+    }
     pub(crate) const fn drop_extension(value: DropExtension) -> Self {
         Self::DropExtension(value)
     }

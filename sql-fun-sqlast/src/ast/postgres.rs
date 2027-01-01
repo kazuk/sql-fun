@@ -9,13 +9,13 @@ use crate::{
         CallKind, Case, CaseArm, Cast, CastTarget, Change as EventTriggerChange, Collate, Comment,
         CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
         DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropCollation,
-        DropExtension, DropFunction, DropIndex, DropMaterializedView, DropProcedure, DropRule,
-        DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType,
-        EventTrigger, Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer,
-        ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest,
-        ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind,
-        Order, Parameter, ProcedureChange, Query, RenameSchema, Role, RoleMembership, Sequence,
-        Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
+        DropExtension, DropForeignDataWrapper, DropFunction, DropIndex, DropMaterializedView,
+        DropProcedure, DropRule, DropSchema, DropSequence, DropTable, DropTrigger, DropType,
+        DropView, EnumType, EventTrigger, Expr, Extension, ExtensionMembership, ForeignDataWrapper,
+        ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument,
+        Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr,
+        OperatorKind, Order, Parameter, ProcedureChange, Query, RenameSchema, Role, RoleMembership,
+        Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
         TableConstraint, TablespaceStatement, TransformTarget, TruthTest, TryCollectFromWithTokens,
         TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
         VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
@@ -1253,6 +1253,9 @@ impl StatementNode {
             Some(syn::ObjectType::ObjectOpfamily) => {
                 DropAccessMethodObject::try_from(drop).map(Self::drop_operator_family)
             }
+            Some(syn::ObjectType::ObjectFdw) => {
+                DropForeignDataWrapper::try_from(drop).map(Self::drop_foreign_data_wrapper)
+            }
             Some(syn::ObjectType::ObjectExtension) => {
                 Ok(Self::drop_extension(DropExtension::try_from(drop)?))
             }
@@ -1931,6 +1934,22 @@ impl TryFrom<&syn::DropStmt> for DropIndex {
         })
     }
 }
+impl TryFrom<&syn::DropStmt> for DropForeignDataWrapper {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::DropStmt) -> Result<Self, AnalysisError> {
+        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
+        Ok(Self {
+            names: objects
+                .iter()
+                .map(|object| required(object.as_string().get_sval(), "foreign-data wrapper name"))
+                .collect::<Result<_, _>>()?,
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
+
 impl TryFrom<&syn::DropStmt> for DropExtension {
     type Error = AnalysisError;
 

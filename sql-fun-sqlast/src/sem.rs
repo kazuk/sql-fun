@@ -63,6 +63,7 @@ mod deprecated_lint;
 mod dml_target;
 mod drop_cast;
 mod drop_extension;
+mod drop_foreign_data_wrapper;
 mod drop_function;
 mod drop_index;
 mod drop_operator_class;
@@ -272,6 +273,7 @@ pub use self::{
     dml_target::{DmlTarget, DmlViewTarget},
     drop_cast::DropCast,
     drop_extension::DropExtension,
+    drop_foreign_data_wrapper::DropForeignDataWrapper,
     drop_function::{DropFunction, RemovalCause as ViewDropCause},
     drop_index::{DropIndex, DropIndexTarget},
     drop_operator_class::DropOperatorClass,
@@ -696,6 +698,8 @@ pub enum SemAst {
     DropView(DropView),
     /// PostgreSQL sequence removal.
     DropSequence(DropSequence),
+    /// Analyzed PostgreSQL foreign-data wrapper removal.
+    DropForeignDataWrapper(DropForeignDataWrapper),
     /// Analyzed PostgreSQL extension removal.
     DropExtension(DropExtension),
     /// Analyzed PostgreSQL index removal.

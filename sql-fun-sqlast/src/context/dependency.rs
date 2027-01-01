@@ -832,6 +832,7 @@ enum RemovalStatement<'a> {
     DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
     DropSqliteTable(&'a SourcePathWithSpan),
+    DropForeignDataWrapper(Option<&'a SourcePathWithSpan>),
     DropExtension(&'a DropExtension),
     DropIndex(&'a DropIndex),
     DropSchema(&'a DropSchema),
@@ -852,6 +853,7 @@ impl<'a> RemovalStatement<'a> {
             | Self::DropOperatorFamily(source)
             | Self::DropEventTrigger(source)
             | Self::DropProcedure(source)
+            | Self::DropForeignDataWrapper(source)
             | Self::DropCast(source) => source,
             Self::DropTable(statement) => statement.postgres_plan()?.source(),
             Self::DropSqliteTable(source) => Some(source),
@@ -876,6 +878,9 @@ impl<'a> RemovalStatement<'a> {
             Self::DropCast(_) => RemovalCause::Cast,
             Self::DropTable(_) | Self::DropSqliteTable(_) => {
                 RemovalCause::Table(self.source_span().cloned())
+            }
+            Self::DropForeignDataWrapper(_) => {
+                RemovalCause::ForeignDataWrapper(self.source_span().cloned())
             }
             Self::DropExtension(_) => RemovalCause::Extension(self.source_span().cloned()),
             Self::DropIndex(_) => RemovalCause::Index(self.source_span().cloned()),
@@ -998,6 +1003,13 @@ impl<'a> DependencyRemovalSource<'a> {
     pub(crate) const fn from_sqlite_table_drop(source: &'a SourcePathWithSpan) -> Self {
         Self {
             statement: RemovalStatement::DropSqliteTable(source),
+            dependents: &[],
+        }
+    }
+
+    pub(crate) const fn from_wrapper_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropForeignDataWrapper(source),
             dependents: &[],
         }
     }
@@ -1445,6 +1457,14 @@ impl DependencyRemovalPlan {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         context.apply_dependency_removals(&self.0, source)
+    }
+
+    pub(crate) fn apply_validated(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context.apply_validated_dependency_removals(&self.0, source)
     }
 }
 

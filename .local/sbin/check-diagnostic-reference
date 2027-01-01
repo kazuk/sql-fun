@@ -192,6 +192,10 @@ SOURCE_WITNESS = {
         "OwnershipLookup": 8,
         "ownership_target": 2
     },
+    "sql-fun-sqlast/src/sem/drop_foreign_data_wrapper.rs": {
+        "OwnershipLookup": 2,
+        "ownership_target": 1
+    },
     "sql-fun-sqlast/src/sem/drop_procedure.rs": {
         "OwnershipLookup": 3,
         "ownership_target": 1

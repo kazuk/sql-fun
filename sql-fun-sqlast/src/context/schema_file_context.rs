@@ -63,6 +63,7 @@ pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{
     dependency::{DependentOperator, DependentOperatorClass, DependentOperatorFamily, OwnedIndex},
     event_trigger_info::event_trigger_removal,
+    foreign_data_info::wrapper_removal,
 };
 
 use self::{
@@ -100,16 +101,17 @@ use crate::{
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateCast,
         CreateExtension, CreateIndex, CreateOperator, CreateRule, CreateSchema, CreateTrigger,
-        CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension, DropIndex,
-        DropOperator, DropOperatorClass, DropOperatorFamily, DropSchema, ExtensionMembershipChange,
-        ImplicitChange, IndexId, InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange,
-        OperatorClassDefinition, OperatorFamily as FamilyDefinition, OperatorFamilyKey,
-        OperatorIdentity, OperatorKind, OperatorLinks, OverloadVariant as SemOverloadVariant,
-        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, RenameSchema, Role,
-        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
-        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, TypeReferences, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport,
-        infer_from_catalog, lookup_collation as conflict_masters_lookup_collation,
+        CursorInfo, DatabaseCollation, DropCast, DropCollation, DropExtension,
+        DropForeignDataWrapper, DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily,
+        DropSchema, ExtensionMembershipChange, ImplicitChange, IndexId, InsertConflict, Kind,
+        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
+        OperatorFamily as FamilyDefinition, OperatorFamilyKey, OperatorIdentity, OperatorKind,
+        OperatorLinks, OverloadVariant as SemOverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RoleMembershipDeclaration,
+        RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TableId,
+        TriggerIdentity, TypeReference, TypeReferences, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, infer_from_catalog,
+        lookup_collation as conflict_masters_lookup_collation,
         lookup_operator_class as conflict_masters_lookup_operator_class, problem::CreationProblem,
     },
 };
@@ -2668,6 +2670,18 @@ impl ParseContext for SchemaFileContext {
             removals.apply(
                 &mut self,
                 DependencyRemovalSource::from_extension_drop(statement),
+            )?;
+        }
+        Ok(self)
+    }
+    fn apply_drop_foreign_data_wrapper(
+        mut self,
+        statement: &DropForeignDataWrapper,
+    ) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            removals.apply_validated(
+                &mut self,
+                DependencyRemovalSource::from_wrapper_drop(statement.source()),
             )?;
         }
         Ok(self)

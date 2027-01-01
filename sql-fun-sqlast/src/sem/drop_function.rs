@@ -212,6 +212,8 @@ pub enum RemovalCause {
     Type,
     /// A registered removal propagated from DROP TABLE.
     Table(Option<SourcePathWithSpan>),
+    /// A registered removal propagated from DROP FOREIGN DATA WRAPPER.
+    ForeignDataWrapper(Option<SourcePathWithSpan>),
     /// A registered removal propagated from DROP EXTENSION.
     Extension(Option<SourcePathWithSpan>),
     /// A registered removal propagated from DROP INDEX.

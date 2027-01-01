@@ -123,6 +123,7 @@ pub(crate) use self::{
             EventTriggerCatalog, LargeObjectCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
             fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog,
         },
+        wrapper_removal,
     },
     trigger_info::{bind_trigger_relation, trigger_relation_name},
     type_hint::ParameterTypeHints,
@@ -141,12 +142,12 @@ use crate::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
         Comment, CreateCast, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
         CreateFunction, CreateIndex, CreateOperator, CreateSchema, CursorInfo, DropCast,
-        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
-        DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
-        LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
-        ParameterResolution, PreparedTableCreation, RenameSchema, Role, RoleMembershipDeclaration,
-        SamplingMethodLookup, SearchPathAssignment, SearchPathValue, SelectStatement,
-        SemScalarExpr, VariableSet, problem::CreationProblem,
+        DropCollation, DropExtension, DropForeignDataWrapper, DropIndex, DropOperator,
+        DropOperatorClass, DropOperatorFamily, DropSchema, ExtensionMembershipChange,
+        InputTypeConstraint, Kind, LanguageDefinition, ObjectPrivilegeChange,
+        OwnedObjectDefinition, ParameterConstraints, ParameterResolution, PreparedTableCreation,
+        RenameSchema, Role, RoleMembershipDeclaration, SamplingMethodLookup, SearchPathAssignment,
+        SearchPathValue, SelectStatement, SemScalarExpr, VariableSet, problem::CreationProblem,
     },
 };
 
@@ -759,6 +760,11 @@ where
 
     /// Apply a validated PostgreSQL DROP EXTENSION statement.
     fn apply_drop_extension(self, statement: &DropExtension) -> Result<Self, AnalysisError>;
+    /// Apply the resolved PostgreSQL wrapper removal plan.
+    fn apply_drop_foreign_data_wrapper(
+        self,
+        statement: &DropForeignDataWrapper,
+    ) -> Result<Self, AnalysisError>;
     /// Apply a validated PostgreSQL DROP INDEX statement.
     fn apply_drop_index(self, statement: &DropIndex) -> Result<Self, AnalysisError>;
 

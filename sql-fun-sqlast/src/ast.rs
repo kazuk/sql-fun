@@ -446,6 +446,7 @@ pub(crate) enum StatementNode {
     DropTable(DropTable),
     DropView(DropView),
     DropSequence(DropSequence),
+    DropForeignDataWrapper(DropForeignDataWrapper),
     DropExtension(DropExtension),
     DropIndex(DropIndex),
     RenameSchema(RenameSchema),
@@ -708,6 +709,10 @@ impl StatementNode {
         Self::Sequence(value)
     }
 
+    const fn drop_foreign_data_wrapper(value: DropForeignDataWrapper) -> Self {
+        Self::DropForeignDataWrapper(value)
+    }
+
     const fn drop_extension(value: DropExtension) -> Self {
         Self::DropExtension(value)
     }
@@ -935,6 +940,16 @@ pub(crate) struct DropIndex {
     #[getter(copy)]
     behavior: DropBehavior,
 }
+
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct DropForeignDataWrapper {
+    names: Vec<String>,
+    #[getter(copy)]
+    if_exists: bool,
+    #[getter(copy)]
+    behavior: DropBehavior,
+}
+
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub(crate) struct DropExtension {
     names: Vec<String>,

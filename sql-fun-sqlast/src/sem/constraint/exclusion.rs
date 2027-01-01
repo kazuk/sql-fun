@@ -378,7 +378,7 @@ impl ExclusionConstraint {
             .is_some_and(|result| context.same_catalog_type(result, &PgBuiltInType::bool()))
         {
             Some(IndexProblemKind::ExclusionOperator)
-        } else if lookup.self_commutation(identity) != Some(Some(true)) {
+        } else if !lookup.self_commutation(identity) {
             Some(IndexProblemKind::ExclusionCommutator)
         } else if lookup
             .class_search_strategies(identity, class, method)

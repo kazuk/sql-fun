@@ -301,25 +301,49 @@ impl OperatorCatalog {
         }
     }
 
-    pub(in crate::context) fn set_links(
+    pub(in crate::context) fn set_links(&mut self, id: OperatorId, links: &OperatorLinks) {
+        self.edit_links(id, |stored| stored.clone_from(links));
+    }
+
+    fn edit_links(&mut self, id: OperatorId, edit: impl FnOnce(&mut OperatorLinks)) {
+        let identity = self.by_id(id).expect("operator link target has no binding");
+        let key = exact_key(&identity);
+        if let Some(Slot::Live(record)) = self.records.slots.get_mut(&key) {
+            edit(&mut record.links);
+        } else {
+            let mut record = self
+                .effective_record(&identity)
+                .expect("bound operator has no record");
+            edit(&mut record.links);
+            self.records.insert(&key, record);
+        }
+    }
+
+    fn reserve_link_target(
         &mut self,
-        identity: &OperatorIdentity,
-        links: OperatorLinks,
+        subject: &OperatorIdentity,
+        subject_id: OperatorId,
+        target: &OperatorIdentity,
     ) -> OperatorId {
-        let mut record = self.effective_record(identity).unwrap_or_else(|| {
-            let mut shells = self.shells(identity.name()).to_vec();
-            shells.push(identity.clone());
-            self.shells.insert(identity.name().clone(), shells);
+        if target == subject {
+            return subject_id;
+        }
+        if let Some(id) = self.id(target) {
+            return id;
+        }
+        let id = OperatorId::allocate();
+        let mut shells = self.shells(target.name()).to_vec();
+        shells.push(target.clone());
+        self.shells.insert(target.name().clone(), shells);
+        self.records.insert(
+            &exact_key(target),
             OperatorRecord {
-                id: OperatorId::allocate(),
-                signature: Some(identity.clone()),
+                id,
+                signature: Some(target.clone()),
                 declaration: None,
                 links: OperatorLinks::default(),
-            }
-        });
-        record.links = links;
-        let id = record.id;
-        self.records.insert(&exact_key(identity), record);
+            },
+        );
         id
     }
 }
@@ -351,7 +375,7 @@ mod test_provider_settings {
             .inner
             .catalog
             .operators
-            .set_links(&identity, settings.clone());
+            .set_links(root.operator_id(&identity).unwrap(), settings);
         let frozen = layer.freeze();
         assert!(frozen.operator_is_system_required(&identity));
         assert!(frozen.operator_is_system_required(&symbolic));
@@ -396,17 +420,7 @@ impl OperatorCatalog {
         } else {
             OperatorId::allocate()
         };
-        let links = links.bind(|target| match target {
-            PendingOperatorLink::Bound(id) => *id,
-            PendingOperatorLink::Reserve(target) if target.as_ref() == identity => id,
-            PendingOperatorLink::Reserve(target) => {
-                if let Some(id) = self.id(target) {
-                    id
-                } else {
-                    self.set_links(target, OperatorLinks::default())
-                }
-            }
-        });
+        let links = links.bind(|target| self.reserve_link_target(identity, id, target));
         let mut group = definition.clone();
         if let Some(old) = self.candidates(identity) {
             group.append_previous(old);
@@ -424,14 +438,8 @@ impl OperatorCatalog {
         for commutator in [true, false] {
             if let Some(related) = links.target(commutator)
                 && related != id
-                && let Some(related) = self.by_id(related)
             {
-                let reciprocal = self
-                    .links(&related)
-                    .cloned()
-                    .unwrap_or_default()
-                    .with_reciprocal(commutator, id);
-                self.set_links(&related, reciprocal);
+                self.edit_links(related, |stored| stored.add_reciprocal(commutator, id));
             }
         }
         Ok(())
@@ -487,11 +495,8 @@ impl OperatorCatalog {
         let related = [record.links.target(true), record.links.target(false)];
         identity.remove_from(&mut group);
         for related in related.into_iter().flatten() {
-            if related != id
-                && let Some(related) = self.by_id(related)
-                && let Some(links) = self.links(&related).cloned()
-            {
-                self.set_links(&related, links.without_target(id));
+            if related != id {
+                self.edit_links(related, |stored| stored.remove_target(id));
             }
         }
         self.records.remove(&key, source.cloned());
@@ -951,10 +956,9 @@ mod test_move {
             CascadeTarget::OperatorFamily(OperatorFamilyId::allocate(), OperatorId::allocate());
         updated.update_dependent(&identity, &target, None);
         let id = updated.checked_id(&identity);
-        updated.set_links(
-            &identity,
-            OperatorLinks::default().with_reciprocal(true, id),
-        );
+        let mut links = OperatorLinks::default();
+        links.add_reciprocal(true, id);
+        updated.set_links(id, &links);
         assert_eq!(updated.checked_id(&identity), id);
         assert_eq!(updated.links(&identity).unwrap().target(true), Some(id));
         assert!(updated.shells(&name).is_empty());
@@ -1054,7 +1058,7 @@ mod test_move {
                 .operator_links(&owner_signature)
                 .unwrap()
                 .commutator(),
-            Some(&None)
+            None
         );
         assert!(dropped.operator_by_id(record.id).is_none());
         assert_eq!(
@@ -1062,7 +1066,7 @@ mod test_move {
                 .operator_links(&owner_signature)
                 .unwrap()
                 .commutator(),
-            Some(&Some(record.id))
+            Some(record.id)
         );
         Ok(())
     }

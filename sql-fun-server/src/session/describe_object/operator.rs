@@ -74,19 +74,18 @@ impl<'a> OperatorTarget<'a> {
         })
     }
 
-    fn link(&self, setting: Option<&Option<OperatorId>>) -> DescribeMetadata<DescribeReference> {
-        match setting {
-            None => DescribeMetadata::NotRetained,
-            Some(None) => DescribeMetadata::Absent,
-            Some(Some(id)) => {
-                if let Some(identity) = self.catalog.operator_by_id(*id)
-                    && let Some(reference) = operator_reference(self.catalog, &identity)
-                {
-                    DescribeMetadata::Present(reference)
-                } else {
-                    DescribeMetadata::NotRetained
-                }
-            }
+    fn link(&self, setting: Option<OperatorId>) -> DescribeMetadata<DescribeReference> {
+        if let Some(id) = setting {
+            let identity = self
+                .catalog
+                .operator_by_id(id)
+                .expect("operator link has no binding");
+            DescribeMetadata::Present(
+                operator_reference(self.catalog, &identity)
+                    .expect("invalid bound operator signature"),
+            )
+        } else {
+            DescribeMetadata::Absent
         }
     }
 
@@ -96,20 +95,17 @@ impl<'a> OperatorTarget<'a> {
             self.link(links.negator()),
             estimator(links.restriction_estimator()),
             estimator(links.join_estimator()),
-            links.hashes(),
-            links.merges(),
+            Some(links.hashes()),
+            Some(links.merges()),
         )
     }
 }
 
-fn estimator(
-    setting: Option<&Option<EstimatorSetting>>,
-) -> DescribeMetadata<DescribeOperatorEstimator> {
+fn estimator(setting: Option<&EstimatorSetting>) -> DescribeMetadata<DescribeOperatorEstimator> {
     let (parts, arity) = match setting {
-        None => return DescribeMetadata::NotRetained,
-        Some(None) => return DescribeMetadata::Absent,
-        Some(Some(EstimatorSetting::Written(parts))) => (parts.clone(), None),
-        Some(Some(EstimatorSetting::Builtin(name, arity))) => {
+        None => return DescribeMetadata::Absent,
+        Some(EstimatorSetting::Written(parts)) => (parts.clone(), None),
+        Some(EstimatorSetting::Builtin(name, arity)) => {
             let (catalog, schema, local) = name_order(name);
             let parts = [catalog, schema, Some(local)]
                 .into_iter()

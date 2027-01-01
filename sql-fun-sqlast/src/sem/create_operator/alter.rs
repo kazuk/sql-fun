@@ -125,11 +125,11 @@ impl<C: ParseContext> Declaration<'_, C> {
         let boolean = identity
             .result_type(self.context)
             .is_some_and(|ty| ty.same_catalog_type(&builtin("bool"), self.context));
-        let mut settings = self
-            .context
-            .operator_links(identity)
-            .cloned()
-            .unwrap_or_default();
+        let Some(mut settings) = self.context.operator_links(identity).cloned() else {
+            return AnalysisError::raise_unexpected_input(
+                "resolved ALTER OPERATOR target has no settings",
+            );
+        };
         let options = syntax.options();
         for (index, option) in options.iter().enumerate() {
             let key = option.key();
@@ -148,23 +148,9 @@ impl<C: ParseContext> Declaration<'_, C> {
                     self.alter_estimator(identity, boolean, option, planner_name, &mut settings)?;
                 }
                 "hashes" | "merges" if modern => {
-                    if !settings.flags_and_links_known {
-                        self.reject(
-                            "operator settings are missing from the catalog",
-                            option.location(),
-                        )?;
-                        continue;
-                    }
                     self.alter_flag(identity, boolean, option, &mut settings)?;
                 }
                 "commutator" | "negator" if modern => {
-                    if !settings.flags_and_links_known {
-                        self.reject(
-                            "operator settings are missing from the catalog",
-                            option.location(),
-                        )?;
-                        continue;
-                    }
                     self.alter_link(identity, boolean, option, &mut settings, updates)?;
                 }
                 "commutator" | "negator" | "hashes" | "merges" | "leftarg" | "rightarg"
@@ -204,7 +190,7 @@ impl<C: ParseContext> Declaration<'_, C> {
         } else {
             &mut settings.restriction
         };
-        *destination = Some(value);
+        *destination = value;
         Ok(())
     }
 
@@ -287,10 +273,7 @@ impl<C: ParseContext> Declaration<'_, C> {
             );
         };
         let Some(related_id) = self.context.operator_id(&related) else {
-            return self.reject(
-                "operator link requires an existing exact operator signature",
-                option.location(),
-            );
+            return AnalysisError::raise_unexpected_input("resolved ALTER OPERATOR peer has no ID");
         };
         let id = self
             .context
@@ -322,23 +305,17 @@ impl<C: ParseContext> Declaration<'_, C> {
             {
                 settings
             } else {
-                let settings = self
-                    .context
-                    .operator_links(&related)
-                    .cloned()
-                    .unwrap_or_default();
+                let Some(settings) = self.context.operator_links(&related).cloned() else {
+                    return AnalysisError::raise_unexpected_input(
+                        "resolved ALTER OPERATOR peer has no settings",
+                    );
+                };
                 updates.push((related_id, settings));
                 &mut updates.last_mut().expect("inserted update").1
             };
-            if !reciprocal.flags_and_links_known {
-                return self.reject(
-                    "referenced operator settings are missing from the catalog",
-                    option.location(),
-                );
-            }
-            *reciprocal = reciprocal.clone().with_reciprocal(commutator, id);
+            reciprocal.add_reciprocal(commutator, id);
         }
-        *settings = settings.clone().with_reciprocal(commutator, related_id);
+        settings.add_reciprocal(commutator, related_id);
         Ok(())
     }
 }
@@ -419,11 +396,11 @@ mod tests {
         assert_eq!(references.0, [FullName::with_schema("public", "op")]);
         let identity = statement.identity().expect("published operator");
         let identity = identity.clone();
-        let restriction = Some(Some(EstimatorSetting::written(&["rs".into()])));
-        let join = Some(Some(EstimatorSetting::written(&[
+        let restriction = Some(EstimatorSetting::written(&["rs".into()]));
+        let join = Some(EstimatorSetting::written(&[
             "Planner".into(),
             "JoinFn".into(),
-        ])));
+        ]));
         assert_eq!(statement.links().restriction, restriction);
         assert_eq!(statement.links().join, join);
 
@@ -460,7 +437,7 @@ mod tests {
         references.0.clear();
         statement.visit_references(&mut references)?;
         assert!(references.0.is_empty());
-        let join = Some(Some(EstimatorSetting::written(&["NewJoin".into()])));
+        let join = Some(EstimatorSetting::written(&["NewJoin".into()]));
         assert_eq!(statement.updates()[0].1.join, join);
 
         let context = applied.into_context();
@@ -469,7 +446,7 @@ mod tests {
                 .operator_links(&identity)
                 .expect("updated settings")
                 .restriction,
-            Some(None)
+            None
         );
         let applied = apply_ownership_sql(
             context,
@@ -479,11 +456,11 @@ mod tests {
         let settings = context.operator_links(&identity).expect("updated settings");
         assert_eq!(
             settings.restriction,
-            Some(Some(EstimatorSetting::written(&[
+            Some(EstimatorSetting::written(&[
                 "Database".into(),
                 "Planner".into(),
                 "NewRestrict".into(),
-            ])))
+            ]))
         );
         assert_eq!(settings.join, join);
         assert!(identity.result_type(&context).is_some());

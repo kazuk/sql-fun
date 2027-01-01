@@ -50,7 +50,9 @@ impl SchemaProject {
         }
         std::fs::write(
             builtin.join("binary_op.json"),
-            r#"{"+": [{"left":"int4", "right":"int4", "result":"int4", "strict":true}]}"#,
+            r#"{"+": [{"left":"int4", "right":"int4", "result":"int4", "strict":true,
+                    "settings":{"restriction":null,"join":null,"join_arity":null,
+                        "commutator":null,"negator":null,"hashes":false,"merges":false}}]}"#,
         )
         .unwrap();
         std::fs::write(

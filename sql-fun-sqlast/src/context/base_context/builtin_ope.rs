@@ -6,8 +6,8 @@ use crate::{
     },
     names::{FullName, OperatorName},
     sem::{
-        AnalysisError, BinaryOperatorDefinition, OperatorIdentity, OperatorLinks, TypeReference,
-        UnaryOperatorDefinition,
+        AnalysisError, BinaryOperatorDefinition, OperatorId, OperatorIdentity, OperatorLinks,
+        TypeReference, UnaryOperatorDefinition,
     },
 };
 use std::{collections::HashMap, path::Path};
@@ -31,15 +31,18 @@ struct UnaryOperatorTypeDecl {
 
 #[derive(serde::Deserialize)]
 struct OperatorSettingsDecl {
-    restriction: Option<String>,
-    join: Option<String>,
-    join_arity: Option<usize>,
+    #[serde(default, deserialize_with = "present_link")]
+    restriction: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_link")]
+    join: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_link")]
+    join_arity: Option<Option<usize>>,
     #[serde(default, deserialize_with = "present_link")]
     commutator: Option<Option<CommutatorName>>,
     #[serde(default, deserialize_with = "present_link")]
     negator: Option<Option<String>>,
-    hashes: bool,
-    merges: bool,
+    hashes: Option<bool>,
+    merges: Option<bool>,
 }
 
 #[derive(serde::Deserialize)]
@@ -72,41 +75,118 @@ impl OperatorSettingsDecl {
         left: Option<&TypeReference>,
         right: &TypeReference,
         ids: &OperatorIdentities,
-    ) -> OperatorLinks {
-        let function = |name: &str| FullName::with_schema("pg_catalog", name);
-        let commutator = match (self.commutator.as_ref(), left) {
-            (Some(Some(name)), Some(left)) => ids
-                .id(&OperatorIdentity::from_signature(
-                    name.operator_name(),
-                    Some(right.clone()),
-                    left.clone(),
-                ))
-                .map(Some),
-            (Some(None), _) => Some(None),
-            _ => None,
-        };
-        let negator = match self.negator.as_ref() {
-            Some(Some(name)) => ids
-                .id(&OperatorIdentity::builtin_signature(
-                    name,
-                    left.cloned(),
-                    right.clone(),
-                ))
-                .map(Some),
-            Some(None) => Some(None),
-            None => None,
-        };
-        OperatorLinks::new(
-            self.restriction.as_deref().map(|name| (function(name), 4)),
-            self.join
-                .as_deref()
-                .zip(self.join_arity)
-                .map(|(name, arity)| (function(name), arity)),
-            commutator,
-            negator,
+    ) -> Result<OperatorLinks, AnalysisError> {
+        let (
+            Some(commutator),
+            Some(negator),
+            Some(restriction),
+            Some(join),
+            Some(join_arity),
+            Some(hashes),
+            Some(merges),
+        ) = (
+            &self.commutator,
+            &self.negator,
+            &self.restriction,
+            &self.join,
+            self.join_arity,
             self.hashes,
             self.merges,
         )
+        else {
+            return AnalysisError::raise_unexpected_input("incomplete builtin operator settings");
+        };
+        let commutator = if let Some(name) = commutator {
+            let Some(left) = left else {
+                return AnalysisError::raise_unexpected_input(
+                    "unary builtin operator has a commutator",
+                );
+            };
+            Some(Self::bind(
+                ids,
+                OperatorIdentity::from_signature(
+                    name.operator_name(),
+                    Some(right.clone()),
+                    left.clone(),
+                ),
+            )?)
+        } else {
+            None
+        };
+        let negator = if let Some(name) = negator {
+            Some(Self::bind(
+                ids,
+                OperatorIdentity::builtin_signature(name, left.cloned(), right.clone()),
+            )?)
+        } else {
+            None
+        };
+        let function = |name: &str| FullName::with_schema("pg_catalog", name);
+        if join.is_some() != join_arity.is_some() {
+            return AnalysisError::raise_unexpected_input(
+                "inconsistent builtin operator join estimator",
+            );
+        }
+        Ok(OperatorLinks::new(
+            restriction.as_deref().map(|name| (function(name), 4)),
+            join.as_deref()
+                .zip(join_arity)
+                .map(|(name, arity)| (function(name), arity)),
+            commutator,
+            negator,
+            hashes,
+            merges,
+        ))
+    }
+
+    fn bind(
+        ids: &OperatorIdentities,
+        identity: OperatorIdentity,
+    ) -> Result<OperatorId, AnalysisError> {
+        if let Some(id) = ids.id(&identity) {
+            Ok(id)
+        } else {
+            AnalysisError::raise_unexpected_input(&format!(
+                "unbound builtin operator relationship: {identity:?}"
+            ))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        context::{
+            base_context::builtin_ope::OperatorSettingsDecl, operator_info::OperatorIdentities,
+        },
+        sem::TypeReference,
+    };
+
+    #[rstest::rstest]
+    #[case::missing_field("commutator", None, "incomplete builtin operator settings")]
+    #[case::unbound_commutator("commutator", Some("%%"), "unbound builtin operator relationship")]
+    #[case::unbound_negator("negator", Some("%%"), "unbound builtin operator relationship")]
+    fn rejects_invalid_builtin_settings(
+        #[case] field: &str,
+        #[case] target: Option<&str>,
+        #[case] message: &str,
+    ) {
+        let mut json = ::serde_json::json!({
+            "commutator": null, "negator": null, "restriction": null, "join": null,
+            "join_arity": null, "hashes": false, "merges": false
+        });
+        if let Some(target) = target {
+            json[field] = ::serde_json::json!(target);
+        } else {
+            json.as_object_mut().unwrap().remove(field);
+        }
+        let decl: OperatorSettingsDecl = ::serde_json::from_value(json).unwrap();
+        let result = std::panic::catch_unwind(|| {
+            let integer = TypeReference::from_master_type_name("int4");
+            decl.resolve(Some(&integer), &integer, &OperatorIdentities::default())
+        });
+        let panic = result.unwrap_err();
+        assert!(panic.downcast_ref::<String>().unwrap().contains(message));
     }
 }
 
@@ -144,13 +224,15 @@ impl PgBuiltinOperators {
                 let right = types.bind_signature_type(&overload.right);
                 let result = types.bind_signature_type(&overload.result);
                 let strict = overload.strict;
+                let Some(settings) = &overload.settings else {
+                    return AnalysisError::raise_unexpected_input(
+                        "missing builtin operator settings",
+                    );
+                };
+                let settings = settings.resolve(Some(&left), &right, ids)?;
                 overloads.push(
-                    BinaryOperatorDefinition::new(&left, &right, &result, strict).with_settings(
-                        overload
-                            .settings
-                            .as_ref()
-                            .map(|settings| settings.resolve(Some(&left), &right, ids)),
-                    ),
+                    BinaryOperatorDefinition::new(&left, &right, &result, strict)
+                        .with_settings(Some(settings)),
                 );
             }
             master.insert(
@@ -216,13 +298,15 @@ impl PgBuiltinOperators {
                 let input = types.bind_signature_type(&overload.input);
                 let result = types.bind_signature_type(&overload.result);
                 let strict = overload.strict;
+                let Some(settings) = &overload.settings else {
+                    return AnalysisError::raise_unexpected_input(
+                        "missing builtin operator settings",
+                    );
+                };
+                let settings = settings.resolve(None, &input, ids)?;
                 overloads.push(
-                    UnaryOperatorDefinition::new(&input, &result, strict).with_settings(
-                        overload
-                            .settings
-                            .as_ref()
-                            .map(|settings| settings.resolve(None, &input, ids)),
-                    ),
+                    UnaryOperatorDefinition::new(&input, &result, strict)
+                        .with_settings(Some(settings)),
                 );
             }
             master.insert(

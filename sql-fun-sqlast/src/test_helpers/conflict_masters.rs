@@ -31,7 +31,9 @@ fn empty_base(
     }
     std::fs::write(
         directory.join("binary_op.json"),
-        r#"{"+": [{"left":"int4", "right":"int4", "result":"int4", "strict":true}]}"#,
+        r#"{"+": [{"left":"int4", "right":"int4", "result":"int4", "strict":true,
+                    "settings":{"restriction":null,"join":null,"join_arity":null,
+                        "commutator":null,"negator":null,"hashes":false,"merges":false}}]}"#,
     )?;
     let args = ::sql_fun_core::SqlFunArgs::builder(&std::collections::HashMap::new())?
         .builtin_schema_dir(directory)

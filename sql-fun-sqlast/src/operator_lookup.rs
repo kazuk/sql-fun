@@ -73,13 +73,11 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         )
     }
 
-    /// Outer absence means the link is unavailable. Inner absence means no negator.
+    /// Read the current signature of the declaration's negator.
     #[must_use]
-    pub fn negator(&self, declaration: &OperatorIdentity) -> Option<Option<OperatorIdentity>> {
-        match self.0.operator_links(declaration)?.negator()? {
-            Some(id) => self.0.operator_by_id(*id).map(Some),
-            None => Some(None),
-        }
+    pub fn negator(&self, declaration: &OperatorIdentity) -> Option<OperatorIdentity> {
+        let id = self.0.operator_links(declaration)?.negator()?;
+        Some(self.0.operator_by_id(id).expect("negator has no binding"))
     }
 
     /// All search registrations in the effective catalog for this method.
@@ -106,14 +104,18 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         registrations
     }
 
-    /// Read the commutation fact for the resolved declaration.
-    /// An unavailable fact, a known absent link, and a comparison of an
-    /// existing link to the original declaration are distinct outcomes.
+    /// Whether the declaration refers to itself as its commutator.
     #[must_use]
-    pub fn self_commutation(&self, declaration: &OperatorIdentity) -> Option<Option<bool>> {
-        self.0
-            .operator_links(declaration)?
-            .self_commutation(self.0.operator_id(declaration)?)
+    pub fn self_commutation(&self, declaration: &OperatorIdentity) -> bool {
+        if let Some(links) = self.0.operator_links(declaration) {
+            let id = self
+                .0
+                .operator_id(declaration)
+                .expect("operator has no binding");
+            links.self_commutation(id)
+        } else {
+            false
+        }
     }
 
     /// Resolve exact PostgreSQL operand types through the effective search path.
@@ -188,14 +190,14 @@ mod test_search_registrations {
                     Some(vec![])
                 );
             }
-            assert_eq!(service.self_commutation(&operator), Some(Some(true)));
+            assert!(service.self_commutation(&operator));
         }
 
         let integer = PgBuiltInType::int4();
         let bigint = PgBuiltInType::int8();
         let equals = OperatorName::from_parts(Some("pg_catalog"), "=");
         let (cross_type, _) = service.exact(&equals, Some(&integer), &bigint).unwrap();
-        assert_eq!(service.self_commutation(&cross_type), Some(Some(false)));
+        assert!(!service.self_commutation(&cross_type));
         assert!(
             !service
                 .search_registrations(&cross_type, "btree")
@@ -216,10 +218,7 @@ mod test_search_registrations {
                 &integer,
             )
             .unwrap();
-        let negator = service
-            .negator(&unequal)
-            .flatten()
-            .expect("integer equality");
+        let negator = service.negator(&unequal).expect("integer equality");
         assert_eq!(negator, same_type);
         assert!(
             service
@@ -240,7 +239,7 @@ mod test_search_registrations {
             service.search_strategies(&less, &range_family),
             Some(vec![])
         );
-        assert_eq!(service.self_commutation(&less), Some(Some(false)));
+        assert!(!service.self_commutation(&less));
         assert_eq!(service.exclusion_capability("gist"), Some(true));
         assert_eq!(service.exclusion_capability("gin"), Some(false));
         assert_eq!(service.exclusion_capability("unknown_method"), None);
@@ -541,7 +540,6 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
             self.family_equality(&base, "hash", OperatorFamilyStrategy::HASH_EQUALITY)?
         };
         self.negator(&equality)
-            .flatten()
             .map(|identity| identity.bind_in(self.0))
     }
 

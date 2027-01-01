@@ -86,13 +86,10 @@ with `pg_catalog.noderole`. Each comparison reports
 
 ### Citus Columnar
 
-With Citus v14.0.0, the default SQL version `14.0-1`, and the PostgreSQL 18
-catalog, the extensions-level check returns `n` of type `pg_catalog.int4`.
-The unchanged script creates its tables under `columnar` after setting the
-search path. The grant and revoke statements resolve their targets, and the
-`columnar.options`, `columnar.stripe`, `columnar.chunk_group` and
-`columnar.chunk` views resolve against the renamed `columnar_internal` schema
-([#1936](https://github.com/kazuk/sql-fun/issues/1936)).
+Citus Columnar v14.0.0 initializes with the default SQL version `14.0-1`
+and the PostgreSQL 18 catalog. The extensions-level check returns `n` of
+type `pg_catalog.int4`.
+
 Initialization still reports [opaque_do_body](../diagnostics/opaque_do_body.md)
 for two `DO` blocks. Their effects are outside static analysis.
 

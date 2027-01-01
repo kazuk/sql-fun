@@ -613,11 +613,6 @@ where
     /// Replace the search path for this parse context without updating its base.
     fn set_search_path(&mut self, search_path: &[SchemaName]);
 
-    /// Store a path and its origin, including when restoring a saved path.
-    fn store_search_path(&mut self, search_path: &[SchemaName], _from_sql: bool) {
-        self.set_search_path(search_path);
-    }
-
     /// Update location for the current statement.
     fn set_statement_span(&mut self, statement_span: StringSpan);
 
@@ -707,7 +702,7 @@ where
 
     /// The default namespace for an unqualified declaration.
     fn default_creation_schema(&self) -> Option<SchemaName> {
-        if self.search_path_from_sql() {
+        if self.dialect() == Dialect::postgres() {
             postgres_creation_schema(self, None)
         } else {
             self.get_default_schema()
@@ -806,7 +801,7 @@ where
             // Each argument is one name, even when it contains commas.
             // Keep missing names so later CREATE SCHEMA statements can activate them.
             let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
-            self.store_search_path(&path, true);
+            self.set_search_path(&path);
         }
         self
     }

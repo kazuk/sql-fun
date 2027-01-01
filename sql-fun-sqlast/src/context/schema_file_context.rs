@@ -238,7 +238,6 @@ pub(super) struct SchemaCatalog {
     args: SqlFunArgs,
     metadata: ::sql_fun_core::SqlFunMetadata,
     search_path: Vec<SchemaName>,
-    search_path_from_sql: bool,
     types: TypeMap,
     generated_arrays: GeneratedArrayNames,
     tables: TableDefinitionCollection,
@@ -365,7 +364,6 @@ impl SchemaCatalog {
             args: args.clone(),
             metadata: metadata.clone(),
             search_path: base.get_search_path().to_vec(),
-            search_path_from_sql: base.search_path_from_sql(),
             sql_source_file,
             types: TypeMap::new(base),
             generated_arrays: Default::default(),
@@ -943,10 +941,6 @@ mod test_operator_layers {
 }
 
 impl SearchPathRead for SchemaCatalog {
-    fn search_path_from_sql(&self) -> bool {
-        self.search_path_from_sql
-    }
-
     fn get_default_schema(&self) -> Option<SchemaName> {
         self.search_path.first().cloned()
     }
@@ -2960,12 +2954,7 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn set_search_path(&mut self, search_path: &[SchemaName]) {
-        self.store_search_path(search_path, false);
-    }
-
-    fn store_search_path(&mut self, search_path: &[SchemaName], from_sql: bool) {
         self.inner.catalog.search_path = search_path.to_vec();
-        self.inner.catalog.search_path_from_sql = from_sql;
     }
 
     fn set_statement_span(&mut self, statement_span: StringSpan) {

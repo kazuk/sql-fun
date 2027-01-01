@@ -7,5 +7,5 @@ version = "17"
 engine = "PostgreSQL"
 dialect = "postgres"
 version = "18"
-search_path = ["analytics"]
+search_path = ["analytics", "public"]
 connector = "selected-connector"

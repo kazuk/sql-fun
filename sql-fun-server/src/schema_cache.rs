@@ -11,14 +11,13 @@ use crate::file_hash_cache::ReadToken;
 
 use crate::{cache::Cache, file_hash_cache::FileHashCache};
 use ::sql_fun_core::{
-    ExtensionScript, Hasher, PostgresEngineVersion, ScheduledExtensionScript, SqlDialect,
-    SqlFunArgs, SqlFunMetadata,
+    Hasher, PostgresEngineVersion, ScheduledExtensionScript, SqlDialect, SqlFunArgs, SqlFunMetadata,
 };
 use ::sql_fun_sqlast::{
     ParseDumpFileError, PostgresDialect, SqlFileSnapshot,
-    context::{BaseContext, FrozenBaseContext, SearchPathRead},
+    context::{BaseContext, FrozenBaseContext},
     names::SchemaName,
-    sem::AnalysisProblem,
+    sem::{AnalysisProblem, postgres_schema_exists},
 };
 use std::{
     collections::HashMap,
@@ -336,6 +335,7 @@ impl SchemaSelection {
 pub struct InitializedSchema {
     key: SchemaContextKey,
     actual_hash: Option<String>,
+    search_path: Vec<SchemaName>,
     analysis: Arc<CachedSchemaAnalysis>,
 }
 
@@ -363,6 +363,10 @@ impl InitializedSchema {
     pub fn base_context(&self) -> &FrozenBaseContext {
         &self.analysis.base
     }
+    pub(crate) fn search_path(&self) -> &[SchemaName] {
+        &self.search_path
+    }
+
     /// Successful shared analysis retained independently of the service.
     #[must_use]
     pub fn analysis(&self) -> &CachedSchemaAnalysis {
@@ -454,9 +458,14 @@ impl SchemaCacheService {
             &selection.search_path,
             selection.roles.as_ref(),
         )?;
+        let search_path: Vec<_> = selection
+            .search_path
+            .iter()
+            .map(|name| SchemaName::from(name))
+            .collect();
         let mut layer = self.selected_root(selection).await?;
         if !selection.level.includes_default() {
-            return Self::prefix(layer);
+            return Self::prefix(layer, search_path);
         }
         let builtin_sql = selection
             .version
@@ -474,13 +483,13 @@ impl SchemaCacheService {
             .await?;
         Self::successful(&layer.outcome)?;
         if !selection.level.includes_extensions() {
-            return Self::prefix(layer);
+            return Self::prefix(layer, search_path);
         }
         layer = self
             .load_extensions(layer, selection, &args, &metadata)
             .await?;
         if !selection.level.includes_project() {
-            return Self::prefix(layer);
+            return Self::prefix(layer, search_path);
         }
         let metadata = if let Some(database) = selection.database_name.as_deref() {
             Self::schema_metadata(
@@ -518,6 +527,7 @@ impl SchemaCacheService {
         Ok(InitializedSchema {
             key: layer.key,
             actual_hash: Some(actual_hash),
+            search_path,
             analysis,
         })
     }
@@ -547,11 +557,15 @@ impl SchemaCacheService {
             .await
     }
 
-    fn prefix(layer: LoadedLayer) -> Result<InitializedSchema, SchemaLoadError> {
+    fn prefix(
+        layer: LoadedLayer,
+        search_path: Vec<SchemaName>,
+    ) -> Result<InitializedSchema, SchemaLoadError> {
         let analysis = Arc::clone(Self::successful(&layer.outcome)?);
         Ok(InitializedSchema {
             key: layer.key,
             actual_hash: None,
+            search_path,
             analysis,
         })
     }
@@ -667,19 +681,22 @@ impl SchemaCacheService {
         let mut extension_schemas = HashMap::new();
         for step in &selection.extension_scripts {
             let script = step.script();
-            let default_schema = Self::successful(&layer.outcome)?.base.get_default_schema();
-            let schema = if step.is_installation() {
-                match script.settings().schema() {
-                    Some(schema) => Some(schema),
-                    None => default_schema.as_ref().map(SchemaName::as_str),
-                }
-            } else {
+            let schema = if !step.is_installation() {
                 extension_schemas.get(script.name()).map(String::as_str)
+            } else if let Some(schema) = script.settings().schema() {
+                Some(schema)
+            } else {
+                let base = &Self::successful(&layer.outcome)?.base;
+                selection
+                    .search_path
+                    .iter()
+                    .map(String::as_str)
+                    .find(|name| postgres_schema_exists(base, name))
             };
             layer = self
                 .load_extension(
                     &layer,
-                    script,
+                    step,
                     &selection.extension_install_owner,
                     schema,
                     &extension_schemas,
@@ -699,12 +716,15 @@ impl SchemaCacheService {
     async fn load_extension(
         &self,
         parent: &LoadedLayer,
-        script: &ExtensionScript,
+        step: &ScheduledExtensionScript,
         owner: &str,
         schema: Option<&str>,
         required_schemas: &HashMap<String, String>,
         (args, metadata): (&SqlFunArgs, &SqlFunMetadata),
     ) -> Result<LoadedLayer, SchemaLoadError> {
+        let script = step.script();
+        let create_installation_schema =
+            step.is_installation() && script.settings().schema().is_some();
         let path = ::tokio::fs::canonicalize(script.path())
             .await
             .map_err(|error| SchemaLoadError::source(&error))?;
@@ -736,6 +756,11 @@ impl SchemaCacheService {
         hasher.append_str("extension");
         hasher.append_str(script.name());
         hasher.append_str(&::serde_json::to_string(&schema).expect("schema serialization"));
+        hasher.append_str(if create_installation_schema {
+            "create-schema"
+        } else {
+            "existing-schema"
+        });
         hasher.append_str(snapshot.content_hash());
         hasher.append_str(
             &::serde_json::to_string(script.settings().requires()).expect("requires serialization"),
@@ -772,6 +797,7 @@ impl SchemaCacheService {
                 &metadata,
                 &search_path,
                 (&extension, schema.as_deref(), &requires),
+                create_installation_schema,
             );
             let outcome = Self::outcome(parsed, &path, &base.diagnostics)?;
             let outcome = layers.publish(&key, &outcome);

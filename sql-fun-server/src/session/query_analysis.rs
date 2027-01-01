@@ -810,6 +810,7 @@ fn analyze(
     let base = schema.base_context();
     let dialect = Dialect::from(base.metadata());
     let mut context = request_context(source, schema, base, lint_configuration);
+    context.set_search_path(schema.search_path());
     let fail = |stage: QueryAnalysisStage, message: &str| {
         vec![QueryResult::failure(
             stage,

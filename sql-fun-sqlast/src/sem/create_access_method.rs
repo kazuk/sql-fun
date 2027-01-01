@@ -160,6 +160,7 @@ mod test_analyze_and_apply {
             input.metadata(),
             &[SchemaName::from("public")],
             ("bloom", Some("public"), &[]),
+            false,
         )?;
         assert!(parsed.problems().is_empty());
         let method = parsed.base_context().access_method("bloom").unwrap();

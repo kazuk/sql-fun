@@ -607,6 +607,7 @@ mod tests {
     // Commit ff1dd9dc363baf02952f1ca843be03ac6873b396 removed the timed-out CREATE TABLE case.
     #[case(r#"create type user_kind as enum('member', 'guest')"#)]
     #[case(r#"CREATE TYPE compfoo AS (f1 int, f2 text)"#)]
+    // Timed-out CREATE EXTENSION case was removed in 7478fcdb18d7be808cc336fd2cbbcf420c087f23.
     #[case(
         r#"CREATE FUNCTION hstore_subscript_handler(internal)
 RETURNS internal

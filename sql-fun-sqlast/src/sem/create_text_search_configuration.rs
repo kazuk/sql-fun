@@ -228,9 +228,8 @@ mod tests {
         let Some(ConfigurationSource::Copy(copy)) = statement.source() else {
             panic!("expected COPY")
         };
-        assert_eq!(copy.requested(), ["public", source]);
         assert_eq!(
-            copy.resolution(),
+            *copy,
             if source == "original" {
                 Ok(original)
             } else {
@@ -334,50 +333,10 @@ impl TextSearchConfigurationId {
 /// Declaration-time input, independent of the resulting catalog entry.
 #[derive(Clone, Debug)]
 pub enum ConfigurationSource {
-    /// Requested PARSER source and its completed lookup.
-    Parser(ConfigurationParser),
-    /// Requested COPY source and its completed lookup.
-    Copy(ConfigurationCopy),
-}
-
-/// A PARSER request, including unsuccessful lookups.
-#[derive(Clone, Debug)]
-pub struct ConfigurationParser {
-    requested: Vec<String>,
-    resolution: Result<TextSearchParserId, TextSearchConfigurationFailure>,
-}
-
-impl ConfigurationParser {
-    /// Supplied identifier components.
-    pub fn requested(&self) -> &[String] {
-        &self.requested
-    }
-
-    /// Parser selected during analysis or the lookup failure.
-    pub const fn resolution(&self) -> Result<TextSearchParserId, TextSearchConfigurationFailure> {
-        self.resolution
-    }
-}
-
-/// A COPY request, including unsuccessful lookups.
-#[derive(Clone, Debug)]
-pub struct ConfigurationCopy {
-    requested: Vec<String>,
-    resolution: Result<TextSearchConfigurationId, TextSearchConfigurationFailure>,
-}
-
-impl ConfigurationCopy {
-    /// Supplied identifier components.
-    pub fn requested(&self) -> &[String] {
-        &self.requested
-    }
-
-    /// Publication selected during analysis or the lookup failure.
-    pub const fn resolution(
-        &self,
-    ) -> Result<TextSearchConfigurationId, TextSearchConfigurationFailure> {
-        self.resolution
-    }
+    /// Resolved parser ID or lookup failure.
+    Parser(Result<TextSearchParserId, TextSearchConfigurationFailure>),
+    /// Resolved source configuration ID or lookup failure.
+    Copy(Result<TextSearchConfigurationId, TextSearchConfigurationFailure>),
 }
 
 fn analyze_sources(
@@ -391,13 +350,13 @@ fn analyze_sources(
     let mut sources = Vec::new();
     let mut first_error = None;
     for option in syntax.options() {
-        let Some(parts) = identifier(option) else {
+        let Some(name) = source_name(option, context) else {
             first_error.get_or_insert_with(|| invalid_source(option.location()));
             continue;
         };
         let (source, resolved) = match option.key() {
-            "parser" => analyze_parser_source(parts, option.location(), context),
-            "copy" => analyze_copy_source(parts, option.location(), context),
+            "parser" => analyze_parser_source(name, option.location(), context),
+            "copy" => analyze_copy_source(name, option.location(), context),
             _ => {
                 first_error.get_or_insert_with(|| invalid_source(option.location()));
                 continue;
@@ -431,11 +390,11 @@ type ConfigurationInput = (TextSearchParserId, MappingState);
 type AnalyzedSource = (ConfigurationSource, Result<ConfigurationInput, Rejection>);
 
 fn analyze_parser_source(
-    requested: &[String],
+    name: Result<FullName, Rejection>,
     location: Option<StringSpan>,
     context: &impl ParseContext,
 ) -> AnalyzedSource {
-    let parser = resolve_source(requested, location, context, "text search parser", |name| {
+    let parser = resolve_source(name, location, context, "text search parser", |name| {
         context.text_search_parser(name)
     });
     let resolution = parser
@@ -443,21 +402,18 @@ fn analyze_parser_source(
         .map(|parser| parser.id())
         .map_err(|error| error.0);
     (
-        ConfigurationSource::Parser(ConfigurationParser {
-            requested: requested.to_vec(),
-            resolution,
-        }),
+        ConfigurationSource::Parser(resolution),
         parser.map(|parser| (parser.id(), MappingState::default())),
     )
 }
 
 fn analyze_copy_source(
-    requested: &[String],
+    name: Result<FullName, Rejection>,
     location: Option<StringSpan>,
     context: &impl ParseContext,
 ) -> AnalyzedSource {
     let source = resolve_source(
-        requested,
+        name,
         location,
         context,
         "text search configuration",
@@ -468,10 +424,7 @@ fn analyze_copy_source(
         .map(|source| source.id())
         .map_err(|error| error.0);
     (
-        ConfigurationSource::Copy(ConfigurationCopy {
-            requested: requested.to_vec(),
-            resolution,
-        }),
+        ConfigurationSource::Copy(resolution),
         source.map(|source| (source.parser(), source.mappings().clone())),
     )
 }
@@ -481,31 +434,38 @@ fn invalid_source(location: Option<StringSpan>) -> Rejection {
         .problem("specify PARSER or COPY, without mixing them", location)
 }
 
-fn identifier(option: &DeclarationOption) -> Option<&[String]> {
+fn source_name(
+    option: &DeclarationOption,
+    context: &impl ParseContext,
+) -> Option<Result<FullName, Rejection>> {
     if option.is_array() {
         return None;
     }
     match option.value()? {
-        DeclarationOptionValue::Name(name) => Some(name.parts()),
-        DeclarationOptionValue::Literal(Literal::String(name)) => Some(std::slice::from_ref(name)),
+        DeclarationOptionValue::Name(name) => {
+            Some(postgres_local_name(name.parts(), context).map_err(|error| {
+                TextSearchConfigurationFailure::from_name_error(
+                    &error,
+                    TextSearchConfigurationFailure::InvalidName,
+                )
+                .problem(error.to_string(), option.location())
+            }))
+        }
+        DeclarationOptionValue::Literal(Literal::String(name)) => {
+            Some(Ok(FullName::from_local_name(name)))
+        }
         _ => None,
     }
 }
 
 fn resolve_source<T>(
-    parts: &[String],
+    name: Result<FullName, Rejection>,
     location: Option<StringSpan>,
     context: &impl ParseContext,
     kind: &str,
     getter: impl Fn(&FullName) -> Option<T>,
 ) -> Result<T, Rejection> {
-    let name = postgres_local_name(parts, context).map_err(|error| {
-        TextSearchConfigurationFailure::from_name_error(
-            &error,
-            TextSearchConfigurationFailure::InvalidName,
-        )
-        .problem(error.to_string(), location)
-    })?;
+    let name = name?;
     expand_search_path_inst(context, &name, getter).ok_or_else(|| {
         TextSearchConfigurationFailure::SourceNotFound
             .problem(format!("{kind} {name} does not exist"), location)

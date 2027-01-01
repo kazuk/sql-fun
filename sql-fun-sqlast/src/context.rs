@@ -146,7 +146,7 @@ use crate::{
         LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
         ParameterResolution, PreparedTableCreation, RenameSchema, Role, RoleMembershipDeclaration,
         SamplingMethodLookup, SearchPathAssignment, SearchPathValue, SelectStatement,
-        SemScalarExpr, VariableSet, postgres_creation_schema, problem::CreationProblem,
+        SemScalarExpr, VariableSet, problem::CreationProblem,
     },
 };
 
@@ -700,19 +700,10 @@ where
     /// apply `comment` statement to current schema
     fn apply_comment(self, comment: &Comment) -> Result<Self, AnalysisError>;
 
-    /// The default namespace for an unqualified declaration.
-    fn default_creation_schema(&self) -> Option<SchemaName> {
-        if self.dialect() == Dialect::postgres() {
-            postgres_creation_schema(self, None)
-        } else {
-            self.get_default_schema()
-        }
-    }
-
     /// apply default schema when name not specify schema
     fn apply_default_schema(&self, name: &FullName) -> Result<FullName, AnalysisError> {
         let name = if name.schema().is_none() {
-            let Some(schema) = self.default_creation_schema() else {
+            let Some(schema) = self.get_default_schema() else {
                 AnalysisError::raise_unexpected_none("context.get_default_schema")?
             };
             name.clone().set_schema(schema)
@@ -799,7 +790,6 @@ where
             && !names.iter().any(|name| name == "$user")
         {
             // Each argument is one name, even when it contains commas.
-            // Keep missing names so later CREATE SCHEMA statements can activate them.
             let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
             self.set_search_path(&path);
         }

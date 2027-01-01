@@ -11,13 +11,14 @@ use crate::file_hash_cache::ReadToken;
 
 use crate::{cache::Cache, file_hash_cache::FileHashCache};
 use ::sql_fun_core::{
-    Hasher, PostgresEngineVersion, ScheduledExtensionScript, SqlDialect, SqlFunArgs, SqlFunMetadata,
+    ExtensionScript, Hasher, PostgresEngineVersion, ScheduledExtensionScript, SqlDialect,
+    SqlFunArgs, SqlFunMetadata,
 };
 use ::sql_fun_sqlast::{
     ParseDumpFileError, PostgresDialect, SqlFileSnapshot,
-    context::{BaseContext, FrozenBaseContext},
+    context::{BaseContext, FrozenBaseContext, SearchPathRead},
     names::SchemaName,
-    sem::{AnalysisProblem, postgres_schema_exists},
+    sem::AnalysisProblem,
 };
 use std::{
     collections::HashMap,
@@ -467,6 +468,7 @@ impl SchemaCacheService {
         if !selection.level.includes_default() {
             return Self::prefix(layer, search_path);
         }
+        let default_extension_schema = Self::successful(&layer.outcome)?.base.get_default_schema();
         let builtin_sql = selection
             .version
             .definition_base_path(&self.home)
@@ -486,7 +488,13 @@ impl SchemaCacheService {
             return Self::prefix(layer, search_path);
         }
         layer = self
-            .load_extensions(layer, selection, &args, &metadata)
+            .load_extensions(
+                layer,
+                selection,
+                &args,
+                &metadata,
+                default_extension_schema.as_ref(),
+            )
             .await?;
         if !selection.level.includes_project() {
             return Self::prefix(layer, search_path);
@@ -664,6 +672,7 @@ impl SchemaCacheService {
         selection: &SchemaSelection,
         args: &SqlFunArgs,
         metadata: &SqlFunMetadata,
+        default_schema: Option<&SchemaName>,
     ) -> Result<LoadedLayer, SchemaLoadError> {
         for extension in &selection.extensions {
             layer = self
@@ -681,22 +690,18 @@ impl SchemaCacheService {
         let mut extension_schemas = HashMap::new();
         for step in &selection.extension_scripts {
             let script = step.script();
-            let schema = if !step.is_installation() {
-                extension_schemas.get(script.name()).map(String::as_str)
-            } else if let Some(schema) = script.settings().schema() {
-                Some(schema)
+            let schema = if step.is_installation() {
+                match script.settings().schema() {
+                    Some(schema) => Some(schema),
+                    None => default_schema.map(SchemaName::as_str),
+                }
             } else {
-                let base = &Self::successful(&layer.outcome)?.base;
-                selection
-                    .search_path
-                    .iter()
-                    .map(String::as_str)
-                    .find(|name| postgres_schema_exists(base, name))
+                extension_schemas.get(script.name()).map(String::as_str)
             };
             layer = self
                 .load_extension(
                     &layer,
-                    step,
+                    script,
                     &selection.extension_install_owner,
                     schema,
                     &extension_schemas,
@@ -716,15 +721,12 @@ impl SchemaCacheService {
     async fn load_extension(
         &self,
         parent: &LoadedLayer,
-        step: &ScheduledExtensionScript,
+        script: &ExtensionScript,
         owner: &str,
         schema: Option<&str>,
         required_schemas: &HashMap<String, String>,
         (args, metadata): (&SqlFunArgs, &SqlFunMetadata),
     ) -> Result<LoadedLayer, SchemaLoadError> {
-        let script = step.script();
-        let create_installation_schema =
-            step.is_installation() && script.settings().schema().is_some();
         let path = ::tokio::fs::canonicalize(script.path())
             .await
             .map_err(|error| SchemaLoadError::source(&error))?;
@@ -756,11 +758,6 @@ impl SchemaCacheService {
         hasher.append_str("extension");
         hasher.append_str(script.name());
         hasher.append_str(&::serde_json::to_string(&schema).expect("schema serialization"));
-        hasher.append_str(if create_installation_schema {
-            "create-schema"
-        } else {
-            "existing-schema"
-        });
         hasher.append_str(snapshot.content_hash());
         hasher.append_str(
             &::serde_json::to_string(script.settings().requires()).expect("requires serialization"),
@@ -797,7 +794,6 @@ impl SchemaCacheService {
                 &metadata,
                 &search_path,
                 (&extension, schema.as_deref(), &requires),
-                create_installation_schema,
             );
             let outcome = Self::outcome(parsed, &path, &base.diagnostics)?;
             let outcome = layers.publish(&key, &outcome);

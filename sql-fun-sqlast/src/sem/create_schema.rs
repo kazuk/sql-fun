@@ -98,11 +98,6 @@ impl CreateSchema {
         } else {
             None
         };
-        let mut schema = Self::new(ast.name(), &[]).with_if_not_exists(ast.if_not_exists());
-        if let Some(owner) = owner {
-            schema.change_owner(&owner);
-        }
-        let mut context = context.apply_create_schema(&schema)?;
         let previous_path = context.get_search_path().to_vec();
         let mut schema_path = vec![crate::names::SchemaName::from(ast.name().as_str())];
         for schema in &previous_path {
@@ -111,12 +106,18 @@ impl CreateSchema {
             }
         }
         context.set_search_path(&schema_path);
+        let mut elements = Vec::new();
         for element in ast.elements() {
             let (element, next) = SemAst::apply_ast_node(element, context, cache)?.into_parts();
             context = next;
-            schema.elements.push(element);
+            elements.push(element);
         }
         context.set_search_path(&previous_path);
+        let mut schema = Self::new(ast.name(), &elements).with_if_not_exists(ast.if_not_exists());
+        if let Some(owner) = owner {
+            schema.change_owner(&owner);
+        }
+        let context = context.apply_create_schema(&schema)?;
         Ok(AstAndContextPair::new(
             SemAst::create_schema(&schema),
             context,

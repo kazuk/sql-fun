@@ -29,11 +29,6 @@ without `.control`. To request a particular SQL version, add `version` to
 the entry. Otherwise sql-fun uses the control file's `default_version`,
 which can differ from the release number.
 
-A schema named by the control file is created in the analysis catalog if
-needed at installation. Otherwise installation uses the first existing
-schema in the datasource search path. An update starts in the registered
-installation schema.
-
 Run [`analyze --schema-level extensions`](../cli/analyze.md#schema-loading)
 with that datasource. Start with `SELECT 1` to check initialization, then
 check the inferred result types and diagnostics for queries that use the

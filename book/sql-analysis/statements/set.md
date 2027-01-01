@@ -24,8 +24,6 @@ the same analysis environment.
 SET search_path TO public, callbacks, pg_catalog;
 ```
 
-Unqualified declarations use the first existing schema in the path.
-A schema that does not yet exist can take effect after it is created.
 Builtin initialization, each extension script, and project loading use
 their own analysis paths. Application queries start with the datasource
 search path.

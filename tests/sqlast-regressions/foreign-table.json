@@ -83,6 +83,54 @@
     }
   },
   {
+    "name": "local-check-matches-inherited",
+    "sql": "SELECT i FROM locally_merged",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "i",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "local-check-conflicts-with-inherited",
+    "sql": "CREATE FOREIGN TABLE bad (CONSTRAINT positive CHECK (i > 1)) INHERITS (p) SERVER srv",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate-local-check-matches-inherited",
+    "sql": "CREATE FOREIGN TABLE bad (CONSTRAINT positive CHECK (i > 0), CONSTRAINT positive CHECK (i > 0)) INHERITS (p) SERVER srv",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "local-no-inherit-check-conflicts-with-inherited",
+    "sql": "CREATE FOREIGN TABLE bad (CONSTRAINT positive CHECK (i > 0) NO INHERIT) INHERITS (p) SERVER srv",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
     "name": "conflicting-check",
     "sql": "CREATE FOREIGN TABLE bad () INHERITS (p, incompatible) SERVER srv",
     "expected": {

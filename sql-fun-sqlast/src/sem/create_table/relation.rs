@@ -282,6 +282,7 @@ impl<C: ParseContext> SemanticVisitor for PartitionExpression<'_, C> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InheritedDeclarations {
     columns: HashSet<ColumnName>,
+    // A CHECK with no local declaration, eligible for removal with its last parent.
     checks: HashSet<ConstraintName>,
     required: HashSet<ColumnName>,
 }

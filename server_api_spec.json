@@ -3992,19 +3992,6 @@
                     "Dependency"
                   ],
                   "additionalProperties": false
-                },
-                {
-                  "description": "A registered object in the DROP FOREIGN DATA WRAPPER plan cannot be removed.",
-                  "type": "object",
-                  "properties": {
-                    "UnsupportedRemoval": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "UnsupportedRemoval"
-                  ],
-                  "additionalProperties": false
                 }
               ]
             },
@@ -19339,19 +19326,6 @@
                     "Dependency"
                   ],
                   "additionalProperties": false
-                },
-                {
-                  "description": "A registered object in the DROP FOREIGN DATA WRAPPER plan cannot be removed.",
-                  "type": "object",
-                  "properties": {
-                    "UnsupportedRemoval": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "UnsupportedRemoval"
-                  ],
-                  "additionalProperties": false
                 }
               ]
             },
@@ -26849,19 +26823,6 @@
                   },
                   "required": [
                     "Dependency"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "A registered object in the DROP FOREIGN DATA WRAPPER plan cannot be removed.",
-                  "type": "object",
-                  "properties": {
-                    "UnsupportedRemoval": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "UnsupportedRemoval"
                   ],
                   "additionalProperties": false
                 }

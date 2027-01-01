@@ -3308,14 +3308,6 @@ impl SchemaFileContext {
                 "cascade requires an unsupported catalog removal",
             );
         }
-        self.apply_validated_dependency_removals(removals, source)
-    }
-
-    pub(in crate::context) fn apply_validated_dependency_removals(
-        &mut self,
-        removals: &[DependencyRegistration],
-        source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
         let source = source.with_dependents(removals);
         let mut removed_inline_checks = std::collections::HashSet::new();
         for edge in removals {

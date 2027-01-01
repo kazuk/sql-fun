@@ -6,6 +6,8 @@ CREATE TABLE p(i int CONSTRAINT positive CHECK (i > 0));
 CREATE TABLE q(i int CONSTRAINT positive CHECK (i > 0));
 CREATE TABLE incompatible(i int CONSTRAINT positive CHECK (i > 1));
 CREATE FOREIGN TABLE merged () INHERITS (p, q) SERVER srv;
+CREATE FOREIGN TABLE locally_merged (CONSTRAINT positive CHECK (i > 0))
+  INHERITS (p) SERVER srv;
 CREATE FOREIGN TABLE altered_remote (obsolete integer, id integer) SERVER srv;
 ALTER FOREIGN TABLE altered_remote DROP COLUMN obsolete, ADD COLUMN label text, OPTIONS (ADD source 'first');
 ALTER FOREIGN TABLE altered_remote RENAME COLUMN label TO title;

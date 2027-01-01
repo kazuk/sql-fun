@@ -708,6 +708,56 @@ mod tests {
     }
 
     #[test]
+    fn merged_foreign_check_survives_last_parent_drop() -> testresult::TestResult {
+        use crate::sem::{ColumnReferenceExpr, SemScalarExpr};
+
+        let context = foreign_schema(
+            "CREATE TABLE p(a int);
+             ALTER TABLE p ADD CONSTRAINT k CHECK (a IS NOT NULL) NOT VALID;
+             CREATE TABLE q(a int, CONSTRAINT k CHECK (a IS NOT NULL));
+             CREATE FOREIGN TABLE local_child(CONSTRAINT k CHECK (a IS NOT NULL))
+                 INHERITS (p, q) SERVER srv;
+             CREATE FOREIGN TABLE inherited_child() INHERITS (p, q) SERVER srv;",
+        )?;
+        let local = name("local_child");
+        let inherited = name("inherited_child");
+        let child = context.foreign_table(&local).unwrap();
+        let id = child.id();
+        let [check] = child.checks() else {
+            panic!("expected one merged CHECK");
+        };
+        assert!(check.validated());
+        let SemScalarExpr::NullTest(predicate) = check.expression() else {
+            panic!("expected a null test");
+        };
+        assert!(matches!(
+            predicate.argument(),
+            SemScalarExpr::ColumnRef(ColumnReferenceExpr::ForeignColumn(table, _)) if *table == id
+        ));
+        assert_eq!(context.foreign_table(&inherited).unwrap().checks().len(), 1);
+
+        let context =
+            apply_ownership_sql(context, "ALTER TABLE p DROP CONSTRAINT k")?.into_context();
+        assert_eq!(context.foreign_table(&local).unwrap().checks().len(), 1);
+        assert_eq!(context.foreign_table(&inherited).unwrap().checks().len(), 1);
+
+        let context =
+            apply_ownership_sql(context, "ALTER TABLE q DROP CONSTRAINT k")?.into_context();
+        let [check] = context.foreign_table(&local).unwrap().checks() else {
+            panic!("expected the local CHECK to remain");
+        };
+        assert_eq!(check.name(), "k");
+        assert!(
+            context
+                .foreign_table(&inherited)
+                .unwrap()
+                .checks()
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn foreign_only_not_null_remains_local() -> testresult::TestResult {
         use crate::{
             context::{BaseParseContext, ForeignTableInfoRead, SchemaFileContext},

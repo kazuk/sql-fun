@@ -232,9 +232,8 @@ pub use self::{
     },
     create_table_as::CreateTableAs,
     create_text_search_configuration::{
-        ConfigurationCopy, ConfigurationParser, ConfigurationSource, CreateTextSearchConfiguration,
-        TextSearchConfigurationDefinition, TextSearchConfigurationFailure,
-        TextSearchConfigurationId,
+        ConfigurationSource, CreateTextSearchConfiguration, TextSearchConfigurationDefinition,
+        TextSearchConfigurationFailure, TextSearchConfigurationId,
     },
     create_text_search_dictionary::{
         CreateTextSearchDictionary, TextSearchDictionaryDefinition, TextSearchDictionaryFailure,

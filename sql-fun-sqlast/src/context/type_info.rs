@@ -1,4 +1,5 @@
 pub(in crate::context) use crate::context::schema_file_context::layered_map::type_catalog::TypeMap;
+use crate::sem::TypeKind;
 
 use crate::{
     catalog_objects::Type,
@@ -179,6 +180,15 @@ pub(super) fn type_reference_definition<'a>(
         TypeReference::Unresolved(_) => context.get_type(reference.full_name()?),
         TypeReference::Failed(_) | TypeReference::Dynamic(_) => None,
     }
+}
+
+pub(crate) fn is_catalog_enum(context: &impl BaseParseContext, reference: &TypeReference) -> bool {
+    reference.is_array() == Some(false)
+        && reference
+            .type_definition()
+            .map(|definition| definition.kind())
+            .or_else(|| type_reference_definition(context, reference).map(Type::kind))
+            == Some(TypeKind::Enum)
 }
 
 pub(super) fn composite_member_base<'a>(

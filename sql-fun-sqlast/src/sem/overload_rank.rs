@@ -1,6 +1,6 @@
 use crate::{
     context::ParseContext,
-    sem::{CastContext, CommonType, PgBuiltInType, TypeReference},
+    sem::{CastContext, TypeReference},
 };
 
 /// Compare exact-match counts before considering preferred conversions.
@@ -110,40 +110,37 @@ impl std::ops::Add for OverloadRank {
     }
 }
 
-pub(crate) fn declared_category(
-    context: &impl ParseContext,
-    target: &TypeReference,
-) -> Option<(char, bool)> {
-    if target.same_catalog_type(&PgBuiltInType::text(), context) {
-        Some(('S', true))
-    } else {
-        CommonType::category(context, target).ok()
-    }
+/// The category and preferred-type filter for a single unknown argument.
+pub(crate) struct UnknownArgumentPreference {
+    category: char,
+    preferred: bool,
 }
 
-pub(crate) fn filter_unknown_position(
-    facts: &[Option<(char, bool)>],
-    keep: &mut [bool],
-) -> Option<()> {
-    let category = if facts.iter().flatten().any(|(category, _)| *category == 'S') {
-        'S'
-    } else {
-        let (first, _) = facts.first().copied().flatten()?;
-        if facts
-            .iter()
-            .any(|fact| fact.is_none_or(|(category, _)| category != first))
-        {
-            return None;
-        }
-        first
-    };
-    let preferred = facts.contains(&Some((category, true)));
-    for (keep, fact) in keep.iter_mut().zip(facts) {
-        *keep &= fact.is_some_and(|(actual, is_preferred)| {
-            actual == category && (!preferred || is_preferred)
-        });
+impl UnknownArgumentPreference {
+    pub(crate) fn select(facts: &[Option<(char, bool)>]) -> Option<Self> {
+        let category = if facts.iter().flatten().any(|(category, _)| *category == 'S') {
+            'S'
+        } else {
+            let (first, _) = facts.first().copied().flatten()?;
+            if facts
+                .iter()
+                .any(|fact| fact.is_none_or(|(category, _)| category != first))
+            {
+                return None;
+            }
+            first
+        };
+        Some(Self {
+            category,
+            preferred: facts.contains(&Some((category, true))),
+        })
     }
-    Some(())
+
+    pub(crate) fn accepts(&self, fact: Option<(char, bool)>) -> bool {
+        fact.is_some_and(|(category, preferred)| {
+            category == self.category && (!self.preferred || preferred)
+        })
+    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         ColumnCollection, ExactFunction, OverloadVariant, TypeReference,
-        overload_rank::{OverloadRank, declared_category, filter_unknown_position},
+        overload_rank::{OverloadRank, UnknownArgumentPreference},
         parameter_resolution::Signature,
         problem::CallArgumentProblem,
         type_system::{
@@ -242,7 +242,7 @@ impl FunctionOverloadCollection {
             param.collect_simple(&mut simple_infer_context, catalog)?;
         }
         if simple_infer_context.is_require_infer() {
-            let inferred_type = simple_infer_context.get_inference_result(catalog)?;
+            let inferred_type = simple_infer_context.get_inference_result()?;
             overload.apply_simple_infer_result(&inferred_type);
         }
         Ok(())
@@ -411,25 +411,41 @@ impl FunctionOverloadCollection {
         if positions.is_empty() {
             return Err(SelectionFailure::Ambiguous);
         }
-        let mut categories = vec![Vec::new(); positions.len()];
-        for candidate in &candidates {
+        let mut candidates_with_facts = Vec::with_capacity(candidates.len());
+        for candidate in candidates {
             let bindings = self.overloads[candidate.index]
                 .bind_args(arguments.clone())
                 .map_err(|_| SelectionFailure::Ambiguous)?;
             let inputs = ParameterBindResult::constraint_inputs(&bindings)
                 .ok_or(SelectionFailure::Ambiguous)?;
-            for (&position, facts) in positions.iter().zip(&mut categories) {
-                let target = inputs.get(position).ok_or(SelectionFailure::Ambiguous)?;
-                facts.push(declared_category(context, target));
-            }
+            let facts = positions
+                .iter()
+                .map(|&position| {
+                    inputs
+                        .get(position)
+                        .map(|target| target.declared_category(context))
+                        .ok_or(SelectionFailure::Ambiguous)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            candidates_with_facts.push((candidate, facts));
         }
-        // Determine every position from the same tied set. Filtering early
-        // would let one argument hide a conflicting preference at another.
-        let mut keep = vec![true; candidates.len()];
-        for facts in &categories {
-            filter_unknown_position(facts, &mut keep).ok_or(SelectionFailure::Ambiguous)?;
+        // Determine every position from the same tied set.
+        let mut preferences = Vec::with_capacity(positions.len());
+        for position in 0..positions.len() {
+            let facts: Vec<_> = candidates_with_facts
+                .iter()
+                .map(|(_, facts)| facts[position])
+                .collect();
+            preferences.push(
+                UnknownArgumentPreference::select(&facts).ok_or(SelectionFailure::Ambiguous)?,
+            );
         }
-        let mut winners = candidates.into_iter().zip(keep).filter(|(_, keep)| *keep);
+        let mut winners = candidates_with_facts.into_iter().filter(|(_, facts)| {
+            preferences
+                .iter()
+                .zip(facts)
+                .all(|(preference, fact)| preference.accepts(*fact))
+        });
         let (winner, _) = winners.next().ok_or(SelectionFailure::Ambiguous)?;
         if winners.next().is_some() {
             return Err(SelectionFailure::Ambiguous);

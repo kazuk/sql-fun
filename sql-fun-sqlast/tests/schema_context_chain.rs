@@ -43,6 +43,8 @@ fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
 // Timed-out test two_extensions was removed in 3cc4c6b4f06d.
 // Timed-out runtime_file_chain no_extension and one_extension cases were removed in 708cabde8.
 
+// Timed-out missing_from_relation case qualified was removed in 839b9095f6f28cc6709716119e929b706512b609.
+
 // Timed-out dependent_view_keeps_missing_relation_problem_after_provider_is_loaded
 // removed in 0e30ad34178c97a5fa918cda26af76ff624c1e2d.
 #[test]
@@ -403,6 +405,7 @@ fn inherited_alter_updates_only_the_resolved_child_table(
 }
 
 #[rstest::rstest]
+// Timed-out qualified_a case was removed in 839b9095f6f28cc6709716119e929b706512b609.
 // The timed-out qualified_b case was removed in e42b411e374aab9bd8069c40f93e65900ccdabcf.
 // Timed-out test unqualified_first was removed in 3cc4c6b4f06d.
 #[case::unqualified_reversed("items", &["b", "a"], "b", "a")]
@@ -442,6 +445,7 @@ fn inherited_unqualified_declarations_are_altered_under_the_resolved_key(
 
 #[rstest::rstest]
 #[case::qualified("public.items")]
+// Timed-out unqualified case was removed in 839b9095f6f28cc6709716119e929b706512b609.
 fn local_unqualified_declaration_retains_its_catalog_key_after_alter(
     #[case] target: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -460,6 +464,7 @@ fn local_unqualified_declaration_retains_its_catalog_key_after_alter(
 }
 
 #[rstest::rstest]
+// Timed-out unqualified_first and qualified_a cases were removed in 839b9095f6f28cc6709716119e929b706512b609.
 // Reversed search path case removed in 94445f0ffc7cfc6a108b6b71110d0a200786fdd9 after a timeout.
 #[case::qualified_b("b.items", &["a", "b"], "b")]
 fn inherited_drop_masks_only_the_selected_table_in_the_child_layer(

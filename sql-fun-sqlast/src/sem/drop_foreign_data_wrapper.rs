@@ -6,7 +6,7 @@ use crate::{
     ast::{self, ObjectKind},
     context::{
         DependentForeignData, ParseContext,
-        dependency::{DependencyRemovalPlan, DependencyRemovalSource},
+        dependency::{DependencyDropAnalysis, DependencyRemovalPlan},
     },
     names::FullName,
     sem::{
@@ -62,14 +62,21 @@ impl DropForeignDataWrapper {
                 }
             });
         let removals = if ast.if_exists() || missing.is_empty() {
-            DependencyRemovalPlan::analyze_roots(
+            match DependencyDropAnalysis::default().resolve_registered_roots(
                 context,
                 roots,
                 DropDependencyBehavior::from_ast(&ast.behavior()).is_cascade(),
-                DependencyRemovalSource::from_wrapper_drop(source.as_ref()),
-                AnalysisProblem::drop_foreign_data_wrapper_dependency,
-                AnalysisProblem::drop_foreign_data_wrapper_unsupported_removal,
-            )?
+            )? {
+                Ok(plan) => Some(plan),
+                Err(blocker) => {
+                    context.report_analysis_problem(
+                        AnalysisProblem::drop_foreign_data_wrapper_dependency(
+                            blocker.removal_name(context),
+                        ),
+                    )?;
+                    None
+                }
+            }
         } else {
             for name in missing {
                 let request = OwnershipIdentity::named(
@@ -90,29 +97,15 @@ impl DropForeignDataWrapper {
 mod tests {
     use crate::{
         ast::{Dialect, StatementNode},
-        context::{ForeignDataWrapperId, ParseContext, dependency::DependencyIdentity},
+        context::{ParseContext, dependency::DependencyIdentity},
         names::FullName,
-        sem::{AnalysisError, DropForeignDataWrapper},
+        parse_statements,
+        sem::{DropForeignDataWrapper, SemAst},
         test_helpers::{
-            ownership_context, public_analysis_statement, schema_creation_child as child,
-            schema_postgres,
+            create_cache_context, ownership_context, public_analysis_statement,
+            schema_creation_child as child, schema_postgres,
         },
     };
-
-    fn wrapper_id(context: &impl ParseContext, name: &str) -> Option<ForeignDataWrapperId> {
-        context.foreign_data_wrapper_id(name)
-    }
-
-    fn has_server(context: &impl ParseContext, name: &str) -> bool {
-        context.foreign_server(name).is_some()
-    }
-
-    fn apply_drop<C: ParseContext>(
-        context: C,
-        drop: &DropForeignDataWrapper,
-    ) -> Result<C, AnalysisError> {
-        context.apply_drop_foreign_data_wrapper(drop)
-    }
 
     #[rstest::rstest]
     #[case(
@@ -139,7 +132,7 @@ mod tests {
         #[case] sql: &str,
         #[case] diagnostic: &str,
     ) -> testresult::TestResult {
-        let mut context = schema_postgres(
+        let context = schema_postgres(
             "CREATE FOREIGN DATA WRAPPER free;
              CREATE FOREIGN DATA WRAPPER w;
              CREATE SERVER s FOREIGN DATA WRAPPER w;
@@ -148,7 +141,15 @@ mod tests {
              ALTER EXTENSION probe ADD FOREIGN DATA WRAPPER member;",
             ownership_context(),
         )?;
-        let free = wrapper_id(&context, "free").unwrap();
+        assert_rejected_list(context, sql, diagnostic)
+    }
+
+    fn assert_rejected_list(
+        mut context: impl ParseContext,
+        sql: &str,
+        diagnostic: &str,
+    ) -> testresult::TestResult {
+        let free = context.foreign_data_wrapper_id("free").unwrap();
         let statement = public_analysis_statement(sql, Dialect::postgres());
         let StatementNode::DropForeignDataWrapper(ast) = statement.node() else {
             panic!("expected DROP FOREIGN DATA WRAPPER");
@@ -161,12 +162,19 @@ mod tests {
         context.finish_analysis(Ok(()))?;
         assert!(!drop.is_applicable());
 
-        let context = apply_drop(context, &drop)?;
-        assert_eq!(wrapper_id(&context, "free"), Some(free));
-        assert!(wrapper_id(&context, "member").is_some());
-        assert!(has_server(&context, "s"));
-        let context = schema_postgres("CREATE SERVER next FOREIGN DATA WRAPPER free", context)?;
-        assert!(has_server(&context, "next"));
+        let context = context.apply_drop_foreign_data_wrapper(&drop)?;
+        assert_eq!(context.foreign_data_wrapper_id("free"), Some(free));
+        assert!(context.foreign_data_wrapper("member").is_some());
+        assert!(context.foreign_server("s").is_some());
+        let statement = parse_statements(
+            "CREATE SERVER next FOREIGN DATA WRAPPER free",
+            Dialect::postgres(),
+        )
+        .next()
+        .unwrap()?;
+        let context =
+            SemAst::from_ast(&statement, context, &mut create_cache_context())?.into_context();
+        assert!(context.foreign_server("next").is_some());
         Ok(())
     }
 

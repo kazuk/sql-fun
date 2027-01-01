@@ -98,7 +98,7 @@ impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
         statement: &DropForeignDataWrapper,
     ) -> Result<Self, AnalysisError> {
         if let Some(removals) = statement.removals() {
-            removals.apply_validated(
+            removals.apply(
                 &mut self,
                 DependencyRemovalSource::from_wrapper_drop(statement.source()),
             )?;

@@ -512,7 +512,7 @@ impl DependencyIdentity {
         }
     }
 
-    fn removal_name(&self, context: &impl ParseContext) -> String {
+    pub(crate) fn removal_name(&self, context: &impl ParseContext) -> String {
         match self.diagnostic_name(context) {
             Some(name) => name.to_string(),
             None => "a registered dependent object".to_owned(),
@@ -1457,16 +1457,6 @@ impl DependencyRemovalPlan {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         context.apply_dependency_removals(&self.0, source)
-    }
-
-    // Only use this after preflight via analyze_roots. Plans constructed by
-    // resolve_registered_roots have undergone traversal but may lack preflight.
-    pub(crate) fn apply_validated(
-        &self,
-        context: &mut SchemaFileContext,
-        source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        context.apply_validated_dependency_removals(&self.0, source)
     }
 }
 

@@ -189,9 +189,15 @@ pub(crate) fn operator_class_request() -> (SchemaProject, ::serde_json::Value) {
     std::fs::write(
         builtin.join("binary_op.json"),
         r#"{
-            "=":[{"left":"int4","right":"int4","result":"bool","strict":true}],
-            ">":[{"left":"int4","right":"int4","result":"bool","strict":true}],
-            "<":[{"left":"int4","right":"int4","result":"bool","strict":true}]
+            "=":[{"left":"int4","right":"int4","result":"bool","strict":true,
+                    "settings":{"restriction":null,"join":null,"join_arity":null,
+                        "commutator":null,"negator":null,"hashes":false,"merges":false}}],
+            ">":[{"left":"int4","right":"int4","result":"bool","strict":true,
+                    "settings":{"restriction":null,"join":null,"join_arity":null,
+                        "commutator":null,"negator":null,"hashes":false,"merges":false}}],
+            "<":[{"left":"int4","right":"int4","result":"bool","strict":true,
+                    "settings":{"restriction":null,"join":null,"join_arity":null,
+                        "commutator":null,"negator":null,"hashes":false,"merges":false}}]
         }"#,
     )
     .unwrap();

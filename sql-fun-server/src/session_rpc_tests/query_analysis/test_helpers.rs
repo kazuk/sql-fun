@@ -16,8 +16,12 @@ pub(super) fn query_project() -> SchemaProject {
     std::fs::write(
         builtin.join("binary_op.json"),
         r#"{
-        "+":[{"left":"int4","right":"int4","result":"int4","strict":true}],
-        "=":[{"left":"int4","right":"int4","result":"bool","strict":true}]
+        "+":[{"left":"int4","right":"int4","result":"int4","strict":true,
+                    "settings":{"restriction":null,"join":null,"join_arity":null,
+                        "commutator":null,"negator":null,"hashes":false,"merges":false}}],
+        "=":[{"left":"int4","right":"int4","result":"bool","strict":true,
+                    "settings":{"restriction":null,"join":null,"join_arity":null,
+                        "commutator":null,"negator":null,"hashes":false,"merges":false}}]
     }"#,
     )
     .unwrap();

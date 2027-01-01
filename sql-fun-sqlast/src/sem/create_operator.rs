@@ -289,15 +289,11 @@ impl EstimatorSetting {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct OperatorSettings<T> {
     commutator: Option<T>,
-    commutator_known: bool,
     negator: Option<T>,
-    negator_known: bool,
-    // Outer None marks older catalogs that omit the setting entirely.
-    restriction: Option<Option<EstimatorSetting>>,
-    join: Option<Option<EstimatorSetting>>,
+    restriction: Option<EstimatorSetting>,
+    join: Option<EstimatorSetting>,
     hashes: bool,
     merges: bool,
-    flags_and_links_known: bool,
 }
 
 /// Catalog settings whose operator references use stable declaration IDs.
@@ -307,103 +303,74 @@ impl<T> Default for OperatorSettings<T> {
     fn default() -> Self {
         Self {
             commutator: None,
-            commutator_known: false,
             negator: None,
-            negator_known: false,
             restriction: None,
             join: None,
             hashes: false,
             merges: false,
-            flags_and_links_known: false,
         }
     }
 }
 
 impl<T: Copy + PartialEq> OperatorSettings<T> {
-    /// Known commutator setting, including explicit absence.
+    /// The commutator target, if declared.
     #[must_use]
-    pub const fn commutator(&self) -> Option<&Option<T>> {
-        if self.commutator_known {
-            Some(&self.commutator)
-        } else {
-            None
-        }
+    pub const fn commutator(&self) -> Option<T> {
+        self.commutator
     }
 
-    /// Known negator setting, including explicit absence.
+    /// The negator target, if declared.
     #[must_use]
-    pub const fn negator(&self) -> Option<&Option<T>> {
-        if self.negator_known {
-            Some(&self.negator)
-        } else {
-            None
-        }
+    pub const fn negator(&self) -> Option<T> {
+        self.negator
     }
 
-    /// Whether the operator supports hash joins, when recorded.
+    /// Whether the operator supports hash joins.
     #[must_use]
-    pub const fn hashes(&self) -> Option<bool> {
-        if self.flags_and_links_known {
-            Some(self.hashes)
-        } else {
-            None
-        }
+    pub const fn hashes(&self) -> bool {
+        self.hashes
     }
 
-    /// Whether the operator supports merge joins, when recorded.
+    /// Whether the operator supports merge joins.
     #[must_use]
-    pub const fn merges(&self) -> Option<bool> {
-        if self.flags_and_links_known {
-            Some(self.merges)
-        } else {
-            None
-        }
+    pub const fn merges(&self) -> bool {
+        self.merges
     }
 
-    /// Restriction estimator, distinguishing unknown from unset.
+    /// Restriction estimator, if declared.
     #[must_use]
-    pub const fn restriction_estimator(&self) -> Option<&Option<EstimatorSetting>> {
+    pub const fn restriction_estimator(&self) -> Option<&EstimatorSetting> {
         self.restriction.as_ref()
     }
 
-    /// Join estimator, distinguishing unknown from unset.
+    /// Join estimator, if declared.
     #[must_use]
-    pub const fn join_estimator(&self) -> Option<&Option<EstimatorSetting>> {
+    pub const fn join_estimator(&self) -> Option<&EstimatorSetting> {
         self.join.as_ref()
     }
 
     pub(crate) fn new(
         restriction: Option<(FullName, usize)>,
         join: Option<(FullName, usize)>,
-        commutator: Option<Option<T>>,
-        negator: Option<Option<T>>,
+        commutator: Option<T>,
+        negator: Option<T>,
         hashes: bool,
         merges: bool,
     ) -> Self {
         Self {
-            restriction: Some(
-                restriction.map(|(name, arity)| EstimatorSetting::builtin(name, arity)),
-            ),
-            join: Some(join.map(|(name, arity)| EstimatorSetting::builtin(name, arity))),
-            commutator_known: commutator.is_some(),
-            commutator: commutator.flatten(),
-            negator_known: negator.is_some(),
-            negator: negator.flatten(),
+            restriction: restriction.map(|(name, arity)| EstimatorSetting::builtin(name, arity)),
+            join: join.map(|(name, arity)| EstimatorSetting::builtin(name, arity)),
+            commutator,
+            negator,
             hashes,
             merges,
-            flags_and_links_known: true,
         }
     }
 
-    /// Whether the declaration is its own commutator. The inner optional
-    /// value distinguishes a missing link from a link to another operator.
+    /// Whether the declaration is its own commutator.
     #[must_use]
-    pub fn self_commutation(&self, identity: T) -> Option<Option<bool>> {
-        if self.commutator_known {
-            Some(self.commutator.map(|target| target == identity))
-        } else {
-            None
-        }
+    pub fn self_commutation(&self, identity: T) -> bool {
+        self.commutator == Some(identity)
     }
 
     pub(crate) const fn target(&self, commutator: bool) -> Option<T> {
@@ -414,27 +381,23 @@ impl<T: Copy + PartialEq> OperatorSettings<T> {
         }
     }
 
-    pub(crate) fn without_target(mut self, identity: T) -> Self {
+    pub(crate) fn remove_target(&mut self, identity: T) {
         for link in [&mut self.commutator, &mut self.negator] {
             if *link == Some(identity) {
                 *link = None;
             }
         }
-        self
     }
 
-    pub(crate) const fn with_reciprocal(mut self, commutator: bool, identity: T) -> Self {
+    pub(crate) const fn add_reciprocal(&mut self, commutator: bool, identity: T) {
         let link = if commutator {
-            self.commutator_known = true;
             &mut self.commutator
         } else {
-            self.negator_known = true;
             &mut self.negator
         };
         if link.is_none() {
             *link = Some(identity);
         }
-        self
     }
 }
 
@@ -444,21 +407,27 @@ pub(crate) enum PendingOperatorLink {
     Reserve(Box<OperatorIdentity>),
 }
 
+impl PendingOperatorLink {
+    fn bind(&self, reserve: impl FnOnce(&OperatorIdentity) -> OperatorId) -> OperatorId {
+        match self {
+            Self::Bound(id) => *id,
+            Self::Reserve(identity) => reserve(identity),
+        }
+    }
+}
+
 impl OperatorSettings<PendingOperatorLink> {
     pub(crate) fn bind(
         &self,
-        mut resolve: impl FnMut(&PendingOperatorLink) -> OperatorId,
+        mut resolve: impl FnMut(&OperatorIdentity) -> OperatorId,
     ) -> OperatorLinks {
         OperatorLinks {
-            commutator: self.commutator.as_ref().map(&mut resolve),
-            commutator_known: self.commutator_known,
-            negator: self.negator.as_ref().map(resolve),
-            negator_known: self.negator_known,
+            commutator: self.commutator.as_ref().map(|link| link.bind(&mut resolve)),
+            negator: self.negator.as_ref().map(|link| link.bind(resolve)),
             restriction: self.restriction.clone(),
             join: self.join.clone(),
             hashes: self.hashes,
             merges: self.merges,
-            flags_and_links_known: self.flags_and_links_known,
         }
     }
 }
@@ -545,8 +514,8 @@ impl CreateOperator {
             implementation.as_ref(),
             option(ast, &["join"]).is_some(),
         )?;
-        links.restriction = Some(restriction);
-        links.join = Some(join);
+        links.restriction = restriction;
+        links.join = join;
         Ok(Self {
             identity,
             implementation,
@@ -636,9 +605,6 @@ impl<C: ParseContext> Declaration<'_, C> {
         let mut links = OperatorSettings {
             hashes,
             merges,
-            flags_and_links_known: true,
-            commutator_known: true,
-            negator_known: true,
             ..Default::default()
         };
         if let Some(identity) = identity {
@@ -886,9 +852,12 @@ impl<C: ParseContext> Declaration<'_, C> {
             )?;
         }
         if let Some(id) = inherited {
-            if let Some(target) = self.context.operator_by_id(id) {
-                self.validate_relationship(identity, result, &target, commutator, location)?;
-            }
+            let Some(target) = self.context.operator_by_id(id) else {
+                return AnalysisError::raise_unexpected_input(
+                    "inherited operator link has no binding",
+                );
+            };
+            self.validate_relationship(identity, result, &target, commutator, location)?;
             return Ok(Some(PendingOperatorLink::Bound(id)));
         }
         let Some(target) = requested else {
@@ -913,6 +882,11 @@ impl<C: ParseContext> Declaration<'_, C> {
             && let Some(reciprocal) = links.target(commutator)
             && Some(reciprocal) != self.context.operator_id(identity)
         {
+            if self.context.operator_by_id(reciprocal).is_none() {
+                return AnalysisError::raise_unexpected_input(
+                    "reciprocal operator link has no binding",
+                );
+            }
             self.reject(
                 "the referenced operator already has a different reciprocal relationship",
                 location,

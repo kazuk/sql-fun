@@ -3,7 +3,7 @@
 use crate::{
     ast::Dialect,
     catalog_objects::Cast,
-    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext, SearchPathWrite},
     names::{ColumnName, FullName, SchemaName},
     sem::{AnalysisError, CastContext, ColumnDefinition, PgBuiltInType, TypeDefinition},
     test_helpers::{TestParseContext, conflict_masters::Masters, schema_creation, source_span},

@@ -1,3 +1,4 @@
+use crate::context::{DeletedCatalogBinding, FrozenCatalogAccess};
 use std::collections::HashMap;
 
 use crate::{
@@ -16,14 +17,14 @@ impl Definition<FullName> for Conversion {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.conversions()?.get(key)
+        ConversionInfoRead::frozen_conversion_binding(base, FrozenCatalogAccess(()), key)
     }
 
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.conversions()?.definitions.deleted(key)
+        ConversionInfoRead::frozen_deleted_conversion_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -33,7 +34,7 @@ impl IdentifiedDefinition<FullName> for Conversion {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.conversions()?.definitions.by_id(id)?.0)
+        ConversionInfoRead::frozen_conversion_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
@@ -60,7 +61,7 @@ impl ConversionCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
         for name in self.definitions.keys.values() {
             visit(name);
         }
@@ -116,5 +117,22 @@ impl ConversionCatalog {
         }
         self.insert(&definition);
         Ok(())
+    }
+}
+
+impl ConversionCatalog {
+    pub(crate) fn frozen_conversion_binding(&self, key: &FullName) -> Option<&Conversion> {
+        self.definitions.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_conversion_binding(
+        &self,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, Conversion>> {
+        self.definitions.deleted(key)
+    }
+
+    pub(crate) fn frozen_conversion_key(&self, id: ConversionId) -> Option<&FullName> {
+        self.definitions.by_id(id).map(|(key, _)| key)
     }
 }

@@ -4,11 +4,10 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+use ::sql_fun_sqlast::context::TypeInfoRead;
+
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::BaseParseContext,
-    sem::{SemScalarExpr, TypeReference},
-};
+use ::sql_fun_sqlast::sem::{SemScalarExpr, TypeReference};
 
 // Removed the repeated numeric-input variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Timed-out numeric_inputs_keep_admissible_assignments cases were deleted in c3fd85bad9570e8bf92c9d863bc885ab3b4ab84b.

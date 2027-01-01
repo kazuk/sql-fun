@@ -1,9 +1,12 @@
 //! Enduring SQL-to-catalog rename contracts with explicit metadata.
 
 #[cfg(feature = "sqlite")]
-use crate::{context::ViewInfoRead, names::FullName as NamesFullName};
+use crate::names::FullName as NamesFullName;
 use crate::{
-    context::{GetSourcePathWithSpan, ObjectInfoRead, ParseContext, TableInfoRead, TypeInfoRead},
+    context::{
+        GetSourcePathWithSpan, ObjectInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
+        TypeInfoRead, dependency::DependencyInfoRead,
+    },
     names::SchemaName,
     sem::{ColumnConstraint, QueryMetadata, SemAst, TypeReference},
     test_helpers,
@@ -321,7 +324,7 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
 #[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_case_insensitive_rename_survives_layers_and_repeated_renames() -> testresult::TestResult {
-    use crate::test_helpers::table_rename_apply_sqlite as apply_sqlite;
+    use crate::{context::ViewInfoRead, test_helpers::table_rename_apply_sqlite as apply_sqlite};
     let context = apply_sqlite(
         test_helpers::table_rename_sqlite_context(),
         "CREATE TABLE Before_Name(id INTEGER)",
@@ -771,8 +774,7 @@ fn set_schema_preserves_occupied_array_alias(
 fn set_schema_transfers_namespace_dependencies() -> testresult::TestResult {
     use crate::{
         context::{
-            BaseParseContext, IndexInfoRead, OwnershipInfoRead, SequenceInfoRead,
-            dependency::DependencyIdentity,
+            IndexInfoRead, OwnershipInfoRead, SequenceInfoRead, dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName},
         test_helpers::{apply, postgres},
@@ -933,7 +935,6 @@ fn set_schema_uses_current_index_key_in_a_frozen_catalog() -> testresult::TestRe
 fn returning_to_vacated_names_restores_row_type_and_constraint_bindings() -> testresult::TestResult
 {
     use crate::{
-        context::BaseParseContext,
         names::FullName,
         test_helpers::{apply, postgres, schema_creation_child as child},
     };

@@ -470,7 +470,7 @@ impl CreateIndex {
 mod test_analyze_index_stmt {
     use crate::{
         ast::{Dialect, StatementNode},
-        context::IndexInfoRead,
+        context::{IndexInfoRead, IndexInfoWrite, SearchPathWrite},
         names::{ColumnName, FullName},
         sem::{
             ColumnReferenceExpr, ParseContext, SemAst,

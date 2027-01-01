@@ -1,7 +1,8 @@
 use crate::{
     catalog_objects::Operator,
     context::{
-        FrozenBaseContext, OperatorInfoRead, OperatorSignatureVisitor,
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, OperatorInfoRead,
+        OperatorSignatureVisitor,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
@@ -94,7 +95,7 @@ fn exact_key(identity: &OperatorIdentity) -> String {
 }
 
 #[derive(Debug, Clone)]
-struct OperatorRecord {
+pub struct OperatorRecord {
     id: OperatorId,
     signature: Option<OperatorIdentity>,
     // A shell has settings but no candidate until CREATE completes it.
@@ -151,13 +152,13 @@ impl OperatorRecord {
 impl Definition<String> for OperatorRecord {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.operators()?.records.get(key)
+        OperatorInfoRead::frozen_operator_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.operators()?.records.deleted(key)
+        OperatorInfoRead::frozen_deleted_operator_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -167,12 +168,12 @@ impl IdentifiedDefinition<String> for OperatorRecord {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: OperatorId) -> Option<&String> {
-        Some(base.operators()?.records.by_id(id)?.0)
+        OperatorInfoRead::frozen_operator_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct OperatorCatalog {
+pub struct OperatorCatalog {
     records: LayeredCatalogMap<String, OperatorRecord>,
     // A touched group covers all effective siblings. None stops parent fallback.
     groups: HashMap<(OperatorName, OperatorKind), Option<Operator>>,
@@ -202,7 +203,7 @@ impl OperatorCatalog {
         self.groups
             .contains_key(&(name.clone(), OperatorKind::Binary))
     }
-    pub(in crate::context) fn visit_local(&self, visit: &mut OperatorSignatureVisitor<'_>) {
+    pub(crate) fn visit_local(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         for ((name, _), group) in &self.groups {
             if let Some(group) = group {
                 let full = name.full_name().expect("valid operator name");
@@ -237,10 +238,8 @@ impl OperatorCatalog {
         if let Some(shells) = self.shells.get(name) {
             return shells;
         }
-        if let Some(base) = &self.records.base
-            && let Some(parent) = base.operators()
-        {
-            return parent.shells(name);
+        if let Some(base) = &self.records.base {
+            return OperatorInfoRead::frozen_operator_shells(base, FrozenCatalogAccess(()), name);
         }
         &[]
     }
@@ -1140,5 +1139,26 @@ mod test_install {
                 assert_eq!(catalog.records.by_id(original.id).is_some(), token == "-");
             });
         }
+    }
+}
+
+impl OperatorCatalog {
+    pub(crate) fn frozen_operator_binding(&self, key: &String) -> Option<&OperatorRecord> {
+        self.records.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_operator_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, OperatorRecord>> {
+        self.records.deleted(key)
+    }
+
+    pub(crate) fn frozen_operator_key(&self, id: OperatorId) -> Option<&String> {
+        self.records.by_id(id).map(|(key, _)| key)
+    }
+
+    pub(crate) fn frozen_operator_shells(&self, name: &OperatorName) -> &[OperatorIdentity] {
+        self.shells(name)
     }
 }

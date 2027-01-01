@@ -159,7 +159,9 @@ impl CreateTextSearchDictionary {
 mod applicability_tests {
     use crate::{
         ast::Dialect,
-        context::{ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead},
+        context::{
+            ParseContext, SearchPathWrite, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
+        },
         names::FullName,
         parse_statements,
         sem::{AnalysisProblem, SemAst, TextSearchDictionaryFailure, TypeReference},
@@ -400,7 +402,9 @@ impl TextSearchDictionaryFailure {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead},
+        context::{
+            ParseContext, SearchPathWrite, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
+        },
         names::FullName,
         sem::TypeReference,
         test_helpers,

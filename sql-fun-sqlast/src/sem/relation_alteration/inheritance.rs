@@ -622,8 +622,8 @@ impl ChildPlan {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
+            ForeignTableInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::ColumnName,
         test_helpers::{

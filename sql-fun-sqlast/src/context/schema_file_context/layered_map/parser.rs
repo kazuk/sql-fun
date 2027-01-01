@@ -84,7 +84,7 @@ impl ParserCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchParser)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchParser)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(definition) = slot.live() {
                 visit(definition);

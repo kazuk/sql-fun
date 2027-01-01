@@ -4,11 +4,10 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+use ::sql_fun_sqlast::context::TypeInfoRead;
+
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::BaseParseContext,
-    sem::{QueryNameResolution, SemScalarExpr, TypeReference},
-};
+use ::sql_fun_sqlast::sem::{QueryNameResolution, SemScalarExpr, TypeReference};
 
 #[rstest::rstest]
 #[case::identity_17(

@@ -366,7 +366,7 @@ impl ReplicaIdentityChange {
 mod tests {
     use crate::{
         ast::ReplicaIdentity as AstReplicaIdentity,
-        context::BaseParseContext,
+        context::{IndexInfoRead, TableInfoRead},
         names::FullName,
         sem::{
             Kind, ReplicaIdentity, ReplicaIdentityChange, ReplicaIdentityOutcome,

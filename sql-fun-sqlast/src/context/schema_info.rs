@@ -5,8 +5,9 @@ use crate::{
         Sequence, Table, TextSearchConfiguration, TextSearchDictionary, TextSearchParser,
         TextSearchTemplate, Type, View,
     },
-    names::FullName,
-    sem::{OperatorIdentity, OwnershipIdentity},
+    error::AnalysisError,
+    names::{FullName, SchemaName},
+    sem::{CreateSchema, DropSchema, OperatorIdentity, OwnershipIdentity, RenameSchema},
 };
 
 /// A visible object registered as a member of a schema.
@@ -70,6 +71,24 @@ impl SchemaMember<'_> {
 
 /// Reads effective schema membership without enumerating unrelated objects.
 pub trait SchemaInfoRead {
+    /// Resolve a SQLite database name, including attached databases known to this catalog.
+    fn sqlite_database(&self, name: &str) -> Option<SchemaName>;
+
+    /// Callers check visibility against the effective catalog.
+    fn visit_schema_keys(&self, _visit: &mut dyn FnMut(&FullName, Option<&str>));
+
     /// Resolved live members registered directly against the given schema.
     fn schema_members(&self, schema: &str) -> Vec<SchemaMember<'_>>;
+}
+
+/// Apply validated schema catalog statements.
+pub trait SchemaInfoWrite: Sized {
+    /// apply `create schema` to current schema
+    fn apply_create_schema(self, create_schema: &CreateSchema) -> Result<Self, AnalysisError>;
+
+    /// Apply a validated PostgreSQL schema rename.
+    fn apply_rename_schema(self, statement: &RenameSchema) -> Result<Self, AnalysisError>;
+
+    /// Apply a validated PostgreSQL DROP SCHEMA statement.
+    fn apply_drop_schema(self, statement: &DropSchema) -> Result<Self, AnalysisError>;
 }

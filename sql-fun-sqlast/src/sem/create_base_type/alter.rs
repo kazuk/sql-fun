@@ -195,7 +195,7 @@ mod catalog_transition_tests {
     #[test]
     fn callback_replacement_preserves_creation_location_and_history() -> testresult::TestResult {
         use crate::{
-            context::{BaseParseContext, ParseContext},
+            context::ParseContext,
             test_helpers::{apply_located_ownership_sql, schema_layer},
         };
         use std::path::Path;

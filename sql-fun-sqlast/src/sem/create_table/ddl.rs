@@ -332,7 +332,7 @@ mod qualified_target_tests {
 mod test_analyze_create_table {
     use crate::{
         ast::{CreateTableMode, Dialect},
-        context::BaseParseContext,
+        context::TableInfoRead,
         names::{FullName, SchemaName, TableName},
         sem::{SemAst, SourcePathWithSpan, create_table::CreateTable as CreateTableCreateTable},
         test_helpers::{

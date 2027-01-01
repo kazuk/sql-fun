@@ -103,8 +103,8 @@ mod tests {
         catalog_objects::TextSearchParser,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
-            SchemaFileContext, TextSearchParserInfoRead,
-            dependency::{DependencyIdentity, DependencyKind},
+            SchemaFileContext, SearchPathWrite, TextSearchParserInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, SemAst, TextSearchParserFailure, TypeReference},

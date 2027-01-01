@@ -282,7 +282,8 @@ impl CreateSequence {
 mod owning_column_tests {
     use crate::{
         context::{
-            BaseParseContext, SequenceInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+            SequenceInfoRead, ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, FullName},
         sem::SemAst,

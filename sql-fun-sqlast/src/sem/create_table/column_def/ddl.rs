@@ -322,7 +322,7 @@ impl ColumnDefinition {
 mod sqlite_nullability_tests {
     use crate::{
         ast::Dialect,
-        context::BaseParseContext,
+        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         test_helpers::{checks_apply, checks_context},
     };
@@ -447,7 +447,7 @@ impl ColumnDefinition {
 mod explicit_nullability_tests {
     use crate::{
         ast::Dialect,
-        context::BaseParseContext,
+        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         test_helpers::{checks_apply, scalar_catalog, schema_from_base},
     };

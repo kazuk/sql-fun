@@ -942,8 +942,8 @@ impl RenameHierarchy {
 mod constraint_rename_tests {
     use crate::{
         context::{
-            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
+            ForeignTableInfoRead, ParseContext, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         test_helpers::{self, name},
     };

@@ -24,6 +24,8 @@ mod trigger;
 mod type_definition;
 mod view;
 
+use ::sql_fun_sqlast::context::TypeInfoRead;
+
 pub(super) use self::tablespace::TablespaceTarget;
 
 use self::{
@@ -438,7 +440,7 @@ mod test_sqlite_description {
         test_helpers::sqlite_schema,
     };
     use ::sql_fun_sqlast::{
-        context::{BaseParseContext, NamedCatalogKind},
+        context::{NamedCatalogKind, ObjectInfoRead},
         sem::Kind,
     };
 
@@ -1076,12 +1078,10 @@ mod tests {
         DescribeTableAttributes, DescribeTableChildren, DescribeTablePartitioning,
         DescribeTableRowSecurity, DescribeTableStorage,
     };
+    use ::sql_fun_sqlast::context::dependency::DependencyInfoRead;
 
     use ::sql_fun_sqlast::{
-        context::{
-            BaseParseContext, FrozenBaseContext, OperatorFamilyInfoRead,
-            dependency::DependencyIdentity,
-        },
+        context::{FrozenBaseContext, OperatorFamilyInfoRead, dependency::DependencyIdentity},
         names::FullName,
     };
 

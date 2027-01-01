@@ -289,6 +289,7 @@ impl ProcedureCall {
 #[cfg(test)]
 mod tests {
     use crate::{
+        context::SearchPathWrite,
         sem::{ProcedureBinding, SemAst},
         test_helpers,
         test_helpers::resolve_postgres,
@@ -365,10 +366,7 @@ mod tests {
 
     #[test]
     fn later_schema_can_supply_a_better_overload() -> ::testresult::TestResult {
-        use crate::{
-            names::{FullName, SchemaName},
-            sem::ParseContext,
-        };
+        use crate::names::{FullName, SchemaName};
 
         let mut context = test_helpers::postgres(
             "CREATE SCHEMA other; CREATE PROCEDURE other.p(x text) LANGUAGE sql AS 'SELECT 1'; \

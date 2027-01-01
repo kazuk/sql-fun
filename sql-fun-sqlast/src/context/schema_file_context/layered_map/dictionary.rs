@@ -1,7 +1,8 @@
 use crate::{
     catalog_objects::TextSearchDictionary,
     context::{
-        FrozenBaseContext,
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess,
+        TextSearchDictionaryInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -14,14 +15,18 @@ impl Definition<FullName> for TextSearchDictionary {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.dictionaries()?.get(key)
+        TextSearchDictionaryInfoRead::frozen_dictionary_binding(base, FrozenCatalogAccess(()), key)
     }
 
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.dictionaries()?.0.deleted(key)
+        TextSearchDictionaryInfoRead::frozen_deleted_dictionary_binding(
+            base,
+            FrozenCatalogAccess(()),
+            key,
+        )
     }
 }
 
@@ -31,7 +36,7 @@ impl IdentifiedDefinition<FullName> for TextSearchDictionary {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.dictionaries()?.0.by_id(id)?.0)
+        TextSearchDictionaryInfoRead::frozen_dictionary_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
@@ -84,11 +89,31 @@ impl DictionaryCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchDictionary)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchDictionary)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(definition) = slot.live() {
                 visit(definition);
             }
         }
+    }
+}
+
+impl DictionaryCatalog {
+    pub(crate) fn frozen_dictionary_binding(
+        &self,
+        key: &FullName,
+    ) -> Option<&TextSearchDictionary> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_dictionary_binding(
+        &self,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, TextSearchDictionary>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_dictionary_key(&self, id: TextSearchDictionaryId) -> Option<&FullName> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

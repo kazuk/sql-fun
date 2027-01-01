@@ -4,8 +4,10 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+use ::sql_fun_sqlast::context::TypeInfoRead;
+
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
+use ::sql_fun_sqlast::sem::PgBuiltInType;
 
 #[rstest::rstest]
 // Timed-out test char_type was removed in 7b7b8fa82883214e61c9f7676f3c0f2c9e9981fe.

@@ -304,8 +304,7 @@ impl Type {
 #[cfg(test)]
 mod category_tests {
     use crate::{
-        context::BaseParseContext, names::FullName, sem::TypeDefinition,
-        test_helpers::TestParseContext,
+        context::TypeInfoRead, names::FullName, sem::TypeDefinition, test_helpers::TestParseContext,
     };
 
     #[test]

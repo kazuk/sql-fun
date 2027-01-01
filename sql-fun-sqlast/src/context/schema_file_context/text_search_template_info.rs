@@ -106,9 +106,11 @@ mod tests {
         catalog_objects::Function,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, OwnershipInfoRead,
-            ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
+            ParseContext, SearchPathWrite, TextSearchDictionaryInfoRead,
+            TextSearchTemplateInfoRead,
             dependency::{
-                CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
+                CatalogDependent, DependencyIdentity, DependencyInfoRead, DependencyKind,
+                DependencyRemovalSource,
             },
             schema_file_context::text_search_template_info::DependentTextSearchTemplate,
         },

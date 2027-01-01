@@ -2,7 +2,10 @@
 
 use crate::{
     ast::Dialect,
-    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    context::{
+        MutSourcePathWithSpan, ParseContext, SchemaFileContext, SearchPathWrite, TableInfoWrite,
+        TypeInfoWrite,
+    },
     names::{FullName, SchemaName},
     sem::{AnalysisError, DeclarationCollation, SemAst, TypeDefinition, TypeReference, WithTypmod},
     test_helpers::{collate, conflict_masters::Masters, schema_layer, source_span},

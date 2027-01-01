@@ -1,25 +1,28 @@
 use crate::{
     catalog_objects::{Sequence, Table},
+    context::ObjectInfoRead,
     names::{FullName, TableName},
-    sem::{AlterSequence, AnalysisError, CreateSequence, DropSequence, SequenceId, TableId},
+    sem::{
+        AlterSequence, AnalysisError, CreateSequence, DropSequence, SequenceId, TableId,
+        expand_relation_search_path,
+    },
 };
 
 /// get sequence definition
-pub trait SequenceInfoRead {
-    /// Resolve a sequence identity in the effective catalog.
-    fn get_sequence_by_id(&self, _id: SequenceId) -> Option<(&FullName, &Sequence)> {
-        None
+pub trait SequenceInfoRead: ObjectInfoRead {
+    /// get `CREATE SEQUENCE` statement by sequence name
+    fn get_sequence(&self, seq_name: &FullName) -> Option<&Sequence> {
+        expand_relation_search_path(self, seq_name, |key| self.get_sequence_impl(key))
     }
+
+    /// Resolve a sequence identity in the effective catalog.
+    fn get_sequence_by_id(&self, _id: SequenceId) -> Option<(&FullName, &Sequence)>;
 
     /// Enumerate sequences owned by the bound table.
-    fn sequences_owned_by_table(&self, _id: TableId) -> Vec<Sequence> {
-        Vec::new()
-    }
+    fn sequences_owned_by_table(&self, _id: TableId) -> Vec<Sequence>;
 
     /// Sequences dependent on the relation currently visible under this name.
-    fn sequences_owned_by(&self, _table: &TableName) -> Vec<Sequence> {
-        Vec::new()
-    }
+    fn sequences_owned_by(&self, _table: &TableName) -> Vec<Sequence>;
 
     /// Resolve a table's retained serial sequence references in table order.
     fn serial_sequences_for_table(&self, table: &Table) -> Vec<&Sequence> {
@@ -33,7 +36,7 @@ pub trait SequenceInfoRead {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, SequenceInfoRead, SequenceInfoWrite},
+        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite, TableInfoRead},
         names::FullName,
         sem::CreateSequence,
         test_helpers,

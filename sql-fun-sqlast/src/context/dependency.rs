@@ -1,6 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::catalog_objects::OperatorClass;
+use crate::{catalog_objects::OperatorClass, context::TypeInfoRead};
 
 use crate::{
     catalog_objects::{
@@ -27,6 +27,53 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
+
+/// Read direct relationships recorded in the catalog.
+pub trait DependencyInfoRead: TypeInfoRead {
+    /// Direct dependency registrations for a canonical target.
+    fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration];
+
+    /// Targets on which the given dependent is directly registered.
+    fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity];
+
+    /// Bind a named type dependency to the visible declaration.
+    #[doc(hidden)]
+    fn bind_type_dependency(&self, identity: &DependencyIdentity) -> DependencyIdentity {
+        if let DependencyIdentity::Type(reference) = identity
+            && let Some(name) = reference.full_name()
+            && let Some(id) = self.type_id_impl(name)
+        {
+            return DependencyIdentity::Type(TypeReference::bound(
+                id,
+                reference.is_array() == Some(true),
+            ));
+        }
+        identity.clone()
+    }
+
+    /// Direct relationships whose target is the given object.
+    fn direct_dependents(&self, target: &DependencyIdentity) -> Vec<DependencyEdge> {
+        let target = &self.bind_type_dependency(target);
+        self.registered_dependents(target)
+            .iter()
+            .map(|registration| DependencyEdge::new(target, registration))
+            .collect()
+    }
+
+    /// Direct relationships whose dependent is the given object.
+    fn direct_dependencies(&self, dependent: &DependencyIdentity) -> Vec<DependencyEdge> {
+        let dependent = &self.bind_type_dependency(dependent);
+        self.dependency_targets(dependent)
+            .iter()
+            .flat_map(|target| {
+                self.registered_dependents(target)
+                    .iter()
+                    .filter(|registration| registration.dependent() == dependent)
+                    .map(|registration| DependencyEdge::new(target, registration))
+            })
+            .collect()
+    }
+}
 
 /// An unresolved reference whose components retain their original boundaries.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -1797,11 +1844,12 @@ impl DependencyDropAnalysis {
 
 #[cfg(test)]
 mod registered_root_tests {
+    use crate::context::dependency::DependencyInfoRead;
     use std::sync::{Arc, Mutex};
 
     use crate::{
         context::{
-            AccessMethodInfoRead, BaseParseContext, ExtensionId, SchemaFileContext,
+            AccessMethodInfoRead, ExtensionId, SchemaFileContext,
             dependency::{
                 CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
                 DependencyRegistration, DependencyRemovalSource,

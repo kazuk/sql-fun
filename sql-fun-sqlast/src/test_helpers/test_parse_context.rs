@@ -1,6 +1,39 @@
 mod cast_info;
 mod conflict_info;
 
+use crate::context::CollationCatalog;
+#[cfg(test)]
+use crate::context::ExtensionCatalog;
+#[cfg(test)]
+use crate::context::LargeObjectCatalog;
+#[cfg(test)]
+use crate::context::OperatorCatalog;
+#[cfg(test)]
+use crate::context::OperatorFamilyCatalog;
+#[cfg(test)]
+use crate::context::RoutineCatalog;
+#[cfg(test)]
+use crate::context::search_schemas;
+
+use crate::{
+    catalog_objects::{CollationId, Language, LargeObject, Schema, UserMapping},
+    context::{
+        CollationBinding, DeletedCatalogBinding, EventTriggerBinding, ExtensionBinding,
+        ForeignDataWrapperBinding, FrozenCatalogAccess, FrozenPendingSqliteForeignKeys,
+        InternalTriggerIdentity, LanguageBinding, NamedCatalogKind, OperatorClassBinding,
+        OperatorFamilyBinding, OperatorRecord, OperatorSignatureVisitor, RoutineCandidates,
+        RoutineDeletion, RoutineEntry, RoutineKey, RuleBinding, RuleId, TransformBinding,
+        TransformId, TriggerBinding, TriggerId, TypeId, resolve_relation_name,
+        table_dependency_targets, type_creation_location,
+    },
+    sem::{
+        ActivationMode, AlterFunction, AlterOperator, AlterProcedure, CreateCast, CreateOperator,
+        DefaultConversionKey, DropCast, DropFunction, DropOperator, DropProcedure,
+        LanguageDefinition, ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OperatorLinks,
+        PartitionIndexPlan, RoleMembershipDeclaration, ViewDropCause,
+    },
+};
+
 use crate::{
     catalog_objects::EventTriggerId,
     context::OperatorIdentities,
@@ -43,22 +76,22 @@ use crate::{
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropForeignDataWrapper, DropIndex, DropOperatorClass, DropOperatorFamily,
-        DropSchema, DropSequence, DropTable, DropType, DropView, EventTriggerChange,
-        EventTriggerDefinition, ExtensionMembershipChange, ForeignActions, ForeignServerDefinition,
-        ForeignTableDefinition, ForeignTableId, FromClause, FunctionOverloadCollection,
-        FunctionParam, IndexId, InsertArbiter, InsertInferenceModifiers, Kind,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyId,
-        OperatorFamilyKey, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
-        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleEvent, RuleIdentity,
-        SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId, SourcePathWithSpan,
-        TableAlterRequest, TableId, TablespaceChange, TextSearchConfigurationDefinition,
-        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchDictionaryId,
-        TextSearchParserDefinition, TextSearchParserId, TextSearchTemplateDefinition,
-        TextSearchTemplateId, TransformDefinition, TransformIdentity, TriggerIdentity,
-        TypeDefinition, TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, WithClause,
-        expand_search_path_inst, model_definitions, search_schemas,
+        DropExtension, DropForeignDataWrapper, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence,
+        DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
+        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
+        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
+        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OperatorFamilyId, OperatorFamilyKey, OperatorIdentity, OperatorKind,
+        OverloadVariant, OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints,
+        RenameSchema, Role, RuleEvent, RuleIdentity, SamplingMethodLookup, SemAst, SemScalarExpr,
+        SequenceId, SourcePathWithSpan, TableAlterRequest, TableId, TablespaceChange,
+        TextSearchConfigurationDefinition, TextSearchConfigurationId,
+        TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
+        TextSearchParserId, TextSearchTemplateDefinition, TextSearchTemplateId,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
+        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
+        model_definitions,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -252,6 +285,8 @@ impl TestParseContext {
         mut self,
         engine: &str,
     ) -> Result<Self, serde_json::Error> {
+        use crate::context::SearchPathWrite;
+
         self.metadata = Some(serde_json::from_value(serde_json::json!({
             "engine": engine, "dialect": "SQLite"
         }))?);
@@ -261,6 +296,8 @@ impl TestParseContext {
 
     #[cfg(feature = "sqlite")]
     pub(crate) fn with_maintenance_index(self, index: &str) -> Result<Self, AnalysisError> {
+        use crate::context::IndexInfoWrite;
+
         self.apply_create_index(&CreateIndex::new(
             &FullName::with_schema("main", index),
             &TableName::from(FullName::with_schema("main", "t")),
@@ -353,6 +390,10 @@ impl MutSourcePathWithSpan for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> SearchPathRead for TestContext<Constraints> {
+    fn search_path_dialect(&self) -> Dialect {
+        Dialect::from(BaseParseContext::metadata(self))
+    }
+
     fn get_search_path(&self) -> &[SchemaName] {
         self.search_path.as_slice()
     }
@@ -375,6 +416,10 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> ViewInfoRead for TestContext<Constraints> {
+    fn deleted_view(&self, _name: &FullName) -> Option<(&View, &ViewDropCause)> {
+        None
+    }
+
     fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &View)> {
         self.view_definitions.iter().find_map(|(name, view)| {
             let view = view.as_ref()?;
@@ -466,6 +511,30 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
+    fn table_dependency_targets(&self, id: TableId) -> Option<Vec<DependencyIdentity>> {
+        table_dependency_targets(self, id)
+    }
+
+    fn inheritance_children(&self, _parent: &DependencyIdentity) -> &[DependencyIdentity] {
+        &[]
+    }
+
+    fn partition_children(&self, _parent: &DependencyIdentity) -> &[DependencyIdentity] {
+        &[]
+    }
+
+    fn constraint_bindings(&self, _key: &FullName) -> Option<&std::collections::HashSet<TableId>> {
+        None
+    }
+
+    fn frozen_pending_sqlite_foreign_keys(
+        &self,
+        _access: FrozenCatalogAccess,
+        _name: &FullName,
+    ) -> Option<FrozenPendingSqliteForeignKeys<'_>> {
+        None
+    }
+
     fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &Table)> {
         self.table_definitions
             .iter()
@@ -489,6 +558,15 @@ impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
 }
 
 impl TableInfoWrite for TestParseContext {
+    fn register_created_table_dependencies(
+        &mut self,
+        _name: &FullName,
+        _table: &Table,
+        _partition_indexes: &PartitionIndexPlan,
+    ) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
     fn execute_table_alter(&mut self, _: TableAlterRequest<'_>) -> Result<SemAst, AnalysisError> {
         AnalysisError::raise_unexpected_input("ALTER TABLE requires a SchemaFileContext fixture")
     }
@@ -517,6 +595,38 @@ impl TableInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> TypeInfoRead for TestContext<Constraints> {
+    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
+        type_creation_location(self, name)
+    }
+
+    fn type_id_impl(&self, _name: &FullName) -> Option<TypeId> {
+        None
+    }
+
+    fn type_declaration_impl(&self, _id: TypeId) -> Option<(&FullName, &Type)> {
+        None
+    }
+
+    fn generated_array_name_impl(&self, _element: TypeId) -> Option<&FullName> {
+        None
+    }
+
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        Vec::new()
+    }
+
+    fn array_type_by_catalog_name(&self, _key: &FullName) -> Option<TypeReference> {
+        None
+    }
+
+    fn builtin_array_catalog_name(&self, _element: &FullName) -> Option<FullName> {
+        None
+    }
+
+    fn frozen_type_entry(&self, _access: FrozenCatalogAccess, _name: &FullName) -> Option<&Type> {
+        None
+    }
+
     fn type_references(&self) -> Vec<TypeReference> {
         assert!(
             !self.forbid_type_enumeration,
@@ -553,6 +663,14 @@ impl<Constraints: std::fmt::Debug> TypeInfoRead for TestContext<Constraints> {
 }
 
 impl<Constraints: std::fmt::Debug> SequenceInfoRead for TestContext<Constraints> {
+    fn sequences_owned_by_table(&self, _id: TableId) -> Vec<Sequence> {
+        Vec::new()
+    }
+
+    fn sequences_owned_by(&self, _table: &TableName) -> Vec<Sequence> {
+        Vec::new()
+    }
+
     fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &Sequence)> {
         self.sequence_definitions
             .iter()
@@ -621,6 +739,57 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> OperatorInfoRead for TestContext<Constraints> {
+    fn operator_is_system_required(&self, _identity: &OperatorIdentity) -> bool {
+        false
+    }
+
+    fn operator_links(&self, _identity: &OperatorIdentity) -> Option<&OperatorLinks> {
+        None
+    }
+
+    fn operator_result_is_not_null(&self, _name: &OperatorName) -> Option<bool> {
+        None
+    }
+
+    #[cfg(test)]
+    fn test_operators(&self, _access: FrozenCatalogAccess) -> Option<&OperatorCatalog> {
+        None
+    }
+
+    fn frozen_operator_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<&OperatorRecord> {
+        None
+    }
+
+    fn frozen_deleted_operator_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, OperatorRecord>> {
+        None
+    }
+
+    fn frozen_operator_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        _id: OperatorId,
+    ) -> Option<&String> {
+        None
+    }
+
+    fn frozen_operator_shells(
+        &self,
+        _access: FrozenCatalogAccess,
+        _name: &OperatorName,
+    ) -> &[OperatorIdentity] {
+        &[]
+    }
+
+    fn local_operators(&self, _visit: &mut OperatorSignatureVisitor<'_>) {}
+
     fn operator_id(&self, identity: &OperatorIdentity) -> Option<OperatorId> {
         if identity.exists_in(|bound| self.get_operator_op(bound.name(), bound.kind())) {
             self.operator_ids.id(identity)
@@ -645,6 +814,57 @@ impl<Constraints: std::fmt::Debug> OperatorInfoRead for TestContext<Constraints>
 }
 
 impl<Constraints: std::fmt::Debug> FunctionInfoRead for TestContext<Constraints> {
+    fn lookup_sampling_method(&self, name: &FullName) -> SamplingMethodLookup {
+        let Some(methods) = &self.sampling_methods else {
+            return SamplingMethodLookup::unavailable();
+        };
+        expand_search_path_inst(self, name, |key| methods.get(key).cloned())
+            .unwrap_or_else(SamplingMethodLookup::not_found)
+    }
+
+    #[cfg(test)]
+    fn test_routines(&self, _access: FrozenCatalogAccess) -> Option<&RoutineCatalog> {
+        None
+    }
+
+    fn frozen_routine_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &RoutineKey,
+    ) -> Option<&RoutineEntry> {
+        None
+    }
+
+    fn frozen_deleted_routine_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &RoutineKey,
+    ) -> Option<(&RoutineEntry, &RoutineDeletion)> {
+        None
+    }
+
+    fn frozen_routine_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        _id: RoutineId,
+    ) -> Option<&RoutineKey> {
+        None
+    }
+
+    fn has_frozen_routine_binding(&self, _access: FrozenCatalogAccess, _key: &RoutineKey) -> bool {
+        false
+    }
+
+    fn frozen_routine_candidates(
+        &self,
+        _access: FrozenCatalogAccess,
+        _name: &FullName,
+    ) -> Option<RoutineCandidates<'_>> {
+        None
+    }
+
+    fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &Function)) {}
+
     fn is_aggregate_impl(&self, name: &FullName) -> bool {
         self.aggregate_functions.contains(name)
     }
@@ -670,6 +890,37 @@ impl<Constraints: std::fmt::Debug> FunctionInfoRead for TestContext<Constraints>
 }
 
 impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
+    fn indexes_for_view(&self, _view: ViewId) -> Vec<&Index> {
+        Vec::new()
+    }
+
+    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
+        let lookup = |key: &FullName| {
+            self.create_indexes
+                .iter()
+                .find(|index| index.name().sqlite_eq(key))
+                .map(|index| index.name().clone())
+        };
+        if name.schema().is_some() {
+            return lookup(name);
+        }
+        search_schemas(self, true)
+            .into_iter()
+            .find_map(|schema| lookup(&name.replace_schema(&schema)))
+    }
+
+    fn index_uses_collation(&self, collation: &FullName) -> bool {
+        self.index_collations.contains(collation)
+    }
+
+    fn index_has_custom_method(&self, name: &FullName) -> bool {
+        self.turso_custom_method_indexes.contains(name)
+    }
+
+    fn index_is_backing_btree(&self, name: &FullName) -> bool {
+        self.turso_backing_indexes.contains(name)
+    }
+
     fn indexes_for_table_id(&self, id: TableId) -> Vec<&Index> {
         self.create_indexes
             .iter()
@@ -716,6 +967,66 @@ impl DiagnosticContext for TestParseContext {
 }
 
 impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constraints> {
+    fn operator_class_defaults(
+        &self,
+        _method: &str,
+        _input: &TypeReference,
+    ) -> Vec<&OperatorClass> {
+        Vec::new()
+    }
+
+    fn operator_family_classes(&self, _key: &OperatorFamilyKey) -> Vec<&OperatorClass> {
+        Vec::new()
+    }
+
+    fn operator_class_for_family_type(
+        &self,
+        _key: &OperatorFamilyKey,
+        _typ: &TypeReference,
+    ) -> Option<&OperatorClass> {
+        None
+    }
+
+    fn has_default_operator_class(&self, _method: &str, _typ: &TypeReference) -> bool {
+        false
+    }
+
+    fn operator_family(&self, _key: &OperatorFamilyKey) -> Option<&CatalogOperatorFamily> {
+        None
+    }
+
+    #[cfg(test)]
+    fn test_operator_families(
+        &self,
+        _access: FrozenCatalogAccess,
+    ) -> Option<&OperatorFamilyCatalog> {
+        None
+    }
+
+    fn frozen_operator_family_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<&OperatorFamilyBinding> {
+        None
+    }
+
+    fn frozen_deleted_operator_family_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, OperatorFamilyBinding>> {
+        None
+    }
+
+    fn frozen_operator_family_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        _id: OperatorFamilyId,
+    ) -> Option<&String> {
+        None
+    }
+
     fn master_operator_class(&self, name: &FullName, method: &str) -> Option<&OperatorClass> {
         self.masters.as_ref()?.operator_class(name, method)
     }
@@ -741,6 +1052,10 @@ impl<Constraints> crate::context::OperatorFamilyInfoRead for TestContext<Constra
 }
 
 impl crate::context::OperatorFamilyInfoWrite for TestParseContext {
+    fn apply_drop_operator_family(self, _: &DropOperatorFamily) -> Result<Self, AnalysisError> {
+        Ok(self)
+    }
+
     fn publish_operator_class(
         self,
         _class: &OperatorClassDefinition,
@@ -755,12 +1070,63 @@ impl crate::context::OperatorFamilyInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::AccessMethodInfoRead for TestContext<Constraints> {
+    fn access_method_can_exclude(&self, _name: &str) -> Option<bool> {
+        None
+    }
+
+    fn frozen_deleted_access_method(
+        &self,
+        _access: FrozenCatalogAccess,
+        _name: &String,
+    ) -> Option<DeletedCatalogBinding<'_, AccessMethod>> {
+        None
+    }
+
+    fn frozen_visit_local_access_methods(
+        &self,
+        _access: FrozenCatalogAccess,
+        _visit: &mut dyn FnMut(&AccessMethod),
+    ) {
+    }
+
     fn access_method(&self, name: &str) -> Option<&AccessMethod> {
         self.access_methods.get(name)
     }
 }
 
 impl<Constraints> crate::context::ConversionInfoRead for TestContext<Constraints> {
+    fn conversion(&self, _name: &FullName) -> Option<&Conversion> {
+        None
+    }
+
+    fn default_conversion(&self, _key: &DefaultConversionKey) -> Option<&FullName> {
+        None
+    }
+
+    fn frozen_conversion_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &FullName,
+    ) -> Option<&Conversion> {
+        None
+    }
+
+    fn frozen_deleted_conversion_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, Conversion>> {
+        None
+    }
+
+    fn frozen_conversion_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        _id: ConversionId,
+    ) -> Option<&FullName> {
+        None
+    }
+
     fn conversion_by_id(&self, _id: ConversionId) -> Option<&Conversion> {
         None
     }
@@ -801,6 +1167,32 @@ impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Const
 }
 
 impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContext<Constraints> {
+    fn frozen_configuration_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<&TextSearchConfiguration> {
+        self.text_search_configurations
+            .frozen_configuration_binding(key)
+    }
+
+    fn frozen_deleted_configuration_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, TextSearchConfiguration>> {
+        self.text_search_configurations
+            .frozen_deleted_configuration_binding(key)
+    }
+
+    fn frozen_configuration_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: TextSearchConfigurationId,
+    ) -> Option<&FullName> {
+        self.text_search_configurations.frozen_configuration_key(id)
+    }
+
     fn text_search_configuration_binding(
         &self,
         id: TextSearchConfigurationId,
@@ -813,6 +1205,42 @@ impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContex
     }
 }
 impl<Constraints> crate::context::TextSearchDictionaryInfoRead for TestContext<Constraints> {
+    fn frozen_visit_local_text_search_dictionaries(
+        &self,
+        _access: FrozenCatalogAccess,
+        visit: &mut dyn FnMut(&TextSearchDictionary),
+    ) {
+        #[cfg(not(test))]
+        self.text_search_dictionaries.visit_local(visit);
+        #[cfg(test)]
+        let _ = visit;
+    }
+
+    fn frozen_dictionary_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<&TextSearchDictionary> {
+        self.text_search_dictionaries.frozen_dictionary_binding(key)
+    }
+
+    fn frozen_deleted_dictionary_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, TextSearchDictionary>> {
+        self.text_search_dictionaries
+            .frozen_deleted_dictionary_binding(key)
+    }
+
+    fn frozen_dictionary_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: TextSearchDictionaryId,
+    ) -> Option<&FullName> {
+        self.text_search_dictionaries.frozen_dictionary_key(id)
+    }
+
     fn text_search_dictionary_by_id(
         &self,
         id: TextSearchDictionaryId,
@@ -884,6 +1312,30 @@ impl crate::context::TextSearchDictionaryInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::ForeignServerInfoRead for TestContext<Constraints> {
+    fn frozen_server_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&ForeignServerBinding> {
+        self.foreign_servers.frozen_server_binding(key)
+    }
+
+    fn frozen_deleted_server_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ForeignServerBinding>> {
+        self.foreign_servers.frozen_deleted_server_binding(key)
+    }
+
+    fn frozen_server_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: ForeignServerId,
+    ) -> Option<&String> {
+        self.foreign_servers.frozen_server_key(id)
+    }
+
     fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
         self.user_mappings.contains(key)
     }
@@ -949,6 +1401,36 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constraints> {
+    #[cfg(test)]
+    fn test_event_triggers(&self, _access: FrozenCatalogAccess) -> Option<&EventTriggerCatalog> {
+        Some(&self.event_triggers)
+    }
+
+    fn frozen_event_trigger_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&EventTriggerBinding> {
+        self.event_triggers.frozen_event_trigger_binding(key)
+    }
+
+    fn frozen_deleted_event_trigger_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, EventTriggerBinding>> {
+        self.event_triggers
+            .frozen_deleted_event_trigger_binding(key)
+    }
+
+    fn frozen_event_trigger_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: EventTriggerId,
+    ) -> Option<&String> {
+        self.event_triggers.frozen_event_trigger_key(id)
+    }
+
     fn event_trigger_id(&self, name: &str) -> Option<EventTriggerId> {
         self.event_triggers.id(name)
     }
@@ -980,6 +1462,31 @@ impl crate::context::EventTriggerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Constraints> {
+    fn frozen_wrapper_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&ForeignDataWrapperBinding> {
+        self.foreign_data_wrappers.frozen_wrapper_binding(key)
+    }
+
+    fn frozen_deleted_wrapper_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ForeignDataWrapperBinding>> {
+        self.foreign_data_wrappers
+            .frozen_deleted_wrapper_binding(key)
+    }
+
+    fn frozen_wrapper_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: ForeignDataWrapperId,
+    ) -> Option<&String> {
+        self.foreign_data_wrappers.frozen_wrapper_key(id)
+    }
+
     fn foreign_data_wrapper_id(&self, name: &str) -> Option<ForeignDataWrapperId> {
         self.foreign_data_wrappers.id(name)
     }
@@ -1007,6 +1514,31 @@ impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<Constraints> {
+    #[cfg(test)]
+    fn test_rules(&self, _access: FrozenCatalogAccess) -> Option<&RuleCatalog> {
+        Some(&self.rules)
+    }
+
+    fn frozen_rule_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<Option<&RuleBinding>> {
+        self.rules.frozen_rule_binding(key)
+    }
+
+    fn frozen_deleted_rule_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, RuleBinding>> {
+        self.rules.frozen_deleted_rule_binding(key)
+    }
+
+    fn frozen_rule_key(&self, _access: FrozenCatalogAccess, id: RuleId) -> Option<&String> {
+        self.rules.frozen_rule_key(id)
+    }
+
     fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
         self.rules
             .entry(&identity.clone().bind_in_catalog(self))
@@ -1047,6 +1579,35 @@ impl crate::context::RuleInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestContext<Constraints> {
+    fn internal_trigger_mode(&self, _identity: &InternalTriggerIdentity) -> ActivationMode {
+        ActivationMode::Ordinary
+    }
+
+    #[cfg(test)]
+    fn test_triggers(&self, _access: FrozenCatalogAccess) -> Option<&TriggerCatalog> {
+        Some(&self.triggers)
+    }
+
+    fn frozen_trigger_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<Option<&TriggerBinding>> {
+        self.triggers.frozen_trigger_binding(key)
+    }
+
+    fn frozen_deleted_trigger_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, TriggerBinding>> {
+        self.triggers.frozen_deleted_trigger_binding(key)
+    }
+
+    fn frozen_trigger_key(&self, _access: FrozenCatalogAccess, id: TriggerId) -> Option<&String> {
+        self.triggers.frozen_trigger_key(id)
+    }
+
     fn relation_activation_triggers(
         &self,
         relation: &FullName,
@@ -1076,52 +1637,92 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
 impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
     for TestContext<Constraints>
 {
+    #[cfg(test)]
+    fn test_transforms(&self, _access: FrozenCatalogAccess) -> Option<&TransformCatalog> {
+        Some(&self.transforms)
+    }
+
+    fn frozen_transform_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&TransformBinding> {
+        self.transforms.frozen_transform_binding(key)
+    }
+
+    fn frozen_deleted_transform_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, TransformBinding>> {
+        self.transforms.frozen_deleted_transform_binding(key)
+    }
+
+    fn frozen_transform_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: TransformId,
+    ) -> Option<&String> {
+        self.transforms.frozen_transform_key(id)
+    }
+
     fn transformation(&self, key: &TransformIdentity) -> Option<&Transform> {
         self.transforms.get(key)
     }
 }
 
-impl<Constraints: std::fmt::Debug> crate::context::FrozenCatalog for TestContext<Constraints> {
-    fn configurations(&self) -> Option<&ConfigurationCatalog> {
-        Some(&self.text_search_configurations)
-    }
-    fn dictionaries(&self) -> Option<&DictionaryCatalog> {
-        Some(&self.text_search_dictionaries)
-    }
-    fn exact_ownership(&self, identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
-        self.ownership.get(identity)
-    }
-    fn wrappers(&self) -> Option<&WrapperCatalog> {
-        Some(&self.foreign_data_wrappers)
-    }
-    fn mappings(&self) -> Option<&MappingCatalog> {
-        Some(&self.user_mappings)
-    }
-    fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
-        Some(&self.event_triggers)
-    }
-    fn rules(&self) -> Option<&RuleCatalog> {
-        Some(&self.rules)
-    }
-    fn transforms(&self) -> Option<&TransformCatalog> {
-        Some(&self.transforms)
-    }
-    fn triggers(&self) -> Option<&TriggerCatalog> {
-        Some(&self.triggers)
-    }
-    fn servers(&self) -> Option<&ServerCatalog> {
-        Some(&self.foreign_servers)
-    }
-}
-
 impl<Constraints> crate::context::SchemaInfoRead for TestContext<Constraints> {
+    fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
+        if let Some(database) = self
+            .sqlite_attachments
+            .iter()
+            .find(|database| database.as_str().eq_ignore_ascii_case(name))
+        {
+            return Some(database.clone());
+        }
+        ["main", "temp"]
+            .into_iter()
+            .find(|database| database.eq_ignore_ascii_case(name))
+            .map(SchemaName::from)
+    }
+
+    fn visit_schema_keys(&self, _visit: &mut dyn FnMut(&FullName, Option<&str>)) {}
+
     fn schema_members(&self, _schema: &str) -> Vec<SchemaMember<'_>> {
         // This test context does not register schema dependencies.
         Vec::new()
     }
 }
 
-impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
+impl<Constraints: std::fmt::Debug> crate::context::LanguageInfoRead for TestContext<Constraints> {
+    fn language_definition(&self, _name: &FullName) -> Option<&Language> {
+        None
+    }
+
+    fn language_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _name: &FullName,
+    ) -> Option<&LanguageBinding> {
+        None
+    }
+
+    fn deleted_language_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _name: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, LanguageBinding>> {
+        None
+    }
+
+    fn language_binding_key(&self, _access: FrozenCatalogAccess, _id: u64) -> Option<&FullName> {
+        None
+    }
+}
+
+impl<Constraints: std::fmt::Debug> crate::context::dependency::DependencyInfoRead
+    for TestContext<Constraints>
+{
     fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {
         self.dependencies.get(target).unwrap_or(&[])
     }
@@ -1129,21 +1730,9 @@ impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints>
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         self.dependencies.sources(dependent).unwrap_or(&[])
     }
+}
 
-    fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
-        for (candidate, definition) in &self.table_definitions {
-            if candidate.sqlite_eq(name) && definition.is_some() {
-                return Some(candidate.clone());
-            }
-        }
-        for (candidate, definition) in &self.view_definitions {
-            if candidate.sqlite_eq(name) && definition.is_some() {
-                return Some(candidate.clone());
-            }
-        }
-        None
-    }
-
+impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
     fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata {
         static DEFAULT_METADATA: std::sync::LazyLock<::sql_fun_core::SqlFunMetadata> =
             std::sync::LazyLock::new(|| {
@@ -1239,6 +1828,36 @@ impl SequenceInfoWrite for TestParseContext {
 }
 
 impl FunctionInfoWrite for TestParseContext {
+    fn apply_validated_drop_function(
+        self,
+        _statement: &DropFunction,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support DROP FUNCTION")
+    }
+
+    fn apply_validated_drop_procedure(
+        self,
+        _statement: &DropProcedure,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support DROP PROCEDURE")
+    }
+
+    fn apply_validated_alter_function(
+        self,
+        _statement: &AlterFunction,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input(
+            "catalog does not support ALTER FUNCTION attribute change",
+        )
+    }
+
+    fn apply_validated_alter_procedure(
+        self,
+        _statement: &AlterProcedure,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support ALTER PROCEDURE")
+    }
+
     fn apply_function_view_rows(
         self,
         _function: &CreateFunction,
@@ -1338,77 +1957,73 @@ impl crate::context::TablespaceInfoWrite for TestParseContext {
     }
 }
 
-impl ParseContext for TestParseContext {
-    fn install_collation(self, _: &CollationDefinition) -> Self {
-        unimplemented!()
-    }
+impl crate::context::OperatorClassInfoWrite for TestParseContext {
     fn apply_drop_operator_class(self, _: &DropOperatorClass) -> Result<Self, AnalysisError> {
         Ok(self)
     }
-    fn apply_drop_operator_family(self, _: &DropOperatorFamily) -> Result<Self, AnalysisError> {
+}
+
+impl crate::context::IndexInfoWrite for TestParseContext {
+    fn apply_drop_index(self, _statement: &DropIndex) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+    fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
+        if index.is_applicable() {
+            let binding = index
+                .target()
+                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            let target = binding
+                .index_name()
+                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            let position = self
+                .create_indexes
+                .iter()
+                .position(|item| item.name() == target)
+                .ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("applicable index definition")
+                })?;
+            let mut replacement = self.create_indexes[position].clone();
+            replacement.apply_alteration(index);
+            self.create_indexes[position] = replacement;
+        }
         Ok(self)
+    }
+    fn apply_create_index(self, _create_index: &CreateIndex) -> Result<Self, AnalysisError> {
+        if !_create_index.is_applicable() {
+            return Ok(self);
+        }
+        let mut context = self;
+        let mut index = _create_index.clone();
+        index.bind_pending_table(&context);
+        context
+            .create_indexes
+            .push(Index::from_create_index(&index, &context));
+        Ok(context)
+    }
+}
+
+impl crate::context::CollationInfoWrite for TestParseContext {
+    fn install_collation(self, _: &CollationDefinition) -> Self {
+        unimplemented!()
     }
     fn apply_drop_collation(self, _: &DropCollation) -> Result<Self, AnalysisError> {
         unimplemented!()
     }
-    fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
-        if let Some(database) = self
-            .sqlite_attachments
-            .iter()
-            .find(|database| database.as_str().eq_ignore_ascii_case(name))
-        {
-            return Some(database.clone());
-        }
-        ["main", "temp"]
-            .into_iter()
-            .find(|database| database.eq_ignore_ascii_case(name))
-            .map(SchemaName::from)
-    }
+}
 
-    fn sqlite_registered_collation(&self, _name: &FullName) -> Option<FullName> {
-        None
-    }
+impl crate::context::LanguageInfoWrite for TestParseContext {
+    fn publish_language_definition(&mut self, _: &LanguageDefinition, _: bool) {}
+}
 
-    fn turso_locale_collation(&self, name: &FullName) -> Option<FullName> {
-        self.turso_locale_collations.get(name).cloned()
+impl crate::context::SearchPathWrite for TestParseContext {
+    fn set_search_path(&mut self, search_path: &[SchemaName]) {
+        self.search_path = search_path.to_vec();
     }
+}
 
-    fn index_uses_collation(&self, collation: &FullName) -> bool {
-        self.index_collations.contains(collation)
-    }
-
-    fn index_has_custom_method(&self, name: &FullName) -> bool {
-        self.turso_custom_method_indexes.contains(name)
-    }
-
-    fn index_is_backing_btree(&self, name: &FullName) -> bool {
-        self.turso_backing_indexes.contains(name)
-    }
-
-    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
-        let lookup = |key: &FullName| {
-            self.create_indexes
-                .iter()
-                .find(|index| index.name().sqlite_eq(key))
-                .map(|index| index.name().clone())
-        };
-        if name.schema().is_some() {
-            return lookup(name);
-        }
-        search_schemas(self, true)
-            .into_iter()
-            .find_map(|schema| lookup(&name.replace_schema(&schema)))
-    }
-
+impl ParseContext for TestParseContext {
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
         &self.lint_configuration
-    }
-    fn lookup_sampling_method(&self, name: &FullName) -> SamplingMethodLookup {
-        let Some(methods) = &self.sampling_methods else {
-            return SamplingMethodLookup::unavailable();
-        };
-        expand_search_path_inst(self, name, |key| methods.get(key).cloned())
-            .unwrap_or_else(SamplingMethodLookup::not_found)
     }
 
     fn apply_creation_group<F>(self, operation: F) -> Result<AstAndContextPair<Self>, AnalysisError>
@@ -1418,38 +2033,6 @@ impl ParseContext for TestParseContext {
         // Schema publication tests use SchemaFileContext. This fixture records
         // direct calls rather than implementing the production catalog layers.
         operation(self)
-    }
-    fn insert_role(&mut self, role: &Role) {
-        let installed = CatalogRole::from_definition(role, self);
-        self.ownership.insert_role(role.name(), &installed);
-    }
-    fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
-        let Some(member) = change.member().filter(|_| change.applicable()) else {
-            return;
-        };
-        self.extension_memberships
-            .entry(member.clone())
-            .or_default()
-            .push(change.clone());
-    }
-
-    fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {
-        self.ownership.insert(definition);
-    }
-    fn apply_alter_owner(mut self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
-        if let Some(identity) = alteration.applied_identity() {
-            if let OwnershipIdentity::Legacy(key) = identity
-                && key.kind() == ObjectKind::EVENT_TRIGGER
-                && self
-                    .event_triggers
-                    .change_owner(key.name().name().as_str(), alteration.owner())
-            {
-                return Ok(self);
-            }
-            let definition = OwnedObjectDefinition::new(identity, Some(alteration.owner()));
-            self.ownership.insert(&definition);
-        }
-        Ok(self)
     }
 
     fn resolve_cursor(&self, name: &str) -> Option<&CursorInfo> {
@@ -1554,39 +2137,11 @@ impl ParseContext for TestParseContext {
         })
     }
 
-    fn set_search_path(&mut self, search_path: &[SchemaName]) {
-        self.search_path = search_path.to_vec();
-    }
-
     fn set_statement_span(&mut self, _statement_span: StringSpan) {
         todo!()
     }
 
     fn set_source_file(&mut self, _source_access_service: Box<dyn SourceAccessService>) {
-        todo!()
-    }
-
-    fn apply_comment(self, _comment: &Comment) -> Result<Self, AnalysisError> {
-        todo!()
-    }
-
-    fn apply_drop_extension(self, _statement: &DropExtension) -> Result<Self, AnalysisError> {
-        todo!()
-    }
-    fn apply_drop_index(self, _statement: &DropIndex) -> Result<Self, AnalysisError> {
-        todo!()
-    }
-    fn apply_rename_schema(self, _statement: &RenameSchema) -> Result<Self, AnalysisError> {
-        Ok(self)
-    }
-    fn apply_drop_schema(self, _statement: &DropSchema) -> Result<Self, AnalysisError> {
-        todo!()
-    }
-
-    fn apply_create_extension(
-        self,
-        _create_extension: &CreateExtension,
-    ) -> Result<Self, AnalysisError> {
         todo!()
     }
 
@@ -1597,50 +2152,12 @@ impl ParseContext for TestParseContext {
     fn apply_variable_set(self, _variable_set: &VariableSet) -> Result<Self, AnalysisError> {
         todo!()
     }
-
-    fn apply_create_schema(self, _create_schema: &CreateSchema) -> Result<Self, AnalysisError> {
-        todo!()
-    }
-
-    fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
-        if index.is_applicable() {
-            let binding = index
-                .target()
-                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
-            let target = binding
-                .index_name()
-                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
-            let position = self
-                .create_indexes
-                .iter()
-                .position(|item| item.name() == target)
-                .ok_or_else(|| {
-                    AnalysisError::unexpected_input_error("applicable index definition")
-                })?;
-            let mut replacement = self.create_indexes[position].clone();
-            replacement.apply_alteration(index);
-            self.create_indexes[position] = replacement;
-        }
-        Ok(self)
-    }
-    fn apply_create_index(self, _create_index: &CreateIndex) -> Result<Self, AnalysisError> {
-        if !_create_index.is_applicable() {
-            return Ok(self);
-        }
-        let mut context = self;
-        let mut index = _create_index.clone();
-        index.bind_pending_table(&context);
-        context
-            .create_indexes
-            .push(Index::from_create_index(&index, &context));
-        Ok(context)
-    }
 }
 
 #[cfg(test)]
 mod test_search_path {
     use crate::{
-        context::{ParseContext, SearchPathRead},
+        context::{SearchPathRead, SearchPathWrite},
         names::SchemaName,
         test_helpers::test_parse_context::TestParseContext,
     };
@@ -1816,6 +2333,30 @@ impl<Constraints: std::fmt::Debug> crate::context::RoleInfoRead for TestContext<
     }
 }
 impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestContext<Constraints> {
+    fn large_object_privilege_declarations(&self, _oid: u32) -> &[ObjectPrivilegeDeclaration] {
+        &[]
+    }
+
+    fn schema_is_system_required(&self, _name: &str) -> bool {
+        false
+    }
+
+    fn schema_comment(&self, _name: &str) -> Option<&str> {
+        None
+    }
+
+    fn schema_definition(&self, _name: &str) -> Option<&Schema> {
+        None
+    }
+
+    fn frozen_exact_ownership(
+        &self,
+        _access: FrozenCatalogAccess,
+        identity: &OwnershipIdentity,
+    ) -> Option<&OwnedObjectDefinition> {
+        self.ownership.get(identity)
+    }
+
     fn routine_identity_by_id(&self, id: RoutineId) -> Option<OwnershipIdentity> {
         for (name, overloads) in &self.function_definitions {
             for overload in overloads {
@@ -1875,6 +2416,28 @@ impl<Constraints: std::fmt::Debug> crate::context::OwnershipInfoRead for TestCon
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::ObjectInfoRead for TestContext<Constraints> {
+    fn resolve_relation_name(&self, name: &FullName) -> Option<FullName> {
+        resolve_relation_name(self, name)
+    }
+
+    fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        panic!("This API is for external use only");
+    }
+
+    fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
+        for (candidate, definition) in &self.table_definitions {
+            if candidate.sqlite_eq(name) && definition.is_some() {
+                return Some(candidate.clone());
+            }
+        }
+        for (candidate, definition) in &self.view_definitions {
+            if candidate.sqlite_eq(name) && definition.is_some() {
+                return Some(candidate.clone());
+            }
+        }
+        None
+    }
+
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
         if self.get_table_impl(name).is_some() {
             Some(Kind::table())
@@ -1894,6 +2457,43 @@ impl<Constraints: std::fmt::Debug> crate::context::ObjectInfoRead for TestContex
     }
 }
 impl<Constraints: std::fmt::Debug> crate::context::ExtensionInfoRead for TestContext<Constraints> {
+    fn extension_schema(&self, _name: &str) -> Option<&str> {
+        None
+    }
+
+    fn extension_definition(&self, _name: &str) -> Option<ExtensionDefinition<'_>> {
+        None
+    }
+
+    #[cfg(test)]
+    fn test_extensions(&self, _access: FrozenCatalogAccess) -> Option<&ExtensionCatalog> {
+        None
+    }
+
+    fn frozen_extension_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<&ExtensionBinding> {
+        None
+    }
+
+    fn frozen_deleted_extension_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ExtensionBinding>> {
+        None
+    }
+
+    fn frozen_extension_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        _id: ExtensionId,
+    ) -> Option<&String> {
+        None
+    }
+
     fn active_extension_id(&self) -> Option<ExtensionId> {
         None
     }
@@ -1914,5 +2514,239 @@ impl<Constraints: std::fmt::Debug> crate::context::ExtensionInfoRead for TestCon
         self.extension_memberships
             .get(member)
             .map_or(&[], Vec::as_slice)
+    }
+}
+
+impl<Constraints> crate::context::CollationInfoRead for TestContext<Constraints> {
+    fn sqlite_registered_collation(&self, _name: &FullName) -> Option<FullName> {
+        None
+    }
+
+    fn turso_locale_collation(&self, name: &FullName) -> Option<FullName> {
+        self.turso_locale_collations.get(name).cloned()
+    }
+
+    fn resolve_sqlite_collation(&self, _name: &FullName) -> Option<FullName> {
+        None
+    }
+
+    #[cfg(test)]
+    fn test_collations(&self, _access: FrozenCatalogAccess) -> Option<&CollationCatalog> {
+        None
+    }
+
+    fn frozen_collation_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &FullName,
+    ) -> Option<&CollationBinding> {
+        None
+    }
+
+    fn frozen_deleted_collation_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, CollationBinding>> {
+        None
+    }
+
+    fn frozen_collation_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        _id: CollationId,
+    ) -> Option<&FullName> {
+        None
+    }
+}
+
+impl<Constraints> crate::context::OperatorClassInfoRead for TestContext<Constraints> {
+    fn frozen_operator_class_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<&OperatorClassBinding> {
+        None
+    }
+
+    fn frozen_deleted_operator_class_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, OperatorClassBinding>> {
+        None
+    }
+
+    fn frozen_operator_class_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        _id: OperatorClassId,
+    ) -> Option<&String> {
+        None
+    }
+}
+
+impl<Constraints> crate::context::UserMappingInfoRead for TestContext<Constraints> {
+    #[cfg(test)]
+    fn test_mappings(&self, _access: FrozenCatalogAccess) -> Option<&MappingCatalog> {
+        Some(&self.user_mappings)
+    }
+
+    fn frozen_user_mapping_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&UserMapping> {
+        self.user_mappings.frozen_user_mapping_binding(key)
+    }
+
+    fn frozen_deleted_user_mapping_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, UserMapping>> {
+        self.user_mappings.frozen_deleted_user_mapping_binding(key)
+    }
+
+    fn frozen_user_mapping_key(&self, _access: FrozenCatalogAccess, id: u64) -> Option<&String> {
+        self.user_mappings.frozen_user_mapping_key(id)
+    }
+}
+
+impl<Constraints> crate::context::LargeObjectInfoRead for TestContext<Constraints> {
+    #[cfg(test)]
+    fn test_large_objects(&self, _access: FrozenCatalogAccess) -> Option<&LargeObjectCatalog> {
+        None
+    }
+
+    fn frozen_large_object_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        _key: &u32,
+    ) -> Option<&LargeObject> {
+        None
+    }
+
+    fn frozen_large_object_key(&self, _access: FrozenCatalogAccess, _id: u32) -> Option<&u32> {
+        None
+    }
+}
+
+impl crate::context::CastInfoWrite for TestParseContext {
+    fn apply_create_cast(self, _statement: &CreateCast) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support CREATE CAST")
+    }
+
+    fn apply_validated_drop_cast(self, _statement: &DropCast) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support DROP CAST")
+    }
+}
+
+impl crate::context::OperatorInfoWrite for TestParseContext {
+    fn apply_validated_create_operator(
+        self,
+        _statement: &CreateOperator,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support CREATE OPERATOR")
+    }
+
+    fn apply_validated_drop_operator(
+        self,
+        _statement: &DropOperator,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support DROP OPERATOR")
+    }
+
+    fn apply_validated_alter_operator(
+        self,
+        _statement: &AlterOperator,
+    ) -> Result<Self, AnalysisError> {
+        AnalysisError::raise_unexpected_input("catalog does not support ALTER OPERATOR")
+    }
+}
+
+impl crate::context::ExtensionInfoWrite for TestParseContext {
+    fn apply_create_extension(
+        self,
+        _create_extension: &CreateExtension,
+    ) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+
+    fn apply_drop_extension(self, _statement: &DropExtension) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+
+    fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
+        let Some(member) = change.member().filter(|_| change.applicable()) else {
+            return;
+        };
+        self.extension_memberships
+            .entry(member.clone())
+            .or_default()
+            .push(change.clone());
+    }
+}
+
+impl crate::context::RoleInfoWrite for TestParseContext {
+    fn insert_role(&mut self, role: &Role) {
+        let installed = CatalogRole::from_definition(role, self);
+        self.ownership.insert_role(role.name(), &installed);
+    }
+
+    fn apply_role_membership(
+        self,
+        _declaration: &RoleMembershipDeclaration,
+    ) -> Result<Self, AnalysisError> {
+        Ok(self)
+    }
+}
+
+impl crate::context::OwnershipInfoWrite for TestParseContext {
+    fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {
+        self.ownership.insert(definition);
+    }
+
+    fn apply_alter_owner(mut self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
+        if let Some(identity) = alteration.applied_identity() {
+            if let OwnershipIdentity::Legacy(key) = identity
+                && key.kind() == ObjectKind::EVENT_TRIGGER
+                && self
+                    .event_triggers
+                    .change_owner(key.name().name().as_str(), alteration.owner())
+            {
+                return Ok(self);
+            }
+            let definition = OwnedObjectDefinition::new(identity, Some(alteration.owner()));
+            self.ownership.insert(&definition);
+        }
+        Ok(self)
+    }
+
+    fn apply_object_privileges(
+        self,
+        _change: &ObjectPrivilegeChange,
+    ) -> Result<Self, AnalysisError> {
+        Ok(self)
+    }
+}
+
+impl crate::context::ObjectInfoWrite for TestParseContext {
+    fn apply_comment(self, _comment: &Comment) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+}
+
+impl crate::context::SchemaInfoWrite for TestParseContext {
+    fn apply_create_schema(self, _create_schema: &CreateSchema) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+
+    fn apply_rename_schema(self, _statement: &RenameSchema) -> Result<Self, AnalysisError> {
+        Ok(self)
+    }
+
+    fn apply_drop_schema(self, _statement: &DropSchema) -> Result<Self, AnalysisError> {
+        todo!()
     }
 }

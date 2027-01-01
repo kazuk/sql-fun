@@ -194,7 +194,7 @@ impl CreateLanguage {
 mod catalog_tests {
     use crate::{
         ast::ObjectKind,
-        context::{BaseParseContext, MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
+        context::{LanguageInfoRead, MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
         names::FullName,
         sem::{OwnerSpecification, SemAst},
         test_helpers::{TestParseContext, apply_ownership_sql, schema_layer, source_span},

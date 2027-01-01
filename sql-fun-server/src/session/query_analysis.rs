@@ -23,7 +23,7 @@ use ::sql_fun_sqlast::{
     ast::{Dialect, Statement},
     context::{
         BaseParseContext, FrozenBaseContext, ParameterTypeHintWrite, ParseContext,
-        SchemaFileContext,
+        SchemaFileContext, SearchPathWrite,
     },
     parse_statements,
     sem::{

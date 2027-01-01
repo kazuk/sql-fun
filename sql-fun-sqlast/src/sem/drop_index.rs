@@ -218,8 +218,8 @@ mod tests {
     use crate::{
         ast::{Dialect, StatementNode},
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
+            IndexInfoRead, IndexInfoWrite, ParseContext, SearchPathWrite, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{FullName, SchemaName},
         sem::{DropIndex, ReplicaIdentity},

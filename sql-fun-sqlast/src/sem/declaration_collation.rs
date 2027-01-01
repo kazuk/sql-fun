@@ -117,10 +117,10 @@ impl DeclarationCollation {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ast::Dialect, sem::PgBuiltInType};
+    use crate::{ast::Dialect, context::TableInfoRead, sem::PgBuiltInType};
 
     use crate::{
-        context::{BaseParseContext, TypeInfoRead},
+        context::TypeInfoRead,
         names::{FullName, TableName},
         sem::{
             CatalogNameLookup, TypeDefinition, TypeReference,

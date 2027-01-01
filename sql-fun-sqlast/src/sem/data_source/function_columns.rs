@@ -111,6 +111,7 @@ impl TableFunctionOutput {
 #[cfg(test)]
 mod test_typed_record_parameter_is_warning_free_in_the_controlled_context {
     use crate::{
+        context::FunctionInfoRead,
         sem::PgBuiltInType,
         test_helpers::{output_type, table_function_query},
     };
@@ -153,7 +154,6 @@ mod test_typed_record_parameter_is_warning_free_in_the_controlled_context {
     #[test]
     fn keeps_selected_overload_separate_from_output_definitions() {
         use crate::{
-            context::BaseParseContext,
             names::{AliasName, ColumnName, FullName},
             sem::DataSource,
         };

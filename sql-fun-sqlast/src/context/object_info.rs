@@ -1,13 +1,33 @@
+#[cfg(test)]
+use crate::context::ExtensionCatalog;
 use crate::{
     catalog_objects::Extension,
+    context::{
+        BaseParseContext, DeletedCatalogBinding, ExtensionBinding, FrozenCatalogAccess,
+        NamedCatalogKind, SearchPathRead,
+    },
+    error::AnalysisError,
     names::FullName,
-    sem::{ExtensionMembershipChange, Kind, OwnershipIdentity},
+    sem::{
+        Comment, CreateExtension, DropExtension, ExtensionMembershipChange, Kind,
+        OwnershipIdentity, expand_relation_search_path,
+    },
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Read the kind at an exact qualified identity, without search-path expansion.
 /// Mutation belongs exclusively to definition write/update operations.
-pub trait ObjectInfoRead {
+pub trait ObjectInfoRead: SearchPathRead {
+    /// Resolve a relation key in search-path order across both tables and views.
+    fn resolve_relation_name(&self, name: &FullName) -> Option<FullName>;
+
+    /// Scan this layer's named objects for external listing and inspection.
+    /// Cost grows with the layer size. Internal analysis must use targeted lookups.
+    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName));
+
+    /// Resolve an exact SQLite relation key using ASCII case-insensitive identifiers.
+    fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName>;
+
     /// Relation kind, including inherited definitions.
     fn object_kind(&self, name: &FullName) -> Option<Kind>;
 }
@@ -72,6 +92,45 @@ impl<'a> ExtensionDefinition<'a> {
 
 /// Read extension existence in its separate database-wide namespace.
 pub trait ExtensionInfoRead {
+    /// Extension whose installation or update script is being analyzed, if any.
+    fn active_extension(&self) -> Option<&str> {
+        self.extension_name_by_id(self.active_extension_id()?)
+    }
+
+    #[cfg(test)]
+    #[doc(hidden)]
+    fn test_extensions(&self, access: FrozenCatalogAccess) -> Option<&ExtensionCatalog>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_extension_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&ExtensionBinding>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_deleted_extension_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ExtensionBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_extension_key(&self, access: FrozenCatalogAccess, id: ExtensionId)
+    -> Option<&String>;
+
     /// Identity of the extension whose installation script is active.
     fn active_extension_id(&self) -> Option<ExtensionId>;
 
@@ -79,14 +138,10 @@ pub trait ExtensionInfoRead {
     fn extension_exists(&self, name: &str) -> bool;
 
     /// Schema associated with the installed extension, when known.
-    fn extension_schema(&self, _name: &str) -> Option<&str> {
-        None
-    }
+    fn extension_schema(&self, _name: &str) -> Option<&str>;
 
     /// Effective extension entry, including installed extensions without SQL declarations.
-    fn extension_definition(&self, _name: &str) -> Option<ExtensionDefinition<'_>> {
-        None
-    }
+    fn extension_definition(&self, _name: &str) -> Option<ExtensionDefinition<'_>>;
 
     /// Effective installation identified by its catalog identity.
     fn extension_definition_by_id(&self, id: ExtensionId) -> Option<ExtensionDefinition<'_>>;
@@ -123,7 +178,47 @@ pub trait ExtensionInfoRead {
     fn extension_membership_history(
         &self,
         _member: &OwnershipIdentity,
-    ) -> &[ExtensionMembershipChange] {
-        &[]
+    ) -> &[ExtensionMembershipChange];
+}
+
+/// Apply validated extension catalog statements.
+pub trait ExtensionInfoWrite: Sized {
+    /// apply `create extension` to current schema
+    fn apply_create_extension(
+        self,
+        create_extension: &CreateExtension,
+    ) -> Result<Self, AnalysisError>;
+
+    /// Apply a validated PostgreSQL DROP EXTENSION statement.
+    fn apply_drop_extension(self, statement: &DropExtension) -> Result<Self, AnalysisError>;
+
+    /// Publish a validated membership declaration.
+    fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange);
+}
+
+/// Apply validated object catalog statements.
+pub trait ObjectInfoWrite: Sized {
+    /// apply `comment` statement to current schema
+    fn apply_comment(self, comment: &Comment) -> Result<Self, AnalysisError>;
+}
+
+fn relation_name_at(
+    context: &(impl BaseParseContext + ?Sized),
+    key: &FullName,
+) -> Option<FullName> {
+    if context.get_table_impl(key).is_some()
+        || context.get_view_impl(key).is_some()
+        || context.foreign_table(key).is_some()
+    {
+        Some(key.clone())
+    } else {
+        None
     }
+}
+
+pub(crate) fn resolve_relation_name(
+    context: &(impl BaseParseContext + ?Sized),
+    name: &FullName,
+) -> Option<FullName> {
+    expand_relation_search_path(context, name, |key| relation_name_at(context, key))
 }

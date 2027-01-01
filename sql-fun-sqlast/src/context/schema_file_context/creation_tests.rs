@@ -2,7 +2,8 @@
 
 use crate::{
     context::{
-        ObjectInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        FunctionInfoRead, ObjectInfoRead, OwnershipInfoRead, ParseContext, SearchPathWrite,
+        TableInfoRead, TypeInfoRead, ViewInfoRead,
     },
     names::{ColumnName, FullName},
     sem::Kind,
@@ -16,7 +17,7 @@ fn enum_references_retain_catalog_identity(
     #[case] declaration: &str,
     #[values(false, true)] inherited: bool,
 ) -> testresult::TestResult {
-    use crate::{context::BaseParseContext, sem::TypeReference};
+    use crate::sem::TypeReference;
 
     let mut context = test_helpers::postgres(declaration)?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
@@ -129,7 +130,7 @@ fn column_types_use_the_selected_database_over_a_shared_catalog() -> testresult:
 #[test]
 fn generated_array_alias_follows_search_path_and_inherited_table_rename() -> testresult::TestResult
 {
-    use crate::{context::BaseParseContext, names::SchemaName, sem::TypeReference};
+    use crate::{names::SchemaName, sem::TypeReference};
 
     let base = test_helpers::postgres(
         "CREATE SCHEMA other; CREATE TABLE public.item (id integer); \
@@ -864,10 +865,7 @@ fn temporary_relations_and_row_types_follow_search_path(
     #[case] selected: &str,
     #[values(false, true)] inherited: bool,
 ) -> testresult::TestResult {
-    use crate::{
-        context::BaseParseContext,
-        names::{SchemaName, TableName},
-    };
+    use crate::names::{SchemaName, TableName};
     let mut context = test_helpers::postgres(
         "CREATE TABLE public.t(permanent integer); CREATE TEMP TABLE t(temporary integer)",
     )?;
@@ -903,10 +901,7 @@ fn temporary_relations_and_row_types_follow_search_path(
 
 #[test]
 fn temporary_view_shadows_permanent_table_without_affecting_routines() -> testresult::TestResult {
-    use crate::{
-        context::BaseParseContext,
-        names::{SchemaName, TableName},
-    };
+    use crate::names::{SchemaName, TableName};
     let context = test_helpers::postgres(
         "CREATE TABLE public.t(permanent integer); CREATE TEMP VIEW t AS SELECT 1 AS temporary; CREATE FUNCTION public.f() RETURNS integer LANGUAGE SQL AS 'SELECT 1'; CREATE FUNCTION pg_temp.f() RETURNS bigint LANGUAGE SQL AS 'SELECT 1'",
     )?;

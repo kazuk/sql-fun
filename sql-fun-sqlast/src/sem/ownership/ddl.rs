@@ -93,7 +93,7 @@ impl OwnerSpecification {
 mod test_failure_to_accept_a_diagnostic_aborts_before_any_owner_update {
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, ParseContext},
+        context::{OwnershipInfoRead, OwnershipInfoWrite},
         names::FullName,
         sem::{OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, SemAst},
         test_helpers::{TestParseContext, create_cache_context, ownership_statement},
@@ -148,7 +148,7 @@ impl OwnershipIdentity {
 #[cfg(test)]
 mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
     use crate::{
-        context::{OwnershipInfoRead, ParseContext},
+        context::{OwnershipInfoRead, SearchPathWrite},
         names::{FullName, SchemaName},
         sem::Role,
         test_helpers::{apply_ownership_sql, ownership_context},
@@ -379,7 +379,7 @@ impl OwnershipIdentity {
 mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates {
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, ParseContext},
+        context::{OwnershipInfoRead, SearchPathWrite},
         names::{FullName, SchemaName},
         test_helpers::{apply_ownership_sql, ownership_context},
     };

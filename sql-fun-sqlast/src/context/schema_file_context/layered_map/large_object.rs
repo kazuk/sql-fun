@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::LargeObject,
     context::{
-        FrozenBaseContext,
+        FrozenBaseContext, FrozenCatalogAccess, LargeObjectInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
         },
@@ -14,7 +14,7 @@ impl Definition<u32> for LargeObject {
     type Deletion = ();
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &u32) -> Option<&'a Self> {
-        base.large_objects()?.0.get(key)
+        LargeObjectInfoRead::frozen_large_object_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -24,12 +24,12 @@ impl IdentifiedDefinition<u32> for LargeObject {
         self.oid()
     }
     fn inherited_key(base: &FrozenBaseContext, id: u32) -> Option<&u32> {
-        Some(base.large_objects()?.0.by_id(id)?.0)
+        LargeObjectInfoRead::frozen_large_object_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct LargeObjectCatalog(LayeredCatalogMap<u32, LargeObject>);
+pub struct LargeObjectCatalog(LayeredCatalogMap<u32, LargeObject>);
 
 impl LargeObjectCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -122,5 +122,15 @@ mod test_large_object_catalog {
             }
         }
         Ok(())
+    }
+}
+
+impl LargeObjectCatalog {
+    pub(crate) fn frozen_large_object_binding(&self, key: &u32) -> Option<&LargeObject> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_large_object_key(&self, id: u32) -> Option<&u32> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

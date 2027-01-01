@@ -6,7 +6,7 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
+    context::{ParseContext, TypeInfoRead},
     sem::{PgBuiltInType, TypeReference},
 };
 use std::collections::BTreeMap;

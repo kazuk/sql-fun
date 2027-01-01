@@ -1,12 +1,15 @@
+#[cfg(test)]
+use crate::context::RoutineCatalog;
 use crate::{
     ast::ObjectKind,
     catalog_objects::{Function, Type},
     context::{
-        BaseParseContext, ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite,
-        OwnershipInfoRead, ParseContext,
+        ExtensionInfoRead, FrozenCatalogAccess, FunctionInfoRead, FunctionInfoWrite,
+        OwnershipInfoRead, ParseContext, RoutineCandidates, RoutineDeletion, RoutineEntry,
+        RoutineId, RoutineKey,
         dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalSource,
+            CatalogDependent, DependencyIdentity, DependencyInfoRead, DependencyKind,
+            DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -14,7 +17,7 @@ use crate::{
     sem::{
         AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction, DropProcedure,
         ExtensionMembershipChange, FunctionOverloadCollection, OverloadVariant, OwnershipIdentity,
-        OwnershipIdentityLegacy, TypeReferences,
+        OwnershipIdentityLegacy, SamplingMethodLookup, TypeReferences,
     },
 };
 
@@ -112,6 +115,55 @@ impl SchemaFileContext {
 }
 
 impl FunctionInfoRead for SchemaCatalog {
+    fn lookup_sampling_method(&self, _name: &FullName) -> SamplingMethodLookup {
+        SamplingMethodLookup::unavailable()
+    }
+
+    #[cfg(test)]
+    fn test_routines(&self, _access: FrozenCatalogAccess) -> Option<&RoutineCatalog> {
+        Some(&self.functions)
+    }
+
+    fn frozen_routine_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &RoutineKey,
+    ) -> Option<&RoutineEntry> {
+        self.functions.frozen_routine_binding(key)
+    }
+
+    fn frozen_deleted_routine_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &RoutineKey,
+    ) -> Option<(&RoutineEntry, &RoutineDeletion)> {
+        self.functions.frozen_deleted_routine_binding(key)
+    }
+
+    fn frozen_routine_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: RoutineId,
+    ) -> Option<&RoutineKey> {
+        self.functions.frozen_routine_key(id)
+    }
+
+    fn has_frozen_routine_binding(&self, _access: FrozenCatalogAccess, key: &RoutineKey) -> bool {
+        self.functions.has_binding(key)
+    }
+
+    fn frozen_routine_candidates(
+        &self,
+        _access: FrozenCatalogAccess,
+        name: &FullName,
+    ) -> Option<RoutineCandidates<'_>> {
+        Some(self.functions.frozen_candidates(name))
+    }
+
+    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &Function)) {
+        self.functions.visit_definitions(visit);
+    }
+
     fn is_aggregate_impl(&self, name: &FullName) -> bool {
         self.routine_definitions(name)
             .iter()
@@ -185,7 +237,7 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod test_expression_classification {
     use crate::{
-        context::{BaseParseContext, FunctionInfoRead, ParseContext},
+        context::{FunctionInfoRead, ParseContext},
         names::FullName,
         test_helpers::{apply_ownership_sql, schema_context},
     };
@@ -265,12 +317,11 @@ mod test_expression_classification {
 }
 
 impl FunctionInfoWrite for SchemaFileContext {
-    fn apply_alter_procedure(mut self, statement: &AlterProcedure) -> Result<Self, AnalysisError> {
-        let Some(identity) = statement
-            .target()
-            .identity()
-            .filter(|_| statement.applicable())
-        else {
+    fn apply_validated_alter_procedure(
+        mut self,
+        statement: &AlterProcedure,
+    ) -> Result<Self, AnalysisError> {
+        let Some(identity) = statement.target().identity() else {
             return Ok(self);
         };
         let Some(mut definition) = self.exact_routine_definition(identity) else {
@@ -297,12 +348,11 @@ impl FunctionInfoWrite for SchemaFileContext {
         Ok(self)
     }
 
-    fn apply_alter_function(mut self, statement: &AlterFunction) -> Result<Self, AnalysisError> {
-        let Some(identity) = statement
-            .target()
-            .identity()
-            .filter(|_| statement.applicable())
-        else {
+    fn apply_validated_alter_function(
+        mut self,
+        statement: &AlterFunction,
+    ) -> Result<Self, AnalysisError> {
+        let Some(identity) = statement.target().identity() else {
             return Ok(self);
         };
         let Some(mut definition) = self.exact_routine_definition(identity) else {
@@ -338,17 +388,20 @@ impl FunctionInfoWrite for SchemaFileContext {
         Ok(self)
     }
 
-    fn apply_drop_procedure(mut self, statement: &DropProcedure) -> Result<Self, AnalysisError> {
+    fn apply_validated_drop_procedure(
+        mut self,
+        statement: &DropProcedure,
+    ) -> Result<Self, AnalysisError> {
         if let Some(plan) = statement.removals() {
             plan.apply(&mut self, statement.removal_source())?;
         }
         Ok(self)
     }
 
-    fn apply_drop_function(mut self, statement: &DropFunction) -> Result<Self, AnalysisError> {
-        if !statement.applicable() {
-            return Ok(self);
-        }
+    fn apply_validated_drop_function(
+        mut self,
+        statement: &DropFunction,
+    ) -> Result<Self, AnalysisError> {
         let cause = std::sync::Arc::new(statement.clone());
         self.apply_dependency_removals(
             statement.dependency_removals(),
@@ -435,12 +488,13 @@ impl FunctionInfoWrite for SchemaFileContext {
 
 #[cfg(test)]
 mod test_alter_function_schema {
+    use crate::context::dependency::DependencyInfoRead;
     use std::path::Path;
 
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext, ViewInfoRead,
+            ExtensionInfoRead, OwnershipInfoRead, ParseContext, ViewInfoRead,
             dependency::DependencyIdentity,
         },
         names::FullName,
@@ -583,7 +637,8 @@ mod test_alter_function_schema {
 mod test_drop_procedure {
     use crate::{
         context::{
-            BaseParseContext, OwnershipInfoRead, ParseContext, dependency::DependencyIdentity,
+            OwnershipInfoRead, ParseContext,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         test_helpers::{apply_ownership_sql, ownership_context, schema_layer},

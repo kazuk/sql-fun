@@ -743,6 +743,7 @@ mod test_resolve_applicability {
     //! Enduring parser-to-semantics and schema-chain coverage without database dependencies.
 
     use crate::{
+        context::IndexInfoWrite,
         sem::{
             ParseContext,
             alter_index::{AlterIndex, IndexAlteration, IndexStorageParameter, IndexTarget},

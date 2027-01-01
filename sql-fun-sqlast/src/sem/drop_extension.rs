@@ -124,6 +124,7 @@ impl DropExtension {
 
 #[cfg(test)]
 mod catalog_tests {
+    use crate::context::{ExtensionInfoWrite, dependency::DependencyInfoRead};
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -132,7 +133,7 @@ mod catalog_tests {
     use crate::{
         ast::{Dialect, ObjectKind, StatementNode},
         context::{
-            BaseParseContext, ExtensionInfoRead, ParseContext, SchemaFileContext, TypeInfoRead,
+            ExtensionInfoRead, ParseContext, SchemaFileContext, TypeInfoRead,
             dependency::{
                 CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
                 DependencyRemovalSource,

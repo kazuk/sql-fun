@@ -1,7 +1,7 @@
 #[cfg(feature = "sqlite")]
 use crate::ast::Dialect;
 use crate::{
-    context::{BaseParseContext, ConflictInfoRead, SchemaFileContext},
+    context::{BaseParseContext, ConflictInfoRead, SchemaFileContext, SearchPathWrite},
     names::{FullName, SchemaName},
     sem::{CatalogNameLookup, ParseContext, conflict_masters::lookup_collation},
     test_helpers,

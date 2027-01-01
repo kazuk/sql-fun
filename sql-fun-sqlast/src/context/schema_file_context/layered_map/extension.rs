@@ -2,7 +2,8 @@
 use crate::{
     catalog_objects::Extension,
     context::{
-        ExtensionDefinition, ExtensionId, FrozenBaseContext, NamedCatalogKind,
+        DeletedCatalogBinding, ExtensionDefinition, ExtensionId, ExtensionInfoRead,
+        FrozenBaseContext, FrozenCatalogAccess, NamedCatalogKind,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
         },
@@ -11,7 +12,7 @@ use crate::{
     sem::SourcePathWithSpan,
 };
 #[derive(Debug, Clone)]
-struct ExtensionBinding {
+pub struct ExtensionBinding {
     id: ExtensionId,
     declaration: Option<Extension>,
     schema: Option<String>,
@@ -20,13 +21,13 @@ struct ExtensionBinding {
 impl Definition<String> for ExtensionBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.extensions()?.0.get(key)
+        ExtensionInfoRead::frozen_extension_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.extensions()?.0.deleted(key)
+        ExtensionInfoRead::frozen_deleted_extension_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -36,12 +37,12 @@ impl IdentifiedDefinition<String> for ExtensionBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.extensions()?.0.by_id(id)?.0)
+        ExtensionInfoRead::frozen_extension_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Debug, Default, Clone)]
-pub(crate) struct ExtensionCatalog(LayeredCatalogMap<String, ExtensionBinding>);
+pub struct ExtensionCatalog(LayeredCatalogMap<String, ExtensionBinding>);
 
 impl ExtensionCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -130,7 +131,8 @@ mod tests {
     use crate::{
         StringSpan,
         context::{
-            BaseParseContext, MutSourcePathWithSpan, ParseContext, dependency::DependencyIdentity,
+            MutSourcePathWithSpan, ParseContext,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::SourcePathWithSpan,
         test_helpers,
@@ -241,5 +243,22 @@ mod tests {
         assert_eq!(binding.schema.as_deref(), Some("other"));
         assert_eq!(layer.catalog().dependency_targets(&target), before);
         Ok(())
+    }
+}
+
+impl ExtensionCatalog {
+    pub(crate) fn frozen_extension_binding(&self, key: &String) -> Option<&ExtensionBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_extension_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ExtensionBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_extension_key(&self, id: ExtensionId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

@@ -56,8 +56,9 @@ impl CatalogDependent for DependentSchema {
 mod test_schema_removal {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext,
-            SchemaFileContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+            ExtensionInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
+            ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         test_helpers,

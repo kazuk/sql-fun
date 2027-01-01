@@ -2,7 +2,7 @@
 
 use crate::{
     ast::Dialect,
-    context::BaseParseContext,
+    context::TableInfoRead,
     sem::{AlterTable, Kind, RowSecurityAction, RowSecurityOutcome},
     test_helpers,
 };

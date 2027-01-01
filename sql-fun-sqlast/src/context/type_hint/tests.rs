@@ -1,7 +1,10 @@
 #[cfg(feature = "sqlite")]
 use crate::{ast::Dialect, names::FullName as NamesFullName, test_helpers::TestParseContext};
 use crate::{
-    context::{BaseParseContext, ParameterTypeHintRead, ParameterTypeHintWrite, ParseContext},
+    context::{
+        BaseParseContext, ParameterTypeHintRead, ParameterTypeHintWrite, ParseContext,
+        SearchPathWrite,
+    },
     names::SchemaName,
     parse_statements,
     sem::{PgBuiltInType, SemAst, TypeReference},

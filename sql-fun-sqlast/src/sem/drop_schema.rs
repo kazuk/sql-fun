@@ -156,8 +156,9 @@ mod tests {
     use crate::{
         ast::{Dialect, ObjectKind, StatementNode},
         context::{
-            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead,
-            ViewInfoRead, dependency::DependencyIdentity,
+            ExtensionInfoRead, OwnershipInfoRead, ParseContext, SchemaInfoWrite, TableInfoRead,
+            ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         sem::{DropSchema, OwnershipIdentity, SchemaTarget},

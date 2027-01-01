@@ -1,3 +1,4 @@
+use crate::context::{DeletedCatalogBinding, FrozenCatalogAccess};
 use std::sync::Arc;
 
 use crate::{
@@ -18,6 +19,30 @@ use crate::{
 };
 
 impl ConversionInfoRead for SchemaCatalog {
+    fn frozen_conversion_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<&Conversion> {
+        self.conversions.frozen_conversion_binding(key)
+    }
+
+    fn frozen_deleted_conversion_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, Conversion>> {
+        self.conversions.frozen_deleted_conversion_binding(key)
+    }
+
+    fn frozen_conversion_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: ConversionId,
+    ) -> Option<&FullName> {
+        self.conversions.frozen_conversion_key(id)
+    }
+
     fn conversion(&self, name: &FullName) -> Option<&Conversion> {
         self.conversions.get(name)
     }
@@ -89,9 +114,9 @@ mod tests {
     use crate::{
         catalog_objects::Conversion,
         context::{
-            BaseParseContext, ConversionInfoRead, ExtensionInfoRead, FrozenBaseContext,
-            ParseContext, SchemaFileContext,
-            dependency::{DependencyIdentity, DependencyKind},
+            ConversionInfoRead, ExtensionInfoRead, FrozenBaseContext, ParseContext,
+            SchemaFileContext,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::FullName,
         sem::{AnalysisError, AnalysisProblem, OwnershipIdentity},

@@ -26,13 +26,9 @@ impl<'a> ForeignTableBinding<'a> {
 /// Effective foreign relation lookup without search-path expansion.
 pub trait ForeignTableInfoRead {
     /// Visible definition at an exact catalog key.
-    fn foreign_table(&self, _name: &FullName) -> Option<&ForeignTable> {
-        None
-    }
+    fn foreign_table(&self, _name: &FullName) -> Option<&ForeignTable>;
     /// Resolve a stable identity across catalog layers.
-    fn foreign_table_binding(&self, _id: ForeignTableId) -> Option<ForeignTableBinding<'_>> {
-        None
-    }
+    fn foreign_table_binding(&self, _id: ForeignTableId) -> Option<ForeignTableBinding<'_>>;
     /// Visible definition of an already bound relation.
     fn foreign_table_by_id(&self, id: ForeignTableId) -> Option<&ForeignTable> {
         Some(self.foreign_table_binding(id)?.definition())

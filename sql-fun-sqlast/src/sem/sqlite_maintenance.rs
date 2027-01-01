@@ -696,7 +696,7 @@ mod target_tests {
     use crate::{
         CacheContext,
         ast::Dialect,
-        context::ParseContext,
+        context::{IndexInfoWrite, SearchPathWrite},
         names::{FullName, SchemaName, TableName},
         sem::{AnalyzeTarget, CreateIndex, IndexElementCollection, SemAst, SqliteMaintenance},
         test_helpers::{TestParseContext, public_analysis_statement as statement},

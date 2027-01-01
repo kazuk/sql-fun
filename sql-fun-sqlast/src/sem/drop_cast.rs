@@ -202,7 +202,10 @@ impl DropCast {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, dependency::DependencyIdentity},
+        context::{
+            CastInfoRead, ParseContext, TypeInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
+        },
         names::FullName,
         sem::cast_resolution::CastResolution,
         test_helpers::{apply, postgres, schema_creation_child as child},

@@ -1,5 +1,6 @@
 //! Small explicit catalog and SQL fixtures for foreign-key binding contracts.
 
+use crate::context::SearchPathWrite;
 #[cfg(feature = "sqlite")]
 use crate::{
     ast::Dialect, parse_statements, sem::SemAst,

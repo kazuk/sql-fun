@@ -1,5 +1,9 @@
 use crate::{
-    catalog_objects::Cast, context::BaseParseContext, names::FullName, sem::TypeReference,
+    catalog_objects::Cast,
+    context::{BaseParseContext, ParseContext},
+    error::AnalysisError,
+    names::FullName,
+    sem::{CreateCast, DropCast, TypeReference},
 };
 
 /// Provenance of the current cast declaration layer.
@@ -13,6 +17,23 @@ pub enum CastCatalogLayer<'a> {
 
 /// Access to exact cast declarations and the layers that own them.
 pub trait CastInfoRead {
+    /// Cast declarations supplied by the current catalog layer.
+    #[doc(hidden)]
+    fn cast_declaration_layer(&self) -> CastDeclarationLayer<'_>
+    where
+        Self: Sized + BaseParseContext,
+    {
+        CastDeclarationLayer::new(self)
+    }
+
+    /// Check an exact cast after binding its endpoints in this analysis catalog.
+    fn has_bound_cast(&self, source: &TypeReference, target: &TypeReference) -> bool
+    where
+        Self: ParseContext,
+    {
+        self.has_declared_cast(&source.bind_if_known(self), &target.bind_if_known(self))
+    }
+
     /// Provenance of the current layer.
     fn cast_catalog_layer(&self) -> CastCatalogLayer<'_>;
 
@@ -20,9 +41,7 @@ pub trait CastInfoRead {
     fn local_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<&Cast>;
 
     /// Whether this layer masks an inherited declaration for this pair.
-    fn local_cast_is_removed(&self, _source: &TypeReference, _target: &TypeReference) -> bool {
-        false
-    }
+    fn local_cast_is_removed(&self, _source: &TypeReference, _target: &TypeReference) -> bool;
 
     /// Source keys of declarations in this layer.
     fn local_cast_sources(&self) -> Vec<TypeReference>;
@@ -114,4 +133,28 @@ impl<'a> CastDeclarationLayer<'a> {
     pub(crate) fn contains_type(self, name: &FullName) -> bool {
         self.0.get_type_impl(name).is_some()
     }
+}
+
+/// Apply validated cast catalog statements.
+pub trait CastInfoWrite: Sized {
+    /// Publish an analyzed cast declaration.
+    ///
+    /// # Errors
+    /// Returns an error if this context has no writable cast catalog.
+    fn apply_create_cast(self, _statement: &CreateCast) -> Result<Self, AnalysisError>;
+
+    /// Apply a validated DROP CAST statement.
+    ///
+    /// # Errors
+    /// Returns an error when the context cannot apply an applicable statement.
+    fn apply_drop_cast(self, statement: &DropCast) -> Result<Self, AnalysisError> {
+        if statement.applicable() {
+            self.apply_validated_drop_cast(statement)
+        } else {
+            Ok(self)
+        }
+    }
+
+    #[doc(hidden)]
+    fn apply_validated_drop_cast(self, statement: &DropCast) -> Result<Self, AnalysisError>;
 }

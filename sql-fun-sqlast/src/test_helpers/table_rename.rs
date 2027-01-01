@@ -1,3 +1,4 @@
+use crate::context::SearchPathWrite;
 #[cfg(feature = "sqlite")]
 use crate::{
     AstAndContextPair, ast::Dialect, parse_statements, sem::SemAst,

@@ -3,8 +3,8 @@
 use crate::{
     ast::Dialect,
     context::{
-        BaseParseContext, GetSourcePathWithSpan, GetSourcePathWithSpanOpt, IndexInfoRead,
-        ParseContext, ViewInfoRead,
+        GetSourcePathWithSpan, GetSourcePathWithSpanOpt, IndexInfoRead, ParseContext,
+        TableInfoRead, ViewInfoRead,
     },
     names::{ColumnName, TableName},
     sem::{
@@ -372,7 +372,7 @@ fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
     use crate::{
         context::{
             AlterTableApplicationError, TableInfoRead, TableInfoWrite,
-            dependency::DependencyIdentity,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
     };

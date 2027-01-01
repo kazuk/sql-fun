@@ -274,6 +274,7 @@ impl QueryOrder {
 #[cfg(test)]
 mod ordering_operator_tests {
     use crate::{
+        context::SearchPathWrite,
         sem::QueryNameResolution,
         test_helpers::{addition_context, operator_names_analyze as analyze},
     };
@@ -282,7 +283,6 @@ mod ordering_operator_tests {
     fn ordering_does_not_retry_with_a_binary_compatible_overload() -> testresult::TestResult {
         use crate::{
             names::SchemaName,
-            sem::ParseContext,
             test_helpers,
             test_helpers::{heavy, query_in_context},
         };

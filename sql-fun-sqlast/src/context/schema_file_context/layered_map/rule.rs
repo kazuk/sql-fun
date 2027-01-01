@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Rule,
     context::{
-        FrozenBaseContext,
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, RuleInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, field, full_name,
         },
@@ -15,13 +15,13 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-struct RuleBinding {
+pub struct RuleBinding {
     id: RuleId,
     definition: Rule,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct RuleId(u64);
+pub struct RuleId(u64);
 
 impl RuleId {
     fn allocate() -> Self {
@@ -99,13 +99,13 @@ mod key_tests {
 impl Definition<String> for RuleBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.rules()?.0.get(key)
+        RuleInfoRead::frozen_rule_binding(base, FrozenCatalogAccess(()), key).flatten()
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.rules()?.0.deleted(key)
+        RuleInfoRead::frozen_deleted_rule_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -115,20 +115,19 @@ impl IdentifiedDefinition<String> for RuleBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.rules()?.0.by_id(id)?.0)
+        RuleInfoRead::frozen_rule_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RuleCatalog(LayeredCatalogMap<String, RuleBinding>);
+pub struct RuleCatalog(LayeredCatalogMap<String, RuleBinding>);
 
 impl RuleCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
     pub(crate) fn entry(&self, identity: &RuleIdentity) -> Option<Option<&Rule>> {
-        self.0
-            .effective_entry(&storage_key(identity), |base| Some(&base.rules()?.0))
+        self.frozen_rule_binding(&storage_key(identity))
             .map(|slot| slot.map(|binding| &binding.definition))
     }
     pub(crate) fn store(&mut self, identity: RuleIdentity, definition: &Rule) {
@@ -148,7 +147,7 @@ impl RuleCatalog {
             self.0.mask(&key);
         }
     }
-    pub(in crate::context) fn visit_local(&self, mut visit: impl FnMut(&RuleIdentity)) {
+    pub(crate) fn visit_local(&self, mut visit: impl FnMut(&RuleIdentity)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(binding) = slot.live() {
                 visit(binding.definition.identity());
@@ -161,9 +160,8 @@ mod catalog_tests {
     use crate::{
         StringSpan,
         context::{
-            BaseParseContext, MutSourcePathWithSpan, ParseContext, RuleInfoRead, RuleInfoWrite,
-            TableInfoRead,
-            dependency::{DependencyIdentity, DependencyKind},
+            MutSourcePathWithSpan, ParseContext, RuleInfoRead, RuleInfoWrite, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
             schema_file_context::layered_map::rule::{RuleCatalog, RuleId, storage_key},
         },
         sem::{RuleIdentity, SourcePathWithSpan},
@@ -468,8 +466,8 @@ impl RuleUpdates {
 mod update_tests {
     use crate::{
         context::{
-            BaseParseContext, ParseContext, RuleInfoRead,
-            dependency::DependencyIdentity,
+            ParseContext, RuleInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
             schema_file_context::layered_map::rule::{RuleUpdates, storage_key},
         },
         sem::RuleIdentity,
@@ -525,5 +523,24 @@ mod update_tests {
         assert_eq!(moved.checked_id(&c), id);
         assert_eq!(parent.rules().unwrap().checked_id(&a), id);
         Ok(())
+    }
+}
+
+impl RuleCatalog {
+    pub(crate) fn frozen_rule_binding(&self, key: &String) -> Option<Option<&RuleBinding>> {
+        self.0.effective_entry(key, |base, key| {
+            RuleInfoRead::frozen_rule_binding(base, FrozenCatalogAccess(()), key)
+        })
+    }
+
+    pub(crate) fn frozen_deleted_rule_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, RuleBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_rule_key(&self, id: RuleId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

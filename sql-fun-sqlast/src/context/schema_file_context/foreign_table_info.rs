@@ -466,8 +466,9 @@ mod tests {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, ForeignServerInfoRead, ForeignTableInfoRead,
-            ObjectInfoRead, ParseContext, TypeInfoRead, dependency::DependencyIdentity,
+            ExtensionInfoRead, ForeignServerInfoRead, ForeignTableInfoRead, ObjectInfoRead,
+            ParseContext, SearchPathWrite, TypeInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, RemovalCause},

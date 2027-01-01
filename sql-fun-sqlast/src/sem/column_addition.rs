@@ -856,7 +856,7 @@ mod schema_chain_tests {
 
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, IndexInfoRead, ParseContext},
+        context::{IndexInfoRead, ParseContext, TableInfoRead},
         names::{ColumnName, FullName, TableName},
         sem::{AlterTable, PgBuiltInType},
         test_helpers,

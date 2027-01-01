@@ -1,3 +1,4 @@
+use crate::context::{DeletedCatalogBinding, FrozenCatalogAccess};
 use std::sync::Arc;
 
 use crate::{
@@ -18,6 +19,42 @@ use crate::{
 };
 
 impl TextSearchDictionaryInfoRead for SchemaCatalog {
+    fn frozen_visit_local_text_search_dictionaries(
+        &self,
+        _access: FrozenCatalogAccess,
+        visit: &mut dyn FnMut(&TextSearchDictionary),
+    ) {
+        #[cfg(not(test))]
+        self.text_search_dictionaries.visit_local(visit);
+        #[cfg(test)]
+        let _ = visit;
+    }
+
+    fn frozen_dictionary_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<&TextSearchDictionary> {
+        self.text_search_dictionaries.frozen_dictionary_binding(key)
+    }
+
+    fn frozen_deleted_dictionary_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, TextSearchDictionary>> {
+        self.text_search_dictionaries
+            .frozen_deleted_dictionary_binding(key)
+    }
+
+    fn frozen_dictionary_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: TextSearchDictionaryId,
+    ) -> Option<&FullName> {
+        self.text_search_dictionaries.frozen_dictionary_key(id)
+    }
+
     fn text_search_dictionary_by_id(
         &self,
         id: TextSearchDictionaryId,
@@ -96,6 +133,7 @@ impl CatalogDependent for DependentTextSearchDictionary {
 
 #[cfg(test)]
 mod tests {
+    use crate::context::{SearchPathWrite, dependency::DependencyInfoRead};
     use std::path::Path;
 
     use crate::{

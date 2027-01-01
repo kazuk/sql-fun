@@ -84,7 +84,7 @@ impl TemplateCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchTemplate)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchTemplate)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(definition) = slot.live() {
                 visit(definition);

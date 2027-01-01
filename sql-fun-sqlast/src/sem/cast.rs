@@ -533,7 +533,7 @@ impl CreateCast {
 #[cfg(test)]
 mod application_tests {
     use crate::{
-        context::ParseContext,
+        context::{CastInfoRead, ParseContext},
         names::FullName,
         sem::{TypeReference, cast_resolution::CastResolution},
         test_helpers::{apply_ownership_sql, ownership_context, schema_layer},

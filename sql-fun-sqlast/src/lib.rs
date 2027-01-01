@@ -37,6 +37,8 @@ pub mod syn;
 pub mod test_helpers;
 mod trie_map;
 
+use crate::context::SearchPathWrite;
+
 pub use self::{
     cache_context::CacheContext,
     parse_statements::{ParseStatementError, parse_statements},

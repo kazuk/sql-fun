@@ -1,5 +1,6 @@
 use crate::{
     catalog_objects::ForeignDataWrapper,
+    context::{DeletedCatalogBinding, ForeignDataWrapperBinding, FrozenCatalogAccess},
     sem::{
         AnalysisError, CreateForeignDataWrapper, DropForeignDataWrapper, OwnedObjectDefinition,
         OwnerSpecification, OwnershipIdentity,
@@ -34,18 +35,45 @@ impl ForeignDataWrapperId {
 
 /// Read analyzed foreign-data wrappers by their database-wide identifier.
 pub trait ForeignDataWrapperInfoRead {
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_wrapper_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&ForeignDataWrapperBinding>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_deleted_wrapper_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ForeignDataWrapperBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_wrapper_key(
+        &self,
+        access: FrozenCatalogAccess,
+        id: ForeignDataWrapperId,
+    ) -> Option<&String>;
+
     /// Resolve the effective binding for dependency registration.
-    fn foreign_data_wrapper_id(&self, _name: &str) -> Option<ForeignDataWrapperId> {
-        None
-    }
+    fn foreign_data_wrapper_id(&self, _name: &str) -> Option<ForeignDataWrapperId>;
     /// Resolve a live dependency for diagnostics and description.
-    fn foreign_data_wrapper_by_id(&self, _id: ForeignDataWrapperId) -> Option<&ForeignDataWrapper> {
-        None
-    }
+    fn foreign_data_wrapper_by_id(&self, _id: ForeignDataWrapperId) -> Option<&ForeignDataWrapper>;
     /// Look up a visible wrapper. Builtin-only catalogs contain no wrappers.
-    fn foreign_data_wrapper(&self, _name: &str) -> Option<&ForeignDataWrapper> {
-        None
-    }
+    fn foreign_data_wrapper(&self, _name: &str) -> Option<&ForeignDataWrapper>;
 }
 
 /// Register analyzed wrappers in the current catalog layer.

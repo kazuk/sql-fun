@@ -7,7 +7,7 @@ use crate::{
     test_helpers::{create_cache_context, project_with_database_name},
 };
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, SearchPathRead},
+    context::{BaseParseContext, SearchPathRead, TableInfoRead},
     names::{FullName, SchemaName, TableName},
     sem::SemAst,
 };

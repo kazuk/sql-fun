@@ -1,4 +1,5 @@
 use crate::test_helpers::create_cache_context;
+use ::sql_fun_sqlast::context::SearchPathWrite;
 
 use ::clap::Parser;
 use ::sql_fun_core::{SqlFunArgs, SqlFunMetadata};

@@ -76,9 +76,9 @@ mod tests {
     use crate::{
         ast::{ObjectKind, StatementNode},
         context::{
-            BaseParseContext, ExtensionInfoRead, MutSourcePathWithSpan, OwnershipInfoRead,
-            ParseContext,
-            dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
+            ExtensionInfoRead, FunctionInfoWrite, LanguageInfoRead, MutSourcePathWithSpan,
+            OwnershipInfoRead, OwnershipInfoWrite, ParseContext,
+            dependency::{DependencyEdge, DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::FullName,
         sem::{

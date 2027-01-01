@@ -3,7 +3,8 @@
 use crate::{
     catalog_objects::TextSearchConfiguration,
     context::{
-        FrozenBaseContext,
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess,
+        TextSearchConfigurationInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -16,14 +17,22 @@ impl Definition<FullName> for TextSearchConfiguration {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.configurations()?.get(key)
+        TextSearchConfigurationInfoRead::frozen_configuration_binding(
+            base,
+            FrozenCatalogAccess(()),
+            key,
+        )
     }
 
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.configurations()?.0.deleted(key)
+        TextSearchConfigurationInfoRead::frozen_deleted_configuration_binding(
+            base,
+            FrozenCatalogAccess(()),
+            key,
+        )
     }
 }
 
@@ -33,7 +42,7 @@ impl IdentifiedDefinition<FullName> for TextSearchConfiguration {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.configurations()?.by_id(id)?.0)
+        TextSearchConfigurationInfoRead::frozen_configuration_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
@@ -77,7 +86,7 @@ impl ConfigurationCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
         for name in self.0.keys.values() {
             visit(name);
         }
@@ -89,5 +98,28 @@ impl ConfigurationCatalog {
         name: &FullName,
     ) -> Option<(&TextSearchConfiguration, &Option<SourcePathWithSpan>)> {
         self.0.deleted(name)
+    }
+}
+
+impl ConfigurationCatalog {
+    pub(crate) fn frozen_configuration_binding(
+        &self,
+        key: &FullName,
+    ) -> Option<&TextSearchConfiguration> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_configuration_binding(
+        &self,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, TextSearchConfiguration>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_configuration_key(
+        &self,
+        id: TextSearchConfigurationId,
+    ) -> Option<&FullName> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

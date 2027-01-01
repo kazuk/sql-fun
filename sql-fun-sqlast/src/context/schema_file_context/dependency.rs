@@ -14,14 +14,14 @@ mod generated_table_type;
 mod generated_view_type;
 mod registered_foreign_key;
 
-use crate::catalog_objects::CollationId;
+use crate::{catalog_objects::CollationId, context::dependency::DependencyInfoRead};
 
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Rule, Table},
     context::{
-        BaseParseContext, ConflictInfoRead, ExtensionId, ExtensionInfoRead, IndexInfoRead,
-        OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
+        ConflictInfoRead, ExtensionId, ExtensionInfoRead, IndexInfoRead, OwnershipInfoRead,
+        ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyEdge, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -558,6 +558,7 @@ impl SchemaCatalog {
 // Integration coverage for DDL publication, bound identities and layered graph queries.
 #[cfg(test)]
 mod type_dependency_tests {
+    use crate::context::{SearchPathWrite, dependency::DependencyInfoRead};
     use std::sync::Arc;
 
     use crate::{
@@ -2392,7 +2393,8 @@ impl SchemaFileContext {
 mod test_index_access_method {
     use crate::{
         context::{
-            AccessMethodInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext, TableInfoRead,
+            AccessMethodInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext, SearchPathWrite,
+            TableInfoRead,
         },
         names::{FullName, SchemaName},
         sem::PgBuiltInType,
@@ -2502,8 +2504,8 @@ mod test_index_access_method {
 mod test_index_operator_classes {
     use crate::{
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext,
-            dependency::{DependencyIdentity, DependencyKind},
+            IndexInfoRead, ParseContext, SearchPathWrite, TableInfoWrite,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{FullName, SchemaName},
         test_helpers::{apply, schema_creation_child as child},
@@ -2806,7 +2808,10 @@ impl SchemaFileContext {
 mod sqlite_fk_registration {
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, ParseContext, TableInfoRead, dependency::DependencyIdentity},
+        context::{
+            ParseContext, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
+        },
         names::{ColumnName, FullName},
         sem::ColumnConstraintTrait,
         test_helpers,
@@ -3444,7 +3449,10 @@ impl SchemaCatalog {
 
 #[cfg(test)]
 mod tests {
-    use crate::catalog_objects::TablespaceId;
+    use crate::{
+        catalog_objects::TablespaceId,
+        context::{TableInfoWrite, dependency::DependencyInfoRead},
+    };
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -3453,8 +3461,7 @@ mod tests {
     use crate::{
         ast::{Dialect, StatementNode, TryFromWithTokens},
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
-            TypeInfoRead,
+            IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeInfoRead,
             dependency::{
                 CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
                 DependencyRemovalSource,
@@ -4591,8 +4598,8 @@ impl SchemaCatalog {
 mod constraint_rename_tests {
     use crate::{
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
+            IndexInfoRead, ParseContext, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         test_helpers::{self, name},
     };

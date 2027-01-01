@@ -506,8 +506,9 @@ pub(crate) fn lookup_collation(
 mod test_lookup_collation {
 
     use crate::{
+        context::SearchPathWrite,
         names::{FullName, SchemaName},
-        sem::{ParseContext, conflict_masters::lookup_collation},
+        sem::conflict_masters::lookup_collation,
         test_helpers,
     };
 

@@ -477,12 +477,13 @@ mod rename_analysis_tests {
 
 #[cfg(test)]
 mod rename_tests {
+    use crate::context::dependency::DependencyInfoRead;
     use std::path::Path;
 
     use crate::{
         context::{
-            BaseParseContext, MutSourcePathWithSpan, ObjectInfoRead, ParseContext,
-            SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
+            MutSourcePathWithSpan, ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
+            dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName, TableName},
         sem::{Kind, SemAst, SequenceLookup},
@@ -870,7 +871,8 @@ impl AlterSequence {
 mod owning_column_tests {
     use crate::{
         context::{
-            BaseParseContext, SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
+            SequenceInfoRead, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, FullName},
         sem::SemAst,

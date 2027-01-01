@@ -352,9 +352,11 @@ impl DeleteStatement {
 #[cfg(test)]
 mod test_sqlite_index_hint_belongs_to_the_target {
     #[cfg(feature = "sqlite")]
+    use crate::context::IndexInfoWrite;
+    #[cfg(feature = "sqlite")]
     use crate::{
-        ast::Dialect, context::ParseContext, names::ColumnName, test_helpers,
-        test_helpers::delete_analyze as analyze, test_helpers::delete_catalog as catalog,
+        ast::Dialect, names::ColumnName, test_helpers, test_helpers::delete_analyze as analyze,
+        test_helpers::delete_catalog as catalog,
     };
 
     #[cfg(feature = "sqlite")]

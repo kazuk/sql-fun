@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::UserMapping,
     context::{
-        FrozenBaseContext,
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, UserMappingInfoRead,
         schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     sem::{PrivilegeRole, SourcePathWithSpan, UserMappingIdentity},
@@ -12,14 +12,14 @@ impl Definition<String> for UserMapping {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.mappings()?.0.get(key)
+        UserMappingInfoRead::frozen_user_mapping_binding(base, FrozenCatalogAccess(()), key)
     }
 
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.mappings()?.0.deleted(key)
+        UserMappingInfoRead::frozen_deleted_user_mapping_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -29,7 +29,7 @@ impl IdentifiedDefinition<String> for UserMapping {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.mappings()?.0.by_id(id)?.0)
+        UserMappingInfoRead::frozen_user_mapping_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
@@ -89,7 +89,7 @@ mod test_mapping_key {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MappingCatalog(LayeredCatalogMap<String, UserMapping>);
+pub struct MappingCatalog(LayeredCatalogMap<String, UserMapping>);
 
 impl MappingCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -123,7 +123,8 @@ impl MappingCatalog {
 mod test_mapping_catalog {
     use crate::{
         context::{
-            BaseParseContext, ForeignServerInfoRead, ParseContext, dependency::DependencyIdentity,
+            BaseParseContext, ForeignServerInfoRead, ParseContext,
+            dependency::{DependencyIdentity, DependencyInfoRead},
             schema_file_context::layered_map::user_mapping::mapping_key,
         },
         sem::SemAst,
@@ -215,5 +216,22 @@ mod test_mapping_catalog {
             "-- cascade\n".len()
         );
         Ok(())
+    }
+}
+
+impl MappingCatalog {
+    pub(crate) fn frozen_user_mapping_binding(&self, key: &String) -> Option<&UserMapping> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_user_mapping_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, UserMapping>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_user_mapping_key(&self, id: u64) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

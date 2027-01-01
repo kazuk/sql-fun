@@ -1,4 +1,9 @@
-use crate::names::ConstraintName;
+#[cfg(test)]
+use crate::context::TriggerCatalog;
+use crate::{
+    context::{DeletedCatalogBinding, FrozenCatalogAccess, TriggerBinding, TriggerId},
+    names::ConstraintName,
+};
 use std::sync::Arc;
 
 use crate::{
@@ -271,20 +276,58 @@ impl TriggerInventoryMember {
 
 /// Read analyzed triggers through context layers.
 pub trait TriggerInfoRead {
+    /// Collect trigger members for activation on a resolved relation.
+    fn activation_trigger_members(
+        &self,
+        relation: &FullName,
+        scope: TriggerInventoryScope,
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
+        self.relation_activation_triggers(relation, scope)
+    }
+
+    #[cfg(test)]
+    #[doc(hidden)]
+    fn test_triggers(&self, access: FrozenCatalogAccess) -> Option<&TriggerCatalog>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_trigger_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<Option<&TriggerBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_deleted_trigger_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, TriggerBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_trigger_key(&self, access: FrozenCatalogAccess, id: TriggerId) -> Option<&String>;
+
     /// Direct trigger identities and internal classification for activation.
     /// When internal triggers are requested, return complete membership.
     fn relation_activation_triggers(
         &self,
         _relation: &FullName,
         _scope: TriggerInventoryScope,
-    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
-        Ok(Vec::new())
-    }
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError>;
 
     /// Effective activation of a generated member in this layer.
-    fn internal_trigger_mode(&self, _identity: &InternalTriggerIdentity) -> ActivationMode {
-        ActivationMode::Ordinary
-    }
+    fn internal_trigger_mode(&self, _identity: &InternalTriggerIdentity) -> ActivationMode;
 
     /// Resolve a name retained in the static catalog.
     fn named_activation_trigger(&self, identity: &TriggerIdentity) -> Option<TriggerIdentity> {
@@ -292,9 +335,7 @@ pub trait TriggerInfoRead {
     }
 
     /// Trigger clones affected by recursive activation.
-    fn partition_trigger_clones(&self, _identity: &TriggerIdentity) -> Vec<TriggerIdentity> {
-        todo!("catalog retrieval of PostgreSQL partition trigger clones (#546)")
-    }
+    fn partition_trigger_clones(&self, identity: &TriggerIdentity) -> Vec<TriggerIdentity>;
 
     /// Look up an exact trigger identity in the effective context layer.
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&Trigger>;

@@ -4,7 +4,7 @@ use crate::{
     catalog_objects::Table,
     context::{
         BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _,
-        SchemaFileContext, TableInfoWrite,
+        SchemaFileContext, SearchPathWrite, TableInfoRead, TableInfoWrite,
     },
     names::{AliasName, ColumnName, FullName, SchemaName, TableName},
     sem::{

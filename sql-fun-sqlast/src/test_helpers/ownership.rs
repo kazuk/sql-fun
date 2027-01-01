@@ -3,7 +3,10 @@
 use crate::{
     PostgresDialect, StringSpan,
     ast::{StatementNode, TryFromWithTokens},
-    context::{FrozenBaseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    context::{
+        FrozenBaseContext, MutSourcePathWithSpan, ParseContext, RoleInfoWrite, SchemaFileContext,
+        SearchPathWrite,
+    },
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AstAndContextPair, OwnedObjectDefinition, PgBuiltInType, Role, SemAst,

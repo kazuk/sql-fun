@@ -6,7 +6,7 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, TypeInfoRead},
+    context::TypeInfoRead,
     sem::{CastResolution, ColumnReferenceExpr, SemScalarExpr, TypeReference},
 };
 

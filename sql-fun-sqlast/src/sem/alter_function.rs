@@ -165,7 +165,7 @@ impl AlterFunction {
 mod test_target_resolution {
     use crate::{
         ast::StatementNode,
-        context::ParseContext,
+        context::SearchPathWrite,
         names::{FullName, SchemaName},
         sem::{AlterFunction, OwnershipLookup, PgBuiltInType},
         test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},

@@ -536,8 +536,9 @@ fn validate_generated_columns<C: ParseContext>(
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ForeignServerInfoRead, ForeignTableInfoRead, SequenceInfoRead,
-            TableInfoRead, TypeInfoRead, dependency::DependencyIdentity,
+            ForeignServerInfoRead, ForeignTableInfoRead, SequenceInfoRead, TableInfoRead,
+            TypeInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, FullName},
         test_helpers,

@@ -1,7 +1,10 @@
+#[cfg(test)]
+use crate::context::TransformCatalog;
 use crate::{
     catalog_objects::Transform,
     context::{
-        ExtensionInfoRead, SchemaFileContext, TransformationInfoRead, TransformationInfoWrite,
+        DeletedCatalogBinding, ExtensionInfoRead, FrozenCatalogAccess, SchemaFileContext,
+        TransformBinding, TransformId, TransformationInfoRead, TransformationInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -16,6 +19,35 @@ use crate::{
 use std::sync::Arc;
 
 impl TransformationInfoRead for SchemaCatalog {
+    #[cfg(test)]
+    fn test_transforms(&self, _access: FrozenCatalogAccess) -> Option<&TransformCatalog> {
+        Some(&self.transforms)
+    }
+
+    fn frozen_transform_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&TransformBinding> {
+        self.transforms.frozen_transform_binding(key)
+    }
+
+    fn frozen_deleted_transform_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, TransformBinding>> {
+        self.transforms.frozen_deleted_transform_binding(key)
+    }
+
+    fn frozen_transform_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: TransformId,
+    ) -> Option<&String> {
+        self.transforms.frozen_transform_key(id)
+    }
+
     fn transformation(&self, identity: &TransformIdentity) -> Option<&Transform> {
         self.transforms.get(identity)
     }
@@ -48,8 +80,8 @@ impl TransformationInfoWrite for SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, TransformationInfoRead,
-            dependency::DependencyIdentity,
+            ExtensionInfoRead, TransformationInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::SemAst,
         test_helpers::{apply_ownership_sql, installed_transform, schema_layer},
@@ -217,8 +249,8 @@ impl CatalogDependent for DependentTransform {
 mod removal_tests {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, ParseContext, TransformationInfoRead,
-            dependency::DependencyIdentity,
+            ExtensionInfoRead, ParseContext, TransformationInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::SemAst,
         test_helpers::{

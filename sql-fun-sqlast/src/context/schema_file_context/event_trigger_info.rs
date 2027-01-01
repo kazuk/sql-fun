@@ -1,3 +1,6 @@
+#[cfg(test)]
+use crate::context::EventTriggerCatalog;
+use crate::context::{DeletedCatalogBinding, EventTriggerBinding, FrozenCatalogAccess};
 use std::sync::Arc;
 
 use crate::{
@@ -19,6 +22,36 @@ use crate::{
 };
 
 impl crate::context::EventTriggerInfoRead for SchemaCatalog {
+    #[cfg(test)]
+    fn test_event_triggers(&self, _access: FrozenCatalogAccess) -> Option<&EventTriggerCatalog> {
+        Some(&self.event_triggers)
+    }
+
+    fn frozen_event_trigger_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&EventTriggerBinding> {
+        self.event_triggers.frozen_event_trigger_binding(key)
+    }
+
+    fn frozen_deleted_event_trigger_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, EventTriggerBinding>> {
+        self.event_triggers
+            .frozen_deleted_event_trigger_binding(key)
+    }
+
+    fn frozen_event_trigger_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: EventTriggerId,
+    ) -> Option<&String> {
+        self.event_triggers.frozen_event_trigger_key(id)
+    }
+
     fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {
         self.event_triggers.get(name)
     }
@@ -160,8 +193,9 @@ mod test_event_trigger_removal {
         StringSpan,
         ast::ObjectKind,
         context::{
-            BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead, MutSourcePathWithSpan,
-            OwnershipInfoRead, ParseContext, dependency::DependencyIdentity,
+            EventTriggerInfoRead, ExtensionInfoRead, MutSourcePathWithSpan, OwnershipInfoRead,
+            ParseContext, RoleInfoWrite,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         sem::{

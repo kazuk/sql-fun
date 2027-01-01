@@ -1,14 +1,52 @@
+#[cfg(test)]
+use crate::context::EventTriggerCatalog;
 use crate::{
     catalog_objects::{EventTrigger, EventTriggerId},
+    context::{DeletedCatalogBinding, EventTriggerBinding, FrozenCatalogAccess},
     sem::{AnalysisError, EventTriggerChange, EventTriggerDefinition},
 };
 
 /// Look up database-wide event trigger definitions.
 pub trait EventTriggerInfoRead {
+    #[cfg(test)]
+    #[doc(hidden)]
+    fn test_event_triggers(&self, access: FrozenCatalogAccess) -> Option<&EventTriggerCatalog>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_event_trigger_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&EventTriggerBinding>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_deleted_event_trigger_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, EventTriggerBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_event_trigger_key(
+        &self,
+        access: FrozenCatalogAccess,
+        id: EventTriggerId,
+    ) -> Option<&String>;
+
     /// Return the definition visible in this catalog layer.
-    fn event_trigger(&self, _name: &str) -> Option<&EventTrigger> {
-        None
-    }
+    fn event_trigger(&self, _name: &str) -> Option<&EventTrigger>;
 
     /// Resolve the declaration identity of an event trigger.
     fn event_trigger_id(&self, name: &str) -> Option<EventTriggerId>;

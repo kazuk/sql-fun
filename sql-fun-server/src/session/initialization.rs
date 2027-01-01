@@ -119,7 +119,7 @@ mod tests {
         test_helpers::extension_initialization_request,
     };
     use ::sql_fun_sqlast::{
-        context::BaseParseContext,
+        context::TableInfoRead,
         names::{FullName, TableName},
     };
 

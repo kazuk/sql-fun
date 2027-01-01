@@ -4,6 +4,7 @@ mod access_method_info;
 mod base_context;
 mod base_parse_context;
 mod cast_info;
+mod collation_info;
 mod conflict_info;
 mod conflict_masters;
 mod conversion_info;
@@ -17,7 +18,10 @@ mod foreign_table_info;
 mod frozen_base_context;
 mod function_info;
 mod index_info;
+mod language_info;
+mod large_object_info;
 mod object_info;
+mod operator_class_info;
 mod operator_family_info;
 mod operator_info;
 mod ownership;
@@ -38,8 +42,16 @@ mod transformation_info;
 mod trigger_info;
 mod type_hint;
 mod type_info;
+mod user_mapping_info;
 mod view_info;
 
+use crate::sem::SourcePathWithSpan;
+
+#[cfg(test)]
+pub(crate) use self::{
+    object_info::resolve_relation_name, table_info::table_dependency_targets,
+    type_info::type_creation_location,
+};
 #[cfg(test)]
 pub(crate) use self::{rule_info::DependentRule, trigger_info::DependentTrigger};
 
@@ -51,11 +63,30 @@ pub(crate) use self::schema_file_context::{DictionaryCatalog, ParserCatalog};
 
 #[cfg(test)]
 pub(crate) use self::operator_info::OperatorIdentities;
+#[cfg(test)]
+pub(crate) use self::schema_file_context::layered_map::{
+    CollationCatalog, EventTriggerCatalog, ExtensionCatalog, LargeObjectCatalog, OperatorCatalog,
+    OperatorFamilyCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
+    routine_catalog::RoutineCatalog,
+};
+#[doc(hidden)]
+pub use self::table_info::FrozenPendingSqliteForeignKeys;
+pub(crate) use self::{
+    schema_file_context::layered_map::{
+        fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog,
+    },
+    search_path::{
+        expand_operator_search_path, expand_relation_search_path, expand_type_search_path,
+        operator_search_keys, search_schemas,
+    },
+};
+
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
     base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
-    cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead},
+    cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead, CastInfoWrite},
+    collation_info::{CollationInfoRead, CollationInfoWrite},
     conflict_info::ConflictInfoRead,
     conversion_info::{ConversionInfoRead, ConversionInfoWrite},
     diagnostic::DiagnosticContext,
@@ -69,17 +100,23 @@ pub use self::{
     foreign_table_info::{ForeignTableBinding, ForeignTableInfoRead, ForeignTableInfoWrite},
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite, RoutineId},
-    index_info::IndexInfoRead,
-    object_info::{ExtensionDefinition, ExtensionId, ExtensionInfoRead, ObjectInfoRead},
+    index_info::{IndexInfoRead, IndexInfoWrite},
+    language_info::{LanguageInfoRead, LanguageInfoWrite},
+    large_object_info::LargeObjectInfoRead,
+    object_info::{
+        ExtensionDefinition, ExtensionId, ExtensionInfoRead, ExtensionInfoWrite, ObjectInfoRead,
+        ObjectInfoWrite,
+    },
+    operator_class_info::{OperatorClassInfoRead, OperatorClassInfoWrite},
     operator_family_info::{
         OperatorFamilyInfoRead, OperatorFamilyInfoWrite, OperatorRegistration, SearchRegistration,
     },
-    operator_info::OperatorInfoRead,
-    ownership_info::{OwnershipInfoRead, RoleInfoRead},
+    operator_info::{OperatorInfoRead, OperatorInfoWrite},
+    ownership_info::{OwnershipInfoRead, OwnershipInfoWrite, RoleInfoRead, RoleInfoWrite},
     rule_info::{RuleInfoRead, RuleInfoWrite},
     schema_file_context::SchemaFileContext,
-    schema_info::{SchemaInfoRead, SchemaMember},
-    search_path::SearchPathRead,
+    schema_info::{SchemaInfoRead, SchemaInfoWrite, SchemaMember},
+    search_path::{SearchPathRead, SearchPathWrite, expand_search_path_inst},
     sequence_info::{SequenceInfoRead, SequenceInfoWrite},
     source::{
         DefaultSourceAccessService, GetSourcePathWithSpan, GetSourcePathWithSpanOpt,
@@ -107,6 +144,7 @@ pub use self::{
     },
     type_hint::{ParameterTypeHintRead, ParameterTypeHintWrite},
     type_info::{TypeId, TypeInfoRead, TypeInfoWrite},
+    user_mapping_info::UserMappingInfoRead,
     view_info::{
         ViewDeleteInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite, ViewInsertInfoRead,
         ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -115,13 +153,14 @@ pub use self::{
 pub(crate) use self::{
     conflict_masters::ConflictMasters,
     cursor_bindings::CursorBindings,
-    frozen_base_context::FrozenCatalog,
     schema_file_context::{
         DependentForeignData, DependentOperator, DependentOperatorClass, DependentOperatorFamily,
-        IndexRenameTargetUpdate, OwnedIndex, event_trigger_removal,
+        IndexRenameTargetUpdate, OwnedIndex, PendingSqliteForeignKeys, event_trigger_removal,
         layered_map::{
-            EventTriggerCatalog, LargeObjectCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
-            fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog,
+            CollationBinding, EventTriggerBinding, ExtensionBinding, ForeignDataWrapperBinding,
+            LanguageBinding, OperatorClassBinding, OperatorFamilyBinding, OperatorRecord,
+            RuleBinding, RuleId, TransformBinding, TransformId, TriggerBinding, TriggerId,
+            routine_catalog::{RoutineCandidates, RoutineDeletion, RoutineEntry, RoutineKey},
         },
     },
     trigger_info::{bind_trigger_relation, trigger_relation_name},
@@ -130,23 +169,22 @@ pub(crate) use self::{
 #[cfg(test)]
 pub(crate) use self::{frozen_base_context::forward_catalog_reads, ownership::OwnershipCatalog};
 
-use crate::{catalog_objects::Type, sem::TypeReference};
+/// Authorizes internal lookups in a frozen catalog layer.
+#[doc(hidden)]
+pub struct FrozenCatalogAccess(());
+
+/// A deleted binding and its recorded source location, if available.
+#[doc(hidden)]
+pub type DeletedCatalogBinding<'a, T> = (&'a T, &'a Option<SourcePathWithSpan>);
 
 use crate::{
     AstAndContextPair, CacheContext, StringSpan,
     ast::Dialect,
     context::dependency::DependencyIdentity,
-    names::{FullName, SchemaName, TableName},
+    names::{FullName, SchemaName},
     sem::{
-        AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
-        Comment, CreateCast, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension,
-        CreateFunction, CreateIndex, CreateOperator, CreateSchema, CursorInfo, DropCast,
-        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
-        DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
-        LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
-        ParameterResolution, PreparedTableCreation, RenameSchema, Role, RoleMembershipDeclaration,
-        SamplingMethodLookup, SearchPathAssignment, SearchPathValue, SelectStatement,
-        SemScalarExpr, VariableSet, problem::CreationProblem,
+        AnalysisError, AnalysisState, CursorInfo, InputTypeConstraint, Kind, ParameterConstraints,
+        ParameterResolution, SelectStatement, SemScalarExpr, VariableSet, problem::CreationProblem,
     },
 };
 
@@ -175,7 +213,6 @@ pub trait ParseContext:
     + ConversionInfoWrite
     + TextSearchConfigurationInfoWrite
     + TextSearchDictionaryInfoWrite
-    + OperatorFamilyInfoWrite
     + TriggerInfoWrite
     + SequenceInfoWrite
     + TypeInfoWrite
@@ -183,165 +220,25 @@ pub trait ParseContext:
     + ViewInfoWrite
     + FunctionInfoWrite
     + BaseParseContext
+    + SearchPathWrite
+    + LanguageInfoWrite
+    + SchemaInfoWrite
+    + ObjectInfoWrite
+    + OwnershipInfoWrite
+    + RoleInfoWrite
+    + ExtensionInfoWrite
+    + OperatorInfoWrite
+    + CastInfoWrite
+    + CollationInfoWrite
+    + IndexInfoWrite
+    + OperatorClassInfoWrite
+    + OperatorFamilyInfoWrite
     + MutSourcePathWithSpan
     + DiagnosticContext
     + std::fmt::Debug
 where
     Self: Sized,
 {
-    /// Collect trigger members for activation on a resolved relation.
-    fn activation_trigger_members(
-        &self,
-        relation: &FullName,
-        scope: TriggerInventoryScope,
-    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
-        self.relation_activation_triggers(relation, scope)
-    }
-
-    /// Install a validated PostgreSQL collation.
-    fn install_collation(self, definition: &CollationDefinition) -> Self;
-    /// Apply a preflighted DROP COLLATION.
-    fn apply_drop_collation(self, drop: &DropCollation) -> Result<Self, AnalysisError>;
-    /// Apply a validated DROP OPERATOR CLASS.
-    fn apply_drop_operator_class(self, drop: &DropOperatorClass) -> Result<Self, AnalysisError>;
-    /// Apply a validated DROP OPERATOR FAMILY.
-    fn apply_drop_operator_family(self, drop: &DropOperatorFamily) -> Result<Self, AnalysisError>;
-    /// Identity of the declaration visible under a resolved catalog name.
-    fn catalog_type_id(&self, name: &FullName) -> Option<TypeId> {
-        self.type_id_impl(name)
-    }
-
-    /// Current scalar declaration name in this analysis catalog.
-    fn catalog_type_name(&self, id: TypeId) -> Option<&FullName> {
-        self.type_name_impl(id)
-    }
-
-    /// Definition of the nominal type in this analysis catalog.
-    fn catalog_type_definition(&self, id: TypeId) -> Option<&Type> {
-        self.type_definition_impl(id)
-    }
-
-    /// Look up an installed type. Structural references own their definitions.
-    fn type_reference_definition<'a>(&'a self, reference: &'a TypeReference) -> Option<&'a Type> {
-        type_info::type_reference_definition(self, reference)
-    }
-
-    /// Follow domains to the type that determines member projection.
-    fn composite_member_base<'a>(
-        &'a self,
-        reference: &'a TypeReference,
-    ) -> Option<&'a TypeReference> {
-        type_info::composite_member_base(self, reference)
-    }
-
-    /// Resolve a written type with the existing dialect and search-path rules.
-    fn resolve_bound_type(&self, written: &TypeReference) -> Option<TypeReference> {
-        self.canonicalize_type_ref(written)
-            .map(|reference| reference.bind_in(self))
-            .filter(|reference| !reference.binding_failed())
-    }
-
-    /// Cast declarations supplied by the current catalog layer.
-    #[doc(hidden)]
-    fn cast_declaration_layer(&self) -> CastDeclarationLayer<'_> {
-        CastDeclarationLayer::new(self)
-    }
-
-    /// Check an exact cast after binding its endpoints in this analysis catalog.
-    fn has_bound_cast(&self, source: &TypeReference, target: &TypeReference) -> bool {
-        self.has_declared_cast(&source.bind_if_known(self), &target.bind_if_known(self))
-    }
-
-    /// Resolve a SQLite database name, including attached databases known to this catalog.
-    fn sqlite_database(&self, name: &str) -> Option<SchemaName>;
-
-    /// Resolve a SQLite index in SQLite index search order, independently of table lookup.
-    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName>;
-
-    /// Resolve a built-in collation shared by SQLite and Turso.
-    fn builtin_sqlite_collation(&self, name: &FullName) -> Option<FullName> {
-        ["binary", "nocase", "rtrim"]
-            .into_iter()
-            .find(|builtin| name.name().as_str().eq_ignore_ascii_case(builtin))
-            .map(FullName::from_local_name)
-    }
-
-    /// Resolve a user-registered SQLite collation.
-    fn sqlite_registered_collation(&self, name: &FullName) -> Option<FullName>;
-
-    /// Resolve the identity of a Turso locale collation.
-    fn turso_locale_collation(&self, name: &FullName) -> Option<FullName>;
-
-    /// Whether any rebuildable catalog index references this collation.
-    fn index_uses_collation(&self, collation: &FullName) -> bool;
-
-    /// Whether the index has a custom index method.
-    fn index_has_custom_method(&self, name: &FullName) -> bool;
-
-    /// Whether the index backs an index method with a B-tree.
-    fn index_is_backing_btree(&self, name: &FullName) -> bool;
-
-    /// Publish an analyzed cast declaration.
-    ///
-    /// # Errors
-    /// Returns an error if this context has no writable cast catalog.
-    fn apply_create_cast(self, _statement: &CreateCast) -> Result<Self, AnalysisError> {
-        AnalysisError::raise_unexpected_input("catalog does not support CREATE CAST")
-    }
-
-    /// Apply a validated DROP CAST statement.
-    ///
-    /// # Errors
-    /// Returns an error when the context cannot apply an applicable statement.
-    fn apply_drop_cast(self, statement: &DropCast) -> Result<Self, AnalysisError> {
-        if statement.applicable() {
-            return AnalysisError::raise_unexpected_input("catalog does not support DROP CAST");
-        }
-        Ok(self)
-    }
-
-    /// Publish an analyzed operator declaration.
-    ///
-    /// # Errors
-    /// Returns an error when the context cannot publish an applicable declaration.
-    fn apply_create_operator(self, statement: &CreateOperator) -> Result<Self, AnalysisError> {
-        if statement.applicable() {
-            return AnalysisError::raise_unexpected_input(
-                "catalog does not support CREATE OPERATOR",
-            );
-        }
-        Ok(self)
-    }
-
-    /// Apply a validated DROP OPERATOR statement.
-    ///
-    /// # Errors
-    /// Returns an error when the context cannot apply an applicable statement.
-    fn apply_drop_operator(self, statement: &DropOperator) -> Result<Self, AnalysisError> {
-        if statement.applicable() {
-            return AnalysisError::raise_unexpected_input("catalog does not support DROP OPERATOR");
-        }
-        Ok(self)
-    }
-
-    /// Apply a validated ALTER OPERATOR SET statement.
-    ///
-    /// # Errors
-    /// Returns an error when the context cannot apply a valid statement.
-    fn apply_alter_operator(self, statement: &AlterOperator) -> Result<Self, AnalysisError> {
-        if statement.applicable() {
-            return AnalysisError::raise_unexpected_input(
-                "catalog does not support ALTER OPERATOR",
-            );
-        }
-        Ok(self)
-    }
-
-    /// Extension whose installation or update script is being analyzed, if any.
-    fn active_extension(&self) -> Option<&str> {
-        self.extension_name_by_id(self.active_extension_id()?)
-    }
-
     /// Immutable project lint declarations supplied for this analysis.
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations;
 
@@ -430,41 +327,11 @@ where
         Ok(true)
     }
 
-    /// Validate a separate PostgreSQL type-name namespace without publishing a definition.
-    fn permits_type_creation(&mut self, name: &FullName) -> Result<bool, AnalysisError> {
-        if self.get_type_impl(name).is_some() {
-            let span = self
-                .get_source_path_with_span()
-                .map_or(StringSpan::default(), |source| *source.span());
-            self.report_problem(AnalysisProblem::creation(CreationProblem::named(
-                name, "type", &span,
-            )))?;
-            Ok(false)
-        } else {
-            Ok(true)
-        }
-    }
     /// Dialect of the explicitly supplied metadata for this analysis.
     /// Engine identity and SQL dialect are independent metadata fields.
     /// Historical configuration retained by a frozen catalog is not consulted.
     fn dialect(&self) -> Dialect {
         Dialect::from(self.metadata())
-    }
-
-    /// Resolve a TABLESAMPLE handler using the active qualification/search path rules.
-    /// Providers must distinguish conclusive absence from unavailable metadata and
-    /// return verified `(internal) RETURNS tsm_handler` facts on success. No source
-    /// discovery is authorized here. Production acquisition is tracked by #895.
-    fn lookup_sampling_method(&self, _name: &FullName) -> SamplingMethodLookup {
-        SamplingMethodLookup::unavailable()
-    }
-
-    /// Resolve an explicit SQLite COLLATE name from the loaded analysis metadata.
-    /// This is separate from conflict-target catalog services. Registration is
-    /// not implemented yet, so every name is currently absent, including builtins.
-    /// No connection or ambient registry is inspected.
-    fn resolve_sqlite_collation(&self, _name: &FullName) -> Option<FullName> {
-        None
     }
 
     /// Resolve an exact portal name in the current session scope.
@@ -610,95 +477,11 @@ where
     /// Query-local diagnostics, bindings and inferred constraints are excluded.
     fn retain_catalog(&self) -> FrozenBaseContext;
 
-    /// Replace the search path for this parse context without updating its base.
-    fn set_search_path(&mut self, search_path: &[SchemaName]);
-
     /// Update location for the current statement.
     fn set_statement_span(&mut self, statement_span: StringSpan);
 
     /// Set the source access service used to render diagnostics.
     fn set_source_file(&mut self, source_access_service: Box<dyn SourceAccessService>);
-
-    /// apply `create type` (composite type) to current schema
-    fn apply_create_comp_type(
-        mut self,
-        create_comp_type: &CreateCompositeType,
-    ) -> Result<Self, AnalysisError> {
-        let Some(name) = create_comp_type.name() else {
-            create_comp_type.raise_registration_error()?;
-            #[allow(
-                unreachable_code,
-                reason = "Rust 1.100 recognizes the preceding Infallible result"
-            )]
-            AnalysisError::never()
-        };
-        if self.dialect() == Dialect::postgres() && !create_comp_type.declarations_can_apply() {
-            return Ok(self);
-        }
-        let name = self.apply_default_schema(name)?;
-        if !self.permits_type_creation(&name)? {
-            return Ok(self);
-        }
-        if !self.permits_relation_creation(&name, Kind::composite_type(), false, false)? {
-            return Ok(self);
-        }
-        let definition = create_comp_type
-            .clone()
-            .with_creation_location(self.get_source_path_with_span());
-        self.insert_create_composite_type(&name, &definition);
-        Ok(self)
-    }
-
-    /// apply `create domain` to current schema
-    fn apply_create_domain(mut self, create_domain: &CreateDomain) -> Result<Self, AnalysisError> {
-        if self.dialect() == Dialect::postgres() && !create_domain.declarations_can_apply() {
-            return Ok(self);
-        }
-        let name = self.apply_default_schema(create_domain.name())?;
-        if !self.permits_type_creation(&name)? {
-            return Ok(self);
-        }
-        let definition = create_domain
-            .clone()
-            .with_creation_location(self.get_source_path_with_span());
-        self.insert_create_domain(&name, &definition);
-        Ok(self)
-    }
-
-    /// Register a role explicitly supplied by the caller's catalog inventory.
-    fn insert_role(&mut self, role: &Role);
-
-    /// Register an existing object of a class without a richer retained DDL model.
-    /// This establishes existence, never an implicit consequence of ALTER OWNER.
-    fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition);
-
-    /// Store a validated language definition and synchronize its dependencies.
-    fn publish_language_definition(&mut self, _definition: &LanguageDefinition, _is_new: bool) {}
-
-    /// Publish a validated membership declaration.
-    fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange);
-
-    /// Apply a resolved ownership change. Invalid outcomes leave the catalog unchanged.
-    fn apply_alter_owner(self, alter_owner: &AlterOwner) -> Result<Self, AnalysisError>;
-
-    /// Apply role membership after complete semantic validation.
-    fn apply_role_membership(
-        self,
-        _declaration: &RoleMembershipDeclaration,
-    ) -> Result<Self, AnalysisError> {
-        Ok(self)
-    }
-
-    /// Apply object privilege declarations after complete semantic validation.
-    fn apply_object_privileges(
-        self,
-        _change: &ObjectPrivilegeChange,
-    ) -> Result<Self, AnalysisError> {
-        Ok(self)
-    }
-
-    /// apply `comment` statement to current schema
-    fn apply_comment(self, comment: &Comment) -> Result<Self, AnalysisError>;
 
     /// apply default schema when name not specify schema
     fn apply_default_schema(&self, name: &FullName) -> Result<FullName, AnalysisError> {
@@ -713,106 +496,17 @@ where
         Ok(name)
     }
 
-    /// apply `create type as enum` statement to  current schema
-    fn apply_create_enum(mut self, create_enum_type: &CreateEnum) -> Result<Self, AnalysisError> {
-        let name = self.apply_default_schema(create_enum_type.name())?;
-        if !self.permits_type_creation(&name)? {
-            return Ok(self);
-        }
-        let definition = create_enum_type
-            .clone()
-            .with_creation_location(self.get_source_path_with_span());
-        self.insert_create_enum(&name, &definition);
-        Ok(self)
-    }
-
-    /// Install a validated table, its generated objects, and their dependencies.
-    ///
-    /// # Errors
-    /// Returns any error encountered while updating the catalog.
-    fn apply_create_table(
-        mut self,
-        creation: &PreparedTableCreation,
-    ) -> Result<Self, AnalysisError> {
-        let table = creation.table();
-        let name = creation.name();
-        self = table.apply_generated_sequences(self)?;
-        self.insert_create_table(name, table);
-        if self.dialect() == Dialect::postgres() {
-            self.insert_table_ref_type(&TableName::from(name.clone()), table.id());
-        }
-        if let Some(tablespace) = table.resolved_tablespace() {
-            self.register_relation_tablespace(DependencyIdentity::Table(table.id()), tablespace);
-        }
-        for index in creation.indexes() {
-            self = self.apply_create_index(index)?;
-        }
-        self.register_created_table_dependencies(name, table, creation.partition_indexes())?;
-        Ok(self)
-    }
-
-    /// apply `create extension` to current schema
-    fn apply_create_extension(
-        self,
-        create_extension: &CreateExtension,
-    ) -> Result<Self, AnalysisError>;
-
-    /// Apply a validated PostgreSQL DROP EXTENSION statement.
-    fn apply_drop_extension(self, statement: &DropExtension) -> Result<Self, AnalysisError>;
-    /// Apply a validated PostgreSQL DROP INDEX statement.
-    fn apply_drop_index(self, statement: &DropIndex) -> Result<Self, AnalysisError>;
-
-    /// Apply a validated PostgreSQL schema rename.
-    fn apply_rename_schema(self, statement: &RenameSchema) -> Result<Self, AnalysisError>;
-    /// Apply a validated PostgreSQL DROP SCHEMA statement.
-    fn apply_drop_schema(self, statement: &DropSchema) -> Result<Self, AnalysisError>;
-
-    /// apply `create function` statement to current schema
-    fn apply_create_function(
-        self,
-        create_function: &CreateFunction,
-        preserves_rows: bool,
-    ) -> Result<Self, AnalysisError> {
-        if !create_function.is_applicable() {
-            return Ok(self);
-        }
-        let name = self.apply_default_schema(create_function.name())?;
-        self.apply_create_function_impl(&name, create_function, preserves_rows)
-    }
-
     /// Read a configuration value replayed from schema statements.
     fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr>;
 
-    /// Apply a SQL search path assignment to subsequent statements in the current context.
-    fn apply_search_path_assignment(mut self, assignment: &SearchPathAssignment) -> Self {
-        if !assignment.is_local()
-            && let SearchPathValue::Names(names) = assignment.value()
-            && !names.iter().any(|name| name == "$user")
-        {
-            // Each argument is one name, even when it contains commas.
-            let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
-            self.set_search_path(&path);
-        }
-        self
-    }
-
     /// apply `set` statement to current schema
     fn apply_variable_set(self, variable_set: &VariableSet) -> Result<Self, AnalysisError>;
-
-    /// apply `create schema` to current schema
-    fn apply_create_schema(self, create_schema: &CreateSchema) -> Result<Self, AnalysisError>;
-
-    /// Publish the recorded atomic ALTER INDEX replacement; rejected or skipped statements do nothing.
-    fn apply_alter_index(self, index: &AlterIndex) -> Result<Self, AnalysisError>;
-
-    /// apply `create index` statement to current schema
-    fn apply_create_index(self, create_index: &CreateIndex) -> Result<Self, AnalysisError>;
 }
 
 #[cfg(test)]
 mod type_declaration_name_tests {
     use crate::{
-        context::ParseContext,
+        context::TypeInfoRead,
         names::FullName,
         test_helpers::{apply_ownership_sql, ownership_context},
     };

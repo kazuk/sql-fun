@@ -82,9 +82,11 @@ mod test_operator_family_removal {
         StringSpan,
         ast::ObjectKind,
         context::{
-            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
-            MutSourcePathWithSpan, OperatorFamilyInfoRead, OperatorInfoRead, ParseContext,
-            dependency::{DependencyIdentity, DependencyKind, OperatorFamilySortIdentity},
+            ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, MutSourcePathWithSpan,
+            OperatorFamilyInfoRead, OperatorInfoRead, ParseContext, SearchPathWrite,
+            dependency::{
+                DependencyIdentity, DependencyInfoRead, DependencyKind, OperatorFamilySortIdentity,
+            },
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType, SourcePathWithSpan},

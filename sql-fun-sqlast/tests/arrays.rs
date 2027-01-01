@@ -4,8 +4,10 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+use ::sql_fun_sqlast::context::TypeInfoRead;
+
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
+    context::ParseContext,
     sem::{PgBuiltInType, SemAst, SemScalarExpr, TypeReference},
 };
 

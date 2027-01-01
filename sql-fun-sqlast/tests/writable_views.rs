@@ -5,10 +5,12 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+use ::sql_fun_sqlast::context::ViewInfoRead;
+
 use ::sql_fun_core::analysis_problem::{InsertProblemKind, UpdateProblemKind};
 use ::sql_fun_sqlast::{
     catalog_objects::RelationDependencies,
-    context::{BaseParseContext, ParseContext, RuleInfoRead},
+    context::{ParseContext, RuleInfoRead},
     names::ViewName,
     sem::{RuleIdentity, ViewWriteEvaluation},
 };
@@ -670,8 +672,6 @@ CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v DO INSTEAD SELECT id F
 #[test]
 fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
 -> Result<(), Box<dyn std::error::Error>> {
-    use ::sql_fun_sqlast::context::BaseParseContext;
-
     let schema = heavy::ViewSchema::postgres(
         "CREATE TABLE public.items(id integer); CREATE VIEW public.v AS SELECT DISTINCT id FROM public.items; CREATE RULE r AS ON INSERT TO public.v DO INSTEAD NOTHING;",
     )?;

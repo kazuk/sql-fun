@@ -4,11 +4,10 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+use ::sql_fun_sqlast::context::TypeInfoRead;
+
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
-    sem::PgBuiltInType,
-};
+use ::sql_fun_sqlast::{context::ParseContext, sem::PgBuiltInType};
 use std::collections::BTreeMap;
 
 #[rstest::rstest]

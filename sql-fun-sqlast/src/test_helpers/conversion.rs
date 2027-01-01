@@ -1,5 +1,5 @@
 use crate::{
-    context::{ParseContext, SchemaFileContext},
+    context::{ParseContext, SchemaFileContext, SearchPathWrite},
     names::{FullName, SchemaName},
     sem::{PgBuiltInType, TypeReference},
     test_helpers::{TestParseContext, schema_creation},

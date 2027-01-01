@@ -242,7 +242,7 @@ impl<'a> TableAlterRequest<'a> {
 mod scheduled_table_tests {
     use crate::{
         ast::Dialect,
-        context::BaseParseContext,
+        context::TableInfoRead,
         names::ColumnName,
         sem::{AlterTable, PgBuiltInType},
         test_helpers,
@@ -1253,7 +1253,7 @@ impl RelationAlteration {
 mod test_analyze_type_introducing_rename {
     use crate::{
         ast::StatementNode,
-        context::ParseContext,
+        context::{ParseContext, TypeInfoRead},
         names::FullName,
         sem::{RelationAlteration, SemAst},
         test_helpers,
@@ -1456,7 +1456,8 @@ impl RelationAlteration {
 mod test_index_rename {
     use crate::{
         context::{
-            ForeignTableInfoRead as _, IndexInfoRead as _, ObjectInfoRead as _, ViewInfoRead as _,
+            ForeignTableInfoRead as _, IndexInfoRead as _, ObjectInfoRead as _, TypeInfoRead,
+            ViewInfoRead as _,
         },
         names::FullName,
         sem::{Kind, ParseContext as _, problem::IndexProblemKind},
@@ -2063,7 +2064,7 @@ impl RelationAlteration {
 mod test_applicability {
     use crate::{
         ast::StatementNode,
-        context::BaseParseContext,
+        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         test_helpers,
         test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},

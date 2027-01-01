@@ -1,7 +1,8 @@
 use crate::{
     catalog_objects::ForeignDataWrapper,
     context::{
-        ForeignDataWrapperId, FrozenBaseContext,
+        DeletedCatalogBinding, ForeignDataWrapperId, ForeignDataWrapperInfoRead, FrozenBaseContext,
+        FrozenCatalogAccess,
         schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     sem::SourcePathWithSpan,
@@ -10,44 +11,50 @@ use crate::{
 use crate::{context::NamedCatalogKind, names::FullName};
 
 #[derive(Clone, Debug)]
-struct Entry {
+pub struct ForeignDataWrapperBinding {
     id: ForeignDataWrapperId,
     definition: ForeignDataWrapper,
 }
 
-impl Definition<String> for Entry {
+impl Definition<String> for ForeignDataWrapperBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.wrappers()?.0.get(key)
+        ForeignDataWrapperInfoRead::frozen_wrapper_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.wrappers()?.0.deleted(key)
+        ForeignDataWrapperInfoRead::frozen_deleted_wrapper_binding(
+            base,
+            FrozenCatalogAccess(()),
+            key,
+        )
     }
 }
 
-impl IdentifiedDefinition<String> for Entry {
+impl IdentifiedDefinition<String> for ForeignDataWrapperBinding {
     type Id = ForeignDataWrapperId;
     fn identity(&self) -> Self::Id {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.wrappers()?.0.by_id(id)?.0)
+        ForeignDataWrapperInfoRead::frozen_wrapper_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct WrapperCatalog(LayeredCatalogMap<String, Entry>);
+pub(crate) struct WrapperCatalog(LayeredCatalogMap<String, ForeignDataWrapperBinding>);
 impl WrapperCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
     pub(crate) fn insert(&mut self, definition: ForeignDataWrapper) -> ForeignDataWrapperId {
         let id = ForeignDataWrapperId::allocate();
-        self.0
-            .insert(&definition.name().to_owned(), Entry { id, definition });
+        self.0.insert(
+            &definition.name().to_owned(),
+            ForeignDataWrapperBinding { id, definition },
+        );
         id
     }
     pub(crate) fn get(&self, name: &str) -> Option<&ForeignDataWrapper> {
@@ -83,8 +90,8 @@ impl WrapperCatalog {
 mod test_wrapper_catalog {
     use crate::{
         context::{
-            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext,
-            WrapperCatalog, dependency::DependencyIdentity,
+            ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext, WrapperCatalog,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::{OwnershipIdentity, TypeReference},
         test_helpers,
@@ -212,5 +219,25 @@ mod test_wrapper_catalog {
             assert!(parent.foreign_server("old_server").is_some());
         }
         Ok(())
+    }
+}
+
+impl WrapperCatalog {
+    pub(crate) fn frozen_wrapper_binding(
+        &self,
+        key: &String,
+    ) -> Option<&ForeignDataWrapperBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_wrapper_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ForeignDataWrapperBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_wrapper_key(&self, id: ForeignDataWrapperId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

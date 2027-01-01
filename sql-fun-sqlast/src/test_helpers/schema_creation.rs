@@ -6,6 +6,7 @@ use crate::{
     ast::{AlterRelation, StatementNode},
     context::{
         FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _, SchemaFileContext,
+        SearchPathWrite,
     },
     sem::{AnalysisError, SemAst},
     syn::Node,

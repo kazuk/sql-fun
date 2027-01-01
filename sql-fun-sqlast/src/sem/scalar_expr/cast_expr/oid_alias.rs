@@ -536,7 +536,7 @@ impl OidAliasBinding {
 
 #[cfg(test)]
 mod test_oid_alias_binding {
-    use crate::catalog_objects::CollationId;
+    use crate::{catalog_objects::CollationId, context::SearchPathWrite};
     use std::{path::Path, sync::Arc};
 
     use crate::{

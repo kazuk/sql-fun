@@ -59,9 +59,10 @@ mod test_access_method_removal {
     use crate::{
         ast::ObjectKind,
         context::{
-            AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead,
-            IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, TableInfoRead,
-            ViewInfoRead, dependency::DependencyIdentity,
+            AccessMethodInfoRead, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
+            ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
+            ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{FullName, SchemaName},
         sem::{AccessMethodKind, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},

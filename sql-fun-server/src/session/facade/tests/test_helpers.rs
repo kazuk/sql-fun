@@ -1,4 +1,5 @@
 use crate::InitializedSchema;
+use ::sql_fun_sqlast::context::TableInfoRead;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -6,7 +7,6 @@ use std::sync::{
 
 use ::sql_fun_sqlast::{
     catalog_objects::Table,
-    context::BaseParseContext,
     names::{FullName, TableName},
     sem::ColumnDefinition,
 };

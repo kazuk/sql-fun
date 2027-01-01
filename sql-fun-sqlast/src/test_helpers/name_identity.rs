@@ -1,6 +1,8 @@
 use crate::{
     ast::{Dialect, StatementNode, TryFromWithTokens},
-    context::{BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    context::{
+        BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext, SearchPathWrite,
+    },
     names::{ColumnName, FullName, SchemaName},
     sem::{AnalysisError, PgBuiltInType, SemAst},
     test_helpers::{SynBuilder, TestParseContext, create_cache_context, schema_layer, source_span},

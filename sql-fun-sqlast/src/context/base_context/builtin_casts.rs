@@ -103,6 +103,10 @@ mod test_load {
 }
 
 impl CastInfoRead for BaseContextBaseContext {
+    fn local_cast_is_removed(&self, _source: &TypeReference, _target: &TypeReference) -> bool {
+        false
+    }
+
     fn cast_catalog_layer(&self) -> CastCatalogLayer<'_> {
         CastCatalogLayer::Builtin
     }

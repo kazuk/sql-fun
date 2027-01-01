@@ -333,8 +333,8 @@ mod tests {
     use crate::{
         ast::{Dialect, StatementNode},
         context::{
-            BaseParseContext, ParseContext, TextSearchConfigurationInfoRead,
-            TextSearchDictionaryInfoRead, dependency::DependencyIdentity,
+            ParseContext, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         parse_statements,

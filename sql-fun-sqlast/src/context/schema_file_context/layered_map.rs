@@ -23,16 +23,27 @@ pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
 pub(crate) use self::{
-    access_method::AccessMethodCatalog, configuration::ConfigurationCatalog,
-    conversion::ConversionCatalog, event_trigger::EventTriggerCatalog,
-    large_object::LargeObjectCatalog, parser::ParserCatalog, rule::RuleCatalog,
-    tablespace::TablespaceCatalog, transform::TransformCatalog, trigger::TriggerCatalog,
+    access_method::AccessMethodCatalog,
+    collation::{CollationBinding, CollationCatalog},
+    configuration::ConfigurationCatalog,
+    conversion::ConversionCatalog,
+    event_trigger::{EventTriggerBinding, EventTriggerCatalog},
+    extension::{ExtensionBinding, ExtensionCatalog},
+    fdw::ForeignDataWrapperBinding,
+    language::LanguageBinding,
+    large_object::LargeObjectCatalog,
+    operator::{OperatorCatalog, OperatorRecord},
+    operator_class::OperatorClassBinding,
+    operator_family::{OperatorFamilyBinding, OperatorFamilyCatalog},
+    parser::ParserCatalog,
+    rule::{RuleBinding, RuleCatalog, RuleId},
+    tablespace::TablespaceCatalog,
+    transform::{TransformBinding, TransformCatalog, TransformId},
+    trigger::{TriggerBinding, TriggerCatalog, TriggerId},
 };
 pub(in crate::context) use self::{
-    collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,
-    operator::OperatorCatalog, operator_class::OperatorClassCatalog,
-    operator_family::OperatorFamilyCatalog, rule::RuleUpdates, template::TemplateCatalog,
-    trigger::TriggerUpdates,
+    language::LanguageCatalog, operator_class::OperatorClassCatalog, rule::RuleUpdates,
+    template::TemplateCatalog, trigger::TriggerUpdates,
 };
 use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
 use std::{collections::HashMap, fmt::Write, hash::Hash, marker::PhantomData};
@@ -150,15 +161,12 @@ impl<K: ToString, V: Definition<K>, I> LayeredCatalogMap<K, V, I> {
     fn effective_entry<'a>(
         &'a self,
         key: &K,
-        inherited: impl Fn(&FrozenBaseContext) -> Option<&Self>,
+        inherited: impl FnOnce(&'a FrozenBaseContext, &K) -> Option<Option<&'a V>>,
     ) -> Option<Option<&'a V>> {
-        let encoded = key.to_string();
-        let mut layer = self;
-        loop {
-            if let Some(slot) = layer.slots.get(&encoded) {
-                return Some(slot.live());
-            }
-            layer = inherited(layer.base.as_ref()?)?;
+        if let Some(slot) = self.slots.get(&key.to_string()) {
+            Some(slot.live())
+        } else {
+            inherited(self.base.as_ref()?, key)
         }
     }
 

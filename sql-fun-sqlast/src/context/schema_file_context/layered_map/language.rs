@@ -2,8 +2,12 @@
 use crate::{
     catalog_objects::Language,
     context::{
-        FrozenBaseContext, NamedCatalogKind,
-        schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, LanguageInfoRead,
+        NamedCatalogKind,
+        schema_file_context::{
+            SchemaCatalog,
+            layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
+        },
     },
     names::FullName,
     sem::SourcePathWithSpan,
@@ -11,7 +15,7 @@ use crate::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
-struct LanguageBinding {
+pub struct LanguageBinding {
     id: u64,
     definition: Language,
 }
@@ -35,13 +39,13 @@ impl LanguageBinding {
 impl Definition<FullName> for LanguageBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.languages()?.0.get(key)
+        base.language_binding(FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.languages()?.0.deleted(key)
+        base.deleted_language_binding(FrozenCatalogAccess(()), key)
     }
 }
 
@@ -51,7 +55,7 @@ impl IdentifiedDefinition<FullName> for LanguageBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.languages()?.0.by_id(id)?.0)
+        base.language_binding_key(FrozenCatalogAccess(()), id)
     }
 }
 
@@ -101,5 +105,31 @@ impl LanguageCatalog {
                 .0
                 .deleted(name)
                 .is_some_and(|(binding, source)| binding.id == id && source.is_some())
+    }
+}
+
+impl LanguageInfoRead for SchemaCatalog {
+    fn language_definition(&self, name: &FullName) -> Option<&Language> {
+        self.languages.get(name)
+    }
+
+    fn language_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        name: &FullName,
+    ) -> Option<&LanguageBinding> {
+        self.languages.0.get(name)
+    }
+
+    fn deleted_language_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        name: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, LanguageBinding>> {
+        self.languages.0.deleted(name)
+    }
+
+    fn language_binding_key(&self, _access: FrozenCatalogAccess, id: u64) -> Option<&FullName> {
+        self.languages.0.by_id(id).map(|(key, _)| key)
     }
 }

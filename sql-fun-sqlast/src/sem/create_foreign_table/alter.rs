@@ -809,7 +809,7 @@ impl ForeignAlterAnalysis {
 #[cfg(test)]
 mod test_relation_rename_preserves_identity {
     use crate::{
-        context::{ForeignTableInfoRead, ParseContext},
+        context::{ForeignTableInfoRead, TypeInfoRead},
         names::FullName,
         test_helpers::{foreign_schema, schema_postgres},
     };

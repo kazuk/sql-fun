@@ -2,7 +2,8 @@
 use crate::{
     catalog_objects::{Collation, CollationId},
     context::{
-        ConflictInfoRead, FrozenBaseContext,
+        CollationInfoRead, ConflictInfoRead, DeletedCatalogBinding, FrozenBaseContext,
+        FrozenCatalogAccess,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -12,7 +13,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug)]
-struct CollationBinding {
+pub struct CollationBinding {
     id: CollationId,
     definition: Collation,
 }
@@ -20,13 +21,13 @@ struct CollationBinding {
 impl Definition<FullName> for CollationBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.collations()?.0.get(key)
+        CollationInfoRead::frozen_collation_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &FullName,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.collations()?.0.deleted(key)
+        CollationInfoRead::frozen_deleted_collation_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -36,12 +37,12 @@ impl IdentifiedDefinition<FullName> for CollationBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.collations()?.0.by_id(id)?.0)
+        CollationInfoRead::frozen_collation_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct CollationCatalog(LayeredCatalogMap<FullName, CollationBinding>);
+pub struct CollationCatalog(LayeredCatalogMap<FullName, CollationBinding>);
 
 impl CollationCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -103,7 +104,7 @@ impl CollationCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
         for name in self.0.keys.values() {
             visit(name);
         }
@@ -381,8 +382,8 @@ mod schema_rename_integration {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, ParseContext,
-            dependency::DependencyIdentity,
+            ConflictInfoRead, ExtensionInfoRead, ParseContext,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         sem::OwnershipIdentity,
@@ -454,5 +455,22 @@ mod schema_rename_integration {
             );
         }
         Ok(())
+    }
+}
+
+impl CollationCatalog {
+    pub(crate) fn frozen_collation_binding(&self, key: &FullName) -> Option<&CollationBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_collation_binding(
+        &self,
+        key: &FullName,
+    ) -> Option<DeletedCatalogBinding<'_, CollationBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_collation_key(&self, id: CollationId) -> Option<&FullName> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

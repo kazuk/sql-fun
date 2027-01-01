@@ -1,5 +1,6 @@
 //! Lightweight schema-chain fixtures for column rename contracts.
 
+use crate::context::SearchPathWrite;
 #[cfg(feature = "sqlite")]
 use crate::{
     AstAndContextPair, ast::Dialect, parse_statements, sem::SemAst,

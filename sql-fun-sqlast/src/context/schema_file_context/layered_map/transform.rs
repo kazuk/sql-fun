@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Transform,
     context::{
-        FrozenBaseContext,
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, TransformationInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, full_name,
         },
@@ -12,13 +12,13 @@ use crate::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
-struct TransformBinding {
+pub struct TransformBinding {
     id: TransformId,
     definition: Transform,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct TransformId(u64);
+pub struct TransformId(u64);
 
 impl TransformId {
     fn allocate() -> Self {
@@ -38,13 +38,13 @@ impl TransformId {
 impl Definition<String> for TransformBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.transforms()?.0.get(key)
+        TransformationInfoRead::frozen_transform_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.transforms()?.0.deleted(key)
+        TransformationInfoRead::frozen_deleted_transform_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -54,12 +54,12 @@ impl IdentifiedDefinition<String> for TransformBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.transforms()?.0.by_id(id)?.0)
+        TransformationInfoRead::frozen_transform_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct TransformCatalog(LayeredCatalogMap<String, TransformBinding>);
+pub struct TransformCatalog(LayeredCatalogMap<String, TransformBinding>);
 
 impl TransformCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -359,5 +359,22 @@ mod key_tests {
             }
         }
         Ok(())
+    }
+}
+
+impl TransformCatalog {
+    pub(crate) fn frozen_transform_binding(&self, key: &String) -> Option<&TransformBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_transform_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, TransformBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_transform_key(&self, id: TransformId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

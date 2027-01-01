@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Trigger,
     context::{
-        FrozenBaseContext,
+        DeletedCatalogBinding, FrozenBaseContext, FrozenCatalogAccess, TriggerInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, field, full_name,
         },
@@ -15,13 +15,13 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-struct TriggerBinding {
+pub struct TriggerBinding {
     id: TriggerId,
     definition: Trigger,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct TriggerId(u64);
+pub struct TriggerId(u64);
 
 impl TriggerId {
     fn allocate() -> Self {
@@ -119,13 +119,13 @@ mod key_tests {
 impl Definition<String> for TriggerBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.triggers()?.0.get(key)
+        TriggerInfoRead::frozen_trigger_binding(base, FrozenCatalogAccess(()), key).flatten()
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.triggers()?.0.deleted(key)
+        TriggerInfoRead::frozen_deleted_trigger_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -135,20 +135,19 @@ impl IdentifiedDefinition<String> for TriggerBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.triggers()?.0.by_id(id)?.0)
+        TriggerInfoRead::frozen_trigger_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct TriggerCatalog(LayeredCatalogMap<String, TriggerBinding>);
+pub struct TriggerCatalog(LayeredCatalogMap<String, TriggerBinding>);
 
 impl TriggerCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
         Self(LayeredCatalogMap::new(base))
     }
     pub(crate) fn entry(&self, identity: &TriggerIdentity) -> Option<Option<&Trigger>> {
-        self.0
-            .effective_entry(&storage_key(identity), |base| Some(&base.triggers()?.0))
+        self.frozen_trigger_binding(&storage_key(identity))
             .map(|slot| slot.map(|binding| &binding.definition))
     }
     pub(crate) fn store(&mut self, definition: &Trigger) {
@@ -177,7 +176,7 @@ impl TriggerCatalog {
             self.0.mask(&key);
         }
     }
-    pub(in crate::context) fn visit_local(&self, mut visit: impl FnMut(&TriggerIdentity)) {
+    pub(crate) fn visit_local(&self, mut visit: impl FnMut(&TriggerIdentity)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(binding) = slot.live() {
                 visit(binding.definition.identity());
@@ -429,6 +428,7 @@ mod rename_tests {
     use crate::{
         context::{
             ParseContext, TriggerInfoRead,
+            dependency::DependencyInfoRead,
             schema_file_context::layered_map::trigger::{TriggerUpdates, storage_key},
         },
         sem::TriggerIdentity,
@@ -437,7 +437,7 @@ mod rename_tests {
     #[test]
     fn rejected_batch_preserves_owner_inventory_and_edges() -> testresult::TestResult {
         use crate::{
-            context::{BaseParseContext, TableInfoRead, dependency::DependencyIdentity},
+            context::{TableInfoRead, dependency::DependencyIdentity},
             sem::PartitionChild,
             test_helpers::ownership_test_layer,
         };
@@ -524,5 +524,24 @@ mod rename_tests {
         assert_eq!(owners, [Some(name("renamed"))]);
         assert_eq!(key.current_relation(&parent), Some(&name("t")));
         Ok(())
+    }
+}
+
+impl TriggerCatalog {
+    pub(crate) fn frozen_trigger_binding(&self, key: &String) -> Option<Option<&TriggerBinding>> {
+        self.0.effective_entry(key, |base, key| {
+            TriggerInfoRead::frozen_trigger_binding(base, FrozenCatalogAccess(()), key)
+        })
+    }
+
+    pub(crate) fn frozen_deleted_trigger_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, TriggerBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_trigger_key(&self, id: TriggerId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

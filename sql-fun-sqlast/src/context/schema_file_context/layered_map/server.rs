@@ -1,7 +1,8 @@
 use crate::{
     catalog_objects::ForeignServer,
     context::{
-        ForeignServerBinding, ForeignServerId, FrozenBaseContext, NamedCatalogKind,
+        DeletedCatalogBinding, ForeignServerBinding, ForeignServerId, ForeignServerInfoRead,
+        FrozenBaseContext, FrozenCatalogAccess, NamedCatalogKind,
         schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     names::FullName,
@@ -11,13 +12,13 @@ use crate::{
 impl Definition<String> for ForeignServerBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.servers()?.0.get(key)
+        ForeignServerInfoRead::frozen_server_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.servers()?.0.deleted(key)
+        ForeignServerInfoRead::frozen_deleted_server_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -27,7 +28,7 @@ impl IdentifiedDefinition<String> for ForeignServerBinding {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.servers()?.0.by_id(id)?.0)
+        ForeignServerInfoRead::frozen_server_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
@@ -100,5 +101,22 @@ mod tests {
         assert!(layer.by_id(original.id()).is_none());
         assert_eq!(parent.foreign_server_by_id(original.id()), Some(original));
         Ok(())
+    }
+}
+
+impl ServerCatalog {
+    pub(crate) fn frozen_server_binding(&self, key: &String) -> Option<&ForeignServerBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_server_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ForeignServerBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_server_key(&self, id: ForeignServerId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

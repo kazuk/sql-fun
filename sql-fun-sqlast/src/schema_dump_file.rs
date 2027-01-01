@@ -1,8 +1,8 @@
 use crate::{
     catalog_objects::Type,
-    context::{FrozenBaseContext, TypeId, TypeInfoRead},
+    context::{FrozenBaseContext, FrozenCatalogAccess, TypeId, TypeInfoRead},
     names::FullName,
-    sem::{AnalysisError, AnalysisProblem, SemAst, TypeReference},
+    sem::{AnalysisError, AnalysisProblem, SemAst, SourcePathWithSpan, TypeReference},
 };
 
 /// Error for reading schema dump
@@ -143,6 +143,14 @@ mod test_extension_catalog {
 }
 
 impl TypeInfoRead for ParsedSchemaDump {
+    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
+        self.base_context().type_creation_location(name)
+    }
+
+    fn frozen_type_entry(&self, _access: FrozenCatalogAccess, _name: &FullName) -> Option<&Type> {
+        None
+    }
+
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.base_context().type_id_impl(name)
     }

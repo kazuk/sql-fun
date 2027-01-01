@@ -222,7 +222,7 @@ impl CreateTextSearchTemplate {
 #[cfg(test)]
 mod test_catalog_application {
     use crate::{
-        context::{ParseContext, TextSearchTemplateInfoRead},
+        context::{ParseContext, SearchPathWrite, TextSearchTemplateInfoRead},
         names::FullName,
         sem::{SemAst, TextSearchTemplateFailure, TypeReference},
         test_helpers,

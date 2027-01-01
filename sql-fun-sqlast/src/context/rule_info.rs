@@ -1,3 +1,6 @@
+#[cfg(test)]
+use crate::context::RuleCatalog;
+use crate::context::{DeletedCatalogBinding, FrozenCatalogAccess, RuleBinding, RuleId};
 use std::sync::Arc;
 
 use crate::{
@@ -37,10 +40,41 @@ impl CatalogDependent for DependentRule {
 /// Read named rules through context layers without falling through tombstones.
 /// Rules belonging to a relation can be retrieved through the dependency graph.
 pub trait RuleInfoRead {
+    #[cfg(test)]
+    #[doc(hidden)]
+    fn test_rules(&self, access: FrozenCatalogAccess) -> Option<&RuleCatalog>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_rule_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<Option<&RuleBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_deleted_rule_binding(
+        &self,
+        access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, RuleBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn frozen_rule_key(&self, access: FrozenCatalogAccess, id: RuleId) -> Option<&String>;
+
     /// Look up an exact identity, stopping at a cancellation in any layer.
-    fn rule(&self, _identity: &RuleIdentity) -> Option<&Rule> {
-        None
-    }
+    fn rule(&self, _identity: &RuleIdentity) -> Option<&Rule>;
 }
 
 /// Registration and removal operations selected by rule DDL.

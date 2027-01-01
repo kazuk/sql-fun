@@ -1,12 +1,15 @@
-use crate::sem::{RemovalCause, SequenceId, SourcePathWithSpan, TableId};
+use crate::{
+    context::dependency::DependencyInfoRead,
+    sem::{RemovalCause, SequenceId, SourcePathWithSpan, TableId},
+};
 use std::collections::HashSet;
 
 use crate::{
     ast::ObjectKind,
     catalog_objects::Sequence,
     context::{
-        BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ObjectInfoRead, ParseContext,
-        SequenceInfoRead, SequenceInfoWrite, TableInfoRead, ViewInfoRead,
+        ExtensionInfoRead, FrozenBaseContext, ObjectInfoRead, ParseContext, SequenceInfoRead,
+        SequenceInfoWrite, TableInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -285,6 +288,7 @@ impl SequenceInfoWrite for SchemaFileContext {
 
 #[cfg(test)]
 mod test_sequence_provenance {
+    use crate::context::RoleInfoWrite;
     use std::path::Path;
 
     use crate::{
@@ -395,7 +399,7 @@ mod drop_sequence_tests {
     use crate::{
         context::{
             BaseParseContext, ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
-            dependency::DependencyIdentity,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, FullName, TableName},
         sem::{Kind, RemovalCause},
@@ -773,6 +777,7 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod sequence_dependency_lifecycle_tests {
     //! Integration tests for sequence DDL, table changes, and frozen catalog layers.
+    use crate::context::{SearchPathWrite, dependency::DependencyInfoRead};
     use std::path::Path;
 
     use crate::{

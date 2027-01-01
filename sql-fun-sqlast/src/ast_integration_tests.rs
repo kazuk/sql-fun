@@ -1180,7 +1180,7 @@ mod test_retains_invalid_structure_as_diagnostics {
 mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, ParseContext, TableInfoRead},
+        context::{ParseContext, TableInfoRead},
         names::{AliasName, ColumnName, FullName, TableName},
         parse_statements,
         sem::{CteStatement, DataSource, PgBuiltInType, SelectStatement, SemAst},
@@ -1496,8 +1496,8 @@ mod test_ownership_lifecycle {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead, OwnershipInfoRead,
-            ParseContext, TableInfoRead, TablespaceInfoRead, TypeInfoRead,
+            ForeignDataWrapperInfoRead, ForeignServerInfoRead, OwnershipInfoRead,
+            OwnershipInfoWrite, ParseContext, TableInfoRead, TablespaceInfoRead, TypeInfoRead,
         },
         names::{FullName, TableName},
         sem::{
@@ -1991,7 +1991,7 @@ mod test_schema_authorization_lifecycle {
 mod test_parameter_analysis_lifecycle {
     use crate::{
         ast::Dialect,
-        context::ParseContext,
+        context::{ParseContext, SearchPathWrite},
         parse_statements,
         sem::{SemAst, inference_runs as parameter_resolution_inference_runs},
         test_helpers::{

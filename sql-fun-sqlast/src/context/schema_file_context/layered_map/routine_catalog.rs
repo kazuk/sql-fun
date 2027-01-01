@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Function,
     context::{
-        FrozenBaseContext, OwnershipInfoRead, RoutineId,
+        FrozenBaseContext, FrozenCatalogAccess, FunctionInfoRead, OwnershipInfoRead, RoutineId,
         dependency::DependencyRemovalSource,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
@@ -14,7 +14,7 @@ use crate::{
 use std::{collections::HashMap, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct RoutineKey(OwnershipIdentity);
+pub struct RoutineKey(OwnershipIdentity);
 impl RoutineKey {
     fn is_declared_signature(identity: &OwnershipIdentity) -> bool {
         identity
@@ -91,12 +91,12 @@ mod test_routine_key {
 }
 
 #[derive(Clone, Debug)]
-struct RoutineEntry {
+pub struct RoutineEntry {
     id: RoutineId,
     definition: Function,
 }
 #[derive(Clone)]
-struct RoutineDeletion {
+pub struct RoutineDeletion {
     cause: RemovalCause,
     source: Option<SourcePathWithSpan>,
 }
@@ -111,13 +111,13 @@ impl fmt::Debug for RoutineDeletion {
 impl Definition<RoutineKey> for RoutineEntry {
     type Deletion = RoutineDeletion;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &RoutineKey) -> Option<&'a Self> {
-        base.routines()?.map.get(key)
+        FunctionInfoRead::frozen_routine_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &RoutineKey,
     ) -> Option<(&'a Self, &'a RoutineDeletion)> {
-        base.routines()?.map.deleted(key)
+        FunctionInfoRead::frozen_deleted_routine_binding(base, FrozenCatalogAccess(()), key)
     }
 }
 
@@ -127,12 +127,18 @@ impl IdentifiedDefinition<RoutineKey> for RoutineEntry {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: RoutineId) -> Option<&RoutineKey> {
-        Some(base.routines()?.map.by_id(id)?.0)
+        FunctionInfoRead::frozen_routine_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct RoutineCatalog {
+pub struct RoutineCandidates<'a> {
+    ids: &'a [RoutineId],
+    base: &'a FrozenBaseContext,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RoutineCatalog {
     map: LayeredCatalogMap<RoutineKey, RoutineEntry>,
     candidates: HashMap<FullName, Vec<RoutineId>>,
 }
@@ -276,20 +282,20 @@ impl RoutineCatalog {
     pub(in crate::context) fn definitions(&self, name: &FullName) -> Vec<Function> {
         let mut result = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let mut layer = self;
+        let mut layer = self.frozen_candidates(name);
         loop {
-            if let Some(ids) = layer.candidates.get(name) {
-                for &id in ids {
-                    if seen.insert(id)
-                        && let Some((key, entry)) = self.map.by_id(id)
-                        && key.0.routine_name() == name
-                    {
-                        result.push(entry.definition.clone().with_routine_id(id));
-                    }
+            for &id in layer.ids {
+                if seen.insert(id)
+                    && let Some((key, entry)) = self.map.by_id(id)
+                    && key.0.routine_name() == name
+                {
+                    result.push(entry.definition.clone().with_routine_id(id));
                 }
             }
-            let base = layer.base();
-            if let Some(parent) = base.routines() {
+            let base = layer.base;
+            if let Some(parent) =
+                FunctionInfoRead::frozen_routine_candidates(base, FrozenCatalogAccess(()), name)
+            {
                 layer = parent;
             } else {
                 for definition in base.routine_definitions(name) {
@@ -302,13 +308,38 @@ impl RoutineCatalog {
             }
         }
     }
-    fn has_binding(&self, key: &RoutineKey) -> bool {
-        self.map.slots.get(&key.to_string()).is_some()
-            || self
-                .base()
-                .routines()
-                .is_some_and(|parent| parent.has_binding(key))
+
+    pub(crate) fn frozen_candidates(&self, name: &FullName) -> RoutineCandidates<'_> {
+        RoutineCandidates {
+            ids: self.candidates.get(name).map_or(&[], Vec::as_slice),
+            base: self.base(),
+        }
     }
+
+    pub(in crate::context) fn has_binding(&self, key: &RoutineKey) -> bool {
+        self.map.slots.get(&key.to_string()).is_some()
+            || FunctionInfoRead::has_frozen_routine_binding(
+                self.base(),
+                FrozenCatalogAccess(()),
+                key,
+            )
+    }
+
+    pub(crate) fn frozen_routine_binding(&self, key: &RoutineKey) -> Option<&RoutineEntry> {
+        self.map.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_routine_binding(
+        &self,
+        key: &RoutineKey,
+    ) -> Option<(&RoutineEntry, &RoutineDeletion)> {
+        self.map.deleted(key)
+    }
+
+    pub(crate) fn frozen_routine_key(&self, id: RoutineId) -> Option<&RoutineKey> {
+        self.map.by_id(id).map(|(key, _)| key)
+    }
+
     pub(in crate::context) fn visit_definitions(
         &self,
         visit: &mut dyn FnMut(&FullName, &Function),

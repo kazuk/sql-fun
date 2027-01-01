@@ -339,7 +339,7 @@ impl ResultColumnCollection {
 mod test_preserves_result_bindings_and_metadata {
 
     use crate::{
-        ast::Dialect, context::BaseParseContext, names::ColumnName, sem::PgBuiltInType,
+        ast::Dialect, context::TableInfoRead, names::ColumnName, sem::PgBuiltInType,
         test_helpers::delete_analyze as analyze,
     };
 

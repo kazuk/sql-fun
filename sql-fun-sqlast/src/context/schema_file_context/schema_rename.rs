@@ -2,10 +2,12 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ConflictInfoRead, ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead,
-        OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead, SequenceInfoRead,
-        TableInfoRead, TypeInfoRead, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
+        ConflictInfoRead, ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead,
+        OperatorFamilyInfoRead, OperatorInfoRead, OwnershipInfoRead, SchemaInfoRead,
+        SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        dependency::{
+            DependencyIdentity, DependencyInfoRead, DependencyKind, DependencyRegistration,
+        },
         schema_file_context::{SchemaCatalog, SchemaFileContext, layered_map::RekeyError},
     },
     names::{FullName, OperatorName, SchemaName},
@@ -109,10 +111,10 @@ impl SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
-            ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead,
-            OwnershipInfoRead, ParseContext, SchemaFileContext, SequenceInfoRead, TableInfoRead,
-            TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+            ForeignDataWrapperInfoRead, ForeignServerInfoRead, ForeignTableInfoRead, IndexInfoRead,
+            ObjectInfoRead, OperatorFamilyInfoRead, OwnershipInfoRead, ParseContext,
+            SchemaFileContext, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{FullName, OperatorName},
         sem::{ColumnConstraintTrait, OperatorFamilyKey, ViewInsertSupport},
@@ -791,9 +793,9 @@ mod test_operator_family_move {
         ast::ObjectKind,
         catalog_objects::OperatorFamily as InstalledFamily,
         context::{
-            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, FrozenBaseContext,
-            OperatorFamilyInfoRead, OperatorInfoRead, ParseContext,
-            dependency::DependencyIdentity,
+            ConflictInfoRead, ExtensionInfoRead, FrozenBaseContext, OperatorFamilyInfoRead,
+            OperatorInfoRead, ParseContext, SearchPathWrite,
+            dependency::{DependencyIdentity, DependencyInfoRead},
             schema_file_context::{SchemaCatalog, layered_map::RekeyError},
         },
         names::{FullName, SchemaName},

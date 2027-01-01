@@ -74,7 +74,7 @@ fn requested_owner_target(
 mod test_operator_identity_includes_none_operands {
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, ParseContext},
+        context::{OwnershipInfoRead, OwnershipInfoWrite},
         names::FullName,
         sem::{OwnedObjectDefinition, OwnershipIdentity, TypeReference},
         test_helpers::{apply_ownership_sql, ownership_context},

@@ -4,8 +4,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Table},
     context::{
-        BaseParseContext, FrozenBaseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead,
-        ParseContext, SchemaFileContext, TableInfoRead, TablespaceInfoWrite,
+        FrozenBaseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead, ParseContext,
+        SchemaFileContext, TableInfoRead, TablespaceInfoWrite, TypeInfoRead,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
         },
@@ -93,6 +93,8 @@ impl SchemaFileContext {
 
 #[cfg(test)]
 mod test_index_removal {
+    #[cfg(feature = "sqlite")]
+    use crate::context::dependency::DependencyInfoRead;
     use crate::{
         context::{IndexInfoRead, ParseContext},
         names::FullName,
@@ -109,7 +111,7 @@ mod test_index_removal {
         use crate::{
             StringSpan,
             context::{
-                BaseParseContext, MutSourcePathWithSpan, TableInfoRead,
+                MutSourcePathWithSpan, TableInfoRead,
                 dependency::{DependencyIdentity, DependencyKind},
             },
             names::{ColumnName, TableName},
@@ -303,7 +305,10 @@ impl SchemaFileContext {
 mod test_sqlite_index_registration {
     use crate::{
         catalog_objects::Index,
-        context::{BaseParseContext, IndexInfoRead, TableInfoRead, dependency::DependencyIdentity},
+        context::{
+            IndexInfoRead, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
+        },
         names::{AliasName, ColumnName, FullName, TableName},
         sem::{
             ColumnReferenceExpr, CreateIndex, IndexElement, IndexElementCollection,
@@ -710,8 +715,8 @@ mod test_index_dependencies {
         ast::ObjectKind,
         catalog_objects::TablespaceId,
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
-            dependency::{DependencyIdentity, DependencyKind},
+            IndexInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{ColumnName, FullName},
         sem::{OwnershipIdentity, PgBuiltInType},

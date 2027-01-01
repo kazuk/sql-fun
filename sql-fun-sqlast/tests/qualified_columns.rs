@@ -5,7 +5,7 @@
 mod test_helpers;
 
 use crate::test_helpers::{assert_problem_code, heavy};
-use ::sql_fun_sqlast::{context::BaseParseContext, names::FullName};
+use ::sql_fun_sqlast::{context::TypeInfoRead, names::FullName};
 
 #[rstest::rstest]
 #[case::schema("SELECT a.t.id FROM a.t", "a", "t")]

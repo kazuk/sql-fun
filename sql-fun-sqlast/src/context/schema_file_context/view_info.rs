@@ -6,8 +6,8 @@ use crate::{
         ParseContext, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewDependents, ViewInfoRead,
         ViewInfoWrite,
         dependency::{
-            CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
-            DependencyRegistration, DependencyRemovalSource,
+            CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyInfoRead,
+            DependencyKind, DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -450,7 +450,7 @@ mod test_query_type_dependencies {
         catalog_objects::TablespaceId,
         context::{
             BaseParseContext, ParseContext, ViewInfoRead,
-            dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
+            dependency::{DependencyEdge, DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::FullName,
         sem::TypeReference,
@@ -1131,7 +1131,8 @@ mod registered_view_drop_tests {
         catalog_objects::TablespaceId,
         context::{
             BaseParseContext, IndexInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
-            TableInfoRead, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+            TableInfoRead, TypeInfoRead, ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, FullName},
         sem::{SemAst, TypeReference, ViewAlterRejection},
@@ -2078,8 +2079,8 @@ mod test_sqlite_drop_view {
     use crate::{
         ast::Dialect,
         context::{
-            BaseParseContext, ParseContext, SchemaFileContext, TableInfoRead, TriggerInfoRead,
-            ViewInfoRead, ViewInfoWrite,
+            BaseParseContext, ObjectInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
+            TriggerInfoRead, ViewInfoRead, ViewInfoWrite,
         },
         names::FullName,
         parse_statements,
@@ -2227,6 +2228,7 @@ mod test_sqlite_drop_view {
 
 #[cfg(test)]
 mod drop_view_tests {
+    use crate::context::SearchPathWrite;
     use std::path::Path;
 
     use crate::{

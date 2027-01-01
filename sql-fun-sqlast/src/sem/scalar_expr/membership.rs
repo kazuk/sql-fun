@@ -780,8 +780,9 @@ impl MembershipExpr {
 #[cfg(test)]
 mod membership_visit_tests {
     use crate::{
+        context::SearchPathWrite,
         names::{OperatorName, SchemaName},
-        sem::{AnalysisError, OperatorIdentity, ParseContext, SemScalarExpr, SemanticVisitor},
+        sem::{AnalysisError, OperatorIdentity, SemScalarExpr, SemanticVisitor},
         test_helpers,
         test_helpers::{heavy, membership_expression as expression, query_in_context},
     };

@@ -263,7 +263,7 @@ impl DropOperator {
 
 #[cfg(test)]
 mod tests {
-    use crate::{sem::OperatorKind, test_helpers};
+    use crate::{context::SearchPathWrite, sem::OperatorKind, test_helpers};
     use std::path::Path;
 
     use crate::{

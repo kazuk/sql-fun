@@ -4,6 +4,8 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
+use ::sql_fun_sqlast::context::{FunctionInfoRead, TableInfoRead, TypeInfoWrite};
+
 use self::test_helpers::heavy;
 
 use crate::test_helpers::{

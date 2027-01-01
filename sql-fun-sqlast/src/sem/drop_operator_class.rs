@@ -122,7 +122,7 @@ mod tests {
         ast::ObjectKind,
         context::{
             ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, MutSourcePathWithSpan,
-            OperatorFamilyInfoRead, ParseContext, TableInfoRead,
+            OperatorFamilyInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType, SourcePathWithSpan},

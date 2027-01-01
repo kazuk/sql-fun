@@ -2,7 +2,9 @@ use ::clap::Parser;
 use ::sql_fun_core::{SqlFunArgs, SqlFunMetadataCollection};
 use ::sql_fun_sqlast::{
     ParseDumpFileError, ParsedSchemaDump, PostgresDialect,
-    context::{BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt},
+    context::{
+        BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, TableInfoRead, TypeInfoRead,
+    },
     names::{FullName, TableName},
     sem::{AnalysisProblem, problem::NameResolution},
 };

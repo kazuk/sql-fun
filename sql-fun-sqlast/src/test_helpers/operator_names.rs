@@ -2,7 +2,7 @@
 
 use crate::{
     ast::Name,
-    context::ParseContext,
+    context::{ParseContext, SearchPathWrite},
     names::{OperatorName, SchemaName},
     sem::{
         AnalysisError, BinaryOperatorDefinition, OperatorDefinition, PgBuiltInType,

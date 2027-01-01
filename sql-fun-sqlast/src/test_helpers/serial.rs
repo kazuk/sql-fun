@@ -2,8 +2,8 @@
 use crate::{
     catalog_objects::Cast,
     context::{
-        BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext, TableInfoRead,
-        dependency::DependencyIdentity,
+        BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext, SearchPathWrite,
+        TableInfoRead, dependency::DependencyIdentity,
     },
     names::{ColumnName, FullName, SchemaName},
     sem::{

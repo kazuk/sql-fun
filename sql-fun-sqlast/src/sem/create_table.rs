@@ -671,16 +671,14 @@ impl ColumnCollection {
 #[cfg(test)]
 mod test_table_row_returns_do_not_inherit_storage_constraints {
     use crate::{
+        context::TableInfoRead,
         sem::PgBuiltInType,
         test_helpers::{output_type, table_function_query},
     };
 
     #[test]
     fn table_row_returns_do_not_inherit_storage_constraints() {
-        use crate::{
-            context::BaseParseContext,
-            names::{ColumnName, FullName, TableName},
-        };
+        use crate::names::{ColumnName, FullName, TableName};
         let (query, context) = table_function_query("SELECT r.a FROM row_fun() r", false);
         assert_eq!(
             context.reported_problem_count(),

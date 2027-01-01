@@ -5,7 +5,7 @@
 mod test_helpers;
 
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
+use ::sql_fun_sqlast::{context::TypeInfoRead, sem::PgBuiltInType};
 
 #[rstest::rstest]
 // Timed-out test integers was removed in 3cc4c6b4f06d.

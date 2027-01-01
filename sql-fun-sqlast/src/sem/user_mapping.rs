@@ -211,8 +211,8 @@ impl UserMappingChange {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, ForeignServerInfoRead, ParseContext,
-            dependency::DependencyIdentity,
+            ExtensionInfoRead, ForeignServerInfoRead, ParseContext,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::{MappingEffect, MappingTarget, PrivilegeRole, SemAst},
         test_helpers::{

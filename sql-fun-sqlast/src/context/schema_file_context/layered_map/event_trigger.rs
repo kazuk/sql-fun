@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::{EventTrigger, EventTriggerId},
     context::{
-        FrozenBaseContext,
+        DeletedCatalogBinding, EventTriggerInfoRead, FrozenBaseContext, FrozenCatalogAccess,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -14,7 +14,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug)]
-struct EventTriggerBinding {
+pub struct EventTriggerBinding {
     id: EventTriggerId,
     definition: EventTrigger,
 }
@@ -22,13 +22,17 @@ struct EventTriggerBinding {
 impl Definition<String> for EventTriggerBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.event_triggers()?.0.get(key)
+        EventTriggerInfoRead::frozen_event_trigger_binding(base, FrozenCatalogAccess(()), key)
     }
     fn inherited_deletion<'a>(
         base: &'a FrozenBaseContext,
         key: &String,
     ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.event_triggers()?.0.deleted(key)
+        EventTriggerInfoRead::frozen_deleted_event_trigger_binding(
+            base,
+            FrozenCatalogAccess(()),
+            key,
+        )
     }
 }
 
@@ -38,12 +42,12 @@ impl IdentifiedDefinition<String> for EventTriggerBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.event_triggers()?.0.by_id(id)?.0)
+        EventTriggerInfoRead::frozen_event_trigger_key(base, FrozenCatalogAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct EventTriggerCatalog(LayeredCatalogMap<String, EventTriggerBinding>);
+pub struct EventTriggerCatalog(LayeredCatalogMap<String, EventTriggerBinding>);
 
 impl EventTriggerCatalog {
     pub(crate) fn new(base: &FrozenBaseContext) -> Self {
@@ -141,11 +145,13 @@ impl EventTriggerCatalog {
 
 #[cfg(test)]
 mod tests {
+    use crate::context::{EventTriggerInfoRead, FrozenCatalogAccess};
+
     use crate::{
         StringSpan,
         ast::ObjectKind,
         context::{
-            EventTriggerInfoWrite, FrozenCatalog, MutSourcePathWithSpan, OwnershipInfoRead,
+            EventTriggerInfoWrite, MutSourcePathWithSpan, OwnershipInfoRead, OwnershipInfoWrite,
             ParseContext,
         },
         names::FullName,
@@ -172,7 +178,9 @@ mod tests {
             panic!("expected CREATE EVENT TRIGGER")
         };
         base.register_event_trigger(statement.applicability().as_ref().unwrap());
-        let id = base.event_triggers().unwrap().binding_id("audit");
+        let id = EventTriggerInfoRead::test_event_triggers(&base, FrozenCatalogAccess(()))
+            .unwrap()
+            .binding_id("audit");
         let parent = base.freeze();
         let altered = apply(child(parent.clone()), "ALTER EVENT TRIGGER audit DISABLE")?;
         assert_eq!(altered.catalog().event_triggers.binding_id("audit"), id);
@@ -210,5 +218,25 @@ mod tests {
         assert_ne!(recreated.catalog().event_triggers.binding_id("audit"), id);
         assert_eq!(parent.event_triggers().unwrap().binding_id("audit"), id);
         Ok(())
+    }
+}
+
+impl EventTriggerCatalog {
+    pub(crate) fn frozen_event_trigger_binding(
+        &self,
+        key: &String,
+    ) -> Option<&EventTriggerBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn frozen_deleted_event_trigger_binding(
+        &self,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, EventTriggerBinding>> {
+        self.0.deleted(key)
+    }
+
+    pub(crate) fn frozen_event_trigger_key(&self, id: EventTriggerId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

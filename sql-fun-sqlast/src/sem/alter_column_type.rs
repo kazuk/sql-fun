@@ -405,7 +405,7 @@ impl AlterColumnType {
 mod analysis_tests {
     use crate::{
         ast::Dialect,
-        context::BaseParseContext,
+        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         sem::{AlterTable, PgBuiltInType},
         test_helpers,

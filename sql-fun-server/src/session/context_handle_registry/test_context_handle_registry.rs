@@ -2,13 +2,11 @@ use crate::{
     schema_cache::SchemaProject,
     session::{SessionWrapper, context_handle_registry::ContextHandleRegistry},
 };
+use ::sql_fun_sqlast::context::TableInfoRead;
 use std::sync::Arc;
 
 use ::sql_fun_server_api::payloads::ContextHandle;
-use ::sql_fun_sqlast::{
-    context::BaseParseContext,
-    names::{FullName, TableName},
-};
+use ::sql_fun_sqlast::names::{FullName, TableName};
 
 #[tokio::test]
 async fn registration_resolves_original_schema_and_rejects_unknown_handles() {

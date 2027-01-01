@@ -805,7 +805,7 @@ impl Relation {
 #[cfg(test)]
 mod typed_column_tests {
     use crate::{
-        context::BaseParseContext,
+        context::{TableInfoRead, TypeInfoRead},
         names::{ColumnName, FullName, TableName},
         sem::TypeReference,
         test_helpers,

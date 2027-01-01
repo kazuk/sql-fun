@@ -135,7 +135,7 @@ impl CreateType {
 #[cfg(test)]
 mod application_tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, TypeInfoRead},
+        context::{ParseContext, TypeInfoRead},
         names::FullName,
         sem::{AnalysisProblem, SemAst, pg_type::TypeStorage},
         test_helpers::{

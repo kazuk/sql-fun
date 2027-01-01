@@ -1,12 +1,14 @@
 //! Catalog visibility and dependency removal for foreign-data wrappers and servers.
 
+use crate::context::{
+    DeletedCatalogBinding, ForeignDataWrapperBinding, FrozenCatalogAccess, OwnershipInfoWrite,
+};
 use std::sync::Arc;
 
 use crate::{
     catalog_objects::{ForeignDataWrapper, ForeignServer},
     context::{
         ExtensionInfoRead, ForeignDataWrapperId, ForeignServerBinding, ForeignServerId,
-        ParseContext,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -38,6 +40,30 @@ impl CatalogDependent for UserMappingIdentity {
 }
 
 impl crate::context::ForeignServerInfoRead for SchemaCatalog {
+    fn frozen_server_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&ForeignServerBinding> {
+        self.foreign_servers.frozen_server_binding(key)
+    }
+
+    fn frozen_deleted_server_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ForeignServerBinding>> {
+        self.foreign_servers.frozen_deleted_server_binding(key)
+    }
+
+    fn frozen_server_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: ForeignServerId,
+    ) -> Option<&String> {
+        self.foreign_servers.frozen_server_key(id)
+    }
+
     fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
         self.user_mappings.contains(key)
     }
@@ -81,6 +107,31 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
 }
 
 impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
+    fn frozen_wrapper_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<&ForeignDataWrapperBinding> {
+        self.foreign_data_wrappers.frozen_wrapper_binding(key)
+    }
+
+    fn frozen_deleted_wrapper_binding(
+        &self,
+        _access: FrozenCatalogAccess,
+        key: &String,
+    ) -> Option<DeletedCatalogBinding<'_, ForeignDataWrapperBinding>> {
+        self.foreign_data_wrappers
+            .frozen_deleted_wrapper_binding(key)
+    }
+
+    fn frozen_wrapper_key(
+        &self,
+        _access: FrozenCatalogAccess,
+        id: ForeignDataWrapperId,
+    ) -> Option<&String> {
+        self.foreign_data_wrappers.frozen_wrapper_key(id)
+    }
+
     fn foreign_data_wrapper_id(&self, name: &str) -> Option<ForeignDataWrapperId> {
         self.foreign_data_wrappers.id(name)
     }
@@ -201,9 +252,9 @@ mod test_foreign_data_removal {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
-            OwnershipInfoRead, ParseContext,
-            dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
+            BaseParseContext, ExtensionInfoRead, ExtensionInfoWrite, ForeignDataWrapperInfoRead,
+            ForeignServerInfoRead, OwnershipInfoRead, ParseContext, SearchPathWrite,
+            dependency::{DependencyEdge, DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, TypeReference},

@@ -189,6 +189,7 @@ impl OperatorFamily {
 
 #[cfg(test)]
 mod test_operator_family_layers {
+    use crate::context::SearchPathWrite;
     use std::path::Path;
 
     use crate::{

@@ -14,7 +14,10 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    context::{BaseParseContext, CastInfoRead, FrozenBaseContext, NamedCatalogKind},
+    context::{
+        BaseParseContext, CastInfoRead, FrozenBaseContext, FunctionInfoRead, NamedCatalogKind,
+        ObjectInfoRead, OperatorInfoRead,
+    },
     names::{FullName, SchemaName},
     sem::{FunctionParam, Kind, TypeReference},
 };

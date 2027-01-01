@@ -145,8 +145,8 @@ use crate::{
         DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
         LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
         ParameterResolution, PreparedTableCreation, RenameSchema, Role, RoleMembershipDeclaration,
-        SamplingMethodLookup, SelectStatement, SemScalarExpr, VariableSet,
-        problem::CreationProblem,
+        SamplingMethodLookup, SearchPathAssignment, SearchPathValue, SelectStatement,
+        SemScalarExpr, VariableSet, problem::CreationProblem,
     },
 };
 
@@ -782,6 +782,26 @@ where
 
     /// Read a configuration value replayed from schema statements.
     fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr>;
+
+    /// Whether this context is replaying a PostgreSQL extension script.
+    fn is_extension_script(&self) -> bool {
+        false
+    }
+
+    /// Apply a SQL search path assignment to subsequent extension statements.
+    fn apply_search_path_assignment(mut self, assignment: &SearchPathAssignment) -> Self {
+        if self.is_extension_script()
+            && !assignment.is_local()
+            && let SearchPathValue::Names(names) = assignment.value()
+            && !names.iter().any(|name| name == "$user")
+        {
+            // Each argument is one name, even when it contains commas.
+            // Keep missing names so later CREATE SCHEMA statements can activate them.
+            let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
+            self.set_search_path(&path);
+        }
+        self
+    }
 
     /// apply `set` statement to current schema
     fn apply_variable_set(self, variable_set: &VariableSet) -> Result<Self, AnalysisError>;

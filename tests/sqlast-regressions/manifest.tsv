@@ -231,3 +231,4 @@ operator-link-rename	project	operator-link-rename.sql	1	17,18,19
 membership-dropped	project	membership-dropped.sql	1	17,18,19
 create-nullability-17	builtin	-	8	17
 create-nullability-18	builtin	-	8	18,19
+extension-search-path	project	extension-search-path.sql	1	17,18,19

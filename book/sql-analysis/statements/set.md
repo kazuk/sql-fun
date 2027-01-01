@@ -30,11 +30,18 @@ These statements leave the search path used for subsequent schema statements
 and application queries unchanged. Configure the analysis search path through
 the datasource independently of the session that produced the dump.
 
-In the [Citus Columnar script](../../postgres-extensions/citus.md),
-`SET search_path TO columnar` precedes unqualified table declarations.
-Later statements cannot resolve `columnar.chunk` or the tables under
-`columnar_internal` after the schema rename
-([#1936](https://github.com/kazuk/sql-fun/issues/1936)).
+During PostgreSQL extension installation and updates, top-level
+`SET search_path` assignments with explicit schema names affect where later
+statements create and look up unqualified objects. Each script starts with
+its own installation search path. Application queries continue to use the
+datasource search path.
+
+`RESET search_path` is recorded in extension scripts and leaves the active
+analysis path in effect. A subsequent unqualified reference or declaration can
+therefore use a different schema than PostgreSQL would use after the reset
+([#2118](https://github.com/kazuk/sql-fun/issues/2118)). `SET LOCAL`,
+`DEFAULT`, `FROM CURRENT` and assignments containing `"$user"` are also
+recorded without applying a path change.
 
 Other settings still require one expression. General RESET, DEFAULT,
 FROM CURRENT, transaction options and multiargument forms may be parsed

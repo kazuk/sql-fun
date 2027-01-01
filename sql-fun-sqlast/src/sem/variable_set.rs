@@ -58,12 +58,6 @@ impl SearchPathValue {
     }
 }
 
-impl SemAst {
-    const fn set_search_path(is_local: bool, value: SearchPathValue) -> Self {
-        Self::SetSearchPath(SearchPathAssignment { is_local, value })
-    }
-}
-
 /// set a variable
 #[derive(Debug, Clone)]
 pub struct VariableSet {
@@ -103,9 +97,15 @@ impl VariableSet {
         TContext: ParseContext,
     {
         if let Some(value) = SearchPathValue::from_ast(ast)? {
-            // The schema loader's session settings do not describe the application session.
-            let statement = SemAst::set_search_path(ast.is_local(), value);
-            return Ok(AstAndContextPair::new(statement, context));
+            let assignment = SearchPathAssignment {
+                is_local: ast.is_local(),
+                value,
+            };
+            let context = context.apply_search_path_assignment(&assignment);
+            return Ok(AstAndContextPair::new(
+                SemAst::SetSearchPath(assignment),
+                context,
+            ));
         }
         let value = if let Some(value) = TablespaceReference::setting_override(ast) {
             value

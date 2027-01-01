@@ -509,22 +509,78 @@ mod scheduled_table_tests {
 #[derive(Debug, Clone)]
 pub struct TypeRename {
     requested_source: FullName,
-    resolved_source: Option<FullName>,
     requested_destination: FullName,
-    outcome: Result<(FullName, TypeNameChange), &'static str>,
+    outcome: TypeNameChange,
 }
 
 #[derive(Debug, Clone)]
 enum TypeNameChange {
-    Rename,
-    SameSchema,
+    Rename(ResolvedTypeRename),
+    SameSchema(FullName),
     Move(TypeSchemaMove),
+    Rejected(RejectedTypeNameChange),
+}
+
+#[derive(Debug, Clone)]
+struct ResolvedTypeRename {
+    source: FullName,
+    destination: FullName,
+}
+
+impl ResolvedTypeRename {
+    fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        context.rename_type(&self.source, &self.destination)
+    }
 }
 
 #[derive(Debug, Clone)]
 struct TypeSchemaMove {
+    source: FullName,
+    destination: FullName,
     id: TypeId,
     array_destination: Option<FullName>,
+}
+
+impl TypeSchemaMove {
+    fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        context.move_type_to_schema(self.id, &self.destination, self.array_destination.as_ref())
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RejectedTypeNameChange {
+    source: Option<FullName>,
+    reason: &'static str,
+}
+
+impl TypeNameChange {
+    fn resolve(
+        source: Option<FullName>,
+        resolve: impl FnOnce(&FullName) -> Result<Self, &'static str>,
+    ) -> Self {
+        match source.as_ref().map_or(Err("type does not exist"), resolve) {
+            Ok(change) => change,
+            Err(reason) => Self::Rejected(RejectedTypeNameChange { source, reason }),
+        }
+    }
+
+    fn report_rejection(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        if let Self::Rejected(change) = self {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                ::sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
+                change.reason,
+            ))?;
+        }
+        Ok(())
+    }
+
+    fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        match self {
+            Self::Rename(change) => change.apply(context),
+            Self::Move(change) => change.apply(context),
+            Self::SameSchema(_) | Self::Rejected(_) => Ok(()),
+        }
+    }
 }
 
 impl TypeRename {
@@ -535,15 +591,22 @@ impl TypeRename {
 
     /// The source catalog name selected by lookup, if any.
     pub const fn resolved_source(&self) -> Option<&FullName> {
-        self.resolved_source.as_ref()
+        match &self.outcome {
+            TypeNameChange::Rename(change) => Some(&change.source),
+            TypeNameChange::SameSchema(name) => Some(name),
+            TypeNameChange::Move(change) => Some(&change.source),
+            TypeNameChange::Rejected(change) => change.source.as_ref(),
+        }
     }
 
     /// The catalog destination when the change can be applied.
-    pub fn destination(&self) -> Option<&FullName> {
-        self.outcome
-            .as_ref()
-            .ok()
-            .map(|(destination, _)| destination)
+    pub const fn destination(&self) -> Option<&FullName> {
+        match &self.outcome {
+            TypeNameChange::Rename(change) => Some(&change.destination),
+            TypeNameChange::SameSchema(name) => Some(name),
+            TypeNameChange::Move(change) => Some(&change.destination),
+            TypeNameChange::Rejected(_) => None,
+        }
     }
 
     /// The destination as written in the statement.
@@ -552,25 +615,16 @@ impl TypeRename {
     }
 
     /// The reason this change cannot be applied.
-    pub fn rejection(&self) -> Option<&str> {
-        self.outcome.as_ref().err().copied()
+    pub const fn rejection(&self) -> Option<&str> {
+        if let TypeNameChange::Rejected(change) = &self.outcome {
+            Some(change.reason)
+        } else {
+            None
+        }
     }
 
     pub(super) fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
-        match &self.outcome {
-            Ok((destination, TypeNameChange::Rename)) => {
-                let source = self
-                    .resolved_source()
-                    .expect("validated type rename source");
-                context.rename_type(source, destination)
-            }
-            Ok((destination, TypeNameChange::Move(change))) => context.move_type_to_schema(
-                change.id,
-                destination,
-                change.array_destination.as_ref(),
-            ),
-            Ok((_, TypeNameChange::SameSchema)) | Err(_) => Ok(()),
-        }
+        self.outcome.apply(context)
     }
 }
 
@@ -1069,20 +1123,18 @@ impl RelationAlteration {
             let requested = FullName::from_ast_name(ast.name())?;
             let target = FullName::from_ast_name(destination)?;
             let source = context.resolve_declared_type_name(&requested, true);
-            let destination = source.as_ref().map_or(Err("type does not exist"), |name| {
-                Self::resolve_type_rename(name, &target, &ast.kind(), context)
+            let outcome = TypeNameChange::resolve(source, |name| {
+                let destination = Self::resolve_type_rename(name, &target, &ast.kind(), context)?;
+                Ok(TypeNameChange::Rename(ResolvedTypeRename {
+                    source: name.clone(),
+                    destination,
+                }))
             });
-            if let Err(reason) = destination {
-                context.report_analysis_problem(AnalysisProblem::query_analysis(
-                    ::sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
-                    reason,
-                ))?;
-            }
+            outcome.report_rejection(context)?;
             return Ok(Some(SemAst::RenameType(TypeRename {
                 requested_source: requested,
-                resolved_source: source,
                 requested_destination: target,
-                outcome: destination.map(|name| (name, TypeNameChange::Rename)),
+                outcome,
             })));
         }
         if matches!(ast.kind(), AstAlterRelationKind::Table) {
@@ -1109,20 +1161,12 @@ impl RelationAlteration {
                 None
             }
         });
-        let outcome = resolved_source
-            .as_ref()
-            .map_or(Err("type does not exist"), |old| {
-                Self::resolve_type_schema_move(old, &requested_destination, context)
-            });
-        if let Err(reason) = outcome {
-            context.report_analysis_problem(AnalysisProblem::query_analysis(
-                ::sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
-                reason,
-            ))?;
-        }
+        let outcome = TypeNameChange::resolve(resolved_source, |old| {
+            Self::resolve_type_schema_move(old, &requested_destination, context)
+        });
+        outcome.report_rejection(context)?;
         Ok(SemAst::RenameType(TypeRename {
             requested_source,
-            resolved_source,
             requested_destination,
             outcome,
         }))
@@ -1132,7 +1176,7 @@ impl RelationAlteration {
         old: &FullName,
         target: &FullName,
         context: &impl ParseContext,
-    ) -> Result<(FullName, TypeNameChange), &'static str> {
+    ) -> Result<TypeNameChange, &'static str> {
         let definition = context
             .get_type_impl(old)
             .ok_or("cannot move a generated array type directly")?;
@@ -1145,7 +1189,7 @@ impl RelationAlteration {
         let schema = SchemaName::from(target.name().as_str());
         let new = old.replace_schema(&schema);
         if &new == old {
-            return Ok((new, TypeNameChange::SameSchema));
+            return Ok(TypeNameChange::SameSchema(new));
         }
         if schema.is_pg_temp_or_toast() || old.schema().is_some_and(SchemaName::is_pg_temp_or_toast)
         {
@@ -1168,13 +1212,12 @@ impl RelationAlteration {
         if array.as_ref().is_some_and(occupied) {
             return Err("type move generated array destination already exists");
         }
-        Ok((
-            new,
-            TypeNameChange::Move(TypeSchemaMove {
-                id: definition.id(),
-                array_destination: array,
-            }),
-        ))
+        Ok(TypeNameChange::Move(TypeSchemaMove {
+            source: old.clone(),
+            destination: new,
+            id: definition.id(),
+            array_destination: array,
+        }))
     }
 
     fn resolve_type_rename(

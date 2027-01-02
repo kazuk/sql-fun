@@ -61,6 +61,7 @@ use crate::{
 
 pub(super) use self::type_info::TypeDeletion;
 pub(crate) use self::{
+    conversion_info::DependentConversion,
     dependency::{DependentOperator, DependentOperatorClass, DependentOperatorFamily, OwnedIndex},
     event_trigger_info::event_trigger_removal,
     foreign_data_info::DependentForeignData,

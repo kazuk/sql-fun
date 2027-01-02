@@ -66,6 +66,8 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [drop_procedure_dependency](drop_procedure_dependency.md)
 - [drop_extension_dependency](drop_extension_dependency.md)
 - [drop_extension_unsupported_removal](drop_extension_unsupported_removal.md)
+- [drop_conversion_dependency](drop_conversion_dependency.md)
+- [drop_conversion_invalid_name](drop_conversion_invalid_name.md)
 - [drop_foreign_data_wrapper_dependency](drop_foreign_data_wrapper_dependency.md)
 - [drop_index_concurrent](drop_index_concurrent.md)
 - [drop_index_constraint_owned](drop_index_constraint_owned.md)

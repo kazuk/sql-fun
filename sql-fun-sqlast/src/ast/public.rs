@@ -231,6 +231,8 @@ pub enum StatementKind {
     DropSequence,
     /// A PostgreSQL DROP FOREIGN DATA WRAPPER statement.
     DropForeignDataWrapper,
+    /// DROP CONVERSION.
+    DropConversion,
     /// A PostgreSQL DROP EXTENSION statement.
     DropExtension,
     /// A PostgreSQL DROP INDEX statement.
@@ -344,6 +346,7 @@ impl std::fmt::Display for StatementKind {
             Self::Sequence => "CREATE SEQUENCE",
             Self::DropTable => "DROP TABLE",
             Self::DropSequence => "DROP SEQUENCE",
+            Self::DropConversion => "DROP CONVERSION",
             Self::DropForeignDataWrapper => "DROP FOREIGN DATA WRAPPER",
             Self::DropExtension => "DROP EXTENSION",
             Self::DropIndex => "DROP INDEX",
@@ -621,6 +624,7 @@ impl StatementNode {
             Self::Sequence(_) => StatementKind::sequence(),
             Self::DropTable(_) => StatementKind::drop_table(),
             Self::DropSequence(_) => StatementKind::DropSequence,
+            Self::DropConversion(_) => StatementKind::DropConversion,
             Self::DropForeignDataWrapper(_) => StatementKind::DropForeignDataWrapper,
             Self::DropExtension(_) => StatementKind::DropExtension,
             Self::DropIndex(_) => StatementKind::DropIndex,

@@ -1,7 +1,8 @@
 use crate::{
-    ast::Dialect,
+    ast::{Dialect, ObjectKind},
     context::{BaseParseContext, ParseContext},
     names::{FullName, OperatorName, SchemaName},
+    sem::{OwnershipIdentity, OwnershipLookup},
 };
 
 pub fn expand_search_path_inst<TBaseParseContext, TResult, F>(
@@ -205,4 +206,21 @@ pub(crate) fn postgres_local_name<'a>(
         }
         _ => Err(DatabaseNameError::InvalidName),
     }
+}
+
+pub(crate) fn resolve_conversion<'a>(
+    parts: &'a [String],
+    context: &impl ParseContext,
+) -> Result<OwnershipLookup, DatabaseNameError<'a>> {
+    let name = postgres_local_name(parts, context)?;
+    Ok(
+        match expand_search_path_inst(context, &name, |key| {
+            context.conversion(key).map(|conversion| conversion.id())
+        }) {
+            Some(id) => OwnershipLookup::Resolved(OwnershipIdentity::Conversion(id)),
+            None => {
+                OwnershipLookup::NotFound(OwnershipIdentity::named(ObjectKind::CONVERSION, &name))
+            }
+        },
+    )
 }

@@ -825,6 +825,7 @@ enum RemovalStatement<'a> {
     DropOperator(Option<&'a SourcePathWithSpan>),
     DropType(Option<&'a SourcePathWithSpan>),
     DropCollation(Option<&'a SourcePathWithSpan>),
+    DropConversion(Option<&'a SourcePathWithSpan>),
     DropOperatorClass(Option<&'a SourcePathWithSpan>),
     DropOperatorFamily(Option<&'a SourcePathWithSpan>),
     DropEventTrigger(Option<&'a SourcePathWithSpan>),
@@ -848,6 +849,7 @@ impl<'a> RemovalStatement<'a> {
             Self::AlterForeignTable(source)
             | Self::DropOperator(source)
             | Self::DropType(source)
+            | Self::DropConversion(source)
             | Self::DropCollation(source)
             | Self::DropOperatorClass(source)
             | Self::DropOperatorFamily(source)
@@ -871,6 +873,7 @@ impl<'a> RemovalStatement<'a> {
             Self::DropOperator(_) => RemovalCause::Operator,
             Self::DropType(_) => RemovalCause::Type,
             Self::DropCollation(_) => RemovalCause::Collation,
+            Self::DropConversion(_) => RemovalCause::Conversion,
             Self::DropOperatorClass(_) => RemovalCause::OperatorClass,
             Self::DropOperatorFamily(_) => RemovalCause::OperatorFamily,
             Self::DropEventTrigger(_) => RemovalCause::EventTrigger,
@@ -1003,6 +1006,13 @@ impl<'a> DependencyRemovalSource<'a> {
     pub(crate) const fn from_sqlite_table_drop(source: &'a SourcePathWithSpan) -> Self {
         Self {
             statement: RemovalStatement::DropSqliteTable(source),
+            dependents: &[],
+        }
+    }
+
+    pub(crate) const fn from_conversion_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropConversion(source),
             dependents: &[],
         }
     }

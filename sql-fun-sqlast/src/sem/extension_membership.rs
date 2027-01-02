@@ -7,7 +7,10 @@ use crate::{
         OperatorFamilyKey, OwnershipIdentity, OwnershipLookup, SourcePathWithSpan,
         TransformIdentity,
         ownership::RequestedIdentity,
-        search_path::{expand_relation_search_path, expand_search_path_inst, postgres_local_name},
+        search_path::{
+            expand_relation_search_path, expand_search_path_inst, postgres_local_name,
+            resolve_conversion,
+        },
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -185,11 +188,17 @@ impl ExtensionMembershipChange {
             ObjectKind::EVENT_TRIGGER => Self::resolve_event_trigger(ast, context),
             ObjectKind::ACCESS_METHOD => Self::resolve_access_method(ast, context),
             ObjectKind::LANGUAGE => Self::resolve_language(ast, context),
-            ObjectKind::CONVERSION => Ok(Self::resolve_catalog_member(ast, context, |name| {
-                context
-                    .conversion(name)
-                    .map(|item| OwnershipIdentity::Conversion(item.id()))
-            })),
+            ObjectKind::CONVERSION => {
+                let target = ast.object_target().expect("named conversion target");
+                Ok(
+                    resolve_conversion(target.name(), context).unwrap_or_else(|_| {
+                        OwnershipLookup::not_found(&OwnershipIdentity::named(
+                            ObjectKind::CONVERSION,
+                            &FullName::from_local_name(&target.name().join(".")),
+                        ))
+                    }),
+                )
+            }
             ObjectKind::TEXT_SEARCH_TEMPLATE => {
                 Ok(Self::resolve_catalog_member(ast, context, |name| {
                     context

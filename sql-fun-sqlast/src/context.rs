@@ -117,8 +117,8 @@ pub(crate) use self::{
     cursor_bindings::CursorBindings,
     frozen_base_context::FrozenCatalog,
     schema_file_context::{
-        DependentForeignData, DependentOperator, DependentOperatorClass, DependentOperatorFamily,
-        IndexRenameTargetUpdate, OwnedIndex, event_trigger_removal,
+        DependentConversion, DependentForeignData, DependentOperator, DependentOperatorClass,
+        DependentOperatorFamily, IndexRenameTargetUpdate, OwnedIndex, event_trigger_removal,
         layered_map::{
             EventTriggerCatalog, LargeObjectCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
             fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog,

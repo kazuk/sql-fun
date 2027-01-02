@@ -12,7 +12,7 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, ConversionDefinition, ConversionId, DefaultConversionKey,
+        AnalysisError, ConversionDefinition, ConversionId, DefaultConversionKey, DropConversion,
         ExtensionMembershipChange, OwnershipIdentity,
     },
 };
@@ -32,6 +32,16 @@ impl ConversionInfoRead for SchemaCatalog {
 }
 
 impl ConversionInfoWrite for SchemaFileContext {
+    fn apply_drop_conversion(mut self, statement: &DropConversion) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            removals.apply(
+                &mut self,
+                DependencyRemovalSource::from_conversion_drop(statement.source()),
+            )?;
+        }
+        Ok(self)
+    }
+
     fn register_conversion(mut self, definition: &ConversionDefinition) -> Self {
         let definition = Conversion::from_definition(definition, &self);
         let name = definition.name();
@@ -48,9 +58,13 @@ impl ConversionInfoWrite for SchemaFileContext {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentConversion(ConversionId);
+pub(crate) struct DependentConversion(ConversionId);
 
 impl DependentConversion {
+    pub(crate) fn drop_registration(id: ConversionId) -> DependencyRegistration {
+        Self::registration(id, DependencyKind::Normal)
+    }
+
     pub(super) fn registration(id: ConversionId, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(DependencyIdentity::Conversion(id), kind, Arc::new(Self(id)))
     }
@@ -97,6 +111,36 @@ mod tests {
         sem::{AnalysisError, AnalysisProblem, OwnershipIdentity},
         test_helpers,
     };
+
+    #[test]
+    fn unqualified_drop_masks_only_the_visible_inherited_conversion() -> testresult::TestResult {
+        let parent = test_helpers::apply(
+            test_helpers::conversion_context(),
+            "CREATE SCHEMA other;
+             CREATE DEFAULT CONVERSION public.probe FOR 'KOI8R' TO 'WIN1251' FROM public.callback;
+             CREATE DEFAULT CONVERSION other.probe FOR 'KOI8R' TO 'WIN1251' FROM public.callback;",
+        )?
+        .freeze();
+        let public = FullName::with_schema("public", "probe");
+        let other = FullName::with_schema("other", "probe");
+        let visible = parent.conversion(&public).unwrap();
+        let id = visible.id();
+        let key = visible.default_key().unwrap();
+        let mut context = test_helpers::schema_creation_child(parent.clone());
+        context.set_search_path(&test_helpers::search_path(&["public", "other"]));
+        let context = test_helpers::apply(context, "DROP CONVERSION probe RESTRICT;")?;
+        assert!(context.conversion(&public).is_none());
+        assert!(context.conversion_by_id(id).is_none());
+        assert!(context.conversion(&other).is_some());
+        assert!(context.default_conversion(&key).is_none());
+        assert!(
+            context
+                .direct_dependencies(&DependencyIdentity::Conversion(id))
+                .is_empty()
+        );
+        assert_eq!(parent.default_conversion(&key), Some(&public));
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::extension("DROP EXTENSION conversion_probe")]

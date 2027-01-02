@@ -447,6 +447,7 @@ pub(crate) enum StatementNode {
     DropView(DropView),
     DropSequence(DropSequence),
     DropForeignDataWrapper(DropForeignDataWrapper),
+    DropConversion(DropConversion),
     DropExtension(DropExtension),
     DropIndex(DropIndex),
     RenameSchema(RenameSchema),
@@ -937,6 +938,15 @@ pub(crate) struct DropIndex {
     if_exists: bool,
     #[getter(copy)]
     concurrent: bool,
+    #[getter(copy)]
+    behavior: DropBehavior,
+}
+
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct DropConversion {
+    name: Name,
+    #[getter(copy)]
+    if_exists: bool,
     #[getter(copy)]
     behavior: DropBehavior,
 }

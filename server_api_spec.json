@@ -968,6 +968,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL conversion removal was rejected.",
+                  "type": "object",
+                  "properties": {
+                    "DropConversion": {
+                      "$ref": "#/$defs/DropConversionProblem"
+                    }
+                  },
+                  "required": [
+                    "DropConversion"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL index removal diagnostic.",
                   "type": "object",
                   "properties": {
@@ -3990,6 +4003,37 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropConversionProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL conversion removal.",
+              "oneOf": [
+                {
+                  "description": "A registered dependency blocks the removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The supplied target cannot name a local conversion.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidName"
                   ],
                   "additionalProperties": false
                 }
@@ -16302,6 +16346,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL conversion removal was rejected.",
+                  "type": "object",
+                  "properties": {
+                    "DropConversion": {
+                      "$ref": "#/$defs/DropConversionProblem"
+                    }
+                  },
+                  "required": [
+                    "DropConversion"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL index removal diagnostic.",
                   "type": "object",
                   "properties": {
@@ -19324,6 +19381,37 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropConversionProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL conversion removal.",
+              "oneOf": [
+                {
+                  "description": "A registered dependency blocks the removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The supplied target cannot name a local conversion.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidName"
                   ],
                   "additionalProperties": false
                 }
@@ -23801,6 +23889,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL conversion removal was rejected.",
+                  "type": "object",
+                  "properties": {
+                    "DropConversion": {
+                      "$ref": "#/$defs/DropConversionProblem"
+                    }
+                  },
+                  "required": [
+                    "DropConversion"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL index removal diagnostic.",
                   "type": "object",
                   "properties": {
@@ -26823,6 +26924,37 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropConversionProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL conversion removal.",
+              "oneOf": [
+                {
+                  "description": "A registered dependency blocks the removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The supplied target cannot name a local conversion.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidName"
                   ],
                   "additionalProperties": false
                 }

@@ -94,9 +94,11 @@ quoted identifiers. Unqualified names use the selected search path.
   With a PostgreSQL 19 catalog, `regdatabase` recognizes explicitly configured
   database names.
 
-A `regdictionary` literal in a stored view does not register a dependency on
-the dictionary. Dropping an extension with `RESTRICT` can therefore remove its
-dictionary while leaving the view. See [#2095](https://github.com/kazuk/sql-fun/issues/2095).
+A resolved `regdictionary` literal in a stored view depends on the referenced
+dictionary. The view keeps that dependency if the dictionary's schema is renamed
+and another dictionary is created under the original qualified name.
+`DROP EXTENSION ... RESTRICT` rejects a drop that would remove the referenced
+dictionary. `DROP EXTENSION ... CASCADE` also removes the dependent view.
 
 ```sql
 SELECT 'public."Item List"'::regclass,

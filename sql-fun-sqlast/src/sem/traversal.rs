@@ -11,7 +11,7 @@ use crate::{
         MembershipExpr, OperatorIdentity, OverloadVariant, OwnershipIdentity, QueryName,
         QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SemScalarExpr,
         SequenceId, SetOperationQuery, TableId, TableSampleSource, TextSearchConfigurationId,
-        TypeReference, ViewId, XmlOperand, data_source::JoinExprDataSource,
+        TextSearchDictionaryId, TypeReference, ViewId, XmlOperand, data_source::JoinExprDataSource,
     },
 };
 
@@ -87,7 +87,10 @@ pub(crate) trait SemanticVisitor {
     }
 
     /// Text search dictionary bound by a catalog-object reference.
-    fn schema_text_search_dictionary(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+    fn schema_text_search_dictionary(
+        &mut self,
+        _id: TextSearchDictionaryId,
+    ) -> Result<(), AnalysisError> {
         Ok(())
     }
 

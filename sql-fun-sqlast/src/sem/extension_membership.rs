@@ -1,5 +1,6 @@
 use crate::{
     ast::{ExtensionMembership as AstMembership, Name, ObjectKind},
+    catalog_objects::Conversion,
     context::{ExtensionId, ParseContext},
     names::FullName,
     sem::{
@@ -7,10 +8,7 @@ use crate::{
         OperatorFamilyKey, OwnershipIdentity, OwnershipLookup, SourcePathWithSpan,
         TransformIdentity,
         ownership::RequestedIdentity,
-        search_path::{
-            expand_relation_search_path, expand_search_path_inst, postgres_local_name,
-            resolve_conversion,
-        },
+        search_path::{expand_relation_search_path, expand_search_path_inst, postgres_local_name},
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -188,17 +186,7 @@ impl ExtensionMembershipChange {
             ObjectKind::EVENT_TRIGGER => Self::resolve_event_trigger(ast, context),
             ObjectKind::ACCESS_METHOD => Self::resolve_access_method(ast, context),
             ObjectKind::LANGUAGE => Self::resolve_language(ast, context),
-            ObjectKind::CONVERSION => {
-                let target = ast.object_target().expect("named conversion target");
-                Ok(
-                    resolve_conversion(target.name(), context).unwrap_or_else(|_| {
-                        OwnershipLookup::not_found(&OwnershipIdentity::named(
-                            ObjectKind::CONVERSION,
-                            &FullName::from_local_name(&target.name().join(".")),
-                        ))
-                    }),
-                )
-            }
+            ObjectKind::CONVERSION => Self::resolve_conversion(ast, context),
             ObjectKind::TEXT_SEARCH_TEMPLATE => {
                 Ok(Self::resolve_catalog_member(ast, context, |name| {
                     context
@@ -351,6 +339,14 @@ impl ExtensionMembershipChange {
             | ObjectKind::ROUTINE => requested.resolve_routine(context),
             _ => requested.resolve(context),
         })
+    }
+
+    fn resolve_conversion(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let target = ast.object_target().expect("named conversion target");
+        Conversion::lookup_membership(target.name(), context)
     }
 
     fn resolve_catalog_member(

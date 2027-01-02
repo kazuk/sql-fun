@@ -25,9 +25,7 @@ pub trait ConversionInfoRead {
 /// Publishes conversion declarations to a mutable schema layer.
 pub trait ConversionInfoWrite: Sized {
     /// Apply the resolved PostgreSQL conversion removal plan.
-    fn apply_drop_conversion(self, _statement: &DropConversion) -> Result<Self, AnalysisError> {
-        Ok(self)
-    }
+    fn apply_drop_conversion(self, statement: &DropConversion) -> Result<Self, AnalysisError>;
 
     /// Publish a previously validated definition.
     fn register_conversion(self, _definition: &ConversionDefinition) -> Self {

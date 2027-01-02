@@ -248,8 +248,8 @@ SOURCE_WITNESS = {
         "OwnershipLookup": 43,
         "ownership_target": 1
     },
-    "sql-fun-sqlast/src/sem/search_path.rs": {
-        "OwnershipLookup": 4
+    "sql-fun-sqlast/src/catalog_objects/conversion.rs": {
+        "OwnershipLookup": 7
     },
     "sql-fun-sqlast/src/sem/ownership/ddl.rs": {
         "OwnershipLookup": 30,

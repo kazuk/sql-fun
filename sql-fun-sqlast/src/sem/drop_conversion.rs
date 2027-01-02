@@ -1,13 +1,16 @@
 use crate::{
     ast,
+    catalog_objects::Conversion,
     context::{
         DependentConversion, ParseContext,
-        dependency::{DependencyDropAnalysis, DependencyRemovalPlan},
+        dependency::{
+            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
+            DependencyRemovalPlan,
+        },
     },
     sem::{
-        AnalysisError, AnalysisProblem, AstAndContextPair, DropDependencyBehavior,
-        OwnershipIdentity, OwnershipLookup, SemAst, SourcePathWithSpan,
-        search_path::resolve_conversion,
+        AnalysisError, AnalysisProblem, AstAndContextPair, DatabaseNameError,
+        DropDependencyBehavior, OwnershipIdentity, OwnershipLookup, SemAst, SourcePathWithSpan,
     },
 };
 
@@ -54,41 +57,67 @@ impl DropConversion {
         ast: &ast::DropConversion,
         context: &mut impl ParseContext,
     ) -> Result<Option<DependencyRemovalPlan>, AnalysisError> {
-        let root = match resolve_conversion(ast.name().parts(), context) {
-            Ok(OwnershipLookup::Resolved(OwnershipIdentity::Conversion(id))) => {
-                DependentConversion::drop_registration(id)
-            }
-            Ok(OwnershipLookup::NotFound(_)) if ast.if_exists() => return Ok(None),
-            Ok(lookup @ OwnershipLookup::NotFound(_)) => {
-                context.report_analysis_problem(AnalysisProblem::ownership_target(
-                    lookup.diagnostic(context),
-                ))?;
-                return Ok(None);
-            }
-            Err(error) => {
-                context.report_analysis_problem(AnalysisProblem::drop_conversion_invalid_name(
-                    error.to_string(),
-                ))?;
-                return Ok(None);
-            }
-            Ok(_) => {
-                return AnalysisError::raise_unexpected_input("DROP CONVERSION lookup outcome");
-            }
+        let Some(roots) = Self::resolve_roots(ast, context)? else {
+            return Ok(None);
         };
-
         match DependencyDropAnalysis::default().resolve_registered_roots(
             context,
-            vec![root],
+            roots,
             DropDependencyBehavior::from_ast(&ast.behavior()).is_cascade(),
         )? {
             Ok(plan) => Ok(Some(plan)),
-            Err(blocker) => {
-                context.report_analysis_problem(AnalysisProblem::drop_conversion_dependency(
-                    blocker.removal_name(context),
-                ))?;
-                Ok(None)
-            }
+            Err(blocker) => Self::reject_dependency(&blocker, context),
         }
+    }
+
+    fn resolve_roots(
+        ast: &ast::DropConversion,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<Vec<DependencyRegistration>>, AnalysisError> {
+        match Conversion::lookup(ast.name().parts(), context) {
+            Ok(OwnershipLookup::Resolved(OwnershipIdentity::Conversion(id))) => {
+                Ok(Some(vec![DependentConversion::drop_registration(id)]))
+            }
+            Ok(lookup @ OwnershipLookup::NotFound(_)) => {
+                Self::handle_missing(&lookup, ast.if_exists(), context)
+            }
+            Err(error) => Self::reject_invalid_name(error, context),
+            Ok(_) => AnalysisError::raise_unexpected_input("DROP CONVERSION lookup outcome"),
+        }
+    }
+
+    fn handle_missing(
+        lookup: &OwnershipLookup,
+        if_exists: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<Vec<DependencyRegistration>>, AnalysisError> {
+        if if_exists {
+            return Ok(Some(Vec::new()));
+        }
+        context.report_analysis_problem(AnalysisProblem::ownership_target(
+            lookup.diagnostic(context),
+        ))?;
+        Ok(None)
+    }
+
+    fn reject_invalid_name(
+        error: DatabaseNameError<'_>,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<Vec<DependencyRegistration>>, AnalysisError> {
+        context.report_analysis_problem(AnalysisProblem::drop_conversion_invalid_name(
+            error.to_string(),
+        ))?;
+        Ok(None)
+    }
+
+    fn reject_dependency(
+        blocker: &DependencyIdentity,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<DependencyRemovalPlan>, AnalysisError> {
+        context.report_analysis_problem(AnalysisProblem::drop_conversion_dependency(
+            blocker.removal_name(context),
+        ))?;
+        Ok(None)
     }
 }
 
@@ -102,6 +131,20 @@ mod tests {
         sem::{DropConversion, SemAst},
         test_helpers::{self, create_cache_context, public_analysis_statement},
     };
+
+    #[test]
+    fn missing_optional_conversion_has_an_applicable_plan() -> testresult::TestResult {
+        let mut context = test_helpers::conversion_context();
+        let statement =
+            public_analysis_statement("DROP CONVERSION IF EXISTS absent", Dialect::postgres());
+        let StatementNode::DropConversion(ast) = statement.node() else {
+            panic!("expected DROP CONVERSION");
+        };
+        let drop = DropConversion::analyze(ast, &mut context)?;
+        assert!(drop.removals().is_some());
+        assert!(context.problems().is_empty());
+        Ok(())
+    }
 
     #[test]
     fn rejected_drop_produces_no_plan_and_leaves_the_catalog_intact() -> testresult::TestResult {

@@ -428,8 +428,9 @@ pub(crate) use self::{
         DocumentFormat, DocumentOption, ReferenceCapture, SqliteCaseBuilder, WholeRowFields,
     },
     search_path::{
-        expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
-        expand_type_search_path, operator_search_keys,
+        DatabaseNameError, expand_operator_search_path, expand_relation_search_path,
+        expand_search_path_inst, expand_type_search_path, operator_search_keys,
+        postgres_local_name,
     },
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::{DependencyExpression, TableExpression},

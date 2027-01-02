@@ -1,6 +1,6 @@
 use crate::catalog_objects::CollationId;
 
-use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId};
+use crate::sem::{ForeignTableId, IndexId, TextSearchConfigurationId, TextSearchDictionaryId};
 use std::sync::Arc;
 
 use crate::{
@@ -43,7 +43,7 @@ pub(super) enum CatalogReference {
     Role(Arc<FullName>),
     Database(Arc<FullName>),
     TextSearchConfiguration(TextSearchConfigurationId),
-    TextSearchDictionary(Arc<FullName>),
+    TextSearchDictionary(TextSearchDictionaryId),
 }
 
 impl CatalogReference {
@@ -77,7 +77,7 @@ impl CatalogReference {
             Self::Role(name) => visitor.catalog_role(name),
             Self::Database(name) => visitor.catalog_database(name),
             Self::TextSearchConfiguration(id) => visitor.schema_text_search_configuration(*id),
-            Self::TextSearchDictionary(name) => visitor.schema_text_search_dictionary(name),
+            Self::TextSearchDictionary(id) => visitor.schema_text_search_dictionary(*id),
         }
     }
 }
@@ -440,9 +440,7 @@ impl OidAliasBinding {
             }),
             OidAliasKind::Dictionary => expand_search_path_inst(context, &name, |key| {
                 let definition = context.text_search_dictionary(key)?;
-                Some(CatalogReference::TextSearchDictionary(Arc::new(
-                    definition.name().clone(),
-                )))
+                Some(CatalogReference::TextSearchDictionary(definition.id()))
             }),
             _ => None,
         })
@@ -545,13 +543,13 @@ mod test_oid_alias_binding {
         ast::ObjectKind,
         context::{
             IndexInfoRead, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, TableInfoRead,
-            TypeId, TypeInfoRead, ViewInfoRead,
+            TextSearchDictionaryInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         },
         names::{FullName, SchemaName},
         sem::{
             AnalysisError, AnalysisProblem, CatalogNameLookup, IndexId, OperatorIdentity,
             OwnershipIdentity, PgBuiltInType, ScalarConstExpr, SemScalarExpr, SemanticVisitor,
-            SequenceId, TableId, TypeReference,
+            SequenceId, TableId, TextSearchDictionaryId, TypeReference,
         },
         test_helpers::{
             apply_ownership_sql, oid_alias_catalog as catalog, schema_layer, source_span,
@@ -1152,10 +1150,11 @@ mod test_oid_alias_binding {
         assert!(references.operators[1].operands().left().is_none());
         assert_eq!(references.namespaces, [FullName::from_local_name("app")]);
         assert_eq!(references.roles, [FullName::from_local_name("Alias Role")]);
-        assert_eq!(
-            references.dictionaries,
-            [FullName::with_schema("app", "dictionary")]
-        );
+        let dictionary = result
+            .context()
+            .text_search_dictionary(&FullName::with_schema("app", "dictionary"))
+            .unwrap();
+        assert_eq!(references.dictionaries, [dictionary.id()]);
         Ok(())
     }
 
@@ -1272,7 +1271,7 @@ mod test_oid_alias_binding {
         namespaces: Vec<FullName>,
         roles: Vec<FullName>,
         databases: Vec<FullName>,
-        dictionaries: Vec<FullName>,
+        dictionaries: Vec<TextSearchDictionaryId>,
         collations: Vec<FullName>,
         routines: Vec<OwnershipIdentity>,
         composites: Vec<TypeId>,
@@ -1309,8 +1308,11 @@ mod test_oid_alias_binding {
             Ok(())
         }
 
-        fn schema_text_search_dictionary(&mut self, name: &FullName) -> Result<(), AnalysisError> {
-            self.dictionaries.push(name.clone());
+        fn schema_text_search_dictionary(
+            &mut self,
+            id: TextSearchDictionaryId,
+        ) -> Result<(), AnalysisError> {
+            self.dictionaries.push(id);
             Ok(())
         }
 

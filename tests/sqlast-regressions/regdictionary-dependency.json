@@ -1,0 +1,12 @@
+[
+  {
+    "name": "restrict-after-schema-rename",
+    "sql": "DROP EXTENSION lo RESTRICT",
+    "expected": {"diagnostics": ["drop_extension_dependency"], "columns": []}
+  },
+  {
+    "name": "cascade-after-schema-rename",
+    "sql": "DROP EXTENSION lo CASCADE",
+    "expected": {"diagnostics": [], "columns": []}
+  }
+]

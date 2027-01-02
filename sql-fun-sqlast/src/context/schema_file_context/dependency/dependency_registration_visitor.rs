@@ -11,7 +11,7 @@ use crate::{
     sem::{
         AnalysisError, ColumnReferenceKind, ForeignTableId, IndexId, OperatorIdentity,
         OwnershipIdentity, SemanticVisitor, SequenceId, TableId, TextSearchConfigurationId,
-        TypeReference, ViewId,
+        TextSearchDictionaryId, TypeReference, ViewId,
     },
 };
 
@@ -113,6 +113,15 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
         Ok(())
     }
 
+    fn schema_text_search_dictionary(
+        &mut self,
+        id: TextSearchDictionaryId,
+    ) -> Result<(), AnalysisError> {
+        self.targets
+            .insert(DependencyIdentity::TextSearchDictionary(id));
+        Ok(())
+    }
+
     fn schema_index(&mut self, id: IndexId) -> Result<(), AnalysisError> {
         self.targets.insert(DependencyIdentity::Index(id));
         Ok(())
@@ -201,11 +210,12 @@ impl SchemaCatalog {
 }
 
 #[cfg(test)]
-mod test_routine_reference_registration {
+mod test_semantic_dependency_registration {
     use crate::{
         catalog_objects::Function,
         context::{
-            BaseParseContext, OwnershipInfoRead, ParseContext, RuleInfoRead, ViewInfoRead,
+            BaseParseContext, OwnershipInfoRead, ParseContext, RuleInfoRead,
+            TextSearchDictionaryInfoRead, ViewInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
@@ -215,6 +225,87 @@ mod test_routine_reference_registration {
         },
         test_helpers,
     };
+
+    #[test]
+    fn stored_regdictionary_keeps_its_dependency_after_schema_rename() -> testresult::TestResult {
+        let catalog = test_helpers::apply(
+            test_helpers::oid_alias_catalog(),
+            "CREATE SCHEMA app;
+             CREATE FUNCTION public.lexize(internal, internal, internal, internal)
+               RETURNS internal AS 'fixture' LANGUAGE C;
+             CREATE TEXT SEARCH TEMPLATE public.probe (LEXIZE = public.lexize);
+             CREATE TEXT SEARCH DICTIONARY app.dictionary (TEMPLATE = public.probe);
+             CREATE EXTENSION dictionary_owner;
+             ALTER EXTENSION dictionary_owner ADD TEXT SEARCH DICTIONARY app.dictionary;
+             CREATE VIEW public.dictionary_view AS SELECT 'app.dictionary'::regdictionary AS d;",
+        )?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let name = FullName::with_schema("app", "dictionary");
+        let moved = FullName::with_schema("renamed", "dictionary");
+        let view_name = FullName::with_schema("public", "dictionary_view");
+        let dictionary_id = catalog.text_search_dictionary(&name).unwrap().id();
+        let view_id = catalog.get_view_impl(&view_name).unwrap().id();
+        let target = DependencyIdentity::TextSearchDictionary(dictionary_id);
+        let owner = DependencyIdentity::view(view_id);
+        let edges = catalog.direct_dependents(&target);
+        let view_edge = edges
+            .iter()
+            .find(|edge| edge.dependent() == &owner)
+            .unwrap();
+        assert_eq!(view_edge.kind(), DependencyKind::Normal);
+        assert!(catalog.direct_dependencies(&owner).contains(view_edge));
+
+        let catalog = test_helpers::apply(
+            catalog,
+            "ALTER SCHEMA app RENAME TO renamed;
+             CREATE SCHEMA app;
+             CREATE TEXT SEARCH DICTIONARY app.dictionary (TEMPLATE = public.probe);",
+        )?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        assert_eq!(
+            catalog.text_search_dictionary(&moved).unwrap().id(),
+            dictionary_id
+        );
+        let replacement = catalog.text_search_dictionary(&name).unwrap().id();
+        assert_ne!(replacement, dictionary_id);
+        let stored_view = catalog.get_view_impl(&view_name).unwrap();
+        let targets = catalog
+            .inner
+            .catalog
+            .semantic_dependency_targets(|visitor| stored_view.query().visit(visitor))?
+            .into_vec();
+        assert!(targets.contains(&target));
+        assert!(!targets.contains(&DependencyIdentity::TextSearchDictionary(replacement)));
+        assert_eq!(catalog.direct_dependents(&target), edges);
+
+        let parent = catalog.freeze();
+        let restricted = test_helpers::apply(
+            test_helpers::schema_creation_child(parent.clone()),
+            "DROP EXTENSION dictionary_owner RESTRICT;",
+        )?;
+        assert_eq!(restricted.problems().len(), 1);
+        assert_eq!(restricted.problems()[0].code(), "drop_extension_dependency");
+        assert_eq!(
+            restricted.text_search_dictionary(&moved).unwrap().id(),
+            dictionary_id
+        );
+        assert_eq!(restricted.get_view_impl(&view_name).unwrap().id(), view_id);
+        assert_eq!(restricted.direct_dependents(&target), edges);
+
+        let cascaded = test_helpers::apply(
+            test_helpers::schema_creation_child(parent),
+            "DROP EXTENSION dictionary_owner CASCADE;",
+        )?;
+        assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
+        assert!(cascaded.text_search_dictionary(&moved).is_none());
+        assert!(cascaded.get_view_impl(&view_name).is_none());
+        assert_eq!(
+            cascaded.text_search_dictionary(&name).unwrap().id(),
+            replacement
+        );
+        assert!(cascaded.direct_dependents(&target).is_empty());
+        Ok(())
+    }
 
     #[test]
     fn sampling_handler_tracks_stored_query_replacement_and_removal() -> testresult::TestResult {

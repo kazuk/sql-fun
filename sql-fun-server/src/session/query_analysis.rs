@@ -440,13 +440,7 @@ impl<'a> StatementAnalysis<'a> {
             ),
             Err(error) => {
                 result.report(self, QueryAnalysisStage::analysis(), &error.to_string());
-                request_context(
-                    self.source,
-                    self.schema,
-                    &catalog,
-                    lint_configuration,
-                    catalog.catalog().get_search_path(),
-                )
+                request_context(self.source, self.schema, &catalog, lint_configuration, None)
             }
         };
         (result, context)
@@ -787,19 +781,25 @@ fn request_context(
     schema: &InitializedSchema,
     base: &FrozenBaseContext,
     lint_configuration: &::sql_fun_core::LintConfigurations,
-    search_path: &[SchemaName],
+    initial_search_path: Option<&[SchemaName]>,
 ) -> SchemaFileContext {
-    let mut context = SchemaFileContext::new_with_search_path(
+    fn initialize<C: ParseContext>(mut context: C, path: Option<&[SchemaName]>) -> C {
+        if let Some(path) = path {
+            context.set_search_path(path);
+        }
+        context
+    }
+
+    let mut context = SchemaFileContext::new(
         &source.path,
         base,
         base.get_args(),
         base.catalog().metadata(),
-        search_path,
     );
     if schema.has_project_schema() {
         context.set_lint_configuration(lint_configuration);
     }
-    context
+    initialize(context, initial_search_path)
 }
 
 fn prepare_cte_analysis(
@@ -832,7 +832,7 @@ fn analyze(
         schema,
         base,
         lint_configuration,
-        schema.search_path(),
+        Some(schema.search_path()),
     );
     let fail = |stage: QueryAnalysisStage, message: &str| {
         vec![QueryResult::failure(

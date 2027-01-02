@@ -1175,6 +1175,7 @@ mod test_oid_alias_binding {
         assert_eq!(references.roles, [FullName::from_local_name("Alias Role")]);
         let dictionary = result
             .context()
+            .as_catalog()
             .text_search_dictionary(&FullName::with_schema("app", "dictionary"))
             .unwrap();
         assert_eq!(references.dictionaries, [dictionary.id()]);

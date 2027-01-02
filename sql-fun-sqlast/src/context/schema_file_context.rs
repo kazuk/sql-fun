@@ -43,6 +43,7 @@ mod type_info;
 mod view_info;
 
 use crate::{
+    SnapshotKind,
     catalog_objects::{LargeObject, UserMapping},
     context::{
         CatalogLayerAccess, CatalogMetadataRead, CollationBinding, OperatorClassBinding,
@@ -310,17 +311,52 @@ impl SchemaFileContext {
         Self::from_source(SourceFileHandle::new(sql_source_path), base, args, metadata)
     }
 
-    /// Create an analysis context with an explicitly selected initial search path.
-    pub fn new_with_search_path(
-        sql_source_path: &Path,
-        base: &FrozenBaseContext,
+    pub(crate) fn for_postgres_snapshot(
+        dump_file: &Path,
+        input_context: &FrozenBaseContext,
         args: &SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
-        search_path: &[SchemaName],
-    ) -> Self {
-        let mut context = Self::new(sql_source_path, base, args, metadata);
-        context.set_search_path(search_path);
-        context
+        kind: SnapshotKind<'_>,
+    ) -> Result<Self, AnalysisError> {
+        let mut context = match &kind {
+            SnapshotKind::SharedProject(_) => {
+                let search_path = args
+                    .postgres_search_path(metadata)
+                    .map_err(AnalysisError::from)?;
+                let path: Vec<_> = search_path
+                    .iter()
+                    .map(|name| SchemaName::from(name))
+                    .collect();
+                let mut project = Self::new(
+                    dump_file,
+                    input_context,
+                    args,
+                    input_context.catalog().metadata(),
+                );
+                project.set_project_metadata(metadata);
+                project.set_search_path(&path);
+                project
+            }
+            _ => Self::new(dump_file, input_context, args, metadata),
+        };
+        AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
+        match kind {
+            SnapshotKind::Builtin => {
+                context.enter_builtin_snapshot();
+                context.set_search_path(&[SchemaName::from("pg_catalog")]);
+            }
+            SnapshotKind::Extension(extension) => {
+                context.enter_extension_script(extension.name, extension.schema);
+                context.register_extension_requirements(extension.name, extension.requires)?;
+                context.set_search_path(extension.search_path);
+            }
+            SnapshotKind::Project(configuration) | SnapshotKind::SharedProject(configuration) => {
+                if let Some(configuration) = configuration {
+                    context.set_lint_configuration(configuration);
+                }
+            }
+        }
+        Ok(context)
     }
 
     fn from_source(

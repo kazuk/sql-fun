@@ -3,9 +3,7 @@ use crate::{
     catalog_objects::LargeObject,
     context::{
         CatalogLayerAccess, FrozenBaseContext, LargeObjectInfoRead,
-        schema_file_context::layered_map::{
-            Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
-        },
+        schema_file_context::layered_map::{Definition, KeyOnly, LayeredCatalogMap, Slot},
     },
     sem::ObjectPrivilegeDeclaration,
 };
@@ -18,19 +16,8 @@ impl Definition<u32> for LargeObject {
     }
 }
 
-impl IdentifiedDefinition<u32> for LargeObject {
-    type Id = u32;
-    fn identity(&self) -> u32 {
-        *self.oid()
-    }
-    fn inherited_key(base: &FrozenBaseContext, id: u32) -> Option<&u32> {
-        base.large_object_binding(CatalogLayerAccess(()), &id)
-            .map(Self::oid)
-    }
-}
-
 #[derive(Clone, Debug)]
-pub(crate) struct LargeObjectCatalog(LayeredCatalogMap<u32, LargeObject>);
+pub(crate) struct LargeObjectCatalog(LayeredCatalogMap<u32, LargeObject, KeyOnly>);
 
 impl LargeObjectCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -44,7 +31,7 @@ impl LargeObjectCatalog {
     }
 
     pub(in crate::context) fn append(&mut self, update: &LargeObject) {
-        let oid = *update.oid();
+        let oid = update.oid();
         if let Some(Slot::Live(local)) = self.0.slots.get_mut(&oid.to_string()) {
             local.append_privileges(update);
             return;
@@ -57,7 +44,7 @@ impl LargeObjectCatalog {
         } else {
             update.clone()
         };
-        self.0.insert(&oid, record);
+        self.0.insert_keyed(&oid, record);
     }
 }
 
@@ -123,7 +110,7 @@ mod test_large_object_catalog {
                 let record = layer
                     .large_object_binding(CatalogLayerAccess(()), &oid)
                     .expect("live OID");
-                assert_eq!(record.oid(), &oid);
+                assert_eq!(record.oid(), oid);
             }
         }
         Ok(())

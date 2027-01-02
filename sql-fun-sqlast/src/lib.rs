@@ -363,58 +363,13 @@ impl PostgresDialect {
         kind: SnapshotKind<'_>,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
-        let mut context = match &kind {
-            SnapshotKind::SharedProject(_) => {
-                let search_path = args
-                    .postgres_search_path(metadata)
-                    .map_err(AnalysisError::from)?;
-                let path: Vec<_> = search_path
-                    .iter()
-                    .map(|name| names::SchemaName::from(name))
-                    .collect();
-                let mut project = SchemaFileContext::new_with_search_path(
-                    dump_file,
-                    input_context,
-                    args,
-                    input_context.catalog().metadata(),
-                    &path,
-                );
-                project.set_project_metadata(metadata);
-                project
-            }
-            SnapshotKind::Builtin => SchemaFileContext::new_with_search_path(
-                dump_file,
-                input_context,
-                args,
-                metadata,
-                &[names::SchemaName::from("pg_catalog")],
-            ),
-            SnapshotKind::Extension(extension) => SchemaFileContext::new_with_search_path(
-                dump_file,
-                input_context,
-                args,
-                metadata,
-                extension.search_path,
-            ),
-            SnapshotKind::Project(_) => {
-                SchemaFileContext::new(dump_file, input_context, args, metadata)
-            }
-        };
-        AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        match kind {
-            SnapshotKind::Builtin => {
-                context.enter_builtin_snapshot();
-            }
-            SnapshotKind::Extension(extension) => {
-                context.enter_extension_script(extension.name, extension.schema);
-                context.register_extension_requirements(extension.name, extension.requires)?;
-            }
-            SnapshotKind::Project(configuration) | SnapshotKind::SharedProject(configuration) => {
-                if let Some(configuration) = configuration {
-                    context.set_lint_configuration(configuration);
-                }
-            }
-        }
+        let mut context = SchemaFileContext::for_postgres_snapshot(
+            dump_file,
+            input_context,
+            args,
+            metadata,
+            kind,
+        )?;
         let mut sem_results = Vec::new();
         for statement in statements {
             context.set_statement_span(StringSpan::from_str_in_str(&sql_statements, statement));

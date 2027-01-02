@@ -24,8 +24,8 @@ impl LargeObject {
         }
     }
 
-    pub(crate) const fn oid(&self) -> &u32 {
-        &self.oid
+    pub(crate) const fn oid(&self) -> u32 {
+        self.oid
     }
 
     pub(crate) fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {

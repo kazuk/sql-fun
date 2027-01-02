@@ -1,5 +1,6 @@
 use crate::{
     ast::{ExtensionMembership as AstMembership, Name, ObjectKind},
+    catalog_objects::Conversion,
     context::{ExtensionId, ParseContext},
     names::FullName,
     sem::{
@@ -185,11 +186,7 @@ impl ExtensionMembershipChange {
             ObjectKind::EVENT_TRIGGER => Self::resolve_event_trigger(ast, context),
             ObjectKind::ACCESS_METHOD => Self::resolve_access_method(ast, context),
             ObjectKind::LANGUAGE => Self::resolve_language(ast, context),
-            ObjectKind::CONVERSION => Ok(Self::resolve_catalog_member(ast, context, |name| {
-                context
-                    .conversion(name)
-                    .map(|item| OwnershipIdentity::Conversion(item.id()))
-            })),
+            ObjectKind::CONVERSION => Self::resolve_conversion(ast, context),
             ObjectKind::TEXT_SEARCH_TEMPLATE => {
                 Ok(Self::resolve_catalog_member(ast, context, |name| {
                     context
@@ -342,6 +339,14 @@ impl ExtensionMembershipChange {
             | ObjectKind::ROUTINE => requested.resolve_routine(context),
             _ => requested.resolve(context),
         })
+    }
+
+    fn resolve_conversion(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+    ) -> Result<OwnershipLookup, AnalysisError> {
+        let target = ast.object_target().expect("named conversion target");
+        Conversion::lookup_membership(target.name(), context)
     }
 
     fn resolve_catalog_member(

@@ -62,6 +62,7 @@ mod delete_statement;
 mod deprecated_lint;
 mod dml_target;
 mod drop_cast;
+mod drop_conversion;
 mod drop_extension;
 mod drop_foreign_data_wrapper;
 mod drop_function;
@@ -272,6 +273,7 @@ pub use self::{
     deprecated_lint::{DeprecatedObservation, DeprecatedObservations},
     dml_target::{DmlTarget, DmlViewTarget},
     drop_cast::DropCast,
+    drop_conversion::DropConversion,
     drop_extension::DropExtension,
     drop_foreign_data_wrapper::DropForeignDataWrapper,
     drop_function::{DropFunction, RemovalCause as ViewDropCause},
@@ -426,8 +428,9 @@ pub(crate) use self::{
         DocumentFormat, DocumentOption, ReferenceCapture, SqliteCaseBuilder, WholeRowFields,
     },
     search_path::{
-        expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
-        expand_type_search_path, operator_search_keys,
+        DatabaseNameError, expand_operator_search_path, expand_relation_search_path,
+        expand_search_path_inst, expand_type_search_path, operator_search_keys,
+        postgres_local_name,
     },
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::{DependencyExpression, TableExpression},
@@ -700,6 +703,8 @@ pub enum SemAst {
     DropSequence(DropSequence),
     /// Analyzed PostgreSQL foreign-data wrapper removal.
     DropForeignDataWrapper(DropForeignDataWrapper),
+    /// A PostgreSQL conversion removal.
+    DropConversion(DropConversion),
     /// Analyzed PostgreSQL extension removal.
     DropExtension(DropExtension),
     /// Analyzed PostgreSQL index removal.

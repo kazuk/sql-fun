@@ -82,5 +82,59 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "drop-missing-conversion",
+    "sql": "DROP CONVERSION public.absent",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-missing-conversion-if-exists",
+    "sql": "DROP CONVERSION IF EXISTS public.absent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-extension-member-restrict",
+    "sql": "DROP CONVERSION public.attached RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_conversion_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-extension-member-cascade",
+    "sql": "DROP CONVERSION public.attached CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_conversion_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-recreated-conversion",
+    "sql": "DROP CONVERSION conversion_drop.recreated",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "reject-cross-database-conversion-target",
+    "sql": "DROP CONVERSION IF EXISTS other_database.public.attached",
+    "expected": {
+      "diagnostics": ["drop_conversion_invalid_name"],
+      "columns": []
+    }
   }
 ]

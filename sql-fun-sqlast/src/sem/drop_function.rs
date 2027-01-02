@@ -196,6 +196,8 @@ pub enum RemovalCause {
     AlterForeignTable(Option<SourcePathWithSpan>),
     /// A DROP COLLATION cascade.
     Collation,
+    /// A registered removal propagated from DROP CONVERSION.
+    Conversion,
     /// A DROP OPERATOR CLASS cascade.
     OperatorClass,
     /// A DROP OPERATOR FAMILY cascade.

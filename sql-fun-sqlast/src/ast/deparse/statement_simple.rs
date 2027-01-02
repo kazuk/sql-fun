@@ -1,9 +1,9 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterProcedure, AlterSequence, CastTarget, Comment, Dialect,
-    DropBehavior, DropExtension, DropForeignDataWrapper, DropFunction, DropIndex, DropProcedure,
-    DropSchema, DropSequence, DropTable, DropType, EnumType, Expr, Extension, Literal, Name,
-    ObjectArgument, ObjectKind, ObjectTarget, ProcedureChange, RenameSchema, Role, Sequence,
-    SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
+    DropBehavior, DropConversion, DropExtension, DropForeignDataWrapper, DropFunction, DropIndex,
+    DropProcedure, DropSchema, DropSequence, DropTable, DropType, EnumType, Expr, Extension,
+    Literal, Name, ObjectArgument, ObjectKind, ObjectTarget, ProcedureChange, RenameSchema, Role,
+    Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     create_transform::CreateTransform,
     ddl::FunctionOption,
@@ -659,6 +659,21 @@ mod drop_type_tests {
         let statement = parse_statements(sql, dialect).next().unwrap().unwrap();
         assert_eq!(statement.deparse_sql(dialect).unwrap(), expected);
         assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for DropConversion {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP CONVERSION")?;
+        writer.sql("DROP CONVERSION ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        self.name().emit(writer)?;
+        if self.behavior() == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
+        Ok(())
     }
 }
 

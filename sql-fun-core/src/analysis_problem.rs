@@ -9,6 +9,7 @@ mod conversion;
 mod creation;
 mod delete;
 mod distinct;
+mod drop_conversion;
 mod drop_extension;
 mod drop_foreign_data_wrapper;
 mod drop_index;
@@ -54,6 +55,7 @@ pub use self::{
     creation::CreationProblem,
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,
+    drop_conversion::DropConversionProblem,
     drop_extension::DropExtensionProblem,
     drop_foreign_data_wrapper::DropForeignDataWrapperProblem,
     drop_index::DropIndexProblem,
@@ -649,6 +651,8 @@ pub enum AnalysisProblem {
     DropExtension(DropExtensionProblem),
     /// A PostgreSQL foreign-data wrapper removal diagnostic.
     DropForeignDataWrapper(DropForeignDataWrapperProblem),
+    /// A PostgreSQL conversion removal was rejected.
+    DropConversion(DropConversionProblem),
     /// A PostgreSQL index removal diagnostic.
     DropIndex(DropIndexProblem),
     /// A PostgreSQL schema removal diagnostic.
@@ -1237,6 +1241,7 @@ impl AnalysisProblem {
             Self::DropTable(problem) => problem.code(),
             Self::DropExtension(problem) => problem.code(),
             Self::DropForeignDataWrapper(problem) => problem.code(),
+            Self::DropConversion(problem) => problem.code(),
             Self::DropIndex(problem) => problem.code(),
             Self::DropSchema(problem) => problem.code(),
             Self::DropFunctionDependency(_) => "drop_function_dependency",
@@ -1384,6 +1389,7 @@ impl AnalysisProblem {
             | Self::DropTable(_)
             | Self::DropExtension(_)
             | Self::DropForeignDataWrapper(_)
+            | Self::DropConversion(_)
             | Self::DropIndex(_)
             | Self::DropSchema(_)
             | Self::DropProcedureDependency
@@ -1592,6 +1598,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::DropTable(problem) => problem.diagnostic_message(),
             Self::DropExtension(problem) => problem.diagnostic_message(),
             Self::DropForeignDataWrapper(problem) => problem.diagnostic_message(),
+            Self::DropConversion(problem) => problem.diagnostic_message(),
             Self::DropIndex(problem) => problem.diagnostic_message(),
             Self::DropSchema(problem) => problem.diagnostic_message(),
             Self::DropProcedureDependency => "cannot drop procedure because other objects depend on it".to_owned(),

@@ -1,4 +1,4 @@
-# CREATE CONVERSION
+# CREATE and DROP CONVERSION
 
 ## PostgreSQL
 
@@ -23,9 +23,23 @@ name follows the search path. `ALTER EXTENSION … DROP CONVERSION` detaches it
 and leaves its name and default slot occupied. Dropping the
 [owning extension](drop-extension.md) removes the conversion and frees its slot.
 
-A schema file containing `DROP CONVERSION` cannot currently be analyzed;
-initialization fails instead of removing the conversion. This limitation is
-tracked in [#2100](https://github.com/kazuk/sql-fun/issues/2100).
+## DROP CONVERSION
+
+A schema file or extension script can remove a conversion by its qualified
+name or by the first match on the search path.
+
+```sql
+DROP CONVERSION IF EXISTS public.koi8_to_windows;
+```
+
+Removal frees the name and, for a default conversion, the schema's default
+slot for that encoding pair. Later statements can reuse both. If the
+conversion is absent, `IF EXISTS` leaves the catalog unchanged. Without it,
+analysis reports a missing target.
+
+`RESTRICT` and `CASCADE` both remove an ordinary conversion. To drop a
+conversion that belongs to another extension, detach it with
+`ALTER EXTENSION … DROP CONVERSION` first.
 
 ## Callback analysis
 

@@ -192,6 +192,10 @@ SOURCE_WITNESS = {
         "OwnershipLookup": 8,
         "ownership_target": 2
     },
+    "sql-fun-sqlast/src/sem/drop_conversion.rs": {
+        "OwnershipLookup": 4,
+        "ownership_target": 1
+    },
     "sql-fun-sqlast/src/sem/drop_foreign_data_wrapper.rs": {
         "OwnershipLookup": 2,
         "ownership_target": 1
@@ -241,8 +245,11 @@ SOURCE_WITNESS = {
         "OwnershipLookup": 10
     },
     "sql-fun-sqlast/src/sem/extension_membership.rs": {
-        "OwnershipLookup": 42,
+        "OwnershipLookup": 43,
         "ownership_target": 1
+    },
+    "sql-fun-sqlast/src/catalog_objects/conversion.rs": {
+        "OwnershipLookup": 7
     },
     "sql-fun-sqlast/src/sem/ownership/ddl.rs": {
         "OwnershipLookup": 30,

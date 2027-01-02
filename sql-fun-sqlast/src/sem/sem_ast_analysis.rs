@@ -14,13 +14,13 @@ use crate::{
         CreateSequence, CreateTable, CreateTableAs, CreateTextSearchConfiguration,
         CreateTextSearchDictionary, CreateTextSearchParser, CreateTextSearchTemplate,
         CreateTransform, CreateTrigger, CreateView, DeleteStatement, DropCast, DropCollation,
-        DropExtension, DropForeignDataWrapper, DropFunction, DropIndex, DropOperator,
-        DropOperatorClass, DropOperatorFamily, DropProcedure, DropRule, DropSchema, DropSequence,
-        DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
-        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
-        ParameterConstraints, ProcedureCall, RelationAlteration, RenameSchema,
-        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, TablespaceChange,
-        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
+        DropConversion, DropExtension, DropForeignDataWrapper, DropFunction, DropIndex,
+        DropOperator, DropOperatorClass, DropOperatorFamily, DropProcedure, DropRule, DropSchema,
+        DropSequence, DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation,
+        EventTriggerChange, ExtensionMembershipChange, InsertStatement, MergeStatement,
+        ObjectPrivilegeChange, ParameterConstraints, ProcedureCall, RelationAlteration,
+        RenameSchema, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
+        TablespaceChange, UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -87,6 +87,9 @@ impl SemAst {
             )),
             AstStatementNode::DropOperator(ast) => DropOperator::analyze(ast, context)
                 .map(|statement| Self::DropOperator(Box::new(statement))),
+            AstStatementNode::DropConversion(ast) => {
+                DropConversion::analyze(ast, context).map(Self::DropConversion)
+            }
             AstStatementNode::CreateConversion(ast) => CreateConversion::analyze(ast, context)
                 .map(|statement| Self::CreateConversion(Box::new(statement))),
             AstStatementNode::CreateTextSearchTemplate(ast) => {
@@ -444,6 +447,9 @@ impl SemAst {
                 RelationAlteration::from_ast_and_apply(statement, context)
             }
             AstStatementNode::Domain(domain) => CreateDomain::from_ast_and_apply(domain, context),
+            AstStatementNode::DropConversion(ast) => {
+                DropConversion::analyze_and_apply(ast, context)
+            }
             AstStatementNode::CreateConversion(ast) => {
                 CreateConversion::analyze_and_apply(ast, context)
             }

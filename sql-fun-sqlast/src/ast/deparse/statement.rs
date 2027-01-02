@@ -53,6 +53,7 @@ impl SqlEmit for StatementNode {
             Self::EnumType(v) => v.emit(writer),
             Self::CreateOperator(operator) => operator.emit(writer),
             Self::CreateConversion(value) => value.emit(writer),
+            Self::DropConversion(value) => value.emit(writer),
             Self::CreateTextSearchTemplate(_) => writer.unsupported("CREATE TEXT SEARCH TEMPLATE"),
             Self::CreateTextSearchParser(_) => writer.unsupported("CREATE TEXT SEARCH PARSER"),
             Self::CreateCollation(..) => writer.unsupported("CREATE COLLATION"),

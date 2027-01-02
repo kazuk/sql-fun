@@ -9,14 +9,15 @@ use crate::{
         CallKind, Case, CaseArm, Cast, CastTarget, Change as EventTriggerChange, Collate, Comment,
         CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
         DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropCollation,
-        DropExtension, DropForeignDataWrapper, DropFunction, DropIndex, DropMaterializedView,
-        DropProcedure, DropRule, DropSchema, DropSequence, DropTable, DropTrigger, DropType,
-        DropView, EnumType, EventTrigger, Expr, Extension, ExtensionMembership, ForeignDataWrapper,
-        ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument,
-        Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr,
-        OperatorKind, Order, Parameter, ProcedureChange, Query, RenameSchema, Role, RoleMembership,
-        Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
-        TableConstraint, TablespaceStatement, TransformTarget, TruthTest, TryCollectFromWithTokens,
+        DropConversion, DropExtension, DropForeignDataWrapper, DropFunction, DropIndex,
+        DropMaterializedView, DropProcedure, DropRule, DropSchema, DropSequence, DropTable,
+        DropTrigger, DropType, DropView, EnumType, EventTrigger, Expr, Extension,
+        ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert,
+        Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind,
+        ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
+        ProcedureChange, Query, RenameSchema, Role, RoleMembership, Sequence, Slice, SqlValue,
+        StatementNode, Subquery, SubqueryKind, SyntaxOption, Table, TableConstraint,
+        TablespaceStatement, TransformTarget, TruthTest, TryCollectFromWithTokens,
         TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
         VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_aggregate::CreateAggregate,
@@ -1263,6 +1264,9 @@ impl StatementNode {
             Some(syn::ObjectType::ObjectSchema) => {
                 Ok(Self::drop_schema(DropSchema::try_from(drop)?))
             }
+            Some(syn::ObjectType::ObjectConversion) => {
+                DropConversion::try_from(drop).map(Self::DropConversion)
+            }
             Some(syn::ObjectType::ObjectCollation) => {
                 Ok(Self::drop_collation(DropCollation::try_from(drop)?))
             }
@@ -1934,6 +1938,22 @@ impl TryFrom<&syn::DropStmt> for DropIndex {
         })
     }
 }
+impl TryFrom<&syn::DropStmt> for DropConversion {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::DropStmt) -> Result<Self, AnalysisError> {
+        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
+        let [object] = objects.as_slice() else {
+            return AnalysisError::raise_unexpected_input("DROP CONVERSION target count");
+        };
+        Ok(Self {
+            name: Name::try_from(object.as_list().get_items())?,
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
+
 impl TryFrom<&syn::DropStmt> for DropForeignDataWrapper {
     type Error = AnalysisError;
 

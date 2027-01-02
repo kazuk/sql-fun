@@ -129,7 +129,7 @@ drop-type-extension	project	drop-type-extension.sql	5	17,18,19
 alter-schema	project	alter-schema.sql	12	17,18,19
 drop-schema	project	drop-schema.sql	6	17,18,19
 drop-extension	project	drop-extension.sql	10	17,18,19
-conversions	project	conversions.sql	10	17,18,19
+conversions	project	conversions.sql	16	17,18,19
 collation-ddl	project	collation-ddl.sql	4	17,18,19
 drop-extension-collation	project	drop-extension-collation.sql	2	17,18,19
 drop-extension-access-methods	project	drop-extension-access-methods.sql	10	17,18,19

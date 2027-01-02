@@ -5,7 +5,7 @@ use crate::{
     names::FullName as NamesFullName,
     sem::{AnalysisError, OwnerSpecification, OwnershipIdentity, SemanticVisitor, TypeReference},
 };
-use ::sql_fun_core::analysis_problem::PrivilegeProblem;
+use ::sql_fun_core::analysis_problem::{OwnershipIdentity as DiagnosticIdentity, PrivilegeProblem};
 
 /// Completed target lookup for an ALTER OWNER statement.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -14,6 +14,8 @@ pub enum OwnershipLookup {
     Resolved(OwnershipIdentity),
     /// No definition matches the supplied identity/signature.
     NotFound(OwnershipIdentity),
+    /// A missing target whose qualification exceeds the catalog name structure.
+    MissingQualifiedName(Vec<String>),
     /// An omitted signature identifies multiple definitions.
     Ambiguous(Vec<OwnershipIdentity>),
     /// The target kind is incompatible with the existing definition.
@@ -23,7 +25,10 @@ pub enum OwnershipLookup {
 }
 impl OwnershipLookup {
     pub(crate) const fn is_missing(&self) -> bool {
-        matches!(self, Self::NotFound(_) | Self::ArgumentTypeNotFound(_))
+        matches!(
+            self,
+            Self::NotFound(_) | Self::MissingQualifiedName(_) | Self::ArgumentTypeNotFound(_)
+        )
     }
 
     pub(crate) fn resolved(identity: &OwnershipIdentity) -> Self {
@@ -64,6 +69,9 @@ impl OwnershipLookup {
             Self::NotFound(identity) => {
                 PrivilegeProblem::MissingTarget(identity.diagnostic(context))
             }
+            Self::MissingQualifiedName(parts) => PrivilegeProblem::MissingTarget(
+                DiagnosticIdentity::new(&Self::qualified_name(parts)),
+            ),
             Self::Ambiguous(identities) => PrivilegeProblem::AmbiguousTarget(
                 identities.iter().map(|id| id.diagnostic(context)).collect(),
             ),
@@ -77,6 +85,14 @@ impl OwnershipLookup {
         })
     }
 
+    fn qualified_name(parts: &[String]) -> String {
+        parts
+            .iter()
+            .map(|part| NamesFullName::from_local_name(part).to_string())
+            .collect::<Vec<_>>()
+            .join(".")
+    }
+
     pub(crate) fn diagnostic_message(&self, context: &impl ParseContext) -> String {
         let present =
             |id: &OwnershipIdentity| id.display(context).expect("current ownership target");
@@ -84,6 +100,12 @@ impl OwnershipLookup {
             Self::Resolved(identity) => format!("resolved ownership target: {}", present(identity)),
             Self::NotFound(identity) => {
                 format!("ownership target does not exist: {}", present(identity))
+            }
+            Self::MissingQualifiedName(parts) => {
+                format!(
+                    "ownership target does not exist: {}",
+                    Self::qualified_name(parts)
+                )
             }
             Self::InvalidKind(identity) => {
                 format!(
@@ -163,10 +185,15 @@ impl OwnershipLookup {
         }
     }
     /// Stable outcome classification, independent of diagnostic wording.
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the diagnostic reference checker reads one variant per arm"
+    )]
     pub const fn code(&self) -> &'static str {
         match self {
             Self::Resolved(_) => "resolved",
             Self::NotFound(_) => "ownership_target_not_found",
+            Self::MissingQualifiedName(_) => "ownership_target_not_found",
             Self::Ambiguous(_) => "ownership_target_ambiguous",
             Self::InvalidKind(_) => "ownership_invalid_target_kind",
             Self::ArgumentTypeNotFound(_) => "ownership_argument_type_not_found",

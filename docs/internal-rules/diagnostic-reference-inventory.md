@@ -239,6 +239,13 @@ emission effect before updating the witness. Do not mechanically regenerate it
 to make an unexplained failure pass. Formatting and ordinary unrelated source
 edits do not require witness updates.
 
+`DROP CONVERSION` reports an ownership diagnostic only when a conversion name
+is missing and `IF EXISTS` is omitted. The conversion catalog constructs
+resolved and missing outcomes for drops and extension membership. Conversion
+membership retains rejected identifier components for the existing missing
+target diagnostic. Invalid qualification and blocked removal in
+`DROP CONVERSION` use their own diagnostic codes.
+
 The #2034 extension membership refactor extracts eight resolution methods whose
 return types add eight `OwnershipLookup` uses. It preserves the existing producer
 branches and diagnostic classifications.

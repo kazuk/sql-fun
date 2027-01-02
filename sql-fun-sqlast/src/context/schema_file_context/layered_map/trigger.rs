@@ -135,7 +135,7 @@ impl IdentifiedDefinition<String> for TriggerBinding {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct TriggerCatalog(LayeredCatalogMap<String, TriggerBinding>);
+pub(crate) struct TriggerCatalog(LayeredCatalogMap<String, TriggerBinding>);
 
 impl TriggerCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {

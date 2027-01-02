@@ -2,12 +2,13 @@
 
 use crate::{
     ast::Dialect,
-    context::{
-        MutSourcePathWithSpan, ParseContext, SchemaFileContext, TableInfoWrite, TypeInfoWrite,
-    },
-    names::{FullName, SchemaName},
+    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    names::FullName,
     sem::{AnalysisError, DeclarationCollation, SemAst, TypeDefinition, TypeReference, WithTypmod},
-    test_helpers::{collate, conflict_masters::Masters, schema_layer, source_span},
+    test_helpers::{
+        collate, conflict_masters::Masters, schema_layer, set_search_path as configure_search_path,
+        source_span,
+    },
 };
 
 pub(crate) fn context(fact: Option<bool>) -> SchemaFileContext {
@@ -25,7 +26,7 @@ pub(crate) fn context(fact: Option<bool>) -> SchemaFileContext {
             Some(true),
         ),
     );
-    base.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut base, &["public"]);
     let mut context = schema_layer(
         std::path::Path::new("declaration-collation.sql"),
         &base.freeze(),
@@ -35,10 +36,10 @@ pub(crate) fn context(fact: Option<bool>) -> SchemaFileContext {
 }
 
 impl SemAst {
-    pub(crate) fn apply_declaration(
+    pub(crate) fn apply_declaration<C: ParseContext>(
         &self,
-        mut context: SchemaFileContext,
-    ) -> Result<SchemaFileContext, AnalysisError> {
+        mut context: C,
+    ) -> Result<C, AnalysisError> {
         match self {
             Self::CreateTable(table) => {
                 if let Some(creation) = table.prepare_creation(&mut context)? {

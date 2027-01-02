@@ -1,4 +1,3 @@
-use crate::context::IndexInfoWrite;
 #[cfg(feature = "sqlite")]
 use crate::{
     context::SchemaFileContext, names::ColumnName, names::FullName, names::TableName,
@@ -16,5 +15,5 @@ pub(crate) fn sqlite_drop_index_context() -> Result<SchemaFileContext, AnalysisE
         &TableName::from(FullName::with_schema("main", "t")),
         &columns,
     );
-    context.apply_create_index(&index)
+    index.analyze_generated_and_apply(context)
 }

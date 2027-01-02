@@ -696,10 +696,12 @@ mod target_tests {
     use crate::{
         CacheContext,
         ast::Dialect,
-        context::{IndexInfoWrite, ParseContext},
         names::{FullName, SchemaName, TableName},
         sem::{AnalyzeTarget, CreateIndex, IndexElementCollection, SemAst, SqliteMaintenance},
-        test_helpers::{TestParseContext, public_analysis_statement as statement},
+        test_helpers::{
+            TestParseContext, public_analysis_statement as statement,
+            set_search_path as configure_search_path,
+        },
     };
 
     #[test]
@@ -707,14 +709,14 @@ mod target_tests {
         let mut context = TestParseContext::default().with_dialect(Dialect::sqlite());
         let database = SchemaName::from("Aux");
         context.setup_sqlite_attachment(database.clone());
-        context.set_search_path(&[SchemaName::from("main"), database.clone()]);
+        configure_search_path(&mut context, &["main", database.as_str()]);
         let name = FullName::with_schema("Aux", "Names");
         let index = CreateIndex::new(
             &name,
             &TableName::from(FullName::with_schema("Aux", "t")),
             &IndexElementCollection::default(),
         );
-        context = context.apply_create_index(&index)?;
+        context = index.analyze_generated_and_apply(context)?;
         let mut cache = CacheContext::new();
 
         let result = SemAst::from_ast(

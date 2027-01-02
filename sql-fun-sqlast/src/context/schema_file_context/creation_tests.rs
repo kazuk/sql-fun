@@ -2,8 +2,8 @@
 
 use crate::{
     context::{
-        FunctionInfoRead, ObjectInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        FunctionInfoRead, ObjectInfoRead, OwnershipInfoRead, ParseContext, SearchPathWrite,
+        TableInfoRead, TypeInfoRead, ViewInfoRead,
     },
     names::{ColumnName, FullName},
     sem::Kind,

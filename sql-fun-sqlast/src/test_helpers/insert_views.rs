@@ -1,14 +1,17 @@
 use crate::{
     ast::{CreateTableMode, Dialect},
     catalog_objects::View,
-    context::{GetSourcePathWithSpan, ParseContext, TableInfoRead},
-    names::{ColumnName, FullName, SchemaName, TableName},
+    context::GetSourcePathWithSpan,
+    names::{ColumnName, FullName, TableName},
     parse_statements,
     sem::{
         AnalysisError, CreateTable, CreateView, InsertArbiter, InsertInferenceModifiers, SemAst,
         ViewInsertSupport,
     },
-    test_helpers::{TestParseContext, create_cache_context, insert::catalog},
+    test_helpers::{
+        TestParseContext, create_cache_context, insert::catalog,
+        set_search_path as configure_search_path,
+    },
 };
 
 #[cfg(feature = "sqlite")]
@@ -46,6 +49,7 @@ pub(crate) fn analyze(
     };
     let support = if sql.contains("/* identity */") {
         let definition = context
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema(
                 "public",
                 "identity_items",
@@ -80,6 +84,7 @@ pub(crate) fn analyze(
     // A later same-named table must not hide the earlier view.
     let later_name = FullName::with_schema("later", "writable_items");
     let original = context
+        .as_catalog()
         .get_table(&TableName::from(FullName::with_schema("public", "items")))
         .unwrap();
     let columns = original
@@ -95,7 +100,7 @@ pub(crate) fn analyze(
         GetSourcePathWithSpan::get_source_path_with_span(original),
     );
     context.set_get_table_impl_result(&later_name, &Some(later_table));
-    context.set_search_path(&[SchemaName::from("public"), SchemaName::from("later")]);
+    configure_search_path(&mut context, &["public", "later"]);
     if sql.contains("ON CONFLICT(id)") && dialect == Dialect::postgres() {
         context.expect_conflict_target(&TableName::from(FullName::with_schema("public", "items")));
         context.expect_conflict_modifiers(

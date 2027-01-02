@@ -60,8 +60,6 @@ pub(crate) use self::operator_info::OperatorIdentities;
 pub(crate) use self::schema_file_context::layered_map::{
     EventTriggerCatalog, RuleCatalog, TransformCatalog, TriggerCatalog,
 };
-#[doc(hidden)]
-pub use self::table_info::FrozenPendingSqliteForeignKeys;
 pub(crate) use self::{
     schema_file_context::layered_map::{
         fdw::WrapperCatalog, server::ServerCatalog, user_mapping::MappingCatalog,
@@ -70,6 +68,7 @@ pub(crate) use self::{
         expand_operator_search_path, expand_relation_search_path, expand_type_search_path,
         operator_search_keys, search_schemas,
     },
+    table_info::FrozenPendingSqliteForeignKeys,
 };
 
 pub use self::{
@@ -109,7 +108,7 @@ pub use self::{
     rule_info::{RuleInfoRead, RuleInfoWrite},
     schema_file_context::SchemaFileContext,
     schema_info::{SchemaInfoRead, SchemaInfoWrite, SchemaMember},
-    search_path::{SearchPathRead, expand_search_path_inst},
+    search_path::{SearchPathRead, SearchPathWrite, expand_search_path_inst},
     sequence_info::{SequenceInfoRead, SequenceInfoWrite},
     source::{
         DefaultSourceAccessService, GetSourcePathWithSpan, GetSourcePathWithSpanOpt,
@@ -169,8 +168,7 @@ use crate::{
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisState, CursorInfo, InputTypeConstraint, Kind, ParameterConstraints,
-        ParameterResolution, SearchPathAssignment, SearchPathValue, SelectStatement, SemScalarExpr,
-        VariableSet, problem::CreationProblem,
+        ParameterResolution, SelectStatement, SemScalarExpr, VariableSet, problem::CreationProblem,
     },
 };
 
@@ -206,6 +204,7 @@ pub trait ParseContext:
     + ViewInfoWrite
     + FunctionInfoWrite
     + BaseParseContext
+    + SearchPathWrite
     + LanguageInfoWrite
     + SchemaInfoWrite
     + ObjectInfoWrite
@@ -224,22 +223,6 @@ pub trait ParseContext:
 where
     Self: Sized,
 {
-    /// Set the explicitly selected search path for subsequent analysis.
-    fn set_search_path(&mut self, path: &[SchemaName]);
-
-    /// Apply a SQL search path assignment to subsequent statements in the current context.
-    fn apply_search_path_assignment(mut self, assignment: &SearchPathAssignment) -> Self {
-        if !assignment.is_local()
-            && let SearchPathValue::Names(names) = assignment.value()
-            && !names.iter().any(|name| name == "$user")
-        {
-            // Each argument is one name, even when it contains commas.
-            let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
-            self.set_search_path(&path);
-        }
-        self
-    }
-
     /// Immutable project lint declarations supplied for this analysis.
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations;
 

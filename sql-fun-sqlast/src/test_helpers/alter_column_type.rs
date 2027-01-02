@@ -4,9 +4,12 @@ use crate::{
     ast::Dialect,
     catalog_objects::Cast,
     context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
-    names::{ColumnName, FullName, SchemaName},
+    names::{ColumnName, FullName},
     sem::{AnalysisError, CastContext, ColumnDefinition, PgBuiltInType, TypeDefinition},
-    test_helpers::{TestParseContext, conflict_masters::Masters, schema_creation, source_span},
+    test_helpers::{
+        TestParseContext, conflict_masters::Masters, schema_creation,
+        set_search_path as configure_search_path, source_span,
+    },
 };
 
 pub(crate) fn context() -> SchemaFileContext {
@@ -22,7 +25,7 @@ fn base() -> TestParseContext {
     let mut context = TestParseContext::default()
         .with_metadata(&metadata)
         .with_dialect(Dialect::postgres());
-    context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+    configure_search_path(&mut context, &["public", "pg_catalog"]);
     context.set_source_path_with_span(&source_span());
     for ty in [
         PgBuiltInType::int4(),

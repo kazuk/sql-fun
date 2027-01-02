@@ -405,7 +405,6 @@ impl AlterColumnType {
 mod analysis_tests {
     use crate::{
         ast::Dialect,
-        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         sem::{AlterTable, PgBuiltInType},
         test_helpers,
@@ -507,6 +506,7 @@ mod analysis_tests {
         }
         let table = pair
             .context()
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         assert_eq!(

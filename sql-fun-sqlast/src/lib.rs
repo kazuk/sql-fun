@@ -363,36 +363,51 @@ impl PostgresDialect {
         kind: SnapshotKind<'_>,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
-        let mut context = if matches!(kind, SnapshotKind::SharedProject(_)) {
-            let mut project = SchemaFileContext::new(
+        let mut context = match &kind {
+            SnapshotKind::SharedProject(_) => {
+                let search_path = args
+                    .postgres_search_path(metadata)
+                    .map_err(AnalysisError::from)?;
+                let path: Vec<_> = search_path
+                    .iter()
+                    .map(|name| names::SchemaName::from(name))
+                    .collect();
+                let mut project = SchemaFileContext::new_with_search_path(
+                    dump_file,
+                    input_context,
+                    args,
+                    input_context.catalog().metadata(),
+                    &path,
+                );
+                project.set_project_metadata(metadata);
+                project
+            }
+            SnapshotKind::Builtin => SchemaFileContext::new_with_search_path(
                 dump_file,
                 input_context,
                 args,
-                input_context.catalog().metadata(),
-            );
-            project.set_project_metadata(metadata);
-            let search_path = args
-                .postgres_search_path(metadata)
-                .map_err(AnalysisError::from)?;
-            let path: Vec<_> = search_path
-                .iter()
-                .map(|name| names::SchemaName::from(name))
-                .collect();
-            project.set_search_path(&path);
-            project
-        } else {
-            SchemaFileContext::new(dump_file, input_context, args, metadata)
+                metadata,
+                &[names::SchemaName::from("pg_catalog")],
+            ),
+            SnapshotKind::Extension(extension) => SchemaFileContext::new_with_search_path(
+                dump_file,
+                input_context,
+                args,
+                metadata,
+                extension.search_path,
+            ),
+            SnapshotKind::Project(_) => {
+                SchemaFileContext::new(dump_file, input_context, args, metadata)
+            }
         };
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
         match kind {
             SnapshotKind::Builtin => {
                 context.enter_builtin_snapshot();
-                context.set_search_path(&[names::SchemaName::from("pg_catalog")]);
             }
             SnapshotKind::Extension(extension) => {
                 context.enter_extension_script(extension.name, extension.schema);
                 context.register_extension_requirements(extension.name, extension.requires)?;
-                context.set_search_path(extension.search_path);
             }
             SnapshotKind::Project(configuration) | SnapshotKind::SharedProject(configuration) => {
                 if let Some(configuration) = configuration {

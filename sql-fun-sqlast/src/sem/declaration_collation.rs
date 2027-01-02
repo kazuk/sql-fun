@@ -117,10 +117,9 @@ impl DeclarationCollation {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ast::Dialect, context::TableInfoRead, sem::PgBuiltInType};
+    use crate::{ast::Dialect, sem::PgBuiltInType};
 
     use crate::{
-        context::TypeInfoRead,
         names::{FullName, TableName},
         sem::{
             CatalogNameLookup, TypeDefinition, TypeReference,
@@ -220,7 +219,7 @@ mod tests {
         let pair = apply_ownership_sql(context(fact), sql)?;
         let name = FullName::with_schema("public", "rejected");
         assert_eq!(
-            pair.context().get_type_impl(&name).is_some(),
+            pair.context().as_catalog().get_type_impl(&name).is_some(),
             fact == Some(true)
         );
         assert_eq!(
@@ -239,6 +238,7 @@ mod tests {
         )?;
         assert!(
             pair.context()
+                .as_catalog()
                 .get_table(&TableName::from(FullName::with_schema("public", "later")))
                 .is_some()
         );
@@ -253,6 +253,7 @@ mod tests {
         let pair = apply_ownership_sql(context(Some(true)), sql)?;
         assert!(
             pair.context()
+                .as_catalog()
                 .get_type_impl(&FullName::with_schema("public", "rejected"))
                 .is_none()
         );
@@ -279,6 +280,7 @@ mod tests {
         );
         let table = pair
             .context()
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         assert!(table.get_column_at(0).is_some());
@@ -301,6 +303,7 @@ mod tests {
         assert!(applied.problems().is_empty());
         assert!(
             applied
+                .as_catalog()
                 .get_type_impl(&FullName::with_schema("public", "rejected"))
                 .is_none()
         );
@@ -327,6 +330,7 @@ mod tests {
         let pair = CreateCompositeType::from_ast_and_apply(&syntax, context(Some(false)))?;
         assert!(
             pair.context()
+                .as_catalog()
                 .get_type_impl(&FullName::with_schema("public", "rejected"))
                 .is_none()
         );
@@ -355,6 +359,7 @@ mod tests {
         );
         assert!(
             pair.context()
+                .as_catalog()
                 .get_type_impl(&FullName::with_schema("public", "accepted"))
                 .is_some()
         );
@@ -399,6 +404,7 @@ mod tests {
         assert!(validation.lookup().unwrap().is_missing());
         assert!(
             pair.context()
+                .as_catalog()
                 .get_type_impl(&FullName::with_schema("public", "rejected"))
                 .is_none()
         );

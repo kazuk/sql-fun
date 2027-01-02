@@ -780,11 +780,13 @@ impl MembershipExpr {
 #[cfg(test)]
 mod membership_visit_tests {
     use crate::{
-        context::ParseContext,
-        names::{OperatorName, SchemaName},
+        names::OperatorName,
         sem::{AnalysisError, OperatorIdentity, SemScalarExpr, SemanticVisitor},
         test_helpers,
-        test_helpers::{heavy, membership_expression as expression, query_in_context},
+        test_helpers::{
+            heavy, membership_expression as expression, query_in_context,
+            set_search_path as configure_search_path,
+        },
     };
 
     #[derive(Default)]
@@ -811,14 +813,14 @@ mod membership_visit_tests {
     fn membership_visits_written_inputs_once_and_keeps_selected_operators() -> testresult::TestResult
     {
         let mut context = test_helpers::schema_creation_child(heavy::selected_root()?);
-        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        configure_search_path(&mut context, &["public", "pg_catalog"]);
         let context = test_helpers::apply(
             context,
             "CREATE OPERATOR public.= (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4eq);",
         )?;
         let (query, mut context) = query_in_context("SELECT 1 IN (SELECT 2)", context)?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
-        context.set_search_path(&[SchemaName::from("pg_catalog")]);
+        configure_search_path(&mut context, &["pg_catalog"]);
         let mut references = References::default();
         expression(&query)
             .as_membership()

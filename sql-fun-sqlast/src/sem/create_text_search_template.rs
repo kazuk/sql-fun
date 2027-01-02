@@ -222,17 +222,19 @@ impl CreateTextSearchTemplate {
 #[cfg(test)]
 mod test_catalog_application {
     use crate::{
-        context::{ParseContext, TextSearchTemplateInfoRead},
+        context::ParseContext,
         names::FullName,
         sem::{SemAst, TextSearchTemplateFailure, TypeReference},
         test_helpers,
-        test_helpers::{TestParseContext, apply_ownership_sql, search_path},
+        test_helpers::{
+            TestParseContext, apply_ownership_sql, set_search_path as configure_search_path,
+        },
     };
 
     #[test]
     fn retains_last_binding_in_frozen_layers() -> testresult::TestResult {
         let mut inventory = TestParseContext::default();
-        inventory.set_search_path(&search_path(&["public"]));
+        configure_search_path(&mut inventory, &["public"]);
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
         inventory.setup_type(TypeReference::from_master_type_name("int4"));
         let context = test_helpers::apply(
@@ -252,7 +254,7 @@ mod test_catalog_application {
 
         let name = FullName::with_schema("public", "demo");
         let parent = context.freeze();
-        let entry = parent.text_search_template(&name).unwrap();
+        let entry = parent.catalog().text_search_template(&name).unwrap();
         assert!(entry.init().is_none());
         assert_eq!(entry.lexize(), &FullName::with_schema("public", "Second"));
 
@@ -312,9 +314,18 @@ mod test_catalog_application {
         );
         let child = bad_return.into_context();
         assert_eq!(child.problems().len(), 3);
-        assert!(child.text_search_template(&invalid_name).is_none());
+        assert!(
+            child
+                .as_catalog()
+                .text_search_template(&invalid_name)
+                .is_none()
+        );
         assert_eq!(
-            child.text_search_template(&name).unwrap().lexize(),
+            child
+                .as_catalog()
+                .text_search_template(&name)
+                .unwrap()
+                .lexize(),
             entry.lexize()
         );
         Ok(())

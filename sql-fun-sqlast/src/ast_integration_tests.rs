@@ -1996,18 +1996,19 @@ mod test_parameter_analysis_lifecycle {
         sem::{SemAst, inference_runs as parameter_resolution_inference_runs},
         test_helpers::{
             create_cache_context, public_analysis_analyze as analyze,
-            public_analysis_context as context, schema_layer, source_span,
+            public_analysis_context as context, schema_layer,
+            set_search_path as configure_search_path, source_span,
         },
     };
 
     #[test]
     fn schema_loading_skips_parameter_inference() {
-        use crate::{context::MutSourcePathWithSpan, names::SchemaName};
+        use crate::context::MutSourcePathWithSpan;
         let mut cache_context = create_cache_context();
         let before = parameter_resolution_inference_runs();
         let mut context = schema_layer(std::path::Path::new("schema.sql"), &context().freeze());
         context.set_source_path_with_span(&source_span());
-        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        configure_search_path(&mut context, &["public", "pg_catalog"]);
         let statements = parse_statements(
             "create table t (n int4 default 1); create view v as select n from t group by n having true window w as (order by n) order by n limit 1 offset 0;",
             Dialect::postgres(),

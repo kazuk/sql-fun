@@ -2,6 +2,7 @@ use crate::{
     ast::Dialect,
     context::{CatalogMetadataRead, ObjectInfoRead},
     names::{FullName, OperatorName, SchemaName},
+    sem::{SearchPathAssignment, SearchPathValue},
 };
 
 /// search path
@@ -15,6 +16,25 @@ pub trait SearchPathRead: CatalogMetadataRead {
     ///
     /// returns first item of current search path
     fn get_default_schema(&self) -> Option<SchemaName>;
+}
+
+/// Updates the active search path for subsequent statements.
+pub trait SearchPathWrite: SearchPathRead + Sized {
+    /// Set the explicitly selected search path for subsequent analysis.
+    fn set_search_path(&mut self, path: &[SchemaName]);
+
+    /// Apply a SQL search path assignment to subsequent statements in the current context.
+    fn apply_search_path_assignment(mut self, assignment: &SearchPathAssignment) -> Self {
+        if !assignment.is_local()
+            && let SearchPathValue::Names(names) = assignment.value()
+            && !names.iter().any(|name| name == "$user")
+        {
+            // Each argument is one name, even when it contains commas.
+            let path: Vec<_> = names.iter().map(|name| SchemaName::from(name)).collect();
+            self.set_search_path(&path);
+        }
+        self
+    }
 }
 
 /// Look up an unqualified routine name in its effective search path.

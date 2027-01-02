@@ -83,7 +83,7 @@ mod test_operator_family_removal {
         ast::ObjectKind,
         context::{
             ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, MutSourcePathWithSpan,
-            OperatorFamilyInfoRead, OperatorInfoRead, ParseContext,
+            OperatorFamilyInfoRead, OperatorInfoRead, ParseContext, SearchPathWrite,
             dependency::{
                 DependencyIdentity, DependencyInfoRead, DependencyKind, OperatorFamilySortIdentity,
             },

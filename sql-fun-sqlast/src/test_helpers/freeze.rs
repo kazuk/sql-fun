@@ -1,18 +1,18 @@
 use crate::{
     ast::CreateTableMode,
     context::{FrozenBaseContext, ParseContext, SchemaFileContext, SourceAccessService},
-    names::{ColumnName, FullName, SchemaName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, ColumnDefinition, Constraint, CreateTable, PgBuiltInType,
         PrimaryKeyConstraint,
     },
-    test_helpers::{TestParseContext, source_span},
+    test_helpers::{TestParseContext, set_search_path as configure_search_path, source_span},
 };
 use std::rc::{Rc, Weak};
 
 pub(crate) fn empty_base() -> FrozenBaseContext {
     let mut context = TestParseContext::default();
-    context.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut context, &["public"]);
     context.freeze()
 }
 

@@ -339,7 +339,7 @@ impl ResultColumnCollection {
 mod test_preserves_result_bindings_and_metadata {
 
     use crate::{
-        ast::Dialect, context::TableInfoRead, names::ColumnName, sem::PgBuiltInType,
+        ast::Dialect, names::ColumnName, sem::PgBuiltInType,
         test_helpers::delete_analyze as analyze,
     };
 
@@ -373,6 +373,7 @@ mod test_preserves_result_bindings_and_metadata {
         );
         assert!(
             context
+                .as_catalog()
                 .get_table(&crate::names::TableName::from(
                     crate::names::FullName::from_local_name("items")
                 ))

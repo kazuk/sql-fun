@@ -274,20 +274,21 @@ impl QueryOrder {
 #[cfg(test)]
 mod ordering_operator_tests {
     use crate::{
-        context::ParseContext,
         sem::QueryNameResolution,
-        test_helpers::{addition_context, operator_names_analyze as analyze},
+        test_helpers::{
+            addition_context, operator_names_analyze as analyze,
+            set_search_path as configure_search_path,
+        },
     };
 
     #[test]
     fn ordering_does_not_retry_with_a_binary_compatible_overload() -> testresult::TestResult {
         use crate::{
-            names::SchemaName,
             test_helpers,
             test_helpers::{heavy, query_in_context},
         };
         let mut context = test_helpers::schema_creation_child(heavy::selected_root()?);
-        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        configure_search_path(&mut context, &["public", "pg_catalog"]);
         let context = test_helpers::apply(context,
             "CREATE FUNCTION public.before_key(varchar,varchar) RETURNS bool LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR public.< (LEFTARG=varchar, RIGHTARG=varchar, FUNCTION=public.before_key);")?;

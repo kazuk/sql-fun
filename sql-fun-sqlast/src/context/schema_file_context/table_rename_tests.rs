@@ -4,8 +4,8 @@
 use crate::names::FullName as NamesFullName;
 use crate::{
     context::{
-        GetSourcePathWithSpan, ObjectInfoRead, ParseContext, TableInfoRead, TypeInfoRead,
-        dependency::DependencyInfoRead,
+        GetSourcePathWithSpan, ObjectInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
+        TypeInfoRead, dependency::DependencyInfoRead,
     },
     names::SchemaName,
     sem::{ColumnConstraint, QueryMetadata, SemAst, TypeReference},

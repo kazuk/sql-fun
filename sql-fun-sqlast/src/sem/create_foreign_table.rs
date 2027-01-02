@@ -535,11 +535,7 @@ fn validate_generated_columns<C: ParseContext>(
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{
-            ForeignServerInfoRead, ForeignTableInfoRead, SequenceInfoRead, TableInfoRead,
-            TypeInfoRead,
-            dependency::{DependencyIdentity, DependencyInfoRead},
-        },
+        context::dependency::DependencyIdentity,
         names::{ColumnName, FullName},
         test_helpers,
         test_helpers::{apply_ownership_sql, ownership_context, schema_postgres},
@@ -563,6 +559,7 @@ mod tests {
         let row = InheritedRow::resolve(ast.extras(), false, &[], &mut context)?;
         assert!(row.relation().valid());
         let parent = context
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("public", "p"))
             .unwrap();
         assert_eq!(
@@ -575,6 +572,7 @@ mod tests {
         assert_eq!(row.relation().bound_values().count(), 1);
         assert!(
             context
+                .as_catalog()
                 .foreign_table(&FullName::with_schema("public", "f"))
                 .is_none()
         );
@@ -606,7 +604,12 @@ mod tests {
         let table = statement.analyzed_definition().unwrap();
         assert_eq!(
             table.server().unwrap(),
-            result.context().foreign_server("srv").unwrap().id()
+            result
+                .context()
+                .as_catalog()
+                .foreign_server("srv")
+                .unwrap()
+                .id()
         );
         assert_eq!(
             table.columns().names(),
@@ -637,15 +640,17 @@ mod tests {
             [false, false, true, false, true]
         );
         let catalog = result.context();
-        assert!(catalog.foreign_table(table.name()).is_none());
-        assert!(catalog.get_type_impl(table.name()).is_none());
+        assert!(catalog.as_catalog().foreign_table(table.name()).is_none());
+        assert!(catalog.as_catalog().get_type_impl(table.name()).is_none());
         assert!(
             catalog
+                .as_catalog()
                 .get_sequence_impl(&FullName::with_schema("public", "f_id_seq"))
                 .is_none()
         );
         assert!(
             catalog
+                .as_catalog()
                 .dependency_targets(&DependencyIdentity::ForeignTable(table.id()))
                 .is_empty()
         );
@@ -673,7 +678,13 @@ mod tests {
         };
         assert!(!check.can_apply());
         assert!(check.expression().get_type().is_some());
-        assert!(result.context().foreign_table(table.name()).is_none());
+        assert!(
+            result
+                .context()
+                .as_catalog()
+                .foreign_table(table.name())
+                .is_none()
+        );
         Ok(())
     }
 
@@ -686,15 +697,18 @@ CREATE TABLE original(i integer NOT NULL, g integer GENERATED ALWAYS AS (i) STOR
 CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_col integer) SERVER srv;
 ",test_helpers::column_attributes_context("18"))?;
         let original = context
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("public", "original"))
             .unwrap();
         let table = context
+            .as_catalog()
             .foreign_table(&FullName::with_schema("public", "copied"))
             .unwrap();
         let source = DependencyIdentity::Table(original.id());
         assert_eq!(table.like_sources(), std::slice::from_ref(&source));
         assert!(
             !context
+                .as_catalog()
                 .dependency_targets(&DependencyIdentity::ForeignTable(table.id()))
                 .contains(&source)
         );
@@ -729,14 +743,15 @@ CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_c
         }
         assert_eq!(context.problems().len(), 1);
         let rejected = FullName::with_schema("public", "broken");
-        assert!(context.foreign_table(&rejected).is_none());
-        assert!(context.get_type_impl(&rejected).is_none());
+        assert!(context.as_catalog().foreign_table(&rejected).is_none());
+        assert!(context.as_catalog().get_type_impl(&rejected).is_none());
         let table = context
+            .as_catalog()
             .foreign_table(&FullName::with_schema("public", "f"))
             .unwrap();
         assert_eq!(
             table.server().unwrap(),
-            context.foreign_server("srv").unwrap().id()
+            context.as_catalog().foreign_server("srv").unwrap().id()
         );
         assert_eq!(table.columns().names(), [ColumnName::from("i")]);
         Ok(())
@@ -1002,7 +1017,6 @@ impl ForeignColumnOptions {
 #[cfg(test)]
 mod test_column_options_keep_order_across_rename_and_removal {
     use crate::{
-        context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
         test_helpers::foreign_schema,
     };
@@ -1019,7 +1033,7 @@ mod test_column_options_keep_order_across_rename_and_removal {
              ALTER FOREIGN TABLE f DROP COLUMN z;",
         )?;
         let key = FullName::with_schema("public", "f");
-        let table = context.foreign_table(&key).unwrap();
+        let table = context.as_catalog().foreign_table(&key).unwrap();
         assert_eq!(
             table
                 .column_option_names()

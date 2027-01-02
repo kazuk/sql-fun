@@ -1,5 +1,3 @@
-#[cfg(test)]
-use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
         AccessMethod, EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence,
@@ -132,11 +130,6 @@ impl FrozenBaseContext {
     /// Project a type reference to its nominal name in this frozen catalog.
     pub fn type_reference_name<'a>(&'a self, reference: &'a TypeReference) -> Option<&'a FullName> {
         reference.name_in_catalog(self)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn cast_declaration_layer(&self) -> CastDeclarationLayer<'_> {
-        CastDeclarationLayer::new(self)
     }
 
     // Freezing ends analysis and seals its results together with the parameter
@@ -389,17 +382,13 @@ macro_rules! forward_catalog_reads {
             }
 
 
-            fn routine_binding(&self, access: crate::context::CatalogLayerAccess, key: &crate::context::RoutineKey) -> Option<&crate::context::RoutineEntry> {
+            fn routine_binding(&self, access: crate::context::CatalogLayerAccess, key: &crate::context::RoutineKey) -> Option<Option<&crate::context::RoutineEntry>> {
                 self.$catalog().routine_binding(access, key)
             }
 
 
             fn routine_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::RoutineId) -> Option<&crate::context::RoutineKey> {
                 self.$catalog().routine_key(access, id)
-            }
-
-            fn has_routine_binding(&self, access: crate::context::CatalogLayerAccess, key: &crate::context::RoutineKey) -> bool {
-                self.$catalog().has_routine_binding(access, key)
             }
 
             fn routine_candidates(&self, access: crate::context::CatalogLayerAccess, name: &crate::names::FullName) -> Option<crate::context::RoutineCandidates<'_>> {
@@ -1218,9 +1207,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().large_object_binding(access, key)
             }
 
-            fn large_object_key(&self, access: crate::context::CatalogLayerAccess, id: u32) -> Option<&u32> {
-                self.$catalog().large_object_key(access, id)
-            }
 
 }
 

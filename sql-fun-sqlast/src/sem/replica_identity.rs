@@ -366,7 +366,6 @@ impl ReplicaIdentityChange {
 mod tests {
     use crate::{
         ast::ReplicaIdentity as AstReplicaIdentity,
-        context::{IndexInfoRead, TableInfoRead},
         names::FullName,
         sem::{
             Kind, ReplicaIdentity, ReplicaIdentityChange, ReplicaIdentityOutcome,
@@ -388,12 +387,13 @@ mod tests {
         ] {
             context = test_helpers::column_attributes_apply(context, sql)?.into_context();
         }
-        let table = context.get_table(&name).unwrap();
+        let table = context.as_catalog().get_table(&name).unwrap();
         for (index, expected) in [
             ("eligible", None),
             ("nullable", Some(ReplicaIdentityProblem::nullable_key())),
         ] {
             let index = context
+                .as_catalog()
                 .get_index(&FullName::with_schema("public", index))
                 .unwrap();
             assert_eq!(
@@ -414,7 +414,7 @@ mod tests {
     fn analysis_retains_missing_index_without_an_applicable_change() -> testresult::TestResult {
         let context = test_helpers::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
         let name = test_helpers::table_name();
-        let table = context.get_table(&name).unwrap().clone();
+        let table = context.as_catalog().get_table(&name).unwrap().clone();
         let change = ReplicaIdentityChange::analyze_action(
             &AstReplicaIdentity::new("i", "missing"),
             name.full_name(),

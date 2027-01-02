@@ -45,11 +45,11 @@ use crate::{
         ForeignTableInfoRead, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
         GetSourcePathWithSpanOpt, IndexInfoRead, MappingCatalog, MutSourcePathWithSpan,
         OperatorInfoRead, OperatorRegistration, OwnershipCatalog, ParameterTypeHints, ParseContext,
-        ParserCatalog, RoutineId, RuleCatalog, SchemaMember, SearchPathRead, SequenceInfoRead,
-        SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead, TableInfoWrite,
-        TransformCatalog, TransformationInfoWrite, TriggerCatalog, TriggerInventoryMember,
-        TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
-        WrapperCatalog,
+        ParserCatalog, RoutineId, RuleCatalog, SchemaMember, SearchPathRead, SearchPathWrite,
+        SequenceInfoRead, SequenceInfoWrite, ServerCatalog, SourceAccessService, TableInfoRead,
+        TableInfoWrite, TransformCatalog, TransformationInfoWrite, TriggerCatalog,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
+        ViewInfoWrite, WrapperCatalog,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyLayer,
             DependencyRegistration,
@@ -63,22 +63,22 @@ use crate::{
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropForeignDataWrapper, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence,
-        DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignActions, ForeignServerDefinition, ForeignTableDefinition,
-        ForeignTableId, FromClause, FunctionOverloadCollection, FunctionParam, IndexId,
-        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyId, OperatorFamilyKey, OperatorIdentity, OperatorKind,
-        OverloadVariant, OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints,
-        RenameSchema, Role, RuleEvent, RuleIdentity, SamplingMethodLookup, SemAst, SemScalarExpr,
-        SequenceId, SourcePathWithSpan, TableAlterRequest, TableId, TablespaceChange,
-        TextSearchConfigurationDefinition, TextSearchConfigurationId,
-        TextSearchDictionaryDefinition, TextSearchDictionaryId, TextSearchParserDefinition,
-        TextSearchParserId, TextSearchTemplateDefinition, TextSearchTemplateId,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeDefinition, TypeReference,
-        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewMergeSupport, ViewUpdateSupport, WithClause, expand_search_path_inst,
-        model_definitions,
+        DropExtension, DropForeignDataWrapper, DropIndex, DropOperatorClass, DropOperatorFamily,
+        DropSchema, DropSequence, DropTable, DropType, DropView, EventTriggerChange,
+        EventTriggerDefinition, ExtensionMembershipChange, ForeignActions, ForeignServerDefinition,
+        ForeignTableDefinition, ForeignTableId, FromClause, FunctionOverloadCollection,
+        FunctionParam, IndexId, InsertArbiter, InsertInferenceModifiers, Kind,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyId,
+        OperatorFamilyKey, OperatorIdentity, OperatorKind, OverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, RenameSchema, Role, RuleEvent, RuleIdentity,
+        SamplingMethodLookup, SemAst, SemScalarExpr, SequenceId, SourcePathWithSpan,
+        TableAlterRequest, TableId, TablespaceChange, TextSearchConfigurationDefinition,
+        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchDictionaryId,
+        TextSearchParserDefinition, TextSearchParserId, TextSearchTemplateDefinition,
+        TextSearchTemplateId, TransformDefinition, TransformIdentity, TriggerIdentity,
+        TypeDefinition, TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport, WithClause,
+        expand_search_path_inst, model_definitions,
     },
     test_helpers::{ast_query, source_span},
 };
@@ -795,16 +795,12 @@ impl<Constraints: std::fmt::Debug> FunctionInfoRead for TestContext<Constraints>
         &self,
         _access: CatalogLayerAccess,
         _key: &RoutineKey,
-    ) -> Option<&RoutineEntry> {
+    ) -> Option<Option<&RoutineEntry>> {
         None
     }
 
     fn routine_key(&self, _access: CatalogLayerAccess, _id: RoutineId) -> Option<&RoutineKey> {
         None
-    }
-
-    fn has_routine_binding(&self, _access: CatalogLayerAccess, _key: &RoutineKey) -> bool {
-        false
     }
 
     fn routine_candidates(
@@ -1775,11 +1771,13 @@ impl crate::context::LanguageInfoWrite for TestParseContext {
     fn publish_language_definition(&mut self, _: &LanguageDefinition, _: bool) {}
 }
 
-impl ParseContext for TestParseContext {
+impl SearchPathWrite for TestParseContext {
     fn set_search_path(&mut self, search_path: &[SchemaName]) {
         self.search_path = search_path.to_vec();
     }
+}
 
+impl ParseContext for TestParseContext {
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
         &self.lint_configuration
     }
@@ -1915,7 +1913,7 @@ impl ParseContext for TestParseContext {
 #[cfg(test)]
 mod test_search_path {
     use crate::{
-        context::{ParseContext, SearchPathRead},
+        context::{SearchPathRead, SearchPathWrite},
         names::SchemaName,
         test_helpers::test_parse_context::TestParseContext,
     };
@@ -2318,10 +2316,6 @@ impl<Constraints> crate::context::LargeObjectInfoRead for TestContext<Constraint
         _access: CatalogLayerAccess,
         _key: &u32,
     ) -> Option<&LargeObject> {
-        None
-    }
-
-    fn large_object_key(&self, _access: CatalogLayerAccess, _id: u32) -> Option<&u32> {
         None
     }
 }

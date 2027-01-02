@@ -188,7 +188,7 @@ fn relation_name_at(
 #[cfg(test)]
 mod base_parse_context_tests {
     use crate::{
-        context::{OperatorInfoRead, ParseContext, TypeInfoRead},
+        context::{OperatorInfoRead, SearchPathWrite, TypeInfoRead},
         sem::{OperatorKind, PgBuiltInType},
         test_helpers::record,
     };

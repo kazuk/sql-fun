@@ -419,7 +419,7 @@ impl AlterTable {
 
 #[cfg(test)]
 mod analysis_only_tests {
-    use crate::{ast::Dialect, context::TableInfoRead, sem::AlterTable, test_helpers};
+    use crate::{ast::Dialect, sem::AlterTable, test_helpers};
 
     #[rstest::rstest]
     #[case::applicable("ALTER TABLE t ALTER COLUMN a SET NOT NULL", true)]
@@ -442,6 +442,7 @@ mod analysis_only_tests {
         );
         let table = result
             .context()
+            .as_catalog()
             .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(

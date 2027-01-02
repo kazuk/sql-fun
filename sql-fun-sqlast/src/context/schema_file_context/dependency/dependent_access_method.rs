@@ -60,7 +60,8 @@ mod test_access_method_removal {
         ast::ObjectKind,
         context::{
             AccessMethodInfoRead, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
-            ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, TableInfoRead, ViewInfoRead,
+            ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, SearchPathWrite, TableInfoRead,
+            ViewInfoRead,
             dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{FullName, SchemaName},

@@ -2,10 +2,7 @@
 
 use crate::{
     ast::Dialect,
-    context::{
-        GetSourcePathWithSpan, GetSourcePathWithSpanOpt, IndexInfoRead, ParseContext,
-        TableInfoRead, ViewInfoRead,
-    },
+    context::{GetSourcePathWithSpan, GetSourcePathWithSpanOpt, ParseContext},
     names::{ColumnName, TableName},
     sem::{
         AlterTable, ColumnDropOutcome, DropDependencyDecision, DropDependencyKind, DropKnowledgeGap,
@@ -62,8 +59,8 @@ fn outcomes_preserve_input_catalog(
     );
     let name = TableName::from(test_helpers::name("t"));
     for table in [
-        result.context().get_table(&name).unwrap(),
-        frozen.get_table(&name).unwrap(),
+        result.context().as_catalog().get_table(&name).unwrap(),
+        frozen.catalog().get_table(&name).unwrap(),
     ] {
         assert!(table.has_column(&ColumnName::from("a")));
         assert!(table.has_column(&ColumnName::from("b")));
@@ -101,6 +98,7 @@ fn repeated_drops_use_private_staged_columns(
     assert!(
         result
             .context()
+            .as_catalog()
             .get_table(&TableName::from(test_helpers::name("t")))
             .unwrap()
             .has_column(&ColumnName::from("a"))
@@ -137,12 +135,14 @@ fn retained_view_dependencies_do_not_publish_cascades(
     assert!(
         result
             .context()
+            .as_catalog()
             .get_view_impl(&test_helpers::name("v"))
             .is_some()
     );
     assert!(
         result
             .context()
+            .as_catalog()
             .get_view_impl(&test_helpers::name("unrelated"))
             .is_some()
     );
@@ -182,6 +182,7 @@ fn local_keys_indexes_and_cross_table_foreign_keys_have_distinct_decisions()
     assert!(
         result
             .context()
+            .as_catalog()
             .get_index_impl(&test_helpers::name("ix"))
             .is_some()
     );
@@ -210,6 +211,7 @@ fn quoted_names_retain_bindings_and_original_definition() -> testresult::TestRes
     assert!(
         result
             .context()
+            .as_catalog()
             .get_table(change.table())
             .unwrap()
             .has_column(&ColumnName::from("A"))
@@ -242,6 +244,7 @@ fn attribute_combinations_analyze_without_publication(
     assert_eq!(
         result
             .context()
+            .as_catalog()
             .get_table(&TableName::from(test_helpers::name("t")))
             .unwrap()
             .get_column_def(&ColumnName::from("b"))
@@ -292,6 +295,7 @@ fn sqlite_semantics_match_embedded_oracle(
     assert!(
         result
             .context()
+            .as_catalog()
             .get_table(change.table())
             .unwrap()
             .has_column(&ColumnName::from("a"))
@@ -299,6 +303,7 @@ fn sqlite_semantics_match_embedded_oracle(
     assert!(
         result
             .context()
+            .as_catalog()
             .get_table(change.table())
             .unwrap()
             .alter_statements()
@@ -370,10 +375,7 @@ fn unbound_generation_expression_is_an_explicit_knowledge_gap() -> testresult::T
 #[test]
 fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
     use crate::{
-        context::{
-            AlterTableApplicationError, TableInfoRead, TableInfoWrite,
-            dependency::{DependencyIdentity, DependencyInfoRead},
-        },
+        context::{AlterTableApplicationError, TableInfoWrite, dependency::DependencyIdentity},
         names::FullName,
     };
 
@@ -383,8 +385,16 @@ fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
     let context = test_helpers::sqlite_drop_index_context()?;
     let table_name = FullName::with_schema("main", "t");
     let index_name = FullName::with_schema("main", "ix");
-    let table = context.get_table_impl(&table_name).unwrap().id();
-    let index = context.get_index_impl(&index_name).unwrap().id();
+    let table = context
+        .as_catalog()
+        .get_table_impl(&table_name)
+        .unwrap()
+        .id();
+    let index = context
+        .as_catalog()
+        .get_index_impl(&index_name)
+        .unwrap()
+        .id();
     let identity = DependencyIdentity::Index(index);
     let target = DependencyIdentity::TableColumn(table, ColumnName::from("a"));
     let statement =
@@ -402,17 +412,26 @@ fn sqlite_index_metadata_prevents_removal() -> testresult::TestResult {
     ));
     assert!(
         context
+            .as_catalog()
             .get_table_impl(&table_name)
             .unwrap()
             .has_column(&ColumnName::from("a"))
     );
-    assert_eq!(context.get_index_impl(&index_name).unwrap().id(), index);
     assert_eq!(
-        context.dependency_targets(&identity),
+        context
+            .as_catalog()
+            .get_index_impl(&index_name)
+            .unwrap()
+            .id(),
+        index
+    );
+    assert_eq!(
+        context.as_catalog().dependency_targets(&identity),
         std::slice::from_ref(&target)
     );
     assert!(
         context
+            .as_catalog()
             .registered_dependents(&target)
             .iter()
             .any(|edge| edge.dependent() == &identity)
@@ -448,6 +467,7 @@ fn earlier_cascade_decisions_retire_shared_dependencies_for_later_drops() -> tes
     assert!(
         result
             .context()
+            .as_catalog()
             .get_table(&TableName::from(test_helpers::name("child")))
             .unwrap()
             .foreign_keys()
@@ -488,6 +508,7 @@ fn generated_dependencies_use_supplied_bindings(
     assert!(
         result
             .context()
+            .as_catalog()
             .get_table(change.table())
             .unwrap()
             .has_column(&ColumnName::from("g"))
@@ -564,12 +585,14 @@ fn using_key_dependencies_preserve_bound_column_identity(
     assert!(
         result
             .context()
+            .as_catalog()
             .get_view_impl(&test_helpers::name("v"))
             .is_some()
     );
     assert!(
         result
             .context()
+            .as_catalog()
             .get_table(change.table())
             .unwrap()
             .has_column(&ColumnName::from("a"))

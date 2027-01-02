@@ -73,7 +73,7 @@ impl IdentifiedDefinition<String> for OperatorFamilyBinding {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct OperatorFamilyCatalog(LayeredCatalogMap<String, OperatorFamilyBinding>);
+pub(crate) struct OperatorFamilyCatalog(LayeredCatalogMap<String, OperatorFamilyBinding>);
 
 impl OperatorFamilyCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -163,11 +163,14 @@ impl OperatorFamilyCatalog {
 }
 
 impl OperatorFamilyCatalog {
-    pub(crate) fn operator_family_binding(&self, key: &String) -> Option<&OperatorFamilyBinding> {
+    pub(in crate::context) fn operator_family_binding(
+        &self,
+        key: &String,
+    ) -> Option<&OperatorFamilyBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn operator_family_key(&self, id: OperatorFamilyId) -> Option<&String> {
+    pub(in crate::context) fn operator_family_key(&self, id: OperatorFamilyId) -> Option<&String> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

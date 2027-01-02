@@ -83,7 +83,7 @@ mod test_mapping_key {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct MappingCatalog(LayeredCatalogMap<String, UserMapping>);
+pub(crate) struct MappingCatalog(LayeredCatalogMap<String, UserMapping>);
 
 impl MappingCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {

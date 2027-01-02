@@ -35,7 +35,7 @@ impl IdentifiedDefinition<FullName> for CollationBinding {
 }
 
 #[derive(Clone, Debug)]
-pub struct CollationCatalog(LayeredCatalogMap<FullName, CollationBinding>);
+pub(crate) struct CollationCatalog(LayeredCatalogMap<FullName, CollationBinding>);
 
 impl CollationCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -491,11 +491,14 @@ mod schema_rename_integration {
 }
 
 impl CollationCatalog {
-    pub(crate) fn collation_binding(&self, key: &FullName) -> Option<&CollationBinding> {
+    pub(in crate::context) fn collation_binding(
+        &self,
+        key: &FullName,
+    ) -> Option<&CollationBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn collation_key(&self, id: CollationId) -> Option<&FullName> {
+    pub(in crate::context) fn collation_key(&self, id: CollationId) -> Option<&FullName> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

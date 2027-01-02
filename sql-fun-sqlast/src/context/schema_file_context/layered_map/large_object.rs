@@ -21,15 +21,16 @@ impl Definition<u32> for LargeObject {
 impl IdentifiedDefinition<u32> for LargeObject {
     type Id = u32;
     fn identity(&self) -> u32 {
-        self.oid()
+        *self.oid()
     }
     fn inherited_key(base: &FrozenBaseContext, id: u32) -> Option<&u32> {
-        base.large_object_key(CatalogLayerAccess(()), id)
+        base.large_object_binding(CatalogLayerAccess(()), &id)
+            .map(Self::oid)
     }
 }
 
 #[derive(Clone, Debug)]
-pub struct LargeObjectCatalog(LayeredCatalogMap<u32, LargeObject>);
+pub(crate) struct LargeObjectCatalog(LayeredCatalogMap<u32, LargeObject>);
 
 impl LargeObjectCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -43,7 +44,7 @@ impl LargeObjectCatalog {
     }
 
     pub(in crate::context) fn append(&mut self, update: &LargeObject) {
-        let oid = update.oid();
+        let oid = *update.oid();
         if let Some(Slot::Live(local)) = self.0.slots.get_mut(&oid.to_string()) {
             local.append_privileges(update);
             return;
@@ -118,22 +119,11 @@ mod test_large_object_catalog {
                     .large_object_binding(CatalogLayerAccess(()), &9)
                     .is_none()
             );
-            assert!(layer.large_object_key(CatalogLayerAccess(()), 9).is_none());
             for oid in [7, 8] {
-                let key = layer
-                    .large_object_key(CatalogLayerAccess(()), oid)
-                    .expect("bound OID");
                 let record = layer
-                    .large_object_binding(CatalogLayerAccess(()), key)
+                    .large_object_binding(CatalogLayerAccess(()), &oid)
                     .expect("live OID");
-                assert_eq!(*key, oid);
-                assert_eq!(record.oid(), oid);
-                assert!(std::ptr::eq(
-                    record,
-                    layer
-                        .large_object_binding(CatalogLayerAccess(()), &oid)
-                        .expect("live OID"),
-                ));
+                assert_eq!(record.oid(), &oid);
             }
         }
         Ok(())
@@ -141,11 +131,7 @@ mod test_large_object_catalog {
 }
 
 impl LargeObjectCatalog {
-    pub(crate) fn large_object_binding(&self, key: &u32) -> Option<&LargeObject> {
+    pub(in crate::context) fn large_object_binding(&self, key: &u32) -> Option<&LargeObject> {
         self.0.get(key)
-    }
-
-    pub(crate) fn large_object_key(&self, id: u32) -> Option<&u32> {
-        self.0.by_id(id).map(|(key, _)| key)
     }
 }

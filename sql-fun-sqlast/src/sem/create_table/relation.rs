@@ -805,7 +805,6 @@ impl Relation {
 #[cfg(test)]
 mod typed_column_tests {
     use crate::{
-        context::{TableInfoRead, TypeInfoRead},
         names::{ColumnName, FullName, TableName},
         sem::TypeReference,
         test_helpers,
@@ -829,11 +828,12 @@ mod typed_column_tests {
             }
             assert!(dump.problems().is_empty(), "{:?}", dump.problems());
             let table = dump
+                .as_catalog()
                 .get_table(&TableName::from(FullName::with_schema("public", "items")))
                 .unwrap();
             assert_eq!(table.of_type().is_some(), attached);
             let a = table.get_column_def(&ColumnName::from("a")).unwrap();
-            assert!(dump.same_catalog_type(
+            assert!(dump.as_catalog().same_catalog_type(
                 a.get_type().unwrap(),
                 &TypeReference::from_master_type_name("varchar")
             ));
@@ -2189,7 +2189,7 @@ fn same_attribute(
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ParseContext, TableInfoRead},
+        context::ParseContext,
         names::FullName,
         sem::{RangeComponent, TablePartitionBound},
         test_helpers,
@@ -2206,8 +2206,8 @@ mod tests {
         .freeze();
         let p = test_helpers::name("p");
         let c = test_helpers::name("c");
-        let parent = DependencyIdentity::Table(frozen.get_table_impl(&p).unwrap().id());
-        let child = DependencyIdentity::Table(frozen.get_table_impl(&c).unwrap().id());
+        let parent = DependencyIdentity::Table(frozen.catalog().get_table_impl(&p).unwrap().id());
+        let child = DependencyIdentity::Table(frozen.catalog().get_table_impl(&c).unwrap().id());
         let mut context = test_helpers::child(&frozen);
         for sql in [
             "ALTER TABLE p RENAME TO renamed",
@@ -2216,14 +2216,19 @@ mod tests {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         assert!(!context.problems().is_empty());
-        assert!(context.inheritance_children(&child).is_empty());
+        assert!(context.as_catalog().inheritance_children(&child).is_empty());
         assert_eq!(
-            context.inheritance_children(&parent),
+            context.as_catalog().inheritance_children(&parent),
             std::slice::from_ref(&child)
         );
         let context = apply_ownership_sql(context, "DROP TABLE c")?.into_context();
-        assert!(context.inheritance_children(&parent).is_empty());
-        assert_eq!(frozen.inheritance_children(&parent), [child]);
+        assert!(
+            context
+                .as_catalog()
+                .inheritance_children(&parent)
+                .is_empty()
+        );
+        assert_eq!(frozen.catalog().inheritance_children(&parent), [child]);
         Ok(())
     }
 
@@ -2239,7 +2244,11 @@ mod tests {
             "CREATE UNLOGGED TABLE c() INHERITS(p) WITH (fillfactor=80) TABLESPACE data",
         )?;
         let name = test_helpers::name("c");
-        let child = pair.context().get_table_impl(&name).expect("child");
+        let child = pair
+            .context()
+            .as_catalog()
+            .get_table_impl(&name)
+            .expect("child");
         assert!(child.is_unlogged());
         assert_eq!(child.tablespace(), Some("data"));
         assert_eq!(child.storage_parameters()[0].value(), Some("80"));
@@ -2250,7 +2259,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [Some(child.id())]
         );
-        assert!(frozen.get_table_impl(&name).is_none());
+        assert!(frozen.catalog().get_table_impl(&name).is_none());
         Ok(())
     }
 
@@ -2301,7 +2310,10 @@ mod tests {
             );
             context = pair.into_context();
             assert!(
-                context.get_table_impl(&test_helpers::name("bad")).is_none(),
+                context
+                    .as_catalog()
+                    .get_table_impl(&test_helpers::name("bad"))
+                    .is_none(),
                 "{sql}"
             );
         }
@@ -2321,6 +2333,7 @@ mod tests {
         )?;
         let child = pair
             .context()
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("public", "c"))
             .expect("partition");
         let Some(TablePartitionBound::Range(lower, upper)) = child.partition_bound() else {
@@ -2339,6 +2352,7 @@ mod tests {
         assert!(
             rejected
                 .context()
+                .as_catalog()
                 .get_table_impl(&FullName::with_schema("public", "bad"))
                 .is_none()
         );

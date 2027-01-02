@@ -470,7 +470,7 @@ impl CreateIndex {
 mod test_analyze_index_stmt {
     use crate::{
         ast::{Dialect, StatementNode},
-        context::{IndexInfoRead, IndexInfoWrite, ParseContext},
+        context::{IndexInfoWrite, ParseContext},
         names::{ColumnName, FullName},
         sem::{
             ColumnReferenceExpr, SemAst,
@@ -479,7 +479,8 @@ mod test_analyze_index_stmt {
         test_helpers,
         test_helpers::{
             TestParseContext, merge_views_column_definition as column_definition,
-            public_analysis_statement as statement, source_span, test_context,
+            public_analysis_statement as statement, set_search_path as configure_search_path,
+            source_span, test_context,
         },
     };
 
@@ -548,13 +549,18 @@ mod test_analyze_index_stmt {
         .into_context();
         let renamed = test_helpers::name("projection_key");
         let original = test_helpers::name("projection_id");
-        assert!(context.get_index_impl(&original).is_none());
-        let index = context.get_index_impl(&renamed).expect("renamed index");
+        assert!(context.as_catalog().get_index_impl(&original).is_none());
+        let index = context
+            .as_catalog()
+            .get_index_impl(&renamed)
+            .expect("renamed index");
         assert_eq!(
             index.target().current_name(&context),
             Some(&test_helpers::name("projection"))
         );
-        let indexes = context.indexes_for_relation(index.target().current_name(&context).unwrap());
+        let indexes = context
+            .as_catalog()
+            .indexes_for_relation(index.target().current_name(&context).unwrap());
         assert_eq!(indexes.len(), 1);
         assert_eq!(indexes[0].name(), &renamed);
         assert!(index.is_unique());
@@ -563,7 +569,7 @@ mod test_analyze_index_stmt {
             [&ColumnName::from("id")]
         );
         assert!(!index.has_expression_keys());
-        assert!(frozen.get_index_impl(&original).is_some());
+        assert!(frozen.catalog().get_index_impl(&original).is_some());
         Ok(())
     }
 
@@ -578,18 +584,24 @@ mod test_analyze_index_stmt {
             "CREATE INDEX parent_id ON public.parent (id)",
         ])?;
         let parent = context
+            .as_catalog()
             .get_index_impl(&test_helpers::name("parent_id"))
             .expect("explicit parent index");
         assert!(parent.target().is_partitioned());
         let independent = test_helpers::name("independent");
-        assert!(context.indexes_for_relation(&independent).is_empty());
+        assert!(
+            context
+                .as_catalog()
+                .indexes_for_relation(&independent)
+                .is_empty()
+        );
 
         let context = apply_ownership_sql(
             context,
             "CREATE INDEX independent_id ON public.independent (id)",
         )?
         .into_context();
-        let indexes = context.indexes_for_relation(&independent);
+        let indexes = context.as_catalog().indexes_for_relation(&independent);
         assert_eq!(indexes.len(), 1);
         assert_eq!(
             indexes[0].target().current_name(&context),
@@ -601,13 +613,13 @@ mod test_analyze_index_stmt {
 
     #[test]
     fn ineligible_target_shadows_later_table() -> testresult::TestResult {
-        use crate::{names::SchemaName, sem::Kind, test_helpers::apply_ownership_sql};
+        use crate::{sem::Kind, test_helpers::apply_ownership_sql};
 
         let mut context = test_helpers::schema(&[
             "CREATE TABLE public.items(id integer)",
             "CREATE VIEW earlier.items AS SELECT id FROM public.items",
         ])?;
-        context.set_search_path(&[SchemaName::from("earlier"), SchemaName::from("public")]);
+        configure_search_path(&mut context, &["earlier", "public"]);
         let (statement, context) =
             apply_ownership_sql(context, "CREATE INDEX items_id ON items (id)")?.into_parts();
         let SemAst::CreateIndex(index) = statement else {
@@ -619,13 +631,14 @@ mod test_analyze_index_stmt {
             Some(&FullName::with_schema("earlier", "items"))
         );
         assert!(!index.is_applicable());
-        assert!(context.get_index_impl(index.name()).is_none());
+        assert!(context.as_catalog().get_index_impl(index.name()).is_none());
         assert_eq!(context.problems()[0].code(), "index_invalid_create_target");
 
         let context = apply_ownership_sql(context, "CREATE INDEX items_id ON public.items (id)")?
             .into_context();
         assert!(
             context
+                .as_catalog()
                 .get_index_impl(&test_helpers::name("items_id"))
                 .is_some()
         );
@@ -652,7 +665,7 @@ mod test_analyze_index_stmt {
 
         assert!(!index.is_applicable());
         let context = context.apply_create_index(&index)?;
-        assert!(context.get_index_impl(index.name()).is_none());
+        assert!(context.as_catalog().get_index_impl(index.name()).is_none());
         assert!(context.problems().is_empty());
         assert!(matches!(
             &index.include_columns.0[0].element,
@@ -668,7 +681,7 @@ mod test_analyze_index_stmt {
             panic!("expected index syntax");
         };
         let (_, context) = CreateIndex::from_ast_and_apply(syntax, context)?.into_parts();
-        assert!(context.get_index_impl(index.name()).is_some());
+        assert!(context.as_catalog().get_index_impl(index.name()).is_some());
         Ok(())
     }
     #[test]
@@ -686,7 +699,7 @@ mod test_analyze_index_stmt {
             panic!("expected retained index");
         };
         assert!(!index.is_applicable());
-        assert!(context.get_index_impl(index.name()).is_none());
+        assert!(context.as_catalog().get_index_impl(index.name()).is_none());
         assert_eq!(context.problems()[0].code(), "query_predicate_type");
         Ok(())
     }

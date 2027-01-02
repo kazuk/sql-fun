@@ -288,11 +288,14 @@ impl OperatorClassCatalog {
 }
 
 impl OperatorClassCatalog {
-    pub(crate) fn operator_class_binding(&self, key: &String) -> Option<&OperatorClassBinding> {
+    pub(in crate::context) fn operator_class_binding(
+        &self,
+        key: &String,
+    ) -> Option<&OperatorClassBinding> {
         self.map.get(key)
     }
 
-    pub(crate) fn operator_class_key(&self, id: OperatorClassId) -> Option<&String> {
+    pub(in crate::context) fn operator_class_key(&self, id: OperatorClassId) -> Option<&String> {
         self.map.by_id(id).map(|(key, _)| key)
     }
 }

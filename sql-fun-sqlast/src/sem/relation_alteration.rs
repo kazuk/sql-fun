@@ -241,7 +241,6 @@ impl<'a> TableAlterRequest<'a> {
 mod scheduled_table_tests {
     use crate::{
         ast::Dialect,
-        context::TableInfoRead,
         names::ColumnName,
         sem::{AlterTable, PgBuiltInType},
         test_helpers,
@@ -276,6 +275,7 @@ mod scheduled_table_tests {
         assert_eq!(result.context().problems()[0].code(), "query_analysis");
         let table = result
             .context()
+            .as_catalog()
             .get_table(&test_helpers::table_name())
             .unwrap();
         assert!(table.storage_parameters().is_empty());
@@ -305,6 +305,7 @@ mod scheduled_table_tests {
         assert_eq!(rejected.context().problems()[0].code(), "query_analysis");
         let table = rejected
             .context()
+            .as_catalog()
             .get_table(&test_helpers::table_name())
             .unwrap();
         assert!(!table.has_column(&ColumnName::from("b")));
@@ -315,6 +316,7 @@ mod scheduled_table_tests {
         )?;
         let table = accepted
             .context()
+            .as_catalog()
             .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(table.access_method(), Some("am2"));
@@ -334,6 +336,7 @@ mod scheduled_table_tests {
         )?;
         let table = result
             .context()
+            .as_catalog()
             .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(table.access_method(), Some("app_method"));
@@ -344,6 +347,7 @@ mod scheduled_table_tests {
         )?;
         let table = result
             .context()
+            .as_catalog()
             .get_table(&test_helpers::table_name())
             .unwrap();
         assert_eq!(table.access_method(), None);
@@ -364,6 +368,7 @@ mod scheduled_table_tests {
         )?;
         let table = result
             .context()
+            .as_catalog()
             .get_table(&test_helpers::table_name())
             .unwrap();
         assert!(table.is_unlogged());
@@ -389,6 +394,7 @@ mod scheduled_table_tests {
         assert!(
             result
                 .context()
+                .as_catalog()
                 .get_table(&test_helpers::table_name())
                 .unwrap()
                 .is_unlogged()
@@ -400,6 +406,7 @@ mod scheduled_table_tests {
         assert!(
             !result
                 .context()
+                .as_catalog()
                 .get_table(&test_helpers::table_name())
                 .unwrap()
                 .is_unlogged()
@@ -437,6 +444,7 @@ mod scheduled_table_tests {
         assert!(
             result
                 .context()
+                .as_catalog()
                 .get_table(&test_helpers::table_name())
                 .unwrap()
                 .alter_statements()
@@ -984,9 +992,10 @@ mod test_analyze_alter_table_statement {
         };
         assert_eq!(at.commands().len(), 1);
         assert!(at.validate_analysis().is_err());
-        use crate::{context::TableInfoRead, names::FullName};
+        use crate::names::FullName;
         assert!(
-            ctx.get_table_impl(&FullName::with_schema("public", "table1"))
+            ctx.as_catalog()
+                .get_table_impl(&FullName::with_schema("public", "table1"))
                 .unwrap()
                 .alter_statements()
                 .is_empty()
@@ -1252,7 +1261,7 @@ impl RelationAlteration {
 mod test_analyze_type_introducing_rename {
     use crate::{
         ast::StatementNode,
-        context::{ParseContext, TypeInfoRead},
+        context::ParseContext,
         names::FullName,
         sem::{RelationAlteration, SemAst},
         test_helpers,
@@ -1319,6 +1328,7 @@ mod test_analyze_type_introducing_rename {
         assert!(context.problems().is_empty());
         assert!(
             context
+                .as_catalog()
                 .catalog_type_id(&FullName::with_schema("public", "_demo"))
                 .is_some()
         );
@@ -1454,10 +1464,6 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_index_rename {
     use crate::{
-        context::{
-            ForeignTableInfoRead as _, IndexInfoRead as _, ObjectInfoRead as _, TypeInfoRead,
-            ViewInfoRead as _,
-        },
         names::FullName,
         sem::{Kind, ParseContext as _, problem::IndexProblemKind},
         test_helpers,
@@ -1478,28 +1484,32 @@ mod test_index_rename {
             ownership_context(),
         )?;
         let occupied = FullName::with_schema("public", "occupied");
-        let destination_id = context.catalog_type_id(&occupied).unwrap();
+        let destination_id = context.as_catalog().catalog_type_id(&occupied).unwrap();
         for name in ["v", "m", "f"] {
             let original = FullName::with_schema("public", name);
-            let row = context.catalog_type_id(&original).unwrap();
-            let kind = context.object_kind(&original).unwrap();
+            let row = context.as_catalog().catalog_type_id(&original).unwrap();
+            let kind = context.as_catalog().object_kind(&original).unwrap();
             let moved = format!("{name}_moved");
             context = test_helpers::rename_without_delivery(context, name, "occupied", 2)?;
-            assert_eq!(context.catalog_type_id(&occupied), Some(destination_id));
-            assert_eq!(context.object_kind(&original), Some(kind));
-            assert_eq!(context.catalog_type_id(&original), Some(row));
+            assert_eq!(
+                context.as_catalog().catalog_type_id(&occupied),
+                Some(destination_id)
+            );
+            assert_eq!(context.as_catalog().object_kind(&original), Some(kind));
+            assert_eq!(context.as_catalog().catalog_type_id(&original), Some(row));
 
             context = test_helpers::rename_without_delivery(context, name, &moved, 1)?;
             let current = FullName::with_schema("public", &moved);
-            assert_eq!(context.object_kind(&current), Some(kind));
-            assert_eq!(context.catalog_type_id(&current), Some(row));
+            assert_eq!(context.as_catalog().object_kind(&current), Some(kind));
+            assert_eq!(context.as_catalog().catalog_type_id(&current), Some(row));
             context = schema_postgres(
                 &format!("CREATE TABLE {name}(replacement integer)"),
                 context,
             )?;
-            assert_ne!(context.catalog_type_id(&original), Some(row));
+            assert_ne!(context.as_catalog().catalog_type_id(&original), Some(row));
         }
         let index = context
+            .as_catalog()
             .get_index_impl(&FullName::with_schema("public", "attached"))
             .unwrap();
         assert_eq!(
@@ -1515,6 +1525,7 @@ mod test_index_rename {
         )?;
         assert!(
             context
+                .as_catalog()
                 .get_view_impl(&FullName::with_schema("public", "dependent"))
                 .is_none()
         );
@@ -1538,11 +1549,15 @@ mod test_index_rename {
             usize::from(original_kind.is_some())
         );
         assert_eq!(
-            context.object_kind(&FullName::with_schema("public", "items")),
+            context
+                .as_catalog()
+                .object_kind(&FullName::with_schema("public", "items")),
             original_kind
         );
         assert_eq!(
-            context.object_kind(&FullName::with_schema("public", destination)),
+            context
+                .as_catalog()
+                .object_kind(&FullName::with_schema("public", destination)),
             Some(Kind::Table)
         );
         Ok(())
@@ -1580,20 +1595,20 @@ mod test_index_rename {
         );
         let old = FullName::with_schema("public", "items");
         let new = FullName::with_schema("public", "other");
-        assert_eq!(context.object_kind(&old), None);
-        assert_eq!(context.object_kind(&new), Some(kind));
-        assert_eq!(parent.object_kind(&old), Some(kind));
-        assert_eq!(parent.object_kind(&new), None);
+        assert_eq!(context.as_catalog().object_kind(&old), None);
+        assert_eq!(context.as_catalog().object_kind(&new), Some(kind));
+        assert_eq!(parent.catalog().object_kind(&old), Some(kind));
+        assert_eq!(parent.catalog().object_kind(&new), None);
         if matches!(kind, Kind::View | Kind::MaterializedView) {
             assert_eq!(
-                parent.get_view_impl(&old).unwrap().id(),
-                context.get_view_impl(&new).unwrap().id()
+                parent.catalog().get_view_impl(&old).unwrap().id(),
+                context.as_catalog().get_view_impl(&new).unwrap().id()
             );
         }
         if kind == Kind::ForeignTable {
             assert_eq!(
-                parent.foreign_table(&old).unwrap().id(),
-                context.foreign_table(&new).unwrap().id()
+                parent.catalog().foreign_table(&old).unwrap().id(),
+                context.as_catalog().foreign_table(&new).unwrap().id()
             );
         }
         Ok(())
@@ -1694,7 +1709,7 @@ impl RelationAlteration {
 mod sequence_owner_applicability {
     use crate::{
         ast::StatementNode,
-        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite, ViewInfoRead},
+        context::{ParseContext, SequenceInfoWrite},
         names::FullName,
         sem::{RelationAlteration, SemAst},
         test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
@@ -1714,7 +1729,7 @@ mod sequence_owner_applicability {
         }
         assert!(context.problems().is_empty());
         let name = FullName::with_schema("public", "counter");
-        let previous = context.get_sequence_impl(&name).unwrap();
+        let previous = context.as_catalog().get_sequence_impl(&name).unwrap();
         let history = previous.alter_statements().len();
         assert_eq!(previous.owner().unwrap().name(), Some("bob"));
         let StatementNode::AlterRelation(syntax) =
@@ -1739,11 +1754,14 @@ mod sequence_owner_applicability {
         assert!(!statement.can_apply());
 
         let context = context.apply_alter_sequence(&statement)?;
-        let retained = context.get_sequence_impl(&name).unwrap();
+        let retained = context.as_catalog().get_sequence_impl(&name).unwrap();
         assert_eq!(retained.owner().unwrap().name(), Some("bob"));
         assert_eq!(retained.alter_statements().len(), history);
         let id = retained.owning_view_id().expect("owning view");
-        let (owner, _) = ViewInfoRead::get_view_by_id(&context, id).expect("visible owning view");
+        let (owner, _) = context
+            .as_catalog()
+            .get_view_by_id(id)
+            .expect("visible owning view");
         assert_eq!(owner, &FullName::with_schema("public", "v"));
         Ok(())
     }
@@ -1865,7 +1883,6 @@ mod test_table_rename_applicability {
     use crate::{
         ParseContext,
         ast::StatementNode,
-        context::TableInfoRead,
         names::FullName,
         test_helpers,
         test_helpers::{apply_ownership_sql, ownership_context, ownership_statement, schema_layer},
@@ -1896,11 +1913,13 @@ mod test_table_rename_applicability {
         let context = ast.apply_relation_alter(context)?;
         assert!(
             context
+                .as_catalog()
                 .get_table_impl(&FullName::with_schema("public", "before_name"))
                 .is_some()
         );
         assert!(
             context
+                .as_catalog()
                 .get_table_impl(&FullName::with_schema("public", "occupied"))
                 .is_some()
         );
@@ -1975,7 +1994,6 @@ mod test_analyze_sqlite_alter_table_reports_missing_column {
 mod test_column_rename_applicability {
     use crate::{
         ast::StatementNode,
-        context::TableInfoRead,
         test_helpers,
         test_helpers::{name, ownership_statement, schema},
     };
@@ -1999,6 +2017,7 @@ mod test_column_rename_applicability {
         let context = statement.apply_relation_alter(context)?;
         assert_eq!(
             context
+                .as_catalog()
                 .get_table_impl(&name("t"))
                 .unwrap()
                 .alter_statements()
@@ -2063,7 +2082,6 @@ impl RelationAlteration {
 mod test_applicability {
     use crate::{
         ast::StatementNode,
-        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         test_helpers,
         test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
@@ -2099,6 +2117,7 @@ mod test_applicability {
         );
         let context = statement.apply_relation_alter(context)?;
         let table = context
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         let column = table.get_column_def(&ColumnName::from("a")).unwrap();

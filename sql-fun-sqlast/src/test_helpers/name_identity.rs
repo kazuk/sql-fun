@@ -1,14 +1,17 @@
 use crate::{
     ast::{Dialect, StatementNode, TryFromWithTokens},
     context::{BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
-    names::{ColumnName, FullName, SchemaName},
+    names::{ColumnName, FullName},
     sem::{AnalysisError, PgBuiltInType, SemAst},
-    test_helpers::{SynBuilder, TestParseContext, create_cache_context, schema_layer, source_span},
+    test_helpers::{
+        SynBuilder, TestParseContext, create_cache_context, schema_layer,
+        set_search_path as configure_search_path, source_span,
+    },
 };
 
 pub(crate) fn context() -> SchemaFileContext {
     let mut base = TestParseContext::default();
-    base.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut base, &["public"]);
     base.setup_type(PgBuiltInType::int4());
     let mut context = schema_layer(std::path::Path::new("names.sql"), &base.freeze());
     context.set_source_path_with_span(&source_span());

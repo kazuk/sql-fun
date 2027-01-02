@@ -289,10 +289,9 @@ impl ProcedureCall {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::ParseContext,
         sem::{ProcedureBinding, SemAst},
         test_helpers,
-        test_helpers::resolve_postgres,
+        test_helpers::{resolve_postgres, set_search_path as configure_search_path},
     };
 
     #[test]
@@ -366,13 +365,13 @@ mod tests {
 
     #[test]
     fn later_schema_can_supply_a_better_overload() -> ::testresult::TestResult {
-        use crate::names::{FullName, SchemaName};
+        use crate::names::FullName;
 
         let mut context = test_helpers::postgres(
             "CREATE SCHEMA other; CREATE PROCEDURE other.p(x text) LANGUAGE sql AS 'SELECT 1'; \
              CREATE PROCEDURE public.p(x integer) LANGUAGE sql AS 'SELECT 1'",
         )?;
-        context.set_search_path(&[SchemaName::from("other"), SchemaName::from("public")]);
+        configure_search_path(&mut context, &["other", "public"]);
         let SemAst::Call(call) = resolve_postgres("CALL p(1)", &mut context)? else {
             panic!("expected CALL")
         };
@@ -439,7 +438,6 @@ mod tests {
     ) -> ::testresult::TestResult {
         use crate::{
             context::ParameterTypeHintWrite,
-            names::SchemaName,
             sem::{ParseContext, PgBuiltInType},
         };
         use std::collections::BTreeMap;
@@ -447,7 +445,7 @@ mod tests {
             test_helpers::schema_creation_child(test_helpers::common_types_context().freeze()),
             "CREATE SCHEMA other; CREATE FUNCTION other.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'; CREATE PROCEDURE public.f(integer) LANGUAGE sql AS 'SELECT 1'; CREATE PROCEDURE public.f(bigint) LANGUAGE sql AS 'SELECT 1'",
         )?;
-        context.set_search_path(&[SchemaName::from("other"), SchemaName::from("public")]);
+        configure_search_path(&mut context, &["other", "public"]);
         if hint.is_some() {
             context.setup_typehinting(&[hint])?;
         }

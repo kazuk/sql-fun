@@ -53,7 +53,7 @@ impl IdentifiedDefinition<String> for TransformBinding {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct TransformCatalog(LayeredCatalogMap<String, TransformBinding>);
+pub(crate) struct TransformCatalog(LayeredCatalogMap<String, TransformBinding>);
 
 impl TransformCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {

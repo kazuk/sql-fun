@@ -794,7 +794,7 @@ mod test_operator_family_move {
         catalog_objects::OperatorFamily as InstalledFamily,
         context::{
             ConflictInfoRead, ExtensionInfoRead, FrozenBaseContext, OperatorFamilyInfoRead,
-            OperatorInfoRead, ParseContext,
+            OperatorInfoRead, ParseContext, SearchPathWrite,
             dependency::{DependencyIdentity, DependencyInfoRead},
             schema_file_context::{SchemaCatalog, layered_map::RekeyError},
         },

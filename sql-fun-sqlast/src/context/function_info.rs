@@ -95,18 +95,16 @@ pub trait FunctionInfoRead: SearchPathRead + OwnershipInfoRead + TypeInfoRead {
     /// discovery is authorized here. Production acquisition is tracked by #895.
     fn lookup_sampling_method(&self, name: &FullName) -> SamplingMethodLookup;
 
+    /// A stored routine, a mask that suppresses fallback, or no binding.
     #[doc(hidden)]
     fn routine_binding(
         &self,
         access: CatalogLayerAccess,
         key: &RoutineKey,
-    ) -> Option<&RoutineEntry>;
+    ) -> Option<Option<&RoutineEntry>>;
 
     #[doc(hidden)]
     fn routine_key(&self, access: CatalogLayerAccess, id: RoutineId) -> Option<&RoutineKey>;
-
-    #[doc(hidden)]
-    fn has_routine_binding(&self, access: CatalogLayerAccess, key: &RoutineKey) -> bool;
 
     #[doc(hidden)]
     fn routine_candidates(

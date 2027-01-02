@@ -115,7 +115,7 @@ impl IdentifiedDefinition<String> for RuleBinding {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct RuleCatalog(LayeredCatalogMap<String, RuleBinding>);
+pub(crate) struct RuleCatalog(LayeredCatalogMap<String, RuleBinding>);
 
 impl RuleCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {

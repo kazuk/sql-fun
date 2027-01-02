@@ -1,9 +1,10 @@
 use crate::{
     context::{BaseContext, FrozenBaseContext, ParseContext, SchemaFileContext},
-    test_helpers::drop_trigger_sqlite::{CREATE_AUDIT, apply, layer},
+    test_helpers::{
+        drop_trigger_sqlite::{CREATE_AUDIT, apply, layer},
+        set_search_path as configure_search_path,
+    },
 };
-
-use crate::names::SchemaName;
 
 /// Reload the maintained catalog and analyze the test schema on each call.
 /// Catalog state is not shared across independent test processes.
@@ -47,11 +48,7 @@ pub(crate) fn attached_catalog(
 ) -> Result<(FrozenBaseContext, ::rusqlite::Connection), Box<dyn std::error::Error>> {
     let base = catalog()?;
     let mut context = apply(layer(&base), "DROP TRIGGER main.audit")?.into_context();
-    context.set_search_path(&[
-        SchemaName::from("main"),
-        SchemaName::from(first),
-        SchemaName::from(second),
-    ]);
+    configure_search_path(&mut context, &["main", first, second]);
     let connection = ::rusqlite::Connection::open_in_memory()?;
     for schema in [first, second] {
         connection.execute_batch(&format!("ATTACH DATABASE ':memory:' AS {schema}"))?;

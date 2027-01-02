@@ -281,10 +281,7 @@ impl CreateSequence {
 #[cfg(test)]
 mod owning_column_tests {
     use crate::{
-        context::{
-            SequenceInfoRead, ViewInfoRead,
-            dependency::{DependencyIdentity, DependencyInfoRead},
-        },
+        context::dependency::DependencyIdentity,
         names::{ColumnName, FullName},
         sem::SemAst,
         test_helpers,
@@ -309,15 +306,16 @@ mod owning_column_tests {
         assert!(context.problems().is_empty());
         let sequence = DependencyIdentity::Sequence(
             context
+                .as_catalog()
                 .get_sequence_impl(&FullName::with_schema("public", "counter"))
                 .unwrap()
                 .id(),
         );
         let owner = FullName::with_schema("public", "owner_view");
-        let id = ViewInfoRead::get_view_impl(&context, &owner).unwrap().id();
+        let id = context.as_catalog().get_view_impl(&owner).unwrap().id();
         let view_column = DependencyIdentity::ViewColumn(id, ColumnName::from("output"));
         assert_eq!(
-            context.dependency_targets(&sequence),
+            context.as_catalog().dependency_targets(&sequence),
             &[
                 DependencyIdentity::Schema("public".into()),
                 view_column.clone()
@@ -331,7 +329,7 @@ mod owning_column_tests {
         .into_context();
         assert_eq!(context.problems()[0].code(), "column_not_found_in_table");
         assert_eq!(
-            context.dependency_targets(&sequence),
+            context.as_catalog().dependency_targets(&sequence),
             &[
                 DependencyIdentity::Schema("public".into()),
                 view_column.clone()
@@ -343,7 +341,7 @@ mod owning_column_tests {
                 .into_context();
         assert_eq!(context.problems()[1].code(), "sequence_ownership_mismatch");
         assert_eq!(
-            context.dependency_targets(&sequence),
+            context.as_catalog().dependency_targets(&sequence),
             &[
                 DependencyIdentity::Schema("public".into()),
                 view_column.clone()
@@ -358,6 +356,7 @@ mod owning_column_tests {
         let counter = FullName::with_schema("public", "counter");
         assert_eq!(
             context
+                .as_catalog()
                 .get_sequence_impl(&counter)
                 .unwrap()
                 .owner()
@@ -369,10 +368,15 @@ mod owning_column_tests {
         let context =
             apply_ownership_sql(context, "ALTER SEQUENCE counter OWNED BY NONE")?.into_context();
         assert_eq!(
-            context.dependency_targets(&sequence),
+            context.as_catalog().dependency_targets(&sequence),
             &[DependencyIdentity::Schema("public".into())]
         );
-        assert!(context.registered_dependents(&view_column).is_empty());
+        assert!(
+            context
+                .as_catalog()
+                .registered_dependents(&view_column)
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -395,6 +399,7 @@ mod owning_column_tests {
         assert_eq!(context.problems()[0].code(), "sequence_ownership_mismatch");
         assert!(
             context
+                .as_catalog()
                 .get_sequence_impl(&FullName::with_schema("other", "counter"))
                 .is_none()
         );

@@ -111,7 +111,6 @@ impl TableFunctionOutput {
 #[cfg(test)]
 mod test_typed_record_parameter_is_warning_free_in_the_controlled_context {
     use crate::{
-        context::FunctionInfoRead,
         sem::PgBuiltInType,
         test_helpers::{output_type, table_function_query},
     };
@@ -190,6 +189,7 @@ mod test_typed_record_parameter_is_warning_free_in_the_controlled_context {
             Some(PgBuiltInType::text())
         );
         let catalog = context
+            .as_catalog()
             .get_function_by_name(&FullName::from_local_name("overloaded_record"))
             .unwrap();
         assert_eq!(catalog.len(), 2);

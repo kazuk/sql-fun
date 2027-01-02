@@ -166,7 +166,7 @@ impl IdentifiedDefinition<String> for OperatorRecord {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct OperatorCatalog {
+pub(crate) struct OperatorCatalog {
     records: LayeredCatalogMap<String, OperatorRecord>,
     // A touched group covers all effective siblings. None stops parent fallback.
     groups: HashMap<(OperatorName, OperatorKind), Option<Operator>>,
@@ -1186,15 +1186,15 @@ mod test_install {
 }
 
 impl OperatorCatalog {
-    pub(crate) fn operator_binding(&self, key: &String) -> Option<&OperatorRecord> {
+    pub(in crate::context) fn operator_binding(&self, key: &String) -> Option<&OperatorRecord> {
         self.records.get(key)
     }
 
-    pub(crate) fn operator_key(&self, id: OperatorId) -> Option<&String> {
+    pub(in crate::context) fn operator_key(&self, id: OperatorId) -> Option<&String> {
         self.records.by_id(id).map(|(key, _)| key)
     }
 
-    pub(crate) fn operator_shells(&self, name: &OperatorName) -> &[OperatorIdentity] {
+    pub(in crate::context) fn operator_shells(&self, name: &OperatorName) -> &[OperatorIdentity] {
         self.shells(name)
     }
 }

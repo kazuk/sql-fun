@@ -5,7 +5,7 @@ use crate::{
         BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext, TableInfoRead,
         dependency::DependencyIdentity,
     },
-    names::{ColumnName, FullName, SchemaName},
+    names::{ColumnName, FullName},
     sem::{
         CastContext, ColumnConstraint, ColumnDefinition, DefaultColumnConstraint,
         FunctionOverloadCollection, FunctionParam, OverloadVariant, PgBuiltInType, SemScalarExpr,
@@ -14,9 +14,10 @@ use crate::{
     test_helpers::{TestParseContext, schema_layer, source_span},
 };
 
+use crate::test_helpers::set_search_path as configure_search_path;
 pub(crate) fn context() -> SchemaFileContext {
     let mut base = TestParseContext::default();
-    base.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut base, &["public"]);
     register_nextval(&mut base);
     let mut context = schema_layer(std::path::Path::new("serial.sql"), &base.freeze());
     context.set_source_path_with_span(&source_span());

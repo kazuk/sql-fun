@@ -115,7 +115,7 @@ impl CreateAccessMethod {
 mod test_analyze_and_apply {
     use crate::{
         PostgresDialect, SqlFileSnapshot,
-        context::{AccessMethodInfoRead, BaseParseContext, ParseContext},
+        context::{BaseParseContext, ParseContext},
         names::SchemaName,
         sem::{AccessMethodKind, SemAst},
         test_helpers,
@@ -140,7 +140,7 @@ mod test_analyze_and_apply {
         assert_eq!(statement.definition().handler(), ["other_handler"]);
 
         let child = result.into_context();
-        let existing = child.access_method("App Method").unwrap();
+        let existing = child.as_catalog().access_method("App Method").unwrap();
         assert_eq!(existing.kind(), AccessMethodKind::Table);
         assert_eq!(existing.handler(), ["App", "Table Handler"]);
         assert_eq!(child.problems()[0].code(), "duplicate_access_method");
@@ -162,7 +162,11 @@ mod test_analyze_and_apply {
             ("bloom", Some("public"), &[]),
         )?;
         assert!(parsed.problems().is_empty());
-        let method = parsed.base_context().access_method("bloom").unwrap();
+        let method = parsed
+            .base_context()
+            .catalog()
+            .access_method("bloom")
+            .unwrap();
         assert_eq!(method.kind(), AccessMethodKind::Index);
         assert_eq!(method.handler(), ["blhandler"]);
         Ok(())

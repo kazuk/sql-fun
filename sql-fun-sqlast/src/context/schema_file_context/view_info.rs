@@ -2229,6 +2229,7 @@ mod test_sqlite_drop_view {
 #[cfg(test)]
 mod drop_view_tests {
 
+    use crate::context::SearchPathWrite;
     use std::path::Path;
 
     use crate::{

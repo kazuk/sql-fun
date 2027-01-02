@@ -1,7 +1,5 @@
 #[cfg(feature = "sqlite")]
-use crate::{
-    ast::Dialect, names::SchemaName, test_helpers::SqliteSynBuilder, test_helpers::TestParseContext,
-};
+use crate::{ast::Dialect, test_helpers::SqliteSynBuilder, test_helpers::TestParseContext};
 use crate::{
     ast::{AlterRelation, StatementNode},
     context::{
@@ -9,7 +7,10 @@ use crate::{
     },
     sem::{AnalysisError, SemAst},
     syn::Node,
-    test_helpers::{create_cache_context, ownership::ownership_context, source_span},
+    test_helpers::{
+        create_cache_context, ownership::ownership_context,
+        set_search_path as configure_search_path, source_span,
+    },
 };
 
 pub(crate) fn child(parent: FrozenBaseContext) -> SchemaFileContext {
@@ -50,7 +51,7 @@ pub(crate) fn sqlite_accepts(first: &str, second: &str) -> Result<bool, ::rusqli
 #[cfg(feature = "sqlite")]
 pub(crate) fn sqlite_context() -> SchemaFileContext {
     let mut root = TestParseContext::default().with_dialect(Dialect::sqlite());
-    root.set_search_path(&[SchemaName::from("main")]);
+    configure_search_path(&mut root, &["main"]);
     child(root.freeze())
 }
 #[cfg(feature = "sqlite")]
@@ -68,12 +69,9 @@ pub(crate) fn apply_sqlite(
 }
 
 pub(crate) fn mapping_context() -> SchemaFileContext {
-    use crate::{
-        sem::TypeReference,
-        test_helpers::{TestParseContext, search_path::search_path},
-    };
+    use crate::{sem::TypeReference, test_helpers::TestParseContext};
     let mut inventory = TestParseContext::default();
-    inventory.set_search_path(&search_path(&["public"]));
+    configure_search_path(&mut inventory, &["public"]);
     inventory.setup_type(TypeReference::from_master_type_name("internal"));
     child(inventory.freeze())
 }

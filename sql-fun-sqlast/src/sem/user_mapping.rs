@@ -210,10 +210,7 @@ impl UserMappingChange {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{
-            ExtensionInfoRead, ForeignServerInfoRead, ParseContext,
-            dependency::{DependencyIdentity, DependencyInfoRead},
-        },
+        context::{ParseContext, dependency::DependencyIdentity},
         sem::{MappingEffect, MappingTarget, PrivilegeRole, SemAst},
         test_helpers::{
             apply_ownership_sql, ownership_context, schema_creation_child as child, schema_postgres,
@@ -266,8 +263,10 @@ mod tests {
             ",
             ownership_context(),
         )?;
-        let server = DependencyIdentity::foreign_server(context.foreign_server("s").unwrap().id());
-        let before = context.direct_dependents(&server);
+        let server = DependencyIdentity::foreign_server(
+            context.as_catalog().foreign_server("s").unwrap().id(),
+        );
+        let before = context.as_catalog().direct_dependents(&server);
         let (ast, context) = apply_ownership_sql(
             context,
             "CREATE USER MAPPING FOR PUBLIC SERVER s OPTIONS (user 'a', user 'b')",
@@ -282,11 +281,15 @@ mod tests {
             context.problems(),
             [AnalysisProblem::InvalidUserMapping(actual)] if actual == &problem
         ));
-        assert!(!context.has_user_mapping(change.identity().unwrap()));
-        assert_eq!(context.direct_dependents(&server), before);
+        assert!(
+            !context
+                .as_catalog()
+                .has_user_mapping(change.identity().unwrap())
+        );
+        assert_eq!(context.as_catalog().direct_dependents(&server), before);
         let context =
             apply_ownership_sql(context, "DROP EXTENSION servers RESTRICT")?.into_context();
-        assert!(!context.extension_exists("servers"));
+        assert!(!context.as_catalog().extension_exists("servers"));
         Ok(())
     }
 
@@ -316,36 +319,39 @@ mod tests {
         };
         assert_eq!(role.resolved_role().unwrap().name(), "alice");
         let parent = context.freeze();
-        let server = DependencyIdentity::foreign_server(parent.foreign_server("s").unwrap().id());
+        let server =
+            DependencyIdentity::foreign_server(parent.catalog().foreign_server("s").unwrap().id());
         let mapping = DependencyIdentity::user_mapping(key);
         let restricted =
             apply_ownership_sql(child(parent.clone()), "DROP EXTENSION servers RESTRICT")?
                 .into_context();
         assert_eq!(restricted.problems().len(), 1);
-        assert!(restricted.extension_exists("servers"));
-        assert!(restricted.has_user_mapping(key));
+        assert!(restricted.as_catalog().extension_exists("servers"));
+        assert!(restricted.as_catalog().has_user_mapping(key));
         assert_eq!(
-            restricted.dependency_targets(&mapping),
+            restricted.as_catalog().dependency_targets(&mapping),
             std::slice::from_ref(&server)
         );
         let removed = schema_postgres(
             "DROP EXTENSION servers CASCADE; CREATE SERVER s FOREIGN DATA WRAPPER w;",
             child(parent.clone()),
         )?;
-        assert!(!removed.has_user_mapping(key));
-        assert!(removed.direct_dependents(&server).is_empty());
-        assert!(removed.dependency_targets(&mapping).is_empty());
+        assert!(!removed.as_catalog().has_user_mapping(key));
+        assert!(removed.as_catalog().direct_dependents(&server).is_empty());
+        assert!(removed.as_catalog().dependency_targets(&mapping).is_empty());
         assert_eq!(
             removed
+                .as_catalog()
                 .direct_dependents(&DependencyIdentity::foreign_server(
-                    removed.foreign_server("other").unwrap().id()
+                    removed.as_catalog().foreign_server("other").unwrap().id()
                 ))
                 .len(),
             1
         );
-        assert!(parent.has_user_mapping(key));
+        assert!(parent.catalog().has_user_mapping(key));
         assert!(
             parent
+                .catalog()
                 .direct_dependents(&server)
                 .iter()
                 .any(|edge| edge.dependent() == &mapping)
@@ -357,19 +363,23 @@ mod tests {
         };
         assert_eq!(replacement.effect(), &MappingEffect::Create);
         assert_ne!(replacement.identity().unwrap(), key);
-        assert!(!recreated.has_user_mapping(key));
-        assert!(recreated.has_user_mapping(replacement.identity().unwrap()));
+        assert!(!recreated.as_catalog().has_user_mapping(key));
+        assert!(
+            recreated
+                .as_catalog()
+                .has_user_mapping(replacement.identity().unwrap())
+        );
         assert_eq!(
             replacement.identity().unwrap().server(),
-            recreated.foreign_server("s").unwrap().id()
+            recreated.as_catalog().foreign_server("s").unwrap().id()
         );
         let explicit = schema_postgres(
             "DROP USER MAPPING FOR alice SERVER s; DROP EXTENSION servers RESTRICT;",
             child(parent.clone()),
         )?;
-        assert!(!explicit.extension_exists("servers"));
-        assert!(!explicit.has_user_mapping(key));
-        assert!(parent.has_user_mapping(key));
+        assert!(!explicit.as_catalog().extension_exists("servers"));
+        assert!(!explicit.as_catalog().has_user_mapping(key));
+        assert!(parent.catalog().has_user_mapping(key));
         Ok(())
     }
 
@@ -388,8 +398,10 @@ mod tests {
             ",
             ownership_context(),
         )?;
-        let server = DependencyIdentity::foreign_server(context.foreign_server("s").unwrap().id());
-        assert_eq!(context.direct_dependents(&server).len(), 3);
+        let server = DependencyIdentity::foreign_server(
+            context.as_catalog().foreign_server("s").unwrap().id(),
+        );
+        assert_eq!(context.as_catalog().direct_dependents(&server).len(), 3);
         let (ast, context) =
             apply_ownership_sql(context, "CREATE USER MAPPING FOR missing_role SERVER s")?
                 .into_parts();
@@ -400,7 +412,10 @@ mod tests {
         let MappingTarget::MissingRole(target) = change.target() else {
             panic!("expected missing role")
         };
-        assert_eq!(*target.server(), context.foreign_server("s").unwrap().id());
+        assert_eq!(
+            *target.server(),
+            context.as_catalog().foreign_server("s").unwrap().id()
+        );
         assert_eq!(target.principal().missing_name(), Some("missing_role"));
         let problem = UserMappingProblem::missing_role("missing_role");
         assert_eq!(change.effect(), &MappingEffect::Reject(problem.clone()));
@@ -408,7 +423,7 @@ mod tests {
             matches!(context.problems().last(), Some(AnalysisProblem::InvalidUserMapping(actual)) if actual == &problem)
         );
         assert!(change.identity().is_none());
-        assert_eq!(context.direct_dependents(&server).len(), 3);
+        assert_eq!(context.as_catalog().direct_dependents(&server).len(), 3);
         let (ast, context) =
             apply_ownership_sql(context, "DROP USER MAPPING FOR CURRENT_USER SERVER s")?
                 .into_parts();
@@ -416,11 +431,11 @@ mod tests {
             panic!("expected mapping")
         };
         assert_eq!(drop.effect(), &MappingEffect::Drop);
-        assert_eq!(context.direct_dependents(&server).len(), 2);
+        assert_eq!(context.as_catalog().direct_dependents(&server).len(), 2);
         let context =
             apply_ownership_sql(context, "DROP EXTENSION wrappers CASCADE")?.into_context();
-        assert!(context.foreign_server("s").is_none());
-        assert!(context.direct_dependents(&server).is_empty());
+        assert!(context.as_catalog().foreign_server("s").is_none());
+        assert!(context.as_catalog().direct_dependents(&server).is_empty());
         Ok(())
     }
 }

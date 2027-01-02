@@ -735,16 +735,12 @@ impl FunctionInfoRead for BaseContext {
         &self,
         _access: CatalogLayerAccess,
         _key: &RoutineKey,
-    ) -> Option<&RoutineEntry> {
+    ) -> Option<Option<&RoutineEntry>> {
         None
     }
 
     fn routine_key(&self, _access: CatalogLayerAccess, _id: RoutineId) -> Option<&RoutineKey> {
         None
-    }
-
-    fn has_routine_binding(&self, _access: CatalogLayerAccess, _key: &RoutineKey) -> bool {
-        false
     }
 
     fn routine_candidates(
@@ -1638,10 +1634,6 @@ impl crate::context::LargeObjectInfoRead for BaseContext {
         _access: CatalogLayerAccess,
         _key: &u32,
     ) -> Option<&LargeObject> {
-        None
-    }
-
-    fn large_object_key(&self, _access: CatalogLayerAccess, _id: u32) -> Option<&u32> {
         None
     }
 }

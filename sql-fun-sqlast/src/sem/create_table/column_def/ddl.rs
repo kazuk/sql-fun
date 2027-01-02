@@ -322,7 +322,6 @@ impl ColumnDefinition {
 mod sqlite_nullability_tests {
     use crate::{
         ast::Dialect,
-        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         test_helpers::{checks_apply, checks_context},
     };
@@ -350,6 +349,7 @@ mod sqlite_nullability_tests {
         assert!(pair.context().problems().is_empty());
         let table = pair
             .context()
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         assert_eq!(
@@ -447,7 +447,6 @@ impl ColumnDefinition {
 mod explicit_nullability_tests {
     use crate::{
         ast::Dialect,
-        context::TableInfoRead,
         names::{ColumnName, FullName, TableName},
         test_helpers::{checks_apply, scalar_catalog, schema_from_base},
     };
@@ -523,6 +522,7 @@ mod explicit_nullability_tests {
         }
         let catalog = pair
             .context()
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")));
         assert_eq!(catalog.is_some(), applicable);
         if let Some(table) = catalog {
@@ -539,6 +539,7 @@ mod explicit_nullability_tests {
         let next = checks_apply(context, "CREATE TABLE next_table(id integer)")?;
         assert!(
             next.context()
+                .as_catalog()
                 .get_table(&TableName::from(FullName::with_schema(
                     "public",
                     "next_table"
@@ -550,7 +551,6 @@ mod explicit_nullability_tests {
 
     #[test]
     fn rejected_table_does_not_publish_generated_sequence() -> testresult::TestResult {
-        use crate::context::SequenceInfoRead;
         let base = scalar_catalog(Dialect::postgres()).with_postgres_version("18");
         let context = schema_from_base(base, std::path::Path::new("nullability.sql"));
         let pair = checks_apply(
@@ -566,11 +566,13 @@ mod explicit_nullability_tests {
         );
         assert!(
             pair.context()
+                .as_catalog()
                 .get_table(&TableName::from(FullName::with_schema("public", "t")))
                 .is_none()
         );
         assert!(
             pair.context()
+                .as_catalog()
                 .get_sequence_impl(&FullName::with_schema("public", "t_id_seq"))
                 .is_none()
         );
@@ -597,6 +599,7 @@ mod explicit_nullability_tests {
         assert!(table.prepare_creation(&mut context)?.is_none());
         assert!(
             context
+                .as_catalog()
                 .get_table(&TableName::from(FullName::with_schema("public", "t")))
                 .is_none()
         );
@@ -643,7 +646,7 @@ impl ColumnDefinition {
 #[cfg(test)]
 mod serial_catalog_tests {
     use crate::{
-        context::{ParseContext, SequenceInfoRead},
+        context::ParseContext,
         names::{ColumnName, FullName},
         sem::{PgBuiltInType, TypeReference},
         test_helpers,
@@ -686,6 +689,7 @@ mod serial_catalog_tests {
         let context = pair.into_context();
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let sequence = context
+            .as_catalog()
             .get_sequence_impl(&FullName::with_schema("public", "users_id_seq"))
             .unwrap();
         assert_eq!(
@@ -694,7 +698,7 @@ mod serial_catalog_tests {
         );
         let identity = sequence.name().clone();
         let frozen = context.freeze();
-        assert!(frozen.get_sequence_impl(&identity).is_some());
+        assert!(frozen.catalog().get_sequence_impl(&identity).is_some());
         Ok(())
     }
 }

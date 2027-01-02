@@ -141,16 +141,14 @@ pub(crate) fn load_layer(
 ) -> Result<ParsedSchemaDump, Box<dyn std::error::Error>> {
     let file = ::tempfile::NamedTempFile::new()?;
     std::fs::write(file.path(), sql)?;
-    let mut context = {
+    let schemas: Vec<_> = search_path
+        .iter()
+        .map(|name| SchemaName::from(name))
+        .collect();
+    let context = {
         let (args, selected) = heavy::environment("17")?;
-        let analysis_base = base;
-        SchemaFileContext::new(file.path(), analysis_base, &args, &selected)
+        SchemaFileContext::new_with_search_path(file.path(), base, &args, &selected, &schemas)
     };
-    let mut schemas = Vec::new();
-    for schema in search_path {
-        schemas.push(SchemaName::from(schema));
-    }
-    context.set_search_path(&schemas);
     Ok({
         let (args, selected) = heavy::environment("17")?;
         let analysis_base = &context.freeze();

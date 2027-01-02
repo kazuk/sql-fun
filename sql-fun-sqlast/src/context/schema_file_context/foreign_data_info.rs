@@ -230,7 +230,7 @@ mod test_foreign_data_removal {
         ast::ObjectKind,
         context::{
             BaseParseContext, ExtensionInfoRead, ExtensionInfoWrite, ForeignDataWrapperInfoRead,
-            ForeignServerInfoRead, OwnershipInfoRead, ParseContext,
+            ForeignServerInfoRead, OwnershipInfoRead, ParseContext, SearchPathWrite,
             dependency::{DependencyEdge, DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{FullName, SchemaName},

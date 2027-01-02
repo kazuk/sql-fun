@@ -613,7 +613,6 @@ impl AlterForeignTable {
 #[cfg(test)]
 mod test_rejected_statement_preserves_catalog {
     use crate::{
-        context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
         sem::{AlterForeignTable, AnalysisProblem, SemAst},
         test_helpers::{apply_ownership_sql, foreign_schema},
@@ -627,7 +626,7 @@ mod test_rejected_statement_preserves_catalog {
             ALTER TABLE p ATTACH PARTITION f DEFAULT;",
         )?;
         let key = FullName::with_schema("public", "f");
-        let original = context.foreign_table(&key).unwrap().clone();
+        let original = context.as_catalog().foreign_table(&key).unwrap().clone();
         let (ast, context) = apply_ownership_sql(
             context,
             "ALTER FOREIGN TABLE f DROP COLUMN i, OPTIONS (ADD x 'one')",
@@ -641,7 +640,7 @@ mod test_rejected_statement_preserves_catalog {
             matches!(&context.problems()[0], AnalysisProblem::QueryAnalysis(problem)
             if problem.message() == format!("cannot alter foreign table {key}: cannot change inherited columns or parents of a foreign partition"))
         );
-        let table = context.foreign_table(&key).unwrap();
+        let table = context.as_catalog().foreign_table(&key).unwrap();
         assert_eq!(table.partition_parent(), original.partition_parent());
         assert_eq!(table.columns().names(), original.columns().names());
         assert!(table.options().is_empty());
@@ -649,7 +648,7 @@ mod test_rejected_statement_preserves_catalog {
             apply_ownership_sql(context, "ALTER TABLE p DETACH PARTITION f")?.into_context();
         let context =
             apply_ownership_sql(context, "ALTER FOREIGN TABLE f DROP COLUMN i")?.into_context();
-        let table = context.foreign_table(&key).unwrap();
+        let table = context.as_catalog().foreign_table(&key).unwrap();
         assert!(table.partition_parent().is_none());
         assert!(table.columns().names().is_empty());
         Ok(())
@@ -659,7 +658,7 @@ mod test_rejected_statement_preserves_catalog {
     fn rejected_statement_preserves_catalog() -> testresult::TestResult {
         let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;")?;
         let key = FullName::with_schema("public", "f");
-        let id = context.foreign_table(&key).unwrap().id();
+        let id = context.as_catalog().foreign_table(&key).unwrap().id();
         let context = apply_ownership_sql(
             context,
             "ALTER FOREIGN TABLE f ADD COLUMN j text, OPTIONS (ADD x 'one')",
@@ -680,7 +679,7 @@ mod test_rejected_statement_preserves_catalog {
             matches!(&context.problems()[0], AnalysisProblem::QueryAnalysis(problem)
             if problem.message() == format!("cannot alter foreign table {key}: option x already exists"))
         );
-        let table = context.foreign_table(&key).unwrap();
+        let table = context.as_catalog().foreign_table(&key).unwrap();
         assert_eq!(table.id(), id);
         assert_eq!(table.options()[0].value(), "one");
         assert_eq!(
@@ -809,7 +808,6 @@ impl ForeignAlterAnalysis {
 #[cfg(test)]
 mod test_relation_rename_preserves_identity {
     use crate::{
-        context::{ForeignTableInfoRead, TypeInfoRead},
         names::FullName,
         test_helpers::{foreign_schema, schema_postgres},
     };
@@ -817,13 +815,16 @@ mod test_relation_rename_preserves_identity {
     fn relation_rename_preserves_identity() -> testresult::TestResult {
         let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;")?;
         let key = FullName::with_schema("public", "f");
-        let id = context.foreign_table(&key).unwrap().id();
-        let row = context.catalog_type_id(&key).unwrap();
+        let id = context.as_catalog().foreign_table(&key).unwrap().id();
+        let row = context.as_catalog().catalog_type_id(&key).unwrap();
         let context = schema_postgres("ALTER FOREIGN TABLE f RENAME TO moved", context)?;
         let moved = FullName::with_schema("public", "moved");
-        assert!(context.foreign_table(&key).is_none());
-        assert_eq!(context.catalog_type_id(&moved), Some(row));
-        assert_eq!(context.foreign_table_by_id(id).unwrap().name(), &moved);
+        assert!(context.as_catalog().foreign_table(&key).is_none());
+        assert_eq!(context.as_catalog().catalog_type_id(&moved), Some(row));
+        assert_eq!(
+            context.as_catalog().foreign_table_by_id(id).unwrap().name(),
+            &moved
+        );
         Ok(())
     }
 }
@@ -1219,7 +1220,6 @@ impl ForeignAlterAnalysis {
 #[cfg(test)]
 mod test_inherit_rejects_duplicate_parent {
     use crate::{
-        context::ForeignTableInfoRead,
         names::FullName,
         test_helpers::{apply_ownership_sql, foreign_schema},
     };
@@ -1233,7 +1233,15 @@ mod test_inherit_rejects_duplicate_parent {
         let context =
             apply_ownership_sql(context, "ALTER FOREIGN TABLE f INHERIT p")?.into_context();
         assert!(!context.problems().is_empty());
-        assert_eq!(context.foreign_table(&key).unwrap().parents().len(), 1);
+        assert_eq!(
+            context
+                .as_catalog()
+                .foreign_table(&key)
+                .unwrap()
+                .parents()
+                .len(),
+            1
+        );
         Ok(())
     }
 }
@@ -1257,7 +1265,6 @@ impl ForeignAlterAnalysis {
 #[cfg(test)]
 mod test_no_inherit_requires_existing_parent {
     use crate::{
-        context::ForeignTableInfoRead,
         names::FullName,
         test_helpers::{apply_ownership_sql, foreign_schema},
     };
@@ -1269,7 +1276,14 @@ mod test_no_inherit_requires_existing_parent {
              ALTER FOREIGN TABLE f NO INHERIT p;",
         )?;
         let key = FullName::with_schema("public", "f");
-        assert!(context.foreign_table(&key).unwrap().parents().is_empty());
+        assert!(
+            context
+                .as_catalog()
+                .foreign_table(&key)
+                .unwrap()
+                .parents()
+                .is_empty()
+        );
         let context =
             apply_ownership_sql(context, "ALTER FOREIGN TABLE f NO INHERIT p")?.into_context();
         assert!(!context.problems().is_empty());
@@ -1341,7 +1355,6 @@ impl ForeignAlterAnalysis {
 #[cfg(test)]
 mod test_storage_applies_to_the_bound_column {
     use crate::{
-        context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
         sem::TypeStorage,
         test_helpers::foreign_schema,
@@ -1353,7 +1366,7 @@ mod test_storage_applies_to_the_bound_column {
              ALTER FOREIGN TABLE f ALTER COLUMN j SET STORAGE EXTERNAL;",
         )?;
         let key = FullName::with_schema("public", "f");
-        let table = context.foreign_table(&key).unwrap();
+        let table = context.as_catalog().foreign_table(&key).unwrap();
         assert_eq!(
             table.column_storage(&ColumnName::from("j")),
             Some(TypeStorage::External)
@@ -1399,7 +1412,6 @@ impl ForeignAlterAnalysis {
 #[cfg(test)]
 mod test_added_column_options_allow_set {
     use crate::{
-        context::ForeignTableInfoRead,
         names::{ColumnName, FullName},
         test_helpers::foreign_schema,
     };
@@ -1408,7 +1420,7 @@ mod test_added_column_options_allow_set {
         let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;
              ALTER FOREIGN TABLE f ADD COLUMN j text OPTIONS (field 'remote_j'); ALTER FOREIGN TABLE f ALTER COLUMN j OPTIONS (SET field 'new_j');")?;
         let key = FullName::with_schema("public", "f");
-        let table = context.foreign_table(&key).unwrap();
+        let table = context.as_catalog().foreign_table(&key).unwrap();
         assert_eq!(
             table.column_options(&ColumnName::from("j"))[0].value(),
             "new_j"
@@ -1556,7 +1568,6 @@ impl ForeignAlterAnalysis {
 #[cfg(test)]
 mod test_drop_checks_view_and_generation_dependencies {
     use crate::{
-        context::{ForeignTableInfoRead, ViewInfoRead},
         names::{ColumnName, FullName},
         test_helpers::{apply_ownership_sql, foreign_schema},
     };
@@ -1569,16 +1580,27 @@ mod test_drop_checks_view_and_generation_dependencies {
         let context = apply_ownership_sql(context, "ALTER FOREIGN TABLE f DROP COLUMN n RESTRICT")?
             .into_context();
         assert!(!context.problems().is_empty());
-        assert!(context.get_view_impl(&view).is_some());
+        assert!(context.as_catalog().get_view_impl(&view).is_some());
         assert_eq!(
-            context.foreign_table(&key).unwrap().columns().names().len(),
+            context
+                .as_catalog()
+                .foreign_table(&key)
+                .unwrap()
+                .columns()
+                .names()
+                .len(),
             3
         );
         let context = apply_ownership_sql(context, "ALTER FOREIGN TABLE f DROP COLUMN n CASCADE")?
             .into_context();
-        assert!(context.get_view_impl(&view).is_none());
+        assert!(context.as_catalog().get_view_impl(&view).is_none());
         assert_eq!(
-            context.foreign_table(&key).unwrap().columns().names(),
+            context
+                .as_catalog()
+                .foreign_table(&key)
+                .unwrap()
+                .columns()
+                .names(),
             [ColumnName::from("t")]
         );
 

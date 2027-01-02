@@ -36,7 +36,7 @@ impl IdentifiedDefinition<String> for ExtensionBinding {
 }
 
 #[derive(Debug, Default, Clone)]
-pub struct ExtensionCatalog(LayeredCatalogMap<String, ExtensionBinding>);
+pub(crate) struct ExtensionCatalog(LayeredCatalogMap<String, ExtensionBinding>);
 
 impl ExtensionCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -243,11 +243,11 @@ mod tests {
 }
 
 impl ExtensionCatalog {
-    pub(crate) fn extension_binding(&self, key: &String) -> Option<&ExtensionBinding> {
+    pub(in crate::context) fn extension_binding(&self, key: &String) -> Option<&ExtensionBinding> {
         self.0.get(key)
     }
 
-    pub(crate) fn extension_key(&self, id: ExtensionId) -> Option<&String> {
+    pub(in crate::context) fn extension_key(&self, id: ExtensionId) -> Option<&String> {
         self.0.by_id(id).map(|(key, _)| key)
     }
 }

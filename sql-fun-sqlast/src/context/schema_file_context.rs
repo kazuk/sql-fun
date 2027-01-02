@@ -94,8 +94,8 @@ use crate::{
         MappingCatalog, MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead,
         OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor, OwnershipInfoRead,
         ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
-        ServerCatalog, SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
-        TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
+        SearchPathWrite, ServerCatalog, SourceAccessService, TableInfoRead, TriggerInfoRead,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
             DependencyRemovalSource, OperatorFamilySortIdentity,
@@ -308,6 +308,19 @@ impl SchemaFileContext {
         metadata: &::sql_fun_core::SqlFunMetadata,
     ) -> Self {
         Self::from_source(SourceFileHandle::new(sql_source_path), base, args, metadata)
+    }
+
+    /// Create an analysis context with an explicitly selected initial search path.
+    pub fn new_with_search_path(
+        sql_source_path: &Path,
+        base: &FrozenBaseContext,
+        args: &SqlFunArgs,
+        metadata: &::sql_fun_core::SqlFunMetadata,
+        search_path: &[SchemaName],
+    ) -> Self {
+        let mut context = Self::new(sql_source_path, base, args, metadata);
+        context.set_search_path(search_path);
+        context
     }
 
     fn from_source(
@@ -616,7 +629,10 @@ impl IndexInfoRead for SchemaCatalog {
 #[cfg(test)]
 mod test_index_lookup {
     use crate::{
-        context::{IndexInfoRead, IndexInfoWrite, ParseContext, dependency::DependencyInfoRead},
+        context::{
+            IndexInfoRead, IndexInfoWrite, ParseContext, SearchPathWrite,
+            dependency::DependencyInfoRead,
+        },
         names::{FullName, SchemaName as NamesSchemaName},
         test_helpers::{apply_index, index, index_layers_layer as layer, schema_layer},
     };
@@ -2814,11 +2830,13 @@ impl SchemaFileContext {
     }
 }
 
-impl ParseContext for SchemaFileContext {
+impl SearchPathWrite for SchemaFileContext {
     fn set_search_path(&mut self, search_path: &[SchemaName]) {
         self.inner.catalog.search_path = search_path.to_vec();
     }
+}
 
+impl ParseContext for SchemaFileContext {
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
         &self.inner.lint_configuration
     }
@@ -3095,7 +3113,7 @@ mod test_freeze {
         StringSpan,
         context::{
             BaseParseContext, GetSourcePathWithSpanOpt, ParseContext, SearchPathRead,
-            TableInfoRead, TableInfoWrite,
+            SearchPathWrite, TableInfoRead, TableInfoWrite,
         },
         names::{ColumnName, SchemaName},
         test_helpers,
@@ -3200,7 +3218,7 @@ mod test_freeze {
 #[cfg(test)]
 mod test_search_path {
     use crate::{
-        context::{FunctionInfoRead, ParseContext, SearchPathRead, TypeInfoRead},
+        context::{FunctionInfoRead, ParseContext, SearchPathRead, SearchPathWrite, TypeInfoRead},
         names::{FullName, SchemaName},
         test_helpers,
         test_helpers::schema_layer,
@@ -3463,10 +3481,6 @@ impl crate::context::UserMappingInfoRead for SchemaCatalog {
 impl crate::context::LargeObjectInfoRead for SchemaCatalog {
     fn large_object_binding(&self, _access: CatalogLayerAccess, key: &u32) -> Option<&LargeObject> {
         self.large_objects.large_object_binding(key)
-    }
-
-    fn large_object_key(&self, _access: CatalogLayerAccess, id: u32) -> Option<&u32> {
-        self.large_objects.large_object_key(id)
     }
 }
 

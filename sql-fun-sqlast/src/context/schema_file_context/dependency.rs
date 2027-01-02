@@ -558,7 +558,7 @@ impl SchemaCatalog {
 // Integration coverage for DDL publication, bound identities and layered graph queries.
 #[cfg(test)]
 mod type_dependency_tests {
-    use crate::context::dependency::DependencyInfoRead;
+    use crate::context::{SearchPathWrite, dependency::DependencyInfoRead};
     use std::sync::Arc;
 
     use crate::{
@@ -2393,7 +2393,8 @@ impl SchemaFileContext {
 mod test_index_access_method {
     use crate::{
         context::{
-            AccessMethodInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext, TableInfoRead,
+            AccessMethodInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext, SearchPathWrite,
+            TableInfoRead,
         },
         names::{FullName, SchemaName},
         sem::PgBuiltInType,
@@ -2503,7 +2504,7 @@ mod test_index_access_method {
 mod test_index_operator_classes {
     use crate::{
         context::{
-            IndexInfoRead, ParseContext, TableInfoWrite,
+            IndexInfoRead, ParseContext, SearchPathWrite, TableInfoWrite,
             dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{FullName, SchemaName},

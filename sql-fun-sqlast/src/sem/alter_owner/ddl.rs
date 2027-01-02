@@ -74,7 +74,7 @@ fn requested_owner_target(
 mod test_operator_identity_includes_none_operands {
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, OwnershipInfoWrite},
+        context::ParseContext,
         names::FullName,
         sem::{OwnedObjectDefinition, OwnershipIdentity, TypeReference},
         test_helpers::{apply_ownership_sql, ownership_context},
@@ -87,28 +87,35 @@ mod test_operator_identity_includes_none_operands {
         #[case] target: &str,
         #[case] arguments: &[Option<TypeReference>],
     ) -> testresult::TestResult {
-        let mut context = ownership_context();
-        let symbol = if arguments[0].is_none() { "!" } else { "+" };
-        let identity = OwnershipIdentity::with_arguments(
-            ObjectKind::from(26),
-            &FullName::with_schema("public", symbol),
-            arguments,
-        );
-        context.insert_owned_object(&OwnedObjectDefinition::new(&identity, None));
-        let result = apply_ownership_sql(context, &format!("ALTER {target} OWNER TO bob"))?;
-        assert_eq!(
-            result.ast().ownership_change().unwrap().target().identity(),
-            Some(&identity)
-        );
-        assert_eq!(
-            result.context().ownership_definitions(
+        fn verify(
+            mut context: impl ParseContext,
+            target: &str,
+            arguments: &[Option<TypeReference>],
+        ) -> testresult::TestResult {
+            let symbol = if arguments[0].is_none() { "!" } else { "+" };
+            let identity = OwnershipIdentity::with_arguments(
                 ObjectKind::from(26),
-                identity.legacy_name().expect("name-based identity")
-            )[0]
-            .owner(),
-            Some(result.ast().ownership_change().unwrap().owner())
-        );
-        Ok(())
+                &FullName::with_schema("public", symbol),
+                arguments,
+            );
+            context.insert_owned_object(&OwnedObjectDefinition::new(&identity, None));
+            let result = apply_ownership_sql(context, &format!("ALTER {target} OWNER TO bob"))?;
+            assert_eq!(
+                result.ast().ownership_change().unwrap().target().identity(),
+                Some(&identity)
+            );
+            assert_eq!(
+                result.context().ownership_definitions(
+                    ObjectKind::from(26),
+                    identity.legacy_name().expect("name-based identity")
+                )[0]
+                .owner(),
+                Some(result.ast().ownership_change().unwrap().owner())
+            );
+            Ok(())
+        }
+
+        verify(ownership_context(), target, arguments)
     }
 
     #[rstest::rstest]
@@ -183,18 +190,25 @@ mod test_operator_identity_includes_none_operands {
         #[case] target: &str,
         #[case] arguments: &[Option<TypeReference>],
     ) -> testresult::TestResult {
-        let mut context = ownership_context();
-        let identity = OwnershipIdentity::with_arguments(
-            ObjectKind::from(2),
-            &FullName::with_schema("public", "total"),
-            arguments,
-        );
-        context.insert_owned_object(&OwnedObjectDefinition::new(&identity, None));
-        let result = apply_ownership_sql(context, &format!("ALTER {target} OWNER TO alice"))?;
-        assert_eq!(
-            result.ast().ownership_change().unwrap().target().identity(),
-            Some(&identity)
-        );
-        Ok(())
+        fn verify(
+            mut context: impl ParseContext,
+            target: &str,
+            arguments: &[Option<TypeReference>],
+        ) -> testresult::TestResult {
+            let identity = OwnershipIdentity::with_arguments(
+                ObjectKind::from(2),
+                &FullName::with_schema("public", "total"),
+                arguments,
+            );
+            context.insert_owned_object(&OwnedObjectDefinition::new(&identity, None));
+            let result = apply_ownership_sql(context, &format!("ALTER {target} OWNER TO alice"))?;
+            assert_eq!(
+                result.ast().ownership_change().unwrap().target().identity(),
+                Some(&identity)
+            );
+            Ok(())
+        }
+
+        verify(ownership_context(), target, arguments)
     }
 }

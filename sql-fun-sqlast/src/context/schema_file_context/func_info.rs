@@ -120,16 +120,12 @@ impl FunctionInfoRead for SchemaCatalog {
         &self,
         _access: CatalogLayerAccess,
         key: &RoutineKey,
-    ) -> Option<&RoutineEntry> {
+    ) -> Option<Option<&RoutineEntry>> {
         self.functions.routine_binding(key)
     }
 
     fn routine_key(&self, _access: CatalogLayerAccess, id: RoutineId) -> Option<&RoutineKey> {
         self.functions.routine_key(id)
-    }
-
-    fn has_routine_binding(&self, _access: CatalogLayerAccess, key: &RoutineKey) -> bool {
-        self.functions.has_binding(key)
     }
 
     fn routine_candidates(

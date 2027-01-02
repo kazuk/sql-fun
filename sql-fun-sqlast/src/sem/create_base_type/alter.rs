@@ -79,7 +79,7 @@ impl BaseTypeSettingsChange {
 #[cfg(test)]
 mod catalog_transition_tests {
     use crate::{
-        context::{BaseParseContext, TypeInfoRead, TypeInfoWrite},
+        context::{BaseParseContext, TypeInfoWrite},
         names::FullName,
         sem::{
             AnalysisProblem, BaseTypeSettingValue, SemAst, TypeDefinition,
@@ -137,10 +137,11 @@ mod catalog_transition_tests {
                 .into_context();
 
         let history = context
+            .as_catalog()
             .get_type_impl(&name)
             .unwrap()
             .applied_alter_locations();
-        let effective = context.get_type_impl(&name).unwrap();
+        let effective = context.as_catalog().get_type_impl(&name).unwrap();
         assert_eq!(effective.type_reference(), imported.type_reference());
         let options = effective.base_type_options().unwrap();
         assert_eq!(options.support_function("send"), Some(None));
@@ -150,13 +151,15 @@ mod catalog_transition_tests {
         );
         assert_eq!(options.support_function("analyze"), None);
         assert!(
-            base.get_type_impl(&name)
+            base.catalog()
+                .get_type_impl(&name)
                 .unwrap()
                 .base_type_options()
                 .is_none()
         );
         assert!(
             parent
+                .catalog()
                 .get_type_impl(&name)
                 .unwrap()
                 .base_type_options()
@@ -168,13 +171,15 @@ mod catalog_transition_tests {
             assert_eq!(actual.span(), expected.span());
         }
         assert!(
-            base.get_type_impl(&name)
+            base.catalog()
+                .get_type_impl(&name)
                 .unwrap()
                 .applied_alter_locations()
                 .is_empty()
         );
         assert_eq!(
             parent
+                .catalog()
                 .get_type_impl(&name)
                 .unwrap()
                 .applied_alter_locations()
@@ -184,6 +189,7 @@ mod catalog_transition_tests {
         context.insert_shell_or_base_type(&name, &imported);
         assert!(
             context
+                .as_catalog()
                 .get_type_impl(&name)
                 .unwrap()
                 .applied_alter_locations()
@@ -213,7 +219,7 @@ mod catalog_transition_tests {
         let clear = "ALTER TYPE public.demo SET (SEND = NONE)";
         let source = format!("{replace};\n{clear};");
         let layer = apply_located_ownership_sql(layer, &source, replace)?;
-        let replaced = layer.get_type_impl(&name).unwrap();
+        let replaced = layer.as_catalog().get_type_impl(&name).unwrap();
         assert_eq!(
             replaced
                 .base_type_options()
@@ -223,8 +229,8 @@ mod catalog_transition_tests {
         );
 
         let layer = apply_located_ownership_sql(layer, &source, clear)?;
-        let effective = layer.get_type_impl(&name).unwrap();
-        let original = base.get_type_impl(&name).unwrap();
+        let effective = layer.as_catalog().get_type_impl(&name).unwrap();
+        let original = base.catalog().get_type_impl(&name).unwrap();
         assert_eq!(effective.type_reference(), original.type_reference());
         assert_eq!(
             original
@@ -282,11 +288,13 @@ mod catalog_transition_tests {
         }
 
         let inherited = context
+            .as_catalog()
             .get_type_impl(&FullName::with_schema("public", "inherited_fixed"))
             .unwrap();
         assert_eq!(inherited.physical_layout(), Some(layout));
         assert_eq!(inherited.storage(), Some(TypeStorage::Plain));
         let overridden = context
+            .as_catalog()
             .get_type_impl(&FullName::with_schema("public", "overridden"))
             .unwrap();
         assert_eq!(
@@ -306,6 +314,7 @@ mod catalog_transition_tests {
             context = result.into_context();
         }
         let effective = context
+            .as_catalog()
             .get_type_impl(&FullName::with_schema("public", "known_length"))
             .unwrap();
         let layout = effective.physical_layout().unwrap();
@@ -324,7 +333,7 @@ mod catalog_transition_tests {
             .with_physical_layout(PhysicalTypeLayout::new(-1, 'i', false))
             .with_storage(Some(TypeStorage::Plain));
         context.insert_shell_or_base_type(&name, &original);
-        let original = context.get_type_impl(&name).unwrap().clone();
+        let original = context.as_catalog().get_type_impl(&name).unwrap().clone();
         let rejected = apply_ownership_sql(
             context,
             "ALTER TYPE public.demo SET (STORAGE = extended, STORAGE = bogus)",
@@ -335,7 +344,7 @@ mod catalog_transition_tests {
                 && matches!(change.settings()[1].value(), BaseTypeSettingValue::Invalid(_))
         ));
         let context = rejected.into_context();
-        assert_eq!(context.get_type_impl(&name), Some(&original));
+        assert_eq!(context.as_catalog().get_type_impl(&name), Some(&original));
         assert!(
             context
                 .problems()
@@ -353,7 +362,7 @@ mod catalog_transition_tests {
                 && matches!(change.settings()[1].value(), BaseTypeSettingValue::Storage(TypeStorage::Plain))
         ));
         let context = repeated.into_context();
-        assert_eq!(context.get_type_impl(&name), Some(&original));
+        assert_eq!(context.as_catalog().get_type_impl(&name), Some(&original));
 
         let accepted = apply_ownership_sql(
             context,
@@ -363,14 +372,14 @@ mod catalog_transition_tests {
         let context = accepted.into_context();
         let mut expected = original.with_storage(Some(TypeStorage::Main));
         expected.remove_base_type_support_function("send");
-        assert_eq!(context.get_type_impl(&name), Some(&expected));
+        assert_eq!(context.as_catalog().get_type_impl(&name), Some(&expected));
 
         let rejected = apply_ownership_sql(context, "ALTER TYPE demo SET (STORAGE = plain)")?;
         assert!(
             matches!(rejected.ast(), SemAst::AlterTypeSettings(change) if !change.applicable())
         );
         assert_eq!(
-            rejected.into_context().get_type_impl(&name),
+            rejected.into_context().as_catalog().get_type_impl(&name),
             Some(&expected)
         );
         Ok(())
@@ -561,7 +570,7 @@ fn parse_support_setting(
 #[cfg(test)]
 mod support_function_tests {
     use crate::{
-        context::{TypeInfoRead, TypeInfoWrite},
+        context::TypeInfoWrite,
         names::FullName,
         sem::{BaseTypeSettingValue, SemAst, TypeDefinition},
         test_helpers::{apply_ownership_sql, ownership_context},
@@ -593,7 +602,7 @@ mod support_function_tests {
                     if name == &FullName::with_schema("Support.Schema", "DemoRecv"))
         ));
         let context = result.into_context();
-        let effective = context.get_type_impl(&target).unwrap();
+        let effective = context.as_catalog().get_type_impl(&target).unwrap();
         let options = effective.base_type_options().unwrap();
         assert_eq!(effective.type_reference(), type_definition.type_reference());
         assert_eq!(

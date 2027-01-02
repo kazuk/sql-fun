@@ -37,7 +37,7 @@ impl IdentifiedDefinition<String> for EventTriggerBinding {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct EventTriggerCatalog(LayeredCatalogMap<String, EventTriggerBinding>);
+pub(crate) struct EventTriggerCatalog(LayeredCatalogMap<String, EventTriggerBinding>);
 
 impl EventTriggerCatalog {
     pub(crate) fn new(base: &FrozenBaseContext) -> Self {

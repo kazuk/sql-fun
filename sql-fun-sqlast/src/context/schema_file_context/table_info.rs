@@ -800,7 +800,8 @@ impl SchemaFileContext {
 mod foreign_partition_tests {
     use crate::{
         context::{
-            ForeignTableInfoRead, ParseContext, TableInfoRead, TriggerInfoRead, TypeInfoRead,
+            ForeignTableInfoRead, ParseContext, SearchPathWrite, TableInfoRead, TriggerInfoRead,
+            TypeInfoRead,
             dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, SchemaName},
@@ -2345,7 +2346,7 @@ mod test_sqlite_drop_owned_triggers {
 #[cfg(test)]
 mod partition_dependencies {
     use crate::{
-        context::{ParseContext, TableInfoRead},
+        context::{ParseContext, SearchPathWrite, TableInfoRead},
         names::{FullName, SchemaName},
         sem::PgBuiltInType,
         test_helpers,
@@ -2789,7 +2790,7 @@ mod alter_table_application_tests {
 #[cfg(test)]
 mod test_not_null_constraint_application {
     use crate::{
-        context::{ParseContext, TableInfoRead},
+        context::{ParseContext, SearchPathWrite, TableInfoRead},
         names::{FullName, SchemaName},
         sem::{Constraint, PgBuiltInType},
         test_helpers,

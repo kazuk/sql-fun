@@ -96,7 +96,7 @@ pub struct RoutineEntry {
     definition: Function,
 }
 #[derive(Clone)]
-pub struct RoutineDeletion {
+pub(in crate::context) struct RoutineDeletion {
     cause: RemovalCause,
     source: Option<SourcePathWithSpan>,
 }
@@ -111,7 +111,7 @@ impl fmt::Debug for RoutineDeletion {
 impl Definition<RoutineKey> for RoutineEntry {
     type Deletion = RoutineDeletion;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &RoutineKey) -> Option<&'a Self> {
-        base.routine_binding(CatalogLayerAccess(()), key)
+        base.routine_binding(CatalogLayerAccess(()), key).flatten()
     }
 }
 
@@ -132,7 +132,7 @@ pub struct RoutineCandidates<'a> {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct RoutineCatalog {
+pub(crate) struct RoutineCatalog {
     map: LayeredCatalogMap<RoutineKey, RoutineEntry>,
     candidates: HashMap<FullName, Vec<RoutineId>>,
 }
@@ -309,15 +309,19 @@ impl RoutineCatalog {
     }
 
     pub(in crate::context) fn has_binding(&self, key: &RoutineKey) -> bool {
-        self.map.slots.get(&key.to_string()).is_some()
-            || self.base().has_routine_binding(CatalogLayerAccess(()), key)
+        self.routine_binding(key).is_some()
     }
 
-    pub(crate) fn routine_binding(&self, key: &RoutineKey) -> Option<&RoutineEntry> {
-        self.map.get(key)
+    pub(in crate::context) fn routine_binding(
+        &self,
+        key: &RoutineKey,
+    ) -> Option<Option<&RoutineEntry>> {
+        self.map.effective_entry(key, |base, key| {
+            base.routine_binding(CatalogLayerAccess(()), key)
+        })
     }
 
-    pub(crate) fn routine_key(&self, id: RoutineId) -> Option<&RoutineKey> {
+    pub(in crate::context) fn routine_key(&self, id: RoutineId) -> Option<&RoutineKey> {
         self.map.by_id(id).map(|(key, _)| key)
     }
 
@@ -382,6 +386,7 @@ mod test_routine_catalog {
         let key = RoutineKey(identity.clone());
         let id = parent
             .routine_binding(CatalogLayerAccess(()), &key)
+            .flatten()
             .unwrap()
             .id;
         let renamed = apply(
@@ -428,10 +433,12 @@ mod test_routine_catalog {
         let q = RoutineKey(p.0.with_name(&FullName::with_schema("public", "q")));
         let retired = parent
             .routine_binding(CatalogLayerAccess(()), &p)
+            .flatten()
             .unwrap()
             .id;
         let active = parent
             .routine_binding(CatalogLayerAccess(()), &q)
+            .flatten()
             .unwrap()
             .id;
         let statement = "DROP PROCEDURE public.p()";
@@ -472,6 +479,7 @@ mod test_routine_catalog {
         assert_eq!(
             parent
                 .routine_binding(CatalogLayerAccess(()), &p)
+                .flatten()
                 .unwrap()
                 .id,
             retired

@@ -108,7 +108,7 @@ impl CatalogDependent for DependentTextSearchDictionary {
 
 #[cfg(test)]
 mod tests {
-    use crate::context::dependency::DependencyInfoRead;
+    use crate::context::{SearchPathWrite, dependency::DependencyInfoRead};
     use std::path::Path;
 
     use crate::{

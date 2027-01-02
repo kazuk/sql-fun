@@ -6,17 +6,20 @@ use crate::{
     context::{
         FrozenBaseContext, MutSourcePathWithSpan, ParseContext, RoleInfoWrite, SchemaFileContext,
     },
-    names::{FullName, SchemaName},
+    names::FullName,
     sem::{
         AnalysisError, AstAndContextPair, OwnedObjectDefinition, PgBuiltInType, Role, SemAst,
         TransformDefinition, TypeReference,
     },
-    test_helpers::{SynBuilder, TestParseContext, create_cache_context, schema_layer, source_span},
+    test_helpers::{
+        SynBuilder, TestParseContext, create_cache_context, schema_layer,
+        set_search_path as configure_search_path, source_span,
+    },
 };
 
 pub(crate) fn ownership_context() -> SchemaFileContext {
     let mut inventory = TestParseContext::default();
-    inventory.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut inventory, &["public"]);
     for role in ["alice", "bob", "Quoted Owner"] {
         inventory.insert_role(&Role::from(role));
     }

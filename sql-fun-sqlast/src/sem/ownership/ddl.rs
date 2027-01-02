@@ -47,7 +47,6 @@ impl OwnerSpecification {
 #[cfg(test)]
 mod test_session_owners_remain_symbolic {
     use crate::{
-        context::OwnershipInfoRead,
         sem::OwnerSpecification,
         test_helpers::{apply_ownership_sql, ownership_context},
     };
@@ -67,7 +66,12 @@ mod test_session_owners_remain_symbolic {
         assert!(owner.resolved_role().is_none());
         assert!(owner.name().is_none());
         assert_eq!(
-            result.context().schema_definition("app").unwrap().owner(),
+            result
+                .context()
+                .as_catalog()
+                .schema_definition("app")
+                .unwrap()
+                .owner(),
             Some(&expected)
         );
         Ok(())
@@ -93,7 +97,7 @@ impl OwnerSpecification {
 mod test_failure_to_accept_a_diagnostic_aborts_before_any_owner_update {
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, OwnershipInfoWrite},
+        context::OwnershipInfoWrite,
         names::FullName,
         sem::{OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity, SemAst},
         test_helpers::{TestParseContext, create_cache_context, ownership_statement},
@@ -116,7 +120,7 @@ mod test_failure_to_accept_a_diagnostic_aborts_before_any_owner_update {
         );
         assert!(result.is_err());
         assert_eq!(
-            context.ownership_definitions(
+            context.as_catalog().ownership_definitions(
                 ObjectKind::from(37),
                 identity.legacy_name().expect("name-based identity")
             )[0]
@@ -148,10 +152,11 @@ impl OwnershipIdentity {
 #[cfg(test)]
 mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
     use crate::{
-        context::{OwnershipInfoRead, ParseContext},
-        names::{FullName, SchemaName},
+        names::FullName,
         sem::Role,
-        test_helpers::{apply_ownership_sql, ownership_context},
+        test_helpers::{
+            apply_ownership_sql, ownership_context, set_search_path as configure_search_path,
+        },
     };
 
     #[test]
@@ -167,7 +172,7 @@ mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
             "CREATE FUNCTION second.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
         )?
         .into_context();
-        context.set_search_path(&[SchemaName::from("first"), SchemaName::from("second")]);
+        configure_search_path(&mut context, &["first", "second"]);
         let result = apply_ownership_sql(context, "ALTER FUNCTION f(integer) OWNER TO alice")?;
         assert_eq!(
             result
@@ -200,6 +205,7 @@ mod test_signatures_resolve_through_search_path_and_preserve_quoted_names {
         assert_eq!(
             result
                 .context()
+                .as_catalog()
                 .schema_definition("a.b")
                 .unwrap()
                 .owner()
@@ -261,7 +267,6 @@ impl OwnershipIdentity {
 mod test_alter_type_and_alter_domain_refer_to_the_same_domain_identity {
     use crate::{
         ast::ObjectKind,
-        context::TypeInfoRead,
         sem::Role,
         test_helpers::{apply_ownership_sql, ownership_context},
     };
@@ -290,6 +295,7 @@ mod test_alter_type_and_alter_domain_refer_to_the_same_domain_identity {
         assert_eq!(
             result
                 .context()
+                .as_catalog()
                 .get_type_impl(identity.legacy_name().expect("name-based identity"))
                 .unwrap()
                 .owner()
@@ -379,9 +385,10 @@ impl OwnershipIdentity {
 mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates {
     use crate::{
         ast::ObjectKind,
-        context::{OwnershipInfoRead, ParseContext},
-        names::{FullName, SchemaName},
-        test_helpers::{apply_ownership_sql, ownership_context},
+        names::FullName,
+        test_helpers::{
+            apply_ownership_sql, ownership_context, set_search_path as configure_search_path,
+        },
     };
 
     #[rstest::rstest]
@@ -399,12 +406,13 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
         let mut context = apply_ownership_sql(context,
             &format!("CREATE FUNCTION second.f({second_type}) RETURNS {second_type} LANGUAGE sql AS 'SELECT $1'"))?
             .into_context();
-        context.set_search_path(&[SchemaName::from("first"), SchemaName::from("second")]);
+        configure_search_path(&mut context, &["first", "second"]);
         let result = apply_ownership_sql(context, "ALTER FUNCTION f OWNER TO alice")?;
         let change = result.ast().ownership_change().unwrap();
         assert_eq!(change.target().code(), expected);
         let second = result
             .context()
+            .as_catalog()
             .ownership_definitions(ObjectKind::from(20), &FullName::with_schema("second", "f"));
         assert!(second[0].owner().is_none());
         Ok(())

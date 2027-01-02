@@ -4,8 +4,6 @@
 #[path = "test_helpers/shared.rs"]
 mod test_helpers;
 
-use ::sql_fun_sqlast::context::{FunctionInfoRead, TableInfoRead, TypeInfoWrite};
-
 use self::test_helpers::heavy;
 
 use crate::test_helpers::{
@@ -26,12 +24,15 @@ use ::sql_fun_sqlast::{
 fn anonymous_registration_returns_an_error_and_preserves_the_parent_catalog()
 -> Result<(), Box<dyn std::error::Error>> {
     use ::sql_fun_sqlast::sem::{AnalysisError, CompositeFieldCollection, CreateCompositeType};
+    fn verify_rejected_registration(context: impl ParseContext) {
+        let definition = CreateCompositeType::from_fields(&CompositeFieldCollection::default());
+        let error = context.apply_create_comp_type(&definition).unwrap_err();
+        assert!(matches!(error, AnalysisError::UnexpectedInput(_)));
+    }
+
     let root = heavy::builtin_root()?;
     let before = root.type_references();
-    let builder = test_helpers::schema_builder(&root)?;
-    let definition = CreateCompositeType::from_fields(&CompositeFieldCollection::default());
-    let error = builder.apply_create_comp_type(&definition).unwrap_err();
-    assert!(matches!(error, AnalysisError::UnexpectedInput(_)));
+    verify_rejected_registration(test_helpers::schema_builder(&root)?);
     assert_eq!(root.type_references(), before);
     let named = load_schema(&root, "CREATE TYPE public.pair516 AS (n integer);")?;
     assert_type_exists(&named, "public.pair516");
@@ -150,6 +151,7 @@ fn materialized_view_metadata_survives_frozen_catalog_inheritance()
     assert!(root.get_view_impl(&name).is_none());
     assert!(
         prefix
+            .catalog()
             .get_table(&TableName::from(FullName::with_schema(
                 "public",
                 "child_only"
@@ -158,6 +160,8 @@ fn materialized_view_metadata_survives_frozen_catalog_inheritance()
     );
     assert!(
         sibling
+            .base_context()
+            .catalog()
             .get_table(&TableName::from(FullName::with_schema(
                 "public",
                 "child_only"
@@ -166,6 +170,8 @@ fn materialized_view_metadata_survives_frozen_catalog_inheritance()
     );
     assert!(
         child
+            .base_context()
+            .catalog()
             .get_table(&TableName::from(FullName::with_schema(
                 "public",
                 "sibling_only"
@@ -220,6 +226,8 @@ fn sql_array_declarations_survive_schema_layers(
     let array =
         TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", "int4"), true);
     let table = parsed
+        .base_context()
+        .catalog()
         .get_table(&TableName::from(FullName::with_schema(
             "public",
             "array_items",
@@ -291,11 +299,13 @@ fn cloned_prefix_outlives_its_parse_result_and_supports_shared_thread_reads()
             assert_type_exists(&shared, "a.label");
             assert!(
                 shared
+                    .catalog()
                     .get_table(&TableName::from(FullName::with_schema("a", "items")))
                     .is_some()
             );
             assert_eq!(
                 shared
+                    .catalog()
                     .get_function_by_name(&FullName::with_schema("a", "choose"))
                     .expect("shared function")
                     .len(),
@@ -328,12 +338,46 @@ fn forked_files_keep_definitions_search_paths_provenance_and_problems_local()
     let left_name = TableName::from(FullName::with_schema("a", "left_only"));
     let right_name = TableName::from(FullName::with_schema("b", "right_only"));
 
-    assert!(left.get_table(&left_name).is_some());
-    assert!(left.get_table(&right_name).is_none());
-    assert!(right.get_table(&right_name).is_some());
-    assert!(right.get_table(&left_name).is_none());
-    assert!(parent.get_table(&left_name).is_none());
-    assert!(parent.get_table(&right_name).is_none());
+    assert!(
+        left.base_context()
+            .catalog()
+            .get_table(&left_name)
+            .is_some()
+    );
+    assert!(
+        left.base_context()
+            .catalog()
+            .get_table(&right_name)
+            .is_none()
+    );
+    assert!(
+        right
+            .base_context()
+            .catalog()
+            .get_table(&right_name)
+            .is_some()
+    );
+    assert!(
+        right
+            .base_context()
+            .catalog()
+            .get_table(&left_name)
+            .is_none()
+    );
+    assert!(
+        parent
+            .base_context()
+            .catalog()
+            .get_table(&left_name)
+            .is_none()
+    );
+    assert!(
+        parent
+            .base_context()
+            .catalog()
+            .get_table(&right_name)
+            .is_none()
+    );
     assert_missing_domain_base(left.problems(), "a.broken", "missing.base");
     assert!(right.problems().is_empty());
     assert!(parent.problems().is_empty());
@@ -491,7 +535,13 @@ fn inherited_drop_masks_only_the_selected_table_in_the_child_layer(
     assert_missing_relation(child.problems(), &selected);
     assert_eq!(child.problems().len(), 1);
     let selected = TableName::from(selected.parse::<FullName>()?);
-    assert!(child.get_table(&selected).is_none());
+    assert!(
+        child
+            .base_context()
+            .catalog()
+            .get_table(&selected)
+            .is_none()
+    );
     assert!(sibling.problems().is_empty());
     assert_primary_key(&child, "items", Some("id"));
 

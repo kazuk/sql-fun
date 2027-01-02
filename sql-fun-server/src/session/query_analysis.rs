@@ -25,6 +25,7 @@ use ::sql_fun_sqlast::{
         BaseParseContext, FrozenBaseContext, ParameterTypeHintWrite, ParseContext,
         SchemaFileContext,
     },
+    names::SchemaName,
     parse_statements,
     sem::{
         AnalysisProblem, DeprecatedObservations, QueryMetadata, SemAst, TypeReference as SqlType,
@@ -439,7 +440,13 @@ impl<'a> StatementAnalysis<'a> {
             ),
             Err(error) => {
                 result.report(self, QueryAnalysisStage::analysis(), &error.to_string());
-                request_context(self.source, self.schema, &catalog, lint_configuration)
+                request_context(
+                    self.source,
+                    self.schema,
+                    &catalog,
+                    lint_configuration,
+                    catalog.catalog().get_search_path(),
+                )
             }
         };
         (result, context)
@@ -780,12 +787,14 @@ fn request_context(
     schema: &InitializedSchema,
     base: &FrozenBaseContext,
     lint_configuration: &::sql_fun_core::LintConfigurations,
+    search_path: &[SchemaName],
 ) -> SchemaFileContext {
-    let mut context = SchemaFileContext::new(
+    let mut context = SchemaFileContext::new_with_search_path(
         &source.path,
         base,
         base.get_args(),
         base.catalog().metadata(),
+        search_path,
     );
     if schema.has_project_schema() {
         context.set_lint_configuration(lint_configuration);
@@ -818,8 +827,13 @@ fn analyze(
 ) -> Vec<QueryResult> {
     let base = schema.base_context();
     let dialect = Dialect::from(base.catalog().metadata());
-    let mut context = request_context(source, schema, base, lint_configuration);
-    context.set_search_path(schema.search_path());
+    let mut context = request_context(
+        source,
+        schema,
+        base,
+        lint_configuration,
+        schema.search_path(),
+    );
     let fail = |stage: QueryAnalysisStage, message: &str| {
         vec![QueryResult::failure(
             stage,

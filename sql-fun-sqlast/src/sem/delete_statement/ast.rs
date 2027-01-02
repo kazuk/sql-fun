@@ -352,7 +352,6 @@ impl DeleteStatement {
 #[cfg(test)]
 mod test_sqlite_index_hint_belongs_to_the_target {
     #[cfg(feature = "sqlite")]
-    use crate::context::IndexInfoWrite;
     #[cfg(feature = "sqlite")]
     use crate::{
         ast::Dialect, names::ColumnName, test_helpers, test_helpers::delete_analyze as analyze,
@@ -374,7 +373,7 @@ mod test_sqlite_index_hint_belongs_to_the_target {
             &TableName::from(FullName::with_schema("public", indexed_table)),
             &IndexElementCollection::from_column_names(&vec![ColumnName::from("id")].into()),
         );
-        let mut context = context.apply_create_index(&index).unwrap();
+        let mut context = index.analyze_generated_and_apply(context).unwrap();
         let result = test_helpers::delete_resolve(
             "DELETE FROM items INDEXED BY items_idx RETURNING id",
             &mut context,

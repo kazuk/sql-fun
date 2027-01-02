@@ -395,7 +395,7 @@ impl<'a> StatementAnalysis<'a> {
         analyze_access: bool,
         cache_context: &mut CacheContext,
         lint_configuration: &::sql_fun_core::LintConfigurations,
-    ) -> (QueryResult, SchemaFileContext) {
+    ) -> (QueryResult, Option<SchemaFileContext>) {
         let mut result = QueryResult::for_statement(self.statement, self.mapping);
         context.clear_statement_analysis();
         context.set_diagnostic_source(self.statement_text());
@@ -403,14 +403,14 @@ impl<'a> StatementAnalysis<'a> {
         let hints = self.bindings.type_hints();
         if let Err(error) = context.setup_typehinting(&hints) {
             result.report(self, QueryAnalysisStage::hint(), &error.to_string());
-            return (result, context);
+            return (result, Some(context));
         }
         match self.statement.deparse_sql(self.statement.dialect()) {
             Ok(sql) => result.sql = Some(sql),
             Err(error) => result.report(self, QueryAnalysisStage::deparse(), &error.to_string()),
         }
         if expand_asterisk && result.sql.is_none() && !analyze_access {
-            return (result, context);
+            return (result, Some(context));
         }
         // Imported catalog CTEs need one projection coordinate space. Keep the
         // original expression spans for diagnostics and query/parameter mapping.
@@ -423,13 +423,11 @@ impl<'a> StatementAnalysis<'a> {
             Err(error) => {
                 return (
                     self.output_failure(result, QueryAnalysisStage::parse(), &error),
-                    context,
+                    Some(context),
                 );
             }
         };
         let statement = output.as_ref().unwrap_or(self.statement);
-        // The analyzer consumes its context even on fatal errors.
-        let catalog = context.retain_catalog();
         let context = match SemAst::from_ast(statement, context, cache_context) {
             Ok(pair) => self.complete(
                 &mut result,
@@ -440,10 +438,10 @@ impl<'a> StatementAnalysis<'a> {
             ),
             Err(error) => {
                 result.report(self, QueryAnalysisStage::analysis(), &error.to_string());
-                request_context(self.source, self.schema, &catalog, lint_configuration, None)
+                return (result, None);
             }
         };
-        (result, context)
+        (result, Some(context))
     }
 
     fn statement_text(&self) -> &str {
@@ -781,12 +779,9 @@ fn request_context(
     schema: &InitializedSchema,
     base: &FrozenBaseContext,
     lint_configuration: &::sql_fun_core::LintConfigurations,
-    initial_search_path: Option<&[SchemaName]>,
 ) -> SchemaFileContext {
-    fn initialize<C: ParseContext>(mut context: C, path: Option<&[SchemaName]>) -> C {
-        if let Some(path) = path {
-            context.set_search_path(path);
-        }
+    fn initialize<C: ParseContext>(mut context: C, path: &[SchemaName]) -> C {
+        context.set_search_path(path);
         context
     }
 
@@ -799,7 +794,7 @@ fn request_context(
     if schema.has_project_schema() {
         context.set_lint_configuration(lint_configuration);
     }
-    initialize(context, initial_search_path)
+    initialize(context, schema.search_path())
 }
 
 fn prepare_cte_analysis(
@@ -827,13 +822,7 @@ fn analyze(
 ) -> Vec<QueryResult> {
     let base = schema.base_context();
     let dialect = Dialect::from(base.catalog().metadata());
-    let mut context = request_context(
-        source,
-        schema,
-        base,
-        lint_configuration,
-        Some(schema.search_path()),
-    );
+    let mut context = request_context(source, schema, base, lint_configuration);
     let fail = |stage: QueryAnalysisStage, message: &str| {
         vec![QueryResult::failure(
             stage,
@@ -901,6 +890,10 @@ fn analyze(
                     cache,
                     lint_configuration,
                 );
+                let Some(next_context) = next_context else {
+                    results.push(result);
+                    break;
+                };
                 context = next_context;
                 result
             }

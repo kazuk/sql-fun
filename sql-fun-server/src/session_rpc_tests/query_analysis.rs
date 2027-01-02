@@ -94,6 +94,24 @@ async fn query_rpc_keeps_catalog_changes_within_one_request() {
         "{response}"
     );
 
+    let fatal = connection
+        .rpc(
+            "analyze_query",
+            &json!({
+                "context_handle": handle,
+                "query": {"Text": "SELECT id FROM entries; SET work_mem TO DEFAULT; SELECT 3;"}
+            }),
+        )
+        .await;
+    let items = fatal["result"]["queries"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{fatal}");
+    assert_eq!(items[0]["complete"], true, "{fatal}");
+    assert_eq!(items[1]["complete"], false, "{fatal}");
+    assert_eq!(
+        items[1]["probrems"]["items"][0]["code"], "query_analysis",
+        "{fatal}"
+    );
+
     let isolated = connection
         .rpc(
             "analyze_query",

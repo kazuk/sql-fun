@@ -395,7 +395,7 @@ mod rename_analysis_tests {
 
     use crate::{
         ast::StatementNode,
-        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
+        context::{ParseContext, SequenceInfoWrite},
         names::FullName,
         sem::{RelationAlteration, SemAst, SequenceLookup},
         test_helpers,
@@ -453,7 +453,13 @@ mod rename_analysis_tests {
         if resolved_applicability.is_some() {
             assert_eq!(
                 rename.lookup(),
-                &SequenceLookup::Resolved(context.get_sequence_impl(&original).unwrap().id())
+                &SequenceLookup::Resolved(
+                    context
+                        .as_catalog()
+                        .get_sequence_impl(&original)
+                        .unwrap()
+                        .id()
+                )
             );
             assert_eq!(rename.destination().as_ref(), Some(&canonical_destination));
         } else {
@@ -464,11 +470,14 @@ mod rename_analysis_tests {
         let context = context.apply_alter_sequence(&alter)?;
         assert!(context.problems().is_empty());
         assert_eq!(
-            context.get_sequence_impl(&original).is_none(),
+            context.as_catalog().get_sequence_impl(&original).is_none(),
             rename.applicable()
         );
         assert_eq!(
-            context.get_sequence_impl(&canonical_destination).is_some(),
+            context
+                .as_catalog()
+                .get_sequence_impl(&canonical_destination)
+                .is_some(),
             rename.applicable() || destination == "occupied"
         );
         Ok(())
@@ -480,10 +489,7 @@ mod rename_tests {
     use std::path::Path;
 
     use crate::{
-        context::{
-            BaseParseContext, MutSourcePathWithSpan, ObjectInfoRead, ParseContext,
-            SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
-        },
+        context::{MutSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
         names::{ColumnName, FullName, TableName},
         sem::{Kind, SemAst, SequenceLookup},
         test_helpers,
@@ -512,18 +518,18 @@ mod rename_tests {
         };
         let old = FullName::with_schema("public", "items_id_seq");
         let new = FullName::with_schema("public", "New.Sequence");
-        let id = parent.get_sequence_impl(&old).unwrap().id();
+        let id = parent.catalog().get_sequence_impl(&old).unwrap().id();
         let destination = DependencyIdentity::Sequence(id);
         let rename = statement.rename().as_ref().unwrap();
         assert_eq!(rename.lookup(), &SequenceLookup::Resolved(id));
         assert_eq!(rename.destination().as_ref(), Some(&new));
         assert!(rename.applicable());
         assert!(child.problems().is_empty());
-        assert_eq!(child.object_kind(&old), None);
-        assert_eq!(child.object_kind(&new), Some(Kind::sequence()));
-        assert!(child.get_sequence_impl(&old).is_none());
-        let before = parent.get_sequence_impl(&old).unwrap();
-        let after = child.get_sequence_impl(&new).unwrap();
+        assert_eq!(child.as_catalog().object_kind(&old), None);
+        assert_eq!(child.as_catalog().object_kind(&new), Some(Kind::sequence()));
+        assert!(child.as_catalog().get_sequence_impl(&old).is_none());
+        let before = parent.catalog().get_sequence_impl(&old).unwrap();
+        let after = child.as_catalog().get_sequence_impl(&new).unwrap();
         let before_location = before.creation_location().unwrap();
         let after_location = after.creation_location().unwrap();
         assert_eq!(after_location.source_path(), before_location.source_path());
@@ -538,33 +544,39 @@ mod rename_tests {
         let table = FullName::with_schema("public", "items");
         let column = ColumnName::from("id");
         let owner = DependencyIdentity::TableColumn(
-            TableInfoRead::get_table_impl(&child, &table).unwrap().id(),
+            child.as_catalog().get_table_impl(&table).unwrap().id(),
             column.clone(),
         );
         assert_eq!(
-            child.dependency_targets(&destination),
+            child.as_catalog().dependency_targets(&destination),
             &[DependencyIdentity::Schema("public".into()), owner.clone()]
         );
         assert_eq!(
-            child.registered_dependents(&owner)[0].dependent(),
+            child.as_catalog().registered_dependents(&owner)[0].dependent(),
             &destination
         );
         assert_eq!(
-            child.sequences_owned_by(&TableName::from(table.clone()))[0].name(),
+            child
+                .as_catalog()
+                .sequences_owned_by(&TableName::from(table.clone()))[0]
+                .name(),
             &new
         );
-        assert_eq!(child.registered_dependents(&destination).len(), 2);
+        assert_eq!(
+            child.as_catalog().registered_dependents(&destination).len(),
+            2
+        );
         for table in [table, FullName::with_schema("public", "consumer")] {
             let default = DependencyIdentity::ColumnDefault(
-                TableInfoRead::get_table_impl(&child, &table).unwrap().id(),
+                child.as_catalog().get_table_impl(&table).unwrap().id(),
                 column.clone(),
             );
             assert_eq!(
-                test_helpers::sequence_targets(child.dependency_targets(&default)),
+                test_helpers::sequence_targets(child.as_catalog().dependency_targets(&default)),
                 std::slice::from_ref(&destination)
             );
             assert_eq!(
-                test_helpers::sequence_targets(parent.dependency_targets(&default)),
+                test_helpers::sequence_targets(parent.catalog().dependency_targets(&default)),
                 std::slice::from_ref(&destination)
             );
         }
@@ -584,36 +596,49 @@ mod rename_tests {
         }
         let final_name = FullName::with_schema("public", "final_seq");
         assert!(next.problems().is_empty());
-        assert!(next.get_sequence_impl(&new).is_none());
+        assert!(next.as_catalog().get_sequence_impl(&new).is_none());
         assert_eq!(
-            next.get_sequence_impl(&final_name)
+            next.as_catalog()
+                .get_sequence_impl(&final_name)
                 .unwrap()
                 .alter_statements()
                 .len(),
             2
         );
         assert!(
-            next.get_sequence_impl(&final_name)
+            next.as_catalog()
+                .get_sequence_impl(&final_name)
                 .unwrap()
                 .same_catalog_identity(before)
         );
         assert!(
             !next
+                .as_catalog()
                 .get_sequence_impl(&old)
                 .unwrap()
                 .same_catalog_identity(before)
         );
-        let replacement = next.get_sequence_impl(&old).unwrap().id();
+        let replacement = next.as_catalog().get_sequence_impl(&old).unwrap().id();
         assert_eq!(
-            next.dependency_targets(&DependencyIdentity::Sequence(replacement)),
+            next.as_catalog()
+                .dependency_targets(&DependencyIdentity::Sequence(replacement)),
             &[DependencyIdentity::Schema("public".into())]
         );
-        assert_eq!(next.registered_dependents(&destination).len(), 2);
-        assert_eq!(next.get_sequence_by_id(id).unwrap().0, &final_name);
-        assert_eq!(next.get_sequence_by_id(replacement).unwrap().0, &old);
+        assert_eq!(
+            next.as_catalog().registered_dependents(&destination).len(),
+            2
+        );
+        assert_eq!(
+            next.as_catalog().get_sequence_by_id(id).unwrap().0,
+            &final_name
+        );
+        assert_eq!(
+            next.as_catalog().get_sequence_by_id(replacement).unwrap().0,
+            &old
+        );
         let sibling = schema_layer(Path::new("sibling.sql"), &parent);
-        assert_eq!(sibling.get_sequence_by_id(id).unwrap().0, &old);
-        assert_eq!(renamed.get_sequence_by_id(id).unwrap().0, &new);
+        assert_eq!(sibling.as_catalog().get_sequence_by_id(id).unwrap().0, &old);
+        assert_eq!(renamed.catalog().get_sequence_by_id(id).unwrap().0, &new);
         Ok(())
     }
 
@@ -633,13 +658,13 @@ mod rename_tests {
         let table = FullName::with_schema("public", "items");
         let old_name = FullName::with_schema("public", "items_id_seq");
         let new_name = FullName::with_schema("public", "detached_seq");
-        let original = parent.get_sequence_impl(&old_name).unwrap();
+        let original = parent.catalog().get_sequence_impl(&old_name).unwrap();
         let key = DependencyIdentity::Sequence(original.id());
         assert_eq!(
-            parent.dependency_targets(&key),
+            parent.catalog().dependency_targets(&key),
             &[DependencyIdentity::Schema("public".into())]
         );
-        assert!(parent.registered_dependents(&key).is_empty());
+        assert!(parent.catalog().registered_dependents(&key).is_empty());
 
         let mut child = schema_layer(Path::new("detach-rename.sql"), &parent);
         child.set_source_path_with_span(&source_span());
@@ -650,24 +675,27 @@ mod rename_tests {
             child = apply_ownership_sql(child, sql)?.into_context();
         }
         assert!(child.problems().is_empty(), "{:?}", child.problems());
-        let renamed = child.get_sequence_impl(&new_name).unwrap();
-        let replacement = child.get_sequence_impl(&old_name).unwrap();
+        let renamed = child.as_catalog().get_sequence_impl(&new_name).unwrap();
+        let replacement = child.as_catalog().get_sequence_impl(&old_name).unwrap();
         assert!(renamed.same_catalog_identity(original));
         assert!(!replacement.same_catalog_identity(original));
         assert_eq!(
-            child.dependency_targets(&key),
+            child.as_catalog().dependency_targets(&key),
             &[DependencyIdentity::Schema("public".into())]
         );
-        assert!(child.registered_dependents(&key).is_empty());
-        let child_serial = child.serial_sequences_for_table(child.get_table_impl(&table).unwrap());
+        assert!(child.as_catalog().registered_dependents(&key).is_empty());
+        let child_serial = child
+            .as_catalog()
+            .serial_sequences_for_table(child.as_catalog().get_table_impl(&table).unwrap());
         assert_eq!(child_serial.len(), 1);
         assert!(std::ptr::eq(child_serial[0], renamed));
 
-        let parent_serial =
-            parent.serial_sequences_for_table(parent.get_table_impl(&table).unwrap());
+        let parent_serial = parent
+            .catalog()
+            .serial_sequences_for_table(parent.catalog().get_table_impl(&table).unwrap());
         assert_eq!(parent_serial.len(), 1);
         assert!(std::ptr::eq(parent_serial[0], original));
-        assert!(parent.get_sequence_impl(&new_name).is_none());
+        assert!(parent.catalog().get_sequence_impl(&new_name).is_none());
         Ok(())
     }
 
@@ -719,15 +747,20 @@ mod rename_tests {
         );
         assert!(
             context
+                .as_catalog()
                 .get_sequence_impl(&FullName::with_schema("public", "s"))
                 .is_some()
         );
         assert_eq!(
-            context.object_kind(&FullName::with_schema("earlier", "s")),
+            context
+                .as_catalog()
+                .object_kind(&FullName::with_schema("earlier", "s")),
             Some(Kind::table())
         );
         assert_eq!(
-            context.object_kind(&FullName::with_schema("public", "occupied")),
+            context
+                .as_catalog()
+                .object_kind(&FullName::with_schema("public", "occupied")),
             Some(Kind::table())
         );
         Ok(())
@@ -869,9 +902,7 @@ impl AlterSequence {
 #[cfg(test)]
 mod owning_column_tests {
     use crate::{
-        context::{
-            BaseParseContext, SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
-        },
+        context::dependency::DependencyIdentity,
         names::{ColumnName, FullName},
         sem::SemAst,
         test_helpers::{apply_ownership_sql, ownership_context},
@@ -898,9 +929,13 @@ mod owning_column_tests {
         }
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let name = FullName::with_schema("public", "counter");
-        let identity = DependencyIdentity::Sequence(context.get_sequence_impl(&name).unwrap().id());
+        let identity = DependencyIdentity::Sequence(
+            context.as_catalog().get_sequence_impl(&name).unwrap().id(),
+        );
         let previous = DependencyIdentity::TableColumn(
-            TableInfoRead::get_table_impl(&context, &FullName::with_schema("public", "items"))
+            context
+                .as_catalog()
+                .get_table_impl(&FullName::with_schema("public", "items"))
                 .unwrap()
                 .id(),
             ColumnName::from("id"),
@@ -916,10 +951,10 @@ mod owning_column_tests {
         assert!(!edit.can_apply());
         assert_eq!(context.problems()[0].code(), "sequence_ownership_mismatch");
         assert_eq!(
-            context.dependency_targets(&identity),
+            context.as_catalog().dependency_targets(&identity),
             &[DependencyIdentity::Schema("public".into()), previous]
         );
-        let sequence = context.get_sequence_impl(&name).unwrap();
+        let sequence = context.as_catalog().get_sequence_impl(&name).unwrap();
         assert_eq!(sequence.alter_statements().len(), 2);
         assert_eq!(
             sequence.owned_by(&context).unwrap(),

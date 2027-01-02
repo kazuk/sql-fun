@@ -1,7 +1,7 @@
 use crate::{
     catalog_objects::OperatorFamily,
     context::{
-        FrozenBaseContext,
+        CatalogLayerAccess, FrozenBaseContext, OperatorFamilyInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
@@ -49,37 +49,31 @@ mod test_storage_key {
 }
 
 #[derive(Clone, Debug)]
-struct Binding {
+pub struct OperatorFamilyBinding {
     id: OperatorFamilyId,
     family: OperatorFamily,
 }
 
-impl Definition<String> for Binding {
+impl Definition<String> for OperatorFamilyBinding {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.operator_families()?.0.get(key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.operator_families()?.0.deleted(key)
+        base.operator_family_binding(CatalogLayerAccess(()), key)
     }
 }
 
-impl IdentifiedDefinition<String> for Binding {
+impl IdentifiedDefinition<String> for OperatorFamilyBinding {
     type Id = OperatorFamilyId;
     fn identity(&self) -> Self::Id {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.operator_families()?.0.by_id(id)?.0)
+        base.operator_family_key(CatalogLayerAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct OperatorFamilyCatalog(LayeredCatalogMap<String, Binding>);
+pub(crate) struct OperatorFamilyCatalog(LayeredCatalogMap<String, OperatorFamilyBinding>);
 
 impl OperatorFamilyCatalog {
     pub(in crate::context) fn new(base: &FrozenBaseContext) -> Self {
@@ -100,7 +94,7 @@ impl OperatorFamilyCatalog {
     pub(in crate::context) fn shadows(&self, key: &OperatorFamilyKey) -> bool {
         self.0.slots.get(&storage_key(key)).is_some()
     }
-    pub(in crate::context) fn visit_local(&self, mut visit: impl FnMut(&OperatorFamilyKey)) {
+    pub(crate) fn visit_local(&self, mut visit: impl FnMut(&OperatorFamilyKey)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(binding) = slot.live() {
                 visit(binding.family.key());
@@ -113,7 +107,7 @@ impl OperatorFamilyCatalog {
             .0
             .get(&key)
             .map_or_else(OperatorFamilyId::allocate, IdentifiedDefinition::identity);
-        self.0.insert(&key, Binding { id, family });
+        self.0.insert(&key, OperatorFamilyBinding { id, family });
     }
     pub(in crate::context) fn remove(
         &mut self,
@@ -165,5 +159,18 @@ impl OperatorFamilyCatalog {
         assert_eq!(location.span(), source.span());
         assert_eq!(&removed.family, original);
         assert!(!self.has_id(removed.id));
+    }
+}
+
+impl OperatorFamilyCatalog {
+    pub(in crate::context) fn operator_family_binding(
+        &self,
+        key: &String,
+    ) -> Option<&OperatorFamilyBinding> {
+        self.0.get(key)
+    }
+
+    pub(in crate::context) fn operator_family_key(&self, id: OperatorFamilyId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

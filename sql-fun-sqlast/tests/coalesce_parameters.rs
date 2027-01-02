@@ -5,10 +5,7 @@
 mod test_helpers;
 
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::BaseParseContext,
-    sem::{SemScalarExpr, TypeReference},
-};
+use ::sql_fun_sqlast::sem::{SemScalarExpr, TypeReference};
 
 // Removed the repeated numeric-input variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Timed-out numeric_inputs_keep_admissible_assignments cases were deleted in c3fd85bad9570e8bf92c9d863bc885ab3b4ab84b.
@@ -52,6 +49,7 @@ fn finalized_operands_retain_common_type_and_coercions(
     assert!(
         analyzed
             .context()
+            .as_catalog()
             .same_catalog_type(column.col_type().as_ref().unwrap(), &expected)
     );
     let coalesce = column.expression().unwrap().as_coalesce().unwrap();
@@ -59,11 +57,17 @@ fn finalized_operands_retain_common_type_and_coercions(
     let [actual] = types.admissible_types().unwrap() else {
         panic!("expected one COALESCE result type");
     };
-    assert!(analyzed.context().same_catalog_type(actual, &expected));
+    assert!(
+        analyzed
+            .context()
+            .as_catalog()
+            .same_catalog_type(actual, &expected)
+    );
     for argument in coalesce.arguments() {
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(&argument.get_type().unwrap(), &expected)
         );
     }

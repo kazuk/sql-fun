@@ -116,7 +116,7 @@ pub(crate) fn layer(base: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("trigger.sql"),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     )
 }
 pub(crate) fn resolve(sql: &str, context: &mut TestParseContext) -> Result<SemAst, AnalysisError> {

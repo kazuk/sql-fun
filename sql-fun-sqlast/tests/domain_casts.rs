@@ -5,10 +5,7 @@
 mod test_helpers;
 
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::BaseParseContext,
-    sem::{QueryNameResolution, SemScalarExpr, TypeReference},
-};
+use ::sql_fun_sqlast::sem::{QueryNameResolution, SemScalarExpr, TypeReference};
 
 #[rstest::rstest]
 #[case::identity_17(
@@ -109,7 +106,12 @@ fn explicit_cast_retains_domain_binding(
         panic!("expected an explicit cast");
     };
     let target = expression.get_type().unwrap();
-    assert!(analyzed.context().same_catalog_type(&target, &expected));
+    assert!(
+        analyzed
+            .context()
+            .as_catalog()
+            .same_catalog_type(&target, &expected)
+    );
     assert!(cast.argument().get_type().is_some() || cast.argument().as_const().is_some());
     assert_eq!(cast.resolution(), &QueryNameResolution::Type(target));
     Ok(())

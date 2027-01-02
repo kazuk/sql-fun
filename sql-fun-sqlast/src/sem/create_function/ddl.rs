@@ -484,9 +484,7 @@ impl CreateFunction {
 mod implicit_shell_tests {
     use crate::{
         ast::{ObjectKind, StatementNode},
-        context::{
-            BaseParseContext, ExtensionInfoRead, FunctionInfoRead, OwnershipInfoRead, ParseContext,
-        },
+        context::{BaseParseContext, FunctionInfoWrite, ParseContext},
         names::FullName,
         sem::{CreateFunction, OwnershipIdentity, SemAst, TypeReference},
         test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
@@ -514,13 +512,17 @@ mod implicit_shell_tests {
         let name = FullName::with_schema("public", "shell_type");
         let reference = TypeReference::concrete_type_ref(&name, false);
         assert_eq!(
-            context.get_declared_type(&name).unwrap().type_reference(),
+            context
+                .as_catalog()
+                .get_declared_type(&name)
+                .unwrap()
+                .type_reference(),
             Some(&reference),
         );
-        assert!(context.get_type(&name).is_none());
+        assert!(context.as_catalog().get_type(&name).is_none());
         let shell_origin = context.type_creation_location(&name).unwrap();
         let function = FullName::with_schema("routines", "f");
-        let definitions = context.routine_definitions(&function);
+        let definitions = context.as_catalog().routine_definitions(&function);
         assert_eq!(definitions.len(), 1);
         let function_origin = definitions[0].source().unwrap();
         assert_eq!(shell_origin.source_path(), function_origin.source_path());
@@ -551,7 +553,7 @@ mod implicit_shell_tests {
         )?;
         let context = application.context();
         let function = FullName::with_schema("public", "f");
-        let overloads = context.get_function_impl(&function).unwrap();
+        let overloads = context.as_catalog().get_function_impl(&function).unwrap();
         let reference =
             TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", "int4"), true);
         assert_eq!(overloads.get_at(0).unwrap().ret_type(), &Some(reference));
@@ -589,16 +591,18 @@ mod implicit_shell_tests {
         assert!(statement.implicit_shell().is_none());
         let context = rejected.context();
         let function = FullName::with_schema("public", "f");
-        assert_eq!(context.routine_definitions(&function).len(), 1);
+        assert_eq!(context.as_catalog().routine_definitions(&function).len(), 1);
         for schema in ["public", "missing_schema"] {
             assert!(
                 context
+                    .as_catalog()
                     .get_declared_type(&FullName::with_schema(schema, "shell_type"))
                     .is_none()
             );
         }
         assert!(
             context
+                .as_catalog()
                 .get_declared_type(&FullName::with_schema("public", "explicit_shell"))
                 .is_some_and(|ty| ty.is_shell())
         );
@@ -632,10 +636,14 @@ mod implicit_shell_tests {
         let context = context.apply_create_function(&function, false)?;
         assert!(context.problems().is_empty());
         let function = FullName::with_schema("public", "f");
-        let definitions = context.routine_definitions(&function);
+        let definitions = context.as_catalog().routine_definitions(&function);
         assert_eq!(definitions.len(), 1);
         let overload = definitions[0].overloads().get_at(0).unwrap();
-        assert!(context.function_preserves_view_rows(&function, overload));
+        assert!(
+            context
+                .as_catalog()
+                .function_preserves_view_rows(&function, overload)
+        );
         assert_eq!(
             overload.ret_type(),
             &Some(TypeReference::concrete_type_ref(
@@ -645,6 +653,7 @@ mod implicit_shell_tests {
         );
         assert!(
             context
+                .as_catalog()
                 .get_declared_type(&FullName::with_schema("public", "shell_type"))
                 .is_none()
         );
@@ -668,6 +677,7 @@ mod implicit_shell_tests {
         assert!(function.implicit_shell().is_none());
         assert!(
             context
+                .as_catalog()
                 .routine_definitions(&FullName::with_schema("public", "f"))
                 .is_empty()
         );
@@ -694,10 +704,10 @@ mod implicit_shell_tests {
         let name = FullName::with_schema("public", "shell_type");
         let reference = TypeReference::bind_catalog_name(&context, &name, false);
         assert!(reference.is_some());
-        assert!(context.get_type(&name).is_none());
+        assert!(context.as_catalog().get_type(&name).is_none());
         let identity = OwnershipIdentity::named(ObjectKind::TYPE, &name);
         assert_eq!(
-            context.extension_membership(&identity),
+            context.as_catalog().extension_membership(&identity),
             Some("shell_extension")
         );
         context.enter_extension_script("completion_extension", Some("public"));
@@ -712,13 +722,20 @@ mod implicit_shell_tests {
         );
         assert!(context.problems().is_empty());
         assert_eq!(
-            context.extension_membership(&identity),
+            context.as_catalog().extension_membership(&identity),
             Some("shell_extension")
         );
-        assert_eq!(context.extension_membership_history(&identity).len(), 1);
+        assert_eq!(
+            context
+                .as_catalog()
+                .extension_membership_history(&identity)
+                .len(),
+            1
+        );
         let function = FullName::with_schema("public", "shell_in");
         assert_eq!(
             context
+                .as_catalog()
                 .get_function_impl(&function)
                 .unwrap()
                 .get_at(0)
@@ -727,7 +744,7 @@ mod implicit_shell_tests {
             &reference,
         );
         let output = FullName::with_schema("public", "shell_out");
-        let definitions = context.routine_definitions(&output);
+        let definitions = context.as_catalog().routine_definitions(&output);
         let output_overload = definitions[0].overloads().get_at(0).unwrap();
         assert_eq!(
             output_overload.get_arg_def_at(0).unwrap().get_type(),

@@ -42,6 +42,15 @@ mod transform_info;
 mod type_info;
 mod view_info;
 
+use crate::{
+    SnapshotKind,
+    catalog_objects::{LargeObject, UserMapping},
+    context::{
+        CatalogLayerAccess, CatalogMetadataRead, CollationBinding, OperatorClassBinding,
+        OperatorFamilyBinding, OperatorRecord, RuleBinding, RuleId, TriggerBinding, TriggerId,
+    },
+};
+
 use self::layered_map::{ConversionCatalog, TemplateCatalog};
 pub(crate) use self::{
     dependency::PendingSqliteForeignKeys,
@@ -51,6 +60,7 @@ pub(crate) use self::{
 };
 use crate::{
     catalog_objects::{CollationId, RelationDependencies},
+    context::{ObjectInfoRead, dependency::DependencyInfoRead},
     sem::{OperatorFamilyId, OperatorId},
 };
 
@@ -74,9 +84,9 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     catalog_objects::{
-        AccessMethod, Cast, Collation, Extension, ForeignTable, Function, Index, Language,
-        Operator, OperatorClass, OperatorFamily, Role as CatalogRole, Rule, Schema, Sequence,
-        Table, Trigger, View,
+        AccessMethod, Cast, Collation, Extension, ForeignTable, Index, Language, Operator,
+        OperatorClass, OperatorFamily, Role as CatalogRole, Rule, Schema, Sequence, Table, Trigger,
+        View,
     },
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionId,
@@ -85,8 +95,8 @@ use crate::{
         MappingCatalog, MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead,
         OperatorInfoRead, OperatorRegistration, OperatorSignatureVisitor, OwnershipInfoRead,
         ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
-        ServerCatalog, SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
-        TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
+        SearchPathWrite, ServerCatalog, SourceAccessService, TableInfoRead, TriggerInfoRead,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, ViewInfoRead, WrapperCatalog,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
             DependencyRemovalSource, OperatorFamilySortIdentity,
@@ -301,6 +311,54 @@ impl SchemaFileContext {
         Self::from_source(SourceFileHandle::new(sql_source_path), base, args, metadata)
     }
 
+    pub(crate) fn for_postgres_snapshot(
+        dump_file: &Path,
+        input_context: &FrozenBaseContext,
+        args: &SqlFunArgs,
+        metadata: &::sql_fun_core::SqlFunMetadata,
+        kind: SnapshotKind<'_>,
+    ) -> Result<Self, AnalysisError> {
+        let mut context = match &kind {
+            SnapshotKind::SharedProject(_) => {
+                let search_path = args
+                    .postgres_search_path(metadata)
+                    .map_err(AnalysisError::from)?;
+                let path: Vec<_> = search_path
+                    .iter()
+                    .map(|name| SchemaName::from(name))
+                    .collect();
+                let mut project = Self::new(
+                    dump_file,
+                    input_context,
+                    args,
+                    input_context.catalog().metadata(),
+                );
+                project.set_project_metadata(metadata);
+                project.set_search_path(&path);
+                project
+            }
+            _ => Self::new(dump_file, input_context, args, metadata),
+        };
+        AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
+        match kind {
+            SnapshotKind::Builtin => {
+                context.enter_builtin_snapshot();
+                context.set_search_path(&[SchemaName::from("pg_catalog")]);
+            }
+            SnapshotKind::Extension(extension) => {
+                context.enter_extension_script(extension.name, extension.schema);
+                context.register_extension_requirements(extension.name, extension.requires)?;
+                context.set_search_path(extension.search_path);
+            }
+            SnapshotKind::Project(configuration) | SnapshotKind::SharedProject(configuration) => {
+                if let Some(configuration) = configuration {
+                    context.set_lint_configuration(configuration);
+                }
+            }
+        }
+        Ok(context)
+    }
+
     fn from_source(
         source: SourceFileHandle,
         base: &FrozenBaseContext,
@@ -440,6 +498,11 @@ impl SchemaFileContext {
         std::mem::take(&mut self.inner.problems)
     }
 
+    /// Borrow the effective catalog through the shared read interface.
+    pub fn as_catalog(&self) -> &dyn BaseParseContext {
+        self
+    }
+
     pub(super) fn catalog(&self) -> &SchemaCatalog {
         &self.inner.catalog
     }
@@ -530,6 +593,29 @@ impl SchemaCatalog {
 }
 
 impl IndexInfoRead for SchemaCatalog {
+    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
+        if let Some(index) = self.get_index(name) {
+            return Some(index.name().clone());
+        }
+        // A relation and an index cannot share a name in one SQLite database.
+        if name.schema().is_some() && self.sqlite_relation_identity(name).is_some() {
+            return None;
+        }
+        todo!("SQLite index catalog for ANALYZE (#552)")
+    }
+
+    fn index_uses_collation(&self, _collation: &FullName) -> bool {
+        todo!("Index collation references (#1345)")
+    }
+
+    fn index_has_custom_method(&self, _name: &FullName) -> bool {
+        todo!("Turso index method catalog (#552)")
+    }
+
+    fn index_is_backing_btree(&self, _name: &FullName) -> bool {
+        todo!("Turso backing B-tree catalog (#552)")
+    }
+
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&Index> {
         if let Some(view) = self.get_view_impl(relation) {
             return self.indexes_for_view(view.id());
@@ -579,7 +665,10 @@ impl IndexInfoRead for SchemaCatalog {
 #[cfg(test)]
 mod test_index_lookup {
     use crate::{
-        context::{BaseParseContext, IndexInfoRead, ParseContext},
+        context::{
+            IndexInfoRead, IndexInfoWrite, ParseContext, SearchPathWrite,
+            dependency::DependencyInfoRead,
+        },
         names::{FullName, SchemaName as NamesSchemaName},
         test_helpers::{apply_index, index, index_layers_layer as layer, schema_layer},
     };
@@ -861,6 +950,30 @@ impl SchemaCatalog {
 }
 
 impl OperatorInfoRead for SchemaCatalog {
+    fn operator_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&OperatorRecord> {
+        self.operators.operator_binding(key)
+    }
+
+    fn operator_key(&self, _access: CatalogLayerAccess, id: OperatorId) -> Option<&String> {
+        self.operators.operator_key(id)
+    }
+
+    fn operator_shells(
+        &self,
+        _access: CatalogLayerAccess,
+        name: &OperatorName,
+    ) -> &[OperatorIdentity] {
+        self.operators.operator_shells(name)
+    }
+
+    fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
+        self.operators.visit_local(visit);
+    }
+
     fn operator_id(&self, identity: &OperatorIdentity) -> Option<OperatorId> {
         let operands = identity.operands();
         let left = operands
@@ -914,7 +1027,7 @@ impl OperatorInfoRead for SchemaCatalog {
 #[cfg(test)]
 mod test_operator_layers {
     use crate::{
-        context::BaseParseContext,
+        context::OperatorInfoRead,
         names::OperatorName,
         sem::{OperatorKind, PgBuiltInType},
         test_helpers,
@@ -928,7 +1041,7 @@ mod test_operator_layers {
         #[case] has_left: bool,
         #[case] has_right: bool,
     ) {
-        let child = test_helpers::operator_layer(has_left, has_right);
+        let (_, child) = test_helpers::operator_layer(has_left, has_right);
         let kind = OperatorKind::from_operands(has_left, has_right).unwrap();
         let local = child
             .get_operator(&OperatorName::new("+"), kind)
@@ -1028,6 +1141,18 @@ mod test_diagnostic_context {
 }
 
 impl crate::context::RuleInfoRead for SchemaCatalog {
+    fn rule_binding_entry(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<Option<&RuleBinding>> {
+        self.rules.rule_binding_entry(key)
+    }
+
+    fn rule_key(&self, _access: CatalogLayerAccess, id: RuleId) -> Option<&String> {
+        self.rules.rule_key(id)
+    }
+
     fn rule(&self, identity: &RuleIdentity) -> Option<&Rule> {
         let binding = identity.clone().bind_in_catalog(self);
         binding.current_target(self)?;
@@ -1099,6 +1224,22 @@ impl SchemaCatalog {
 }
 
 impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
+    fn operator_family_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&OperatorFamilyBinding> {
+        self.operator_families.operator_family_binding(key)
+    }
+
+    fn operator_family_key(
+        &self,
+        _access: CatalogLayerAccess,
+        id: OperatorFamilyId,
+    ) -> Option<&String> {
+        self.operator_families.operator_family_key(id)
+    }
+
     fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>> {
         let mut entries = self.registration_index.get(&self.types, operator);
         entries.extend(
@@ -1279,6 +1420,19 @@ impl SchemaCatalog {
 }
 
 impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
+    fn apply_drop_operator_family(
+        mut self,
+        drop: &DropOperatorFamily,
+    ) -> Result<Self, AnalysisError> {
+        if let Some(plan) = drop.removals() {
+            plan.apply(
+                &mut self,
+                DependencyRemovalSource::from_family_drop(drop.source()),
+            )?;
+        }
+        Ok(self)
+    }
+
     fn publish_operator_class(
         mut self,
         class: &OperatorClassDefinition,
@@ -1338,6 +1492,17 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
 }
 
 impl crate::context::AccessMethodInfoRead for SchemaCatalog {
+    fn visit_local_access_method_bindings(
+        &self,
+        _access: CatalogLayerAccess,
+        visit: &mut dyn FnMut(&AccessMethod),
+    ) {
+        #[cfg(not(test))]
+        self.access_methods.visit_local(visit);
+        #[cfg(test)]
+        let _ = visit;
+    }
+
     fn access_method_can_exclude(&self, name: &str) -> Option<bool> {
         self.access_methods.can_exclude(name)
     }
@@ -1376,8 +1541,8 @@ impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
 mod test_handler_dependency {
     use crate::{
         context::{
-            AccessMethodInfoRead, BaseParseContext,
-            dependency::{DependencyIdentity, DependencyKind},
+            AccessMethodInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         test_helpers::{apply, postgres},
     };
@@ -1482,7 +1647,7 @@ mod generated_inventory {
     use crate::{
         context::{
             IndexInfoRead, ParseContext, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
-            TriggerInventoryScope,
+            TriggerInventoryScope, dependency::DependencyInfoRead,
         },
         names::FullName,
         sem::{ActivationMode, Constraint, IndexStorageValue},
@@ -1492,7 +1657,7 @@ mod generated_inventory {
     // Timed-out exclusion_suppressed test removed in b3fe1f9ee52e4bec540299c505b721fe21a7875f.
     #[test]
     fn exclusion_collation() -> testresult::TestResult {
-        use crate::context::{BaseParseContext, ConflictInfoRead, dependency::DependencyIdentity};
+        use crate::context::{ConflictInfoRead, dependency::DependencyIdentity};
         let base = test_helpers::apply(
             test_helpers::schema_creation_child(test_helpers::heavy::postgres_root("18")?),
             "CREATE COLLATION public.c FROM pg_catalog.\"C\";
@@ -1526,7 +1691,7 @@ mod generated_inventory {
 
     #[test]
     fn exclusion_operator() -> testresult::TestResult {
-        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
+        use crate::context::dependency::DependencyIdentity;
         let base = test_helpers::heavy::exclusion_operator_catalog()?;
         let name = test_helpers::name("ex");
         let index = DependencyIdentity::Index(base.get_index_impl(&name).unwrap().id());
@@ -1885,6 +2050,18 @@ mod generated_inventory {
 }
 
 impl crate::context::TriggerInfoRead for SchemaCatalog {
+    fn trigger_binding_entry(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<Option<&TriggerBinding>> {
+        self.triggers.trigger_binding_entry(key)
+    }
+
+    fn trigger_key(&self, _access: CatalogLayerAccess, id: TriggerId) -> Option<&String> {
+        self.triggers.trigger_key(id)
+    }
+
     fn internal_trigger_mode(&self, identity: &InternalTriggerIdentity) -> ActivationMode {
         if let Some(mode) = self.internal_modes.get(identity) {
             *mode
@@ -1996,46 +2173,7 @@ impl crate::context::TablespaceInfoRead for SchemaCatalog {
     }
 }
 
-impl BaseParseContext for SchemaCatalog {
-    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
-        self.base.visit_schema_keys(visit);
-        self.visit_local_names(&mut |kind, name| match kind {
-            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
-                visit(name, Some(method))
-            }
-            _ => visit(name, None),
-        });
-        self.local_operators(&mut |name, _, _| visit(name, None));
-        self.operators.visit_shell_names(visit);
-        self.collations.visit_schema_keys(visit);
-    }
-
-    fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
-        self.operators.visit_local(visit);
-    }
-
-    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &Function)) {
-        self.functions.visit_definitions(visit);
-    }
-    #[cfg(not(test))]
-    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        self.visit_local_names(visit);
-        self.collations
-            .visit_local(&mut |name| visit(NamedCatalogKind::Collation, name));
-        self.conversions
-            .visit_local(&mut |name| visit(NamedCatalogKind::Conversion, name));
-        self.text_search_templates.visit_local(&mut |template| {
-            visit(NamedCatalogKind::TextSearchTemplate, template.name())
-        });
-        self.text_search_parsers
-            .visit_local(&mut |parser| visit(NamedCatalogKind::TextSearchParser, parser.name()));
-        self.text_search_configurations
-            .visit_local(&mut |name| visit(NamedCatalogKind::TextSearchConfiguration, name));
-        self.foreign_data_wrappers.list(visit);
-        self.operator_classes.list(visit);
-        self.types.visit_listed_types(visit);
-    }
-
+impl crate::context::dependency::DependencyInfoRead for SchemaCatalog {
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         if let DependencyIdentity::Type(reference) = dependent
             && reference
@@ -2048,10 +2186,6 @@ impl BaseParseContext for SchemaCatalog {
         self.dependencies
             .sources(dependent)
             .unwrap_or_else(|| self.base.dependency_targets(dependent))
-    }
-
-    fn language_definition(&self, name: &FullName) -> Option<&Language> {
-        self.languages.get(name)
     }
 
     fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {
@@ -2067,25 +2201,15 @@ impl BaseParseContext for SchemaCatalog {
             .get(target)
             .unwrap_or_else(|| self.base.registered_dependents(target))
     }
+}
 
-    fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
-        let identity = name.sqlite_identity();
-        if self.renamed_relations.contains(&identity) {
-            return None;
-        }
-        if let Some(name) = self.tables.sqlite_name(&identity) {
-            Some(name)
-        } else if self.views.get(&identity).is_some() {
-            Some(identity)
-        } else {
-            self.base.sqlite_relation_identity(name)
-        }
-    }
-
+impl crate::context::CatalogMetadataRead for SchemaCatalog {
     fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata {
         &self.metadata
     }
+}
 
+impl BaseParseContext for SchemaCatalog {
     fn get_args(&self) -> &SqlFunArgs {
         &self.args
     }
@@ -2274,8 +2398,8 @@ impl SchemaFileContext {
 mod test_sqlite_trigger_registration {
     use crate::{
         context::{
-            BaseParseContext, TableInfoRead, TriggerInfoRead,
-            dependency::{DependencyIdentity, DependencyKind},
+            TableInfoRead, TriggerInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::FullName,
         sem::TriggerIdentity,
@@ -2591,40 +2715,7 @@ impl crate::context::TablespaceInfoWrite for SchemaFileContext {
     }
 }
 
-impl ParseContext for SchemaFileContext {
-    fn activation_trigger_members(
-        &self,
-        relation: &FullName,
-        scope: TriggerInventoryScope,
-    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
-        let mut members = self.relation_activation_triggers(relation, scope)?;
-        let triggers = if let Some(table) = self.get_table_impl(relation) {
-            table.owned_triggers(self)?
-        } else if let Some(table) = self.foreign_table(relation) {
-            table.owned_triggers(self)?
-        } else {
-            return AnalysisError::raise_unexpected_input("resolved activation relation is absent");
-        };
-        members.extend(
-            triggers
-                .into_iter()
-                .map(|trigger| TriggerInventoryMember::user_defined(trigger.identity())),
-        );
-        Ok(members)
-    }
-
-    fn install_collation(mut self, definition: &CollationDefinition) -> Self {
-        let collation = Collation::from_definition(definition, &self);
-        let name = collation.qualified_name();
-        self.inner.catalog.collations.install(collation);
-        let id = self.collation_id(&name).expect("installed collation");
-        self.inner.catalog.register_namespace(
-            &name,
-            dependency::DependentCollation::registration(id, DependencyKind::Normal),
-        );
-        self.record_named_extension_member(ObjectKind::COLLATION, &name);
-        self
-    }
+impl crate::context::OperatorClassInfoWrite for SchemaFileContext {
     fn apply_drop_operator_class(
         mut self,
         drop: &DropOperatorClass,
@@ -2637,42 +2728,9 @@ impl ParseContext for SchemaFileContext {
         }
         Ok(self)
     }
-    fn apply_drop_operator_family(
-        mut self,
-        drop: &DropOperatorFamily,
-    ) -> Result<Self, AnalysisError> {
-        if let Some(plan) = drop.removals() {
-            plan.apply(
-                &mut self,
-                DependencyRemovalSource::from_family_drop(drop.source()),
-            )?;
-        }
-        Ok(self)
-    }
-    fn apply_drop_collation(mut self, drop: &DropCollation) -> Result<Self, AnalysisError> {
-        if !drop.applicable() {
-            return Ok(self);
-        }
-        let source = DependencyRemovalSource::from_collation_drop(drop.source());
-        self.apply_dependency_removals(drop.removals(), source)?;
-        for name in drop
-            .targets()
-            .iter()
-            .filter_map(CatalogNameLookup::resolved_name)
-        {
-            dependency::DependentCollation::drop_named(name, &mut self, source)?;
-        }
-        Ok(self)
-    }
-    fn apply_drop_extension(mut self, statement: &DropExtension) -> Result<Self, AnalysisError> {
-        if let Some(removals) = statement.removals() {
-            removals.apply(
-                &mut self,
-                DependencyRemovalSource::from_extension_drop(statement),
-            )?;
-        }
-        Ok(self)
-    }
+}
+
+impl crate::context::IndexInfoWrite for SchemaFileContext {
     fn apply_drop_index(mut self, statement: &DropIndex) -> Result<Self, AnalysisError> {
         if let Some(removals) = statement.removals() {
             removals.apply(
@@ -2682,382 +2740,6 @@ impl ParseContext for SchemaFileContext {
         }
         Ok(self)
     }
-
-    fn apply_rename_schema(self, statement: &RenameSchema) -> Result<Self, AnalysisError> {
-        self.rename_schema(statement)
-    }
-    fn apply_drop_schema(mut self, statement: &DropSchema) -> Result<Self, AnalysisError> {
-        if let Some(removals) = statement.removals() {
-            removals.apply(
-                &mut self,
-                DependencyRemovalSource::from_schema_drop(statement),
-            )?;
-        }
-        Ok(self)
-    }
-
-    fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
-        if let Some(builtin) = ["main", "temp"]
-            .into_iter()
-            .find(|builtin| name.eq_ignore_ascii_case(builtin))
-        {
-            return Some(SchemaName::from(builtin));
-        }
-        todo!("SQLite attached database catalog (#550)")
-    }
-
-    fn sqlite_registered_collation(&self, _name: &FullName) -> Option<FullName> {
-        todo!("SQLite registered collation inventory (#1345)")
-    }
-
-    fn turso_locale_collation(&self, _name: &FullName) -> Option<FullName> {
-        todo!("Turso locale collation identity (#1345)")
-    }
-
-    fn index_uses_collation(&self, _collation: &FullName) -> bool {
-        todo!("Index collation references (#1345)")
-    }
-
-    fn index_has_custom_method(&self, _name: &FullName) -> bool {
-        todo!("Turso index method catalog (#552)")
-    }
-
-    fn index_is_backing_btree(&self, _name: &FullName) -> bool {
-        todo!("Turso backing B-tree catalog (#552)")
-    }
-
-    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
-        if let Some(index) = self.get_index(name) {
-            return Some(index.name().clone());
-        }
-        // A relation and an index cannot share a name in one SQLite database.
-        if name.schema().is_some() && self.sqlite_relation_identity(name).is_some() {
-            return None;
-        }
-        todo!("SQLite index catalog for ANALYZE (#552)")
-    }
-
-    fn apply_create_cast(mut self, statement: &CreateCast) -> Result<Self, AnalysisError> {
-        let (source, target, _) = statement.entry();
-        let source = source.bind_in(&self);
-        let target = target.bind_in(&self);
-        if !source.binding_failed() && !target.binding_failed() {
-            let definition = Cast::from_create_cast(statement, &self);
-            let dependent = DependencyIdentity::cast(&source, &target);
-            let DependencyIdentity::Cast(identity) = &dependent else {
-                unreachable!("cast identity");
-            };
-            let edge = DependentCast::registration(identity);
-            for reference in [&source, &target] {
-                self.inner
-                    .catalog
-                    .register_type_action(reference, edge.clone());
-            }
-            if let Some(routine) = definition.schema_function() {
-                self.inner.catalog.register_dependency(
-                    DependencyIdentity::Routine(Arc::new(routine.clone())),
-                    edge,
-                );
-            }
-            self.record_extension_member(&OwnershipIdentity::cast(&[
-                Some(source.clone()),
-                Some(target.clone()),
-            ]));
-            self.insert_cast(source, target, definition);
-        }
-        Ok(self)
-    }
-
-    fn apply_drop_cast(mut self, statement: &DropCast) -> Result<Self, AnalysisError> {
-        if let Some(identity) = statement.removal() {
-            let mut removals = statement.dependency_removals().to_vec();
-            removals.push(DependentCast::registration(identity));
-            self.apply_dependency_removals(&removals, statement.removal_source())?;
-        }
-        Ok(self)
-    }
-
-    fn apply_create_operator(mut self, statement: &CreateOperator) -> Result<Self, AnalysisError> {
-        let Some((identity, definition)) = Operator::from_create_operator(statement, &self) else {
-            return Ok(self);
-        };
-        self.inner
-            .catalog
-            .operators
-            .create(identity, definition, statement.links())?;
-        let id = self.operator_id(identity).expect("created operator");
-        let action = Arc::new(DependentOperator::new(id));
-        let edge = DependencyRegistration::new(
-            DependencyIdentity::Operator(id),
-            DependencyKind::Normal,
-            action,
-        );
-        for reference in statement.declared_type_references() {
-            self.inner
-                .catalog
-                .register_type_action(reference, edge.clone());
-        }
-        if let Some(qualified) = identity.name().full_name() {
-            self.inner.catalog.register_namespace(&qualified, edge);
-        }
-        if let Some(member) = identity.extension_member() {
-            self.record_extension_member(&member);
-        }
-        Ok(self)
-    }
-
-    fn apply_drop_operator(mut self, statement: &DropOperator) -> Result<Self, AnalysisError> {
-        statement.apply(&mut self)?;
-        Ok(self)
-    }
-
-    fn apply_alter_operator(mut self, statement: &AlterOperator) -> Result<Self, AnalysisError> {
-        for (id, links) in statement.updates() {
-            self.inner.catalog.operators.set_links(*id, links);
-        }
-        Ok(self)
-    }
-
-    fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
-        &self.inner.lint_configuration
-    }
-    fn apply_creation_group<F>(
-        mut self,
-        operation: F,
-    ) -> Result<AstAndContextPair<Self>, AnalysisError>
-    where
-        F: FnOnce(Self) -> Result<AstAndContextPair<Self>, AnalysisError>,
-    {
-        // Stage a sparse child layer. Failed groups discard only their writes;
-        // sharing the baseline avoids cloning catalog tries or definition bodies.
-        let source_file = self.inner.catalog.sql_source_file.clone();
-        let args = self.inner.catalog.args.clone();
-        let metadata = self.inner.catalog.metadata.clone();
-        let baseline = FrozenBaseContext::from_shared(self.inner.catalog.0);
-        self.inner.catalog = WritableCatalog::new(SchemaCatalog::new(
-            source_file.clone(),
-            &baseline,
-            &args,
-            &metadata,
-        ));
-        self.inner.catalog.source = baseline.get_source_path_with_span().cloned();
-        let before = self.inner.problems.len();
-        let mut result = operation(self)?;
-        let context = result.context_mut();
-        if context.inner.problems[before..]
-            .iter()
-            .any(|problem| !matches!(problem, AnalysisProblem::Lint(_)))
-        {
-            *context.inner.catalog = SchemaCatalog::new(source_file, &baseline, &args, &metadata);
-            context.inner.catalog.source = baseline.get_source_path_with_span().cloned();
-        }
-        Ok(result)
-    }
-    fn insert_role(&mut self, role: &Role) {
-        let installed = CatalogRole::from_definition(role, self);
-        self.inner
-            .catalog
-            .ownership
-            .insert_role(role.name(), &installed);
-    }
-    fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
-        if change
-            .extension_id()
-            .is_some_and(|id| self.extension_definition_by_id(id).is_none())
-        {
-            return;
-        }
-        if let Some(OwnershipIdentity::ForeignDataWrapper(id)) = change.member()
-            && self
-                .inner
-                .catalog
-                .foreign_data_wrappers
-                .by_id(*id)
-                .is_none()
-        {
-            return;
-        }
-        if let Some(OwnershipIdentity::ForeignServer(id)) = change.member()
-            && self.inner.catalog.foreign_servers.by_id(*id).is_none()
-        {
-            return;
-        }
-        if let Some(OwnershipIdentity::TextSearchDictionary(id)) = change.member()
-            && self
-                .inner
-                .catalog
-                .text_search_dictionaries
-                .by_id(*id)
-                .is_none()
-        {
-            return;
-        }
-        self.update_extension_dependencies(change);
-        self.inner.catalog.apply_extension_membership(change);
-    }
-
-    fn publish_language_definition(&mut self, definition: &LanguageDefinition, is_new: bool) {
-        let language = Language::from_definition(definition, self);
-        self.store_language_definition(&language, is_new);
-    }
-
-    fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {
-        self.inner.catalog.ownership.insert(definition);
-    }
-    fn apply_alter_owner(self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
-        self.apply_ownership_change(alteration)
-    }
-
-    fn apply_role_membership(
-        self,
-        declaration: &RoleMembershipDeclaration,
-    ) -> Result<Self, AnalysisError> {
-        Ok(Self::apply_role_membership(self, declaration))
-    }
-
-    fn apply_object_privileges(
-        self,
-        change: &ObjectPrivilegeChange,
-    ) -> Result<Self, AnalysisError> {
-        Ok(Self::apply_object_privileges(self, change))
-    }
-
-    fn resolve_cursor(&self, name: &str) -> Option<&CursorInfo> {
-        self.inner.cursors.cursor(name)
-    }
-    fn bind_cursor(&mut self, name: &str, info: &CursorInfo) {
-        self.inner.cursors.bind(name, info);
-    }
-    fn remove_cursor(&mut self, name: &str) {
-        self.inner.cursors.remove(name);
-    }
-    fn analysis_state(&self) -> &AnalysisState {
-        &self.inner.analysis_state
-    }
-    fn analysis_state_mut(&mut self) -> &mut AnalysisState {
-        &mut self.inner.analysis_state
-    }
-
-    fn parameter_constraints(&self) -> &ParameterConstraints {
-        &self.inner.parameter_constraints
-    }
-
-    fn set_parameter_constraints(&mut self, constraints: &ParameterConstraints) {
-        self.inner.parameter_constraints = constraints.clone();
-    }
-
-    fn retain_catalog(&self) -> FrozenBaseContext {
-        FrozenBaseContext::new((*self.inner.catalog).clone())
-    }
-
-    fn freeze(self) -> FrozenBaseContext {
-        FrozenBaseContext::from_shared(self.inner.catalog.0)
-    }
-
-    fn set_search_path(&mut self, search_path: &[SchemaName]) {
-        self.inner.catalog.search_path = search_path.to_vec();
-    }
-
-    fn set_statement_span(&mut self, statement_span: StringSpan) {
-        self.inner.statement_span = statement_span;
-        self.inner.catalog.source = Some(SourcePathWithSpan::in_file(
-            &self.inner.catalog.sql_source_file,
-            statement_span,
-        ));
-    }
-
-    fn set_source_file(&mut self, source_access_service: Box<dyn SourceAccessService>) {
-        self.inner.source_access_service = Some(source_access_service);
-    }
-
-    fn apply_create_extension(
-        mut self,
-        create_extension: &CreateExtension,
-    ) -> Result<Self, AnalysisError> {
-        let name = create_extension.name();
-        if ExtensionInfoRead::extension_exists(&self, name) {
-            if !create_extension.if_not_exists() {
-                self.report_problem(AnalysisProblem::creation(CreationProblem::named(
-                    &FullName::from_local_name(name),
-                    "extension",
-                    &self.creation_span(),
-                )))?;
-            }
-            return Ok(self);
-        }
-        let extension = Extension::from_create_extension(create_extension, &self);
-        let id = self
-            .inner
-            .catalog
-            .extensions
-            .create(name, create_extension.schema(), extension);
-        self.inner
-            .catalog
-            .register_installation_schema(id, create_extension.schema());
-        Ok(self)
-    }
-
-    fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr> {
-        self.inner.catalog.variables.get(name)
-    }
-
-    fn apply_variable_set(mut self, variable_set: &VariableSet) -> Result<Self, AnalysisError> {
-        let name = variable_set.name();
-        self.inner
-            .catalog
-            .variables
-            .insert(name, variable_set.value().clone());
-        Ok(self)
-    }
-
-    fn apply_create_schema(mut self, create_schema: &CreateSchema) -> Result<Self, AnalysisError> {
-        let name = create_schema.name();
-        if OwnershipInfoRead::schema_definition(&self, name).is_some() {
-            if !create_schema.if_not_exists() {
-                self.report_problem(AnalysisProblem::creation(CreationProblem::named(
-                    &FullName::from_local_name(name),
-                    "schema",
-                    &self.creation_span(),
-                )))?;
-            }
-            return Ok(self);
-        }
-        let schema = Schema::from_create_schema(create_schema, &self);
-        self.inner.catalog.schemas.insert(name, Some(schema));
-        let identity =
-            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
-        // A reused name begins a new membership history, even in a staged child layer.
-        if !self.extension_membership_history(&identity).is_empty() {
-            self.inner
-                .catalog
-                .extension_memberships
-                .insert(identity.clone(), Vec::new());
-        }
-        self.record_extension_member(&identity);
-        Ok(self)
-    }
-
-    fn apply_comment(mut self, comment: &Comment) -> Result<Self, AnalysisError> {
-        let target = comment.target();
-        if *comment.object_type() == ObjectKind::SCHEMA {
-            let text = comment.comment();
-            self.inner.catalog.schema_comments.insert(
-                target,
-                if text.is_empty() {
-                    None
-                } else {
-                    Some(text.to_owned())
-                },
-            );
-            return Ok(self);
-        }
-        self.inner.catalog.comments.insert(
-            target,
-            (*comment.object_type(), String::from(comment.comment())),
-        );
-        Ok(self)
-    }
-
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
         if index.is_applicable() {
             if let Some(bulk) = index.bulk() {
@@ -3124,6 +2806,167 @@ impl ParseContext for SchemaFileContext {
     }
 }
 
+impl crate::context::CollationInfoWrite for SchemaFileContext {
+    fn install_collation(mut self, definition: &CollationDefinition) -> Self {
+        let collation = Collation::from_definition(definition, &self);
+        let name = collation.qualified_name();
+        self.inner.catalog.collations.install(collation);
+        let id = self.collation_id(&name).expect("installed collation");
+        self.inner.catalog.register_namespace(
+            &name,
+            dependency::DependentCollation::registration(id, DependencyKind::Normal),
+        );
+        self.record_named_extension_member(ObjectKind::COLLATION, &name);
+        self
+    }
+    fn apply_drop_collation(mut self, drop: &DropCollation) -> Result<Self, AnalysisError> {
+        if !drop.applicable() {
+            return Ok(self);
+        }
+        let source = DependencyRemovalSource::from_collation_drop(drop.source());
+        self.apply_dependency_removals(drop.removals(), source)?;
+        for name in drop
+            .targets()
+            .iter()
+            .filter_map(CatalogNameLookup::resolved_name)
+        {
+            dependency::DependentCollation::drop_named(name, &mut self, source)?;
+        }
+        Ok(self)
+    }
+}
+
+impl crate::context::LanguageInfoWrite for SchemaFileContext {
+    fn publish_language_definition(&mut self, definition: &LanguageDefinition, is_new: bool) {
+        let language = Language::from_definition(definition, self);
+        self.store_language_definition(&language, is_new);
+    }
+}
+
+impl SchemaFileContext {
+    pub(super) fn analyze_activation_trigger_members(
+        &self,
+        relation: &FullName,
+        scope: TriggerInventoryScope,
+    ) -> Result<Vec<TriggerInventoryMember>, AnalysisError> {
+        let mut members = self.relation_activation_triggers(relation, scope)?;
+        let triggers = if let Some(table) = self.get_table_impl(relation) {
+            table.owned_triggers(self)?
+        } else if let Some(table) = self.foreign_table(relation) {
+            table.owned_triggers(self)?
+        } else {
+            return AnalysisError::raise_unexpected_input("resolved activation relation is absent");
+        };
+        members.extend(
+            triggers
+                .into_iter()
+                .map(|trigger| TriggerInventoryMember::user_defined(trigger.identity())),
+        );
+        Ok(members)
+    }
+}
+
+impl SearchPathWrite for SchemaFileContext {
+    fn set_search_path(&mut self, search_path: &[SchemaName]) {
+        self.inner.catalog.search_path = search_path.to_vec();
+    }
+}
+
+impl ParseContext for SchemaFileContext {
+    fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
+        &self.inner.lint_configuration
+    }
+    fn apply_creation_group<F>(
+        mut self,
+        operation: F,
+    ) -> Result<AstAndContextPair<Self>, AnalysisError>
+    where
+        F: FnOnce(Self) -> Result<AstAndContextPair<Self>, AnalysisError>,
+    {
+        // Stage a sparse child layer. Failed groups discard only their writes;
+        // sharing the baseline avoids cloning catalog tries or definition bodies.
+        let source_file = self.inner.catalog.sql_source_file.clone();
+        let args = self.inner.catalog.args.clone();
+        let metadata = self.inner.catalog.metadata.clone();
+        let baseline = FrozenBaseContext::from_shared(self.inner.catalog.0);
+        self.inner.catalog = WritableCatalog::new(SchemaCatalog::new(
+            source_file.clone(),
+            &baseline,
+            &args,
+            &metadata,
+        ));
+        self.inner.catalog.source = baseline.get_source_path_with_span().cloned();
+        let before = self.inner.problems.len();
+        let mut result = operation(self)?;
+        let context = result.context_mut();
+        if context.inner.problems[before..]
+            .iter()
+            .any(|problem| !matches!(problem, AnalysisProblem::Lint(_)))
+        {
+            *context.inner.catalog = SchemaCatalog::new(source_file, &baseline, &args, &metadata);
+            context.inner.catalog.source = baseline.get_source_path_with_span().cloned();
+        }
+        Ok(result)
+    }
+
+    fn resolve_cursor(&self, name: &str) -> Option<&CursorInfo> {
+        self.inner.cursors.cursor(name)
+    }
+    fn bind_cursor(&mut self, name: &str, info: &CursorInfo) {
+        self.inner.cursors.bind(name, info);
+    }
+    fn remove_cursor(&mut self, name: &str) {
+        self.inner.cursors.remove(name);
+    }
+    fn analysis_state(&self) -> &AnalysisState {
+        &self.inner.analysis_state
+    }
+    fn analysis_state_mut(&mut self) -> &mut AnalysisState {
+        &mut self.inner.analysis_state
+    }
+
+    fn parameter_constraints(&self) -> &ParameterConstraints {
+        &self.inner.parameter_constraints
+    }
+
+    fn set_parameter_constraints(&mut self, constraints: &ParameterConstraints) {
+        self.inner.parameter_constraints = constraints.clone();
+    }
+
+    fn retain_catalog(&self) -> FrozenBaseContext {
+        FrozenBaseContext::new((*self.inner.catalog).clone())
+    }
+
+    fn freeze(self) -> FrozenBaseContext {
+        FrozenBaseContext::from_shared(self.inner.catalog.0)
+    }
+
+    fn set_statement_span(&mut self, statement_span: StringSpan) {
+        self.inner.statement_span = statement_span;
+        self.inner.catalog.source = Some(SourcePathWithSpan::in_file(
+            &self.inner.catalog.sql_source_file,
+            statement_span,
+        ));
+    }
+
+    fn set_source_file(&mut self, source_access_service: Box<dyn SourceAccessService>) {
+        self.inner.source_access_service = Some(source_access_service);
+    }
+
+    fn replayed_setting(&self, name: &str) -> Option<&SemScalarExpr> {
+        self.inner.catalog.variables.get(name)
+    }
+
+    fn apply_variable_set(mut self, variable_set: &VariableSet) -> Result<Self, AnalysisError> {
+        let name = variable_set.name();
+        self.inner
+            .catalog
+            .variables
+            .insert(name, variable_set.value().clone());
+        Ok(self)
+    }
+}
+
 #[cfg(test)]
 #[rstest::rstest]
 #[case::dump("SET search_path TO public, callbacks, pg_catalog;", false, Some(vec!["public", "callbacks", "pg_catalog"]), false)]
@@ -3183,7 +3026,7 @@ fn search_path_assignment_updates_current_context(
 #[test]
 fn reset_search_path_preserves_schema_lookup() -> testresult::TestResult {
     use crate::{
-        context::{ParseContext, SearchPathRead},
+        context::SearchPathRead,
         names::SchemaName,
         sem::{SearchPathValue, SemAst},
         test_helpers::{apply_ownership_sql, ownership_context},
@@ -3271,7 +3114,7 @@ mod test_index_provenance {
 #[cfg(test)]
 mod test_extension_record {
     use crate::{
-        context::ParseContext,
+        context::{ExtensionInfoWrite, ParseContext},
         sem::CreateExtension,
         test_helpers::{TestParseContext, schema_layer},
     };
@@ -3306,7 +3149,7 @@ mod test_freeze {
         StringSpan,
         context::{
             BaseParseContext, GetSourcePathWithSpanOpt, ParseContext, SearchPathRead,
-            TableInfoWrite,
+            SearchPathWrite, TableInfoRead, TableInfoWrite,
         },
         names::{ColumnName, SchemaName},
         test_helpers,
@@ -3411,7 +3254,7 @@ mod test_freeze {
 #[cfg(test)]
 mod test_search_path {
     use crate::{
-        context::{BaseParseContext, ParseContext, SearchPathRead},
+        context::{FunctionInfoRead, ParseContext, SearchPathRead, SearchPathWrite, TypeInfoRead},
         names::{FullName, SchemaName},
         test_helpers,
         test_helpers::schema_layer,
@@ -3610,5 +3453,338 @@ impl SchemaFileContext {
             &OperatorName::from_parts(Some("pg_catalog"), name),
             operator,
         );
+    }
+}
+
+impl crate::context::CollationInfoRead for SchemaCatalog {
+    fn sqlite_registered_collation(&self, _name: &FullName) -> Option<FullName> {
+        todo!("SQLite registered collation inventory (#1345)")
+    }
+
+    fn turso_locale_collation(&self, _name: &FullName) -> Option<FullName> {
+        todo!("Turso locale collation identity (#1345)")
+    }
+
+    fn resolve_sqlite_collation(&self, _name: &FullName) -> Option<FullName> {
+        None
+    }
+
+    fn collation_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &FullName,
+    ) -> Option<&CollationBinding> {
+        self.collations.collation_binding(key)
+    }
+
+    fn collation_key(&self, _access: CatalogLayerAccess, id: CollationId) -> Option<&FullName> {
+        self.collations.collation_key(id)
+    }
+}
+
+impl crate::context::OperatorClassInfoRead for SchemaCatalog {
+    fn operator_class_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&OperatorClassBinding> {
+        self.operator_classes.operator_class_binding(key)
+    }
+
+    fn operator_class_key(
+        &self,
+        _access: CatalogLayerAccess,
+        id: OperatorClassId,
+    ) -> Option<&String> {
+        self.operator_classes.operator_class_key(id)
+    }
+}
+
+impl crate::context::UserMappingInfoRead for SchemaCatalog {
+    fn user_mapping_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&UserMapping> {
+        self.user_mappings.user_mapping_binding(key)
+    }
+
+    fn user_mapping_key(&self, _access: CatalogLayerAccess, id: u64) -> Option<&String> {
+        self.user_mappings.user_mapping_key(id)
+    }
+}
+
+impl crate::context::LargeObjectInfoRead for SchemaCatalog {
+    fn large_object_binding(&self, _access: CatalogLayerAccess, key: &u32) -> Option<&LargeObject> {
+        self.large_objects.large_object_binding(key)
+    }
+}
+
+impl crate::context::CastInfoWrite for SchemaFileContext {
+    fn apply_create_cast(mut self, statement: &CreateCast) -> Result<Self, AnalysisError> {
+        let (source, target, _) = statement.entry();
+        let source = source.bind_in(&self);
+        let target = target.bind_in(&self);
+        if !source.binding_failed() && !target.binding_failed() {
+            let definition = Cast::from_create_cast(statement, &self);
+            let dependent = DependencyIdentity::cast(&source, &target);
+            let DependencyIdentity::Cast(identity) = &dependent else {
+                unreachable!("cast identity");
+            };
+            let edge = DependentCast::registration(identity);
+            for reference in [&source, &target] {
+                self.inner
+                    .catalog
+                    .register_type_action(reference, edge.clone());
+            }
+            if let Some(routine) = definition.schema_function() {
+                self.inner.catalog.register_dependency(
+                    DependencyIdentity::Routine(Arc::new(routine.clone())),
+                    edge,
+                );
+            }
+            self.record_extension_member(&OwnershipIdentity::cast(&[
+                Some(source.clone()),
+                Some(target.clone()),
+            ]));
+            self.insert_cast(source, target, definition);
+        }
+        Ok(self)
+    }
+
+    fn apply_validated_drop_cast(mut self, statement: &DropCast) -> Result<Self, AnalysisError> {
+        if let Some(identity) = statement.removal() {
+            let mut removals = statement.dependency_removals().to_vec();
+            removals.push(DependentCast::registration(identity));
+            self.apply_dependency_removals(&removals, statement.removal_source())?;
+        }
+        Ok(self)
+    }
+}
+
+impl crate::context::OperatorInfoWrite for SchemaFileContext {
+    fn apply_validated_create_operator(
+        mut self,
+        statement: &CreateOperator,
+    ) -> Result<Self, AnalysisError> {
+        let Some((identity, definition)) = Operator::from_create_operator(statement, &self) else {
+            return Ok(self);
+        };
+        self.inner
+            .catalog
+            .operators
+            .create(identity, definition, statement.links())?;
+        let id = self.operator_id(identity).expect("created operator");
+        let action = Arc::new(DependentOperator::new(id));
+        let edge = DependencyRegistration::new(
+            DependencyIdentity::Operator(id),
+            DependencyKind::Normal,
+            action,
+        );
+        for reference in statement.declared_type_references() {
+            self.inner
+                .catalog
+                .register_type_action(reference, edge.clone());
+        }
+        if let Some(qualified) = identity.name().full_name() {
+            self.inner.catalog.register_namespace(&qualified, edge);
+        }
+        if let Some(member) = identity.extension_member() {
+            self.record_extension_member(&member);
+        }
+        Ok(self)
+    }
+
+    fn apply_validated_drop_operator(
+        mut self,
+        statement: &DropOperator,
+    ) -> Result<Self, AnalysisError> {
+        statement.apply(&mut self)?;
+        Ok(self)
+    }
+
+    fn apply_validated_alter_operator(
+        mut self,
+        statement: &AlterOperator,
+    ) -> Result<Self, AnalysisError> {
+        for (id, links) in statement.updates() {
+            self.inner.catalog.operators.set_links(*id, links);
+        }
+        Ok(self)
+    }
+}
+
+impl crate::context::ExtensionInfoWrite for SchemaFileContext {
+    fn apply_create_extension(
+        mut self,
+        create_extension: &CreateExtension,
+    ) -> Result<Self, AnalysisError> {
+        let name = create_extension.name();
+        if self.extension_exists(name) {
+            if !create_extension.if_not_exists() {
+                self.report_problem(AnalysisProblem::creation(CreationProblem::named(
+                    &FullName::from_local_name(name),
+                    "extension",
+                    &self.creation_span(),
+                )))?;
+            }
+            return Ok(self);
+        }
+        let extension = Extension::from_create_extension(create_extension, &self);
+        let id = self
+            .inner
+            .catalog
+            .extensions
+            .create(name, create_extension.schema(), extension);
+        self.inner
+            .catalog
+            .register_installation_schema(id, create_extension.schema());
+        Ok(self)
+    }
+
+    fn apply_drop_extension(mut self, statement: &DropExtension) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            removals.apply(
+                &mut self,
+                DependencyRemovalSource::from_extension_drop(statement),
+            )?;
+        }
+        Ok(self)
+    }
+
+    fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
+        if change
+            .extension_id()
+            .is_some_and(|id| self.extension_definition_by_id(id).is_none())
+        {
+            return;
+        }
+        if let Some(OwnershipIdentity::ForeignDataWrapper(id)) = change.member()
+            && self
+                .inner
+                .catalog
+                .foreign_data_wrappers
+                .by_id(*id)
+                .is_none()
+        {
+            return;
+        }
+        if let Some(OwnershipIdentity::ForeignServer(id)) = change.member()
+            && self.inner.catalog.foreign_servers.by_id(*id).is_none()
+        {
+            return;
+        }
+        if let Some(OwnershipIdentity::TextSearchDictionary(id)) = change.member()
+            && self
+                .inner
+                .catalog
+                .text_search_dictionaries
+                .by_id(*id)
+                .is_none()
+        {
+            return;
+        }
+        self.update_extension_dependencies(change);
+        self.inner.catalog.apply_extension_membership(change);
+    }
+}
+
+impl crate::context::RoleInfoWrite for SchemaFileContext {
+    fn insert_role(&mut self, role: &Role) {
+        let installed = CatalogRole::from_definition(role, self);
+        self.inner
+            .catalog
+            .ownership
+            .insert_role(role.name(), &installed);
+    }
+
+    fn apply_role_membership(
+        self,
+        declaration: &RoleMembershipDeclaration,
+    ) -> Result<Self, AnalysisError> {
+        Ok(self.apply_role_membership(declaration))
+    }
+}
+
+impl crate::context::OwnershipInfoWrite for SchemaFileContext {
+    fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {
+        self.inner.catalog.ownership.insert(definition);
+    }
+
+    fn apply_alter_owner(self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
+        self.apply_ownership_change(alteration)
+    }
+
+    fn apply_object_privileges(
+        self,
+        change: &ObjectPrivilegeChange,
+    ) -> Result<Self, AnalysisError> {
+        Ok(self.apply_object_privileges(change))
+    }
+}
+
+impl crate::context::ObjectInfoWrite for SchemaFileContext {
+    fn apply_comment(mut self, comment: &Comment) -> Result<Self, AnalysisError> {
+        let target = comment.target();
+        if *comment.object_type() == ObjectKind::SCHEMA {
+            let text = comment.comment();
+            self.inner.catalog.schema_comments.insert(
+                target,
+                if text.is_empty() {
+                    None
+                } else {
+                    Some(text.to_owned())
+                },
+            );
+            return Ok(self);
+        }
+        self.inner.catalog.comments.insert(
+            target,
+            (*comment.object_type(), String::from(comment.comment())),
+        );
+        Ok(self)
+    }
+}
+
+impl crate::context::SchemaInfoWrite for SchemaFileContext {
+    fn apply_create_schema(mut self, create_schema: &CreateSchema) -> Result<Self, AnalysisError> {
+        let name = create_schema.name();
+        if self.schema_definition(name).is_some() {
+            if !create_schema.if_not_exists() {
+                self.report_problem(AnalysisProblem::creation(CreationProblem::named(
+                    &FullName::from_local_name(name),
+                    "schema",
+                    &self.creation_span(),
+                )))?;
+            }
+            return Ok(self);
+        }
+        let schema = Schema::from_create_schema(create_schema, &self);
+        self.inner.catalog.schemas.insert(name, Some(schema));
+        let identity =
+            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
+        // A reused name begins a new membership history, even in a staged child layer.
+        if !self.extension_membership_history(&identity).is_empty() {
+            self.inner
+                .catalog
+                .extension_memberships
+                .insert(identity.clone(), Vec::new());
+        }
+        self.record_extension_member(&identity);
+        Ok(self)
+    }
+
+    fn apply_rename_schema(self, statement: &RenameSchema) -> Result<Self, AnalysisError> {
+        self.rename_schema(statement)
+    }
+
+    fn apply_drop_schema(mut self, statement: &DropSchema) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            removals.apply(
+                &mut self,
+                DependencyRemovalSource::from_schema_drop(statement),
+            )?;
+        }
+        Ok(self)
     }
 }

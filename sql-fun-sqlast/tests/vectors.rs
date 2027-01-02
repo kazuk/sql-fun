@@ -5,10 +5,7 @@
 mod test_helpers;
 
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::{BaseParseContext, TypeInfoRead},
-    sem::{CastResolution, ColumnReferenceExpr, SemScalarExpr, TypeReference},
-};
+use ::sql_fun_sqlast::sem::{CastResolution, ColumnReferenceExpr, SemScalarExpr, TypeReference};
 
 #[rstest::rstest]
 #[case::oid_cast("'1 2'::oidvector::oid[]", "_oid")]
@@ -35,7 +32,7 @@ fn builtin_vector_results(
     );
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
-    assert!(analyzed.context().same_catalog_type(
+    assert!(analyzed.context().as_catalog().same_catalog_type(
         column.col_type().as_ref().unwrap(),
         &TypeReference::from_master_type_name(expected)
     ));
@@ -45,7 +42,7 @@ fn builtin_vector_results(
         assert!(!function.args().is_empty());
         for argument in function.args() {
             assert!(
-                analyzed.context().same_catalog_type(
+                analyzed.context().as_catalog().same_catalog_type(
                     &argument.arg_expr().get_type().unwrap(),
                     argument
                         .arg_definition()
@@ -79,9 +76,14 @@ fn vector_catalog_reads_and_conversion_contexts(
     let vector = TypeReference::from_master_type_name(vector);
     let element = TypeReference::from_master_type_name(element);
     let array = element.array_type();
-    assert_eq!(context.get_array_item_type(&vector), Some(element));
     assert_eq!(
-        context.get_array_item_type(&vector.array_type()),
+        context.as_catalog().get_array_item_type(&vector),
+        Some(element)
+    );
+    assert_eq!(
+        context
+            .as_catalog()
+            .get_array_item_type(&vector.array_type()),
         Some(vector.clone())
     );
     assert_eq!(vector.is_array(), Some(false));
@@ -96,9 +98,11 @@ fn vector_catalog_reads_and_conversion_contexts(
     let restored: TypeReference = ::serde_json::from_value(::serde_json::to_value(&vector)?)?;
     assert_eq!(restored, vector);
     assert_eq!(
-        context.get_array_item_type(&TypeReference::from_full_name(
-            ::sql_fun_sqlast::names::FullName::with_schema("public", "int2vector")
-        )),
+        context
+            .as_catalog()
+            .get_array_item_type(&TypeReference::from_full_name(
+                ::sql_fun_sqlast::names::FullName::with_schema("public", "int2vector")
+            )),
         None
     );
     Ok(())
@@ -132,14 +136,14 @@ fn vector_element_cast_context_is_preserved(
         context
             .get_implicit_castable(&source)
             .iter()
-            .any(|actual| context.same_catalog_type(actual, &target)),
+            .any(|actual| context.as_catalog().same_catalog_type(actual, &target)),
         implicit
     );
     assert_eq!(
         context
             .cast_sources(&target, false)
             .iter()
-            .any(|actual| context.same_catalog_type(actual, &source)),
+            .any(|actual| context.as_catalog().same_catalog_type(actual, &source)),
         implicit
     );
     Ok(())
@@ -162,7 +166,7 @@ fn vector_from_functions_retain_output_bindings() -> testresult::TestResult {
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     for (index, expected) in [(0, "int2"), (1, "int2"), (2, "int4")] {
         let column = query.result_columns().get_column_at(index).unwrap();
-        assert!(analyzed.context().same_catalog_type(
+        assert!(analyzed.context().as_catalog().same_catalog_type(
             column.col_type().as_ref().unwrap(),
             &TypeReference::from_master_type_name(expected)
         ));
@@ -194,7 +198,7 @@ fn vector_operator_binding_keeps_named_inputs(#[case] vector: &str) -> testresul
     );
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
-    assert!(analyzed.context().same_catalog_type(
+    assert!(analyzed.context().as_catalog().same_catalog_type(
         column.col_type().as_ref().unwrap(),
         &TypeReference::from_master_type_name("bool")
     ));
@@ -212,6 +216,7 @@ fn vector_operator_binding_keeps_named_inputs(#[case] vector: &str) -> testresul
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(&operand.get_type().unwrap(), &expected)
         );
     }

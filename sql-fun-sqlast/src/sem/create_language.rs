@@ -194,7 +194,7 @@ impl CreateLanguage {
 mod catalog_tests {
     use crate::{
         ast::ObjectKind,
-        context::{BaseParseContext, MutSourcePathWithSpan, OwnershipInfoRead, ParseContext},
+        context::{MutSourcePathWithSpan, ParseContext},
         names::FullName,
         sem::{OwnerSpecification, SemAst},
         test_helpers::{TestParseContext, apply_ownership_sql, schema_layer, source_span},
@@ -222,7 +222,7 @@ mod catalog_tests {
         );
         let name = FullName::from_local_name("sample");
         let installed = created.into_context();
-        let language = installed.language_definition(&name).unwrap();
+        let language = installed.as_catalog().language_definition(&name).unwrap();
         assert_eq!(language.handler(), ["App", "Missing.Handler"]);
         assert!(language.is_trusted());
         let context = installed;
@@ -244,7 +244,9 @@ mod catalog_tests {
             &reassigned.into_context().freeze(),
         );
         context.set_source_path_with_span(&source_span());
-        let original = context.ownership_definitions(ObjectKind::LANGUAGE, &name);
+        let original = context
+            .as_catalog()
+            .ownership_definitions(ObjectKind::LANGUAGE, &name);
         assert_eq!(original.len(), 1);
         assert_eq!(
             original[0].owner(),
@@ -274,6 +276,7 @@ mod catalog_tests {
         assert!(statement.is_applicable());
         let definitions = replaced
             .into_context()
+            .as_catalog()
             .ownership_definitions(ObjectKind::LANGUAGE, &name);
         assert_eq!(definitions[0].identity(), original[0].identity());
         assert_eq!(definitions[0].owner(), original[0].owner());

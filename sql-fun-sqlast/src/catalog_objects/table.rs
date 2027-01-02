@@ -399,7 +399,7 @@ impl Table {
 #[cfg(test)]
 mod test_table_clone {
     use crate::{
-        context::{BaseParseContext, ParseContext, TableInfoWrite},
+        context::{ParseContext, TableInfoRead, TableInfoWrite},
         names::ColumnName,
         test_helpers,
         test_helpers::{TestParseContext, schema_layer},
@@ -690,7 +690,7 @@ impl Table {
 
 #[cfg(test)]
 mod test_rename_owned_index {
-    use crate::{context::BaseParseContext, names::FullName, sem::ReplicaIdentity, test_helpers};
+    use crate::{context::TableInfoRead, names::FullName, sem::ReplicaIdentity, test_helpers};
 
     #[rstest::rstest]
     #[case::owned(Some("t_key"), true)]

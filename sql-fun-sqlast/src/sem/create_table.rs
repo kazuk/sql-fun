@@ -677,10 +677,7 @@ mod test_table_row_returns_do_not_inherit_storage_constraints {
 
     #[test]
     fn table_row_returns_do_not_inherit_storage_constraints() {
-        use crate::{
-            context::BaseParseContext,
-            names::{ColumnName, FullName, TableName},
-        };
+        use crate::names::{ColumnName, FullName, TableName};
         let (query, context) = table_function_query("SELECT r.a FROM row_fun() r", false);
         assert_eq!(
             context.reported_problem_count(),
@@ -695,6 +692,7 @@ mod test_table_row_returns_do_not_inherit_storage_constraints {
             None
         );
         let table = context
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema(
                 "public", "row_item",
             )))
@@ -1270,9 +1268,7 @@ impl CreateTable {
 
 #[cfg(test)]
 mod test_create_result_and_catalog_retain_composite_and_unnamed_foreign_keys {
-    use crate::{
-        context::TableInfoRead, names::ColumnName, test_helpers, test_helpers::apply_ownership_sql,
-    };
+    use crate::{names::ColumnName, test_helpers, test_helpers::apply_ownership_sql};
 
     #[test]
     fn create_result_and_catalog_retain_composite_and_unnamed_foreign_keys()
@@ -1298,6 +1294,7 @@ mod test_create_result_and_catalog_retain_composite_and_unnamed_foreign_keys {
         );
         let context = pair.into_context();
         let child = context
+            .as_catalog()
             .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         assert_eq!(child.foreign_keys().count(), 3);
@@ -1439,7 +1436,7 @@ impl ColumnCollection {
 
 #[cfg(test)]
 mod test_foreign_key_reference_columns {
-    use crate::{context::TableInfoRead, test_helpers, test_helpers::apply_ownership_sql};
+    use crate::{test_helpers, test_helpers::apply_ownership_sql};
 
     #[test]
     fn omitted_reference_columns_require_a_postgres_primary_key() -> testresult::TestResult {
@@ -1463,6 +1460,7 @@ mod test_foreign_key_reference_columns {
         );
         assert!(
             context
+                .as_catalog()
                 .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
                 .is_none()
         );
@@ -1481,6 +1479,7 @@ mod test_foreign_key_reference_columns {
         let context = test_helpers::foreign_keys_apply_sqlite(context, sql);
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let child = context
+            .as_catalog()
             .get_table_impl(test_helpers::foreign_keys_name("main", "child").full_name())
             .unwrap();
         assert!(

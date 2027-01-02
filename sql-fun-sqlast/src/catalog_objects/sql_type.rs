@@ -303,10 +303,7 @@ impl Type {
 
 #[cfg(test)]
 mod category_tests {
-    use crate::{
-        context::BaseParseContext, names::FullName, sem::TypeDefinition,
-        test_helpers::TestParseContext,
-    };
+    use crate::{names::FullName, sem::TypeDefinition, test_helpers::TestParseContext};
 
     #[test]
     fn category_follows_selected_definition_and_search_path() {
@@ -327,10 +324,12 @@ mod category_tests {
             );
         }
         let selected = context
+            .as_catalog()
             .get_type(&FullName::from_local_name("custom"))
             .unwrap();
         assert_eq!(selected.category(&context).unwrap().code(), '!');
         let qualified = context
+            .as_catalog()
             .get_type(&FullName::with_schema("first", "custom"))
             .unwrap();
         assert_eq!(qualified.category(&context).unwrap().code(), 'q');

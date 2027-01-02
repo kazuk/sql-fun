@@ -76,7 +76,10 @@ impl SchemaFileContext {
 #[cfg(feature = "sqlite")]
 mod tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, TableInfoRead, dependency::DependencyIdentity},
+        context::{
+            ParseContext, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
+        },
         names::{ColumnName, FullName},
         sem::ColumnConstraintTrait,
         test_helpers,

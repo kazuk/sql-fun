@@ -1,7 +1,8 @@
 use crate::{
     catalog_objects::ForeignServer,
     context::{
-        ForeignServerBinding, ForeignServerId, FrozenBaseContext, NamedCatalogKind,
+        CatalogLayerAccess, ForeignServerBinding, ForeignServerId, ForeignServerInfoRead,
+        FrozenBaseContext, NamedCatalogKind,
         schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     names::FullName,
@@ -11,13 +12,7 @@ use crate::{
 impl Definition<String> for ForeignServerBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.servers()?.0.get(key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.servers()?.0.deleted(key)
+        base.server_binding_by_key(CatalogLayerAccess(()), key)
     }
 }
 
@@ -27,7 +22,7 @@ impl IdentifiedDefinition<String> for ForeignServerBinding {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.servers()?.0.by_id(id)?.0)
+        base.server_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -71,7 +66,7 @@ impl ServerCatalog {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ForeignServerInfoRead, ParseContext, ServerCatalog},
+        context::{ForeignServerInfoRead, ParseContext},
         test_helpers::{
             apply_located_ownership_sql, ownership_context, schema_creation_child as child,
             schema_postgres,
@@ -79,7 +74,7 @@ mod tests {
     };
 
     #[test]
-    fn inherited_deletion_retains_server_and_drop_location() -> testresult::TestResult {
+    fn removal_stores_server_and_drop_location_locally() -> testresult::TestResult {
         let parent = schema_postgres(
             "CREATE EXTENSION servers;
              CREATE FOREIGN DATA WRAPPER w;
@@ -91,14 +86,25 @@ mod tests {
         let original = parent.foreign_server("s").unwrap();
         let drop = "DROP EXTENSION servers CASCADE";
         let removed =
-            apply_located_ownership_sql(child(parent.clone()), &format!("-- drop\n{drop};"), drop)?
-                .freeze();
-        let layer = ServerCatalog::new(&removed);
+            apply_located_ownership_sql(child(parent.clone()), &format!("-- drop\n{drop};"), drop)?;
+        let layer = &removed.catalog().foreign_servers;
         let (definition, source) = layer.0.deleted(&"s".to_owned()).unwrap();
         assert_eq!(definition, original);
         assert_eq!(source.as_ref().unwrap().span().offset(), "-- drop\n".len());
         assert!(layer.by_id(original.id()).is_none());
+        let descendant = child(removed.freeze());
+        assert!(descendant.foreign_server_by_id(original.id()).is_none());
         assert_eq!(parent.foreign_server_by_id(original.id()), Some(original));
         Ok(())
+    }
+}
+
+impl ServerCatalog {
+    pub(crate) fn server_binding_by_key(&self, key: &String) -> Option<&ForeignServerBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn server_key(&self, id: ForeignServerId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

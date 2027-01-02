@@ -52,10 +52,7 @@ pub use ::sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
 
 use crate::{
     ast::{Dialect, Statement, StatementNode, TryFromWithTokens},
-    context::{
-        BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, ParseContext,
-        SchemaFileContext,
-    },
+    context::{FrozenBaseContext, GetSourcePathWithSpanOpt, ParseContext, SchemaFileContext},
     parse_statements::split_postgres_statements,
     sem::{AnalysisError, DeprecatedObservations, SemAst},
     syn::{ListOpt, ParseResult, ScanToken},
@@ -187,10 +184,7 @@ impl PostgresDialect {
 
 #[cfg(test)]
 mod test_schema_content_hash {
-    use crate::{
-        PostgresDialect, ast::Dialect, context::BaseParseContext, test_helpers,
-        test_helpers::TestParseContext,
-    };
+    use crate::{PostgresDialect, ast::Dialect, test_helpers, test_helpers::TestParseContext};
 
     use ::sql_fun_core::Hasher;
 
@@ -212,8 +206,8 @@ mod test_schema_content_hash {
                 file.path(),
                 analysis_base,
                 &mut hash,
-                BaseParseContext::get_args(&environment),
-                BaseParseContext::metadata(&environment),
+                environment.as_catalog().get_args(),
+                environment.as_catalog().metadata(),
             )
         };
         assert_eq!(result.is_ok(), succeeds, "{result:?}");
@@ -232,8 +226,8 @@ mod test_schema_content_hash {
                 &directory.path().join("missing.sql"),
                 analysis_base,
                 &mut hash,
-                BaseParseContext::get_args(&environment),
-                BaseParseContext::metadata(&environment),
+                environment.as_catalog().get_args(),
+                environment.as_catalog().metadata(),
             )
         }
         .unwrap_err();
@@ -369,39 +363,13 @@ impl PostgresDialect {
         kind: SnapshotKind<'_>,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
-        let mut context = if matches!(kind, SnapshotKind::SharedProject(_)) {
-            let mut project =
-                SchemaFileContext::new(dump_file, input_context, args, input_context.metadata());
-            project.set_project_metadata(metadata);
-            let search_path = args
-                .postgres_search_path(metadata)
-                .map_err(AnalysisError::from)?;
-            let path: Vec<_> = search_path
-                .iter()
-                .map(|name| names::SchemaName::from(name))
-                .collect();
-            project.set_search_path(&path);
-            project
-        } else {
-            SchemaFileContext::new(dump_file, input_context, args, metadata)
-        };
-        AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        match kind {
-            SnapshotKind::Builtin => {
-                context.enter_builtin_snapshot();
-                context.set_search_path(&[names::SchemaName::from("pg_catalog")]);
-            }
-            SnapshotKind::Extension(extension) => {
-                context.enter_extension_script(extension.name, extension.schema);
-                context.register_extension_requirements(extension.name, extension.requires)?;
-                context.set_search_path(extension.search_path);
-            }
-            SnapshotKind::Project(configuration) | SnapshotKind::SharedProject(configuration) => {
-                if let Some(configuration) = configuration {
-                    context.set_lint_configuration(configuration);
-                }
-            }
-        }
+        let mut context = SchemaFileContext::for_postgres_snapshot(
+            dump_file,
+            input_context,
+            args,
+            metadata,
+            kind,
+        )?;
         let mut sem_results = Vec::new();
         for statement in statements {
             context.set_statement_span(StringSpan::from_str_in_str(&sql_statements, statement));
@@ -460,7 +428,7 @@ mod test_extension_function_attributes {
             &snapshot,
             &input,
             environment.get_args(),
-            environment.metadata(),
+            environment.as_catalog().metadata(),
             &[SchemaName::from("public")],
             ("parallel_probe", Some("public"), &[]),
         )?;

@@ -1,3 +1,4 @@
+use crate::context::{CatalogLayerAccess, EventTriggerBinding};
 use std::sync::Arc;
 
 use crate::{
@@ -19,6 +20,22 @@ use crate::{
 };
 
 impl crate::context::EventTriggerInfoRead for SchemaCatalog {
+    fn event_trigger_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&EventTriggerBinding> {
+        self.event_triggers.event_trigger_binding(key)
+    }
+
+    fn event_trigger_key(
+        &self,
+        _access: CatalogLayerAccess,
+        id: EventTriggerId,
+    ) -> Option<&String> {
+        self.event_triggers.event_trigger_key(id)
+    }
+
     fn event_trigger(&self, name: &str) -> Option<&EventTrigger> {
         self.event_triggers.get(name)
     }
@@ -160,8 +177,9 @@ mod test_event_trigger_removal {
         StringSpan,
         ast::ObjectKind,
         context::{
-            BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead, MutSourcePathWithSpan,
-            OwnershipInfoRead, ParseContext, dependency::DependencyIdentity,
+            EventTriggerInfoRead, ExtensionInfoRead, MutSourcePathWithSpan, OwnershipInfoRead,
+            ParseContext, RoleInfoWrite,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         sem::{
@@ -277,8 +295,8 @@ mod test_event_trigger_removal {
         );
         assert_eq!(current.mode(), EventTriggerMode::Always);
         assert!(current.owner().unwrap().is_session_dependent());
-        let id = parent.event_triggers().unwrap().binding_id("audit");
-        assert_eq!(snapshot.event_triggers().unwrap().binding_id("New"), id);
+        let id = parent.event_trigger_id("audit").unwrap();
+        assert_eq!(snapshot.event_trigger_id("New").unwrap(), id);
         // The retained binding follows the selected routine when its name changes.
         let routine_renamed = apply(
             child(snapshot.clone()),
@@ -338,7 +356,12 @@ mod test_event_trigger_removal {
         let source =
             SourcePathWithSpan::new("drop-extension.sql", &StringSpan::new(31, drop_sql.len()));
         rejected.set_source_path_with_span(&source);
-        let removed = child(apply(rejected, drop_sql)?.freeze());
+        let removed = apply(rejected, drop_sql)?;
+        removed
+            .catalog()
+            .event_triggers
+            .assert_removed_at("New", id, &source);
+        let removed = child(removed.freeze());
         assert!(removed.event_trigger("New").is_none());
         assert!(removed.event_trigger("audit").unwrap().owner().is_none());
         let detached = apply(
@@ -351,10 +374,7 @@ mod test_event_trigger_removal {
         )?;
         assert!(detached.problems().is_empty(), "{:?}", detached.problems());
         assert!(detached.event_trigger("New").is_none());
-        removed
-            .catalog()
-            .event_triggers
-            .assert_removed_at("New", id, &source);
+        assert!(removed.event_trigger_by_id(id).is_none());
         assert_eq!(detached.direct_dependents(&routine).len(), 1);
         assert_eq!(removed.direct_dependents(&routine).len(), 1);
         assert_eq!(parent.event_trigger("audit"), Some(initial));
@@ -385,7 +405,7 @@ mod test_event_trigger_removal {
             let trigger = DependencyIdentity::EventTrigger(snapshot.event_trigger_id(key).unwrap());
             assert_eq!(
                 rejected.catalog().event_triggers.binding_id(key),
-                snapshot.event_triggers().unwrap().binding_id(key)
+                snapshot.event_trigger_id(key).unwrap()
             );
             assert_eq!(rejected.event_trigger(key), snapshot.event_trigger(key));
             assert_eq!(

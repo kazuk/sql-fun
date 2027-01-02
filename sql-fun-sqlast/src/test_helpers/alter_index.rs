@@ -70,7 +70,7 @@ pub(crate) fn child(parent: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("alter-index.sql"),
         parent,
         parent.get_args(),
-        parent.metadata(),
+        parent.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context

@@ -1,9 +1,13 @@
 use crate::{
     ast::ObjectKind,
     catalog_objects::{Function, Role, Schema},
-    context::RoutineId,
+    context::{CatalogLayerAccess, RoutineId},
+    error::AnalysisError,
     names::FullName,
-    sem::{ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnershipIdentity},
+    sem::{
+        AlterOwner, ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
+        OwnershipIdentity, Role as RoleDefinition, RoleMembershipDeclaration,
+    },
 };
 
 /// Exact-name role lookup supplied by the explicitly selected analysis environment.
@@ -19,40 +23,35 @@ pub trait RoleInfoRead {
 
     /// A successful lookup binds the exact supplied name. Missing roles remain
     /// missing; implementations must not fabricate a role.
-    fn role_by_name(&self, _name: &str) -> Option<&Role> {
-        None
-    }
+    fn role_by_name(&self, _name: &str) -> Option<&Role>;
 }
 
 /// Exact catalog reads used for ownership analysis (no search-path expansion here).
 pub trait OwnershipInfoRead {
+    #[doc(hidden)]
+    fn ownership_binding(
+        &self,
+        access: CatalogLayerAccess,
+        identity: &OwnershipIdentity,
+    ) -> Option<&OwnedObjectDefinition>;
+
     /// Ordered privilege declarations for a database-local large-object OID.
-    fn large_object_privilege_declarations(&self, _oid: u32) -> &[ObjectPrivilegeDeclaration] {
-        &[]
-    }
+    fn large_object_privilege_declarations(&self, _oid: u32) -> &[ObjectPrivilegeDeclaration];
 
     /// Whether this namespace has a pinned PostgreSQL bootstrap identity.
-    fn schema_is_system_required(&self, _name: &str) -> bool {
-        false
-    }
+    fn schema_is_system_required(&self, _name: &str) -> bool;
 
     /// Effective comment for an exact schema name across catalog layers.
-    fn schema_comment(&self, _name: &str) -> Option<&str> {
-        None
-    }
+    fn schema_comment(&self, _name: &str) -> Option<&str>;
 
     /// Retained schema DDL by exact global schema name.
-    fn schema_definition(&self, _name: &str) -> Option<&Schema> {
-        None
-    }
+    fn schema_definition(&self, _name: &str) -> Option<&Schema>;
 
     /// Return the current identity of a visible routine overload, or `None` if absent.
     fn routine_identity_by_id(&self, id: RoutineId) -> Option<OwnershipIdentity>;
 
     /// Retained routine DDL, one definition per exact input signature.
-    fn routine_definitions(&self, _name: &FullName) -> Vec<Function> {
-        Vec::new()
-    }
+    fn routine_definitions(&self, _name: &FullName) -> Vec<Function>;
 
     /// Read the effective declaration for an already bound routine identity.
     fn exact_routine_definition(&self, identity: &OwnershipIdentity) -> Option<Function> {
@@ -68,7 +67,33 @@ pub trait OwnershipInfoRead {
         &self,
         _kind: ObjectKind,
         _name: &FullName,
-    ) -> Vec<OwnedObjectDefinition> {
-        Vec::new()
-    }
+    ) -> Vec<OwnedObjectDefinition>;
+}
+
+/// Apply validated role catalog statements.
+pub trait RoleInfoWrite: Sized {
+    /// Register a role explicitly supplied by the caller's catalog inventory.
+    fn insert_role(&mut self, role: &RoleDefinition);
+
+    /// Apply role membership after complete semantic validation.
+    fn apply_role_membership(
+        self,
+        _declaration: &RoleMembershipDeclaration,
+    ) -> Result<Self, AnalysisError>;
+}
+
+/// Apply validated ownership catalog statements.
+pub trait OwnershipInfoWrite: Sized {
+    /// Register an existing object of a class without a richer retained DDL model.
+    /// This establishes existence, never an implicit consequence of ALTER OWNER.
+    fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition);
+
+    /// Apply a resolved ownership change. Invalid outcomes leave the catalog unchanged.
+    fn apply_alter_owner(self, alter_owner: &AlterOwner) -> Result<Self, AnalysisError>;
+
+    /// Apply object privilege declarations after complete semantic validation.
+    fn apply_object_privileges(
+        self,
+        _change: &ObjectPrivilegeChange,
+    ) -> Result<Self, AnalysisError>;
 }

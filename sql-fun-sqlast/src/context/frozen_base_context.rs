@@ -1,98 +1,16 @@
-#[cfg(test)]
-use crate::context::CastDeclarationLayer;
 use crate::{
     catalog_objects::{
         AccessMethod, EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence,
         Table, Tablespace, TextSearchDictionary, Trigger, Type,
     },
     context::{
-        BaseContext, BaseParseContext, EventTriggerCatalog, LargeObjectCatalog, MappingCatalog,
-        RuleCatalog, ServerCatalog, TransformCatalog, TriggerCatalog, TypeId, WrapperCatalog,
-        schema_file_context::{
-            PendingSqliteForeignKeys,
-            layered_map::{
-                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
-                ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
-                OperatorFamilyCatalog, dictionary::DictionaryCatalog,
-                routine_catalog::RoutineCatalog,
-            },
-        },
+        BaseContext, BaseParseContext, CatalogLayerAccess, FrozenPendingSqliteForeignKeys, TypeId,
+        schema_file_context::PendingSqliteForeignKeys,
     },
     names::FullName,
     sem::{OwnedObjectDefinition, OwnershipIdentity, SequenceId, TableId, TypeReference},
 };
 use std::sync::Arc;
-
-/// Only internal catalog providers can be frozen.
-pub(crate) trait FrozenCatalog: BaseParseContext {
-    fn exact_ownership(&self, _identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
-        None
-    }
-    fn wrappers(&self) -> Option<&WrapperCatalog> {
-        None
-    }
-    fn mappings(&self) -> Option<&MappingCatalog> {
-        None
-    }
-    fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
-        None
-    }
-    fn large_objects(&self) -> Option<&LargeObjectCatalog> {
-        None
-    }
-    fn rules(&self) -> Option<&RuleCatalog> {
-        None
-    }
-    fn collations(&self) -> Option<&CollationCatalog> {
-        None
-    }
-    fn operators(&self) -> Option<&OperatorCatalog> {
-        None
-    }
-    fn operator_class_catalog(&self) -> Option<&OperatorClassCatalog> {
-        None
-    }
-    fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
-        None
-    }
-    fn transforms(&self) -> Option<&TransformCatalog> {
-        None
-    }
-    fn triggers(&self) -> Option<&TriggerCatalog> {
-        None
-    }
-    fn languages(&self) -> Option<&LanguageCatalog> {
-        None
-    }
-    fn extensions(&self) -> Option<&ExtensionCatalog> {
-        None
-    }
-    fn configurations(&self) -> Option<&ConfigurationCatalog> {
-        None
-    }
-    fn access_methods(&self) -> Option<&AccessMethodCatalog> {
-        None
-    }
-    fn conversions(&self) -> Option<&ConversionCatalog> {
-        None
-    }
-    fn dictionaries(&self) -> Option<&DictionaryCatalog> {
-        None
-    }
-    fn servers(&self) -> Option<&ServerCatalog> {
-        None
-    }
-    fn pending_sqlite_foreign_keys(&self, _name: &FullName) -> Option<&PendingSqliteForeignKeys> {
-        None
-    }
-
-    fn routines(&self) -> Option<&RoutineCatalog> {
-        None
-    }
-    fn type_entry(&self, _name: &FullName) -> Option<&Type> {
-        None
-    }
-}
 
 /// An owned, immutable schema context that can be shared across threads.
 ///
@@ -118,7 +36,7 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
 ///
 /// fn next_layer(builder: SchemaFileContext, args: &::sql_fun_core::SqlFunArgs, metadata: &::sql_fun_core::SqlFunMetadata) {
 ///     let frozen = builder.freeze();
-///     let _metadata = frozen.metadata();
+///     let _metadata = frozen.catalog().metadata();
 ///     let shared = frozen.clone();
 ///     let _next = SchemaFileContext::new(Path::new("schema.sql"), &shared, args, metadata);
 /// }
@@ -149,56 +67,14 @@ pub(crate) trait FrozenCatalog: BaseParseContext {
 /// Metadata and arguments are immutable evidence of the parameters used to
 /// analyze the retained schema objects. Consumers must preserve this evidence.
 #[derive(Clone, Debug)]
-pub struct FrozenBaseContext(Arc<dyn FrozenCatalog + Send + Sync>);
+pub struct FrozenBaseContext(Arc<dyn BaseParseContext + Send + Sync>);
 
 impl FrozenBaseContext {
     pub(super) fn exact_ownership(
         &self,
         identity: &OwnershipIdentity,
     ) -> Option<&OwnedObjectDefinition> {
-        self.0.exact_ownership(identity)
-    }
-    pub(super) fn wrappers(&self) -> Option<&WrapperCatalog> {
-        self.0.wrappers()
-    }
-    pub(super) fn mappings(&self) -> Option<&MappingCatalog> {
-        self.0.mappings()
-    }
-    pub(super) fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
-        self.0.event_triggers()
-    }
-    pub(super) fn large_objects(&self) -> Option<&LargeObjectCatalog> {
-        self.0.large_objects()
-    }
-    pub(super) fn rules(&self) -> Option<&RuleCatalog> {
-        self.0.rules()
-    }
-    pub(super) fn collations(&self) -> Option<&CollationCatalog> {
-        self.0.collations()
-    }
-    pub(super) fn operators(&self) -> Option<&OperatorCatalog> {
-        self.0.operators()
-    }
-    pub(super) fn operator_class_catalog(&self) -> Option<&OperatorClassCatalog> {
-        self.0.operator_class_catalog()
-    }
-    pub(super) fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
-        self.0.operator_families()
-    }
-    pub(super) fn transforms(&self) -> Option<&TransformCatalog> {
-        self.0.transforms()
-    }
-    pub(super) fn triggers(&self) -> Option<&TriggerCatalog> {
-        self.0.triggers()
-    }
-    pub(super) fn languages(&self) -> Option<&LanguageCatalog> {
-        self.0.languages()
-    }
-    pub(super) fn extensions(&self) -> Option<&ExtensionCatalog> {
-        self.0.extensions()
-    }
-    pub(super) fn access_methods(&self) -> Option<&AccessMethodCatalog> {
-        self.0.access_methods()
+        self.0.ownership_binding(CatalogLayerAccess(()), identity)
     }
 
     /// Visit live local access methods for external object listing.
@@ -209,9 +85,8 @@ impl FrozenBaseContext {
         #[cfg(test)]
         panic!("This is an external-facing API. Internal use is prohibited.");
         #[cfg(not(test))]
-        if let Some(methods) = self.access_methods() {
-            methods.visit_local(_visit);
-        }
+        self.0
+            .visit_local_access_method_bindings(CatalogLayerAccess(()), _visit);
     }
 
     /// Visit live local dictionaries for external object listing.
@@ -225,9 +100,8 @@ impl FrozenBaseContext {
         #[cfg(test)]
         panic!("This is an external-facing API. Internal use is prohibited.");
         #[cfg(not(test))]
-        if let Some(dictionaries) = self.dictionaries() {
-            dictionaries.visit_local(_visit);
-        }
+        self.0
+            .visit_local_dictionary_bindings(CatalogLayerAccess(()), _visit);
     }
 
     /// Visit the effective PostgreSQL tablespace inventory for server object listing.
@@ -240,40 +114,22 @@ impl FrozenBaseContext {
         self.0.visit_tablespaces(_visit);
     }
 
-    pub(super) fn configurations(&self) -> Option<&ConfigurationCatalog> {
-        self.0.configurations()
-    }
-    pub(super) fn conversions(&self) -> Option<&ConversionCatalog> {
-        self.0.conversions()
-    }
-    pub(super) fn dictionaries(&self) -> Option<&DictionaryCatalog> {
-        self.0.dictionaries()
-    }
-    pub(super) fn servers(&self) -> Option<&ServerCatalog> {
-        self.0.servers()
-    }
     pub(super) fn pending_sqlite_foreign_keys(
         &self,
         name: &FullName,
     ) -> Option<&PendingSqliteForeignKeys> {
-        self.0.pending_sqlite_foreign_keys(name)
+        self.0
+            .pending_foreign_key_entries(CatalogLayerAccess(()), name)
+            .map(FrozenPendingSqliteForeignKeys::keys)
     }
 
-    pub(super) fn routines(&self) -> Option<&RoutineCatalog> {
-        self.0.routines()
-    }
     pub(super) fn type_entry(&self, name: &FullName) -> Option<&Type> {
-        self.0.type_entry(name)
+        self.0.type_catalog_entry(CatalogLayerAccess(()), name)
     }
 
     /// Project a type reference to its nominal name in this frozen catalog.
     pub fn type_reference_name<'a>(&'a self, reference: &'a TypeReference) -> Option<&'a FullName> {
         reference.name_in_catalog(self)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn cast_declaration_layer(&self) -> CastDeclarationLayer<'_> {
-        CastDeclarationLayer::new(self)
     }
 
     // Freezing ends analysis and seals its results together with the parameter
@@ -282,16 +138,17 @@ impl FrozenBaseContext {
     // substituted metadata or arguments, breaking that sealed evidence.
     pub(crate) fn new<T>(context: T) -> Self
     where
-        T: FrozenCatalog + Send + Sync + 'static,
+        T: BaseParseContext + Send + Sync + 'static,
     {
         Self(Arc::new(context))
     }
 
-    pub(crate) fn from_shared(context: Arc<dyn FrozenCatalog + Send + Sync>) -> Self {
+    pub(crate) fn from_shared(context: Arc<dyn BaseParseContext + Send + Sync>) -> Self {
         Self(context)
     }
 
-    fn catalog(&self) -> &(dyn BaseParseContext + Send + Sync) {
+    /// Borrow the retained catalog through its shared read interface.
+    pub fn catalog(&self) -> &(dyn BaseParseContext + Send + Sync) {
         self.0.as_ref()
     }
 }
@@ -305,7 +162,10 @@ impl From<BaseContext> for FrozenBaseContext {
 #[cfg(test)]
 mod test_frozen_root {
     use crate::{
-        context::{BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, SearchPathRead},
+        context::{
+            BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, SearchPathRead,
+            TypeInfoRead,
+        },
         names::FullName,
         test_helpers::heavy,
     };
@@ -319,9 +179,9 @@ mod test_frozen_root {
         let clone = frozen.clone();
         drop(frozen);
 
-        assert_eq!(clone.metadata().name(), "analytics");
+        assert_eq!(clone.catalog().metadata().name(), "analytics");
         assert_eq!(
-            clone.metadata().connector().as_deref(),
+            clone.catalog().metadata().connector().as_deref(),
             Some("selected-connector")
         );
         assert_eq!(clone.get_search_path()[0].as_str(), "analytics");
@@ -341,18 +201,58 @@ mod test_frozen_root {
 }
 
 macro_rules! forward_catalog_reads {
-    ($context:ty, $catalog:ident, $active_extension:expr $(, $project_metadata:ident)?) => {
+    ($context:ty, $catalog:ident, $active_extension:expr $(, $project_metadata:ident)? $(; $activation:ident)?) => {
         impl crate::context::SchemaInfoRead for $context {
+            fn sqlite_database(&self, name: &str) -> Option<crate::names::SchemaName> {
+                self.$catalog().sqlite_database(name)
+            }
+
+            fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {
+                self.$catalog().visit_schema_keys(visit);
+            }
+
             fn schema_members(&self, schema: &str) -> Vec<crate::context::SchemaMember<'_>> {
                 self.$catalog().schema_members(schema)
             }
         }
         impl crate::context::ObjectInfoRead for $context {
+
+            #[cfg(not(test))]
+            fn local_named_objects(
+                &self,
+                visit: &mut dyn FnMut(
+                    crate::context::NamedCatalogKind<'_>,
+                    &crate::names::FullName,
+                ),
+            ) {
+                self.$catalog().local_named_objects(visit);
+            }
+
+            #[cfg(test)]
+            fn local_named_objects(&self, _visit: &mut dyn FnMut(crate::context::NamedCatalogKind<'_>, &crate::names::FullName)) {
+                panic!("This API is for external use only");
+            }
+
+            fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
+                self.$catalog().sqlite_relation_identity(name)
+            }
+
             fn object_kind(&self, name: &crate::names::FullName) -> Option<crate::sem::Kind> {
                 self.$catalog().object_kind(name)
             }
         }
         impl crate::context::ExtensionInfoRead for $context {
+
+            fn extension_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::ExtensionBinding> {
+                self.$catalog().extension_binding(access, key)
+            }
+
+
+            fn extension_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::ExtensionId) -> Option<&String> {
+                self.$catalog().extension_key(access, id)
+            }
+
+
             fn active_extension_id(&self) -> Option<crate::context::ExtensionId> {
                 ($active_extension)(self)
             }
@@ -390,13 +290,17 @@ macro_rules! forward_catalog_reads {
 
         impl crate::context::RoleInfoRead for $context {
             fn registered_role_by_name(&self, name: &str) -> Option<&crate::catalog_objects::Role> {
-                crate::context::RoleInfoRead::registered_role_by_name(self.$catalog(), name)
+                self.$catalog().registered_role_by_name(name)
             }
             fn role_by_name(&self, name: &str) -> Option<&crate::catalog_objects::Role> {
-                crate::context::RoleInfoRead::role_by_name(self.$catalog(), name)
+                self.$catalog().role_by_name(name)
             }
         }
         impl crate::context::OwnershipInfoRead for $context {
+            fn ownership_binding(&self, access: crate::context::CatalogLayerAccess, identity: &crate::sem::OwnershipIdentity) -> Option<&crate::sem::OwnedObjectDefinition> {
+                self.$catalog().ownership_binding(access, identity)
+            }
+
             fn routine_identity_by_id(&self, id: crate::context::RoutineId) -> Option<crate::sem::OwnershipIdentity> {
                 self.$catalog().routine_identity_by_id(id)
             }
@@ -405,20 +309,18 @@ macro_rules! forward_catalog_reads {
                 &self,
                 oid: u32,
             ) -> &[crate::sem::ObjectPrivilegeDeclaration] {
-                crate::context::OwnershipInfoRead::large_object_privilege_declarations(
-                    self.$catalog(),
-                    oid,
+                self.$catalog().large_object_privilege_declarations(oid,
                 )
             }
 
             fn schema_is_system_required(&self, name: &str) -> bool {
-                crate::context::OwnershipInfoRead::schema_is_system_required(self.$catalog(), name)
+                self.$catalog().schema_is_system_required(name)
             }
             fn schema_comment(&self, name: &str) -> Option<&str> {
-                crate::context::OwnershipInfoRead::schema_comment(self.$catalog(), name)
+                self.$catalog().schema_comment(name)
             }
             fn schema_definition(&self, name: &str) -> Option<&Schema> {
-                crate::context::OwnershipInfoRead::schema_definition(self.$catalog(), name)
+                self.$catalog().schema_definition(name)
             }
 
             fn ownership_definitions(
@@ -426,9 +328,7 @@ macro_rules! forward_catalog_reads {
                 kind: crate::ast::ObjectKind,
                 name: &crate::names::FullName,
             ) -> Vec<crate::sem::OwnedObjectDefinition> {
-                crate::context::OwnershipInfoRead::ownership_definitions(
-                    self.$catalog(),
-                    kind,
+                self.$catalog().ownership_definitions(kind,
                     name,
                 )
             }
@@ -443,7 +343,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> Vec<crate::catalog_objects::Function> {
-                crate::context::OwnershipInfoRead::routine_definitions(self.$catalog(), name)
+                self.$catalog().routine_definitions(name)
             }
         }
         impl crate::context::CastInfoRead for $context {
@@ -477,17 +377,41 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::FunctionInfoRead for $context {
+            fn lookup_sampling_method(&self, name: &crate::names::FullName) -> crate::sem::SamplingMethodLookup {
+                self.$catalog().lookup_sampling_method(name)
+            }
+
+
+            fn routine_binding(&self, access: crate::context::CatalogLayerAccess, key: &crate::context::RoutineKey) -> Option<Option<&crate::context::RoutineEntry>> {
+                self.$catalog().routine_binding(access, key)
+            }
+
+
+            fn routine_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::RoutineId) -> Option<&crate::context::RoutineKey> {
+                self.$catalog().routine_key(access, id)
+            }
+
+            fn routine_candidates(&self, access: crate::context::CatalogLayerAccess, name: &crate::names::FullName) -> Option<crate::context::RoutineCandidates<'_>> {
+                self.$catalog().routine_candidates(access, name)
+            }
+
+
+            fn local_routines(
+                &self,
+                visit: &mut dyn FnMut(&crate::names::FullName, &crate::catalog_objects::Function),
+            ) {
+                self.$catalog().local_routines(visit);
+            }
+
             fn is_aggregate_impl(&self, name: &crate::names::FullName) -> bool {
-                crate::context::FunctionInfoRead::is_aggregate_impl(self.$catalog(), name)
+                self.$catalog().is_aggregate_impl(name)
             }
             fn function_returns_set(
                 &self,
                 name: &crate::names::FullName,
                 overload: &crate::sem::OverloadVariant,
             ) -> bool {
-                crate::context::FunctionInfoRead::function_returns_set(
-                    self.$catalog(),
-                    name,
+                self.$catalog().function_returns_set(name,
                     overload,
                 )
             }
@@ -496,9 +420,7 @@ macro_rules! forward_catalog_reads {
                 name: &crate::names::FullName,
                 overload: &crate::sem::OverloadVariant,
             ) -> bool {
-                crate::context::FunctionInfoRead::function_preserves_view_rows(
-                    self.$catalog(),
-                    name,
+                self.$catalog().function_preserves_view_rows(name,
                     overload,
                 )
             }
@@ -507,7 +429,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> Option<crate::sem::FunctionOverloadCollection> {
-                crate::context::FunctionInfoRead::get_function_impl(self.$catalog(), name)
+                self.$catalog().get_function_impl(name)
             }
         }
 
@@ -544,16 +466,14 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> crate::sem::CatalogNameLookup {
-                crate::context::ConflictInfoRead::lookup_collation(self.$catalog(), name)
+                self.$catalog().lookup_collation(name)
             }
             fn lookup_operator_class(
                 &self,
                 name: &crate::names::FullName,
                 method: &str,
             ) -> crate::sem::CatalogNameLookup {
-                crate::context::ConflictInfoRead::lookup_operator_class(
-                    self.$catalog(),
-                    name,
+                self.$catalog().lookup_operator_class(name,
                     method,
                 )
             }
@@ -562,20 +482,34 @@ macro_rules! forward_catalog_reads {
                 table: &crate::names::TableName,
                 conflict: &crate::sem::InsertConflict,
             ) -> Result<crate::sem::ConflictArbiterInference, crate::sem::AnalysisError> {
-                crate::context::ConflictInfoRead::infer_conflict_arbiters(
-                    self.$catalog(),
-                    table,
+                self.$catalog().infer_conflict_arbiters(table,
                     conflict,
                 )
             }
         }
 
         impl crate::context::IndexInfoRead for $context {
+            fn sqlite_maintenance_index(&self, name: &crate::names::FullName) -> Option<crate::names::FullName> {
+                self.$catalog().sqlite_maintenance_index(name)
+            }
+
+            fn index_uses_collation(&self, collation: &crate::names::FullName) -> bool {
+                self.$catalog().index_uses_collation(collation)
+            }
+
+            fn index_has_custom_method(&self, name: &crate::names::FullName) -> bool {
+                self.$catalog().index_has_custom_method(name)
+            }
+
+            fn index_is_backing_btree(&self, name: &crate::names::FullName) -> bool {
+                self.$catalog().index_is_backing_btree(name)
+            }
+
             fn indexes_for_view(
                 &self,
                 view: $crate::sem::ViewId,
             ) -> Vec<&Index> {
-                crate::context::IndexInfoRead::indexes_for_view(self.$catalog(), view)
+                self.$catalog().indexes_for_view(view)
             }
 
             fn indexes_for_table_id(
@@ -589,23 +523,42 @@ macro_rules! forward_catalog_reads {
                 &self,
                 relation: &crate::names::FullName,
             ) -> Vec<&Index> {
-                crate::context::IndexInfoRead::indexes_for_relation(self.$catalog(), relation)
+                self.$catalog().indexes_for_relation(relation)
             }
             fn index_name_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::names::FullName> {
                 self.$catalog().index_name_by_id(id)
             }
             fn get_index_by_id(&self, id: crate::sem::IndexId) -> Option<&Index> {
-                crate::context::IndexInfoRead::get_index_by_id(self.$catalog(), id)
+                self.$catalog().get_index_by_id(id)
             }
             fn get_index_impl(
                 &self,
                 name: &crate::names::FullName,
             ) -> Option<&Index> {
-                crate::context::IndexInfoRead::get_index_impl(self.$catalog(), name)
+                self.$catalog().get_index_impl(name)
             }
         }
 
         impl crate::context::OperatorInfoRead for $context {
+
+            fn operator_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::OperatorRecord> {
+                self.$catalog().operator_binding(access, key)
+            }
+
+
+            fn operator_key(&self, access: crate::context::CatalogLayerAccess, id: crate::sem::OperatorId) -> Option<&String> {
+                self.$catalog().operator_key(access, id)
+            }
+
+            fn operator_shells(&self, access: crate::context::CatalogLayerAccess, name: &crate::names::OperatorName) -> &[crate::sem::OperatorIdentity] {
+                self.$catalog().operator_shells(access, name)
+            }
+
+
+            fn local_operators(&self, visit: &mut crate::context::OperatorSignatureVisitor<'_>) {
+                self.$catalog().local_operators(visit);
+            }
+
             fn operator_id(&self, identity: &crate::sem::OperatorIdentity) -> Option<crate::sem::OperatorId> {
                 self.$catalog().operator_id(identity)
             }
@@ -625,14 +578,14 @@ macro_rules! forward_catalog_reads {
                 &self,
                 identity: &$crate::sem::OperatorIdentity,
             ) -> Option<&$crate::sem::OperatorLinks> {
-                crate::context::OperatorInfoRead::operator_links(self.$catalog(), identity)
+                self.$catalog().operator_links(identity)
             }
 
             fn operator_result_is_not_null(
                 &self,
                 name: &crate::names::OperatorName,
             ) -> Option<bool> {
-                crate::context::OperatorInfoRead::operator_result_is_not_null(self.$catalog(), name)
+                self.$catalog().operator_result_is_not_null(name)
             }
 
             fn get_operator_op(
@@ -640,9 +593,7 @@ macro_rules! forward_catalog_reads {
                 name: &crate::names::OperatorName,
                 kind: crate::sem::OperatorKind,
             ) -> Option<&crate::catalog_objects::Operator> {
-                crate::context::OperatorInfoRead::get_operator_op(
-                    self.$catalog(),
-                    name,
+                self.$catalog().get_operator_op(name,
                     kind,
                 )
             }
@@ -658,50 +609,55 @@ macro_rules! forward_catalog_reads {
                 &self,
                 id: crate::sem::TableId,
             ) -> Vec<Sequence> {
-                crate::context::SequenceInfoRead::sequences_owned_by_table(self.$catalog(), id)
+                self.$catalog().sequences_owned_by_table(id)
             }
 
             fn sequences_owned_by(
                 &self,
                 table: &crate::names::TableName,
             ) -> Vec<Sequence> {
-                crate::context::SequenceInfoRead::sequences_owned_by(self.$catalog(), table)
+                self.$catalog().sequences_owned_by(table)
             }
 
             fn get_sequence_impl(
                 &self,
                 name: &crate::names::FullName,
             ) -> Option<&Sequence> {
-                crate::context::SequenceInfoRead::get_sequence_impl(self.$catalog(), name)
+                self.$catalog().get_sequence_impl(name)
             }
         }
 
         impl crate::context::TableInfoRead for $context {
+
+            fn pending_foreign_key_entries(&self, access: crate::context::CatalogLayerAccess, name: &crate::names::FullName) -> Option<$crate::context::FrozenPendingSqliteForeignKeys<'_>> {
+                self.$catalog().pending_foreign_key_entries(access, name)
+            }
+
             fn inheritance_children(&self, parent: &crate::context::dependency::DependencyIdentity) -> &[crate::context::dependency::DependencyIdentity] {
-                crate::context::TableInfoRead::inheritance_children(self.$catalog(), parent)
+                self.$catalog().inheritance_children(parent)
             }
 
     /// Direct partitions in the effective catalog.
             fn partition_children(&self, parent: &crate::context::dependency::DependencyIdentity) -> &[crate::context::dependency::DependencyIdentity] {
-                crate::context::TableInfoRead::partition_children(self.$catalog(), parent)
+                self.$catalog().partition_children(parent)
             }
 
             fn constraint_bindings(&self, key: &crate::names::FullName) -> Option<&std::collections::HashSet<crate::sem::TableId>> {
-                crate::context::TableInfoRead::constraint_bindings(self.$catalog(), key)
+                self.$catalog().constraint_bindings(key)
             }
 
             fn get_table_by_id(
                 &self,
                 id: TableId,
             ) -> Option<(&FullName, &Table)> {
-                crate::context::TableInfoRead::get_table_by_id(self.$catalog(), id)
+                self.$catalog().get_table_by_id(id)
             }
 
             fn get_table_impl(
                 &self,
                 name: &FullName,
             ) -> Option<&Table> {
-                crate::context::TableInfoRead::get_table_impl(self.$catalog(), name)
+                self.$catalog().get_table_impl(name)
             }
         }
 
@@ -710,7 +666,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> Option<&crate::sem::ViewInsertSupport> {
-                crate::context::ViewInsertInfoRead::view_insert_support(self.$catalog(), name)
+                self.$catalog().view_insert_support(name)
             }
         }
 
@@ -719,7 +675,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> crate::sem::ViewDeleteSupport {
-                crate::context::ViewDeleteInfoRead::view_delete_support(self.$catalog(), name)
+                self.$catalog().view_delete_support(name)
             }
         }
         impl crate::context::ViewUpdateInfoRead for $context {
@@ -727,7 +683,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> Option<&crate::sem::ViewUpdateSupport> {
-                crate::context::ViewUpdateInfoRead::view_update_support(self.$catalog(), name)
+                self.$catalog().view_update_support(name)
             }
         }
 
@@ -736,7 +692,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> crate::sem::ViewMergeSupport {
-                crate::context::ViewMergeInfoRead::view_merge_support(self.$catalog(), name)
+                self.$catalog().view_merge_support(name)
             }
         }
 
@@ -767,32 +723,45 @@ macro_rules! forward_catalog_reads {
                 &self,
                 name: &crate::names::FullName,
             ) -> Option<&crate::catalog_objects::View> {
-                crate::context::ViewInfoRead::get_view_impl(self.$catalog(), name)
+                self.$catalog().get_view_impl(name)
             }
         }
 
         impl crate::context::SearchPathRead for $context {
+
+
             fn get_search_path(&self) -> &[crate::names::SchemaName] {
-                crate::context::SearchPathRead::get_search_path(self.$catalog())
+                self.$catalog().get_search_path()
             }
 
             fn get_default_schema(&self) -> Option<crate::names::SchemaName> {
-                crate::context::SearchPathRead::get_default_schema(self.$catalog())
+                self.$catalog().get_default_schema()
             }
         }
 
         impl crate::context::GetSourcePathWithSpanOpt for $context {
             fn get_source_path_with_span(&self) -> Option<&crate::sem::SourcePathWithSpan> {
-                crate::context::GetSourcePathWithSpanOpt::get_source_path_with_span(self.$catalog())
+                self.$catalog().get_source_path_with_span()
             }
         }
 
         impl crate::context::RuleInfoRead for $context {
+
+            fn rule_binding_entry(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<Option<&crate::context::RuleBinding>> {
+                self.$catalog().rule_binding_entry(access, key)
+            }
+
+
+            fn rule_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::RuleId) -> Option<&String> {
+                self.$catalog().rule_key(access, id)
+            }
+
+
             fn rule(
                 &self,
                 identity: &$crate::sem::RuleIdentity,
             ) -> Option<&Rule> {
-                crate::context::RuleInfoRead::rule(self.$catalog(), identity)
+                self.$catalog().rule(identity)
             }
         }
 
@@ -801,16 +770,26 @@ macro_rules! forward_catalog_reads {
                 &self,
                 key: &crate::names::FullName,
             ) -> Option<&crate::catalog_objects::ForeignTable> {
-                crate::context::ForeignTableInfoRead::foreign_table(self.$catalog(), key)
+                self.$catalog().foreign_table(key)
             }
             fn foreign_table_binding(
                 &self,
                 id: crate::sem::ForeignTableId,
             ) -> Option<crate::context::ForeignTableBinding<'_>> {
-                crate::context::ForeignTableInfoRead::foreign_table_binding(self.$catalog(), id)
+                self.$catalog().foreign_table_binding(id)
             }
         }
         impl crate::context::ForeignServerInfoRead for $context {
+            fn server_binding_by_key(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::ForeignServerBinding> {
+                self.$catalog().server_binding_by_key(access, key)
+            }
+
+
+            fn server_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::ForeignServerId) -> Option<&String> {
+                self.$catalog().server_key(access, id)
+            }
+
+
             fn has_user_mapping(&self, key: &crate::sem::UserMappingIdentity) -> bool {
                 self.$catalog().has_user_mapping(key)
             }
@@ -826,6 +805,17 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::EventTriggerInfoRead for $context {
+
+            fn event_trigger_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::EventTriggerBinding> {
+                self.$catalog().event_trigger_binding(access, key)
+            }
+
+
+            fn event_trigger_key(&self, access: crate::context::CatalogLayerAccess, id: crate::catalog_objects::EventTriggerId) -> Option<&String> {
+                self.$catalog().event_trigger_key(access, id)
+            }
+
+
             fn event_trigger_id(&self, name: &str) -> Option<crate::catalog_objects::EventTriggerId> {
                 self.$catalog().event_trigger_id(name)
             }
@@ -839,6 +829,16 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::ForeignDataWrapperInfoRead for $context {
+            fn wrapper_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::ForeignDataWrapperBinding> {
+                self.$catalog().wrapper_binding(access, key)
+            }
+
+
+            fn wrapper_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::ForeignDataWrapperId) -> Option<&String> {
+                self.$catalog().wrapper_key(access, id)
+            }
+
+
             fn foreign_data_wrapper_id(
                 &self,
                 name: &str,
@@ -860,6 +860,17 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::OperatorFamilyInfoRead for $context {
+
+            fn operator_family_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::OperatorFamilyBinding> {
+                self.$catalog().operator_family_binding(access, key)
+            }
+
+
+            fn operator_family_key(&self, access: crate::context::CatalogLayerAccess, id: crate::sem::OperatorFamilyId) -> Option<&String> {
+                self.$catalog().operator_family_key(access, id)
+            }
+
+
             fn operator_registrations(
                 &self,
                 operator: &crate::sem::OperatorIdentity,
@@ -931,6 +942,11 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::AccessMethodInfoRead for $context {
+
+            fn visit_local_access_method_bindings(&self, access: crate::context::CatalogLayerAccess, visit: &mut dyn FnMut(&crate::catalog_objects::AccessMethod)) {
+                self.$catalog().visit_local_access_method_bindings(access, visit);
+            }
+
             fn access_method_can_exclude(&self, name: &str) -> Option<bool> {
                 self.$catalog().access_method_can_exclude(name)
             }
@@ -940,6 +956,10 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::ConversionInfoRead for $context {
+
+
+
+
             fn conversion(
                 &self,
                 name: &crate::names::FullName,
@@ -977,12 +997,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().text_search_template_by_id(id)
             }
 
-            fn deleted_text_search_template(
-                &self,
-                name: &$crate::names::FullName,
-            ) -> Option<$crate::context::TextSearchTemplateDeletion<'_>> {
-                self.$catalog().deleted_text_search_template(name)
-            }
         }
 
         impl crate::context::TextSearchParserInfoRead for $context {
@@ -1000,15 +1014,13 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().text_search_parser_by_id(id)
             }
 
-            fn deleted_text_search_parser(
-                &self,
-                name: &$crate::names::FullName,
-            ) -> Option<$crate::context::TextSearchParserDeletion<'_>> {
-                self.$catalog().deleted_text_search_parser(name)
-            }
         }
 
         impl crate::context::TextSearchConfigurationInfoRead for $context {
+
+
+
+
             fn text_search_configuration_binding(
                 &self,
                 id: crate::sem::TextSearchConfigurationId,
@@ -1024,6 +1036,14 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::TextSearchDictionaryInfoRead for $context {
+            fn visit_local_dictionary_bindings(&self, access: crate::context::CatalogLayerAccess, visit: &mut dyn FnMut(&crate::catalog_objects::TextSearchDictionary)) {
+                self.$catalog().visit_local_dictionary_bindings(access, visit);
+            }
+
+
+
+
+
             fn text_search_dictionary_by_id(&self, id: crate::sem::TextSearchDictionaryId) -> Option<&crate::catalog_objects::TextSearchDictionary> {
                 self.$catalog().text_search_dictionary_by_id(id)
             }
@@ -1037,6 +1057,27 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TriggerInfoRead for $context {
+            $(
+                fn activation_trigger_members(
+                    &self,
+                    relation: &crate::names::FullName,
+                    scope: crate::context::TriggerInventoryScope,
+                ) -> Result<Vec<crate::context::TriggerInventoryMember>, crate::sem::AnalysisError> {
+                    self.$activation(relation, scope)
+                }
+            )?
+
+
+            fn trigger_binding_entry(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<Option<&crate::context::TriggerBinding>> {
+                self.$catalog().trigger_binding_entry(access, key)
+            }
+
+
+            fn trigger_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::TriggerId) -> Option<&String> {
+                self.$catalog().trigger_key(access, id)
+            }
+
+
             fn relation_activation_triggers(
                 &self,
                 relation: &FullName,
@@ -1073,6 +1114,17 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TransformationInfoRead for $context {
+
+            fn transform_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::TransformBinding> {
+                self.$catalog().transform_binding(access, key)
+            }
+
+
+            fn transform_key(&self, access: crate::context::CatalogLayerAccess, id: crate::context::TransformId) -> Option<&String> {
+                self.$catalog().transform_key(access, id)
+            }
+
+
             fn transformation(
                 &self,
                 identity: &crate::sem::TransformIdentity,
@@ -1099,40 +1151,89 @@ macro_rules! forward_catalog_reads {
 
         }
 
-        impl crate::context::BaseParseContext for $context {
-
-            fn visit_schema_keys(&self, visit: &mut dyn FnMut(&crate::names::FullName, Option<&str>)) {
-                self.$catalog().visit_schema_keys(visit);
-            }
-            fn local_operators(&self, visit: &mut crate::context::OperatorSignatureVisitor<'_>) {
-                self.$catalog().local_operators(visit);
+        impl crate::context::CollationInfoRead for $context {
+            fn sqlite_registered_collation(&self, name: &crate::names::FullName) -> Option<crate::names::FullName> {
+                self.$catalog().sqlite_registered_collation(name)
             }
 
-            fn local_routines(
-                &self,
-                visit: &mut dyn FnMut(&crate::names::FullName, &crate::catalog_objects::Function),
-            ) {
-                self.$catalog().local_routines(visit);
+            fn turso_locale_collation(&self, name: &crate::names::FullName) -> Option<crate::names::FullName> {
+                self.$catalog().turso_locale_collation(name)
             }
 
-            #[cfg(not(test))]
-    fn local_named_objects(
-                &self,
-                visit: &mut dyn FnMut(
-                    crate::context::NamedCatalogKind<'_>,
-                    &crate::names::FullName,
-                ),
-            ) {
-                self.$catalog().local_named_objects(visit);
+            fn resolve_sqlite_collation(&self, name: &crate::names::FullName) -> Option<crate::names::FullName> {
+                self.$catalog().resolve_sqlite_collation(name)
             }
 
-            fn language_definition(
-                &self,
-                name: &crate::names::FullName,
-            ) -> Option<&Language> {
+
+            fn collation_binding(&self, access: crate::context::CatalogLayerAccess, key: &crate::names::FullName) -> Option<&crate::context::CollationBinding> {
+                self.$catalog().collation_binding(access, key)
+            }
+
+
+            fn collation_key(&self, access: crate::context::CatalogLayerAccess, id: crate::catalog_objects::CollationId) -> Option<&crate::names::FullName> {
+                self.$catalog().collation_key(access, id)
+            }
+
+}
+
+        impl crate::context::OperatorClassInfoRead for $context {
+            fn operator_class_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::context::OperatorClassBinding> {
+                self.$catalog().operator_class_binding(access, key)
+            }
+
+
+            fn operator_class_key(&self, access: crate::context::CatalogLayerAccess, id: crate::sem::OperatorClassId) -> Option<&String> {
+                self.$catalog().operator_class_key(access, id)
+            }
+
+}
+
+        impl crate::context::UserMappingInfoRead for $context {
+
+            fn user_mapping_binding(&self, access: crate::context::CatalogLayerAccess, key: &String) -> Option<&crate::catalog_objects::UserMapping> {
+                self.$catalog().user_mapping_binding(access, key)
+            }
+
+
+            fn user_mapping_key(&self, access: crate::context::CatalogLayerAccess, id: u64) -> Option<&String> {
+                self.$catalog().user_mapping_key(access, id)
+            }
+
+}
+
+        impl crate::context::LargeObjectInfoRead for $context {
+
+            fn large_object_binding(&self, access: crate::context::CatalogLayerAccess, key: &u32) -> Option<&crate::catalog_objects::LargeObject> {
+                self.$catalog().large_object_binding(access, key)
+            }
+
+
+}
+
+        impl crate::context::LanguageInfoRead for $context {
+            fn language_definition(&self, name: &crate::names::FullName) -> Option<&Language> {
                 self.$catalog().language_definition(name)
             }
 
+            fn language_binding(
+                &self,
+                access: crate::context::CatalogLayerAccess,
+                name: &crate::names::FullName,
+            ) -> Option<&crate::context::LanguageBinding> {
+                self.$catalog().language_binding(access, name)
+            }
+
+
+            fn language_binding_key(
+                &self,
+                access: crate::context::CatalogLayerAccess,
+                id: u64,
+            ) -> Option<&crate::names::FullName> {
+                self.$catalog().language_binding_key(access, id)
+            }
+        }
+
+        impl crate::context::dependency::DependencyInfoRead for $context {
             fn dependency_targets(
                 &self,
                 dependent: &crate::context::dependency::DependencyIdentity,
@@ -1146,24 +1247,28 @@ macro_rules! forward_catalog_reads {
             ) -> &[crate::context::dependency::DependencyRegistration] {
                 self.$catalog().registered_dependents(target)
             }
+        }
 
-            fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
-                self.$catalog().sqlite_relation_identity(name)
-            }
-
+        impl crate::context::CatalogMetadataRead for $context {
             fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata {
                 $(if let Some(metadata) = self.$project_metadata() {
                     return metadata;
                 })?
-                crate::context::BaseParseContext::metadata(self.$catalog())
+                self.$catalog().metadata()
             }
+        }
+
+        impl crate::context::BaseParseContext for $context {
+
+
+
 
             fn get_args(&self) -> &::sql_fun_core::SqlFunArgs {
-                crate::context::BaseParseContext::get_args(self.$catalog())
+                self.$catalog().get_args()
             }
 
             fn get_source_file_path(&self) -> Option<&std::path::Path> {
-                crate::context::BaseParseContext::get_source_file_path(self.$catalog())
+                self.$catalog().get_source_file_path()
             }
         }
     };
@@ -1177,7 +1282,7 @@ forward_catalog_reads!(
     crate::context::SchemaFileContext,
     catalog,
     |context: &crate::context::SchemaFileContext| context.active_script_extension_id(),
-    project_metadata
+    project_metadata; analyze_activation_trigger_members
 );
 forward_catalog_reads!(
     crate::ParsedSchemaDump,
@@ -1186,6 +1291,10 @@ forward_catalog_reads!(
 );
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
+    fn type_catalog_entry(&self, access: CatalogLayerAccess, name: &FullName) -> Option<&Type> {
+        self.0.type_catalog_entry(access, name)
+    }
+
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.catalog().type_id_impl(name)
     }
@@ -1230,7 +1339,7 @@ impl crate::context::TypeInfoRead for FrozenBaseContext {
 #[cfg(test)]
 mod test_type_lookup_cost {
     use crate::{
-        context::{BaseParseContext, ParseContext},
+        context::{ParseContext, TypeInfoRead},
         names::FullName,
         test_helpers,
         test_helpers::schema_layer,

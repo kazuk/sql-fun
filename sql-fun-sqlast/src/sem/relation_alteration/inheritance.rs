@@ -621,13 +621,11 @@ impl ChildPlan {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{
-            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
-        },
+        context::{ParseContext, dependency::DependencyIdentity},
         names::ColumnName,
         test_helpers::{
             apply_located_ownership_sql, apply_ownership_sql, child, foreign_schema, name,
+            set_search_path as configure_search_path,
         },
     };
 
@@ -643,7 +641,7 @@ mod tests {
              ALTER TABLE ONLY p ALTER a DROP DEFAULT;
              ALTER TABLE ONLY p DROP CONSTRAINT k;",
         )?;
-        let leaf = context.get_table_impl(&name("d")).unwrap();
+        let leaf = context.as_catalog().get_table_impl(&name("d")).unwrap();
         let check = leaf.checks().find(|check| check.name() == "k").unwrap();
         assert!(check.validated());
         assert_eq!(check.table_id(), Some(leaf.id()));
@@ -659,7 +657,12 @@ mod tests {
             apply_ownership_sql(context, "ALTER FOREIGN TABLE c DROP CONSTRAINT k")?.into_context();
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         assert_eq!(
-            context.get_table_impl(&name("d")).unwrap().checks().count(),
+            context
+                .as_catalog()
+                .get_table_impl(&name("d"))
+                .unwrap()
+                .checks()
+                .count(),
             0
         );
         Ok(())
@@ -676,15 +679,20 @@ mod tests {
         let sql = "ALTER TABLE p ADD b integer, ALTER b SET NOT NULL";
         let context = apply_located_ownership_sql(context, sql, sql)?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let parent = context.get_table_impl(&name("p")).unwrap();
+        let parent = context.as_catalog().get_table_impl(&name("p")).unwrap();
         let cause = parent.alter_statements()[0].source_span();
         for key in [name("c"), name("d")] {
-            let history = context.get_table_impl(&key).unwrap().alter_statements();
+            let history = context
+                .as_catalog()
+                .get_table_impl(&key)
+                .unwrap()
+                .alter_statements();
             assert_eq!(history.len(), 1);
             assert_eq!(history[0].table_id(), Some(parent.id()));
             assert_eq!(history[0].source_span().span(), cause.span());
         }
         let history = context
+            .as_catalog()
             .foreign_table(&name("f"))
             .unwrap()
             .inherited_alter_sources();
@@ -695,13 +703,14 @@ mod tests {
         let sql = "ALTER FOREIGN TABLE f ADD extra text";
         let context = apply_located_ownership_sql(context, sql, sql)?;
         let history = context
+            .as_catalog()
             .foreign_table(&name("f"))
             .unwrap()
             .inherited_alter_sources();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].source_path(), inherited_source.source_path());
         assert_eq!(history[0].span(), inherited_source.span());
-        let leaf = context.get_table_impl(&name("d")).unwrap();
+        let leaf = context.as_catalog().get_table_impl(&name("d")).unwrap();
         assert_eq!(leaf.alter_statements().len(), 1);
         assert_eq!(leaf.foreign_alter_sources().len(), 1);
         Ok(())
@@ -721,7 +730,7 @@ mod tests {
         )?;
         let local = name("local_child");
         let inherited = name("inherited_child");
-        let child = context.foreign_table(&local).unwrap();
+        let child = context.as_catalog().foreign_table(&local).unwrap();
         let id = child.id();
         let [check] = child.checks() else {
             panic!("expected one merged CHECK");
@@ -734,21 +743,46 @@ mod tests {
             predicate.argument(),
             SemScalarExpr::ColumnRef(ColumnReferenceExpr::ForeignColumn(table, _)) if *table == id
         ));
-        assert_eq!(context.foreign_table(&inherited).unwrap().checks().len(), 1);
+        assert_eq!(
+            context
+                .as_catalog()
+                .foreign_table(&inherited)
+                .unwrap()
+                .checks()
+                .len(),
+            1
+        );
 
         let context =
             apply_ownership_sql(context, "ALTER TABLE p DROP CONSTRAINT k")?.into_context();
-        assert_eq!(context.foreign_table(&local).unwrap().checks().len(), 1);
-        assert_eq!(context.foreign_table(&inherited).unwrap().checks().len(), 1);
+        assert_eq!(
+            context
+                .as_catalog()
+                .foreign_table(&local)
+                .unwrap()
+                .checks()
+                .len(),
+            1
+        );
+        assert_eq!(
+            context
+                .as_catalog()
+                .foreign_table(&inherited)
+                .unwrap()
+                .checks()
+                .len(),
+            1
+        );
 
         let context =
             apply_ownership_sql(context, "ALTER TABLE q DROP CONSTRAINT k")?.into_context();
-        let [check] = context.foreign_table(&local).unwrap().checks() else {
+        let [check] = context.as_catalog().foreign_table(&local).unwrap().checks() else {
             panic!("expected the local CHECK to remain");
         };
         assert_eq!(check.name(), "k");
         assert!(
             context
+                .as_catalog()
                 .foreign_table(&inherited)
                 .unwrap()
                 .checks()
@@ -760,21 +794,21 @@ mod tests {
     #[test]
     fn foreign_only_not_null_remains_local() -> testresult::TestResult {
         use crate::{
-            context::{BaseParseContext, ForeignTableInfoRead, SchemaFileContext},
-            names::{FullName, SchemaName},
+            context::{BaseParseContext, SchemaFileContext},
+            names::FullName,
             sem::PgBuiltInType,
             test_helpers::{TestParseContext, schema_postgres},
         };
 
         let mut inventory = TestParseContext::default().with_postgres_version("18");
-        inventory.set_search_path(&[SchemaName::from("public")]);
+        configure_search_path(&mut inventory, &["public"]);
         inventory.setup_type(PgBuiltInType::int4());
         let base = inventory.freeze();
         let context = SchemaFileContext::new(
             std::path::Path::new("schema.sql"),
             &base,
             base.get_args(),
-            base.metadata(),
+            base.catalog().metadata(),
         );
         let context = schema_postgres(
             "CREATE FOREIGN DATA WRAPPER w; CREATE SERVER srv FOREIGN DATA WRAPPER w;
@@ -784,6 +818,7 @@ mod tests {
             context,
         )?;
         let parent = context
+            .as_catalog()
             .foreign_table(&FullName::with_schema("public", "f"))
             .unwrap();
         let column = parent
@@ -792,7 +827,7 @@ mod tests {
             .unwrap();
         assert_eq!(column.is_not_null(), Some(true));
         assert!(!column.has_inheritable_not_null());
-        let child = context.get_table_impl(&name("child")).unwrap();
+        let child = context.as_catalog().get_table_impl(&name("child")).unwrap();
         assert_ne!(
             child
                 .declared_columns()
@@ -816,29 +851,34 @@ mod tests {
         let failed = apply_ownership_sql(child(&base), "ALTER TABLE p DROP old, ADD b integer")?
             .into_context();
         assert!(!failed.problems().is_empty());
-        let original = base.foreign_table(&name("f")).unwrap();
+        let original = base.catalog().foreign_table(&name("f")).unwrap();
         let id = DependencyIdentity::ForeignTable(original.id());
-        let parent = DependencyIdentity::Table(base.get_table_impl(&name("p")).unwrap().id());
+        let parent =
+            DependencyIdentity::Table(base.catalog().get_table_impl(&name("p")).unwrap().id());
         let old = ColumnName::from("old");
-        assert!(base.dependency_targets(&id).contains(&parent));
+        assert!(base.catalog().dependency_targets(&id).contains(&parent));
         assert!(original.origins().inherited_column(&old));
         for layer in [&failed, &sibling] {
-            let table = layer.foreign_table(&name("f")).unwrap();
+            let table = layer.as_catalog().foreign_table(&name("f")).unwrap();
             assert_eq!(table.origins(), original.origins());
             assert_eq!(table.columns().names(), original.columns().names());
             assert!(table.inherited_alter_sources().is_empty());
-            assert_eq!(layer.dependency_targets(&id), base.dependency_targets(&id));
             assert_eq!(
-                layer.inheritance_children(&parent),
-                base.inheritance_children(&parent)
+                layer.as_catalog().dependency_targets(&id),
+                base.catalog().dependency_targets(&id)
+            );
+            assert_eq!(
+                layer.as_catalog().inheritance_children(&parent),
+                base.catalog().inheritance_children(&parent)
             );
             assert!(
                 layer
+                    .as_catalog()
                     .registered_dependents(&parent)
                     .iter()
                     .any(|edge| edge.dependent() == &id)
             );
-            let root = layer.get_table_impl(&name("p")).unwrap();
+            let root = layer.as_catalog().get_table_impl(&name("p")).unwrap();
             assert!(root.declared_columns().has_column(&old));
             assert!(root.alter_statements().is_empty());
         }
@@ -862,16 +902,18 @@ mod tests {
         for key in [name("p"), name("c")] {
             assert!(
                 !base
+                    .catalog()
                     .get_table_impl(&key)
                     .unwrap()
                     .declared_columns()
                     .has_column(&b)
             );
-            let unchanged = failed.get_table_impl(&key).unwrap();
+            let unchanged = failed.as_catalog().get_table_impl(&key).unwrap();
             assert!(!unchanged.declared_columns().has_column(&b));
             assert!(unchanged.alter_statements().is_empty());
             assert!(
                 changed
+                    .as_catalog()
                     .get_table_impl(&key)
                     .unwrap()
                     .declared_columns()

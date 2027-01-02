@@ -5,7 +5,7 @@
 mod test_helpers;
 
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
+    context::ParseContext,
     sem::{PgBuiltInType, SemAst, SemScalarExpr, TypeReference},
 };
 
@@ -163,7 +163,7 @@ fn anonymous_record_arrays_keep_their_element_fields(
 ) -> testresult::TestResult {
     // The CLI contract records the absent public type; this checks the internal
     // dynamic array and retains the anonymous record's field definition.
-    use ::sql_fun_sqlast::context::TypeInfoRead;
+
     let analyzed = heavy::analyze("17", &format!("SELECT {expression}"), &[])?;
     assert!(
         analyzed.context().problems().is_empty(),
@@ -175,7 +175,11 @@ fn anonymous_record_arrays_keep_their_element_fields(
     let ty = column.col_type().as_ref().unwrap();
     assert!(ty.is_dynamic());
     assert_eq!(ty.is_array(), Some(true));
-    let element = analyzed.context().get_array_item_type(ty).unwrap();
+    let element = analyzed
+        .context()
+        .as_catalog()
+        .get_array_item_type(ty)
+        .unwrap();
     assert!(element.is_record());
     let member = element
         .type_definition()
@@ -185,6 +189,7 @@ fn anonymous_record_arrays_keep_their_element_fields(
     assert!(
         analyzed
             .context()
+            .as_catalog()
             .same_catalog_type(&member, &PgBuiltInType::int4())
     );
     let array = column.expression().unwrap().as_array().unwrap();
@@ -231,13 +236,12 @@ fn late_constraints_reach_array_results(
         .result_column(0)
         .unwrap();
     let expected = TypeReference::from_master_type_name(ty);
-    assert!(
-        domain
-            .admissible_types()
-            .unwrap()
-            .iter()
-            .any(|actual| { analyzed.context().same_catalog_type(actual, &expected) })
-    );
+    assert!(domain.admissible_types().unwrap().iter().any(|actual| {
+        analyzed
+            .context()
+            .as_catalog()
+            .same_catalog_type(actual, &expected)
+    }));
     Ok(())
 }
 
@@ -281,12 +285,14 @@ fn ordinary_array_equality_retains_binding_and_types(
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(&operand.get_type().unwrap(), &expected)
         );
     }
     assert!(
         analyzed
             .context()
+            .as_catalog()
             .same_catalog_type(call.get_return_type(), &PgBuiltInType::bool())
     );
     assert!(call.is_strict());

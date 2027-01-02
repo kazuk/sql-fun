@@ -3,15 +3,15 @@ use crate::{
     ast::{CreateTableMode, GeneratedColumnMode},
     catalog_objects::Table,
     context::{
-        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _,
+        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext,
         SchemaFileContext, TableInfoWrite,
     },
-    names::{AliasName, ColumnName, FullName, SchemaName, TableName},
+    names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnDefinition, ColumnReferenceExpr, CreateTable,
         GeneratedColumnConstraint, PgBuiltInType as SemPgBuiltInType, SemScalarExpr,
     },
-    test_helpers::{TestParseContext, source_span},
+    test_helpers::{TestParseContext, set_search_path as configure_search_path, source_span},
 };
 
 // pg_query 6 uses PostgreSQL 17 grammar. Seed the supported semantic catalog
@@ -57,7 +57,7 @@ pub(crate) fn table_name() -> TableName {
 pub(crate) fn context(version: &str) -> SchemaFileContext {
     let metadata = ::serde_json::from_value(::serde_json::json!({"engine":"postgres", "dialect":"postgres", "version":version, "search_path":["public"]})).unwrap();
     let mut inventory = TestParseContext::default().with_metadata(&metadata);
-    inventory.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut inventory, &["public"]);
     inventory.setup_type(SemPgBuiltInType::int4());
     child(inventory.freeze())
 }
@@ -66,7 +66,7 @@ pub(crate) fn child(parent: FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("attributes.sql"),
         &parent,
         parent.get_args(),
-        parent.metadata(),
+        parent.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context
@@ -77,6 +77,7 @@ pub(crate) fn seed(sql: &str, version: &str) -> Result<SchemaFileContext, Analys
 }
 pub(crate) fn column<'a>(context: &'a SchemaFileContext, name: &str) -> &'a ColumnDefinition {
     context
+        .as_catalog()
         .get_table(&table_name())
         .unwrap()
         .get_column_def(&ColumnName::from(name))

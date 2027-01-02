@@ -1,9 +1,11 @@
 use crate::{
     ast::{Dialect, ObjectKind, StatementNode},
     context::{
-        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyKind, DependencyRemovalSource},
+        ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
+        TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
+        dependency::{
+            DependencyIdentity, DependencyInfoRead, DependencyKind, DependencyRemovalSource,
+        },
     },
     names::{ColumnName, FullName},
     sem::{DropTable, OwnershipIdentity, TypeReference},

@@ -6,7 +6,6 @@ use std::sync::{
 
 use ::sql_fun_sqlast::{
     catalog_objects::Table,
-    context::BaseParseContext,
     names::{FullName, TableName},
     sem::ColumnDefinition,
 };
@@ -22,7 +21,7 @@ impl<'ctx> SchemaColumns<'ctx> {
     pub(super) fn new(schema: &'ctx InitializedSchema, dropped: &Arc<AtomicBool>) -> Self {
         let name = TableName::from(FullName::with_schema("public", "retained"));
         Self {
-            table: schema.base_context().get_table(&name).unwrap(),
+            table: schema.base_context().catalog().get_table(&name).unwrap(),
             dropped: Arc::clone(dropped),
         }
     }

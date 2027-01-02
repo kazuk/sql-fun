@@ -16,14 +16,7 @@ impl Definition<FullName> for Conversion {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.conversions()?.get(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.conversions()?.definitions.deleted(key)
+        base.conversion(key)
     }
 }
 
@@ -33,7 +26,7 @@ impl IdentifiedDefinition<FullName> for Conversion {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.conversions()?.definitions.by_id(id)?.0)
+        base.conversion_by_id(id).map(Self::name)
     }
 }
 
@@ -60,7 +53,7 @@ impl ConversionCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
         for name in self.definitions.keys.values() {
             visit(name);
         }
@@ -118,3 +111,5 @@ impl ConversionCatalog {
         Ok(())
     }
 }
+
+impl ConversionCatalog {}

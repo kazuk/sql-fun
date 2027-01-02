@@ -265,7 +265,6 @@ mod test_schema_content_hash {
     use crate::SqliteDialect;
     use crate::{
         ast::{Dialect, Dialect as AstDialect},
-        context::BaseParseContext as ContextBaseParseContext,
         test_helpers,
         test_helpers::TestParseContext as TestHelpersTestParseContext,
     };
@@ -285,8 +284,8 @@ mod test_schema_content_hash {
                 file.path(),
                 analysis_base,
                 &mut hash,
-                ContextBaseParseContext::get_args(&environment),
-                ContextBaseParseContext::metadata(&environment),
+                environment.as_catalog().get_args(),
+                environment.as_catalog().metadata(),
             )
         };
         assert_eq!(result.is_ok(), succeeds, "{result:?}");
@@ -309,8 +308,8 @@ mod test_schema_content_hash {
                 &directory.path().join("missing.sql"),
                 analysis_base,
                 &mut hash,
-                ContextBaseParseContext::get_args(&environment),
-                ContextBaseParseContext::metadata(&environment),
+                environment.as_catalog().get_args(),
+                environment.as_catalog().metadata(),
             )
         }
         .unwrap_err();
@@ -393,7 +392,7 @@ mod test_schema_snapshot {
             &snapshot,
             &environment.clone().freeze(),
             environment.get_args(),
-            environment.metadata(),
+            environment.as_catalog().metadata(),
         )?;
         assert_eq!(result.problems().len(), 1);
         assert_eq!(result.problems()[0].code(), "view_not_found");
@@ -417,8 +416,8 @@ mod test_schema_snapshot {
                 SqliteDialect::parse_schema_snapshot(
                     &snapshot,
                     analysis_base,
-                    crate::context::BaseParseContext::get_args(&environment),
-                    crate::context::BaseParseContext::metadata(&environment),
+                    environment.as_catalog().get_args(),
+                    environment.as_catalog().metadata(),
                 )
             }
             .is_ok()

@@ -1,14 +1,14 @@
 use crate::{
     ast::{Index, IndexExpression},
     catalog_objects::Table,
-    context::ParseContext as _,
+    context::ParseContext,
     sem::AnalysisError,
-    test_helpers::schema_layer,
+    test_helpers::{schema_layer, set_search_path as configure_search_path},
 };
 
 use crate::{
     context::SchemaFileContext,
-    names::{FullName, SchemaName, TableName},
+    names::{FullName, TableName},
     sem::{CreateIndex, IndexElementCollection},
     test_helpers::TestParseContext,
 };
@@ -28,27 +28,18 @@ pub(crate) fn layer(
 ) -> Result<SchemaFileContext, AnalysisError> {
     let base = TestParseContext::default().freeze();
     let mut context = schema_layer(Path::new("indexes.sql"), &base);
-    let mut schemas = Vec::new();
-    for name in path {
-        schemas.push(SchemaName::from(name));
-    }
-    context.set_search_path(&schemas);
+    configure_search_path(&mut context, path);
     for index in indexes {
         context = apply_index(context, index)?;
     }
     Ok(context)
 }
 
-pub(crate) fn apply_index(
-    mut context: SchemaFileContext,
+pub(crate) fn apply_index<C: ParseContext>(
+    mut context: C,
     index: &CreateIndex,
-) -> Result<SchemaFileContext, AnalysisError> {
-    use crate::{
-        ast::CreateTableMode,
-        context::{TableInfoRead, TableInfoWrite},
-        sem::CreateTable,
-        test_helpers::source_span,
-    };
+) -> Result<C, AnalysisError> {
+    use crate::{ast::CreateTableMode, sem::CreateTable, test_helpers::source_span};
     let target = index.target().current_name(&context).unwrap().clone();
     if context.get_table_impl(&target).is_none() {
         let table = CreateTable::new(

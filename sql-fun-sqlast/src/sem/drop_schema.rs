@@ -155,10 +155,7 @@ impl DropSchema {
 mod tests {
     use crate::{
         ast::{Dialect, ObjectKind, StatementNode},
-        context::{
-            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead,
-            ViewInfoRead, dependency::DependencyIdentity,
-        },
+        context::{ParseContext, SchemaInfoWrite, dependency::DependencyIdentity},
         names::FullName,
         sem::{DropSchema, OwnershipIdentity, SchemaTarget},
         test_helpers,
@@ -176,33 +173,35 @@ mod tests {
         )?
         .freeze();
         let view = FullName::with_schema("public", "v");
-        assert!(parent.get_view_impl(&view).is_some());
+        assert!(parent.catalog().get_view_impl(&view).is_some());
         let rejected = apply(
             child(parent.clone()),
             &format!("DROP SCHEMA {names} RESTRICT"),
         )?;
         assert_eq!(rejected.problems()[0].code(), "drop_schema_dependency");
         for name in ["a", "b"] {
-            assert!(rejected.schema_definition(name).is_some());
+            assert!(rejected.as_catalog().schema_definition(name).is_some());
         }
         let removed = apply(
             child(parent.clone()),
             &format!("DROP SCHEMA IF EXISTS absent, {names}, a CASCADE"),
         )?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
-        assert!(removed.get_view_impl(&view).is_none());
+        assert!(removed.as_catalog().get_view_impl(&view).is_none());
         for name in ["a", "b"] {
             let table = FullName::with_schema(name, "t");
-            let id = parent.get_table_impl(&table).unwrap().id();
-            assert!(removed.schema_definition(name).is_none());
-            assert!(removed.get_table_impl(&table).is_none());
+            let id = parent.catalog().get_table_impl(&table).unwrap().id();
+            assert!(removed.as_catalog().schema_definition(name).is_none());
+            assert!(removed.as_catalog().get_table_impl(&table).is_none());
             assert!(
                 removed
+                    .as_catalog()
                     .registered_dependents(&DependencyIdentity::Schema(name.into()))
                     .is_empty()
             );
             assert!(
                 removed
+                    .as_catalog()
                     .dependency_targets(&DependencyIdentity::Table(id))
                     .is_empty()
             );
@@ -211,10 +210,11 @@ mod tests {
         assert!(fresh.problems().is_empty());
         assert!(
             !fresh
+                .as_catalog()
                 .registered_dependents(&DependencyIdentity::Schema("a".into()))
                 .is_empty()
         );
-        assert!(parent.get_view_impl(&view).is_some());
+        assert!(parent.catalog().get_view_impl(&view).is_some());
         Ok(())
     }
 
@@ -229,7 +229,10 @@ mod tests {
             OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name("app"));
         let rejected = apply(child(original.clone()), "DROP SCHEMA app CASCADE")?;
         assert_eq!(rejected.problems()[0].code(), "drop_schema_dependency");
-        assert_eq!(rejected.extension_membership(&member), Some("bundle"));
+        assert_eq!(
+            rejected.as_catalog().extension_membership(&member),
+            Some("bundle")
+        );
         let fresh = apply(
             child(original.clone()),
             "ALTER EXTENSION bundle DROP SCHEMA app;
@@ -237,13 +240,22 @@ mod tests {
             DROP SCHEMA app; CREATE SCHEMA app;",
         )?;
         assert!(fresh.problems().is_empty(), "{:?}", fresh.problems());
-        assert!(fresh.extension_membership_history(&member).is_empty());
         assert!(
             fresh
+                .as_catalog()
+                .extension_membership_history(&member)
+                .is_empty()
+        );
+        assert!(
+            fresh
+                .as_catalog()
                 .dependency_targets(&DependencyIdentity::Schema("app".into()))
                 .is_empty()
         );
-        assert_eq!(original.extension_membership(&member), Some("bundle"));
+        assert_eq!(
+            original.catalog().extension_membership(&member),
+            Some("bundle")
+        );
         Ok(())
     }
 
@@ -274,9 +286,9 @@ mod tests {
         context.finish_analysis(Ok(()))?;
         let context = context.apply_drop_schema(&drop)?;
         assert!(context.problems().is_empty());
-        assert!(context.schema_definition("keep").is_some());
+        assert!(context.as_catalog().schema_definition("keep").is_some());
         let continued = apply(context, "DROP SCHEMA keep")?;
-        assert!(continued.schema_definition("keep").is_none());
+        assert!(continued.as_catalog().schema_definition("keep").is_none());
         Ok(())
     }
 }

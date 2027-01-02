@@ -89,9 +89,9 @@ mod tests {
     use crate::{
         catalog_objects::Conversion,
         context::{
-            BaseParseContext, ConversionInfoRead, ExtensionInfoRead, FrozenBaseContext,
-            ParseContext, SchemaFileContext,
-            dependency::{DependencyIdentity, DependencyKind},
+            ConversionInfoRead, ExtensionInfoRead, FrozenBaseContext, ParseContext,
+            SchemaFileContext,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::FullName,
         sem::{AnalysisError, AnalysisProblem, OwnershipIdentity},
@@ -155,8 +155,7 @@ mod tests {
         assert!(removed.conversion_by_id(id).is_none());
         assert!(removed.conversion(&new_name).is_none());
         assert!(removed.default_conversion(&new_default).is_none());
-        let descendant = test_helpers::schema_creation_child(removed.freeze());
-        let tombstone = descendant
+        let tombstone = removed
             .inner
             .catalog
             .conversions
@@ -164,6 +163,9 @@ mod tests {
             .unwrap();
         assert_eq!(tombstone.id(), id);
         assert_eq!(tombstone.callback(), original.callback());
+        let descendant = test_helpers::schema_creation_child(removed.freeze());
+        assert!(descendant.conversion_by_id(id).is_none());
+        assert!(descendant.conversion(&new_name).is_none());
         assert_eq!(descendant.extension_membership(&member), None);
         assert!(descendant.dependency_targets(&dependency).is_empty());
         assert_eq!(parent.conversion_by_id(id).unwrap().name(), &old_name);

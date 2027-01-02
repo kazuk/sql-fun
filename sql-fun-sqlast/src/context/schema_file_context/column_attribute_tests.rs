@@ -1,7 +1,7 @@
 //! SQL-to-semantics and catalog-chain regressions; no external server is required.
 
 use crate::{
-    context::{BaseParseContext, ParseContext},
+    context::{ParseContext, TableInfoRead},
     names::{ColumnName, FullName as NamesFullName, TableName as NamesTableName},
     sem::{ColumnConstraint as SemColumnConstraint, ColumnDefinition as SemColumnDefinition},
 };

@@ -1,5 +1,6 @@
 use crate::{
     catalog_objects::ForeignServer,
+    context::CatalogLayerAccess,
     sem::{
         ForeignServerDefinition, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
         UserMappingIdentity,
@@ -65,18 +66,30 @@ impl ForeignServerBinding {
 
 /// Database-wide foreign server lookup.
 pub trait ForeignServerInfoRead {
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn server_binding_by_key(
+        &self,
+        access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&ForeignServerBinding>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn server_key(&self, access: CatalogLayerAccess, id: ForeignServerId) -> Option<&String>;
+
     /// Whether this server/principal pair has a visible mapping.
-    fn has_user_mapping(&self, _key: &UserMappingIdentity) -> bool {
-        false
-    }
+    fn has_user_mapping(&self, _key: &UserMappingIdentity) -> bool;
     /// Resolve a live server creation, excluding masked or replaced definitions.
-    fn foreign_server_by_id(&self, _id: ForeignServerId) -> Option<&ForeignServerBinding> {
-        None
-    }
+    fn foreign_server_by_id(&self, _id: ForeignServerId) -> Option<&ForeignServerBinding>;
     /// Look up a server by its logical identifier.
-    fn foreign_server(&self, _name: &str) -> Option<&ForeignServerBinding> {
-        None
-    }
+    fn foreign_server(&self, _name: &str) -> Option<&ForeignServerBinding>;
 }
 
 /// Register a foreign server after successful analysis.

@@ -153,7 +153,6 @@ mod test_typed_record_parameter_is_warning_free_in_the_controlled_context {
     #[test]
     fn keeps_selected_overload_separate_from_output_definitions() {
         use crate::{
-            context::BaseParseContext,
             names::{AliasName, ColumnName, FullName},
             sem::DataSource,
         };
@@ -190,6 +189,7 @@ mod test_typed_record_parameter_is_warning_free_in_the_controlled_context {
             Some(PgBuiltInType::text())
         );
         let catalog = context
+            .as_catalog()
             .get_function_by_name(&FullName::from_local_name("overloaded_record"))
             .unwrap();
         assert_eq!(catalog.len(), 2);

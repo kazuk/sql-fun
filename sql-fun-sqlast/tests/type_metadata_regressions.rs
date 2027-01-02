@@ -5,10 +5,7 @@
 mod test_helpers;
 
 use crate::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
-    sem::TypeReference,
-};
+use ::sql_fun_sqlast::{context::ParseContext, sem::TypeReference};
 
 // Removed parameter_cast_accepts_the_qualified_domain_reference after a CI timeout in f95b1fce123c9218e734ea20499127dc2551600f.
 
@@ -36,7 +33,7 @@ fn function_calls_retain_selected_overload_result_types(
         .unwrap()
         .as_function_call()
         .expect("function-call expression");
-    assert!(analyzed.context().same_catalog_signature(
+    assert!(analyzed.context().as_catalog().same_catalog_signature(
         std::slice::from_ref(call.overload().as_ref().unwrap().ret_type()),
         std::slice::from_ref(&expected),
     ));
@@ -75,7 +72,12 @@ fn parameter_dependent_overloads_match_concrete_calls(
     let [actual] = admissible else {
         panic!("expected one result type, got {resolved:?}")
     };
-    assert!(analyzed.context().same_catalog_type(actual, &expected));
+    assert!(
+        analyzed
+            .context()
+            .as_catalog()
+            .same_catalog_type(actual, &expected)
+    );
     Ok(())
 }
 
@@ -117,7 +119,7 @@ fn expanded_variadic_arguments_count_individually(
     );
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     assert!(
-        analyzed.context().same_catalog_type(
+        analyzed.context().as_catalog().same_catalog_type(
             query
                 .result_columns()
                 .get_column_at(0)
@@ -137,7 +139,7 @@ fn expanded_variadic_arguments_count_individually(
         .as_function_call()
     {
         for argument in call.args() {
-            assert!(analyzed.context().same_catalog_type(
+            assert!(analyzed.context().as_catalog().same_catalog_type(
                 &argument.value().get_type().unwrap(),
                 &TypeReference::from_master_type_name(expected),
             ));

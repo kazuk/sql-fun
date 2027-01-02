@@ -14,7 +14,7 @@ pub(crate) fn context(dialect: Dialect) -> SchemaFileContext {
     let mut base = common_types::context().with_dialect(dialect);
     base.set_get_search_path_result(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
     let args = base.get_args().clone();
-    let metadata = base.metadata().clone();
+    let metadata = base.as_catalog().metadata().clone();
     let mut context = SchemaFileContext::new(
         std::path::Path::new("set.sql"),
         &base.freeze(),

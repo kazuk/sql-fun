@@ -1,3 +1,4 @@
+use crate::context::CatalogLayerAccess;
 use std::sync::Arc;
 
 use crate::{
@@ -18,6 +19,17 @@ use crate::{
 };
 
 impl TextSearchDictionaryInfoRead for SchemaCatalog {
+    fn visit_local_dictionary_bindings(
+        &self,
+        _access: CatalogLayerAccess,
+        visit: &mut dyn FnMut(&TextSearchDictionary),
+    ) {
+        #[cfg(not(test))]
+        self.text_search_dictionaries.visit_local(visit);
+        #[cfg(test)]
+        let _ = visit;
+    }
+
     fn text_search_dictionary_by_id(
         &self,
         id: TextSearchDictionaryId,
@@ -96,6 +108,7 @@ impl CatalogDependent for DependentTextSearchDictionary {
 
 #[cfg(test)]
 mod tests {
+    use crate::context::{SearchPathWrite, dependency::DependencyInfoRead};
     use std::path::Path;
 
     use crate::{

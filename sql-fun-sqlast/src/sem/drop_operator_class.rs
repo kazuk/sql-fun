@@ -120,13 +120,13 @@ mod tests {
     use crate::{
         StringSpan,
         ast::ObjectKind,
-        context::{
-            ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, MutSourcePathWithSpan,
-            OperatorFamilyInfoRead, ParseContext, TableInfoRead,
-        },
-        names::{FullName, SchemaName},
+        context::{MutSourcePathWithSpan, ParseContext},
+        names::FullName,
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType, SourcePathWithSpan},
-        test_helpers::{Masters, apply, schema_creation_child as child},
+        test_helpers::{
+            Masters, apply, schema_creation_child as child,
+            set_search_path as configure_search_path,
+        },
     };
 
     #[test]
@@ -135,7 +135,7 @@ mod tests {
         builtin.setup_type(PgBuiltInType::int4());
         builtin.setup_type(PgBuiltInType::bool());
         let mut context = child(builtin.freeze());
-        context.set_search_path(&[SchemaName::from("public")]);
+        configure_search_path(&mut context, &["public"]);
         let context = apply(context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
@@ -158,40 +158,72 @@ mod tests {
         let table = FullName::with_schema("public", "t");
         let pk = FullName::with_schema("public", "pk");
         let parent = context.freeze();
-        let original = parent.operator_class_id(&class, "btree").unwrap();
+        let original = parent.catalog().operator_class_id(&class, "btree").unwrap();
         let blocked = apply(
             child(parent.clone()),
             "DROP OPERATOR CLASS public.c USING btree RESTRICT;",
         )?;
         assert_eq!(blocked.problems().len(), 1);
-        assert!(blocked.operator_class_definition(&class, "btree").is_some());
-        assert!(blocked.get_index_impl(&index).is_some());
-        assert!(blocked.get_index_impl(&pk).is_some());
         assert!(
             blocked
+                .as_catalog()
+                .operator_class_definition(&class, "btree")
+                .is_some()
+        );
+        assert!(blocked.as_catalog().get_index_impl(&index).is_some());
+        assert!(blocked.as_catalog().get_index_impl(&pk).is_some());
+        assert!(
+            blocked
+                .as_catalog()
                 .get_table_impl(&table)
                 .unwrap()
                 .constraint("pk")
                 .is_some()
         );
-        assert_eq!(blocked.operator_family(&family).unwrap().member_count(), 3);
+        assert_eq!(
+            blocked
+                .as_catalog()
+                .operator_family(&family)
+                .unwrap()
+                .member_count(),
+            3
+        );
         let mut context = child(parent.clone());
-        context.set_search_path(&[SchemaName::from("public")]);
+        configure_search_path(&mut context, &["public"]);
         let source = SourcePathWithSpan::new("direct-drop.sql", &StringSpan::new(7, 53));
         context.set_source_path_with_span(&source);
         let removed = apply(context, "DROP OPERATOR CLASS c USING btree CASCADE;")?;
         removed.assert_operator_class_deleted(
-            parent.operator_class_definition(&class, "btree").unwrap(),
+            parent
+                .catalog()
+                .operator_class_definition(&class, "btree")
+                .unwrap(),
             &source,
         );
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
-        assert!(removed.operator_class_definition(&class, "btree").is_none());
-        assert!(removed.operator_class_by_id(original).is_none());
-        assert!(removed.operator_class_definition(&class, "gist").is_some());
-        assert!(removed.get_index_impl(&index).is_none());
-        assert!(removed.get_index_impl(&pk).is_none());
         assert!(
             removed
+                .as_catalog()
+                .operator_class_definition(&class, "btree")
+                .is_none()
+        );
+        assert!(
+            removed
+                .as_catalog()
+                .operator_class_by_id(original)
+                .is_none()
+        );
+        assert!(
+            removed
+                .as_catalog()
+                .operator_class_definition(&class, "gist")
+                .is_some()
+        );
+        assert!(removed.as_catalog().get_index_impl(&index).is_none());
+        assert!(removed.as_catalog().get_index_impl(&pk).is_none());
+        assert!(
+            removed
+                .as_catalog()
                 .get_table_impl(&table)
                 .unwrap()
                 .constraint("pk")
@@ -199,10 +231,18 @@ mod tests {
         );
         assert!(
             removed
+                .as_catalog()
                 .get_index_impl(&FullName::with_schema("public", "keep_ix"))
                 .is_some()
         );
-        assert_eq!(removed.operator_family(&family).unwrap().member_count(), 2);
+        assert_eq!(
+            removed
+                .as_catalog()
+                .operator_family(&family)
+                .unwrap()
+                .member_count(),
+            2
+        );
         let recreated = apply(removed,
             "CREATE OPERATOR CLASS c DEFAULT FOR TYPE integer USING btree FAMILY f AS OPERATOR 3 === (integer, integer);
              CREATE INDEX ix ON t (id c);")?;
@@ -211,12 +251,20 @@ mod tests {
             "{:?}",
             recreated.problems()
         );
-        assert!(recreated.get_index_impl(&index).is_some());
-        let replacement = recreated.operator_class_id(&class, "btree").unwrap();
+        assert!(recreated.as_catalog().get_index_impl(&index).is_some());
+        let replacement = recreated
+            .as_catalog()
+            .operator_class_id(&class, "btree")
+            .unwrap();
         assert_ne!(replacement, original);
         assert!(!recreated.has_operator_class_tombstone(&class, "btree"));
-        assert!(recreated.operator_class_by_id(original).is_none());
-        assert!(parent.operator_class_by_id(original).is_some());
+        assert!(
+            recreated
+                .as_catalog()
+                .operator_class_by_id(original)
+                .is_none()
+        );
+        assert!(parent.catalog().operator_class_by_id(original).is_some());
         Ok(())
     }
 
@@ -229,7 +277,12 @@ mod tests {
         )?;
         assert_eq!(context.problems().len(), 1);
         let name = FullName::with_schema("public", "ops");
-        assert!(context.operator_class_definition(&name, "btree").is_some());
+        assert!(
+            context
+                .as_catalog()
+                .operator_class_definition(&name, "btree")
+                .is_some()
+        );
         Ok(())
     }
 
@@ -261,10 +314,14 @@ mod tests {
         assert_eq!(rejected.problems().len(), 1);
         assert!(
             rejected
+                .as_catalog()
                 .operator_class_definition(&class, "btree")
                 .is_some()
         );
-        assert_eq!(rejected.extension_membership(&member), Some("probe"));
+        assert_eq!(
+            rejected.as_catalog().extension_membership(&member),
+            Some("probe")
+        );
         Ok(())
     }
 }

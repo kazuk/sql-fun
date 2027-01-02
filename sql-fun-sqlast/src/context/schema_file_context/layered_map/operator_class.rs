@@ -3,7 +3,8 @@ use crate::context::NamedCatalogKind;
 use crate::{
     catalog_objects::OperatorClass,
     context::{
-        ConflictInfoRead, FrozenBaseContext, OperatorFamilyInfoRead,
+        CatalogLayerAccess, ConflictInfoRead, FrozenBaseContext, OperatorClassInfoRead,
+        OperatorFamilyInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
@@ -21,39 +22,32 @@ fn storage_key(name: &FullName, method: &str) -> String {
 }
 
 #[derive(Clone, Debug)]
-struct Binding {
+pub struct OperatorClassBinding {
     id: OperatorClassId,
     class: OperatorClass,
 }
 
-impl Definition<String> for Binding {
+impl Definition<String> for OperatorClassBinding {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.operator_class_catalog()?.map.get(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.operator_class_catalog()?.map.deleted(key)
+        base.operator_class_binding(CatalogLayerAccess(()), key)
     }
 }
 
-impl IdentifiedDefinition<String> for Binding {
+impl IdentifiedDefinition<String> for OperatorClassBinding {
     type Id = OperatorClassId;
     fn identity(&self) -> Self::Id {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.operator_class_catalog()?.map.by_id(id)?.0)
+        base.operator_class_key(CatalogLayerAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct OperatorClassCatalog {
-    map: LayeredCatalogMap<String, Binding>,
+    map: LayeredCatalogMap<String, OperatorClassBinding>,
     defaults: HashMap<String, HashMap<TypeReference, Vec<OperatorClassId>>>,
 }
 
@@ -140,7 +134,7 @@ impl OperatorClassCatalog {
         if self.map.by_id(id).is_none() {
             let class = self.by_id(id)?.clone();
             let key = storage_key(&class.qualified_name(), class.access_method());
-            self.map.insert(&key, Binding { id, class });
+            self.map.insert(&key, OperatorClassBinding { id, class });
         }
         Some(())
     }
@@ -152,7 +146,7 @@ impl OperatorClassCatalog {
         class.bind(id);
         let key = storage_key(&class.qualified_name(), class.access_method());
         self.index_default(id, &class);
-        self.map.insert(&key, Binding { id, class });
+        self.map.insert(&key, OperatorClassBinding { id, class });
         id
     }
 
@@ -263,7 +257,7 @@ impl OperatorClassCatalog {
         }
     }
 
-    fn local_mut(&mut self, key: &str) -> &mut Binding {
+    fn local_mut(&mut self, key: &str) -> &mut OperatorClassBinding {
         let Some(Slot::Live(binding)) = self.map.slots.get_mut(key) else {
             unreachable!("just moved")
         };
@@ -290,5 +284,18 @@ impl OperatorClassCatalog {
 
     pub(in crate::context) fn has_tombstone(&self, name: &FullName, method: &str) -> bool {
         self.map.deleted(&storage_key(name, method)).is_some()
+    }
+}
+
+impl OperatorClassCatalog {
+    pub(in crate::context) fn operator_class_binding(
+        &self,
+        key: &String,
+    ) -> Option<&OperatorClassBinding> {
+        self.map.get(key)
+    }
+
+    pub(in crate::context) fn operator_class_key(&self, id: OperatorClassId) -> Option<&String> {
+        self.map.by_id(id).map(|(key, _)| key)
     }
 }

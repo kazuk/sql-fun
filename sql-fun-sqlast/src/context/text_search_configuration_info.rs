@@ -18,14 +18,10 @@ pub trait TextSearchConfigurationInfoRead {
     fn text_search_configuration_binding(
         &self,
         _id: TextSearchConfigurationId,
-    ) -> Option<(&FullName, &TextSearchConfiguration)> {
-        None
-    }
+    ) -> Option<(&FullName, &TextSearchConfiguration)>;
 
     /// Look up a text search configuration by its qualified name.
-    fn text_search_configuration(&self, _name: &FullName) -> Option<&TextSearchConfiguration> {
-        None
-    }
+    fn text_search_configuration(&self, _name: &FullName) -> Option<&TextSearchConfiguration>;
 }
 
 /// Writes to a mutable schema layer.

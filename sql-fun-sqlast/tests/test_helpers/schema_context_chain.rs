@@ -1,4 +1,5 @@
 use crate::test_helpers::heavy;
+use std::path::Path;
 
 use ::sql_fun_sqlast::{
     ParsedSchemaDump, PostgresDialect,
@@ -139,23 +140,26 @@ pub(crate) fn load_layer(
     search_path: &[&str],
     sql: &str,
 ) -> Result<ParsedSchemaDump, Box<dyn std::error::Error>> {
+    fn load<C: ParseContext>(
+        mut context: C,
+        file: &Path,
+        search_path: &[&str],
+        args: &::sql_fun_core::SqlFunArgs,
+        selected: &::sql_fun_core::SqlFunMetadata,
+    ) -> Result<ParsedSchemaDump, ::sql_fun_sqlast::ParseDumpFileError> {
+        let schemas: Vec<_> = search_path
+            .iter()
+            .map(|name| SchemaName::from(name))
+            .collect();
+        context.set_search_path(&schemas);
+        PostgresDialect::parse_schema_file(file, &context.freeze(), &mut None, args, selected)
+    }
+
     let file = ::tempfile::NamedTempFile::new()?;
     std::fs::write(file.path(), sql)?;
-    let mut context = {
-        let (args, selected) = heavy::environment("17")?;
-        let analysis_base = base;
-        SchemaFileContext::new(file.path(), analysis_base, &args, &selected)
-    };
-    let mut schemas = Vec::new();
-    for schema in search_path {
-        schemas.push(SchemaName::from(schema));
-    }
-    context.set_search_path(&schemas);
-    Ok({
-        let (args, selected) = heavy::environment("17")?;
-        let analysis_base = &context.freeze();
-        PostgresDialect::parse_schema_file(file.path(), analysis_base, &mut None, &args, &selected)
-    }?)
+    let (args, selected) = heavy::environment("17")?;
+    let context = SchemaFileContext::new(file.path(), base, &args, &selected);
+    Ok(load(context, file.path(), search_path, &args, &selected)?)
 }
 
 pub(crate) fn assert_primary_key(context: &impl BaseParseContext, table: &str, key: Option<&str>) {

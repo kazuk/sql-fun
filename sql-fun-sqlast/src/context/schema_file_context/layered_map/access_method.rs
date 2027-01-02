@@ -13,13 +13,6 @@ impl Definition<String> for AccessMethod {
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
         base.access_method(key)
     }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.access_methods()?.0.deleted(key)
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -60,7 +53,7 @@ impl AccessMethodCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&AccessMethod)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&AccessMethod)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(method) = slot.live() {
                 visit(method);
@@ -76,3 +69,5 @@ impl AccessMethodCatalog {
         self.0.deleted(&name.to_owned())
     }
 }
+
+impl AccessMethodCatalog {}

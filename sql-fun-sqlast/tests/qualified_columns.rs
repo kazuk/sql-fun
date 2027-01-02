@@ -5,7 +5,7 @@
 mod test_helpers;
 
 use crate::test_helpers::{assert_problem_code, heavy};
-use ::sql_fun_sqlast::{context::BaseParseContext, names::FullName};
+use ::sql_fun_sqlast::names::FullName;
 
 #[rstest::rstest]
 #[case::schema("SELECT a.t.id FROM a.t", "a", "t")]
@@ -65,6 +65,7 @@ fn same_named_relations_keep_distinct_qualified_bindings() -> testresult::TestRe
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(result.col_type().as_ref().unwrap(), &expected_type)
         );
     }
@@ -127,7 +128,7 @@ fn checks_exact_database_names_before_local_binding(
                 .relation(analyzed.context()),
             Some(&FullName::with_schema("a", "t"))
         );
-        assert!(analyzed.context().same_catalog_type(
+        assert!(analyzed.context().as_catalog().same_catalog_type(
             result.col_type().as_ref().unwrap(),
             &::sql_fun_sqlast::sem::PgBuiltInType::int4()
         ));

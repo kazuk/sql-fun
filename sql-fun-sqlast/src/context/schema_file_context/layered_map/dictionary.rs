@@ -1,7 +1,7 @@
 use crate::{
     catalog_objects::TextSearchDictionary,
     context::{
-        FrozenBaseContext,
+        FrozenBaseContext, TextSearchDictionaryInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -14,14 +14,7 @@ impl Definition<FullName> for TextSearchDictionary {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.dictionaries()?.get(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.dictionaries()?.0.deleted(key)
+        base.text_search_dictionary(key)
     }
 }
 
@@ -31,7 +24,7 @@ impl IdentifiedDefinition<FullName> for TextSearchDictionary {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.dictionaries()?.0.by_id(id)?.0)
+        base.text_search_dictionary_by_id(id).map(Self::name)
     }
 }
 
@@ -84,7 +77,7 @@ impl DictionaryCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchDictionary)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchDictionary)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(definition) = slot.live() {
                 visit(definition);
@@ -92,3 +85,5 @@ impl DictionaryCatalog {
         }
     }
 }
+
+impl DictionaryCatalog {}

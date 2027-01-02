@@ -3,13 +3,13 @@ use crate::{
     AstAndContextPair, ast::Dialect, parse_statements, sem::SemAst,
     test_helpers::create_cache_context,
 };
+use crate::{context::ParseContext, test_helpers::set_search_path as configure_search_path};
 
 use crate::{
     context::{
-        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, ParseContext as _,
-        SchemaFileContext,
+        BaseParseContext as _, FrozenBaseContext, MutSourcePathWithSpan as _, SchemaFileContext,
     },
-    names::{FullName, SchemaName},
+    names::FullName,
     sem::{AnalysisError, PgBuiltInType, TypeReference},
     test_helpers::{TestParseContext, ownership::apply_ownership_sql, source_span},
 };
@@ -20,7 +20,7 @@ pub(crate) fn context() -> SchemaFileContext {
     }))
     .unwrap();
     let mut inventory = TestParseContext::default().with_metadata(&metadata);
-    inventory.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut inventory, &["public"]);
     inventory.setup_type(PgBuiltInType::int4());
     inventory.setup_type(TypeReference::from_master_type_name("trigger"));
     child(&inventory.freeze())
@@ -35,7 +35,7 @@ pub(crate) fn child(base: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("rename.sql"),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context
@@ -83,7 +83,7 @@ pub(crate) fn sqlite_context() -> SchemaFileContext {
     let mut inventory = TestParseContext::default()
         .with_metadata(&metadata)
         .with_dialect(Dialect::sqlite());
-    inventory.set_search_path(&[SchemaName::from("main")]);
+    configure_search_path(&mut inventory, &["main"]);
     child(&inventory.freeze())
 }
 #[cfg(feature = "sqlite")]

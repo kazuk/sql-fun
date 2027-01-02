@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Function,
     context::{
-        FrozenBaseContext, OwnershipInfoRead, RoutineId,
+        CatalogLayerAccess, FrozenBaseContext, FunctionInfoRead, OwnershipInfoRead, RoutineId,
         dependency::DependencyRemovalSource,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, Slot,
@@ -14,7 +14,7 @@ use crate::{
 use std::{collections::HashMap, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct RoutineKey(OwnershipIdentity);
+pub struct RoutineKey(OwnershipIdentity);
 impl RoutineKey {
     fn is_declared_signature(identity: &OwnershipIdentity) -> bool {
         identity
@@ -91,12 +91,12 @@ mod test_routine_key {
 }
 
 #[derive(Clone, Debug)]
-struct RoutineEntry {
+pub struct RoutineEntry {
     id: RoutineId,
     definition: Function,
 }
 #[derive(Clone)]
-struct RoutineDeletion {
+pub(in crate::context) struct RoutineDeletion {
     cause: RemovalCause,
     source: Option<SourcePathWithSpan>,
 }
@@ -111,13 +111,7 @@ impl fmt::Debug for RoutineDeletion {
 impl Definition<RoutineKey> for RoutineEntry {
     type Deletion = RoutineDeletion;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &RoutineKey) -> Option<&'a Self> {
-        base.routines()?.map.get(key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &RoutineKey,
-    ) -> Option<(&'a Self, &'a RoutineDeletion)> {
-        base.routines()?.map.deleted(key)
+        base.routine_binding(CatalogLayerAccess(()), key).flatten()
     }
 }
 
@@ -127,11 +121,17 @@ impl IdentifiedDefinition<RoutineKey> for RoutineEntry {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: RoutineId) -> Option<&RoutineKey> {
-        Some(base.routines()?.map.by_id(id)?.0)
+        base.routine_key(CatalogLayerAccess(()), id)
     }
 }
 
 #[derive(Clone, Debug)]
+pub struct RoutineCandidates<'a> {
+    ids: &'a [RoutineId],
+    base: &'a FrozenBaseContext,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct RoutineCatalog {
     map: LayeredCatalogMap<RoutineKey, RoutineEntry>,
     candidates: HashMap<FullName, Vec<RoutineId>>,
@@ -276,20 +276,18 @@ impl RoutineCatalog {
     pub(in crate::context) fn definitions(&self, name: &FullName) -> Vec<Function> {
         let mut result = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let mut layer = self;
+        let mut layer = self.layer_candidates(name);
         loop {
-            if let Some(ids) = layer.candidates.get(name) {
-                for &id in ids {
-                    if seen.insert(id)
-                        && let Some((key, entry)) = self.map.by_id(id)
-                        && key.0.routine_name() == name
-                    {
-                        result.push(entry.definition.clone().with_routine_id(id));
-                    }
+            for &id in layer.ids {
+                if seen.insert(id)
+                    && let Some((key, entry)) = self.map.by_id(id)
+                    && key.0.routine_name() == name
+                {
+                    result.push(entry.definition.clone().with_routine_id(id));
                 }
             }
-            let base = layer.base();
-            if let Some(parent) = base.routines() {
+            let base = layer.base;
+            if let Some(parent) = base.routine_candidates(CatalogLayerAccess(()), name) {
                 layer = parent;
             } else {
                 for definition in base.routine_definitions(name) {
@@ -302,13 +300,31 @@ impl RoutineCatalog {
             }
         }
     }
-    fn has_binding(&self, key: &RoutineKey) -> bool {
-        self.map.slots.get(&key.to_string()).is_some()
-            || self
-                .base()
-                .routines()
-                .is_some_and(|parent| parent.has_binding(key))
+
+    pub(crate) fn layer_candidates(&self, name: &FullName) -> RoutineCandidates<'_> {
+        RoutineCandidates {
+            ids: self.candidates.get(name).map_or(&[], Vec::as_slice),
+            base: self.base(),
+        }
     }
+
+    pub(in crate::context) fn has_binding(&self, key: &RoutineKey) -> bool {
+        self.routine_binding(key).is_some()
+    }
+
+    pub(in crate::context) fn routine_binding(
+        &self,
+        key: &RoutineKey,
+    ) -> Option<Option<&RoutineEntry>> {
+        self.map.effective_entry(key, |base, key| {
+            base.routine_binding(CatalogLayerAccess(()), key)
+        })
+    }
+
+    pub(in crate::context) fn routine_key(&self, id: RoutineId) -> Option<&RoutineKey> {
+        self.map.by_id(id).map(|(key, _)| key)
+    }
+
     pub(in crate::context) fn visit_definitions(
         &self,
         visit: &mut dyn FnMut(&FullName, &Function),
@@ -334,6 +350,8 @@ impl RoutineCatalog {
 
 #[cfg(test)]
 mod test_routine_catalog {
+    use crate::context::{CatalogLayerAccess, FunctionInfoRead};
+
     use crate::{
         ast::ObjectKind,
         context::{
@@ -366,7 +384,11 @@ mod test_routine_catalog {
             &[Some(TypeReference::bound(ty, false))],
         );
         let key = RoutineKey(identity.clone());
-        let id = parent.routines().unwrap().map.get(&key).unwrap().id;
+        let id = parent
+            .routine_binding(CatalogLayerAccess(()), &key)
+            .flatten()
+            .unwrap()
+            .id;
         let renamed = apply(
             child(parent.clone()),
             "ALTER TYPE src.mood RENAME TO feeling; ALTER SCHEMA src RENAME TO dst;",
@@ -397,7 +419,7 @@ mod test_routine_catalog {
     }
 
     #[test]
-    fn moved_binding_masks_inherited_deletion_and_retires_old_id() -> testresult::TestResult {
+    fn moved_binding_replaces_the_dropped_key_and_retires_old_id() -> testresult::TestResult {
         let parent = postgres(
             "CREATE PROCEDURE public.p() LANGUAGE sql AS 'SELECT 1';
         CREATE PROCEDURE public.q() LANGUAGE sql AS 'SELECT 2';",
@@ -409,24 +431,31 @@ mod test_routine_catalog {
             &[],
         ));
         let q = RoutineKey(p.0.with_name(&FullName::with_schema("public", "q")));
-        let map = &parent.routines().unwrap().map;
-        let retired = map.get(&p).unwrap().id;
-        let active = map.get(&q).unwrap().id;
+        let retired = parent
+            .routine_binding(CatalogLayerAccess(()), &p)
+            .flatten()
+            .unwrap()
+            .id;
+        let active = parent
+            .routine_binding(CatalogLayerAccess(()), &q)
+            .flatten()
+            .unwrap()
+            .id;
         let statement = "DROP PROCEDURE public.p()";
         let removed = apply_located_ownership_sql(
             child(parent.clone()),
             &format!("-- drop\n{statement};"),
             statement,
-        )?
-        .freeze();
-        let inherited = child(removed.clone());
-        let (entry, deletion) = inherited.catalog().functions.map.deleted(&p).unwrap();
+        )?;
+        let (entry, deletion) = removed.catalog().functions.map.deleted(&p).unwrap();
         assert_eq!(entry.id, retired);
         assert!(matches!(deletion.cause, RemovalCause::Procedure));
         let location = deletion.source.as_ref().unwrap();
         assert_eq!(location.source_path(), std::path::Path::new("creation.sql"));
         assert_eq!(location.span().offset(), "-- drop\n".len());
         assert_eq!(location.span().len(), statement.len());
+        let inherited = child(removed.retain_catalog());
+        assert!(inherited.exact_routine_definition(&p.0).is_none());
         let moved = apply(
             inherited,
             "ALTER PROCEDURE public.q() RENAME TO p; ALTER PROCEDURE public.p() RENAME TO r;",
@@ -446,8 +475,15 @@ mod test_routine_catalog {
         assert!(map.by_id(retired).is_none());
         assert_ne!(map.get(&p).unwrap().id, retired);
         assert!(map.deleted(&p).is_none());
-        assert!(removed.routines().unwrap().map.deleted(&p).is_some());
-        assert_eq!(parent.routines().unwrap().map.get(&p).unwrap().id, retired);
+        assert!(removed.catalog().functions.map.deleted(&p).is_some());
+        assert_eq!(
+            parent
+                .routine_binding(CatalogLayerAccess(()), &p)
+                .flatten()
+                .unwrap()
+                .id,
+            retired
+        );
         Ok(())
     }
 

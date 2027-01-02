@@ -5,7 +5,7 @@
 mod test_helpers;
 
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
+use ::sql_fun_sqlast::sem::PgBuiltInType;
 
 #[rstest::rstest]
 // Timed-out test char_type was removed in 7b7b8fa82883214e61c9f7676f3c0f2c9e9981fe.
@@ -35,6 +35,7 @@ fn typed_all_retains_boolean_and_binding(#[case] expression: &str) -> testresult
     assert!(
         analyzed
             .context()
+            .as_catalog()
             .same_catalog_type(column.col_type().as_ref().unwrap(), &PgBuiltInType::bool(),)
     );
     assert_eq!(column.is_not_null(), &None);

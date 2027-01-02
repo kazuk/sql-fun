@@ -5,8 +5,7 @@ use std::sync::Arc;
 use crate::{
     catalog_objects::TextSearchParser,
     context::{
-        ExtensionInfoRead, TextSearchParserDeletion, TextSearchParserInfoRead,
-        TextSearchParserInfoWrite,
+        ExtensionInfoRead, TextSearchParserInfoRead, TextSearchParserInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -27,10 +26,6 @@ impl TextSearchParserInfoRead for SchemaCatalog {
 
     fn text_search_parser_by_id(&self, id: TextSearchParserId) -> Option<&TextSearchParser> {
         self.text_search_parsers.by_id(id)
-    }
-
-    fn deleted_text_search_parser(&self, name: &FullName) -> Option<TextSearchParserDeletion<'_>> {
-        self.text_search_parsers.deleted(name)
     }
 }
 
@@ -103,8 +98,8 @@ mod tests {
         catalog_objects::TextSearchParser,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, ParseContext,
-            SchemaFileContext, TextSearchParserInfoRead,
-            dependency::{DependencyIdentity, DependencyKind},
+            SchemaFileContext, SearchPathWrite, TextSearchParserInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         },
         names::{FullName, SchemaName},
         sem::{OwnershipIdentity, SemAst, TextSearchParserFailure, TypeReference},
@@ -337,13 +332,20 @@ mod tests {
             );
         }
 
-        let removed = test_helpers::apply(child, removal)?;
+        let (drop, after_drop) = removal.split_once(';').unwrap_or((removal, ""));
+        let removed = test_helpers::apply(child, drop)?;
         assert_clean(&removed);
         assert!(removed.text_search_parser(&moved).is_none());
         assert!(removed.text_search_parser_by_id(id).is_none());
-        let deletion = removed.deleted_text_search_parser(&moved).unwrap();
-        assert_eq!(deletion.definition().id(), id);
-        assert!(deletion.source().is_some());
+        let (definition, source) = removed
+            .catalog()
+            .text_search_parsers
+            .deleted(&moved)
+            .unwrap();
+        assert_eq!(definition.id(), id);
+        assert!(source.is_some());
+        let removed = test_helpers::apply(removed, after_drop)?;
+        assert_clean(&removed);
         assert_eq!(removed.extension_membership(&member), None);
         assert!(removed.direct_dependencies(&parser).is_empty());
         assert!(removed.direct_dependents(&parser).is_empty());
@@ -358,14 +360,8 @@ mod tests {
 
         let removed = removed.freeze();
         let recreated = test_helpers::schema_creation_child(removed);
-        assert_eq!(
-            recreated
-                .deleted_text_search_parser(&moved)
-                .unwrap()
-                .definition()
-                .id(),
-            id
-        );
+        assert!(recreated.text_search_parser(&moved).is_none());
+        assert!(recreated.text_search_parser_by_id(id).is_none());
         let mut recreated = test_helpers::apply(
             recreated,
             &format!("CREATE TEXT SEARCH PARSER moved.tokens ({OPTIONS});"),
@@ -378,7 +374,13 @@ mod tests {
             None
         );
         assert!(recreated.text_search_parser_by_id(id).is_none());
-        assert!(recreated.deleted_text_search_parser(&moved).is_none());
+        assert!(
+            recreated
+                .catalog()
+                .text_search_parsers
+                .deleted(&moved)
+                .is_none()
+        );
         assert!(recreated.direct_dependencies(&parser).is_empty());
         recreated.inner.catalog.text_search_parsers.remove(id, None);
         assert_eq!(

@@ -504,12 +504,9 @@ pub(crate) fn lookup_collation(
 
 #[cfg(test)]
 mod test_lookup_collation {
+    use crate::test_helpers::set_search_path as configure_search_path;
 
-    use crate::{
-        names::{FullName, SchemaName},
-        sem::{ParseContext, conflict_masters::lookup_collation},
-        test_helpers,
-    };
+    use crate::{names::FullName, sem::conflict_masters::lookup_collation, test_helpers};
 
     #[rstest::rstest]
     #[case::unqualified("C", None, Some("pg_catalog"))]
@@ -545,7 +542,7 @@ mod test_lookup_collation {
         fixture.add_collation("first", "choice", 8, "c");
         fixture.add_collation("second", "choice", -1, "c");
         let mut context = fixture.context();
-        context.set_search_path(&[SchemaName::from("first"), SchemaName::from("second")]);
+        configure_search_path(&mut context, &["first", "second"]);
         let result = lookup_collation(&context, &FullName::from_local_name("choice"));
         assert_eq!(
             result.resolved_name(),
@@ -560,11 +557,11 @@ mod test_lookup_collation {
         let mut fixture = test_helpers::Masters::new();
         fixture.add_collation("public", "C", -1, "c");
         let mut context = fixture.context();
-        let mut path = vec![SchemaName::from("public")];
+        let mut path = vec!["public"];
         if explicit_catalog {
-            path.push(SchemaName::from("pg_catalog"));
+            path.push("pg_catalog");
         }
-        context.set_search_path(&path);
+        configure_search_path(&mut context, &path);
         let result = lookup_collation(&context, &FullName::from_local_name("C"));
         assert_eq!(
             result.resolved_name(),
@@ -577,7 +574,7 @@ mod test_lookup_collation {
         let mut fixture = test_helpers::Masters::new();
         fixture.add_collation("pg_temp_42", "temp_only", -1, "c");
         let mut context = fixture.context();
-        context.set_search_path(&[SchemaName::from("pg_temp_42")]);
+        configure_search_path(&mut context, &["pg_temp_42"]);
         assert!(lookup_collation(&context, &FullName::from_local_name("temp_only")).is_missing());
         assert!(
             lookup_collation(&context, &FullName::with_schema("pg_temp_42", "temp_only"))
@@ -603,10 +600,7 @@ pub(crate) fn lookup_operator_class(
 #[cfg(test)]
 mod test_lookup_operator_class {
 
-    use crate::{
-        context::ConflictInfoRead, names::FullName, sem::conflict_masters::lookup_operator_class,
-        test_helpers,
-    };
+    use crate::{names::FullName, sem::conflict_masters::lookup_operator_class, test_helpers};
 
     #[test]
     fn operator_class_reads_retain_method_family_type_and_default() {
@@ -616,7 +610,10 @@ mod test_lookup_operator_class {
         for method in ["btree", "hash"] {
             let result = lookup_operator_class(&context, &FullName::from_local_name("ops"), method);
             assert_eq!(result.resolved_name(), Some(&name));
-            let definition = context.operator_class_definition(&name, method).unwrap();
+            let definition = context
+                .as_catalog()
+                .operator_class_definition(&name, method)
+                .unwrap();
             assert_eq!(definition.family().access_method(), method);
             assert_eq!(
                 definition.input_type().qualified_name(),

@@ -856,7 +856,7 @@ mod schema_chain_tests {
 
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, IndexInfoRead, ParseContext},
+        context::ParseContext,
         names::{ColumnName, FullName, TableName},
         sem::{AlterTable, PgBuiltInType},
         test_helpers,
@@ -901,8 +901,8 @@ mod schema_chain_tests {
                 .can_apply()
         );
         let index = FullName::with_schema("public", "old_idx");
-        assert!(base.get_index_impl(&index).is_some());
-        assert!(pair.context().get_index_impl(&index).is_none());
+        assert!(base.catalog().get_index_impl(&index).is_some());
+        assert!(pair.context().as_catalog().get_index_impl(&index).is_none());
         let pair = test_helpers::checks_apply(pair.into_context(), "SELECT * FROM t")?;
         let column = pair
             .ast()
@@ -930,11 +930,13 @@ mod schema_chain_tests {
         assert!(!pair.context().problems().is_empty());
         assert!(
             pair.context()
+                .as_catalog()
                 .get_index_impl(&FullName::with_schema("public", "old_idx"))
                 .is_some()
         );
         let table = pair
             .context()
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         assert!(table.has_column(&ColumnName::from("a")));
@@ -957,7 +959,7 @@ mod schema_chain_tests {
         let context = test_helpers::checks_apply(context, "CREATE UNIQUE INDEX original ON t(a)")?
             .into_context();
         let original = FullName::with_schema("public", "original");
-        let id = context.get_index_impl(&original).unwrap().id();
+        let id = context.as_catalog().get_index_impl(&original).unwrap().id();
         let pair = test_helpers::checks_apply(
             context,
             &format!(
@@ -970,14 +972,21 @@ mod schema_chain_tests {
             "{:?}",
             pair.context().problems()
         );
-        let index = pair.context().get_index_by_id(id).unwrap();
+        let index = pair.context().as_catalog().get_index_by_id(id).unwrap();
         assert_eq!(
             index.owning_constraint(),
             if accepted { Some("adopted") } else { None }
         );
-        assert_eq!(pair.context().get_index_impl(&original).is_none(), accepted);
+        assert_eq!(
+            pair.context()
+                .as_catalog()
+                .get_index_impl(&original)
+                .is_none(),
+            accepted
+        );
         let table = pair
             .context()
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         assert_eq!(
@@ -1013,12 +1022,18 @@ mod schema_chain_tests {
         let name = TableName::from(FullName::with_schema("public", "t"));
         assert!(
             !base
+                .catalog()
                 .get_table(&name)
                 .unwrap()
                 .has_column(&ColumnName::from("b"))
         );
         assert_eq!(
-            context.get_table(&name).unwrap().alter_statements().len(),
+            context
+                .as_catalog()
+                .get_table(&name)
+                .unwrap()
+                .alter_statements()
+                .len(),
             1
         );
         let pair = test_helpers::checks_apply(context, "SELECT b FROM t")?;
@@ -1081,6 +1096,7 @@ mod schema_chain_tests {
         assert!(context.problems().is_empty());
         let context = ast.apply_relation_alter(context)?;
         let table = context
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         assert_eq!(table.has_column(&ColumnName::from("b")), applicable);
@@ -1141,6 +1157,7 @@ mod schema_chain_tests {
         );
         let table = pair
             .context()
+            .as_catalog()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))
             .unwrap();
         assert_eq!(table.has_column(&ColumnName::from("b")), applicable);
@@ -1151,10 +1168,7 @@ mod schema_chain_tests {
     #[test]
     fn references_retain_the_selected_relation_and_implicit_indexes_are_atomic()
     -> testresult::TestResult {
-        use crate::{
-            context::{IndexInfoRead, TableInfoRead},
-            test_helpers,
-        };
+        use crate::test_helpers;
         let context = test_helpers::foreign_keys_apply(
             test_helpers::parents(),
             "CREATE TABLE a.t(a integer)",
@@ -1187,12 +1201,14 @@ mod schema_chain_tests {
         );
         assert!(
             pair.context()
+                .as_catalog()
                 .get_index_impl(&FullName::with_schema("a", "added_key"))
                 .is_some()
         );
         let mut context = pair.into_context();
         test_helpers::reversed_path(&mut context);
         let table = context
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("a", "t"))
             .unwrap();
         assert_eq!(
@@ -1218,6 +1234,7 @@ mod schema_chain_tests {
         assert!(
             !pair
                 .context()
+                .as_catalog()
                 .get_table_impl(&FullName::with_schema("a", "t"))
                 .unwrap()
                 .has_column(&ColumnName::from("d"))
@@ -1235,7 +1252,7 @@ mod schema_chain_tests {
         #[case] sql: &str,
         #[case] applicable: bool,
     ) -> testresult::TestResult {
-        use crate::{context::SequenceInfoRead, test_helpers};
+        use crate::test_helpers;
         let context = test_helpers::checks_apply(
             test_helpers::serial_context(),
             "CREATE TABLE t(a integer)",
@@ -1254,6 +1271,7 @@ mod schema_chain_tests {
         );
         assert_eq!(
             pair.context()
+                .as_catalog()
                 .get_sequence_impl(&FullName::with_schema("public", "t_b_seq"))
                 .is_some(),
             applicable
@@ -1288,6 +1306,7 @@ mod schema_chain_tests {
         );
         let table = pair
             .context()
+            .as_catalog()
             .get_table(&statement.resolved_target(pair.context()).unwrap())
             .unwrap();
         assert_eq!(table.has_column(&ColumnName::from("b")), applicable);

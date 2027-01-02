@@ -1,7 +1,7 @@
 use crate::{
     catalog_objects::Operator,
     context::{
-        FrozenBaseContext, OperatorInfoRead, OperatorSignatureVisitor,
+        CatalogLayerAccess, FrozenBaseContext, OperatorInfoRead, OperatorSignatureVisitor,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, Slot, field, full_name,
         },
@@ -94,7 +94,7 @@ fn exact_key(identity: &OperatorIdentity) -> String {
 }
 
 #[derive(Debug, Clone)]
-struct OperatorRecord {
+pub struct OperatorRecord {
     id: OperatorId,
     signature: Option<OperatorIdentity>,
     // A shell has settings but no candidate until CREATE completes it.
@@ -151,13 +151,7 @@ impl OperatorRecord {
 impl Definition<String> for OperatorRecord {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.operators()?.records.get(key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.operators()?.records.deleted(key)
+        base.operator_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -167,7 +161,7 @@ impl IdentifiedDefinition<String> for OperatorRecord {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: OperatorId) -> Option<&String> {
-        Some(base.operators()?.records.by_id(id)?.0)
+        base.operator_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -202,7 +196,7 @@ impl OperatorCatalog {
         self.groups
             .contains_key(&(name.clone(), OperatorKind::Binary))
     }
-    pub(in crate::context) fn visit_local(&self, visit: &mut OperatorSignatureVisitor<'_>) {
+    pub(crate) fn visit_local(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         for ((name, _), group) in &self.groups {
             if let Some(group) = group {
                 let full = name.full_name().expect("valid operator name");
@@ -237,10 +231,8 @@ impl OperatorCatalog {
         if let Some(shells) = self.shells.get(name) {
             return shells;
         }
-        if let Some(base) = &self.records.base
-            && let Some(parent) = base.operators()
-        {
-            return parent.shells(name);
+        if let Some(base) = &self.records.base {
+            return base.operator_shells(CatalogLayerAccess(()), name);
         }
         &[]
     }
@@ -351,7 +343,10 @@ impl OperatorCatalog {
 #[cfg(test)]
 mod test_provider_settings {
     use crate::{
-        context::{OperatorInfoRead, ParseContext},
+        context::{
+            CatalogLayerAccess, OperatorInfoRead, ParseContext,
+            schema_file_context::layered_map::operator::exact_key,
+        },
         names::OperatorName,
         sem::OperatorKind,
         test_helpers::schema_creation_child as child,
@@ -380,19 +375,25 @@ mod test_provider_settings {
         assert!(frozen.operator_is_system_required(&identity));
         assert!(frozen.operator_is_system_required(&symbolic));
         let record = frozen
-            .operators()
-            .unwrap()
-            .effective_record(&identity)
+            .operator_binding(CatalogLayerAccess(()), &exact_key(&identity))
             .unwrap();
         assert_eq!(&record.links, settings);
         assert_eq!(
-            record.declaration.unwrap().test_binary_declarations(),
+            record
+                .declaration
+                .as_ref()
+                .unwrap()
+                .test_binary_declarations(),
             identity
                 .exact_declaration(root.get_operator_op(&name, OperatorKind::Binary).unwrap())
                 .unwrap()
                 .test_binary_declarations()
         );
-        assert!(frozen.operators().unwrap().shells(&name).is_empty());
+        assert!(
+            frozen
+                .operator_shells(CatalogLayerAccess(()), &name)
+                .is_empty()
+        );
         Ok(())
     }
 }
@@ -507,7 +508,8 @@ impl OperatorCatalog {
 mod tests {
     use crate::{
         context::{
-            OperatorInfoRead, ParseContext, schema_file_context::layered_map::operator::storage_key,
+            CatalogLayerAccess, OperatorInfoRead, ParseContext,
+            schema_file_context::layered_map::operator::storage_key,
         },
         names::OperatorName,
         sem::OperatorKind,
@@ -543,13 +545,16 @@ mod tests {
                 Some(entry.left_arg_type()),
                 Some(entry.right_arg_type()),
             );
-            let record = parent.operators().unwrap().records.get(&key).unwrap();
+            let record = parent
+                .operator_binding(CatalogLayerAccess(()), &key)
+                .unwrap();
             keys.push((key, record.id));
         }
         let first = "DROP OPERATOR public.%% (integer, integer)";
         let last = "DROP OPERATOR public.%% (text, text)";
         let sql = format!("  {first}; {last};");
-        let partial = apply_located_ownership_sql(child(parent.clone()), &sql, first)?.freeze();
+        let partial_layer = apply_located_ownership_sql(child(parent.clone()), &sql, first)?;
+        let partial = partial_layer.retain_catalog();
         let survivor = partial
             .get_operator_op(&name, OperatorKind::Binary)
             .unwrap()
@@ -561,7 +566,8 @@ mod tests {
             Some(survivor[0].left_arg_type()),
             Some(survivor[0].right_arg_type()),
         );
-        let dropped = apply_located_ownership_sql(child(partial.clone()), &sql, last)?.freeze();
+        let dropped_layer = apply_located_ownership_sql(child(partial.clone()), &sql, last)?;
+        let dropped = dropped_layer.retain_catalog();
         assert!(
             dropped
                 .get_operator_op(&name, OperatorKind::Binary)
@@ -579,21 +585,34 @@ mod tests {
         );
         for (key, id) in keys {
             let statement = if key == surviving { last } else { first };
-            let records = &dropped.operators().unwrap().records;
+            let layer = if key == surviving {
+                &dropped_layer
+            } else {
+                &partial_layer
+            };
+            let records = &layer.catalog().operators.records;
             let (removed, source) = records.deleted(&key).unwrap();
-            removed
-                .assert_same_binary_record(parent.operators().unwrap().records.get(&key).unwrap());
-            assert!(records.by_id(id).is_none());
+            removed.assert_same_binary_record(
+                parent
+                    .operator_binding(CatalogLayerAccess(()), &key)
+                    .unwrap(),
+            );
+            assert!(dropped.operator_key(CatalogLayerAccess(()), id).is_none());
             let source = source.as_ref().unwrap();
             assert_eq!(source.source_path(), std::path::Path::new("creation.sql"));
             assert_eq!(
                 source.span(),
                 &crate::StringSpan::new(sql.find(statement).unwrap(), statement.len())
             );
-            let current = &recreated.operators().unwrap().records;
-            assert_eq!(current.get(&key).unwrap().id == id, key == surviving);
+            let current = recreated
+                .operator_binding(CatalogLayerAccess(()), &key)
+                .unwrap();
+            assert_eq!(current.id == id, key == surviving);
             assert_eq!(
-                parent.operators().unwrap().records.get(&key).unwrap().id,
+                parent
+                    .operator_binding(CatalogLayerAccess(()), &key)
+                    .unwrap()
+                    .id,
                 id
             );
         }
@@ -616,12 +635,19 @@ mod tests {
             Some(entry.left_arg_type()),
             Some(entry.right_arg_type()),
         );
-        let original = parent.operators().unwrap().records.get(&key).unwrap();
+        let original = parent
+            .operator_binding(CatalogLayerAccess(()), &key)
+            .unwrap();
         let statement = "DROP TYPE mood CASCADE";
         let source = format!("  {statement};");
-        let dropped =
-            apply_located_ownership_sql(child(parent.clone()), &source, statement)?.freeze();
-        let (removed, location) = dropped.operators().unwrap().records.deleted(&key).unwrap();
+        let dropped_layer = apply_located_ownership_sql(child(parent.clone()), &source, statement)?;
+        let dropped = dropped_layer.retain_catalog();
+        let (removed, location) = dropped_layer
+            .catalog()
+            .operators
+            .records
+            .deleted(&key)
+            .unwrap();
         removed.assert_same_binary_record(original);
         let location = location.as_ref().unwrap();
         assert_eq!(location.source_path(), std::path::Path::new("creation.sql"));
@@ -658,14 +684,18 @@ mod tests {
             Some(entry.right_arg_type()),
             Some(entry.left_arg_type()),
         );
-        let original = parent.operators().unwrap().records.get(&key).unwrap();
+        let original = parent
+            .operator_binding(CatalogLayerAccess(()), &key)
+            .unwrap();
         assert!(original.declaration.is_none());
         let completed = apply(
             child(parent.clone()),
             "CREATE OPERATOR @#@# (LEFTARG=integer, RIGHTARG=integer, FUNCTION=iop);",
         )?
         .freeze();
-        let live = completed.operators().unwrap().records.get(&key).unwrap();
+        let live = completed
+            .operator_binding(CatalogLayerAccess(()), &key)
+            .unwrap();
         assert_eq!(live.id, original.id);
         assert!(live.declaration.is_some());
         let rejected = apply(
@@ -687,7 +717,9 @@ mod tests {
             "DROP OPERATOR %% (integer,integer);",
         )?
         .freeze();
-        let remaining = removed.operators().unwrap().records.get(&key).unwrap();
+        let remaining = removed
+            .operator_binding(CatalogLayerAccess(()), &key)
+            .unwrap();
         assert_eq!(remaining.id, original.id);
         assert!(remaining.links.target(true).is_none());
         assert_eq!(live.links.target(true), parent.operator_id(&identity));
@@ -847,7 +879,8 @@ impl OperatorCatalog {
 mod test_move {
     use crate::{
         context::{
-            OperatorInfoRead, ParseContext, schema_file_context::layered_map::operator::storage_key,
+            CatalogLayerAccess, OperatorInfoRead, ParseContext,
+            schema_file_context::layered_map::operator::{exact_key, storage_key},
         },
         names::OperatorName,
         sem::OperatorKind,
@@ -897,7 +930,7 @@ mod test_move {
                 .has_operands(left, right)
         );
         assert_eq!(
-            parent.operators().unwrap().records.by_id(id).unwrap().0,
+            parent.operator_key(CatalogLayerAccess(()), id).unwrap(),
             &source
         );
         Ok(())
@@ -985,13 +1018,11 @@ mod test_move {
         let parent = parent.freeze();
         let old = OperatorName::from_parts(Some("pending"), "##");
         let new = OperatorName::from_parts(Some("moved"), "##");
-        let original = &parent.operators().unwrap().shells(&old)[0];
+        let original = &parent.operator_shells(CatalogLayerAccess(()), &old)[0];
         let operands = original.operands();
         let replacement = OperatorIdentity::bound(&new, operands.left(), operands.right());
         let record = parent
-            .operators()
-            .unwrap()
-            .effective_record(original)
+            .operator_binding(CatalogLayerAccess(()), &exact_key(original))
             .unwrap();
         let moved = apply(
             schema_creation_child(parent.clone()),
@@ -1000,9 +1031,7 @@ mod test_move {
         .freeze();
         assert!(moved.operator_links(original).is_none());
         let current = moved
-            .operators()
-            .unwrap()
-            .effective_record(&replacement)
+            .operator_binding(CatalogLayerAccess(()), &exact_key(&replacement))
             .unwrap();
         assert_eq!(record.id, current.id);
         assert_eq!(record.links, current.links);
@@ -1030,10 +1059,13 @@ mod test_move {
             completed.problems()
         );
         let completed = completed.freeze();
-        let catalog = completed.operators().unwrap();
-        assert!(catalog.shells(&new).is_empty());
-        assert_eq!(catalog.checked_id(&replacement), record.id);
-        assert_ne!(catalog.checked_id(original), record.id);
+        assert!(
+            completed
+                .operator_shells(CatalogLayerAccess(()), &new)
+                .is_empty()
+        );
+        assert_eq!(completed.operator_id(&replacement), Some(record.id));
+        assert_ne!(completed.operator_id(original), Some(record.id));
         assert_eq!(
             completed
                 .operator_links(&completed.operator_by_id(owner).unwrap())
@@ -1105,7 +1137,10 @@ impl OperatorCatalog {
 #[cfg(test)]
 mod test_install {
     use crate::{
-        context::{OperatorInfoRead, schema_file_context::layered_map::operator::storage_key},
+        context::{
+            CatalogLayerAccess, OperatorInfoRead,
+            schema_file_context::layered_map::operator::storage_key,
+        },
         names::OperatorName,
         sem::{OperatorKind, PgBuiltInType},
         test_helpers::{assert_returns, operator_layer},
@@ -1119,26 +1154,47 @@ mod test_install {
         #[case] left: bool,
         #[case] right: bool,
     ) {
-        let child = operator_layer(left, right);
+        let (parent, child) = operator_layer(left, right);
         let kind = OperatorKind::from_operands(left, right).unwrap();
-        let catalog = child.operators().unwrap();
-        let parent = catalog.records.base.as_ref().unwrap();
         for (token, result) in [("+", PgBuiltInType::int8()), ("-", PgBuiltInType::int4())] {
             let name = OperatorName::from_parts(Some("pg_catalog"), token);
             let group = child.get_operator_op(&name, kind).unwrap();
             assert_returns(group, &result);
             group.visit_operands(|l, r| {
                 let key = storage_key(&name, l, r);
-                let current = catalog.records.get(&key).unwrap();
-                let original = parent.operators().unwrap().records.get(&key).unwrap();
+                let current = child
+                    .operator_binding(CatalogLayerAccess(()), &key)
+                    .unwrap();
+                let original = parent
+                    .operator_binding(CatalogLayerAccess(()), &key)
+                    .unwrap();
                 assert_returns(current.declaration.as_ref().unwrap(), &result);
                 assert_returns(
                     original.declaration.as_ref().unwrap(),
                     &PgBuiltInType::int4(),
                 );
                 assert_eq!(current.id == original.id, token == "-");
-                assert_eq!(catalog.records.by_id(original.id).is_some(), token == "-");
+                assert_eq!(
+                    child
+                        .operator_key(CatalogLayerAccess(()), original.id)
+                        .is_some(),
+                    token == "-"
+                );
             });
         }
+    }
+}
+
+impl OperatorCatalog {
+    pub(in crate::context) fn operator_binding(&self, key: &String) -> Option<&OperatorRecord> {
+        self.records.get(key)
+    }
+
+    pub(in crate::context) fn operator_key(&self, id: OperatorId) -> Option<&String> {
+        self.records.by_id(id).map(|(key, _)| key)
+    }
+
+    pub(in crate::context) fn operator_shells(&self, name: &OperatorName) -> &[OperatorIdentity] {
+        self.shells(name)
     }
 }

@@ -89,8 +89,8 @@ impl SchemaCatalog {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ParseContext, TableInfoRead, TablespaceInfoRead,
-            dependency::DependencyIdentity,
+            ParseContext, TableInfoRead, TablespaceInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         test_helpers::{apply, postgres, schema_creation_child},
@@ -160,8 +160,8 @@ mod tablespace_tests {
     use crate::{
         catalog_objects::TablespaceId,
         context::{
-            BaseParseContext, ParseContext, TableInfoRead, TablespaceInfoRead,
-            dependency::DependencyIdentity,
+            ParseContext, TableInfoRead, TablespaceInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         test_helpers::{apply, heavy::postgres_root, name, postgres, schema_creation_child},
     };

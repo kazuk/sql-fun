@@ -509,7 +509,12 @@ pub fn small_stack_regression(stack_size: usize, operation: impl FnOnce() + Send
 /// The supplied base contributes catalog data only.
 pub(crate) fn schema_layer(path: &std::path::Path, base: &FrozenBaseContext) -> SchemaFileContext {
     let environment = TestParseContext::default();
-    SchemaFileContext::new(path, base, environment.get_args(), environment.metadata())
+    SchemaFileContext::new(
+        path,
+        base,
+        environment.get_args(),
+        environment.as_catalog().metadata(),
+    )
 }
 
 #[rstest::fixture]

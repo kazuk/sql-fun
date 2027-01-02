@@ -49,17 +49,19 @@ fn selected_environment_does_not_inherit_or_reconcile_frozen_configuration()
     let selected = test_helpers::selected_metadata("selected-sqlite.toml")?;
     let context = test_helpers::context_over_catalog(&base, &selected)?;
     assert_eq!(
-        base.metadata().sql_dialect(),
+        base.catalog().metadata().sql_dialect(),
         ::sql_fun_core::SqlDialect::PostgreSQL
     );
     assert_eq!(context.dialect(), crate::ast::Dialect::sqlite());
     // Args remain available as supplied, but their dialect override does not
     // replace the selected metadata's analysis dialect.
     assert_eq!(
-        context.get_args().sql_dialect(context.metadata())?,
+        context
+            .get_args()
+            .sql_dialect(context.as_catalog().metadata())?,
         ::sql_fun_core::SqlDialect::PostgreSQL
     );
-    assert_eq!(context.metadata().name(), selected.name());
+    assert_eq!(context.as_catalog().metadata().name(), selected.name());
     let analyzed = SemAst::from_ast(
         &parse_statements("select cast(?1 as integer) as n", AstDialect::sqlite())
             .next()
@@ -74,19 +76,27 @@ fn selected_environment_does_not_inherit_or_reconcile_frozen_configuration()
             .parameter(1)
             .is_some()
     );
-    assert_eq!(analyzed.context().metadata().name(), selected.name());
+    assert_eq!(
+        analyzed.context().as_catalog().metadata().name(),
+        selected.name()
+    );
     Ok(())
 }
 
 #[cfg(feature = "sqlite")]
 #[test]
 fn selected_dialect_does_not_depend_on_the_engine_name() -> testresult::TestResult {
-    use crate::context::{BaseParseContext, ParseContext};
+    use crate::context::ParseContext;
     let metadata = test_helpers::sqlite_compatible_engine()?;
     let context = TestParseContext::default().with_metadata(&metadata);
     assert_eq!(context.dialect(), crate::ast::Dialect::sqlite());
     assert_eq!(
-        context.metadata().engine().as_custom().map(String::as_str),
+        context
+            .as_catalog()
+            .metadata()
+            .engine()
+            .as_custom()
+            .map(String::as_str),
         Some("custom-sqlite-engine")
     );
     Ok(())

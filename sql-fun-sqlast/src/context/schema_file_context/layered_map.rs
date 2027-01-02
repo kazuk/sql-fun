@@ -23,16 +23,27 @@ pub(in crate::context) mod type_catalog;
 pub(in crate::context) mod user_mapping;
 
 pub(crate) use self::{
-    access_method::AccessMethodCatalog, configuration::ConfigurationCatalog,
-    conversion::ConversionCatalog, event_trigger::EventTriggerCatalog,
-    large_object::LargeObjectCatalog, parser::ParserCatalog, rule::RuleCatalog,
-    tablespace::TablespaceCatalog, transform::TransformCatalog, trigger::TriggerCatalog,
+    access_method::AccessMethodCatalog,
+    collation::{CollationBinding, CollationCatalog},
+    configuration::ConfigurationCatalog,
+    conversion::ConversionCatalog,
+    event_trigger::{EventTriggerBinding, EventTriggerCatalog},
+    extension::{ExtensionBinding, ExtensionCatalog},
+    fdw::ForeignDataWrapperBinding,
+    language::LanguageBinding,
+    large_object::LargeObjectCatalog,
+    operator::{OperatorCatalog, OperatorRecord},
+    operator_class::OperatorClassBinding,
+    operator_family::{OperatorFamilyBinding, OperatorFamilyCatalog},
+    parser::ParserCatalog,
+    rule::{RuleBinding, RuleCatalog, RuleId},
+    tablespace::TablespaceCatalog,
+    transform::{TransformBinding, TransformCatalog, TransformId},
+    trigger::{TriggerBinding, TriggerCatalog, TriggerId},
 };
 pub(in crate::context) use self::{
-    collation::CollationCatalog, extension::ExtensionCatalog, language::LanguageCatalog,
-    operator::OperatorCatalog, operator_class::OperatorClassCatalog,
-    operator_family::OperatorFamilyCatalog, rule::RuleUpdates, template::TemplateCatalog,
-    trigger::TriggerUpdates,
+    language::LanguageCatalog, operator_class::OperatorClassCatalog, rule::RuleUpdates,
+    template::TemplateCatalog, trigger::TriggerUpdates,
 };
 use crate::{TrieMap, context::FrozenBaseContext, names::FullName, sem::AnalysisError};
 use std::{collections::HashMap, fmt::Write, hash::Hash, marker::PhantomData};
@@ -59,12 +70,6 @@ fn full_name(key: &mut String, name: &FullName) {
 
 pub(in crate::context) trait Definition<K>: Clone {
     type Deletion: Clone + std::fmt::Debug;
-    fn inherited_deletion<'a>(
-        _base: &'a FrozenBaseContext,
-        _key: &K,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        None
-    }
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &K) -> Option<&'a Self>;
 }
 
@@ -79,7 +84,14 @@ enum Slot<V, D> {
     Live(V),
     // A move or explicit cancellation without a retained definition.
     Masked,
-    Dropped(Box<V>, D),
+    Dropped(
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "retain the dropped definition locally")
+        )]
+        Box<V>,
+        D,
+    ),
 }
 
 impl<V, D> Slot<V, D> {
@@ -150,15 +162,12 @@ impl<K: ToString, V: Definition<K>, I> LayeredCatalogMap<K, V, I> {
     fn effective_entry<'a>(
         &'a self,
         key: &K,
-        inherited: impl Fn(&FrozenBaseContext) -> Option<&Self>,
+        inherited: impl FnOnce(&'a FrozenBaseContext, &K) -> Option<Option<&'a V>>,
     ) -> Option<Option<&'a V>> {
-        let encoded = key.to_string();
-        let mut layer = self;
-        loop {
-            if let Some(slot) = layer.slots.get(&encoded) {
-                return Some(slot.live());
-            }
-            layer = inherited(layer.base.as_ref()?)?;
+        if let Some(slot) = self.slots.get(&key.to_string()) {
+            Some(slot.live())
+        } else {
+            inherited(self.base.as_ref()?, key)
         }
     }
 
@@ -189,11 +198,11 @@ impl<K: ToString, V: Definition<K>, I> LayeredCatalogMap<K, V, I> {
         )
     }
 
+    #[cfg(test)]
     pub(in crate::context) fn deleted(&self, key: &K) -> Option<(&V, &V::Deletion)> {
         match self.slots.get(&key.to_string()) {
             Some(Slot::Dropped(value, source)) => Some((value, source)),
-            Some(Slot::Live(_) | Slot::Masked) => None,
-            None => V::inherited_deletion(self.base.as_ref()?, key),
+            Some(Slot::Live(_) | Slot::Masked) | None => None,
         }
     }
 

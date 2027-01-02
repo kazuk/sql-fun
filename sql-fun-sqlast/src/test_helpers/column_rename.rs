@@ -1,5 +1,6 @@
 //! Lightweight schema-chain fixtures for column rename contracts.
 
+use crate::test_helpers::set_search_path as configure_search_path;
 #[cfg(feature = "sqlite")]
 use crate::{
     AstAndContextPair, ast::Dialect, parse_statements, sem::SemAst,
@@ -10,14 +11,14 @@ use crate::{
     context::{
         BaseParseContext, FrozenBaseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext,
     },
-    names::{ColumnName, FullName, SchemaName},
+    names::{ColumnName, FullName},
     sem::{AnalysisError, PgBuiltInType, SemScalarExpr, TypeReference},
     test_helpers::{TestParseContext, ownership::apply_ownership_sql, source_span},
 };
 pub(crate) fn schema(statements: &[&str]) -> Result<SchemaFileContext, AnalysisError> {
     let metadata = ::serde_json::from_value(::serde_json::json!({"engine":"postgres", "dialect":"postgres", "version":"17", "search_path":["public"]})).unwrap();
     let mut base = TestParseContext::default().with_metadata(&metadata);
-    base.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut base, &["public"]);
     base.setup_type(PgBuiltInType::int4());
     base.setup_type(TypeReference::from_master_type_name("trigger"));
     let frozen = base.freeze();
@@ -41,7 +42,7 @@ pub(crate) fn sqlite_schema(statements: &[&str]) -> Result<SchemaFileContext, An
     let mut base = TestParseContext::default()
         .with_metadata(&metadata)
         .with_dialect(Dialect::sqlite());
-    base.set_search_path(&[SchemaName::from("main")]);
+    configure_search_path(&mut base, &["main"]);
     let mut context = child(&base.freeze());
     for sql in statements {
         context = sqlite(context, sql)?.into_context();
@@ -74,7 +75,7 @@ pub(crate) fn child(base: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("column-rename.sql"),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context

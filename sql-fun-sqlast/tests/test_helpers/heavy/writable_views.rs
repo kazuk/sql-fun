@@ -147,14 +147,17 @@ impl ViewSchema {
         self.query_problems_at(self.context(), sql)
     }
     pub fn without_search_path(&self) -> FrozenBaseContext {
-        let mut context = SchemaFileContext::new(
+        fn freeze_without_path(mut context: impl ParseContext) -> FrozenBaseContext {
+            context.set_search_path(&[]);
+            context.freeze()
+        }
+
+        freeze_without_path(SchemaFileContext::new(
             Path::new("empty-path.sql"),
             self.context(),
             &self.args,
             &self.metadata,
-        );
-        context.set_search_path(&[]);
-        context.freeze()
+        ))
     }
     pub fn query_problems_at(
         &self,

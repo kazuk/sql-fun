@@ -1,7 +1,8 @@
 use crate::{
     catalog_objects::Transform,
     context::{
-        ExtensionInfoRead, SchemaFileContext, TransformationInfoRead, TransformationInfoWrite,
+        CatalogLayerAccess, ExtensionInfoRead, SchemaFileContext, TransformBinding, TransformId,
+        TransformationInfoRead, TransformationInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -16,6 +17,18 @@ use crate::{
 use std::sync::Arc;
 
 impl TransformationInfoRead for SchemaCatalog {
+    fn transform_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&TransformBinding> {
+        self.transforms.transform_binding(key)
+    }
+
+    fn transform_key(&self, _access: CatalogLayerAccess, id: TransformId) -> Option<&String> {
+        self.transforms.transform_key(id)
+    }
+
     fn transformation(&self, identity: &TransformIdentity) -> Option<&Transform> {
         self.transforms.get(identity)
     }
@@ -48,8 +61,8 @@ impl TransformationInfoWrite for SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, TransformationInfoRead,
-            dependency::DependencyIdentity,
+            ExtensionInfoRead, TransformationInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::SemAst,
         test_helpers::{apply_ownership_sql, installed_transform, schema_layer},
@@ -217,8 +230,8 @@ impl CatalogDependent for DependentTransform {
 mod removal_tests {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, ParseContext, TransformationInfoRead,
-            dependency::DependencyIdentity,
+            ExtensionInfoRead, ParseContext, TransformationInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         sem::SemAst,
         test_helpers::{

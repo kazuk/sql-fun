@@ -1,15 +1,17 @@
 use crate::{
     catalog_objects::Cast,
-    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
-    names::SchemaName,
+    context::{MutSourcePathWithSpan, ParseContext, RoleInfoWrite, SchemaFileContext},
     sem::{CastContext, PgBuiltInType, Role, TypeReference},
-    test_helpers::{TestParseContext, schema_layer, serial::register_nextval, source_span},
+    test_helpers::{
+        TestParseContext, schema_layer, serial::register_nextval,
+        set_search_path as configure_search_path, source_span,
+    },
 };
 
 pub(crate) fn catalog() -> SchemaFileContext {
     let mut base = TestParseContext::default();
     register_nextval(&mut base);
-    base.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut base, &["public"]);
     base.insert_role(&Role::from("Alias Role"));
     for name in [
         "bool",

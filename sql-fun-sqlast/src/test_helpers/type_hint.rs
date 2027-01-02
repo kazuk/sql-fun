@@ -19,7 +19,7 @@ pub(crate) fn context() -> SchemaFileContext {
     }
     base.setup_binary("+", "int4", "int4", "int4", true);
     let args = base.get_args().clone();
-    let metadata = base.metadata().clone();
+    let metadata = base.as_catalog().metadata().clone();
     layer(&base.freeze(), &args, &metadata)
 }
 

@@ -202,7 +202,7 @@ impl DropCast {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, dependency::DependencyIdentity},
+        context::{ParseContext, dependency::DependencyIdentity},
         names::FullName,
         sem::cast_resolution::CastResolution,
         test_helpers::{apply, postgres, schema_creation_child as child},
@@ -227,10 +227,12 @@ mod tests {
         let target_name = FullName::with_schema("public", "dst");
         let parent_context = child(parent.clone());
         let source = parent
+            .catalog()
             .resolve_signature_type(&source_name, true, false)
             .unwrap()
             .bind_if_known(&parent_context);
         let target = parent
+            .catalog()
             .resolve_signature_type(&target_name, true, false)
             .unwrap()
             .bind_if_known(&parent_context);
@@ -241,25 +243,31 @@ mod tests {
         let dropped = apply(child(parent.clone()), sql)?;
         assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
         let dropped = child(dropped.freeze());
-        assert!(!dropped.has_bound_cast(&source, &target));
+        assert!(!dropped.as_catalog().has_declared_cast(&source, &target));
         assert!(!dropped.get_implicit_castable(&source).contains(&target));
-        assert!(dropped.dependency_targets(&cast).is_empty());
+        assert!(dropped.as_catalog().dependency_targets(&cast).is_empty());
         for endpoint in [&source_dependency, &target_dependency] {
             assert!(
                 parent
+                    .catalog()
                     .direct_dependents(endpoint)
                     .iter()
                     .any(|edge| edge.dependent() == &cast)
             );
             assert!(
                 dropped
+                    .as_catalog()
                     .direct_dependents(endpoint)
                     .iter()
                     .all(|edge| edge.dependent() != &cast)
             );
         }
-        assert_eq!(parent.dependency_targets(&cast).len(), 2);
-        assert!(parent_context.has_bound_cast(&source, &target));
+        assert_eq!(parent.catalog().dependency_targets(&cast).len(), 2);
+        assert!(
+            parent_context
+                .as_catalog()
+                .has_declared_cast(&source, &target)
+        );
         assert!(
             parent_context
                 .get_implicit_castable(&source)
@@ -270,8 +278,12 @@ mod tests {
         if drops_type {
             replacement = apply(replacement, "CREATE TYPE public.src AS ENUM ('two')")?;
         } else {
-            assert!(replacement.has_bound_cast(&target, &source));
-            assert!(replacement.has_bound_cast(&source.element_type(), &target.element_type()));
+            assert!(replacement.as_catalog().has_declared_cast(&target, &source));
+            assert!(
+                replacement
+                    .as_catalog()
+                    .has_declared_cast(&source.element_type(), &target.element_type())
+            );
         }
         let replacement = apply(
             replacement,
@@ -283,20 +295,29 @@ mod tests {
             replacement.problems()
         );
         let new_source = replacement
+            .as_catalog()
             .resolve_signature_type(&source_name, true, false)
             .unwrap()
             .bind_if_known(&replacement);
         assert_eq!(new_source != source, drops_type);
         let new_cast = DependencyIdentity::cast(&new_source, &target);
-        assert!(replacement.has_bound_cast(&new_source, &target));
+        assert!(
+            replacement
+                .as_catalog()
+                .has_declared_cast(&new_source, &target)
+        );
         assert!(
             !replacement
                 .get_implicit_castable(&new_source)
                 .contains(&target)
         );
-        assert_eq!(replacement.dependency_targets(&new_cast).len(), 2);
+        assert_eq!(
+            replacement.as_catalog().dependency_targets(&new_cast).len(),
+            2
+        );
         assert!(
             replacement
+                .as_catalog()
                 .direct_dependents(&target_dependency)
                 .iter()
                 .any(|edge| edge.dependent() == &new_cast)

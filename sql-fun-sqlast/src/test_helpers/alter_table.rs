@@ -1,8 +1,7 @@
 #[cfg(feature = "sqlite")]
 use crate::{
-    context::ParseContext, context::SchemaFileContext, names::ColumnName, names::FullName,
-    names::TableName, sem::AnalysisError, sem::CreateIndex, sem::IndexElementCollection,
-    test_helpers::column_rename,
+    context::SchemaFileContext, names::ColumnName, names::FullName, names::TableName,
+    sem::AnalysisError, sem::CreateIndex, sem::IndexElementCollection, test_helpers::column_rename,
 };
 
 #[cfg(feature = "sqlite")]
@@ -16,5 +15,5 @@ pub(crate) fn sqlite_drop_index_context() -> Result<SchemaFileContext, AnalysisE
         &TableName::from(FullName::with_schema("main", "t")),
         &columns,
     );
-    context.apply_create_index(&index)
+    index.analyze_generated_and_apply(context)
 }

@@ -395,7 +395,7 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
 #[cfg(test)]
 mod test_builtin_cast_identity {
     use crate::{
-        context::{BaseContext, FrozenBaseContext, SchemaFileContext},
+        context::{BaseContext, CastDeclarationLayer, FrozenBaseContext, SchemaFileContext},
         names::FullName,
         sem::{
             TypeReference,
@@ -433,8 +433,8 @@ mod test_builtin_cast_identity {
         let smallint_array = TypeReference::from_master_type_name("_int2");
         let integer_array = TypeReference::from_master_type_name("_int4");
 
-        let resolver =
-            CastResolver::new(&schema_context).in_layer(catalog.cast_declaration_layer());
+        let resolver = CastResolver::new(&schema_context)
+            .in_layer(CastDeclarationLayer::new(catalog.catalog()));
         assert!(resolver.get_implicit_cast(&text, &text).is_some());
         assert!(
             resolver
@@ -822,7 +822,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
 #[cfg(test)]
 mod test_cast_layers {
     use crate::{
-        context::ParseContext,
+        context::{CastDeclarationLayer, ParseContext},
         names::FullName as NamesFullName,
         sem::{
             CastContext,
@@ -908,7 +908,8 @@ mod test_cast_layers {
         test_helpers::register(&mut child, &source, &shared, local_context);
         let catalog = child.freeze();
         let context = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
-        let frozen = CastResolver::new(&context).in_layer(catalog.cast_declaration_layer());
+        let frozen =
+            CastResolver::new(&context).in_layer(CastDeclarationLayer::new(catalog.catalog()));
 
         assert_eq!(
             frozen.get_implicit_cast(&source, &shared).is_some(),
@@ -934,7 +935,8 @@ mod test_cast_layers {
         test_helpers::register(&mut child, &source, &explicit, CastContext::explicit());
         let catalog = child.freeze();
         let context = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
-        let frozen = CastResolver::new(&context).in_layer(catalog.cast_declaration_layer());
+        let frozen =
+            CastResolver::new(&context).in_layer(CastDeclarationLayer::new(catalog.catalog()));
 
         assert_eq!(
             frozen.get_implicit_castable(&source),
@@ -1009,6 +1011,7 @@ mod test_cast_layers {
 mod test_domain_casts {
     use crate::{
         catalog_objects::Cast,
+        context::CastDeclarationLayer,
         sem::CastContext,
         test_helpers::{TestParseContext, schema_layer},
     };
@@ -1052,7 +1055,7 @@ mod test_domain_casts {
             let catalog = context.freeze();
             let query = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
             CastResolver::new(&query)
-                .in_layer(catalog.cast_declaration_layer())
+                .in_layer(CastDeclarationLayer::new(catalog.catalog()))
                 .get_implicit_cast(&source, &target)
         } else {
             context.get_implicit_cast(&source, &target)
@@ -1200,7 +1203,7 @@ mod test_domain_casts {
             let catalog = context.freeze();
             let query = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
             verify(
-                CastResolver::new(&query).in_layer(catalog.cast_declaration_layer()),
+                CastResolver::new(&query).in_layer(CastDeclarationLayer::new(catalog.catalog())),
                 &nested,
             );
         } else {

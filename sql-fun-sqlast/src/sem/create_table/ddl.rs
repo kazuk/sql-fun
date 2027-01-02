@@ -272,7 +272,6 @@ impl CreateTable {
 mod qualified_target_tests {
     use crate::{
         ast::Dialect,
-        context::TableInfoRead,
         names::{ColumnName, FullName},
         test_helpers,
         test_helpers::{scalar_catalog, schema_from_base},
@@ -313,13 +312,18 @@ mod qualified_target_tests {
         assert_eq!(context.problems()[0].code(), "unknown_database");
         assert!(
             context
+                .as_catalog()
                 .get_table_impl(&FullName::with_schema("public", "table2"))
                 .is_none()
         );
-        assert_eq!(context.get_table_impl(&local).unwrap().id(), id);
+        assert_eq!(
+            context.as_catalog().get_table_impl(&local).unwrap().id(),
+            id
+        );
         let last = test_helpers::checks_apply(context, "CREATE TABLE public.table3(id int4)")?;
         assert!(
             last.context()
+                .as_catalog()
                 .get_table_impl(&FullName::with_schema("public", "table3"))
                 .is_some()
         );
@@ -332,7 +336,6 @@ mod qualified_target_tests {
 mod test_analyze_create_table {
     use crate::{
         ast::{CreateTableMode, Dialect},
-        context::BaseParseContext,
         names::{FullName, SchemaName, TableName},
         sem::{SemAst, SourcePathWithSpan, create_table::CreateTable as CreateTableCreateTable},
         test_helpers::{
@@ -392,7 +395,7 @@ mod test_analyze_create_table {
         } else {
             sem_builder.table_name(table_name)
         };
-        let Some(_table_in_context) = result_context.get_table(&lookup_name) else {
+        let Some(_table_in_context) = result_context.as_catalog().get_table(&lookup_name) else {
             panic!("table not found in context")
         };
 
@@ -484,7 +487,6 @@ impl CreateTable {
 #[cfg(test)]
 mod generated_column_tests {
     use crate::{
-        context::TableInfoRead,
         names::{ColumnName, FullName},
         test_helpers::{apply_ownership_sql, ownership_context},
     };
@@ -497,6 +499,7 @@ mod generated_column_tests {
         )?;
         let table = pair
             .context()
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("public", "t"))
             .unwrap();
         let column = table.get_column_def(&ColumnName::from("g")).unwrap();
@@ -527,6 +530,7 @@ mod generated_column_tests {
         );
         assert!(
             pair.context()
+                .as_catalog()
                 .get_table_impl(&FullName::with_schema("public", "t"))
                 .is_none()
         );

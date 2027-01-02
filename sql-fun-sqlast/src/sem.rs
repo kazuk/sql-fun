@@ -137,6 +137,8 @@ pub(crate) use self::{
     mapping::DictionaryReferences,
 };
 
+#[cfg(test)]
+pub(crate) use self::parameter_resolution::inference_runs;
 pub use self::{
     activation::{
         ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome, ActivationSelector,
@@ -425,10 +427,6 @@ pub(crate) use self::{
     scalar_expr::{
         DocumentFormat, DocumentOption, ReferenceCapture, SqliteCaseBuilder, WholeRowFields,
     },
-    search_path::{
-        expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
-        expand_type_search_path, operator_search_keys,
-    },
     select_statement::{ResultColumn, SelectStatementNode},
     table_expression::{DependencyExpression, TableExpression},
     tablespace::{TablespaceCreation, TablespaceOptionsChange, TablespaceUpdate},
@@ -444,17 +442,23 @@ pub(crate) use self::{
         WildcardRowsSource, WildcardRowsSources, WildcardSourceProjection, WildcardTypedRecord,
     },
 };
-#[cfg(test)]
-pub(crate) use self::{parameter_resolution::inference_runs, search_path::search_schemas};
 pub use crate::{
     AstAndContextPair,
     catalog_objects::ViewId,
+    context::expand_search_path_inst,
     create_access_method::AccessMethodKind,
     error::AnalysisError,
     event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode},
     operator_lookup::OperatorLookupService,
 };
-pub(crate) use crate::{catalog_objects::TableDeclaration, stack::with_stack};
+pub(crate) use crate::{
+    catalog_objects::TableDeclaration,
+    context::{
+        expand_operator_search_path, expand_relation_search_path, expand_type_search_path,
+        operator_search_keys,
+    },
+    stack::with_stack,
+};
 pub use ::sql_fun_core::AccessKind;
 
 use crate::{

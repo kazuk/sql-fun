@@ -5,8 +5,7 @@ use std::sync::Arc;
 use crate::{
     catalog_objects::TextSearchTemplate,
     context::{
-        ExtensionInfoRead, TextSearchTemplateDeletion, TextSearchTemplateInfoRead,
-        TextSearchTemplateInfoWrite,
+        ExtensionInfoRead, TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -27,13 +26,6 @@ impl TextSearchTemplateInfoRead for SchemaCatalog {
 
     fn text_search_template_by_id(&self, id: TextSearchTemplateId) -> Option<&TextSearchTemplate> {
         self.text_search_templates.by_id(id)
-    }
-
-    fn deleted_text_search_template(
-        &self,
-        name: &FullName,
-    ) -> Option<TextSearchTemplateDeletion<'_>> {
-        self.text_search_templates.deleted(name)
     }
 }
 
@@ -106,9 +98,11 @@ mod tests {
         catalog_objects::Function,
         context::{
             BaseParseContext, ExtensionInfoRead, FrozenBaseContext, OwnershipInfoRead,
-            ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
+            ParseContext, SearchPathWrite, TextSearchDictionaryInfoRead,
+            TextSearchTemplateInfoRead,
             dependency::{
-                CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
+                CatalogDependent, DependencyIdentity, DependencyInfoRead, DependencyKind,
+                DependencyRemovalSource,
             },
             schema_file_context::text_search_template_info::DependentTextSearchTemplate,
         },
@@ -324,12 +318,16 @@ mod tests {
         let drop_sql = "DROP EXTENSION template_owner CASCADE;";
         let removed = test_helpers::apply_located_ownership_sql(moved, drop_sql, drop_sql)?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        let (definition, source) = removed
+            .catalog()
+            .text_search_templates
+            .deleted(&new)
+            .unwrap();
+        assert_eq!(definition.id(), id);
+        assert!(source.is_some());
         let removed = test_helpers::schema_creation_child(removed.freeze());
         assert!(removed.text_search_template_by_id(id).is_none());
         assert!(removed.text_search_dictionary(&new_dictionary).is_none());
-        let deletion = removed.deleted_text_search_template(&new).unwrap();
-        assert_eq!(deletion.definition().id(), id);
-        assert!(deletion.source().is_some());
         assert_eq!(parent.text_search_template_by_id(id).unwrap().name(), &old);
         assert!(parent.text_search_template(&new).is_none());
         assert_eq!(parent.extension_membership(&member), None);

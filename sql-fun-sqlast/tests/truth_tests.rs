@@ -5,10 +5,7 @@
 mod test_helpers;
 
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
-    sem::PgBuiltInType,
-};
+use ::sql_fun_sqlast::{context::ParseContext, sem::PgBuiltInType};
 use std::collections::BTreeMap;
 
 #[rstest::rstest]
@@ -38,6 +35,7 @@ fn shipped_catalog_preserves_semantics_and_constraints(
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(&test.argument().get_type().unwrap(), &PgBuiltInType::bool(),)
         );
     }

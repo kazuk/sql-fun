@@ -1,7 +1,10 @@
 #[cfg(feature = "sqlite")]
 use crate::{ast::Dialect, names::FullName as NamesFullName, test_helpers::TestParseContext};
 use crate::{
-    context::{BaseParseContext, ParameterTypeHintRead, ParameterTypeHintWrite, ParseContext},
+    context::{
+        BaseParseContext, ParameterTypeHintRead, ParameterTypeHintWrite, ParseContext,
+        SearchPathWrite,
+    },
     names::SchemaName,
     parse_statements,
     sem::{PgBuiltInType, SemAst, TypeReference},
@@ -68,7 +71,7 @@ fn typed_parameters_survive_full_analysis(
 fn independent_queries_share_only_the_catalog() {
     let mut context = context();
     let args = context.get_args().clone();
-    let metadata = context.metadata().clone();
+    let metadata = context.as_catalog().metadata().clone();
     context.setup_typehinting(&[Some("bool")]).unwrap();
     let base = context.freeze();
     let mut first = layer(&base, &args, &metadata);

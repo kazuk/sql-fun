@@ -1,15 +1,15 @@
 use crate::{
     catalog_objects::CollationId,
     context::{
-        BaseParseContext, ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead,
-        IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead, SchemaInfoRead, SchemaMember,
+        ConflictInfoRead, ConversionInfoRead, ForeignTableInfoRead, IndexInfoRead,
+        NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead, SchemaInfoRead, SchemaMember,
         SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
         TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyKind},
+        dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
         schema_file_context::SchemaCatalog,
     },
-    names::FullName,
+    names::{FullName, SchemaName},
     sem::{
         ConversionId, ForeignTableId, IndexId, OperatorClassId, OperatorFamilyId, OperatorId,
         OwnershipIdentity, SequenceId, TableId, TextSearchConfigurationId, TextSearchDictionaryId,
@@ -23,6 +23,29 @@ fn belongs(name: &FullName, schema: &str) -> bool {
 }
 
 impl SchemaInfoRead for SchemaCatalog {
+    fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
+        if let Some(builtin) = ["main", "temp"]
+            .into_iter()
+            .find(|builtin| name.eq_ignore_ascii_case(builtin))
+        {
+            return Some(SchemaName::from(builtin));
+        }
+        todo!("SQLite attached database catalog (#550)")
+    }
+
+    fn visit_schema_keys(&self, visit: &mut dyn FnMut(&FullName, Option<&str>)) {
+        self.base.visit_schema_keys(visit);
+        self.visit_local_names(&mut |kind, name| match kind {
+            NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
+                visit(name, Some(method))
+            }
+            _ => visit(name, None),
+        });
+        self.local_operators(&mut |name, _, _| visit(name, None));
+        self.operators.visit_shell_names(visit);
+        self.collations.visit_schema_keys(visit);
+    }
+
     fn schema_members(&self, schema: &str) -> Vec<SchemaMember<'_>> {
         let mut members = Vec::new();
         for edge in self.registered_dependents(&DependencyIdentity::Schema(schema.to_owned())) {

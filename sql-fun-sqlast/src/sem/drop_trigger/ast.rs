@@ -26,7 +26,7 @@ impl SemDropTrigger {
 #[cfg(test)]
 mod test_from_ast {
     use crate::{
-        context::{ParseContext, TriggerInfoRead},
+        context::ParseContext,
         sem::SemAst,
         test_helpers,
         test_helpers::{create_cache_context as test_helpers_create_cache_context, heavy},
@@ -56,6 +56,7 @@ mod test_from_ast {
         assert!(!drop.if_exists());
         assert!(
             child
+                .as_catalog()
                 .trigger(&test_helpers::drop_trigger_identity())
                 .is_some()
         );
@@ -101,6 +102,7 @@ mod test_from_ast {
         );
         assert!(
             child
+                .as_catalog()
                 .trigger(&test_helpers::drop_trigger_identity())
                 .is_some()
         );
@@ -195,10 +197,7 @@ impl SemDropTrigger {
 #[cfg(feature = "sqlite")]
 mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
     use crate::{
-        context::{ParseContext, TriggerInfoRead},
-        names::FullName,
-        sem::TriggerIdentity,
-        test_helpers,
+        context::ParseContext, names::FullName, sem::TriggerIdentity, test_helpers,
         test_helpers::heavy,
     };
 
@@ -217,10 +216,11 @@ mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
         let context = pair.into_context();
         assert!(
             context
+                .as_catalog()
                 .trigger(&test_helpers::drop_trigger_sqlite_identity())
                 .is_some()
         );
-        assert!(context.trigger(&temp).is_none());
+        assert!(context.as_catalog().trigger(&temp).is_none());
         let pair = test_helpers::drop_trigger_sqlite_apply(context, "DROP TRIGGER MAIN.AuDiT")?;
         assert_eq!(
             pair.ast().trigger_drop().unwrap().identity(),
@@ -228,6 +228,7 @@ mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
         );
         assert!(
             pair.into_context()
+                .as_catalog()
                 .trigger(&test_helpers::drop_trigger_sqlite_identity())
                 .is_none()
         );
@@ -288,8 +289,8 @@ mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
             )?;
             let identity = TriggerIdentity::sqlite(&FullName::with_schema(schema, "audit"));
             assert_eq!(count, i64::from(schema != selected));
-            assert_eq!(child.trigger(&identity).is_some(), count == 1);
-            assert!(parent.trigger(&identity).is_some());
+            assert_eq!(child.catalog().trigger(&identity).is_some(), count == 1);
+            assert!(parent.catalog().trigger(&identity).is_some());
             assert_eq!(
                 test_helpers::drop_trigger_sqlite_table_trigger_count(&child, schema),
                 usize::from(schema != selected)
@@ -343,10 +344,9 @@ impl SemDropTrigger {
 #[cfg(test)]
 mod test_relation_search_path_does_not_fall_through_to_a_later_trigger {
     use crate::{
-        context::{ParseContext, TriggerInfoRead},
-        names::{FullName, SchemaName},
+        names::FullName,
         test_helpers,
-        test_helpers::heavy,
+        test_helpers::{heavy, set_search_path as configure_search_path},
     };
 
     #[test]
@@ -357,7 +357,7 @@ mod test_relation_search_path_does_not_fall_through_to_a_later_trigger {
             "CREATE TABLE earlier.item_view(id integer)",
         )?
         .into_context();
-        context.set_search_path(&[SchemaName::from("earlier"), SchemaName::from("public")]);
+        configure_search_path(&mut context, &["earlier", "public"]);
         let pair =
             test_helpers::drop_trigger_apply(context, "DROP TRIGGER IF EXISTS audit ON item_view")?;
         let drop = pair.ast().trigger_drop().unwrap();
@@ -368,6 +368,7 @@ mod test_relation_search_path_does_not_fall_through_to_a_later_trigger {
         );
         assert!(
             pair.into_context()
+                .as_catalog()
                 .trigger(&test_helpers::drop_trigger_identity())
                 .is_some()
         );

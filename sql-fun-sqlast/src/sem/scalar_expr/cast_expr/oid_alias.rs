@@ -536,16 +536,15 @@ impl OidAliasBinding {
 
 #[cfg(test)]
 mod test_oid_alias_binding {
-    use crate::catalog_objects::CollationId;
+    use crate::{
+        catalog_objects::CollationId, test_helpers::set_search_path as configure_search_path,
+    };
     use std::{path::Path, sync::Arc};
 
     use crate::{
         ast::ObjectKind,
-        context::{
-            IndexInfoRead, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, TableInfoRead,
-            TextSearchDictionaryInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
-        },
-        names::{FullName, SchemaName},
+        context::{MutSourcePathWithSpan, ParseContext, TypeId},
+        names::FullName,
         sem::{
             AnalysisError, AnalysisProblem, CatalogNameLookup, IndexId, OperatorIdentity,
             OwnershipIdentity, PgBuiltInType, ScalarConstExpr, SemScalarExpr, SemanticVisitor,
@@ -635,7 +634,7 @@ mod test_oid_alias_binding {
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
-        context.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        configure_search_path(&mut context, &["app", "public"]);
         let binding = OidAliasBinding::resolve(
             &context,
             &TypeReference::from_master_type_name("regprocedure"),
@@ -651,7 +650,7 @@ mod test_oid_alias_binding {
         );
         assert_eq!(
             identity.arguments(),
-            Some([context.resolve_bound_type(&PgBuiltInType::int4())].as_slice()),
+            Some([Some(PgBuiltInType::int4().bind_in(&context))].as_slice()),
         );
         let context = apply_ownership_sql(
             context,
@@ -686,6 +685,7 @@ mod test_oid_alias_binding {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         let table = context
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("public", "dependency.target"))
             .unwrap()
             .id();
@@ -770,12 +770,15 @@ mod test_oid_alias_binding {
         }
         let target = TypeReference::from_master_type_name("regclass");
         let v = context
+            .as_catalog()
             .get_view_impl(&FullName::with_schema("public", "v"))
             .unwrap();
         let mv = context
+            .as_catalog()
             .get_view_impl(&FullName::with_schema("public", "mv"))
             .unwrap();
         let sequence = context
+            .as_catalog()
             .get_sequence_impl(&FullName::with_schema("public", "s"))
             .unwrap();
         for (name, reference) in [
@@ -785,6 +788,7 @@ mod test_oid_alias_binding {
                 "ix",
                 CatalogReference::index(
                     context
+                        .as_catalog()
                         .get_index_impl(&FullName::with_schema("public", "ix"))
                         .unwrap()
                         .id(),
@@ -794,6 +798,7 @@ mod test_oid_alias_binding {
                 "c",
                 CatalogReference::composite_relation(
                     context
+                        .as_catalog()
                         .type_id_impl(&FullName::with_schema("public", "c"))
                         .unwrap(),
                 ),
@@ -815,7 +820,7 @@ mod test_oid_alias_binding {
         let create = "CREATE TYPE public.c AS (id integer)";
         let context = apply_ownership_sql(catalog(), create)?.into_context();
         let name = FullName::with_schema("public", "c");
-        let original = context.type_id_impl(&name).unwrap();
+        let original = context.as_catalog().type_id_impl(&name).unwrap();
         let query = "SELECT 'c'::regclass, 'public.c'::regclass, 'c'::regtype";
         let (retained, context) = apply_ownership_sql(context, query)?.into_parts();
         let parent = context.freeze();
@@ -827,14 +832,17 @@ mod test_oid_alias_binding {
         ] {
             let mut child = schema_layer(Path::new("child.sql"), &parent);
             child.set_source_path_with_span(&source_span());
-            child.set_search_path(&[SchemaName::from("public")]);
+            configure_search_path(&mut child, &["public"]);
             let child = apply_ownership_sql(child, sql)?.into_context();
             let child = apply_ownership_sql(child, create)?.into_context();
             assert_eq!(
-                child.type_declaration_impl(original).map(|(name, _)| name),
+                child
+                    .as_catalog()
+                    .type_declaration_impl(original)
+                    .map(|(name, _)| name),
                 expected
             );
-            let replacement = child.type_id_impl(&name).unwrap();
+            let replacement = child.as_catalog().type_id_impl(&name).unwrap();
             assert_ne!(replacement, original);
             let mut references = References::default();
             retained.visit_references(&mut references)?;
@@ -850,13 +858,16 @@ mod test_oid_alias_binding {
                     .types
                     .contains(&TypeReference::bound(replacement, false))
             );
-            assert_eq!(parent.type_id_impl(&name), Some(original));
+            assert_eq!(parent.catalog().type_id_impl(&name), Some(original));
             siblings.push(child);
         }
-        assert_eq!(siblings[0].type_id_impl(&renamed), Some(original));
+        assert_eq!(
+            siblings[0].as_catalog().type_id_impl(&renamed),
+            Some(original)
+        );
         assert_ne!(
-            siblings[0].type_id_impl(&name),
-            siblings[1].type_id_impl(&name)
+            siblings[0].as_catalog().type_id_impl(&name),
+            siblings[1].as_catalog().type_id_impl(&name)
         );
         Ok(())
     }
@@ -873,21 +884,24 @@ mod test_oid_alias_binding {
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
-        context.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        configure_search_path(&mut context, &["app", "public"]);
         let name = FullName::with_schema("app", "ix");
-        let original = context.get_index_impl(&name).unwrap().id();
+        let original = context.as_catalog().get_index_impl(&name).unwrap().id();
         let query = "SELECT 'ix'::regclass";
         let (retained, context) = apply_ownership_sql(context, query)?.into_parts();
         let parent = context.freeze();
         let mut child = schema_layer(Path::new("index.sql"), &parent);
         child.set_source_path_with_span(&source_span());
-        child.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        configure_search_path(&mut child, &["app", "public"]);
         for sql in ["DROP INDEX app.ix", "CREATE INDEX ix ON app.items (id)"] {
             child = apply_ownership_sql(child, sql)?.into_context();
-            assert!(child.get_index_by_id(original).is_none());
+            assert!(child.as_catalog().get_index_by_id(original).is_none());
         }
-        assert_eq!(parent.get_index_by_id(original).unwrap().name(), &name);
-        let replacement = child.get_index_impl(&name).unwrap().id();
+        assert_eq!(
+            parent.catalog().get_index_by_id(original).unwrap().name(),
+            &name
+        );
+        let replacement = child.as_catalog().get_index_impl(&name).unwrap().id();
         assert_ne!(replacement, original);
         let mut references = References::default();
         retained.visit_references(&mut references)?;
@@ -909,23 +923,29 @@ mod test_oid_alias_binding {
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
-        context.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        configure_search_path(&mut context, &["app", "public"]);
         let name = FullName::with_schema("app", "target");
-        let original = context.get_table_impl(&name).unwrap().id();
+        let original = context.as_catalog().get_table_impl(&name).unwrap().id();
         let result = apply_ownership_sql(context, "SELECT 'target'::regclass")?;
         let (retained, context) = result.into_parts();
         let frozen = context.freeze();
         let mut child = schema_layer(Path::new("oid_alias_child.sql"), &frozen);
         child.set_source_path_with_span(&source_span());
-        child.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        configure_search_path(&mut child, &["app", "public"]);
         let child =
             apply_ownership_sql(child, "ALTER TABLE app.target RENAME TO renamed")?.into_context();
         let child =
             apply_ownership_sql(child, "CREATE TABLE app.target (id integer)")?.into_context();
-        assert_eq!(frozen.get_table_impl(&name).unwrap().id(), original);
+        assert_eq!(
+            frozen.catalog().get_table_impl(&name).unwrap().id(),
+            original
+        );
         let renamed = FullName::with_schema("app", "renamed");
-        assert_eq!(child.get_table_impl(&renamed).unwrap().id(), original);
-        let replacement = child.get_table_impl(&name).unwrap().id();
+        assert_eq!(
+            child.as_catalog().get_table_impl(&renamed).unwrap().id(),
+            original
+        );
+        let replacement = child.as_catalog().get_table_impl(&name).unwrap().id();
         assert_ne!(replacement, original);
         let mut references = References::default();
         retained.visit_references(&mut references)?;
@@ -945,6 +965,7 @@ mod test_oid_alias_binding {
         let context =
             apply_ownership_sql(context, "CREATE TABLE target (id integer)")?.into_context();
         let table = context
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("public", "target"))
             .unwrap()
             .id();
@@ -955,6 +976,7 @@ mod test_oid_alias_binding {
         assert!(
             result
                 .context()
+                .as_catalog()
                 .get_index_impl(&FullName::with_schema("public", "partial_items"))
                 .is_some()
         );
@@ -975,6 +997,7 @@ mod test_oid_alias_binding {
         result.ast().visit_references(&mut references)?;
         let source = result
             .context()
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("public", "inputs"))
             .unwrap()
             .id();
@@ -1107,7 +1130,7 @@ mod test_oid_alias_binding {
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
-        context.set_search_path(&[SchemaName::from("app")]);
+        configure_search_path(&mut context, &["app"]);
         let result = apply_ownership_sql(
             context,
             r#"
@@ -1152,6 +1175,7 @@ mod test_oid_alias_binding {
         assert_eq!(references.roles, [FullName::from_local_name("Alias Role")]);
         let dictionary = result
             .context()
+            .as_catalog()
             .text_search_dictionary(&FullName::with_schema("app", "dictionary"))
             .unwrap();
         assert_eq!(references.dictionaries, [dictionary.id()]);

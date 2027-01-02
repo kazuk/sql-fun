@@ -2,20 +2,14 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::Type,
     context::{
-        BaseParseContext, EventTriggerCatalog, ExtensionInfoRead, FrozenCatalog,
-        GetSourcePathWithSpanOpt, LargeObjectCatalog, MappingCatalog, RuleCatalog, ServerCatalog,
-        TransformCatalog, TriggerCatalog, TypeId, TypeInfoRead, TypeInfoWrite, WrapperCatalog,
+        BaseParseContext, CatalogLayerAccess, CatalogMetadataRead, ExtensionInfoRead,
+        GetSourcePathWithSpanOpt, TypeId, TypeInfoRead, TypeInfoWrite,
         dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRemovalSource,
+            CatalogDependent, DependencyIdentity, DependencyInfoRead, DependencyKind,
+            DependencyRemovalSource,
         },
         schema_file_context::{
-            DictionaryCatalog, PendingSqliteForeignKeys, SchemaCatalog, SchemaFileContext,
-            dependency::DependentNamedType,
-            layered_map::{
-                AccessMethodCatalog, CollationCatalog, ConfigurationCatalog, ConversionCatalog,
-                ExtensionCatalog, LanguageCatalog, OperatorCatalog, OperatorClassCatalog,
-                OperatorFamilyCatalog, routine_catalog::RoutineCatalog,
-            },
+            SchemaCatalog, SchemaFileContext, dependency::DependentNamedType,
             table_rename::RenameUpdates,
         },
     },
@@ -23,8 +17,8 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         CreateCompositeType, CreateDomain, CreateEnum, DropType, ExtensionMembershipChange, Kind,
-        OwnedObjectDefinition, OwnershipIdentity, RemovalCause, SourcePathWithSpan, TableId,
-        TypeDefinition, TypeReference,
+        OwnershipIdentity, RemovalCause, SourcePathWithSpan, TableId, TypeDefinition,
+        TypeReference,
     },
 };
 
@@ -284,87 +278,11 @@ impl SchemaCatalog {
     }
 }
 
-impl FrozenCatalog for SchemaCatalog {
-    fn pending_sqlite_foreign_keys(&self, name: &FullName) -> Option<&PendingSqliteForeignKeys> {
-        self.tables.pending_sqlite_foreign_keys(name)
-    }
-
-    fn operators(&self) -> Option<&OperatorCatalog> {
-        Some(&self.operators)
-    }
-    fn operator_class_catalog(&self) -> Option<&OperatorClassCatalog> {
-        Some(&self.operator_classes)
-    }
-    fn operator_families(&self) -> Option<&OperatorFamilyCatalog> {
-        Some(&self.operator_families)
-    }
-    fn exact_ownership(&self, identity: &OwnershipIdentity) -> Option<&OwnedObjectDefinition> {
-        if self.ownership.is_removed(identity) {
-            return None;
-        }
-        if let Some(definition) = self.ownership.get(identity) {
-            Some(definition)
-        } else {
-            self.base.exact_ownership(identity)
-        }
-    }
-    fn wrappers(&self) -> Option<&WrapperCatalog> {
-        Some(&self.foreign_data_wrappers)
-    }
-    fn mappings(&self) -> Option<&MappingCatalog> {
-        Some(&self.user_mappings)
-    }
-    fn event_triggers(&self) -> Option<&EventTriggerCatalog> {
-        Some(&self.event_triggers)
-    }
-    fn large_objects(&self) -> Option<&LargeObjectCatalog> {
-        Some(&self.large_objects)
-    }
-    fn rules(&self) -> Option<&RuleCatalog> {
-        Some(&self.rules)
-    }
-    fn collations(&self) -> Option<&CollationCatalog> {
-        Some(&self.collations)
-    }
-    fn transforms(&self) -> Option<&TransformCatalog> {
-        Some(&self.transforms)
-    }
-    fn triggers(&self) -> Option<&TriggerCatalog> {
-        Some(&self.triggers)
-    }
-    fn languages(&self) -> Option<&LanguageCatalog> {
-        Some(&self.languages)
-    }
-    fn extensions(&self) -> Option<&ExtensionCatalog> {
-        Some(&self.extensions)
-    }
-    fn configurations(&self) -> Option<&ConfigurationCatalog> {
-        Some(&self.text_search_configurations)
-    }
-
-    fn access_methods(&self) -> Option<&AccessMethodCatalog> {
-        Some(&self.access_methods)
-    }
-
-    fn conversions(&self) -> Option<&ConversionCatalog> {
-        Some(&self.conversions)
-    }
-
-    fn dictionaries(&self) -> Option<&DictionaryCatalog> {
-        Some(&self.text_search_dictionaries)
-    }
-    fn servers(&self) -> Option<&ServerCatalog> {
-        Some(&self.foreign_servers)
-    }
-    fn routines(&self) -> Option<&RoutineCatalog> {
-        Some(&self.functions)
-    }
-    fn type_entry(&self, name: &FullName) -> Option<&Type> {
+impl TypeInfoRead for SchemaCatalog {
+    fn type_catalog_entry(&self, _access: CatalogLayerAccess, name: &FullName) -> Option<&Type> {
         self.types.get(name)
     }
-}
 
-impl TypeInfoRead for SchemaCatalog {
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.types.effective_id(name)
     }
@@ -442,6 +360,10 @@ impl TypeInfoRead for SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaFileContext {
+    fn type_catalog_entry(&self, access: CatalogLayerAccess, name: &FullName) -> Option<&Type> {
+        self.inner.catalog.type_catalog_entry(access, name)
+    }
+
     fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
         self.inner.catalog.type_id_impl(name)
     }
@@ -801,7 +723,10 @@ impl TypeInfoWrite for SchemaFileContext {
 #[cfg(test)]
 mod type_schema_move_tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
+        context::{
+            ParseContext, TypeInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
+        },
         names::{FullName, SchemaName},
         sem::{SemAst, TypeReference},
         test_helpers::{apply, apply_ownership_sql, postgres, schema_creation_child},
@@ -968,8 +893,8 @@ mod type_rename_tests {
     use crate::{
         catalog_objects::Type,
         context::{
-            BaseParseContext, ParseContext, TableInfoRead, TypeInfoRead,
-            dependency::DependencyIdentity,
+            FunctionInfoRead, ParseContext, TableInfoRead, TypeInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         sem::{SemAst, TypeReference},

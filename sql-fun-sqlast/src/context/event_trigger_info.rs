@@ -1,14 +1,31 @@
 use crate::{
     catalog_objects::{EventTrigger, EventTriggerId},
+    context::{CatalogLayerAccess, EventTriggerBinding},
     sem::{AnalysisError, EventTriggerChange, EventTriggerDefinition},
 };
 
 /// Look up database-wide event trigger definitions.
 pub trait EventTriggerInfoRead {
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn event_trigger_binding(
+        &self,
+        access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&EventTriggerBinding>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn event_trigger_key(&self, access: CatalogLayerAccess, id: EventTriggerId) -> Option<&String>;
+
     /// Return the definition visible in this catalog layer.
-    fn event_trigger(&self, _name: &str) -> Option<&EventTrigger> {
-        None
-    }
+    fn event_trigger(&self, _name: &str) -> Option<&EventTrigger>;
 
     /// Resolve the declaration identity of an event trigger.
     fn event_trigger_id(&self, name: &str) -> Option<EventTriggerId>;

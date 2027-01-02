@@ -159,19 +159,21 @@ impl CreateTextSearchDictionary {
 mod applicability_tests {
     use crate::{
         ast::Dialect,
-        context::{ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead},
+        context::ParseContext,
         names::FullName,
         parse_statements,
         sem::{AnalysisProblem, SemAst, TextSearchDictionaryFailure, TypeReference},
         test_helpers,
-        test_helpers::{TestParseContext, create_cache_context, search_path},
+        test_helpers::{
+            TestParseContext, create_cache_context, set_search_path as configure_search_path,
+        },
     };
 
     #[test]
     fn rejected_dictionaries_retain_bindings_and_do_not_update_the_catalog()
     -> testresult::TestResult {
         let mut inventory = TestParseContext::default();
-        inventory.set_search_path(&search_path(&["public"]));
+        configure_search_path(&mut inventory, &["public"]);
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
         let mut context = test_helpers::apply(
             test_helpers::schema_creation_child(inventory.freeze()),
@@ -248,8 +250,10 @@ mod applicability_tests {
             assert_eq!(context.problems().len(), problem_count);
             assert_eq!(
                 context
+                    .as_catalog()
                     .text_search_dictionary(&target)
                     .map(|definition| context
+                        .as_catalog()
                         .text_search_template_by_id(definition.template_id())
                         .unwrap()
                         .name()),
@@ -400,17 +404,17 @@ impl TextSearchDictionaryFailure {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ParseContext, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead},
+        context::ParseContext,
         names::FullName,
         sem::TypeReference,
         test_helpers,
-        test_helpers::{TestParseContext, search_path},
+        test_helpers::{TestParseContext, set_search_path as configure_search_path},
     };
 
     #[test]
     fn resolves_templates_and_preserves_frozen_dictionary_definitions() -> testresult::TestResult {
         let mut inventory = TestParseContext::default();
-        inventory.set_search_path(&search_path(&["public"]));
+        configure_search_path(&mut inventory, &["public"]);
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
         let context = test_helpers::apply(
             test_helpers::schema_creation_child(inventory.freeze()),
@@ -440,8 +444,10 @@ mod tests {
         let existing = FullName::with_schema("public", "existing");
         assert_eq!(
             child
+                .as_catalog()
                 .text_search_template_by_id(
                     child
+                        .as_catalog()
                         .text_search_dictionary(&existing)
                         .unwrap()
                         .template_id()
@@ -452,16 +458,19 @@ mod tests {
         );
         assert!(
             child
+                .as_catalog()
                 .text_search_dictionary(&FullName::with_schema("public", "missing"))
                 .is_none()
         );
         let distinct = FullName::with_schema("Search", "distinct_name");
-        assert!(parent.text_search_dictionary(&distinct).is_none());
+        assert!(parent.catalog().text_search_dictionary(&distinct).is_none());
         let child = child.freeze();
         assert_eq!(
             child
+                .catalog()
                 .text_search_template_by_id(
                     child
+                        .catalog()
                         .text_search_dictionary(&distinct)
                         .unwrap()
                         .template_id()

@@ -3,7 +3,7 @@
 use crate::{
     catalog_objects::TextSearchTemplate,
     context::{
-        FrozenBaseContext, TextSearchTemplateDeletion, TextSearchTemplateInfoRead,
+        FrozenBaseContext, TextSearchTemplateInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -17,14 +17,6 @@ impl Definition<FullName> for TextSearchTemplate {
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
         base.text_search_template(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        let deletion = base.deleted_text_search_template(key)?;
-        Some((deletion.definition(), deletion.source()))
     }
 }
 
@@ -78,13 +70,16 @@ impl TemplateCatalog {
         Ok(())
     }
 
-    pub(crate) fn deleted(&self, name: &FullName) -> Option<TextSearchTemplateDeletion<'_>> {
-        let (definition, source) = self.0.deleted(name)?;
-        Some(TextSearchTemplateDeletion::new(definition, source))
+    #[cfg(test)]
+    pub(in crate::context) fn deleted(
+        &self,
+        name: &FullName,
+    ) -> Option<(&TextSearchTemplate, &Option<SourcePathWithSpan>)> {
+        self.0.deleted(name)
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchTemplate)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&TextSearchTemplate)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(definition) = slot.live() {
                 visit(definition);

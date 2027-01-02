@@ -3,7 +3,7 @@ use crate::{
         EventTrigger, ForeignDataWrapper, Index, Language, Rule, Schema, Sequence, Table, Trigger,
         Type,
     },
-    context::{FrozenBaseContext, ParseContext, TypeInfoRead},
+    context::{CatalogLayerAccess, FrozenBaseContext, ParseContext, TypeId, TypeInfoRead},
     names::FullName,
     sem::{SequenceId, TableId, TypeReference},
     test_helpers::TestParseContext,
@@ -27,9 +27,35 @@ impl CountingRoot {
 
 crate::context::forward_catalog_reads!(CountingRoot, base, |_: &CountingRoot| None);
 
-impl crate::context::FrozenCatalog for CountingRoot {}
-
 impl TypeInfoRead for CountingRoot {
+    fn type_id_impl(&self, _name: &FullName) -> Option<TypeId> {
+        None
+    }
+
+    fn type_declaration_impl(&self, _id: TypeId) -> Option<(&FullName, &Type)> {
+        None
+    }
+
+    fn generated_array_name_impl(&self, _element: TypeId) -> Option<&FullName> {
+        None
+    }
+
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        Vec::new()
+    }
+
+    fn array_type_by_catalog_name(&self, _key: &FullName) -> Option<TypeReference> {
+        None
+    }
+
+    fn builtin_array_catalog_name(&self, _element: &FullName) -> Option<FullName> {
+        None
+    }
+
+    fn type_catalog_entry(&self, _access: CatalogLayerAccess, _name: &FullName) -> Option<&Type> {
+        None
+    }
+
     fn type_references(&self) -> Vec<TypeReference> {
         self.base.type_references()
     }

@@ -165,10 +165,12 @@ impl AlterFunction {
 mod test_target_resolution {
     use crate::{
         ast::StatementNode,
-        context::ParseContext,
-        names::{FullName, SchemaName},
+        names::FullName,
         sem::{AlterFunction, OwnershipLookup, PgBuiltInType},
-        test_helpers::{apply_ownership_sql, ownership_context, ownership_statement},
+        test_helpers::{
+            apply_ownership_sql, ownership_context, ownership_statement,
+            set_search_path as configure_search_path,
+        },
     };
 
     #[rstest::rstest]
@@ -182,7 +184,7 @@ mod test_target_resolution {
         #[case] zero_arguments: bool,
     ) -> testresult::TestResult {
         let mut context = ownership_context();
-        context.set_search_path(&[SchemaName::from("first"), SchemaName::from("second")]);
+        configure_search_path(&mut context, &["first", "second"]);
         for sql in [
             "CREATE FUNCTION first.f(IN x integer, OUT y integer) LANGUAGE sql AS 'SELECT x'",
             "CREATE FUNCTION second.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
@@ -225,7 +227,7 @@ mod test_target_resolution {
         #[case] expected: &str,
     ) -> testresult::TestResult {
         let mut context = ownership_context();
-        context.set_search_path(&[SchemaName::from("first"), SchemaName::from("second")]);
+        configure_search_path(&mut context, &["first", "second"]);
         for sql in [
             "CREATE FUNCTION first.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
             "CREATE FUNCTION second.f(text) RETURNS text LANGUAGE sql AS 'SELECT $1'",

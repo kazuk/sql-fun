@@ -1,7 +1,7 @@
 //! CHECK binding, catalog transitions and dependency propagation through public analysis.
 use crate::{
     ast::{Column as AstColumn, Dialect, TableConstraint, TryFromWithTokens},
-    context::{BaseParseContext, ParseContext, SequenceInfoRead, TableInfoRead},
+    context::{ParseContext, SequenceInfoRead, TableInfoRead},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, CheckColumnConstraint, ColumnConstraintTrait, ColumnDefinition,

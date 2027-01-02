@@ -368,9 +368,9 @@ mod test_analyze {
     }
     #[test]
     fn common_ast_expands_omitted_columns_from_the_bound_parent() {
-        use crate::context::TableInfoRead;
         let context = test_helpers::bind(test_helpers::parents(), "child", "parent", true);
         let table = context
+            .as_catalog()
             .get_table_impl(test_helpers::foreign_keys_name("a", "child").full_name())
             .unwrap();
         let constraint = table.constraint("fk").unwrap().as_foreign_key().unwrap();
@@ -587,17 +587,17 @@ impl Constraint {
 #[cfg(test)]
 mod temporal_foreign_key_tests {
     use crate::{
-        context::{ParseContext, TableInfoRead},
-        names::{ColumnName, FullName, SchemaName},
+        context::ParseContext,
+        names::{ColumnName, FullName},
         sem::{TypeCategory, TypeDefinition, TypeReference},
         test_helpers,
-        test_helpers::TestParseContext,
+        test_helpers::{TestParseContext, set_search_path as configure_search_path},
     };
 
     #[test]
     fn period_foreign_key_retains_its_target_key() {
         let mut base = TestParseContext::default().with_postgres_version("18");
-        base.set_search_path(&[SchemaName::from("a")]);
+        configure_search_path(&mut base, &["a"]);
         let range = FullName::with_schema("pg_catalog", "daterange");
         base.setup_type(TypeReference::concrete_type_ref(&range, false));
         base.set_get_type_impl_result(
@@ -617,6 +617,7 @@ mod temporal_foreign_key_tests {
 
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let parent = context
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("a", "parent"))
             .unwrap();
         let key = parent.constraint("span_key").unwrap();
@@ -629,6 +630,7 @@ mod temporal_foreign_key_tests {
             "gist"
         );
         let child = context
+            .as_catalog()
             .get_table_impl(&FullName::with_schema("a", "child"))
             .unwrap();
         let reference = child

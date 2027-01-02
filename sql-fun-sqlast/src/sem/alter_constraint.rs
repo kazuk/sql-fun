@@ -524,7 +524,6 @@ impl AlterConstraint {
 mod tests {
     use crate::{
         ast::Dialect,
-        context::TableInfoRead,
         names::FullName,
         parse_statements,
         sem::{
@@ -588,7 +587,7 @@ mod tests {
         ));
         let context = analyzed.into_context();
         let parent_name = FullName::with_schema("a", "parent");
-        let parent = context.get_table_impl(&parent_name).unwrap();
+        let parent = context.as_catalog().get_table_impl(&parent_name).unwrap();
         assert!(parent.constraint("parent_pk").is_some());
         assert!(parent.alter_statements().is_empty());
 
@@ -596,7 +595,7 @@ mod tests {
             context,
             "ALTER TABLE a.parent DROP CONSTRAINT parent_pk CASCADE",
         );
-        let parent = context.get_table_impl(&parent_name).unwrap();
+        let parent = context.as_catalog().get_table_impl(&parent_name).unwrap();
         assert!(parent.constraint("parent_pk").is_none());
         assert_eq!(parent.alter_statements().len(), 1);
         Ok(())
@@ -625,7 +624,7 @@ mod tests {
             context,
             "ALTER TABLE a.child DROP CONSTRAINT IF EXISTS child_fk",
         );
-        let table = context.get_table_impl(&name).unwrap();
+        let table = context.as_catalog().get_table_impl(&name).unwrap();
         assert!(table.named_inline_constraints("child_fk").next().is_none());
         let [alter, drop] = table.alter_statements() else {
             panic!("expected only state-changing statements in history");
@@ -941,10 +940,7 @@ impl RenameHierarchy {
 #[cfg(test)]
 mod constraint_rename_tests {
     use crate::{
-        context::{
-            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
-        },
+        context::{ParseContext, dependency::DependencyIdentity},
         test_helpers::{self, name},
     };
     #[test]
@@ -971,9 +967,9 @@ mod constraint_rename_tests {
         )?;
         assert!(!partial.problems().is_empty());
         for key in ["root", "a", "b", "leaf"] {
-            let original = base.get_table_impl(&name(key)).unwrap();
-            let changed = result.get_table_impl(&name(key)).unwrap();
-            let unchanged = rejected.get_table_impl(&name(key)).unwrap();
+            let original = base.catalog().get_table_impl(&name(key)).unwrap();
+            let changed = result.as_catalog().get_table_impl(&name(key)).unwrap();
+            let unchanged = rejected.as_catalog().get_table_impl(&name(key)).unwrap();
             assert_eq!(original.id(), unchanged.id());
             assert_eq!(
                 unchanged.alter_statements().len(),
@@ -983,18 +979,18 @@ mod constraint_rename_tests {
             assert_eq!(unchanged.constraint("occupied").is_some(), key == "leaf");
             let owner = DependencyIdentity::Table(original.id());
             assert_eq!(
-                rejected.inheritance_children(&owner),
-                base.inheritance_children(&owner)
+                rejected.as_catalog().inheritance_children(&owner),
+                base.catalog().inheritance_children(&owner)
             );
             for local in ["ck", "occupied"] {
                 let member = DependencyIdentity::Constraint(original.id(), local.into());
                 assert_eq!(
-                    rejected.dependency_targets(&member),
-                    base.dependency_targets(&member)
+                    rejected.as_catalog().dependency_targets(&member),
+                    base.catalog().dependency_targets(&member)
                 );
                 assert_eq!(
-                    rejected.direct_dependents(&member),
-                    base.direct_dependents(&member)
+                    rejected.as_catalog().direct_dependents(&member),
+                    base.catalog().direct_dependents(&member)
                 );
             }
             assert_eq!(original.id(), changed.id());
@@ -1019,8 +1015,8 @@ mod constraint_rename_tests {
         .freeze();
         let rejected = test_helpers::apply(test_helpers::schema_creation_child(base.clone()), sql)?;
         assert!(!rejected.problems().is_empty());
-        let original = base.get_table_impl(&name("root")).unwrap();
-        let root = rejected.get_table_impl(&name("root")).unwrap();
+        let original = base.catalog().get_table_impl(&name("root")).unwrap();
+        let root = rejected.as_catalog().get_table_impl(&name("root")).unwrap();
         assert_eq!(original.id(), root.id());
         assert!(root.constraint("ck").is_some());
         assert!(root.constraint("fresh").is_none());
@@ -1031,17 +1027,20 @@ mod constraint_rename_tests {
         );
         let key = DependencyIdentity::Constraint(root.id(), "ck".into());
         assert_eq!(
-            rejected.dependency_targets(&key),
-            base.dependency_targets(&key)
+            rejected.as_catalog().dependency_targets(&key),
+            base.catalog().dependency_targets(&key)
         );
         let changed = test_helpers::apply(
             test_helpers::schema_creation_child(base.clone()),
             "ALTER TABLE root RENAME CONSTRAINT ck TO fresh",
         )?;
         for relation in ["branch", "leaf"] {
-            let parent = base.foreign_table(&name(relation)).unwrap();
-            let unchanged = rejected.foreign_table(&name(relation)).unwrap();
-            let updated = changed.foreign_table(&name(relation)).unwrap();
+            let parent = base.catalog().foreign_table(&name(relation)).unwrap();
+            let unchanged = rejected
+                .as_catalog()
+                .foreign_table(&name(relation))
+                .unwrap();
+            let updated = changed.as_catalog().foreign_table(&name(relation)).unwrap();
             assert_eq!(unchanged.id(), parent.id());
             assert!(parent.check(&"ck".into()).is_some());
             assert!(unchanged.check(&"ck".into()).is_some());

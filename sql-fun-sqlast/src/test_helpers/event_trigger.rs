@@ -2,15 +2,14 @@
 
 use crate::{
     ast::ObjectKind,
-    context::ParseContext,
-    names::{FullName, SchemaName},
+    names::FullName,
     sem::{FunctionOverloadCollection, OverloadVariant, OwnershipIdentity, TypeReference},
-    test_helpers::TestParseContext,
+    test_helpers::{TestParseContext, set_search_path as configure_search_path},
 };
 
 pub(crate) fn catalog(version: &str) -> (TestParseContext, OwnershipIdentity) {
     let mut context = TestParseContext::default().with_postgres_version(version);
-    context.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut context, &["public"]);
     let callback = FullName::with_schema("public", "callback");
     let result =
         TypeReference::from_full_name(FullName::with_schema("pg_catalog", "event_trigger"));

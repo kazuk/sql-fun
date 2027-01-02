@@ -592,8 +592,18 @@ mod application_tests {
         }
         let frozen = context.freeze();
         let layer = schema_layer(std::path::Path::new("later.sql"), &frozen);
-        assert!(layer.has_bound_cast(&source, &target));
-        assert!(!layer.has_bound_cast(&target, &source));
+        let bound_source = source.bind_if_known(&layer);
+        let bound_target = target.bind_if_known(&layer);
+        assert!(
+            layer
+                .as_catalog()
+                .has_declared_cast(&bound_source, &bound_target)
+        );
+        assert!(
+            !layer
+                .as_catalog()
+                .has_declared_cast(&bound_target, &bound_source)
+        );
         let cast = layer
             .get_explicit_cast(&source, &target)
             .expect("published cast");

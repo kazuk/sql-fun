@@ -1,12 +1,6 @@
-use crate::{
-    context::{ParseContext as _, SchemaFileContext},
-    names::SchemaName,
-};
+use crate::{context::ParseContext, names::SchemaName};
 
-pub(crate) fn set_search_path(context: &mut SchemaFileContext, path: &[&str]) {
-    let mut schemas = Vec::new();
-    for schema in path {
-        schemas.push(SchemaName::from(schema));
-    }
+pub(crate) fn set_search_path(context: &mut impl ParseContext, path: &[&str]) {
+    let schemas: Vec<_> = path.iter().map(|name| SchemaName::from(name)).collect();
     context.set_search_path(&schemas);
 }

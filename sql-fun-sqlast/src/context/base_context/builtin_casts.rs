@@ -103,6 +103,10 @@ mod test_load {
 }
 
 impl CastInfoRead for BaseContextBaseContext {
+    fn local_cast_is_removed(&self, _source: &TypeReference, _target: &TypeReference) -> bool {
+        false
+    }
+
     fn cast_catalog_layer(&self) -> CastCatalogLayer<'_> {
         CastCatalogLayer::Builtin
     }
@@ -207,7 +211,7 @@ mod test_implicit_array_cast_nullability {
             std::path::Path::new("implicit-array.sql"),
             &FrozenBaseContext::from(catalog),
             options.get_args(),
-            options.metadata(),
+            options.as_catalog().metadata(),
         );
         let conversion = context
             .get_implicit_cast(&source_array, &target_array)

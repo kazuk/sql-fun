@@ -1,3 +1,4 @@
+use crate::context::{CatalogLayerAccess, RuleBinding, RuleId};
 use std::sync::Arc;
 
 use crate::{
@@ -37,10 +38,26 @@ impl CatalogDependent for DependentRule {
 /// Read named rules through context layers without falling through tombstones.
 /// Rules belonging to a relation can be retrieved through the dependency graph.
 pub trait RuleInfoRead {
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn rule_binding_entry(
+        &self,
+        access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<Option<&RuleBinding>>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn rule_key(&self, access: CatalogLayerAccess, id: RuleId) -> Option<&String>;
+
     /// Look up an exact identity, stopping at a cancellation in any layer.
-    fn rule(&self, _identity: &RuleIdentity) -> Option<&Rule> {
-        None
-    }
+    fn rule(&self, _identity: &RuleIdentity) -> Option<&Rule>;
 }
 
 /// Registration and removal operations selected by rule DDL.

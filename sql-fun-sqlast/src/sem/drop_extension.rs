@@ -124,6 +124,7 @@ impl DropExtension {
 
 #[cfg(test)]
 mod catalog_tests {
+    use crate::context::ExtensionInfoWrite;
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -132,7 +133,7 @@ mod catalog_tests {
     use crate::{
         ast::{Dialect, ObjectKind, StatementNode},
         context::{
-            BaseParseContext, ExtensionInfoRead, ParseContext, SchemaFileContext, TypeInfoRead,
+            ParseContext, SchemaFileContext,
             dependency::{
                 CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
                 DependencyRemovalSource,
@@ -157,10 +158,22 @@ mod catalog_tests {
         let parent = parent.freeze();
         let name = FullName::with_schema("public", "payload");
         let member = OwnershipIdentity::named(ObjectKind::DOMAIN, &name);
-        let id = parent.type_id_impl(&name).unwrap();
+        let id = parent.catalog().type_id_impl(&name).unwrap();
         let identities = [
-            DependencyIdentity::Extension(parent.extension_definition("Base.Ext").unwrap().id()),
-            DependencyIdentity::Extension(parent.extension_definition("consumer").unwrap().id()),
+            DependencyIdentity::Extension(
+                parent
+                    .catalog()
+                    .extension_definition("Base.Ext")
+                    .unwrap()
+                    .id(),
+            ),
+            DependencyIdentity::Extension(
+                parent
+                    .catalog()
+                    .extension_definition("consumer")
+                    .unwrap()
+                    .id(),
+            ),
             DependencyIdentity::named_type(TypeReference::bound(id, false)),
         ];
 
@@ -169,23 +182,31 @@ mod catalog_tests {
             r#"DROP EXTENSION "Base.Ext", missing"#,
         )?;
         assert_eq!(rejected.problems()[0].code(), "extension_not_found");
-        assert!(rejected.extension_exists("Base.Ext"));
-        assert!(rejected.extension_exists("consumer"));
-        assert_eq!(rejected.extension_membership(&member), Some("Base.Ext"));
+        assert!(rejected.as_catalog().extension_exists("Base.Ext"));
+        assert!(rejected.as_catalog().extension_exists("consumer"));
+        assert_eq!(
+            rejected.as_catalog().extension_membership(&member),
+            Some("Base.Ext")
+        );
 
         let removed = apply(
             child(parent.clone()),
             r#"DROP EXTENSION IF EXISTS missing, "Base.Ext", consumer, "Base.Ext" RESTRICT"#,
         )?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
-        assert!(!removed.extension_exists("Base.Ext"));
-        assert!(!removed.extension_exists("consumer"));
-        assert!(removed.extension_schema("Base.Ext").is_none());
-        assert!(removed.type_id_impl(&name).is_none());
-        assert!(removed.extension_membership(&member).is_none());
+        assert!(!removed.as_catalog().extension_exists("Base.Ext"));
+        assert!(!removed.as_catalog().extension_exists("consumer"));
+        assert!(removed.as_catalog().extension_schema("Base.Ext").is_none());
+        assert!(removed.as_catalog().type_id_impl(&name).is_none());
+        assert!(removed.as_catalog().extension_membership(&member).is_none());
         for identity in &identities {
-            assert!(removed.registered_dependents(identity).is_empty());
-            assert!(removed.dependency_targets(identity).is_empty());
+            assert!(
+                removed
+                    .as_catalog()
+                    .registered_dependents(identity)
+                    .is_empty()
+            );
+            assert!(removed.as_catalog().dependency_targets(identity).is_empty());
         }
 
         let recreated = apply(
@@ -199,12 +220,20 @@ mod catalog_tests {
             "{:?}",
             recreated.problems()
         );
-        assert!(recreated.type_id_impl(&name).is_some());
-        assert!(parent.extension_exists("Base.Ext"));
-        assert!(parent.extension_exists("consumer"));
-        assert_eq!(parent.type_id_impl(&name), Some(id));
-        assert_eq!(parent.extension_membership(&member), Some("Base.Ext"));
-        assert!(!parent.registered_dependents(&identities[0]).is_empty());
+        assert!(recreated.as_catalog().type_id_impl(&name).is_some());
+        assert!(parent.catalog().extension_exists("Base.Ext"));
+        assert!(parent.catalog().extension_exists("consumer"));
+        assert_eq!(parent.catalog().type_id_impl(&name), Some(id));
+        assert_eq!(
+            parent.catalog().extension_membership(&member),
+            Some("Base.Ext")
+        );
+        assert!(
+            !parent
+                .catalog()
+                .registered_dependents(&identities[0])
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -236,7 +265,11 @@ mod catalog_tests {
         for (extension, supported) in [("first", true), ("second", false)] {
             context.register_dependency(
                 DependencyIdentity::Extension(
-                    context.extension_definition(extension).unwrap().id(),
+                    context
+                        .as_catalog()
+                        .extension_definition(extension)
+                        .unwrap()
+                        .id(),
                 ),
                 DependencyRegistration::new(
                     DependencyIdentity::Relation(FullName::with_schema("public", extension)),
@@ -268,12 +301,17 @@ mod catalog_tests {
         assert!(context.problems().is_empty());
         assert_eq!(calls.load(Ordering::Relaxed), 0);
         for name in ["first", "second"] {
-            let identity =
-                DependencyIdentity::Extension(context.extension_definition(name).unwrap().id());
-            assert!(context.extension_exists(name));
+            let identity = DependencyIdentity::Extension(
+                context
+                    .as_catalog()
+                    .extension_definition(name)
+                    .unwrap()
+                    .id(),
+            );
+            assert!(context.as_catalog().extension_exists(name));
             assert_eq!(
-                context.registered_dependents(&identity).len(),
-                parent.registered_dependents(&identity).len(),
+                context.as_catalog().registered_dependents(&identity).len(),
+                parent.catalog().registered_dependents(&identity).len(),
             );
         }
         Ok(())

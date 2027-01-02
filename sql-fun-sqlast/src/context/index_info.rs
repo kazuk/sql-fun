@@ -1,11 +1,33 @@
 use crate::{
     catalog_objects::Index,
+    context::ObjectInfoRead,
+    error::AnalysisError,
     names::{FullName, TableName},
-    sem::{IndexId, TableId, ViewId},
+    sem::{
+        AlterIndex, CreateIndex, DropIndex, IndexId, TableId, ViewId, expand_relation_search_path,
+    },
 };
 
 /// get index definition
-pub trait IndexInfoRead {
+pub trait IndexInfoRead: ObjectInfoRead {
+    /// Look up an index, expanding unqualified names through the active search path.
+    /// Explicitly qualified names are read directly.
+    fn get_index(&self, name: &FullName) -> Option<&Index> {
+        expand_relation_search_path(self, name, |key| self.get_index_impl(key))
+    }
+
+    /// Resolve a SQLite index in SQLite index search order, independently of table lookup.
+    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName>;
+
+    /// Whether any rebuildable catalog index references this collation.
+    fn index_uses_collation(&self, collation: &FullName) -> bool;
+
+    /// Whether the index has a custom index method.
+    fn index_has_custom_method(&self, name: &FullName) -> bool;
+
+    /// Whether the index backs an index method with a B-tree.
+    fn index_is_backing_btree(&self, name: &FullName) -> bool;
+
     /// Enumerate indexes belonging to the qualified destination table.
     fn indexes_for_table(&self, table: &TableName) -> Vec<&Index> {
         self.indexes_for_relation(table.full_name())
@@ -18,14 +40,10 @@ pub trait IndexInfoRead {
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&Index>;
 
     /// Indexes bound to the exact table in this catalog lineage.
-    fn indexes_for_table_id(&self, _table: TableId) -> Vec<&Index> {
-        Vec::new()
-    }
+    fn indexes_for_table_id(&self, _table: TableId) -> Vec<&Index>;
 
     /// Indexes bound to the exact view in this catalog lineage.
-    fn indexes_for_view(&self, _view: ViewId) -> Vec<&Index> {
-        Vec::new()
-    }
+    fn indexes_for_view(&self, _view: ViewId) -> Vec<&Index>;
 
     /// Find the effective index owned by this exact table constraint.
     fn index_for_constraint(&self, table: &FullName, constraint: &str) -> Option<&Index> {
@@ -35,14 +53,10 @@ pub trait IndexInfoRead {
     }
 
     /// Resolve an index ID to its visible qualified catalog key.
-    fn index_name_by_id(&self, _id: IndexId) -> Option<&FullName> {
-        None
-    }
+    fn index_name_by_id(&self, _id: IndexId) -> Option<&FullName>;
 
     /// Find the effective definition of this exact declaration.
-    fn get_index_by_id(&self, _id: IndexId) -> Option<&Index> {
-        None
-    }
+    fn get_index_by_id(&self, _id: IndexId) -> Option<&Index>;
 
     /// Read an index by its exact qualified identity, without search-path expansion.
     fn get_index_impl(&self, index_name: &FullName) -> Option<&Index>;
@@ -103,4 +117,14 @@ mod tests {
         );
         Ok(())
     }
+}
+
+/// Apply validated changes to this catalog component.
+pub trait IndexInfoWrite: Sized {
+    /// Apply a validated PostgreSQL DROP INDEX statement.
+    fn apply_drop_index(self, statement: &DropIndex) -> Result<Self, AnalysisError>;
+    /// Publish the recorded atomic ALTER INDEX replacement; rejected or skipped statements do nothing.
+    fn apply_alter_index(self, index: &AlterIndex) -> Result<Self, AnalysisError>;
+    /// apply `create index` statement to current schema
+    fn apply_create_index(self, create_index: &CreateIndex) -> Result<Self, AnalysisError>;
 }

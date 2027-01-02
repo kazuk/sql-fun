@@ -6,7 +6,7 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
+    context::ParseContext,
     sem::{PgBuiltInType, TypeReference},
 };
 use std::collections::BTreeMap;
@@ -63,6 +63,7 @@ fn condition_parameters_preserve_result_selection(
     assert!(
         analyzed
             .context()
+            .as_catalog()
             .same_catalog_type(column.col_type().as_ref().unwrap(), &expected)
     );
     assert_eq!(column.is_not_null(), &not_null);
@@ -72,11 +73,13 @@ fn condition_parameters_preserve_result_selection(
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(&arm.result().get_type().unwrap(), &expected)
         );
         assert!(
             analyzed
                 .context()
+                .as_catalog()
                 .same_catalog_type(&arm.condition().get_type().unwrap(), &PgBuiltInType::bool())
         );
     }

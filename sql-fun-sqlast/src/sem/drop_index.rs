@@ -217,14 +217,14 @@ impl DropIndex {
 mod tests {
     use crate::{
         ast::{Dialect, StatementNode},
-        context::{
-            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
-        },
-        names::{FullName, SchemaName},
+        context::{IndexInfoWrite, ParseContext, dependency::DependencyIdentity},
+        names::FullName,
         sem::{DropIndex, ReplicaIdentity},
         test_helpers,
-        test_helpers::{apply, postgres, schema_creation_child as child},
+        test_helpers::{
+            apply, postgres, schema_creation_child as child,
+            set_search_path as configure_search_path,
+        },
     };
 
     #[test]
@@ -235,12 +235,12 @@ mod tests {
              CREATE TABLE later.t(k integer);
              CREATE INDEX ix ON later.t(k);",
         )?;
-        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("later")]);
+        configure_search_path(&mut context, &["public", "later"]);
         let rejected = apply(context, "DROP INDEX IF EXISTS ix")?;
         let name = FullName::with_schema("later", "ix");
-        assert!(rejected.get_index_impl(&name).is_some());
+        assert!(rejected.as_catalog().get_index_impl(&name).is_some());
         let removed = apply(rejected, "DROP INDEX later.ix")?;
-        assert!(removed.get_index_impl(&name).is_none());
+        assert!(removed.as_catalog().get_index_impl(&name).is_none());
         Ok(())
     }
 
@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(targets[1].id(), Some(id));
         assert!(targets[2].problem().is_some());
         let context = context.apply_drop_index(&drop)?;
-        assert!(context.get_index_by_id(id).is_some());
+        assert!(context.as_catalog().get_index_by_id(id).is_some());
         Ok(())
     }
 
@@ -279,31 +279,43 @@ mod tests {
         .freeze();
         let table = FullName::with_schema("public", "t");
         let name = FullName::with_schema("public", "ix");
-        let id = parent.get_index_impl(&name).unwrap().id();
+        let id = parent.catalog().get_index_impl(&name).unwrap().id();
         let removed = apply(
             child(parent.clone()),
             "DROP INDEX IF EXISTS absent, ix, public.ix",
         )?;
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
-        assert!(removed.get_index_impl(&name).is_none());
-        assert!(removed.get_index_by_id(id).is_none());
-        assert_eq!(removed.indexes_for_relation(&table).len(), 1);
+        assert!(removed.as_catalog().get_index_impl(&name).is_none());
+        assert!(removed.as_catalog().get_index_by_id(id).is_none());
+        assert_eq!(removed.as_catalog().indexes_for_relation(&table).len(), 1);
         assert!(
             removed
+                .as_catalog()
                 .dependency_targets(&DependencyIdentity::Index(id))
                 .is_empty()
         );
         let recreated = apply(removed, "CREATE UNIQUE INDEX ix ON t(k)")?;
-        assert_ne!(recreated.get_index_impl(&name).unwrap().id(), id);
+        assert_ne!(
+            recreated.as_catalog().get_index_impl(&name).unwrap().id(),
+            id
+        );
         assert_eq!(
-            recreated.get_table_impl(&table).unwrap().replica_identity(),
+            recreated
+                .as_catalog()
+                .get_table_impl(&table)
+                .unwrap()
+                .replica_identity(),
             &ReplicaIdentity::using_index(None)
         );
         assert_eq!(
-            parent.get_table_impl(&table).unwrap().replica_identity(),
+            parent
+                .catalog()
+                .get_table_impl(&table)
+                .unwrap()
+                .replica_identity(),
             &ReplicaIdentity::using_index(Some(&name))
         );
-        assert_eq!(parent.indexes_for_relation(&table).len(), 2);
+        assert_eq!(parent.catalog().indexes_for_relation(&table).len(), 2);
         Ok(())
     }
 
@@ -319,11 +331,13 @@ mod tests {
         let rejected = apply(child(parent.clone()), "DROP INDEX spare, renamed RESTRICT")?;
         assert!(
             rejected
+                .as_catalog()
                 .get_index_impl(&FullName::with_schema("public", "spare"))
                 .is_some()
         );
         assert!(
             rejected
+                .as_catalog()
                 .get_table_impl(&table)
                 .unwrap()
                 .constraint("fk")
@@ -333,6 +347,7 @@ mod tests {
         assert!(removed.problems().is_empty(), "{:?}", removed.problems());
         assert!(
             removed
+                .as_catalog()
                 .get_table_impl(&table)
                 .unwrap()
                 .constraint("fk")
@@ -340,6 +355,7 @@ mod tests {
         );
         assert!(
             removed
+                .as_catalog()
                 .indexes_for_relation(&FullName::with_schema("public", "p"))
                 .is_empty()
         );

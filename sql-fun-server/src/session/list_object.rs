@@ -14,7 +14,7 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    context::{BaseParseContext, CastInfoRead, FrozenBaseContext, NamedCatalogKind},
+    context::{BaseParseContext, FrozenBaseContext, NamedCatalogKind},
     names::{FullName, SchemaName},
     sem::{FunctionParam, Kind, TypeReference},
 };
@@ -28,7 +28,7 @@ impl Session<'_, '_> {
             .context(args.context_handle())
             .ok_or(SqlFunServerApiError::InvalidContextHandle)?;
         let catalog = schema.base_context();
-        let dialect = match catalog.get_args().sql_dialect(catalog.metadata()) {
+        let dialect = match catalog.get_args().sql_dialect(catalog.catalog().metadata()) {
             Ok(::sql_fun_core::SqlDialect::PostgreSQL) => Dialect::postgres(),
             #[cfg(feature = "sqlite")]
             Ok(::sql_fun_core::SqlDialect::SQLite) => Dialect::sqlite(),
@@ -130,7 +130,7 @@ fn named_summaries(
             ));
         }
     };
-    catalog.local_named_objects(&mut visit);
+    catalog.catalog().local_named_objects(&mut visit);
     catalog.visit_local_access_methods(&mut |definition| {
         visit(
             NamedCatalogKind::AccessMethod,
@@ -389,7 +389,7 @@ fn routine_summaries(
     dialect: Dialect,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
-    catalog.local_routines(&mut |name, definition| {
+    catalog.catalog().local_routines(&mut |name, definition| {
         let kind = if definition.is_procedure() {
             ListObjectKind::Procedure
         } else if definition.is_aggregate() {
@@ -511,7 +511,7 @@ fn operator_summaries(
     args: &ListObjectArgs,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
-    catalog.local_operators(&mut |name, left, right| {
+    catalog.catalog().local_operators(&mut |name, left, right| {
         if selected(args, ListObjectKind::Operator, name) {
             let qualified_name = operator_name(name);
             let left = resource_type(left, catalog);
@@ -533,14 +533,14 @@ fn cast_summaries(
     args: &ListObjectArgs,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
-    for source in catalog.local_cast_sources() {
+    for source in catalog.catalog().local_cast_sources() {
         let Some(name) = catalog.type_reference_name(&source) else {
             continue;
         };
         if !selected(args, ListObjectKind::Cast, name) {
             continue;
         }
-        for target in catalog.local_cast_targets(&source) {
+        for target in catalog.catalog().local_cast_targets(&source) {
             let source_key = resource_type(Some(&source), catalog);
             let target_key = resource_type(Some(&target), catalog);
             summaries.push((

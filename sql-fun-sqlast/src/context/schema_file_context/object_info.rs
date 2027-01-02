@@ -1,3 +1,4 @@
+use crate::context::{CatalogLayerAccess, CatalogMetadataRead, ExtensionBinding, NamedCatalogKind};
 use std::sync::Arc;
 
 use crate::{
@@ -5,10 +6,10 @@ use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{Index, Sequence, Table, Type, View},
     context::{
-        AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, EventTriggerInfoRead,
-        ExtensionDefinition, ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
-        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TypeInfoRead, ViewInfoRead,
+        AccessMethodInfoRead, ConflictInfoRead, EventTriggerInfoRead, ExtensionDefinition,
+        ExtensionId, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead,
+        TableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
+        TextSearchParserInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -40,6 +41,44 @@ use crate::{
 };
 
 impl ObjectInfoRead for SchemaCatalog {
+    #[cfg(not(test))]
+    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        self.visit_local_names(visit);
+        self.collations
+            .visit_local(&mut |name| visit(NamedCatalogKind::Collation, name));
+        self.conversions
+            .visit_local(&mut |name| visit(NamedCatalogKind::Conversion, name));
+        self.text_search_templates.visit_local(&mut |template| {
+            visit(NamedCatalogKind::TextSearchTemplate, template.name())
+        });
+        self.text_search_parsers
+            .visit_local(&mut |parser| visit(NamedCatalogKind::TextSearchParser, parser.name()));
+        self.text_search_configurations
+            .visit_local(&mut |name| visit(NamedCatalogKind::TextSearchConfiguration, name));
+        self.foreign_data_wrappers.list(visit);
+        self.operator_classes.list(visit);
+        self.types.visit_listed_types(visit);
+    }
+
+    #[cfg(test)]
+    fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        panic!("This API is for external use only");
+    }
+
+    fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
+        let identity = name.sqlite_identity();
+        if self.renamed_relations.contains(&identity) {
+            return None;
+        }
+        if let Some(name) = self.tables.sqlite_name(&identity) {
+            Some(name)
+        } else if self.views.get(&identity).is_some() {
+            Some(identity)
+        } else {
+            self.base.sqlite_relation_identity(name)
+        }
+    }
+
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
         let name = self.relation_identity(name);
         if self.renamed_relations.contains(&name) {
@@ -54,6 +93,18 @@ impl ObjectInfoRead for SchemaCatalog {
     }
 }
 impl ExtensionInfoRead for SchemaCatalog {
+    fn extension_binding(
+        &self,
+        _access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&ExtensionBinding> {
+        self.extensions.extension_binding(key)
+    }
+
+    fn extension_key(&self, _access: CatalogLayerAccess, id: ExtensionId) -> Option<&String> {
+        self.extensions.extension_key(id)
+    }
+
     fn active_extension_id(&self) -> Option<ExtensionId> {
         None
     }
@@ -216,7 +267,10 @@ impl SchemaCatalog {
 #[cfg(test)]
 mod test_sqlite_view_storage {
     use crate::{
-        context::{BaseParseContext, TableInfoRead, ViewInfoRead, dependency::DependencyIdentity},
+        context::{
+            TableInfoRead, ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
+        },
         names::FullName,
         test_helpers::{sqlite, sqlite_schema},
     };
@@ -584,6 +638,7 @@ impl SchemaFileContext {
 
 #[cfg(test)]
 mod test_extension_membership_history {
+    use crate::context::ExtensionInfoWrite;
     use std::path::Path;
 
     use crate::{

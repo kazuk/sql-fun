@@ -1,13 +1,13 @@
 use crate::{
     context::{ParseContext, SchemaFileContext},
-    names::{FullName, SchemaName},
+    names::FullName,
     sem::{PgBuiltInType, TypeReference},
-    test_helpers::{TestParseContext, schema_creation},
+    test_helpers::{TestParseContext, schema_creation, set_search_path as configure_search_path},
 };
 
 pub(crate) fn context() -> SchemaFileContext {
     let mut base = TestParseContext::default();
-    base.set_search_path(&[SchemaName::from("public")]);
+    configure_search_path(&mut base, &["public"]);
     for ty in [
         PgBuiltInType::int4(),
         PgBuiltInType::bool(),

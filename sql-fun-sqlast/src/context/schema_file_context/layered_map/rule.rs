@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Rule,
     context::{
-        FrozenBaseContext,
+        CatalogLayerAccess, FrozenBaseContext, RuleInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError, field, full_name,
         },
@@ -15,13 +15,13 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-struct RuleBinding {
+pub struct RuleBinding {
     id: RuleId,
     definition: Rule,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct RuleId(u64);
+pub struct RuleId(u64);
 
 impl RuleId {
     fn allocate() -> Self {
@@ -99,13 +99,8 @@ mod key_tests {
 impl Definition<String> for RuleBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.rules()?.0.get(key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.rules()?.0.deleted(key)
+        base.rule_binding_entry(CatalogLayerAccess(()), key)
+            .flatten()
     }
 }
 
@@ -115,7 +110,7 @@ impl IdentifiedDefinition<String> for RuleBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.rules()?.0.by_id(id)?.0)
+        base.rule_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -127,8 +122,7 @@ impl RuleCatalog {
         Self(LayeredCatalogMap::new(base))
     }
     pub(crate) fn entry(&self, identity: &RuleIdentity) -> Option<Option<&Rule>> {
-        self.0
-            .effective_entry(&storage_key(identity), |base| Some(&base.rules()?.0))
+        self.rule_binding_entry(&storage_key(identity))
             .map(|slot| slot.map(|binding| &binding.definition))
     }
     pub(crate) fn store(&mut self, identity: RuleIdentity, definition: &Rule) {
@@ -148,7 +142,7 @@ impl RuleCatalog {
             self.0.mask(&key);
         }
     }
-    pub(in crate::context) fn visit_local(&self, mut visit: impl FnMut(&RuleIdentity)) {
+    pub(crate) fn visit_local(&self, mut visit: impl FnMut(&RuleIdentity)) {
         for (_, slot) in self.0.slots.iter() {
             if let Some(binding) = slot.live() {
                 visit(binding.definition.identity());
@@ -158,12 +152,20 @@ impl RuleCatalog {
 }
 #[cfg(test)]
 mod catalog_tests {
+    use crate::context::{CatalogLayerAccess, FrozenBaseContext};
+    fn checked_id(catalog: &FrozenBaseContext, identity: &RuleIdentity) -> RuleId {
+        catalog
+            .rule_binding_entry(CatalogLayerAccess(()), &storage_key(identity))
+            .flatten()
+            .unwrap()
+            .id
+    }
+
     use crate::{
         StringSpan,
         context::{
-            BaseParseContext, MutSourcePathWithSpan, ParseContext, RuleInfoRead, RuleInfoWrite,
-            TableInfoRead,
-            dependency::{DependencyIdentity, DependencyKind},
+            MutSourcePathWithSpan, ParseContext, RuleInfoRead, RuleInfoWrite, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead, DependencyKind},
             schema_file_context::layered_map::rule::{RuleCatalog, RuleId, storage_key},
         },
         sem::{RuleIdentity, SourcePathWithSpan},
@@ -215,7 +217,7 @@ mod catalog_tests {
         let key = installed.identity();
         let root = root.register_rule(definition)?;
         let snapshot = root.clone().freeze();
-        let id = snapshot.rules().unwrap().checked_id(key);
+        let id = checked_id(&snapshot, key);
         let cancelled = root.clone().cancel_rule(key)?.freeze();
         assert!(matches!(
             child(cancelled).inner.catalog.rules.entry(key),
@@ -224,13 +226,15 @@ mod catalog_tests {
         let inherited = child(root.freeze());
         assert_eq!(inherited.inner.catalog.rules.checked_id(key), id);
         let masked = child(inherited.cancel_rule(key)?.freeze()).freeze();
-        let catalog = masked.rules().unwrap();
-        assert!(matches!(catalog.entry(key), Some(None)));
-        assert!(catalog.0.by_id(id).is_none());
+        assert!(matches!(
+            masked.rule_binding_entry(CatalogLayerAccess(()), &storage_key(key)),
+            Some(None)
+        ));
+        assert!(masked.rule_key(CatalogLayerAccess(()), id).is_none());
         let recreated = child(masked).register_rule(definition)?.freeze();
-        assert_ne!(recreated.rules().unwrap().checked_id(key), id);
+        assert_ne!(checked_id(&recreated, key), id);
         assert!(recreated.rule(key).is_some());
-        assert_eq!(snapshot.rules().unwrap().checked_id(key), id);
+        assert_eq!(checked_id(&snapshot, key), id);
         assert!(snapshot.rule(key).is_some());
         Ok(())
     }
@@ -246,13 +250,13 @@ mod catalog_tests {
         .freeze();
         let owner = name("owner_table");
         let key = RuleIdentity::new(&owner, "audit").bind_in_catalog(&parent);
-        let id = parent.rules().unwrap().checked_id(&key);
+        let id = checked_id(&parent, &key);
         let updated = apply(
             child(parent.clone()),
             "CREATE OR REPLACE RULE audit AS ON UPDATE TO owner_table DO SELECT i FROM t",
         )?
         .freeze();
-        assert_eq!(updated.rules().unwrap().checked_id(&key), id);
+        assert_eq!(checked_id(&updated, &key), id);
         let rule = DependencyIdentity::Rule(Arc::new(key.clone()));
         let [old, new] = ["s", "t"].map(|table| {
             DependencyIdentity::TableColumn(
@@ -295,7 +299,7 @@ mod catalog_tests {
         .freeze();
         let named = RuleIdentity::new(&name("t"), "audit");
         let bound = named.clone().bind_in_catalog(&parent);
-        let id = parent.rules().unwrap().checked_id(&bound);
+        let id = checked_id(&parent, &bound);
         let edge = DependencyIdentity::Rule(Arc::new(bound.clone()));
         assert!(!parent.dependency_targets(&edge).is_empty());
         let rejected = apply(
@@ -311,7 +315,7 @@ mod catalog_tests {
             test_helpers::rule_identities(&rejected, &name("t")),
             vec![bound.clone()]
         );
-        assert_eq!(rejected.freeze().rules().unwrap().checked_id(&bound), id);
+        assert_eq!(checked_id(&rejected.freeze(), &bound), id);
         let mut layer = child(parent.clone());
         let unbound = parent.rule(&bound).unwrap().for_registration(named.clone());
         layer.store_rule(&bound, Some(&unbound));
@@ -322,7 +326,7 @@ mod catalog_tests {
             "ALTER TABLE t RENAME COLUMN i TO j",
             "ALTER TABLE t RENAME TO renamed",
         ] {
-            assert_eq!(current.rules().unwrap().checked_id(&bound), id);
+            assert_eq!(checked_id(&current, &bound), id);
             let updated = apply(child(current), sql)?;
             assert!(updated.problems().is_empty(), "{:?}", updated.problems());
             assert_eq!(
@@ -331,7 +335,7 @@ mod catalog_tests {
             );
             current = updated.freeze();
         }
-        assert_eq!(current.rules().unwrap().checked_id(&bound), id);
+        assert_eq!(checked_id(&current, &bound), id);
         assert!(current.rule(&named).is_none());
         assert_eq!(
             test_helpers::rule_identities(
@@ -345,8 +349,8 @@ mod catalog_tests {
             "DROP RULE audit ON renamed; CREATE RULE audit AS ON UPDATE TO renamed DO NOTHING",
         )?
         .freeze();
-        assert_ne!(recreated.rules().unwrap().checked_id(&bound), id);
-        assert_eq!(parent.rules().unwrap().checked_id(&bound), id);
+        assert_ne!(checked_id(&recreated, &bound), id);
+        assert_eq!(checked_id(&parent, &bound), id);
         Ok(())
     }
 
@@ -360,13 +364,13 @@ mod catalog_tests {
         ])?
         .freeze();
         let identity = RuleIdentity::new(&name("v"), "_RETURN").bind_in_catalog(&parent);
-        let id = parent.rules().unwrap().checked_id(&identity);
+        let id = checked_id(&parent, &identity);
         let updated = apply(
             child(parent.clone()),
             "CREATE OR REPLACE VIEW v AS SELECT i FROM t",
         )?
         .freeze();
-        assert_eq!(updated.rules().unwrap().checked_id(&identity), id);
+        assert_eq!(checked_id(&updated, &identity), id);
         let edge = DependencyIdentity::Rule(Arc::new(identity.clone()));
         let owner = DependencyIdentity::View(identity.view_id().unwrap());
         let internal = parent.direct_dependencies(&edge);
@@ -403,13 +407,18 @@ mod catalog_tests {
         ])?
         .freeze();
         let identity = RuleIdentity::new(&name("t"), "audit").bind_in_catalog(&parent);
-        let id = parent.rules().unwrap().checked_id(&identity);
+        let id = checked_id(&parent, &identity);
         let mut layer = child(parent.clone());
         let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(17, sql.len()));
         layer.set_source_path_with_span(&source);
-        let next = child(apply(layer, sql)?.freeze()).freeze();
-        next.rules().unwrap().assert_deleted(&identity, id, &source);
-        assert_eq!(parent.rules().unwrap().checked_id(&identity), id);
+        let dropped = apply(layer, sql)?;
+        dropped
+            .catalog()
+            .rules
+            .assert_deleted(&identity, id, &source);
+        let next = child(dropped.freeze());
+        assert!(next.rule(&identity).is_none());
+        assert_eq!(checked_id(&parent, &identity), id);
         Ok(())
     }
 }
@@ -466,10 +475,19 @@ impl RuleUpdates {
 
 #[cfg(test)]
 mod update_tests {
+    use crate::context::{CatalogLayerAccess, FrozenBaseContext, RuleId};
+    fn checked_id(catalog: &FrozenBaseContext, identity: &RuleIdentity) -> RuleId {
+        catalog
+            .rule_binding_entry(CatalogLayerAccess(()), &storage_key(identity))
+            .flatten()
+            .unwrap()
+            .id
+    }
+
     use crate::{
         context::{
-            BaseParseContext, ParseContext, RuleInfoRead,
-            dependency::DependencyIdentity,
+            ParseContext, RuleInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
             schema_file_context::layered_map::rule::{RuleUpdates, storage_key},
         },
         sem::RuleIdentity,
@@ -518,12 +536,26 @@ mod update_tests {
         let mut accepted = RuleUpdates::default();
         accepted.prepare(catalog, &a, first)?;
         accepted.commit(&mut layer.inner.catalog.rules);
+        assert!(layer.catalog().rules.0.deleted(&storage_key(&a)).is_none());
         let next = child(layer.freeze()).freeze();
-        let moved = next.rules().unwrap();
-        assert!(matches!(moved.entry(&a), Some(None)));
-        assert!(moved.0.deleted(&storage_key(&a)).is_none());
-        assert_eq!(moved.checked_id(&c), id);
-        assert_eq!(parent.rules().unwrap().checked_id(&a), id);
+        assert!(matches!(
+            next.rule_binding_entry(CatalogLayerAccess(()), &storage_key(&a)),
+            Some(None)
+        ));
+        assert_eq!(checked_id(&next, &c), id);
+        assert_eq!(checked_id(&parent, &a), id);
         Ok(())
+    }
+}
+
+impl RuleCatalog {
+    pub(crate) fn rule_binding_entry(&self, key: &String) -> Option<Option<&RuleBinding>> {
+        self.0.effective_entry(key, |base, key| {
+            base.rule_binding_entry(CatalogLayerAccess(()), key)
+        })
+    }
+
+    pub(crate) fn rule_key(&self, id: RuleId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

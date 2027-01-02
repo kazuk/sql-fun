@@ -71,8 +71,9 @@ mod test_collation_removal {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext,
-            TableInfoRead, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+            ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext, SearchPathWrite,
+            TableInfoRead, TypeInfoRead, ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, FullName, SchemaName},
         sem::OwnershipIdentity,

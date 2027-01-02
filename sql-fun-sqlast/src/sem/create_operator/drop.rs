@@ -263,11 +263,13 @@ impl DropOperator {
 
 #[cfg(test)]
 mod tests {
-    use crate::{sem::OperatorKind, test_helpers};
+    use crate::{
+        sem::OperatorKind, test_helpers, test_helpers::set_search_path as configure_search_path,
+    };
     use std::path::Path;
 
     use crate::{
-        context::{MutSourcePathWithSpan, OperatorInfoRead, ParseContext},
+        context::{MutSourcePathWithSpan, ParseContext},
         names::{FullName, OperatorName, SchemaName},
         sem::{SemAst, create_operator::builtin},
         test_helpers::{TestParseContext, apply_ownership_sql, schema_layer, source_span},
@@ -275,10 +277,7 @@ mod tests {
 
     #[test]
     fn grouped_drop_removes_defaults_and_rules_without_their_owners() -> testresult::TestResult {
-        use crate::{
-            context::{RuleInfoRead, TableInfoRead, ViewInfoRead},
-            test_helpers,
-        };
+        use crate::test_helpers;
 
         let parent = test_helpers::postgres(
             "CREATE FUNCTION op(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
@@ -311,12 +310,12 @@ mod tests {
             "DROP OPERATOR ## (integer, integer), %% (integer, integer) CASCADE;",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
-        let retained = child.get_table_impl(&table).unwrap();
+        let retained = child.as_catalog().get_table_impl(&table).unwrap();
         assert_eq!(test_helpers::rule_identities(&child, &table).len(), 1);
         assert_eq!(retained.table_check_expressions().count(), 0);
-        let original = parent.get_table_impl(&table).unwrap();
+        let original = parent.catalog().get_table_impl(&table).unwrap();
         assert_eq!(original.table_check_expressions().count(), 1);
-        let retained_view = child.get_view_impl(&view).unwrap();
+        let retained_view = child.as_catalog().get_view_impl(&view).unwrap();
         assert!(!retained_view.is_materialized());
         assert!(matches!(retained_view.column_defaults(), [(column, _)] if column.as_str() == "y"));
         for rule in rules {
@@ -325,21 +324,27 @@ mod tests {
                 test_helpers::rule_identities(&child, &table).contains(&rule),
                 survives
             );
-            assert_eq!(child.rule(&rule).is_some(), survives);
-            assert!(parent.rule(&rule).is_some());
-            assert!(rejected.context().rule(&rule).is_some());
+            assert_eq!(child.as_catalog().rule(&rule).is_some(), survives);
+            assert!(parent.catalog().rule(&rule).is_some());
+            assert!(rejected.context().as_catalog().rule(&rule).is_some());
         }
         for name in ["%%", "##"] {
             let name = OperatorName::from_parts(Some("public"), name);
             assert!(
                 rejected
                     .context()
+                    .as_catalog()
                     .get_operator_op(&name, OperatorKind::Binary)
                     .is_some()
             );
-            assert!(child.get_operator_op(&name, OperatorKind::Binary).is_none());
+            assert!(
+                child
+                    .as_catalog()
+                    .get_operator_op(&name, OperatorKind::Binary)
+                    .is_none()
+            );
         }
-        let original_view = parent.get_view_impl(&view).unwrap();
+        let original_view = parent.catalog().get_view_impl(&view).unwrap();
         assert!(!original_view.is_materialized());
         assert_eq!(original_view.column_defaults().len(), 2);
         Ok(())
@@ -349,7 +354,6 @@ mod tests {
     fn class_dependency_blocks_restrict_and_cascades_from_a_child_layer() -> testresult::TestResult
     {
         use crate::{
-            context::{ConflictInfoRead, IndexInfoRead, OperatorFamilyInfoRead, TableInfoRead},
             sem::{OperatorFamilyKey, PgBuiltInType},
             test_helpers::Masters,
         };
@@ -358,7 +362,7 @@ mod tests {
         builtin.setup_type(PgBuiltInType::int4());
         builtin.setup_type(PgBuiltInType::bool());
         let mut context = test_helpers::schema_creation_child(builtin.freeze());
-        context.set_search_path(&[SchemaName::from("public")]);
+        configure_search_path(&mut context, &["public"]);
         let parent = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
@@ -382,20 +386,50 @@ mod tests {
             "DROP OPERATOR %% (integer, integer) RESTRICT",
         )?;
         assert!(matches!(restricted.ast(), SemAst::DropOperator(drop) if !drop.valid()));
-        assert!(restricted.context().get_index_impl(&index).is_some());
+        assert!(
+            restricted
+                .context()
+                .as_catalog()
+                .get_index_impl(&index)
+                .is_some()
+        );
         let dropped = apply_ownership_sql(
             schema_layer(Path::new("cascade.sql"), &parent),
             "DROP OPERATOR %% (integer, integer) CASCADE",
         )?;
         assert!(matches!(dropped.ast(), SemAst::DropOperator(drop) if drop.applicable()));
         let child = dropped.into_context().freeze();
-        assert!(child.get_index_impl(&index).is_none());
-        assert!(child.get_table_impl(&table).is_some());
-        assert!(parent.get_index_impl(&index).is_some());
-        assert!(child.operator_class_definition(&class, "btree").is_none());
-        assert!(child.operator_family(&family).unwrap().member_count() == 0);
-        assert!(parent.operator_class_definition(&class, "btree").is_some());
-        assert_eq!(parent.operator_family(&family).unwrap().member_count(), 1);
+        assert!(child.catalog().get_index_impl(&index).is_none());
+        assert!(child.catalog().get_table_impl(&table).is_some());
+        assert!(parent.catalog().get_index_impl(&index).is_some());
+        assert!(
+            child
+                .catalog()
+                .operator_class_definition(&class, "btree")
+                .is_none()
+        );
+        assert!(
+            child
+                .catalog()
+                .operator_family(&family)
+                .unwrap()
+                .member_count()
+                == 0
+        );
+        assert!(
+            parent
+                .catalog()
+                .operator_class_definition(&class, "btree")
+                .is_some()
+        );
+        assert_eq!(
+            parent
+                .catalog()
+                .operator_family(&family)
+                .unwrap()
+                .member_count(),
+            1
+        );
 
         let loose =
             OperatorFamilyKey::new(FullName::with_schema("public", "loose_drop_ops"), "btree");
@@ -407,12 +441,20 @@ mod tests {
         assert!(
             automatic
                 .context()
+                .as_catalog()
                 .operator_family(&loose)
                 .unwrap()
                 .member_count()
                 == 0
         );
-        assert_eq!(parent.operator_family(&loose).unwrap().member_count(), 1);
+        assert_eq!(
+            parent
+                .catalog()
+                .operator_family(&loose)
+                .unwrap()
+                .member_count(),
+            1
+        );
         Ok(())
     }
 
@@ -445,12 +487,14 @@ mod tests {
         assert!(
             restricted
                 .context()
+                .as_catalog()
                 .get_operator_op(&operator, OperatorKind::RightUnary)
                 .is_some()
         );
         assert!(
             restricted
                 .context()
+                .as_catalog()
                 .get_operator_op(&operator, OperatorKind::Binary)
                 .is_some()
         );
@@ -463,16 +507,19 @@ mod tests {
         let child = cascaded.into_context().freeze();
         assert!(
             child
+                .catalog()
                 .get_operator_op(&operator, OperatorKind::Binary)
                 .is_none()
         );
         assert!(
             child
+                .catalog()
                 .get_operator_op(&operator, OperatorKind::RightUnary)
                 .is_some()
         );
         assert!(
             parent
+                .catalog()
                 .get_operator_op(&operator, OperatorKind::Binary)
                 .is_some()
         );

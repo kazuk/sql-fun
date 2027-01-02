@@ -347,7 +347,7 @@ fn flag_value(option: &OperatorOption) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{BaseParseContext, OperatorInfoRead, ParseContext, SchemaFileContext},
+        context::{BaseParseContext, ParseContext, SchemaFileContext},
         names::{FullName, SchemaName},
         sem::{
             AnalysisError, AnalysisProblem, SemAst, SemanticVisitor,
@@ -421,6 +421,7 @@ mod tests {
             [AnalysisProblem::InvalidOperatorDeclaration(..)]
         ));
         let settings = context
+            .as_catalog()
             .operator_links(&identity)
             .expect("original settings");
         assert_eq!(settings.restriction, restriction);
@@ -443,6 +444,7 @@ mod tests {
         let context = applied.into_context();
         assert_eq!(
             context
+                .as_catalog()
                 .operator_links(&identity)
                 .expect("updated settings")
                 .restriction,
@@ -453,7 +455,10 @@ mod tests {
             r#"ALTER OPERATOR %% (integer,integer) SET (RESTRICT="Database"."Planner"."NewRestrict")"#,
         )?;
         let context = applied.into_context();
-        let settings = context.operator_links(&identity).expect("updated settings");
+        let settings = context
+            .as_catalog()
+            .operator_links(&identity)
+            .expect("updated settings");
         assert_eq!(
             settings.restriction,
             Some(EstimatorSetting::written(&[
@@ -484,7 +489,7 @@ mod tests {
             Path::new("operator-settings.sql"),
             &base,
             base.get_args(),
-            base.metadata(),
+            base.catalog().metadata(),
         );
         for sql in [
             "CREATE FUNCTION op(integer, integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
@@ -505,17 +510,25 @@ mod tests {
         let identity = statement.identity.clone().expect("resolved target");
         let context = result.into_context();
         let settings = context
+            .as_catalog()
             .operator_links(&identity)
             .expect("operator settings");
         assert_eq!(settings.hashes, supported);
         assert_eq!(settings.merges, supported);
         if supported {
-            assert_eq!(settings.target(true), context.operator_id(&identity));
+            assert_eq!(
+                settings.target(true),
+                context.as_catalog().operator_id(&identity)
+            );
             let negator = settings.target(false).expect("assigned negator");
             let reciprocal = context
-                .operator_links(&context.operator_by_id(negator).unwrap())
+                .as_catalog()
+                .operator_links(&context.as_catalog().operator_by_id(negator).unwrap())
                 .expect("reciprocal settings");
-            assert_eq!(reciprocal.target(false), context.operator_id(&identity));
+            assert_eq!(
+                reciprocal.target(false),
+                context.as_catalog().operator_id(&identity)
+            );
         } else {
             assert!(settings.target(true).is_none());
             assert!(settings.target(false).is_none());

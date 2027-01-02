@@ -2,16 +2,18 @@
 #[cfg(test)]
 mod drop_table_tests;
 
+use crate::context::FrozenPendingSqliteForeignKeys;
+
 use crate::{
     ast::{Dialect, ObjectKind},
     catalog_objects::{ForeignTable, Index, RelationDependencies, Sequence, Table, Trigger},
     context::{
-        AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
+        AlterTableApplication, AlterTableApplicationError, CatalogLayerAccess, ExtensionInfoRead,
         ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpan, IndexInfoRead,
         ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TriggerInfoRead,
         dependency::{
-            CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
-            DependencyRegistration, DependencyRemovalSource,
+            CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyInfoRead,
+            DependencyKind, DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -383,6 +385,16 @@ impl SchemaCatalog {
 }
 
 impl TableInfoRead for SchemaCatalog {
+    fn pending_foreign_key_entries(
+        &self,
+        _access: CatalogLayerAccess,
+        name: &FullName,
+    ) -> Option<FrozenPendingSqliteForeignKeys<'_>> {
+        self.tables
+            .pending_sqlite_foreign_keys(name)
+            .map(FrozenPendingSqliteForeignKeys::new)
+    }
+
     fn constraint_bindings(&self, key: &FullName) -> Option<&HashSet<TableId>> {
         self.tables.constraints.get(key)
     }
@@ -788,8 +800,9 @@ impl SchemaFileContext {
 mod foreign_partition_tests {
     use crate::{
         context::{
-            BaseParseContext, ForeignTableInfoRead, ParseContext, TableInfoRead, TriggerInfoRead,
-            TypeInfoRead, dependency::DependencyIdentity,
+            ForeignTableInfoRead, ParseContext, SearchPathWrite, TableInfoRead, TriggerInfoRead,
+            TypeInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::{ColumnName, SchemaName},
         sem::{ActivationMode, PgBuiltInType, TablePartitionBound, TriggerIdentity},
@@ -1223,8 +1236,8 @@ impl SchemaFileContext {
 mod test_partition_key_indexes {
     use crate::{
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
-            dependency::DependencyIdentity,
+            IndexInfoRead, ParseContext, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         test_helpers::{self, apply_ownership_sql},
     };
@@ -1739,10 +1752,11 @@ impl SchemaFileContext {
 
 #[cfg(test)]
 mod test_index_adoption {
+    use crate::context::{TableInfoRead, dependency::DependencyInfoRead};
     use std::path::Path;
 
     use crate::{
-        context::{BaseParseContext, IndexInfoRead, ParseContext, dependency::DependencyIdentity},
+        context::{IndexInfoRead, ParseContext, dependency::DependencyIdentity},
         names::{ColumnName, FullName, TableName},
         sem::ReplicaIdentity,
         test_helpers::{
@@ -2283,7 +2297,8 @@ impl TableInfoWrite for SchemaFileContext {
 mod test_sqlite_drop_owned_triggers {
     use crate::{
         context::{
-            BaseParseContext, ParseContext, TriggerInfoRead, dependency::DependencyIdentity,
+            ParseContext, TriggerInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         sem::TriggerIdentity,
@@ -2331,7 +2346,7 @@ mod test_sqlite_drop_owned_triggers {
 #[cfg(test)]
 mod partition_dependencies {
     use crate::{
-        context::{ParseContext, TableInfoRead},
+        context::{ParseContext, SearchPathWrite, TableInfoRead},
         names::{FullName, SchemaName},
         sem::PgBuiltInType,
         test_helpers,
@@ -2416,6 +2431,7 @@ mod alter_table_application_tests {
         context::{
             AlterTableApplication, AlterTableApplicationError, IndexInfoRead, ParseContext,
             RuleInfoRead, RuleInfoWrite, TableInfoRead, TableInfoWrite,
+            dependency::DependencyInfoRead,
         },
         names::FullName,
         sem::{ActivationMode, AlterTable, RuleIdentity},
@@ -2469,9 +2485,7 @@ mod alter_table_application_tests {
     fn rejected_partition_preserves_both_directions_without_diagnostics() -> testresult::TestResult
     {
         use crate::{
-            context::{BaseParseContext, dependency::DependencyIdentity},
-            sem::TableAlterRequest,
-            test_helpers,
+            context::dependency::DependencyIdentity, sem::TableAlterRequest, test_helpers,
         };
         let mut context = test_helpers::apply(
             test_helpers::serial_context(),
@@ -2513,10 +2527,7 @@ mod alter_table_application_tests {
     #[test]
     fn rejected_inheritance_preserves_both_directions_without_diagnostics() -> testresult::TestResult
     {
-        use crate::{
-            context::{BaseParseContext, dependency::DependencyIdentity},
-            sem::TableAlterRequest,
-        };
+        use crate::{context::dependency::DependencyIdentity, sem::TableAlterRequest};
         let mut context = test_helpers::apply(
             test_helpers::serial_context(),
             "CREATE TABLE p(a integer); CREATE TABLE c(a integer);",
@@ -2565,7 +2576,7 @@ mod alter_table_application_tests {
     ) -> testresult::TestResult {
         use crate::{
             context::{
-                BaseParseContext, SequenceInfoRead,
+                SequenceInfoRead,
                 dependency::{DependencyIdentity, DependencyKind},
             },
             names::ColumnName,
@@ -2779,7 +2790,7 @@ mod alter_table_application_tests {
 #[cfg(test)]
 mod test_not_null_constraint_application {
     use crate::{
-        context::{ParseContext, TableInfoRead},
+        context::{ParseContext, SearchPathWrite, TableInfoRead},
         names::{FullName, SchemaName},
         sem::{Constraint, PgBuiltInType},
         test_helpers,

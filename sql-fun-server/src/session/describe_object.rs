@@ -106,16 +106,17 @@ fn table_context(base: &FrozenBaseContext, table: &Table) -> SchemaFileContext {
         table.get_source_path_with_span().source_path(),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     )
 }
 
 fn type_context(base: &FrozenBaseContext, name: &FullName) -> SchemaFileContext {
     // Builtins have no originating SQL file.
     let path = base
+        .catalog()
         .type_creation_location(name)
         .map_or_else(|| Path::new(""), SourcePathWithSpan::source_path);
-    SchemaFileContext::new(path, base, base.get_args(), base.metadata())
+    SchemaFileContext::new(path, base, base.get_args(), base.catalog().metadata())
 }
 
 fn describe(
@@ -251,7 +252,7 @@ fn describe_foreign_table(
         Path::new(""),
         catalog,
         catalog.get_args(),
-        catalog.metadata(),
+        catalog.catalog().metadata(),
     );
     assemble(wire, &table::ForeignTableTarget::new(&context, name, value))
 }
@@ -280,7 +281,12 @@ fn describe_view(
     let path = value
         .creation_location()
         .map_or_else(|| Path::new(""), SourcePathWithSpan::source_path);
-    let context = SchemaFileContext::new(path, catalog, catalog.get_args(), catalog.metadata());
+    let context = SchemaFileContext::new(
+        path,
+        catalog,
+        catalog.get_args(),
+        catalog.catalog().metadata(),
+    );
     ViewTarget::new(&context, name, value).map(|target| assemble(wire, &target))
 }
 fn describe_index(
@@ -437,10 +443,7 @@ mod test_sqlite_description {
         session::{describe_object::describe, resource_id::named_resource_id},
         test_helpers::sqlite_schema,
     };
-    use ::sql_fun_sqlast::{
-        context::{BaseParseContext, NamedCatalogKind},
-        sem::Kind,
-    };
+    use ::sql_fun_sqlast::{context::NamedCatalogKind, sem::Kind};
 
     #[test]
     fn describe_operator_keeps_inherited_postfix_operands_on_the_left() {
@@ -478,7 +481,7 @@ mod test_sqlite_description {
         );
         let catalog = schema.base_context();
         let mut id = None;
-        catalog.local_named_objects(&mut |kind, name| {
+        catalog.catalog().local_named_objects(&mut |kind, name| {
             if matches!(kind, NamedCatalogKind::Trigger(_)) {
                 id = Some(named_resource_id(kind, "trigger", name));
             }
@@ -515,18 +518,21 @@ mod test_sqlite_description {
     fn sqlite_catalog_excludes_postgres_global_objects() {
         let project = SchemaProject::new();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
-        catalog.base_context().local_named_objects(&mut |kind, _| {
-            assert!(!matches!(
-                kind,
-                NamedCatalogKind::OperatorClass(_)
-                    | NamedCatalogKind::OperatorFamily(_)
-                    | NamedCatalogKind::Schema
-                    | NamedCatalogKind::Rule(_)
-                    | NamedCatalogKind::AccessMethod
-                    | NamedCatalogKind::ForeignDataWrapper
-                    | NamedCatalogKind::ForeignServer
-            ));
-        });
+        catalog
+            .base_context()
+            .catalog()
+            .local_named_objects(&mut |kind, _| {
+                assert!(!matches!(
+                    kind,
+                    NamedCatalogKind::OperatorClass(_)
+                        | NamedCatalogKind::OperatorFamily(_)
+                        | NamedCatalogKind::Schema
+                        | NamedCatalogKind::Rule(_)
+                        | NamedCatalogKind::AccessMethod
+                        | NamedCatalogKind::ForeignDataWrapper
+                        | NamedCatalogKind::ForeignServer
+                ));
+            });
         catalog
             .base_context()
             .visit_local_text_search_dictionaries(&mut |_| {
@@ -626,7 +632,7 @@ mod test_sqlite_description {
         let catalog = catalog.base_context();
         let mut resource_id = None;
         let mut trigger_id = None;
-        catalog.local_named_objects(&mut |kind, name| {
+        catalog.catalog().local_named_objects(&mut |kind, name| {
             if matches!(kind, NamedCatalogKind::Relation(Kind::View)) {
                 assert!(resource_id.is_none());
                 resource_id = Some(named_resource_id(kind, "view", name));
@@ -1078,10 +1084,7 @@ mod tests {
     };
 
     use ::sql_fun_sqlast::{
-        context::{
-            BaseParseContext, FrozenBaseContext, OperatorFamilyInfoRead,
-            dependency::DependencyIdentity,
-        },
+        context::{FrozenBaseContext, dependency::DependencyIdentity},
         names::FullName,
     };
 
@@ -1097,7 +1100,7 @@ mod tests {
         let schema = project.initialized_schema(&project.service()).await;
         let catalog = schema.base_context();
         let language = DependencyIdentity::Language(FullName::from_local_name("sample"));
-        let edges = catalog.direct_dependents(&language);
+        let edges = catalog.catalog().direct_dependents(&language);
         let [edge] = edges.as_slice() else {
             panic!("expected one dependent procedure");
         };
@@ -1129,7 +1132,8 @@ mod tests {
             FullName::with_schema("moved", "my.class"),
             "test.am",
         );
-        let family = DependencyIdentity::OperatorFamily(catalog.operator_family_id(&key).unwrap());
+        let family =
+            DependencyIdentity::OperatorFamily(catalog.catalog().operator_family_id(&key).unwrap());
         let Some(DescribeReference::Object(family_ref)) = reference(catalog, &family) else {
             panic!("expected a family resource");
         };
@@ -1137,7 +1141,7 @@ mod tests {
             family_ref.resource_id(),
             "operator-family:moved.my%2Eclass:test%2Eam"
         );
-        let edges = catalog.direct_dependents(&family);
+        let edges = catalog.catalog().direct_dependents(&family);
         let [edge] = edges.as_slice() else {
             panic!("expected one dependent class")
         };

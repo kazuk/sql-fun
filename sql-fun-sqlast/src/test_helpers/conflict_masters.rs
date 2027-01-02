@@ -1,9 +1,8 @@
 use crate::{
     ast::Dialect,
-    context::{BaseContext, BaseParseContext, ConflictMasters, ParseContext, SchemaFileContext},
-    names::SchemaName,
+    context::{BaseContext, ConflictMasters, ParseContext, SchemaFileContext},
     sem::{AnalysisError, PgBuiltInType, TypeDefinition},
-    test_helpers::{TestParseContext, schema_creation},
+    test_helpers::{TestParseContext, schema_creation, set_search_path as configure_search_path},
 };
 use ::serde_json::Value;
 
@@ -39,10 +38,7 @@ fn empty_base(
         .builtin_schema_dir(directory)
         .build()?;
     let metadata = TestParseContext::default().with_dialect(dialect);
-    Ok(BaseContext::new(
-        &args,
-        BaseParseContext::metadata(&metadata),
-    )?)
+    Ok(BaseContext::new(&args, metadata.as_catalog().metadata())?)
 }
 
 pub(crate) struct Masters {
@@ -143,7 +139,7 @@ impl Masters {
     pub(crate) fn context(&self) -> TestParseContext {
         let mut context = TestParseContext::default();
         context.set_conflict_masters(&self.load().unwrap());
-        ParseContext::set_search_path(&mut context, &[SchemaName::from("public")]);
+        configure_search_path(&mut context, &["public"]);
         context
     }
 }
@@ -159,6 +155,6 @@ pub(crate) fn collation_removal_context() -> SchemaFileContext {
     let text_name = text.full_name().unwrap();
     builtin.set_get_type_impl_result(text_name, &TypeDefinition::builtin(text_name, Some(true)));
     let mut context = schema_creation::child(builtin.freeze());
-    context.set_search_path(&[SchemaName::from("public"), SchemaName::from("other")]);
+    configure_search_path(&mut context, &["public", "other"]);
     schema_creation::apply(context, "CREATE SCHEMA other;").expect("collation fixture schema")
 }

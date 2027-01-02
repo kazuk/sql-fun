@@ -7,17 +7,13 @@ use crate::{
 /// Reads from the effective encoding conversion catalog.
 pub trait ConversionInfoRead {
     /// Look up a conversion by its exact qualified name.
-    fn conversion(&self, _name: &FullName) -> Option<&Conversion> {
-        None
-    }
+    fn conversion(&self, _name: &FullName) -> Option<&Conversion>;
 
     /// Look up the effective conversion for a stable identity.
     fn conversion_by_id(&self, id: ConversionId) -> Option<&Conversion>;
 
     /// Find the default conversion for a canonical encoding pair in one schema.
-    fn default_conversion(&self, _key: &DefaultConversionKey) -> Option<&FullName> {
-        None
-    }
+    fn default_conversion(&self, _key: &DefaultConversionKey) -> Option<&FullName>;
 }
 
 /// Publishes conversion declarations to a mutable schema layer.

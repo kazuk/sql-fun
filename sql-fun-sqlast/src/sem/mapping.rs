@@ -332,10 +332,7 @@ impl AlterTextSearchConfiguration {
 mod tests {
     use crate::{
         ast::{Dialect, StatementNode},
-        context::{
-            BaseParseContext, ParseContext, TextSearchConfigurationInfoRead,
-            TextSearchDictionaryInfoRead, dependency::DependencyIdentity,
-        },
+        context::{ParseContext, dependency::DependencyIdentity},
         names::FullName,
         parse_statements,
         sem::{AlterTextSearchConfiguration, MappingFailure, MappingOperation, SemAst},
@@ -359,9 +356,13 @@ mod tests {
         let src = FullName::with_schema("public", "src");
         let d = FullName::with_schema("public", "d");
         let dictionary = DependencyIdentity::TextSearchDictionary(
-            context.text_search_dictionary(&d).unwrap().id(),
+            context
+                .as_catalog()
+                .text_search_dictionary(&d)
+                .unwrap()
+                .id(),
         );
-        let edges = context.direct_dependents(&dictionary);
+        let edges = context.as_catalog().direct_dependents(&dictionary);
         assert_eq!(edges.len(), 1);
         let syntax = parse_statements(
             "ALTER TEXT SEARCH CONFIGURATION src DROP MAPPING FOR word, missing",
@@ -384,8 +385,12 @@ mod tests {
         );
         let context = edit.apply(context);
         assert!(context.problems().is_empty());
-        assert_eq!(context.direct_dependents(&dictionary), edges);
-        let state = context.text_search_configuration(&src).unwrap().mappings();
+        assert_eq!(context.as_catalog().direct_dependents(&dictionary), edges);
+        let state = context
+            .as_catalog()
+            .text_search_configuration(&src)
+            .unwrap()
+            .mappings();
         assert_eq!(
             state.lookup("word").cloned().collect::<Vec<_>>(),
             [d].as_slice()
@@ -406,6 +411,7 @@ mod tests {
         assert!(
             result
                 .into_context()
+                .as_catalog()
                 .direct_dependents(&dictionary)
                 .is_empty()
         );
@@ -427,7 +433,7 @@ mod tests {
         let context = apply(context, "CREATE EXTENSION owner_probe;")?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let src = FullName::with_schema("public", "src");
-        let original = builtin.text_search_configuration(&src).unwrap();
+        let original = builtin.catalog().text_search_configuration(&src).unwrap();
         let syntax = parse_statements(
             "ALTER TEXT SEARCH CONFIGURATION src ADD MAPPING FOR word, custom WITH d,e,d",
             Dialect::postgres(),
@@ -454,7 +460,7 @@ mod tests {
         )?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let parent = context.freeze();
-        let source = parent.text_search_configuration(&src).unwrap();
+        let source = parent.catalog().text_search_configuration(&src).unwrap();
         assert_eq!(
             source
                 .mappings()
@@ -472,9 +478,9 @@ mod tests {
             [d.clone(), e.clone(), d.clone()].as_slice()
         );
         let dictionary = DependencyIdentity::TextSearchDictionary(
-            parent.text_search_dictionary(&d).unwrap().id(),
+            parent.catalog().text_search_dictionary(&d).unwrap().id(),
         );
-        assert_eq!(parent.direct_dependents(&dictionary).len(), 2);
+        assert_eq!(parent.catalog().direct_dependents(&dictionary).len(), 2);
         assert!(original.mappings().lookup("word").next().is_none());
         let context = apply(
             child(parent.clone()),
@@ -485,7 +491,10 @@ mod tests {
             ALTER TEXT SEARCH CONFIGURATION src ALTER MAPPING FOR word, initial WITH e;",
         )?;
         assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
-        let edited = context.text_search_configuration(&src).unwrap();
+        let edited = context
+            .as_catalog()
+            .text_search_configuration(&src)
+            .unwrap();
         assert_eq!(edited.id(), original.id());
         assert!(edited.mappings().lookup("fresh").next().is_none());
         assert!(edited.mappings().lookup("custom").next().is_none());
@@ -497,9 +506,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             [e].as_slice()
         );
-        assert_eq!(context.direct_dependents(&dictionary).len(), 1);
+        assert_eq!(context.as_catalog().direct_dependents(&dictionary).len(), 1);
         let snapshot = FullName::with_schema("public", "snapshot");
-        let copied = context.text_search_configuration(&snapshot).unwrap();
+        let copied = context
+            .as_catalog()
+            .text_search_configuration(&snapshot)
+            .unwrap();
         assert_eq!(
             copied
                 .mappings()
@@ -512,12 +524,27 @@ mod tests {
             context,
             "ALTER EXTENSION owner_probe ADD TEXT SEARCH DICTIONARY public.d; DROP EXTENSION owner_probe RESTRICT;",
         )?;
-        assert!(context.text_search_configuration(&snapshot).is_some());
+        assert!(
+            context
+                .as_catalog()
+                .text_search_configuration(&snapshot)
+                .is_some()
+        );
         assert_eq!(context.problems().len(), 2);
         let context = apply(context, "DROP EXTENSION owner_probe CASCADE;")?;
-        assert!(context.text_search_configuration(&snapshot).is_none());
-        assert!(context.text_search_configuration(&src).is_some());
-        assert_eq!(parent.direct_dependents(&dictionary).len(), 2);
+        assert!(
+            context
+                .as_catalog()
+                .text_search_configuration(&snapshot)
+                .is_none()
+        );
+        assert!(
+            context
+                .as_catalog()
+                .text_search_configuration(&src)
+                .is_some()
+        );
+        assert_eq!(parent.catalog().direct_dependents(&dictionary).len(), 2);
         Ok(())
     }
 }

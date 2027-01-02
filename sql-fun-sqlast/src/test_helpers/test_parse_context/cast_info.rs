@@ -63,6 +63,10 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> CastInfoRead for TestContext<Constraints> {
+    fn local_cast_is_removed(&self, _source: &TypeReference, _target: &TypeReference) -> bool {
+        false
+    }
+
     fn cast_catalog_layer(&self) -> CastCatalogLayer<'_> {
         static BUILTINS: OnceLock<BaseContext> = OnceLock::new();
         CastCatalogLayer::Schema(BUILTINS.get_or_init(|| {

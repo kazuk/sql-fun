@@ -77,7 +77,7 @@ pub(crate) fn context() -> SchemaFileContext {
         base.set_get_function_impl_result(&name, &FunctionOverloadCollection::new(&signatures));
     }
     let args = base.get_args().clone();
-    let metadata = base.metadata().clone();
+    let metadata = base.as_catalog().metadata().clone();
     SchemaFileContext::new(
         std::path::Path::new("query.sql"),
         &base.freeze(),

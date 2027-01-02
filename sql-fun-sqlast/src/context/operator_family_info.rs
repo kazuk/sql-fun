@@ -1,10 +1,11 @@
 use crate::{
     catalog_objects::{OperatorClass, OperatorFamily},
-    context::type_info::TypeMap,
+    context::{CatalogLayerAccess, OperatorFamilyBinding, type_info::TypeMap},
     names::FullName,
     sem::{
-        OperatorClassDefinition, OperatorClassId, OperatorFamily as FamilyDefinition,
-        OperatorFamilyId, OperatorFamilyKey, OperatorIdentity, TypeReference,
+        AnalysisError, DropOperatorFamily, OperatorClassDefinition, OperatorClassId,
+        OperatorFamily as FamilyDefinition, OperatorFamilyId, OperatorFamilyKey, OperatorIdentity,
+        TypeReference,
     },
 };
 
@@ -121,13 +122,33 @@ impl RegistrationIndex {
 
 /// Read access to the effective operator family catalog.
 pub trait OperatorFamilyInfoRead {
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn operator_family_binding(
+        &self,
+        access: CatalogLayerAccess,
+        key: &String,
+    ) -> Option<&OperatorFamilyBinding>;
+
+    #[doc(hidden)]
+    #[allow(
+        clippy::ptr_arg,
+        reason = "Use the existing layered map key without allocating a new String"
+    )]
+    fn operator_family_key(
+        &self,
+        access: CatalogLayerAccess,
+        id: OperatorFamilyId,
+    ) -> Option<&String>;
+
     /// All registrations for one declaration, including ordering-only members.
     fn operator_registrations(&self, operator: &OperatorIdentity) -> Vec<OperatorRegistration<'_>>;
 
     /// Read an immutable class from the master catalog by its qualified key.
-    fn master_operator_class(&self, _name: &FullName, _method: &str) -> Option<&OperatorClass> {
-        None
-    }
+    fn master_operator_class(&self, _name: &FullName, _method: &str) -> Option<&OperatorClass>;
 
     /// Resolve an operator class to the identity of its declaration.
     fn operator_class_id(&self, name: &FullName, method: &str) -> Option<OperatorClassId>;
@@ -136,37 +157,24 @@ pub trait OperatorFamilyInfoRead {
     fn operator_class_by_id(&self, id: OperatorClassId) -> Option<&OperatorClass>;
 
     /// Default class candidates for one method and input type.
-    fn operator_class_defaults(
-        &self,
-        _method: &str,
-        _input: &TypeReference,
-    ) -> Vec<&OperatorClass> {
-        Vec::new()
-    }
+    fn operator_class_defaults(&self, _method: &str, _input: &TypeReference)
+    -> Vec<&OperatorClass>;
 
     /// Class candidates belonging to one method-qualified family.
-    fn operator_family_classes(&self, _key: &OperatorFamilyKey) -> Vec<&OperatorClass> {
-        Vec::new()
-    }
+    fn operator_family_classes(&self, _key: &OperatorFamilyKey) -> Vec<&OperatorClass>;
 
     /// Class selected for member ownership in this family and exact input type.
     fn operator_class_for_family_type(
         &self,
         _key: &OperatorFamilyKey,
         _typ: &TypeReference,
-    ) -> Option<&OperatorClass> {
-        None
-    }
+    ) -> Option<&OperatorClass>;
 
     /// Whether the effective catalog has a default class for the method and input type.
-    fn has_default_operator_class(&self, _method: &str, _typ: &TypeReference) -> bool {
-        false
-    }
+    fn has_default_operator_class(&self, _method: &str, _typ: &TypeReference) -> bool;
 
     /// Read a family by exact identity.
-    fn operator_family(&self, _key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
-        None
-    }
+    fn operator_family(&self, _key: &OperatorFamilyKey) -> Option<&OperatorFamily>;
 
     /// Resolve a family key to the identity of its declaration.
     fn operator_family_id(&self, key: &OperatorFamilyKey) -> Option<OperatorFamilyId>;
@@ -177,6 +185,9 @@ pub trait OperatorFamilyInfoRead {
 
 /// Write access to the current schema layer's operator family catalog.
 pub trait OperatorFamilyInfoWrite: Sized {
+    /// Apply a validated DROP OPERATOR FAMILY.
+    fn apply_drop_operator_family(self, drop: &DropOperatorFamily) -> Result<Self, AnalysisError>;
+
     /// Publish a validated class and its associated family snapshot together.
     fn publish_operator_class(
         self,

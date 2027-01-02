@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::UserMapping,
     context::{
-        FrozenBaseContext,
+        CatalogLayerAccess, FrozenBaseContext, UserMappingInfoRead,
         schema_file_context::layered_map::{Definition, IdentifiedDefinition, LayeredCatalogMap},
     },
     sem::{PrivilegeRole, SourcePathWithSpan, UserMappingIdentity},
@@ -12,14 +12,7 @@ impl Definition<String> for UserMapping {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.mappings()?.0.get(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.mappings()?.0.deleted(key)
+        base.user_mapping_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -29,7 +22,7 @@ impl IdentifiedDefinition<String> for UserMapping {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.mappings()?.0.by_id(id)?.0)
+        base.user_mapping_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -54,6 +47,7 @@ fn mapping_key(server: u64, principal: &PrivilegeRole) -> String {
 
 #[cfg(test)]
 mod test_mapping_key {
+
     use crate::{
         context::schema_file_context::layered_map::user_mapping::mapping_key,
         sem::{OwnerSpecification, PrivilegeRole, Role},
@@ -121,9 +115,12 @@ impl MappingCatalog {
 
 #[cfg(test)]
 mod test_mapping_catalog {
+    use crate::context::{CatalogLayerAccess, UserMappingInfoRead};
+
     use crate::{
         context::{
-            BaseParseContext, ForeignServerInfoRead, ParseContext, dependency::DependencyIdentity,
+            BaseParseContext, ForeignServerInfoRead, ParseContext,
+            dependency::{DependencyIdentity, DependencyInfoRead},
             schema_file_context::layered_map::user_mapping::mapping_key,
         },
         sem::SemAst,
@@ -181,14 +178,15 @@ mod test_mapping_catalog {
         assert!(!removed.has_user_mapping(key));
         assert_eq!(mapping_edges(&removed), 0);
         assert!(removed.dependency_targets(&mapping).is_empty());
+        let (deleted, source) = removed.catalog().user_mappings.0.deleted(&encoded).unwrap();
+        assert_eq!(deleted.id(), old);
+        assert_eq!(source.as_ref().unwrap().span().offset(), "-- drop\n".len());
         let next = if inherited {
             child(removed.freeze())
         } else {
             removed
         };
-        let (deleted, source) = next.catalog().user_mappings.0.deleted(&encoded).unwrap();
-        assert_eq!(deleted.id(), old);
-        assert_eq!(source.as_ref().unwrap().span().offset(), "-- drop\n".len());
+        assert!(!next.has_user_mapping(key));
         let recreated = schema_postgres(create, next)?;
         let catalog = &recreated.catalog().user_mappings.0;
         assert_ne!(catalog.get(&encoded).unwrap().id(), old);
@@ -199,7 +197,11 @@ mod test_mapping_catalog {
             std::slice::from_ref(&server)
         );
         if let Some(parent) = parent {
-            assert!(parent.mappings().unwrap().0.by_id(old).is_some());
+            assert!(
+                parent
+                    .user_mapping_key(CatalogLayerAccess(()), old)
+                    .is_some()
+            );
             assert_eq!(mapping_edges(&parent), 1);
             assert_eq!(
                 parent.dependency_targets(&mapping),
@@ -215,5 +217,15 @@ mod test_mapping_catalog {
             "-- cascade\n".len()
         );
         Ok(())
+    }
+}
+
+impl MappingCatalog {
+    pub(crate) fn user_mapping_binding(&self, key: &String) -> Option<&UserMapping> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn user_mapping_key(&self, id: u64) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

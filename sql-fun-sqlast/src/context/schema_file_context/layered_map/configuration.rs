@@ -3,7 +3,7 @@
 use crate::{
     catalog_objects::TextSearchConfiguration,
     context::{
-        FrozenBaseContext,
+        FrozenBaseContext, TextSearchConfigurationInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, RekeyError,
         },
@@ -16,14 +16,7 @@ impl Definition<FullName> for TextSearchConfiguration {
     type Deletion = Option<SourcePathWithSpan>;
 
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &FullName) -> Option<&'a Self> {
-        base.configurations()?.get(key)
-    }
-
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &FullName,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.configurations()?.0.deleted(key)
+        base.text_search_configuration(key)
     }
 }
 
@@ -33,7 +26,8 @@ impl IdentifiedDefinition<FullName> for TextSearchConfiguration {
         self.id()
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&FullName> {
-        Some(base.configurations()?.by_id(id)?.0)
+        base.text_search_configuration_binding(id)
+            .map(|(key, _)| key)
     }
 }
 
@@ -77,7 +71,7 @@ impl ConfigurationCatalog {
     }
 
     #[cfg(not(test))]
-    pub(in crate::context) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
+    pub(crate) fn visit_local(&self, visit: &mut dyn FnMut(&FullName)) {
         for name in self.0.keys.values() {
             visit(name);
         }
@@ -91,3 +85,5 @@ impl ConfigurationCatalog {
         self.0.deleted(name)
     }
 }
+
+impl ConfigurationCatalog {}

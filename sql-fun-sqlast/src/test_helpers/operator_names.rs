@@ -3,7 +3,7 @@
 use crate::{
     ast::Name,
     context::ParseContext,
-    names::{OperatorName, SchemaName},
+    names::OperatorName,
     sem::{
         AnalysisError, BinaryOperatorDefinition, OperatorDefinition, PgBuiltInType,
         SelectStatement, UnaryOperatorDefinition,
@@ -12,7 +12,7 @@ use crate::{
     test_helpers::{
         SynBuilder, TestParseContext,
         ast_query::{AnalysisFixture, postgres},
-        create_cache_context,
+        create_cache_context, set_search_path as configure_search_path,
     },
 };
 
@@ -101,8 +101,7 @@ pub(crate) fn analyze(
 
 pub(crate) fn lookup_context(path: &[&str], left: bool, right: bool) -> TestParseContext {
     let mut context = addition_context(None);
-    let path: Vec<_> = path.iter().map(|schema| SchemaName::from(schema)).collect();
-    context.set_search_path(&path);
+    configure_search_path(&mut context, path);
     let integer = PgBuiltInType::int4();
     let unary = UnaryOperatorDefinition::new(&integer, &integer, true);
     let definition = if left && right {

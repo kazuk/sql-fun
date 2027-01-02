@@ -2,7 +2,7 @@
 use crate::{
     catalog_objects::Transform,
     context::{
-        FrozenBaseContext,
+        CatalogLayerAccess, FrozenBaseContext, TransformationInfoRead,
         schema_file_context::layered_map::{
             Definition, IdentifiedDefinition, LayeredCatalogMap, full_name,
         },
@@ -12,13 +12,13 @@ use crate::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
-struct TransformBinding {
+pub struct TransformBinding {
     id: TransformId,
     definition: Transform,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct TransformId(u64);
+pub struct TransformId(u64);
 
 impl TransformId {
     fn allocate() -> Self {
@@ -38,13 +38,7 @@ impl TransformId {
 impl Definition<String> for TransformBinding {
     type Deletion = Option<SourcePathWithSpan>;
     fn inherited<'a>(base: &'a FrozenBaseContext, key: &String) -> Option<&'a Self> {
-        base.transforms()?.0.get(key)
-    }
-    fn inherited_deletion<'a>(
-        base: &'a FrozenBaseContext,
-        key: &String,
-    ) -> Option<(&'a Self, &'a Self::Deletion)> {
-        base.transforms()?.0.deleted(key)
+        base.transform_binding(CatalogLayerAccess(()), key)
     }
 }
 
@@ -54,7 +48,7 @@ impl IdentifiedDefinition<String> for TransformBinding {
         self.id
     }
     fn inherited_key(base: &FrozenBaseContext, id: Self::Id) -> Option<&String> {
-        Some(base.transforms()?.0.by_id(id)?.0)
+        base.transform_key(CatalogLayerAccess(()), id)
     }
 }
 
@@ -98,6 +92,8 @@ impl TransformCatalog {
 
 #[cfg(test)]
 mod layer_tests {
+    use crate::context::CatalogLayerAccess;
+
     use crate::{
         StringSpan,
         context::{
@@ -135,9 +131,15 @@ mod layer_tests {
         let parent = TestParseContext::default()
             .register_transformation(&definition)
             .freeze();
-        let id = parent.transforms().unwrap().0.get(&key).unwrap().id;
+        let id = parent
+            .transform_binding(CatalogLayerAccess(()), &key)
+            .unwrap()
+            .id;
         let inherited = child(parent.clone()).freeze();
-        assert_eq!(inherited.transforms().unwrap().0.by_id(id).unwrap().0, &key);
+        assert_eq!(
+            inherited.transform_key(CatalogLayerAccess(()), id).unwrap(),
+            &key
+        );
         let updated = child(inherited)
             .register_transformation(replacement)
             .freeze();
@@ -148,22 +150,24 @@ mod layer_tests {
                 .from_sql()
                 .is_none()
         );
-        assert_eq!(updated.transforms().unwrap().0.by_id(id).unwrap().0, &key);
+        assert_eq!(
+            updated.transform_key(CatalogLayerAccess(()), id).unwrap(),
+            &key
+        );
         let mut removal = child(updated.clone());
         removal.inner.catalog.transforms.remove(identity, None);
+        assert!(removal.catalog().transforms.0.deleted(&key).is_some());
         let masked = child(removal.freeze()).freeze();
         assert!(masked.transformation(identity).is_none());
-        assert!(masked.transforms().unwrap().0.by_id(id).is_none());
-        let recreated = child(masked.clone())
-            .register_transformation(&definition)
-            .freeze();
-        let map = &recreated.transforms().unwrap().0;
+        assert!(masked.transform_key(CatalogLayerAccess(()), id).is_none());
+        let recreated = child(masked.clone()).register_transformation(&definition);
+        let map = &recreated.catalog().transforms.0;
         let new_id = map.get(&key).unwrap().id;
         assert_ne!(new_id, id);
         assert_eq!(map.by_id(new_id).unwrap().0, &key);
         assert!(map.by_id(id).is_none());
         assert!(map.deleted(&key).is_none());
-        assert!(masked.transforms().unwrap().0.deleted(&key).is_some());
+
         assert!(
             updated
                 .transformation(identity)
@@ -178,7 +182,10 @@ mod layer_tests {
                 .from_sql()
                 .is_some()
         );
-        assert_eq!(parent.transforms().unwrap().0.by_id(id).unwrap().0, &key);
+        assert_eq!(
+            parent.transform_key(CatalogLayerAccess(()), id).unwrap(),
+            &key
+        );
         Ok(())
     }
 
@@ -187,14 +194,16 @@ mod layer_tests {
         let (parent, definition) = installed_transform()?;
         let identity = definition.identity();
         let key = storage_key(identity).unwrap();
-        let id = parent.transforms().unwrap().0.get(&key).unwrap().id;
+        let id = parent
+            .transform_binding(CatalogLayerAccess(()), &key)
+            .unwrap()
+            .id;
         let source = SourcePathWithSpan::new("remove.sql", &StringSpan::new(17, 45));
         let mut layer = child(parent.clone());
         layer.set_source_path_with_span(&source);
-        let removed = apply(layer, "DROP EXTENSION probe CASCADE")?.freeze();
-        let descendant = child(removed.clone()).freeze();
-        for snapshot in [&removed, &descendant] {
-            let map = &snapshot.transforms().unwrap().0;
+        let removed = apply(layer, "DROP EXTENSION probe CASCADE")?;
+        {
+            let map = &removed.catalog().transforms.0;
             let (old, location) = map.deleted(&key).unwrap();
             let location = location.as_ref().unwrap();
             assert_eq!(location.source_path(), source.source_path());
@@ -210,13 +219,18 @@ mod layer_tests {
             );
             assert!(map.by_id(id).is_none());
         }
-        let recreated = child(descendant.clone())
-            .register_transformation(&definition)
-            .freeze();
-        let map = &recreated.transforms().unwrap().0;
+        let descendant = child(removed.retain_catalog()).freeze();
+        assert!(descendant.transformation(identity).is_none());
+        assert!(
+            descendant
+                .transform_key(CatalogLayerAccess(()), id)
+                .is_none()
+        );
+        let recreated = child(descendant).register_transformation(&definition);
+        let map = &recreated.catalog().transforms.0;
         assert_ne!(map.get(&key).unwrap().id, id);
         assert!(map.deleted(&key).is_none());
-        assert!(descendant.transforms().unwrap().0.deleted(&key).is_some());
+        assert!(removed.catalog().transforms.0.deleted(&key).is_some());
         assert!(parent.transformation(identity).is_some());
         Ok(())
     }
@@ -359,5 +373,15 @@ mod key_tests {
             }
         }
         Ok(())
+    }
+}
+
+impl TransformCatalog {
+    pub(crate) fn transform_binding(&self, key: &String) -> Option<&TransformBinding> {
+        self.0.get(key)
+    }
+
+    pub(crate) fn transform_key(&self, id: TransformId) -> Option<&String> {
+        self.0.by_id(id).map(|(key, _)| key)
     }
 }

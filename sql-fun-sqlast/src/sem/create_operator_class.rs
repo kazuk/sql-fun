@@ -339,11 +339,11 @@ impl MemberAnalysis {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::{ConflictInfoRead, OperatorFamilyInfoRead, ParseContext},
-        names::{FullName, SchemaName},
+        context::ParseContext,
+        names::FullName,
         sem::{OperatorFamilyKey, PgBuiltInType},
         test_helpers,
-        test_helpers::Masters,
+        test_helpers::{Masters, set_search_path as configure_search_path},
     };
 
     #[test]
@@ -351,7 +351,7 @@ mod tests {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
         let mut child = test_helpers::schema_creation_child(builtin.freeze());
-        child.set_search_path(&[SchemaName::from("public")]);
+        configure_search_path(&mut child, &["public"]);
         let child = test_helpers::apply(
             child,
             "CREATE ACCESS METHOD project_method TYPE INDEX HANDLER handler;
@@ -365,21 +365,25 @@ mod tests {
         let accepted = FullName::with_schema("public", "accepted");
         assert!(
             frozen
+                .catalog()
                 .operator_class_definition(&broken, "project_method")
                 .is_none()
         );
         assert!(
             frozen
+                .catalog()
                 .operator_family(&OperatorFamilyKey::new(broken, "project_method"))
                 .is_none()
         );
         assert!(
             frozen
+                .catalog()
                 .operator_class_definition(&accepted, "project_method")
                 .is_some()
         );
         assert!(
             frozen
+                .catalog()
                 .operator_family(&OperatorFamilyKey::new(accepted, "project_method"))
                 .is_some()
         );
@@ -396,7 +400,7 @@ mod tests {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
         let mut context = test_helpers::schema_creation_child(builtin.freeze());
-        context.set_search_path(&[SchemaName::from("public")]);
+        configure_search_path(&mut context, &["public"]);
         let context = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD project_method TYPE INDEX HANDLER handler;
@@ -432,6 +436,7 @@ mod tests {
         );
         assert!(
             context
+                .as_catalog()
                 .operator_class_definition(&name, "project_method")
                 .is_none()
         );
@@ -443,7 +448,7 @@ mod tests {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::int4());
         let mut context = test_helpers::schema_creation_child(builtin.freeze());
-        context.set_search_path(&[SchemaName::from("public")]);
+        configure_search_path(&mut context, &["public"]);
         let frozen = test_helpers::apply(
             context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
@@ -453,6 +458,7 @@ mod tests {
         let requested = FullName::from_local_name("schema_ops");
         assert_eq!(
             frozen
+                .catalog()
                 .lookup_operator_class(&requested, "btree")
                 .resolved_name(),
             Some(&FullName::with_schema("public", "schema_ops"))

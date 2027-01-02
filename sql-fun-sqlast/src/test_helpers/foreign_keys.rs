@@ -1,5 +1,6 @@
 //! Small explicit catalog and SQL fixtures for foreign-key binding contracts.
 
+use crate::test_helpers::set_search_path as configure_search_path;
 #[cfg(feature = "sqlite")]
 use crate::{
     ast::Dialect, parse_statements, sem::SemAst,
@@ -14,7 +15,7 @@ use crate::{
     context::{
         BaseParseContext, FrozenBaseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext,
     },
-    names::{ColumnName, FullName, SchemaName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{ForeignKeyColumnConstraint, PgBuiltInType},
     syn::Constraint,
     test_helpers::{SynBuilder, TestParseContext, ownership::apply_ownership_sql, source_span},
@@ -26,7 +27,7 @@ pub(crate) fn context() -> SchemaFileContext {
     }))
     .unwrap();
     let mut base = TestParseContext::default().with_metadata(&metadata);
-    base.set_search_path(&[SchemaName::from("a"), SchemaName::from("b")]);
+    configure_search_path(&mut base, &["a", "b"]);
     base.setup_type(PgBuiltInType::int4());
     base.setup_type(PgBuiltInType::text());
     child(&base.freeze())
@@ -37,7 +38,7 @@ pub(crate) fn child(base: &FrozenBaseContext) -> SchemaFileContext {
         std::path::Path::new("foreign-keys.sql"),
         base,
         base.get_args(),
-        base.metadata(),
+        base.catalog().metadata(),
     );
     context.set_source_path_with_span(&source_span());
     context
@@ -169,7 +170,7 @@ pub(crate) fn target(
 }
 
 pub(crate) fn reversed_path(context: &mut impl ParseContext) {
-    context.set_search_path(&[SchemaName::from("b"), SchemaName::from("a")]);
+    configure_search_path(context, &["b", "a"]);
 }
 
 pub(crate) fn name(schema: &str, local: &str) -> TableName {
@@ -231,7 +232,7 @@ pub(crate) fn sqlite_context() -> SchemaFileContext {
     let mut base = TestParseContext::default()
         .with_metadata(&metadata)
         .with_dialect(Dialect::sqlite());
-    base.set_search_path(&[SchemaName::from("main")]);
+    configure_search_path(&mut base, &["main"]);
     child(&base.freeze())
 }
 

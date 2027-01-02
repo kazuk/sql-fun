@@ -1,7 +1,7 @@
 //! Replica identity contracts through the schema analysis and application path.
 
 use crate::{
-    context::{BaseParseContext, IndexInfoRead, ParseContext, ViewInfoRead},
+    context::{IndexInfoRead, ParseContext, SearchPathWrite, TableInfoRead, ViewInfoRead},
     names::FullName,
     sem::{ReplicaIdentity, ReplicaIdentityOutcome, problem::ReplicaIdentityProblem},
     test_helpers,

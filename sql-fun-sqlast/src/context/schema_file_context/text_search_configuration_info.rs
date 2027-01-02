@@ -146,8 +146,8 @@ impl CatalogDependent for DependentTextSearchConfiguration {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, ParseContext, TextSearchConfigurationInfoRead,
-            dependency::DependencyIdentity,
+            ExtensionInfoRead, ParseContext, TextSearchConfigurationInfoRead,
+            dependency::{DependencyIdentity, DependencyInfoRead},
         },
         names::FullName,
         sem::OwnershipIdentity,

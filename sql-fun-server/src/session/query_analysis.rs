@@ -25,6 +25,7 @@ use ::sql_fun_sqlast::{
         BaseParseContext, FrozenBaseContext, ParameterTypeHintWrite, ParseContext,
         SchemaFileContext,
     },
+    names::SchemaName,
     parse_statements,
     sem::{
         AnalysisProblem, DeprecatedObservations, QueryMetadata, SemAst, TypeReference as SqlType,
@@ -316,7 +317,7 @@ impl QueryResult {
         } else {
             QueryAnalysisStage::statement()
         };
-        let dialect = schema.base_context().metadata().sql_dialect();
+        let dialect = schema.base_context().catalog().metadata().sql_dialect();
         let mut result = Self::failure(stage, &error.to_string(), source, dialect);
         let original_start = mapping.original_offset(start);
         let original_end = mapping.original_offset(end);
@@ -394,7 +395,7 @@ impl<'a> StatementAnalysis<'a> {
         analyze_access: bool,
         cache_context: &mut CacheContext,
         lint_configuration: &::sql_fun_core::LintConfigurations,
-    ) -> (QueryResult, SchemaFileContext) {
+    ) -> (QueryResult, Option<SchemaFileContext>) {
         let mut result = QueryResult::for_statement(self.statement, self.mapping);
         context.clear_statement_analysis();
         context.set_diagnostic_source(self.statement_text());
@@ -402,14 +403,14 @@ impl<'a> StatementAnalysis<'a> {
         let hints = self.bindings.type_hints();
         if let Err(error) = context.setup_typehinting(&hints) {
             result.report(self, QueryAnalysisStage::hint(), &error.to_string());
-            return (result, context);
+            return (result, Some(context));
         }
         match self.statement.deparse_sql(self.statement.dialect()) {
             Ok(sql) => result.sql = Some(sql),
             Err(error) => result.report(self, QueryAnalysisStage::deparse(), &error.to_string()),
         }
         if expand_asterisk && result.sql.is_none() && !analyze_access {
-            return (result, context);
+            return (result, Some(context));
         }
         // Imported catalog CTEs need one projection coordinate space. Keep the
         // original expression spans for diagnostics and query/parameter mapping.
@@ -422,13 +423,11 @@ impl<'a> StatementAnalysis<'a> {
             Err(error) => {
                 return (
                     self.output_failure(result, QueryAnalysisStage::parse(), &error),
-                    context,
+                    Some(context),
                 );
             }
         };
         let statement = output.as_ref().unwrap_or(self.statement);
-        // The analyzer consumes its context even on fatal errors.
-        let catalog = context.retain_catalog();
         let context = match SemAst::from_ast(statement, context, cache_context) {
             Ok(pair) => self.complete(
                 &mut result,
@@ -439,10 +438,10 @@ impl<'a> StatementAnalysis<'a> {
             ),
             Err(error) => {
                 result.report(self, QueryAnalysisStage::analysis(), &error.to_string());
-                request_context(self.source, self.schema, &catalog, lint_configuration)
+                return (result, None);
             }
         };
-        (result, context)
+        (result, Some(context))
     }
 
     fn statement_text(&self) -> &str {
@@ -527,7 +526,11 @@ impl<'a> StatementAnalysis<'a> {
             &AnalysisProblem::query_analysis(stage, error),
             &self.source.path,
             source,
-            self.schema.base_context().metadata().sql_dialect(),
+            self.schema
+                .base_context()
+                .catalog()
+                .metadata()
+                .sql_dialect(),
             self.statement.span().offset(),
         )
     }
@@ -586,7 +589,7 @@ impl QueryResult {
         mapping: &SourceMap,
         configuration: &::sql_fun_core::LintConfigurations,
     ) -> SchemaFileContext {
-        let dialect = pair.context().metadata().sql_dialect();
+        let dialect = pair.context().as_catalog().metadata().sql_dialect();
         let text = &mapping.rendered
             [statement.span().offset()..statement.span().offset() + statement.span().len()];
         let diagnostic_source = if mapping.expanded { None } else { Some(text) };
@@ -777,11 +780,21 @@ fn request_context(
     base: &FrozenBaseContext,
     lint_configuration: &::sql_fun_core::LintConfigurations,
 ) -> SchemaFileContext {
-    let mut context = SchemaFileContext::new(&source.path, base, base.get_args(), base.metadata());
+    fn initialize<C: ParseContext>(mut context: C, path: &[SchemaName]) -> C {
+        context.set_search_path(path);
+        context
+    }
+
+    let mut context = SchemaFileContext::new(
+        &source.path,
+        base,
+        base.get_args(),
+        base.catalog().metadata(),
+    );
     if schema.has_project_schema() {
         context.set_lint_configuration(lint_configuration);
     }
-    context
+    initialize(context, schema.search_path())
 }
 
 fn prepare_cte_analysis(
@@ -808,15 +821,14 @@ fn analyze(
     lint_configuration: &::sql_fun_core::LintConfigurations,
 ) -> Vec<QueryResult> {
     let base = schema.base_context();
-    let dialect = Dialect::from(base.metadata());
+    let dialect = Dialect::from(base.catalog().metadata());
     let mut context = request_context(source, schema, base, lint_configuration);
-    context.set_search_path(schema.search_path());
     let fail = |stage: QueryAnalysisStage, message: &str| {
         vec![QueryResult::failure(
             stage,
             message,
             source,
-            schema.base_context().metadata().sql_dialect(),
+            schema.base_context().catalog().metadata().sql_dialect(),
         )]
     };
     let query = PlaceholderedSql::from_query(&source.text);
@@ -878,6 +890,10 @@ fn analyze(
                     cache,
                     lint_configuration,
                 );
+                let Some(next_context) = next_context else {
+                    results.push(result);
+                    break;
+                };
                 context = next_context;
                 result
             }
